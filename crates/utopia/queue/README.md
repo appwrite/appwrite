@@ -17,36 +17,53 @@ A worker in Rust takes messages from the same NATS JetStream queue as the `utopi
 
 ## Work a queue
 
-Connect with the queue's `nats://` DSN, name the queue, and give `work` a handler. Each call gets the messages it is to process and returns one result per message, in order: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. `concurrency` calls run at once, and each call's messages are held while it runs, so none goes back to another worker before it ends. Once `stop` completes, `work` lets the running calls finish, settles their messages and returns.
+Connect with the queue's `nats://` DSN, name the queue, and give `work` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held while its call runs, so it does not go back to another worker before the call ends. Once `stop` completes, `work` lets the running calls finish, settles their messages and returns.
 
 ```rust
-use utopia_queue::{Delivery, Limits, Worker};
+use utopia_queue::{Delivery, Worker};
 
-let worker = Worker::connect("nats://user:password@nats:4222", "v1-executions").await?;
+let worker = Worker::connect("nats://user:password@nats:4222", "v1-mails").await?;
 let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
 worker
-    .work(Limits { concurrency: 6, batch: 1 }, stop, async |deliveries: &[Delivery]| {
-        // Process deliveries[0].envelope.payload.
-        [Ok(())]
+    .work(6, stop, async |delivery: &Delivery| {
+        // Process delivery.envelope.payload.
+        Ok(())
     })
     .await?;
 ```
 
 ## Work in batches
 
-A `batch` over 1 gives a call up to that many messages, for work that is cheaper done together, such as one insert for many rows. A call never waits for a batch to fill: it takes what has arrived, so a quiet queue gets calls of one message and a backlog gets full ones. Each message still has its own result, so one bad message fails alone, and a result left out retries its message.
+For work that is cheaper done together, such as one insert for many rows, implement `Batch` and pass `batched` as the handler. `add` takes each message in as it arrives, `full` says when to write before the linger ends, and `flush` writes the batch. A batch is written at most `linger` after its first message. Each message is held until its batch is written and gets its own result: an `Err` from `add` fails it alone, an `Err` from `flush` fails the whole batch, and `flush` can fail some messages by their position.
 
 ```rust
-use utopia_queue::{Delivery, Limits, Worker};
+use std::time::Duration;
+use utopia_queue::{Batch, Delivery, Failure, Flushed, Worker, batched};
 
-worker
-    .work(Limits { concurrency: 2, batch: 1_000 }, stop, async |deliveries: &[Delivery]| {
-        // Write every delivery.envelope.payload in one insert.
-        vec![Ok(()); deliveries.len()]
-    })
-    .await?;
+#[derive(Default)]
+struct Rows(Vec<serde_json::Value>);
+
+impl Batch for Rows {
+    fn add(&mut self, delivery: &Delivery) -> Result<(), Failure> {
+        self.0.push(delivery.envelope.payload.clone());
+        Ok(())
+    }
+
+    fn full(&self) -> bool {
+        self.0.len() >= 1_000
+    }
+
+    async fn flush(self) -> Flushed {
+        // Write self.0 in one insert.
+        Ok(Vec::new())
+    }
+}
+
+worker.work(5_000, stop, batched(Duration::from_millis(500), Rows::default)).await?;
 ```
+
+A batch holds at most as many messages as `work` runs calls at once, so `concurrency` caps it too. While one batch is written, the next one fills.
 
 ## Give up on a message
 
@@ -55,7 +72,7 @@ A failure no retry can fix, such as a payload naming something that does not exi
 ```rust
 use utopia_queue::Failure;
 
-// The handler's result for the message:
+// The handler's result for the message, or add's in a batch:
 Err(Failure::Permanent)
 ```
 

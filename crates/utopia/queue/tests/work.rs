@@ -1,4 +1,4 @@
-//! [`Worker::work`] against a real JetStream server, on a queue provisioned as `Broker\Nats`
+//! [`Worker::work`] and [`batched`](utopia_queue::batched) against a real JetStream server, on a queue provisioned as `Broker\Nats`
 //! provisions it.
 //!
 //! Needs a JetStream server, so it does not run by default:
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
-use utopia_queue::{Delivery, Failure, Limits, Worker};
+use utopia_queue::{Batch, Delivery, Failure, Flushed, Worker, batched};
 
 /// A queue whose consumer gives each delivery `ack_wait` and retries on the same backoff.
 async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
@@ -50,8 +50,8 @@ async fn publish(js: &Context, queue: &str, count: i64) {
     }
 }
 
-fn numbers(deliveries: &[Delivery]) -> Vec<i64> {
-    deliveries.iter().map(|delivery| delivery.envelope.payload["n"].as_i64().unwrap()).collect()
+fn number(delivery: &Delivery) -> i64 {
+    delivery.envelope.payload["n"].as_i64().unwrap()
 }
 
 /// Until `done` holds, checking every 20 ms, for at most 10 s.
@@ -79,25 +79,21 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
     let (js, queue, stream) = queue("tasks", Duration::from_secs(30)).await;
     publish(&js, &queue, 3).await;
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
-    let (calls, ended, running, most) =
+    let (started, ended, running, most) =
         (Mutex::new(Vec::new()), Mutex::new(Vec::new()), AtomicUsize::new(0), AtomicUsize::new(0));
 
     // 0 is slow, so 2 runs in the slot 1 frees while 0 still holds the other.
-    let handler = async |deliveries: &[Delivery]| {
+    let handler = async |delivery: &Delivery| {
         let now = running.fetch_add(1, Ordering::SeqCst) + 1;
         most.fetch_max(now, Ordering::SeqCst);
-        let numbers = numbers(deliveries);
-        calls.lock().unwrap().push(numbers.clone());
-        tokio::time::sleep(Duration::from_millis(if numbers == [0] { 1_000 } else { 100 })).await;
+        started.lock().unwrap().push(number(delivery));
+        tokio::time::sleep(Duration::from_millis(if number(delivery) == 0 { 1_000 } else { 100 })).await;
         running.fetch_sub(1, Ordering::SeqCst);
-        ended.lock().unwrap().extend(numbers);
-        [Ok(())]
+        ended.lock().unwrap().push(number(delivery));
+        Ok(())
     };
-    let stop = until(|| calls.lock().unwrap().len() == 3);
-    worker.work(Limits { concurrency: 2, batch: 1 }, stop, handler).await.unwrap();
+    worker.work(2, until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
 
-    let calls = calls.into_inner().unwrap();
-    assert!(calls.iter().all(|call| call.len() == 1), "one message per call: {calls:?}");
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
     assert_eq!(left(&stream, &queue).await, (0, 0), "every message is committed");
@@ -106,69 +102,48 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
-async fn a_batch_is_what_has_arrived_up_to_its_size() {
-    let (js, queue, stream) = queue("batches", Duration::from_secs(30)).await;
-    publish(&js, &queue, 10).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
-    let calls = Mutex::new(Vec::new());
-
-    let handler = async |deliveries: &[Delivery]| {
-        calls.lock().unwrap().push(numbers(deliveries));
-        vec![Ok(()); deliveries.len()]
-    };
-    let stop = until(|| calls.lock().unwrap().iter().map(Vec::len).sum::<usize>() == 10);
-    worker.work(Limits { concurrency: 1, batch: 4 }, stop, handler).await.unwrap();
-
-    let calls = calls.into_inner().unwrap();
-    assert!(calls.iter().all(|call| call.len() <= 4), "no call over the batch size: {calls:?}");
-    assert_eq!(calls[0], [0, 1, 2, 3], "a backlog fills the batch");
-    assert_eq!(calls.concat(), (0..10).collect::<Vec<_>>());
-    assert_eq!(left(&stream, &queue).await, (0, 0));
-    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "needs a JetStream server at NATS_URL"]
-async fn a_lone_message_does_not_wait_for_a_batch() {
-    let (js, queue, stream) = queue("lone", Duration::from_secs(30)).await;
-    publish(&js, &queue, 1).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
-    let called = Mutex::new(None);
-
-    let started = Instant::now();
-    let handler = async |_: &[Delivery]| {
-        *called.lock().unwrap() = Some(started.elapsed());
-        [Ok(())]
-    };
-    worker
-        .work(Limits { concurrency: 1, batch: 10 }, until(|| called.lock().unwrap().is_some()), handler)
-        .await
-        .unwrap();
-
-    let called = called.into_inner().unwrap().unwrap();
-    assert!(called < Duration::from_millis(100), "called after {called:?}");
-    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
-}
-
-#[tokio::test]
-#[ignore = "needs a JetStream server at NATS_URL"]
-async fn each_message_is_settled_by_its_own_result() {
+async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let calls = Mutex::new(Vec::new());
 
-    // The first call commits 0, gives up on 1 and leaves 2 out, which retries it.
-    let handler = async |deliveries: &[Delivery]| {
-        let first = calls.lock().unwrap().is_empty();
-        calls.lock().unwrap().push(numbers(deliveries));
-        if first { vec![Ok(()), Err(Failure::Permanent)] } else { vec![Ok(()); deliveries.len()] }
+    // 0 is committed, 1 given up on, and 2 retried once.
+    let handler = async |delivery: &Delivery| {
+        calls.lock().unwrap().push(number(delivery));
+        match (number(delivery), delivery.attempts) {
+            (1, _) => Err(Failure::Permanent),
+            (2, 0) => Err(Failure::Retry),
+            _ => Ok(()),
+        }
     };
-    let stop = until(|| calls.lock().unwrap().len() == 2);
-    worker.work(Limits { concurrency: 1, batch: 3 }, stop, handler).await.unwrap();
+    worker.work(3, until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
 
-    assert_eq!(calls.into_inner().unwrap(), [vec![0, 1, 2], vec![2]], "only 2 comes back");
+    let mut calls = calls.into_inner().unwrap();
+    calls.sort();
+    assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
     assert_eq!(left(&stream, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_lone_message_is_handed_over_at_once() {
+    let (js, queue, stream) = queue("lone", Duration::from_secs(30)).await;
+    publish(&js, &queue, 1).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let called = Mutex::new(None);
+
+    // Room for ten: the receive takes the one waiting without waiting for more.
+    let started = Instant::now();
+    let handler = async |_: &Delivery| {
+        *called.lock().unwrap() = Some(started.elapsed());
+        Ok(())
+    };
+    worker.work(10, until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
+
+    let called = called.into_inner().unwrap().unwrap();
+    assert!(called < Duration::from_millis(100), "called after {called:?}");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -180,13 +155,12 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let started = Mutex::new(None);
 
-    let handler = async |_: &[Delivery]| {
+    let handler = async |_: &Delivery| {
         *started.lock().unwrap() = Some(Instant::now());
         tokio::time::sleep(Duration::from_millis(1_500)).await;
-        [Ok(())]
+        Ok(())
     };
-    let stop = until(|| started.lock().unwrap().is_some());
-    worker.work(Limits { concurrency: 1, batch: 1 }, stop, handler).await.unwrap();
+    worker.work(1, until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "work returned after {ran:?}, before the call ended");
@@ -202,18 +176,106 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let calls = AtomicUsize::new(0);
 
-    let handler = async |_: &[Delivery]| {
+    let handler = async |_: &Delivery| {
         calls.fetch_add(1, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_secs(3)).await;
-        [Ok(())]
+        Ok(())
     };
     // A second slot free to take the message, were it redelivered.
-    let stop = tokio::time::sleep(Duration::from_millis(500));
-    worker.work(Limits { concurrency: 2, batch: 1 }, stop, handler).await.unwrap();
+    worker.work(2, tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
     assert_eq!(consumer.info().await.unwrap().num_redelivered, 0);
     assert_eq!(left(&stream, &queue).await, (0, 0));
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+/// A batch that records what it writes: each write's messages, and how long after the batch's
+/// first message it came.
+struct Recorder<'a> {
+    written: &'a Mutex<Vec<(Vec<i64>, Duration)>>,
+    held: Vec<(i64, u64)>,
+    opened: Option<Instant>,
+    /// Full at this many messages; 0 never.
+    full_at: usize,
+}
+
+impl<'a> Recorder<'a> {
+    fn new(written: &'a Mutex<Vec<(Vec<i64>, Duration)>>, full_at: usize) -> Self {
+        Self { written, held: Vec::new(), opened: None, full_at }
+    }
+}
+
+impl Batch for Recorder<'_> {
+    /// 0 cannot be taken in.
+    fn add(&mut self, delivery: &Delivery) -> Result<(), Failure> {
+        if number(delivery) == 0 {
+            return Err(Failure::Permanent);
+        }
+        self.opened.get_or_insert_with(Instant::now);
+        self.held.push((number(delivery), delivery.attempts));
+        Ok(())
+    }
+
+    fn full(&self) -> bool {
+        self.held.len() == self.full_at
+    }
+
+    /// 2 fails its first write, and the rest are written.
+    async fn flush(self) -> Flushed {
+        let numbers = self.held.iter().map(|(n, _)| *n).collect();
+        self.written.lock().unwrap().push((numbers, self.opened.unwrap().elapsed()));
+        Ok(self
+            .held
+            .iter()
+            .enumerate()
+            .filter(|(_, held)| **held == (2, 0))
+            .map(|(at, _)| (at, Failure::Retry))
+            .collect())
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_batch_is_written_once_its_linger_ends() {
+    // 2 comes back 1 s after its failed write.
+    let (js, queue, stream) = queue("linger", Duration::from_secs(1)).await;
+    publish(&js, &queue, 4).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let written = Mutex::new(Vec::new());
+
+    let handler = batched(Duration::from_millis(500), || Recorder::new(&written, 0));
+    worker.work(10, until(|| written.lock().unwrap().len() == 2), handler).await.unwrap();
+
+    let written = written.into_inner().unwrap();
+    let mut first = written[0].0.clone();
+    first.sort();
+    assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
+    assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
+    assert_eq!(written[1].0, [2], "only the message its write failed comes back");
+    assert_eq!(left(&stream, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_full_batch_is_written_at_once() {
+    let (js, queue, stream) = queue("full", Duration::from_secs(30)).await;
+    // 0 is refused, so 1 to 4 make two full batches.
+    publish(&js, &queue, 5).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let written = Mutex::new(Vec::new());
+
+    let handler = batched(Duration::from_secs(10), || Recorder::new(&written, 2));
+    let stop = until(|| written.lock().unwrap().len() == 2);
+    worker.work(10, stop, handler).await.unwrap();
+
+    let written = written.into_inner().unwrap();
+    assert_eq!(written.iter().map(|(numbers, _)| numbers.len()).collect::<Vec<_>>(), [2, 2], "{written:?}");
+    assert!(
+        written.iter().all(|(_, after)| *after < Duration::from_secs(1)),
+        "none waited out the linger: {written:?}"
+    );
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

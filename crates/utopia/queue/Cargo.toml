@@ -14,7 +14,7 @@ bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
 xxhash-rust.workspace = true
 futures-util.workspace = true
