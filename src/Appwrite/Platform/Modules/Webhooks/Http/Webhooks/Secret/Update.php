@@ -10,6 +10,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -55,6 +56,7 @@ class Update extends Action
             ))
             ->param('webhookId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Webhook ID.', false, ['dbForPlatform'])
             ->param('secret', null, new Nullable(new Text(256, 8)), 'Webhook secret key. If not provided, a new key will be generated automatically. Key must be at least 8 characters long, and at max 256 characters.', optional: true)
+            ->inject('requestTimestamp')
             ->inject('response')
             ->inject('project')
             ->inject('queueForEvents')
@@ -66,6 +68,7 @@ class Update extends Action
     public function action(
         string $webhookId,
         ?string $secret,
+        ?\DateTime $requestTimestamp,
         Response $response,
         Document $project,
         QueueEvent $queueForEvents,
@@ -85,7 +88,13 @@ class Update extends Action
             'signatureKey' => $secret ?? \bin2hex(\random_bytes(64)),
         ]);
 
-        $webhook = $authorization->skip(fn () => $dbForPlatform->updateDocument('webhooks', $webhook->getId(), $updates));
+        try {
+            $webhook = $dbForPlatform->withRequestTimestamp($requestTimestamp, fn () => $authorization->skip(
+                fn () => $dbForPlatform->updateDocument('webhooks', $webhook->getId(), $updates)
+            ));
+        } catch (ConflictException) {
+            throw new Exception(Exception::WEBHOOK_UPDATE_CONFLICT);
+        }
 
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 

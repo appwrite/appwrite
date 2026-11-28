@@ -11,6 +11,7 @@ use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -55,6 +56,7 @@ class Delete extends Action
                 contentType: ContentType::NONE
             ))
             ->param('webhookId', '', fn (Database $dbForPlatform) => new UID($dbForPlatform->getMaxUidLength()), 'Webhook ID.', false, ['dbForPlatform'])
+            ->inject('requestTimestamp')
             ->inject('project')
             ->inject('response')
             ->inject('dbForPlatform')
@@ -65,6 +67,7 @@ class Delete extends Action
 
     public function action(
         string $webhookId,
+        ?\DateTime $requestTimestamp,
         Document $project,
         Response $response,
         Database $dbForPlatform,
@@ -80,7 +83,15 @@ class Delete extends Action
             throw new Exception(Exception::WEBHOOK_NOT_FOUND);
         }
 
-        if (!$authorization->skip(fn () => $dbForPlatform->deleteDocument('webhooks', $webhook->getId()))) {
+        try {
+            $deleted = $dbForPlatform->withRequestTimestamp($requestTimestamp, fn () => $authorization->skip(
+                fn () => $dbForPlatform->deleteDocument('webhooks', $webhook->getId())
+            ));
+        } catch (ConflictException) {
+            throw new Exception(Exception::WEBHOOK_UPDATE_CONFLICT);
+        }
+
+        if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove document from DB');
         }
 

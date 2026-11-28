@@ -1352,6 +1352,11 @@ return [
         'code' => 502,
         'publish' => false,
     ],
+    Exception::WEBHOOK_UPDATE_CONFLICT => [
+        'name' => Exception::WEBHOOK_UPDATE_CONFLICT,
+        'description' => 'Remote webhook is newer than local.',
+        'code' => 409,
+    ],
     Exception::MONITOR_NOT_FOUND => [
         'name' => Exception::MONITOR_NOT_FOUND,
         'description' => 'Monitor with the requested ID could not be found.',

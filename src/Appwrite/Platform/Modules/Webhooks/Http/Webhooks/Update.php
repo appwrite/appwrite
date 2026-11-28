@@ -12,6 +12,7 @@ use Appwrite\SDK\Specification\Validator\PasswordFormat;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict as ConflictException;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
@@ -69,6 +70,7 @@ class Update extends Action
             ->param('authUsername', '', new Text(255), 'Webhook HTTP user. Max length: 255 chars.', true)
             ->param('authPassword', null, new Nullable(new PasswordFormat(new Text(2048))), 'Webhook HTTP password. Max length: 2048 chars. Omit to keep the current password; it is cleared when the URL changes or TLS verification is disabled.', true)
             ->param('description', null, new Nullable(new Text(1024, 0)), 'Optional description for the webhook.', true)
+            ->inject('requestTimestamp')
             ->inject('response')
             ->inject('project')
             ->inject('queueForEvents')
@@ -87,6 +89,7 @@ class Update extends Action
         string $authUsername,
         ?string $authPassword,
         ?string $description,
+        ?\DateTime $requestTimestamp,
         Response $response,
         Document $project,
         QueueEvent $queueForEvents,
@@ -126,7 +129,13 @@ class Update extends Action
             $updates->setAttribute('description', $description);
         }
 
-        $webhook = $authorization->skip(fn () => $dbForPlatform->updateDocument('webhooks', $webhook->getId(), $updates));
+        try {
+            $webhook = $dbForPlatform->withRequestTimestamp($requestTimestamp, fn () => $authorization->skip(
+                fn () => $dbForPlatform->updateDocument('webhooks', $webhook->getId(), $updates)
+            ));
+        } catch (ConflictException) {
+            throw new Exception(Exception::WEBHOOK_UPDATE_CONFLICT);
+        }
 
         $authorization->skip(fn () => $dbForPlatform->purgeCachedDocument('projects', $project->getId()));
 
