@@ -59,6 +59,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
         }
 
         $db = $this->createMock(Database::class);
+        $this->skipFilters($db);
         $db->expects($this->once())
             ->method('getDocument')
             ->with('videos', 'vid1')
@@ -100,6 +101,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
         $video = $this->video();
 
         $db = $this->createMock(Database::class);
+        $this->skipFilters($db);
         $db->expects($this->once())
             ->method('getDocument')
             ->with('videos', 'vid1')
@@ -152,6 +154,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
         $video = $this->video();
 
         $db = $this->createStub(Database::class);
+        $this->skipFilters($db);
         $db->method('getDocument')->willReturn($video);
         $db->method('count')->willReturn(0);
         $db->method('deleteDocument')->willReturn(true);
@@ -201,6 +204,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
         ]);
 
         $db = $this->createMock(Database::class);
+        $this->skipFilters($db);
         $db->expects($this->exactly(2))
             ->method('getDocument')
             ->willReturnCallback(static fn (string $collection, string $id): Document => match ([$collection, $id]) {
@@ -263,6 +267,17 @@ final class PurgeVideoSegmentCacheTest extends TestCase
             'name' => 'original',
             'timelineStatus' => 'ready',
         ]);
+    }
+
+    /**
+     * getAuthorizedVideo wraps the read in skipFilters. The real method runs
+     * the callback; an unstubbed mock returns null and isEmpty() fatals.
+     */
+    private function skipFilters(Database $db): void
+    {
+        $db->method('skipFilters')->willReturnCallback(
+            static fn (callable $callback): mixed => $callback()
+        );
     }
 
     private function apiKeyAuthorization(): Authorization
