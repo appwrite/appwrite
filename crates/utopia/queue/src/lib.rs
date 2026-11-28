@@ -19,6 +19,7 @@
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
+mod batch;
 mod metrics;
 mod work;
 
@@ -34,8 +35,9 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
 
+pub use crate::batch::{Batch, Flushed, batched};
 use crate::metrics::Metrics;
-pub use crate::work::{Failure, Limits};
+pub use crate::work::Failure;
 
 /// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
 const CONSUMER: &str = "worker";
