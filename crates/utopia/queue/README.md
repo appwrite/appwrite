@@ -17,27 +17,35 @@ A worker in Rust takes messages from the same NATS JetStream queue as the `utopi
 
 ## Work a queue
 
-Connect with the queue's `nats://` DSN and name the queue. Hold the messages while the work runs, so none goes back to another worker before it ends, then commit what was done and reject what failed. A rejected message comes back on the queue's backoff.
+Connect with the queue's `nats://` DSN, name the queue, and give `work` a handler. Each call gets the messages it is to process and returns one result per message, in order: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. `concurrency` calls run at once, and each call's messages are held while it runs, so none goes back to another worker before it ends. Once `stop` completes, `work` lets the running calls finish, settles their messages and returns.
 
 ```rust
-use std::time::Duration;
-use utopia_queue::Worker;
+use utopia_queue::{Delivery, Limits, Worker};
 
-let worker = Worker::connect("nats://user:password@nats:4222", "v1-analytics").await?;
+let worker = Worker::connect("nats://user:password@nats:4222", "v1-executions").await?;
+let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
-loop {
-    let deliveries = worker.receive(100, Duration::from_secs(5)).await?;
-    let held: Vec<_> = deliveries.iter().collect();
-    let written = worker.hold(&held, async { /* write each delivery.envelope.payload */ true }).await;
+worker
+    .work(Limits { concurrency: 6, batch: 1 }, stop, async |deliveries: &[Delivery]| {
+        // Process deliveries[0].envelope.payload.
+        [Ok(())]
+    })
+    .await?;
+```
 
-    for delivery in deliveries {
-        if written {
-            worker.commit(delivery).await?;
-        } else {
-            worker.reject(delivery, false).await?;
-        }
-    }
-}
+## Work in batches
+
+A `batch` over 1 gives a call up to that many messages, for work that is cheaper done together, such as one insert for many rows. A call never waits for a batch to fill: it takes what has arrived, so a quiet queue gets calls of one message and a backlog gets full ones. Each message still has its own result, so one bad message fails alone, and a result left out retries its message.
+
+```rust
+use utopia_queue::{Delivery, Limits, Worker};
+
+worker
+    .work(Limits { concurrency: 2, batch: 1_000 }, stop, async |deliveries: &[Delivery]| {
+        // Write every delivery.envelope.payload in one insert.
+        vec![Ok(()); deliveries.len()]
+    })
+    .await?;
 ```
 
 ## Give up on a message
@@ -45,7 +53,10 @@ loop {
 A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.
 
 ```rust
-worker.reject(delivery, true).await?;
+use utopia_queue::Failure;
+
+// The handler's result for the message:
+Err(Failure::Permanent)
 ```
 
 ## Metrics

@@ -2,28 +2,22 @@ A worker in Rust takes messages from the same NATS JetStream queue as the `utopi
 
 ## Work a queue
 
-Connect with the queue's `nats://` DSN and name the queue. Hold the messages while the work runs, so none goes back to another worker before it ends, then commit what was done and reject what failed. A rejected message comes back on the queue's backoff.
+Connect with the queue's `nats://` DSN, name the queue, and give `work` a handler. Each call gets the messages it is to process and returns one result per message, in order: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. `concurrency` calls run at once, and each call's messages are held while it runs, so none goes back to another worker before it ends. Once `stop` completes, `work` lets the running calls finish, settles their messages and returns.
 
 ```
-use std::time::Duration;
-use utopia_queue::Worker;
+use utopia_queue::{Delivery, Limits, Worker};
 
 # async fn run() -> utopia_queue::Result<()> {
-let worker = Worker::connect("nats://user:password@nats:4222", "v1-analytics").await?;
+let worker = Worker::connect("nats://user:password@nats:4222", "v1-executions").await?;
+let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
-loop {
-    let deliveries = worker.receive(100, Duration::from_secs(5)).await?;
-    let held: Vec<_> = deliveries.iter().collect();
-    let written = worker.hold(&held, async { /* write each delivery.envelope.payload */ true }).await;
-
-    for delivery in deliveries {
-        if written {
-            worker.commit(delivery).await?;
-        } else {
-            worker.reject(delivery, false).await?;
-        }
-    }
-}
+worker
+    .work(Limits { concurrency: 6, batch: 1 }, stop, async |deliveries: &[Delivery]| {
+        // Process deliveries[0].envelope.payload.
+        [Ok(())]
+    })
+    .await?;
+# Ok(())
 # }
 ```
 
@@ -34,29 +28,49 @@ use Utopia\Queue\Broker\Nats;
 use Utopia\Queue\Consumer;
 use Utopia\Queue\Message;
 
-$consumer = fn (): Consumer => Nats::fromDSN(new DSN('nats://user:password@nats:4222'), 'worker-analytics');
+$consumer = fn (): Consumer => Nats::fromDSN(new DSN('nats://user:password@nats:4222'), 'worker-executions');
 $server = new Queue\Server(new Queue\Adapter\Swoole($consumer, workerNum: 1));
 
 $server
-    ->job('v1-analytics', 6)
+    ->job('v1-executions', 6)
     ->inject('message')
     ->action(function (Message $message) {
-        // Write $message->getPayload(). A throw rejects it.
+        // Process $message->getPayload(). A throw rejects it.
     });
 
 $server->start();
 ```
+
+## Work in batches
+
+A `batch` over 1 gives a call up to that many messages, for work that is cheaper done together, such as one insert for many rows. A call never waits for a batch to fill: it takes what has arrived, so a quiet queue gets calls of one message and a backlog gets full ones. Each message still has its own result, so one bad message fails alone, and a result left out retries its message.
+
+```
+use utopia_queue::{Delivery, Limits, Worker};
+
+# async fn run(worker: Worker, stop: impl Future) -> utopia_queue::Result<()> {
+worker
+    .work(Limits { concurrency: 2, batch: 1_000 }, stop, async |deliveries: &[Delivery]| {
+        // Write every delivery.envelope.payload in one insert.
+        vec![Ok(()); deliveries.len()]
+    })
+    .await?;
+# Ok(())
+# }
+```
+
+PHP has no batch: each call is one message.
 
 ## Give up on a message
 
 A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.
 
 ```
-use utopia_queue::{Delivery, Worker};
+use utopia_queue::Failure;
 
-# async fn settle(worker: &Worker, delivery: Delivery) -> utopia_queue::Result<()> {
-worker.reject(delivery, true).await?;
-# Ok(())
+# fn result() -> Result<(), Failure> {
+// The handler's result for the message:
+Err(Failure::Permanent)
 # }
 ```
 

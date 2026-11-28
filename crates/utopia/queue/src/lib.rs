@@ -20,6 +20,7 @@
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
 mod metrics;
+mod work;
 
 use std::time::{Duration, Instant};
 
@@ -34,6 +35,7 @@ use serde::Deserialize;
 use utopia_dsn::Dsn;
 
 use crate::metrics::Metrics;
+pub use crate::work::{Failure, Limits};
 
 /// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
 const CONSUMER: &str = "worker";
