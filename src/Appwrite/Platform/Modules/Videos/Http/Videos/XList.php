@@ -88,9 +88,12 @@ class XList extends Base
             }
 
             $videoId = $cursor->getValue();
-            $cursorDocument = ($isAPIKey || $isPrivilegedUser)
-                ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
-                : $dbForProject->getDocument('videos', $videoId);
+            $cursorDocument = $dbForProject->skipFilters(
+                fn () => ($isAPIKey || $isPrivilegedUser)
+                    ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
+                    : $dbForProject->getDocument('videos', $videoId),
+                APP_VIDEOS_SUBQUERIES,
+            );
 
             if ($cursorDocument->isEmpty()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Video '{$videoId}' for the 'cursor' value not found.");
@@ -102,13 +105,21 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
+            // A listed video comes back without its renditions and captions
+            // lists, which would cost two queries for every row on the page.
             if ($isAPIKey || $isPrivilegedUser) {
-                $videos = $authorization->skip(fn () => $dbForProject->find('videos', $queries));
+                $videos = $authorization->skip(fn () => $dbForProject->skipFilters(
+                    fn () => $dbForProject->find('videos', $queries),
+                    APP_VIDEOS_SUBQUERIES,
+                ));
                 $total = $includeTotal
                     ? $authorization->skip(fn () => $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT))
                     : 0;
             } else {
-                $videos = $dbForProject->find('videos', $queries);
+                $videos = $dbForProject->skipFilters(
+                    fn () => $dbForProject->find('videos', $queries),
+                    APP_VIDEOS_SUBQUERIES,
+                );
                 $total = $includeTotal
                     ? $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT)
                     : 0;

@@ -315,7 +315,9 @@ class StatsResources extends Action
             return [];
         }
 
-        $this->foreachDocument($dbForProject, 'videos', [], function (Document $video) use ($dbForProject, &$gauges): void {
+        // Only each video's id is used, so the rows are read without their
+        // renditions and captions lists.
+        $measure = function (Document $video) use ($dbForProject, &$gauges): void {
             try {
                 $storage = $this->videoStorage($dbForProject, [
                     Query::equal('videoInternalId', [$video->getSequence()]),
@@ -326,7 +328,12 @@ class StatsResources extends Action
             }
 
             $gauges[] = ['metric' => METRIC_VIDEOS_STORAGE, 'value' => $storage, 'service' => 'videos', 'resourceType' => 'video', 'resourceId' => $video->getId(), 'resourceInternalId' => (string) $video->getSequence()];
-        });
+        };
+
+        $dbForProject->skipFilters(
+            fn () => $this->foreachDocument($dbForProject, 'videos', [], $measure),
+            APP_VIDEOS_SUBQUERIES,
+        );
 
         return $gauges;
     }

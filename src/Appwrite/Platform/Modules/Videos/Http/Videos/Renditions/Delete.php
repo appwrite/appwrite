@@ -86,7 +86,10 @@ class Delete extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+        $rendition = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($rendition->isEmpty() || $rendition->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);

@@ -479,24 +479,54 @@ abstract class Base extends Action
     }
 
     /**
+     * Playback reads its nested lists (a video's renditions and captions, a
+     * rendition's or caption's segments) only when this is true. Off until
+     * every Cloud host has the columns. A missing list always falls back to
+     * the query, so this is safe to turn on before a host is migrated.
+     */
+    public const bool SUBQUERIES = false;
+
+    /**
+     * Runs a read whose caller uses a nested list. With the switch off the
+     * video filters are skipped like in every other read: the list is null
+     * and the caller runs its own query.
+     *
+     * @param callable(): Document $read
+     */
+    protected static function nested(Database $dbForProject, callable $read): Document
+    {
+        return static::SUBQUERIES
+            ? $read()
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
+    }
+
+    /**
      * Loads a video enforcing document `$permissions` for sessions.
      *
      * Privileged users and API keys skip authorization. Empty → VIDEO_NOT_FOUND.
      * Static so play routes and the shared response-cache hook in
      * `app/controllers/shared/api.php` share the same check.
+     *
+     * The video comes back without its renditions and captions lists unless
+     * `$nested` is set. Only the master manifests read them.
      */
     public static function getAuthorizedVideo(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
-        string $videoId
+        string $videoId,
+        bool $nested = false
     ): Document {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
 
-        $video = ($isAPIKey || $isPrivilegedUser)
+        $read = fn () => ($isAPIKey || $isPrivilegedUser)
             ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
             : $dbForProject->getDocument('videos', $videoId);
+
+        $video = $nested
+            ? self::nested($dbForProject, $read)
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
 
         if ($video->isEmpty()) {
             throw new Exception(Exception::VIDEO_NOT_FOUND);
@@ -605,11 +635,18 @@ abstract class Base extends Action
         Document $project,
         Document $rendition
     ): void {
-        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()));
+        // The delete reads the row first; skipped, it does not load every segment.
+        $deleted = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video rendition from DB');
         }
+
+        // The video carries its renditions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $rendition->getAttribute('videoId', ''));
 
         $publisherForDeletes->enqueue(new DeleteMessage(
             project: $project,
