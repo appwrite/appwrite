@@ -1,4 +1,4 @@
-//! [`Worker::work`]: a queue worked by a handler, one message per call.
+//! [`Worker::consume`]: a queue consumed by a handler, one message per call.
 
 use std::time::Duration;
 
@@ -29,11 +29,11 @@ impl Worker {
     /// ack wait. [`batched`](crate::batched) turns a [`Batch`](crate::Batch) into a handler.
     ///
     /// Once `stop` completes, the worker receives nothing more, lets the calls running finish,
-    /// settles their messages and returns. A receive that fails ends the work the same way,
+    /// settles their messages and returns. A receive that fails ends consuming the same way,
     /// returning the error once the running calls are settled.
     ///
     /// PHP: `Utopia\Queue\Server::job($queue, coroutines: $concurrency)`.
-    pub async fn work(
+    pub async fn consume(
         &self,
         concurrency: usize,
         stop: impl Future,

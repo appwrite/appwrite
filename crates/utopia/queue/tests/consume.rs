@@ -1,11 +1,11 @@
-//! [`Worker::work`] and [`batched`](utopia_queue::batched) against a real JetStream server, on a queue provisioned as `Broker\Nats`
+//! [`Worker::consume`] and [`batched`](utopia_queue::batched) against a real JetStream server, on a queue provisioned as `Broker\Nats`
 //! provisions it.
 //!
 //! Needs a JetStream server, so it does not run by default:
 //!
 //! ```sh
 //! docker run -d --rm -p 4222:4222 nats:2.12-alpine --jetstream
-//! NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue --test work -- --ignored
+//! NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue --test consume -- --ignored
 //! ```
 
 use std::sync::Mutex;
@@ -18,7 +18,7 @@ use utopia_queue::{Batch, Delivery, Failure, Flushed, Worker, batched};
 /// A queue whose consumer gives each delivery `ack_wait` and retries on the same backoff.
 async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
     let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").expect("NATS_URL")).await.unwrap());
-    let queue = format!("work-{name}-{}", std::process::id());
+    let queue = format!("consume-{name}-{}", std::process::id());
     let _ = js.delete_stream(format!("Q_{}", queue.to_uppercase())).await;
     let stream = js
         .create_stream(stream::Config {
@@ -92,7 +92,7 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
         ended.lock().unwrap().push(number(delivery));
         Ok(())
     };
-    worker.work(2, until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
+    worker.consume(2, until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
 
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
@@ -117,7 +117,7 @@ async fn each_message_is_settled_by_its_result() {
             _ => Ok(()),
         }
     };
-    worker.work(3, until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
+    worker.consume(3, until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
 
     let mut calls = calls.into_inner().unwrap();
     calls.sort();
@@ -140,7 +140,7 @@ async fn a_lone_message_is_handed_over_at_once() {
         *called.lock().unwrap() = Some(started.elapsed());
         Ok(())
     };
-    worker.work(10, until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
+    worker.consume(10, until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
 
     let called = called.into_inner().unwrap().unwrap();
     assert!(called < Duration::from_millis(100), "called after {called:?}");
@@ -160,10 +160,10 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
-    worker.work(1, until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
+    worker.consume(1, until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
-    assert!(ran >= Duration::from_millis(1_500), "work returned after {ran:?}, before the call ended");
+    assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
     assert_eq!(left(&stream, &queue).await, (0, 0), "the call's message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
@@ -182,7 +182,7 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
         Ok(())
     };
     // A second slot free to take the message, were it redelivered.
-    worker.work(2, tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
+    worker.consume(2, tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
@@ -246,7 +246,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let written = Mutex::new(Vec::new());
 
     let handler = batched(Duration::from_millis(500), || Recorder::new(&written, 0));
-    worker.work(10, until(|| written.lock().unwrap().len() == 2), handler).await.unwrap();
+    worker.consume(10, until(|| written.lock().unwrap().len() == 2), handler).await.unwrap();
 
     let written = written.into_inner().unwrap();
     let mut first = written[0].0.clone();
@@ -269,7 +269,7 @@ async fn a_full_batch_is_written_at_once() {
 
     let handler = batched(Duration::from_secs(10), || Recorder::new(&written, 2));
     let stop = until(|| written.lock().unwrap().len() == 2);
-    worker.work(10, stop, handler).await.unwrap();
+    worker.consume(10, stop, handler).await.unwrap();
 
     let written = written.into_inner().unwrap();
     assert_eq!(written.iter().map(|(numbers, _)| numbers.len()).collect::<Vec<_>>(), [2, 2], "{written:?}");
