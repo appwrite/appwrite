@@ -19,8 +19,9 @@ pub struct Consume {
     pub concurrency: usize,
     /// Messages held ahead of the running calls, so one that ends finds the next waiting rather
     /// than asking the server for it (`Server::job()`'s `prefetch`). It saves a round trip per
-    /// call, so it pays only when a call is about as quick as one: 0 for anything slow, about
-    /// `concurrency` for quick handlers and [`batched`](crate::batched) ones. Held messages
+    /// call, so it pays only when a call is about as quick as one: about `concurrency` for quick
+    /// handlers, 0 for slow ones and for [`batched`](crate::batched), whose calls only wait for
+    /// their batch, so that `concurrency` already is the buffer. Held messages
     /// count against the consumer's maxAckPending, which every worker on the queue shares, and
     /// a stop runs them before it returns.
     pub prefetch: usize,

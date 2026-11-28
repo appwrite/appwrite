@@ -41,7 +41,7 @@ worker
 | --- | --- |
 | Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
 | Quick, about a round trip | About `concurrency` |
-| [`batched`](#consume-in-batches) | About `concurrency` |
+| [`batched`](#consume-in-batches) | 0. A call only waits for its batch, so `concurrency` already is the buffer: make it at least twice the largest batch, so the next fills while one is written. |
 
 Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
 
@@ -72,7 +72,7 @@ impl Batch for Rows {
     }
 }
 
-let consume = Consume { concurrency: 5_000, prefetch: 5_000 };
+let consume = Consume { concurrency: 2_000, prefetch: 0 };
 worker.consume(consume, stop, batched(Duration::from_millis(500), Rows::default)).await?;
 ```
 
