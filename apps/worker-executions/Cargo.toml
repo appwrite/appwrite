@@ -25,6 +25,7 @@ serde_json = { version = "1", features = ["raw_value", "preserve_order", "float_
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "time"] }
 utopia-database = { path = "../../crates/utopia/database" }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue" }
 # Without its Sentry transport: the worker writes its spans to stdout.
 utopia-span = { path = "../../crates/utopia/span", default-features = false }

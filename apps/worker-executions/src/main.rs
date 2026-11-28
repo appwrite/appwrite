@@ -37,20 +37,17 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 use php_std::encoding::rawurlencode;
-use serde_json::{Map, Value};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 use utopia_dsn::Dsn;
+use utopia_query::Value;
+use utopia_query::builder::{ClickHouse as Builder, Format};
 use utopia_queue::{Delivery, Worker};
 use utopia_span::{Failure, Level, Span, Stdout};
 
-use crate::snapshot::Versions;
+use crate::snapshot::{Row, Versions};
 
 /// `Store::TABLE`.
 const TABLE: &str = "executions";
-/// `Store::COLUMNS`, the order of the insert.
-const COLUMNS: &str = "projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, \
-    resourceInternalId, resourceId, resourceType, deploymentInternalId, deploymentId, trigger, status, \
-    responseStatusCode, duration, requestMethod, requestPath, document, expiresAt, deleted, version";
 /// How long a batch keeps receiving after its first message: the window the PHP worker's
 /// ClickHouse insert buffer held snapshots for. A new execution is readable after about this
 /// long, plus the queue's top-up (250 ms) when it arrives at the window's end. Messages wait
@@ -165,7 +162,7 @@ async fn connect() -> Result<(ClickHouse, Worker, Signal), String> {
 #[derive(Default)]
 struct Batch {
     held: Vec<Delivery>,
-    rows: Vec<Map<String, Value>>,
+    rows: Vec<Row>,
     since: Option<Instant>,
 }
 
@@ -225,7 +222,7 @@ async fn write(worker: &Worker, clickhouse: &ClickHouse, batch: Batch) {
         // The batch is a retry if any of it is: the sampler writes retries.
         .set("message.attempt", batch.held.iter().map(attempt).max().unwrap_or(1));
     let held: Vec<&Delivery> = batch.held.iter().collect();
-    let inserted = match worker.hold(&held, clickhouse.insert(&batch.rows)).await {
+    let inserted = match worker.hold(&held, clickhouse.insert(batch.rows)).await {
         Ok(()) => {
             insert.finish();
             true
@@ -296,25 +293,25 @@ impl ClickHouse {
         })
     }
 
-    /// One `INSERT … FORMAT JSONEachRow` of every row, written at once rather than through
-    /// ClickHouse's insert buffer: the batch already is the buffer. A failure comes back with its
-    /// type, for the span's `error.type`. PHP: `Store::insertRows()`.
-    async fn insert(&self, rows: &[Map<String, Value>]) -> Result<(), (&'static str, String)> {
-        let mut body = Vec::new();
-        for row in rows {
-            serde_json::to_writer(&mut body, row).map_err(|error| ("serde_json::Error", error.to_string()))?;
-            body.push(b'\n');
-        }
-
-        let query = format!("INSERT INTO `{}`.`{TABLE}` ({COLUMNS}) FORMAT JSONEachRow", self.database);
-        let request =
-            hyper::Request::post(format!("{}?query={}&async_insert=0", self.url, rawurlencode(query.as_bytes())))
-                .header("Content-Type", "application/x-ndjson")
-                .header("X-ClickHouse-Database", &self.database)
-                .header("X-ClickHouse-User", &self.user)
-                .header("X-ClickHouse-Key", &self.password)
-                .body(Full::new(Bytes::from(body)))
-                .map_err(|error| ("hyper::Error", error.to_string()))?;
+    /// One `INSERT … FORMAT JSONEachRow` of every row, its columns the rows' keys, written at
+    /// once rather than through ClickHouse's insert buffer: the batch already is the buffer. A
+    /// failure comes back with its type, for the span's `error.type`. PHP: `Store::insertRows()`.
+    async fn insert(&self, rows: Vec<Row>) -> Result<(), (&'static str, String)> {
+        let insert = Builder::new()
+            .from(format!("{}.{TABLE}", self.database), "")
+            .bulk_insert(Format::JSONEachRow, rows.into_iter().map(Value::Array), Vec::new())
+            .map_err(|error| ("utopia_query::Error", error.to_string()))?;
+        let request = hyper::Request::post(format!(
+            "{}?query={}&async_insert=0",
+            self.url,
+            rawurlencode(insert.query.as_bytes())
+        ))
+        .header("Content-Type", "application/x-ndjson")
+        .header("X-ClickHouse-Database", &self.database)
+        .header("X-ClickHouse-User", &self.user)
+        .header("X-ClickHouse-Key", &self.password)
+        .body(Full::new(Bytes::from(insert.body.unwrap_or_default())))
+        .map_err(|error| ("hyper::Error", error.to_string()))?;
         let exchange = async {
             let response = self.http.request(request).await.map_err(|error| ("hyper::Error", cause(&error)))?;
             let status = response.status();
@@ -335,6 +332,7 @@ mod tests {
     use std::sync::Mutex;
 
     use async_nats::jetstream::{self, Context, consumer, stream};
+    use serde_json::Value;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 

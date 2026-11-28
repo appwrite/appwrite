@@ -11,8 +11,12 @@ use php_std::datetime::{DateTime, TzInfo};
 use php_std::format::{dval_to_lval, str_to_int};
 use php_std::json::{self, Flags};
 use php_std::{Array, ArrayKey, Str, Value};
-use serde_json::{Map, Value as Json, json};
+use serde_json::Value as Json;
 use utopia_database::datetime;
+use utopia_query::IntoValue;
+
+/// A row of the `executions` table, keyed by column in the order of the insert.
+pub type Row = utopia_query::Array;
 
 /// `Store::VERSION_SHIFT`: the rank is the version's top bits.
 const VERSION_SHIFT: u32 = 60;
@@ -31,14 +35,14 @@ fn rank(status: &str) -> usize {
 
 /// The versions given so far, per rank (`Store::$lastVersions`).
 #[derive(Default)]
-pub struct Versions([u64; DELETE_RANK + 1]);
+pub struct Versions([i64; DELETE_RANK + 1]);
 
 impl Versions {
     /// The rank over the time in microseconds, and later than any this process gave the rank
     /// before. PHP: `Store::nextVersion()`.
-    fn next(&mut self, rank: usize) -> u64 {
-        let micros = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_micros() as u64);
-        let version = ((rank as u64) << VERSION_SHIFT) + micros;
+    fn next(&mut self, rank: usize) -> i64 {
+        let micros = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_micros() as i64);
+        let version = ((rank as i64) << VERSION_SHIFT) + micros;
         self.0[rank] = version.max(self.0[rank] + 1);
         self.0[rank]
     }
@@ -47,7 +51,7 @@ impl Versions {
 /// The rows a message writes, or why it can write none: retrying will not change that.
 ///
 /// PHP: `Workers\Executions::action()`, then `Store::upsertMany()` or `Store::delete()`.
-pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<Vec<Map<String, Json>>, String> {
+pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<Vec<Row>, String> {
     // As the PHP worker has it, from `json_decode($body, true)`: an empty object is an empty array.
     let body = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
     let payload = match json::decode(&body, Some(true), json::DEFAULT_DEPTH, Flags::NONE) {
@@ -117,7 +121,7 @@ fn snapshot(
     deleted: bool,
     retention: i64,
     versions: &mut Versions,
-) -> Result<Map<String, Json>, String> {
+) -> Result<Row, String> {
     let created_at = match present(execution.get_str("$createdAt"))? {
         Some(created_at) => created_at,
         None => {
@@ -158,34 +162,34 @@ fn snapshot(
         .map_err(|error| error.message().to_string())?;
     let version = versions.next(if deleted { DELETE_RANK } else { rank(&status) });
 
-    let row = json!({
-        "projectId": project,
-        "id": attribute("$id")?,
-        "createdAt": date(&created_at)?,
-        "updatedAt": date(&updated_at)?,
-        "sequence": sequence,
-        "permissions": permissions,
-        "readRoles": read_roles,
-        "resourceInternalId": attribute("resourceInternalId")?,
-        "resourceId": attribute("resourceId")?,
-        "resourceType": attribute("resourceType")?,
-        "deploymentInternalId": attribute("deploymentInternalId")?,
-        "deploymentId": attribute("deploymentId")?,
-        "trigger": attribute("trigger")?,
-        "status": status,
-        "responseStatusCode": int(execution.get_str("responseStatusCode")),
-        "duration": execution.get_str("duration").map_or(0.0, Value::to_double),
-        "requestMethod": attribute("requestMethod")?,
-        "requestPath": attribute("requestPath")?,
-        "document": document,
-        "expiresAt": expires_at(&created_at, deleted, retention),
-        "deleted": u8::from(deleted),
-        "version": version,
-    });
-    match row {
-        Json::Object(row) => Ok(row),
-        _ => unreachable!("json! of an object literal is an object"),
-    }
+    let row = [
+        ("projectId", project.into_value()),
+        ("id", attribute("$id")?.into_value()),
+        ("createdAt", date(&created_at)?.into_value()),
+        ("updatedAt", date(&updated_at)?.into_value()),
+        ("sequence", sequence.into_value()),
+        (
+            "permissions",
+            utopia_query::list(permissions.iter().map(|permission| permission.as_str().into_value())).into_value(),
+        ),
+        ("readRoles", utopia_query::list(read_roles.into_iter().map(IntoValue::into_value)).into_value()),
+        ("resourceInternalId", attribute("resourceInternalId")?.into_value()),
+        ("resourceId", attribute("resourceId")?.into_value()),
+        ("resourceType", attribute("resourceType")?.into_value()),
+        ("deploymentInternalId", attribute("deploymentInternalId")?.into_value()),
+        ("deploymentId", attribute("deploymentId")?.into_value()),
+        ("trigger", attribute("trigger")?.into_value()),
+        ("status", status.into_value()),
+        ("responseStatusCode", int(execution.get_str("responseStatusCode")).into_value()),
+        ("duration", execution.get_str("duration").map_or(0.0, Value::to_double).into_value()),
+        ("requestMethod", attribute("requestMethod")?.into_value()),
+        ("requestPath", attribute("requestPath")?.into_value()),
+        ("document", document.into_value()),
+        ("expiresAt", expires_at(&created_at, deleted, retention).into_value()),
+        ("deleted", i64::from(deleted).into_value()),
+        ("version", version.into_value()),
+    ];
+    Ok(row.into_iter().map(|(column, value)| (ArrayKey::from(column), value)).collect())
 }
 
 /// A timestamp attribute, or `None` where PHP's `=== null || === ''` gives it a default.
@@ -275,14 +279,22 @@ fn int(value: Option<&Value>) -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Map, json};
+
     use super::*;
 
     const RETENTION: i64 = 1_209_600;
 
+    /// The row as the insert's body carries it.
+    fn decoded(row: Row) -> Map<String, Json> {
+        let line = json::encode(&utopia_query::Value::Array(row), Flags::NONE, json::DEFAULT_DEPTH).unwrap();
+        serde_json::from_str(&line).unwrap()
+    }
+
     fn one(payload: Json) -> Map<String, Json> {
         let mut rows = rows(&payload, RETENTION, &mut Versions::default()).unwrap();
         assert_eq!(rows.len(), 1);
-        rows.remove(0)
+        decoded(rows.remove(0))
     }
 
     fn execution(status: &str) -> Json {
@@ -347,18 +359,14 @@ mod tests {
     fn a_later_status_outranks_an_earlier_one_written_after_it() {
         let mut versions = Versions::default();
         let payload = |status| json!({"project": {"$id": "p1"}, "execution": execution(status)});
-        let completed = &rows(&payload("completed"), RETENTION, &mut versions).unwrap()[0];
-        let processing = &rows(&payload("processing"), RETENTION, &mut versions).unwrap()[0];
-        let deleted = &rows(
-            &json!({"operation": "delete", "project": {"$id": "p1"}, "execution": execution("waiting")}),
-            RETENTION,
-            &mut versions,
-        )
-        .unwrap()[0];
+        let mut row = |payload: Json| decoded(rows(&payload, RETENTION, &mut versions).unwrap().remove(0));
+        let completed = row(payload("completed"));
+        let processing = row(payload("processing"));
+        let deleted = row(json!({"operation": "delete", "project": {"$id": "p1"}, "execution": execution("waiting")}));
 
         let version = |row: &Map<String, Json>| row["version"].as_u64().unwrap();
-        assert!(version(completed) > version(processing));
-        assert!(version(deleted) > version(completed));
+        assert!(version(&completed) > version(&processing));
+        assert!(version(&deleted) > version(&completed));
         assert_eq!(deleted["deleted"], 1);
     }
 
@@ -371,7 +379,7 @@ mod tests {
         )
         .unwrap();
 
-        let statuses: Vec<&Json> = rows.iter().map(|row| &row["status"]).collect();
+        let statuses: Vec<Json> = rows.into_iter().map(|row| decoded(row)["status"].clone()).collect();
         assert_eq!(statuses, ["waiting", "failed"]);
     }
 
