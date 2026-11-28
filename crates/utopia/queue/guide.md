@@ -105,8 +105,27 @@ use Utopia\Queue\PermanentFailure;
 throw new PermanentFailure('The region is not configured');
 ```
 
+## Provision a queue
+
+`connect` provisions the queue before it consumes, as `Broker\Nats` does on a PHP worker's first receive: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query is read as `Broker\Nats::fromDSN()` reads it (`ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending`, `maxWaiting`), and anything else in it is refused. Given the same DSN, a Rust worker and a PHP one write the same configuration, so a DSN change reaches the queue when either restarts.
+
+A configuration built some other way goes to `join` as a `Provision`:
+
+```
+use std::time::Duration;
+use utopia_queue::{Provision, Worker};
+
+# async fn run(js: async_nats::jetstream::Context) -> utopia_queue::Result<()> {
+let provision = Provision { ack_wait: Duration::from_secs(120), max_deliver: 10, replicas: 3, ..Default::default() };
+let worker = Worker::join(js, "v1-mails", &provision).await?;
+# Ok(())
+# }
+```
+
+A stream that another queue's name maps to is refused rather than rewritten.
+
 ## What stays in PHP
 
-The worker joins the `worker` consumer that `Broker\Nats` provisions, and waits for it if it starts first. It reads the redelivery budget and backoff from that consumer. Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery `Broker\Nats` provisions, is dead-lettered on arrival.
+Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.
 
-Provisioning, the max-deliveries advisory and `reap()` stay with the PHP workers.
+The max-deliveries advisory and `reap()` stay with the PHP workers.
