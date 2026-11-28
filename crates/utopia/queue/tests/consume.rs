@@ -1,5 +1,5 @@
-//! [`Worker::consume`] and [`Worker::consume_batch`] against a real JetStream server, on a queue provisioned as `Broker\Nats`
-//! provisions it.
+//! [`Worker::consume`] and [`Worker::consume_batch`] against a real JetStream server, on a queue the
+//! worker provisions as `Broker\Nats` does.
 //!
 //! Needs a JetStream server, so it does not run by default:
 //!
@@ -14,33 +14,20 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Worker};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
 
-/// A queue whose consumer gives each delivery `ack_wait` and retries on the same backoff.
-async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
+/// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
+/// retries on the same backoff.
+async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream, Worker) {
     let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").expect("NATS_URL")).await.unwrap());
     let queue = format!("consume-{name}-{}", std::process::id());
-    let _ = js.delete_stream(format!("Q_{}", queue.to_uppercase())).await;
-    let stream = js
-        .create_stream(stream::Config {
-            name: format!("Q_{}", queue.to_uppercase()),
-            subjects: vec![format!("q.{queue}.normal"), format!("q.{queue}.dead.>")],
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    stream
-        .create_consumer(consumer::pull::Config {
-            durable_name: Some("worker".into()),
-            filter_subject: format!("q.{queue}.normal"),
-            ack_policy: consumer::AckPolicy::Explicit,
-            max_deliver: 3,
-            backoff: vec![ack_wait],
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    (js, queue, stream)
+    let stream = format!("Q_{}", queue.to_uppercase());
+    let _ = js.delete_stream(&stream).await;
+    let _ = js.delete_stream(format!("{stream}_DEAD")).await;
+    let provision = Provision { ack_wait, max_deliver: 3, backoff: Some(vec![ack_wait]), ..Default::default() };
+    let worker = Worker::join(js.clone(), &queue, &provision).await.unwrap();
+    let stream = js.get_stream(&stream).await.unwrap();
+    (js, queue, stream, worker)
 }
 
 /// Publishes messages numbered `0..count` in the envelope `Broker\Nats` writes.
@@ -64,22 +51,19 @@ async fn until(done: impl Fn() -> bool) {
 }
 
 /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
-async fn left(stream: &stream::Stream, queue: &str) -> (u64, u64) {
-    let mut worker: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
+async fn left(js: &Context, queue: &str) -> (u64, u64) {
+    let stream = format!("Q_{}", queue.to_uppercase());
+    let mut worker: consumer::PullConsumer = js.get_consumer_from_stream("worker", &stream).await.unwrap();
     let info = worker.info().await.unwrap();
-    let mut dead: consumer::PullConsumer = stream
-        .create_consumer(consumer::pull::Config { filter_subject: format!("q.{queue}.dead.>"), ..Default::default() })
-        .await
-        .unwrap();
-    (info.num_pending + info.num_ack_pending as u64, dead.info().await.unwrap().num_pending)
+    let dead = js.get_stream(format!("{stream}_DEAD")).await.unwrap().cached_info().state.messages;
+    (info.num_pending + info.num_ack_pending as u64, dead)
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_task_queue_fills_each_slot_as_it_frees() {
-    let (js, queue, stream) = queue("tasks", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("tasks", Duration::from_secs(30)).await;
     publish(&js, &queue, 3).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let (started, ended, running, most) =
         (Mutex::new(Vec::new()), Mutex::new(Vec::new()), AtomicUsize::new(0), AtomicUsize::new(0));
 
@@ -100,16 +84,15 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
 
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
-    assert_eq!(left(&stream, &queue).await, (0, 0), "every message is committed");
+    assert_eq!(left(&js, &queue).await, (0, 0), "every message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn each_message_is_settled_by_its_result() {
-    let (js, queue, stream) = queue("results", Duration::from_secs(1)).await;
+    let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let calls = Mutex::new(Vec::new());
 
     // 0 is committed, 1 given up on, and 2 retried once.
@@ -129,16 +112,15 @@ async fn each_message_is_settled_by_its_result() {
     let mut calls = calls.into_inner().unwrap();
     calls.sort();
     assert_eq!(calls, [0, 1, 2, 2], "only 2 comes back");
-    assert_eq!(left(&stream, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
+    assert_eq!(left(&js, &queue).await, (0, 1), "1 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_lone_message_is_handed_over_at_once() {
-    let (js, queue, stream) = queue("lone", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("lone", Duration::from_secs(30)).await;
     publish(&js, &queue, 1).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let called = Mutex::new(None);
 
     // Room for ten: the receive takes the one waiting without waiting for more.
@@ -160,9 +142,8 @@ async fn a_lone_message_is_handed_over_at_once() {
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
-    let (js, queue, stream) = queue("stop", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("stop", Duration::from_secs(30)).await;
     publish(&js, &queue, 1).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let started = Mutex::new(None);
 
     let handler = async |_: &Delivery| {
@@ -177,16 +158,15 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
-    assert_eq!(left(&stream, &queue).await, (0, 0), "the call's message is committed");
+    assert_eq!(left(&js, &queue).await, (0, 0), "the call's message is committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
-    let (js, queue, stream) = queue("long", Duration::from_secs(1)).await;
+    let (js, queue, stream, worker) = queue("long", Duration::from_secs(1)).await;
     publish(&js, &queue, 1).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let calls = AtomicUsize::new(0);
 
     let handler = async |_: &Delivery| {
@@ -203,15 +183,14 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
     assert_eq!(consumer.info().await.unwrap().num_redelivered, 0);
-    assert_eq!(left(&stream, &queue).await, (0, 0));
+    assert_eq!(left(&js, &queue).await, (0, 0));
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_quiet_queue_is_served_by_one_open_request() {
-    let (js, queue, stream) = queue("quiet", Duration::from_secs(30)).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let (js, queue, stream, worker) = queue("quiet", Duration::from_secs(30)).await;
     // Every pull request the worker sends, as the server receives it.
     let client = async_nats::connect(std::env::var("NATS_URL").unwrap()).await.unwrap();
     let name = stream.cached_info().config.name.clone();
@@ -241,7 +220,7 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
         sent += 1;
     }
     assert!(sent <= 2, "{sent} pull requests for five messages");
-    assert_eq!(left(&stream, &queue).await, (0, 0));
+    assert_eq!(left(&js, &queue).await, (0, 0));
     js.delete_stream(name.as_str()).await.unwrap();
 }
 
@@ -249,9 +228,8 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_prefetched_message_is_held_while_it_waits() {
     // Each message waits behind the one before for longer than the ack wait.
-    let (js, queue, stream) = queue("prefetch", Duration::from_secs(1)).await;
+    let (js, queue, stream, worker) = queue("prefetch", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let (calls, waiting) = (Mutex::new(Vec::new()), Mutex::new(None));
 
     let handler = async |delivery: &Delivery| {
@@ -270,16 +248,15 @@ async fn a_prefetched_message_is_held_while_it_waits() {
     assert_eq!(calls.into_inner().unwrap(), [0, 1, 2], "each ran once, in order");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
     assert_eq!(consumer.info().await.unwrap().num_redelivered, 0, "none came back while it waited");
-    assert_eq!(left(&stream, &queue).await, (0, 0));
+    assert_eq!(left(&js, &queue).await, (0, 0));
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn no_prefetch_takes_no_more_than_the_slots() {
-    let (js, queue, stream) = queue("slots", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("slots", Duration::from_secs(30)).await;
     publish(&js, &queue, 3).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let (calls, held) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
 
     let handler = async |_: &Delivery| {
@@ -293,7 +270,7 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 3), handler).await.unwrap();
 
     assert_eq!(held.into_inner().unwrap(), [1, 1, 1], "one message held at a time");
-    assert_eq!(left(&stream, &queue).await, (0, 0));
+    assert_eq!(left(&js, &queue).await, (0, 0));
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
@@ -354,9 +331,8 @@ impl Batch for Recorder<'_> {
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_batch_is_written_once_its_linger_ends() {
     // 2 comes back 1 s after its failed write.
-    let (js, queue, stream) = queue("linger", Duration::from_secs(1)).await;
+    let (js, queue, stream, worker) = queue("linger", Duration::from_secs(1)).await;
     publish(&js, &queue, 4).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
     let batches = Batches { linger: Duration::from_millis(500), size: 10 };
@@ -369,17 +345,16 @@ async fn a_batch_is_written_once_its_linger_ends() {
     assert_eq!(first, [1, 2, 3], "one write for the messages that arrived together, 0 refused by add");
     assert!(written[0].1 >= Duration::from_millis(500), "written {:?} after its first message", written[0].1);
     assert_eq!(written[1].0, [2], "only the message its write failed comes back");
-    assert_eq!(left(&stream, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
+    assert_eq!(left(&js, &queue).await, (0, 1), "0 is dead-lettered, the rest committed");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_full_batch_is_written_at_once() {
-    let (js, queue, stream) = queue("full", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("full", Duration::from_secs(30)).await;
     // 0 is refused, so 1 to 4 make two full batches.
     publish(&js, &queue, 5).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
     let batches = Batches { linger: Duration::from_secs(10), size: 10 };
@@ -395,9 +370,8 @@ async fn a_full_batch_is_written_at_once() {
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_batch_of_size_messages_is_written_at_once() {
-    let (js, queue, stream) = queue("size", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("size", Duration::from_secs(30)).await;
     publish(&js, &queue, 7).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
     let batches = Batches { linger: Duration::from_secs(10), size: 3 };
@@ -413,10 +387,9 @@ async fn a_batch_of_size_messages_is_written_at_once() {
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn one_batch_is_written_at_a_time() {
-    let (js, queue, stream) = queue("one-write", Duration::from_secs(30)).await;
+    let (js, queue, stream, worker) = queue("one-write", Duration::from_secs(30)).await;
     // 0 is refused, so 1 to 6 make six full batches of one.
     publish(&js, &queue, 7).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
     let batches = Batches { linger: Duration::from_secs(10), size: 10 };
@@ -431,9 +404,8 @@ async fn one_batch_is_written_at_a_time() {
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
-    let (js, queue, stream) = queue("batch-hold", Duration::from_secs(1)).await;
+    let (js, queue, stream, worker) = queue("batch-hold", Duration::from_secs(1)).await;
     publish(&js, &queue, 2).await;
-    let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
     let batches = Batches { linger: Duration::from_millis(2_500), size: 10 };
@@ -442,6 +414,6 @@ async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
 
     let written = written.into_inner().unwrap();
     assert_eq!(written[0].0, [1], "1 was not redelivered into its own batch while it waited");
-    assert_eq!(left(&stream, &queue).await, (0, 1), "nothing comes back after the write");
+    assert_eq!(left(&js, &queue).await, (0, 1), "nothing comes back after the write");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
