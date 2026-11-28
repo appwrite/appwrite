@@ -44,8 +44,6 @@ const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
 const CONTENT_TYPE: &str = "Content-Type";
 const WORK_SEQUENCE: &str = "Utopia-Queue-Work-Sequence";
 const WORK_TIME: &str = "Utopia-Queue-Work-Time";
-/// How long a receive waits for more once it has a message (`Broker\Nats::pull()`'s top-up).
-const TOP_UP: Duration = Duration::from_millis(250);
 /// How long a worker waits for a stream no publisher has created yet before asking again.
 const PROVISION_POLL: Duration = Duration::from_secs(5);
 
@@ -153,20 +151,19 @@ impl Worker {
 
     /// Up to `max` messages, waiting at most `expires` for the first.
     ///
-    /// The rest are only what arrives within a short top-up, as in `Broker\Nats::pull()`: a
-    /// batch the consumer's maxAckPending will not let fill would otherwise hold the first
-    /// messages, unextended, for all of `expires`.
+    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up: a receive
+    /// never waits for a batch to fill.
     ///
     /// A message no worker could read, or one on its spare delivery, is dead-lettered here and
     /// not returned, as `Broker\Nats` parks it.
     pub async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
         let mut deliveries = Vec::new();
-        self.fetch(1, expires, &mut deliveries).await?;
+        self.fetch(1, Some(expires), &mut deliveries).await?;
         if max > 1 && !deliveries.is_empty() {
-            self.fetch(max - 1, TOP_UP, &mut deliveries).await?;
+            self.fetch(max - 1, None, &mut deliveries).await?;
         }
         // The work starts when the caller has the batch, as PHP's starts when its job callback
-        // runs: the top-up wait counts as waiting, not as processing.
+        // runs.
         let now = Instant::now();
         for delivery in &mut deliveries {
             delivery.received = now;
@@ -175,8 +172,15 @@ impl Worker {
         Ok(deliveries)
     }
 
-    async fn fetch(&self, max: usize, expires: Duration, deliveries: &mut Vec<Delivery>) -> Result<()> {
-        let mut batch = self.consumer.fetch().max_messages(max).expires(expires).messages().await.map_err(nats)?;
+    /// Fetches up to `max`. With `expires`, waits that long for the first; without, takes what is
+    /// waiting and returns at once. A fetch sends `no_wait`, which with an expiry still waits for
+    /// a first message: the top-up must carry none, as `Utopia\NATS`'s `fetchEach()` sends it.
+    async fn fetch(&self, max: usize, expires: Option<Duration>, deliveries: &mut Vec<Delivery>) -> Result<()> {
+        let mut fetch = self.consumer.fetch().max_messages(max);
+        if let Some(expires) = expires {
+            fetch = fetch.expires(expires);
+        }
+        let mut batch = fetch.messages().await.map_err(nats)?;
         while let Some(message) = batch.next().await {
             let message = message.map_err(nats)?;
             let delivered = delivered(&message)?;
