@@ -46,7 +46,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format};
-use utopia_queue::{Batch, Delivery, Flushed, Worker, batched};
+use utopia_queue::{Batch, Consume, Delivery, Flushed, Worker, batched};
 use utopia_span::{Failure, Span, Stdout};
 
 use crate::snapshot::{Row, Versions};
@@ -56,11 +56,12 @@ const TABLE: &str = "executions";
 /// How long a batch waits for more messages after its first: the window the PHP worker's
 /// ClickHouse insert buffer (`_APP_EXECUTIONS_INSERT_BUFFER`) holds snapshots for.
 const LINGER: Duration = Duration::from_millis(500);
-/// Messages held at once, so the most one batch can collect. The consumer's maxAckPending caps
+/// Messages held at once, open and written batches together. The consumer's maxAckPending caps
 /// them further.
 const IN_FLIGHT: usize = 5_000;
-/// A batch with this many rows is written without waiting out its linger.
-const MOST_ROWS: usize = 5_000;
+/// A batch with this many rows is written without waiting out its linger: half of what is held,
+/// so the next batch fills while one is written.
+const MOST_ROWS: usize = IN_FLIGHT / 2;
 /// Nor one with this many bytes of documents, which carry an execution's logs and errors.
 const MOST_BYTES: usize = 16 << 20;
 /// The PHP store's HTTP timeout is 3 s per connection; a batch gets longer.
@@ -215,7 +216,8 @@ async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> uto
         first: false,
         attempt: 1,
     };
-    worker.consume(IN_FLIGHT, stop, batched(LINGER, batch)).await
+    // No prefetch: a call only waits for its batch, so the calls themselves are the buffer.
+    worker.consume(Consume { concurrency: IN_FLIGHT, prefetch: 0 }, stop, batched(LINGER, batch)).await
 }
 
 /// One insert's worth of executions: each message's rows, in the order they were added.
