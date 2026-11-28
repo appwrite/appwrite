@@ -196,6 +196,33 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('WHERE deleted = 0', $body);
     }
 
+    public function testRetentionCutoffReadsOnlyCreatedAtAndDeleted(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([['createdAt' => '2026-11-28 10:00:00.000000']])]);
+        $store = $this->store($client);
+
+        $cutoff = $store->retentionCutoff('project', '42', 'functions', 100);
+
+        $this->assertSame('2026-11-28 10:00:00.000000', $cutoff);
+        $this->assertCount(1, $client->requests);
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('argMax(source.createdAt, source.version) AS createdAt', $body);
+        $this->assertStringContainsString('argMax(source.deleted, source.version) AS deleted', $body);
+        $this->assertStringContainsString('source.resourceInternalId = {resourceInternalId:String}', $body);
+        $this->assertStringContainsString('source.resourceType = {resourceType:String}', $body);
+        $this->assertStringContainsString('WHERE deleted = 0', $body);
+        $this->assertStringContainsString('ORDER BY createdAt DESC', $body);
+        $this->assertStringContainsString('LIMIT 1 OFFSET 100', $body);
+        $this->assertStringNotContainsString('document', $body);
+    }
+
+    public function testRetentionCutoffIsNullWhenTheResourceKeepsFewerExecutions(): void
+    {
+        $store = $this->store(new CapturingClient([$this->jsonResponse([])]));
+
+        $this->assertNull($store->retentionCutoff('project', '42', 'functions', 100));
+    }
+
     public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
     {
         $client = new CapturingClient();
@@ -452,7 +479,7 @@ final class StoreTest extends TestCase
             insertBuffer: 1500,
         );
 
-        $store->upsert('project', new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'waiting']));
+        $store->upsert('project', new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'completed']));
         $store->delete('project', new Document(['$id' => 'first', 'resourceType' => 'functions']));
 
         $this->assertCount(2, $client->requests);
@@ -464,6 +491,34 @@ final class StoreTest extends TestCase
             $this->assertSame('0', $parameters['async_insert_use_adaptive_busy_timeout'] ?? null);
             $this->assertSame('1500', $parameters['async_insert_busy_timeout_max_ms'] ?? null);
         }
+    }
+
+    public function testFirstSnapshotBypassesInsertBuffer(): void
+    {
+        $client = new CapturingClient();
+        $store = new Store(
+            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
+            client: $client,
+            insertBuffer: 500,
+        );
+
+        $store->upsert('project', new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']));
+        $store->upsert('project', new Document(['$id' => 'later', 'resourceType' => 'functions', 'status' => 'scheduled']));
+        $store->upsertMany('project', [
+            new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']),
+            new Document(['$id' => 'done', 'resourceType' => 'functions', 'status' => 'completed']),
+        ]);
+
+        $this->assertCount(4, $client->requests);
+        $modes = \array_map(function ($request) {
+            \parse_str($request->getUri()->getQuery(), $parameters);
+            return $parameters['async_insert'] ?? null;
+        }, $client->requests);
+        // A mixed batch writes its first snapshots unbuffered and the rest buffered.
+        $this->assertSame(['0', '0', '0', '1'], $modes);
+        $this->assertStringContainsString('"queued"', (string) $client->requests[2]->getBody());
+        $this->assertStringNotContainsString('"done"', (string) $client->requests[2]->getBody());
+        $this->assertStringContainsString('"done"', (string) $client->requests[3]->getBody());
     }
 
     public function testWriteFailuresPropagate(): void

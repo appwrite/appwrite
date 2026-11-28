@@ -107,6 +107,9 @@ class Store
 
     private bool $ready = false;
 
+    /** Statuses of the snapshot that makes an execution readable. */
+    private const array FIRST_STATUSES = ['waiting', 'scheduled'];
+
     private float $checkedAt = 0.0;
 
     /** @var array<int, int> */
@@ -244,12 +247,23 @@ class Store
             return;
         }
 
-        $rows = [];
+        $first = [];
+        $later = [];
         foreach ($executions as $execution) {
-            $rows[] = $this->snapshot($projectId, $execution, false);
+            $row = $this->snapshot($projectId, $execution, false);
+            if ($this->insertBuffer > 0 && \in_array($execution->getAttribute('status', ''), self::FIRST_STATUSES, true)) {
+                $first[] = $row;
+            } else {
+                $later[] = $row;
+            }
         }
 
-        $this->insert($rows);
+        if ($first !== []) {
+            $this->insert($first, buffered: false);
+        }
+        if ($later !== []) {
+            $this->insert($later);
+        }
     }
 
     public function delete(string $projectId, Document $execution): void
@@ -269,6 +283,46 @@ class Store
         ?string $createdBefore = null,
     ): void {
         $this->deleteWhere($projectId, $resourceInternalId, $resourceType, $createdBefore);
+    }
+
+    /**
+     * The creation time of the live execution at position $keep, newest first,
+     * among one resource's executions, or null when the resource has $keep or
+     * fewer. Resolves each execution's latest createdAt and deleted flag only,
+     * so a resource with many executions does not read every document.
+     */
+    public function retentionCutoff(
+        string $projectId,
+        string $resourceInternalId,
+        string $resourceType,
+        int $keep,
+    ): ?string {
+        $params = [
+            'projectId' => $projectId,
+            'resourceInternalId' => $resourceInternalId,
+            'resourceType' => $resourceType,
+        ];
+        $offset = \max(0, $keep);
+        $response = $this->query(<<<SQL
+            SELECT toString(createdAt) AS createdAt
+            FROM (
+                SELECT argMax(source.createdAt, source.version) AS createdAt,
+                    argMax(source.deleted, source.version) AS deleted
+                FROM {$this->table()} AS source
+                WHERE source.projectId = {projectId:String}
+                    AND source.resourceInternalId = {resourceInternalId:String}
+                    AND source.resourceType = {resourceType:String}
+                GROUP BY source.id
+            )
+            WHERE deleted = 0
+            ORDER BY createdAt DESC
+            LIMIT 1 OFFSET {$offset}
+            FORMAT JSON
+            SQL, $params);
+
+        $createdAt = $this->rows($response)[0]['createdAt'] ?? null;
+
+        return \is_string($createdAt) && $createdAt !== '' ? $createdAt : null;
     }
 
     public function deleteBefore(string $projectId, string $createdBefore): void
@@ -433,21 +487,21 @@ class Store
     }
 
     /** @param array<array<string, mixed>> $rows */
-    private function insert(array $rows): void
+    private function insert(array $rows, bool $buffered = true): void
     {
-        $this->insertRows($this->database() . '.' . self::TABLE, self::COLUMNS, $rows);
+        $this->insertRows($this->database() . '.' . self::TABLE, self::COLUMNS, $rows, $buffered);
     }
 
     /**
      * @param list<string> $columns
      * @param list<array<string, mixed>> $rows
      */
-    private function insertRows(string $table, array $columns, array $rows): void
+    private function insertRows(string $table, array $columns, array $rows, bool $buffered = true): void
     {
         $statement = (new ClickHouseBuilder())
             ->from($table)
             ->bulkInsert(Format::JSONEachRow, $rows, $columns);
-        $url = $this->url() . '?' . \http_build_query(['query' => $statement->query] + $this->insertSettings());
+        $url = $this->url() . '?' . \http_build_query(['query' => $statement->query] + $this->insertSettings($buffered));
         $body = $statement->body;
         $request = $this->requestFactory->body(Method::POST, $url, $body, 'application/x-ndjson', $this->headers());
 
@@ -475,11 +529,15 @@ class Store
      * once its rows are stored, so each write takes up to the window and holds
      * a pooled connection for that long.
      *
+     * The first snapshot of an execution bypasses the buffer: the API answers
+     * the create before the snapshot exists, so a buffered first write leaves
+     * the execution unreadable for the whole window.
+     *
      * @return array<string, int>
      */
-    private function insertSettings(): array
+    private function insertSettings(bool $buffered): array
     {
-        if ($this->insertBuffer <= 0) {
+        if (!$buffered || $this->insertBuffer <= 0) {
             return ['async_insert' => 0];
         }
 
