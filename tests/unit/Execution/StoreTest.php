@@ -196,6 +196,33 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('WHERE deleted = 0', $body);
     }
 
+    public function testRetentionCutoffReadsOnlyCreatedAtAndDeleted(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([['createdAt' => '2026-11-28 10:00:00.000000']])]);
+        $store = $this->store($client);
+
+        $cutoff = $store->retentionCutoff('project', '42', 'functions', 100);
+
+        $this->assertSame('2026-11-28 10:00:00.000000', $cutoff);
+        $this->assertCount(1, $client->requests);
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('argMax(source.createdAt, source.version) AS createdAt', $body);
+        $this->assertStringContainsString('argMax(source.deleted, source.version) AS deleted', $body);
+        $this->assertStringContainsString('source.resourceInternalId = {resourceInternalId:String}', $body);
+        $this->assertStringContainsString('source.resourceType = {resourceType:String}', $body);
+        $this->assertStringContainsString('WHERE deleted = 0', $body);
+        $this->assertStringContainsString('ORDER BY createdAt DESC', $body);
+        $this->assertStringContainsString('LIMIT 1 OFFSET 100', $body);
+        $this->assertStringNotContainsString('document', $body);
+    }
+
+    public function testRetentionCutoffIsNullWhenTheResourceKeepsFewerExecutions(): void
+    {
+        $store = $this->store(new CapturingClient([$this->jsonResponse([])]));
+
+        $this->assertNull($store->retentionCutoff('project', '42', 'functions', 100));
+    }
+
     public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
     {
         $client = new CapturingClient();
