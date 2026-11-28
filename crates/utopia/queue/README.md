@@ -41,17 +41,16 @@ worker
 | --- | --- |
 | Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
 | Quick, about a round trip | About `concurrency` |
-| [`batched`](#consume-in-batches) | 0. A call only waits for its batch, so `concurrency` already is the buffer: make it at least twice the largest batch, so the next fills while one is written. |
 
 Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
 
 ## Consume in batches
 
-For work that is cheaper done together, such as one insert for many rows, implement `Batch` and pass `batched` as the handler. `add` takes each message in as it arrives, `full` says when to write before the linger ends, and `flush` writes the batch. A batch is written at most `linger` after its first message. Each message is held until its batch is written and gets its own result: an `Err` from `add` fails it alone, an `Err` from `flush` fails the whole batch, and `flush` can fail some messages by their position.
+For work that is cheaper done together, such as one insert for many rows, implement `Batch` and call `consume_batch`. `add` takes each message into the open batch as it arrives, `full` says when to write before the batch has `size` messages, and `flush` writes it. A batch is written at most `linger` after its first message. Each message is held until its batch is written and gets its own result: an `Err` from `add` fails it alone, an `Err` from `flush` fails the whole batch, and `flush` can fail some messages by their position.
 
 ```rust
 use std::time::Duration;
-use utopia_queue::{Batch, Consume, Delivery, Failure, Flushed, Worker, batched};
+use utopia_queue::{Batch, Batches, Delivery, Failure, Flushed, Worker};
 
 #[derive(Default)]
 struct Rows(Vec<serde_json::Value>);
@@ -62,21 +61,17 @@ impl Batch for Rows {
         Ok(())
     }
 
-    fn full(&self) -> bool {
-        self.0.len() >= 1_000
-    }
-
     async fn flush(self) -> Flushed {
         // Write self.0 in one insert.
         Ok(Vec::new())
     }
 }
 
-let consume = Consume { concurrency: 2_000, prefetch: 0 };
-worker.consume(consume, stop, batched(Duration::from_millis(500), Rows::default)).await?;
+let batches = Batches { linger: Duration::from_millis(500), size: 1_000 };
+worker.consume_batch(batches, stop, Rows::default).await?;
 ```
 
-A batch holds at most `concurrency` messages, the calls `consume` runs at once. While one batch is written, the next one fills.
+There is no concurrency to set: `add` does not wait on anything, and one batch is written at a time while the next one fills. A worker holds at most `2 × size` messages, so a write slower than the next batch fills stops it taking more until the write ends.
 
 ## Give up on a message
 
