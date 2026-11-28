@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use futures_util::StreamExt;
 use futures_util::future::join_all;
+use futures_util::{FutureExt, StreamExt};
 use tokio::time::Instant;
 
 use crate::consume::WAIT;
@@ -106,6 +106,8 @@ impl Worker {
                 }
             }
 
+            // A stop that has come is seen before another request goes out.
+            stopping = stopping || stop.as_mut().now_or_never().is_some();
             let ending = stopping || failed.is_some();
             if writing.is_none()
                 && let Some(due) = open.take_if(|open| {

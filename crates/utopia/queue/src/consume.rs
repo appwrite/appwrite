@@ -2,8 +2,8 @@
 
 use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
+use futures_util::{FutureExt, StreamExt};
 use tokio::sync::Semaphore;
 
 use crate::{Delivery, Result, Worker, nats};
@@ -71,6 +71,8 @@ impl Worker {
         tokio::pin!(stop);
         let mut stopping = false;
         loop {
+            // A stop that has come is seen before another request goes out.
+            stopping = stopping || stop.as_mut().now_or_never().is_some();
             let room = most - held.len();
             if pull.is_none() && !stopping && failed.is_none() && room >= threshold {
                 match self.consumer.batch().max_messages(room).expires(WAIT).messages().await {

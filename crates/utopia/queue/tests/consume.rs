@@ -241,11 +241,12 @@ async fn a_prefetched_message_is_held_while_it_waits() {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
+    // Stopped with two still waiting, which the stop runs before consume returns.
     let consume = Consume { concurrency: 1, prefetch: 2 };
-    worker.consume(consume, until(|| calls.lock().unwrap().len() == 3), handler).await.unwrap();
+    worker.consume(consume, until(|| calls.lock().unwrap().len() == 1), handler).await.unwrap();
 
     assert_eq!(waiting.into_inner().unwrap(), Some(3), "the two behind the first were taken ahead");
-    assert_eq!(calls.into_inner().unwrap(), [0, 1, 2], "each ran once, in order");
+    assert_eq!(calls.into_inner().unwrap(), [0, 1, 2], "each ran once, in order, the stop notwithstanding");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
     assert_eq!(consumer.info().await.unwrap().num_redelivered, 0, "none came back while it waited");
     assert_eq!(left(&js, &queue).await, (0, 0));

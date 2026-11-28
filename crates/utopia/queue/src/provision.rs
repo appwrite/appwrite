@@ -262,7 +262,7 @@ async fn provision_once(
         // One past the budget: a rejection dead-letters on the last attempt itself, and the
         // spare is for a message whose every attempt died unacknowledged, dead-lettered on
         // arrival.
-        max_deliver: provision.max_deliver as i64 + 1,
+        max_deliver: i64::try_from(provision.max_deliver).unwrap_or(i64::MAX).saturating_add(1),
         filter_subject: format!("{subject}.normal"),
         max_waiting: provision.max_waiting.unwrap_or_default(),
         max_ack_pending: provision.max_ack_pending.unwrap_or_default(),

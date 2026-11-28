@@ -43,6 +43,10 @@ const CONSUMER: &str = "worker";
 /// Consumer metadata `Broker\Nats` sets when it provisions one delivery past its budget.
 const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
 const CONTENT_TYPE: &str = "Content-Type";
+/// How long a receive's top-up waits for more than the server already has. It must wait some
+/// time: a request without an expiry stays open while maxAckPending is reached, holding the
+/// receive, and the message it already has, until another worker acknowledges one.
+const TOP_UP: Duration = Duration::from_millis(10);
 const WORK_SEQUENCE: &str = "Utopia-Queue-Work-Sequence";
 const WORK_TIME: &str = "Utopia-Queue-Work-Time";
 
@@ -132,7 +136,7 @@ impl Worker {
             consumer,
             dead_subject,
             max_deliver: provision.max_deliver,
-            spare: provision.max_deliver + 1,
+            spare: provision.max_deliver.saturating_add(1),
             backoff: provision.backoff.clone().unwrap_or_default(),
             ack_wait: provision.ack_wait,
             metrics,
@@ -148,9 +152,9 @@ impl Worker {
     /// not returned, as `Broker\Nats` parks it.
     pub async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
         let mut deliveries = Vec::new();
-        self.fetch(1, Some(expires), &mut deliveries).await?;
+        self.fetch(1, expires, &mut deliveries).await?;
         if max > 1 && !deliveries.is_empty() {
-            self.fetch(max - 1, None, &mut deliveries).await?;
+            self.fetch(max - 1, TOP_UP, &mut deliveries).await?;
         }
         // The work starts when the caller has the batch, as PHP's starts when its job callback
         // runs.
@@ -162,15 +166,11 @@ impl Worker {
         Ok(deliveries)
     }
 
-    /// Fetches up to `max`. With `expires`, waits that long for the first; without, takes what is
-    /// waiting and returns at once. A fetch sends `no_wait`, which with an expiry still waits for
-    /// a first message: the top-up must carry none, as `Utopia\NATS`'s `fetchEach()` sends it.
-    async fn fetch(&self, max: usize, expires: Option<Duration>, deliveries: &mut Vec<Delivery>) -> Result<()> {
-        let mut fetch = self.consumer.fetch().max_messages(max);
-        if let Some(expires) = expires {
-            fetch = fetch.expires(expires);
-        }
-        let mut batch = fetch.messages().await.map_err(nats)?;
+    /// Fetches up to `max`, waiting at most `expires` for the first. A fetch sends `no_wait`, but
+    /// the server still waits out the expiry when nothing is waiting, and with none it holds the
+    /// request until the consumer's maxAckPending has room.
+    async fn fetch(&self, max: usize, expires: Duration, deliveries: &mut Vec<Delivery>) -> Result<()> {
+        let mut batch = self.consumer.fetch().max_messages(max).expires(expires).messages().await.map_err(nats)?;
         while let Some(message) = batch.next().await {
             deliveries.extend(self.accept(message.map_err(nats)?).await?);
         }
@@ -291,7 +291,8 @@ fn delivered(message: &jetstream::Message) -> Result<u64> {
 /// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
 /// becomes `_` (`Broker\Nats::streamToken()` and `subjectToken()`, before their case change).
 fn token(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+    // Byte by byte, as PHP's preg_replace() without /u: `é` is two bytes, so two underscores.
+    name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' }).collect()
 }
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
@@ -307,5 +308,6 @@ mod tests {
     fn names_the_stream_and_subject_as_broker_nats_does() {
         assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
         assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
+        assert_eq!(token("café"), "caf__", "one underscore per byte, as preg_replace() without /u");
     }
 }
