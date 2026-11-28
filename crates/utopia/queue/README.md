@@ -17,21 +17,33 @@ A worker in Rust takes messages from the same NATS JetStream queue as the `utopi
 
 ## Consume a queue
 
-Connect with the queue's `nats://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held while its call runs, so it does not go back to another worker before the call ends. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
+Connect with the queue's `nats://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
 
 ```rust
-use utopia_queue::{Delivery, Worker};
+use utopia_queue::{Consume, Delivery, Worker};
 
 let worker = Worker::connect("nats://user:password@nats:4222", "v1-mails").await?;
 let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
 
 worker
-    .consume(6, stop, async |delivery: &Delivery| {
+    .consume(Consume { concurrency: 6, prefetch: 0 }, stop, async |delivery: &Delivery| {
         // Process delivery.envelope.payload.
         Ok(())
     })
     .await?;
 ```
+
+## Prefetch
+
+`prefetch` messages wait ahead of the running calls, so a call that ends finds the next one waiting instead of asking the server for it. That saves one round trip per call, and it is held against the queue's maxAckPending, which every worker on the queue shares, and run before a stop returns. Choose it by how long a call takes:
+
+| Handler | Prefetch |
+| --- | --- |
+| Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
+| Quick, about a round trip | About `concurrency` |
+| [`batched`](#consume-in-batches) | 0. A call only waits for its batch, so `concurrency` already is the buffer: make it at least twice the largest batch, so the next fills while one is written. |
+
+Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
 
 ## Consume in batches
 
@@ -39,7 +51,7 @@ For work that is cheaper done together, such as one insert for many rows, implem
 
 ```rust
 use std::time::Duration;
-use utopia_queue::{Batch, Delivery, Failure, Flushed, Worker, batched};
+use utopia_queue::{Batch, Consume, Delivery, Failure, Flushed, Worker, batched};
 
 #[derive(Default)]
 struct Rows(Vec<serde_json::Value>);
@@ -60,10 +72,11 @@ impl Batch for Rows {
     }
 }
 
-worker.consume(5_000, stop, batched(Duration::from_millis(500), Rows::default)).await?;
+let consume = Consume { concurrency: 2_000, prefetch: 0 };
+worker.consume(consume, stop, batched(Duration::from_millis(500), Rows::default)).await?;
 ```
 
-A batch holds at most as many messages as `consume` runs calls at once, so `concurrency` caps it too. While one batch is written, the next one fills.
+A batch holds at most `concurrency` messages, the calls `consume` runs at once. While one batch is written, the next one fills.
 
 ## Give up on a message
 

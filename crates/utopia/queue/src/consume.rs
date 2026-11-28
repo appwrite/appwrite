@@ -1,14 +1,31 @@
 //! [`Worker::consume`]: a queue consumed by a handler, one message per call.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
+use tokio::sync::Semaphore;
 
-use crate::{Delivery, Result, Worker};
+use crate::{Delivery, Result, Worker, nats};
 
-/// How long a receive waits for a message: a stop is noticed at most this long after it comes.
+/// How long a pull request stays open on the server, delivering messages as they arrive: a stop
+/// is noticed at most this long after it comes.
 const WAIT: Duration = Duration::from_secs(5);
+
+/// How much of a queue a worker takes on. There is no default: say what a queue needs.
+#[derive(Debug, Clone, Copy)]
+pub struct Consume {
+    /// Handler calls running at once (`Utopia\Queue\Server::job()`'s `coroutines`).
+    pub concurrency: usize,
+    /// Messages held ahead of the running calls, so one that ends finds the next waiting rather
+    /// than asking the server for it (`Server::job()`'s `prefetch`). It saves a round trip per
+    /// call, so it pays only when a call is about as quick as one: about `concurrency` for quick
+    /// handlers, 0 for slow ones and for [`batched`](crate::batched), whose calls only wait for
+    /// their batch, so that `concurrency` already is the buffer. Held messages
+    /// count against the consumer's maxAckPending, which every worker on the queue shares, and
+    /// a stop runs them before it returns.
+    pub prefetch: usize,
+}
 
 /// Why a handler failed a message, and so what becomes of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,57 +38,84 @@ pub enum Failure {
 }
 
 impl Worker {
-    /// Works the queue with `handler` until `stop` completes.
+    /// Consumes the queue with `handler` until `stop` completes.
     ///
     /// Each call gets one message: `Ok` commits it, and a [`Failure`] rejects it. Up to
-    /// `concurrency` calls run at once, and the worker holds no more messages than they take.
-    /// A message is extended while its call runs, so a call may take longer than the queue's
-    /// ack wait. [`batched`](crate::batched) turns a [`Batch`](crate::Batch) into a handler.
+    /// `concurrency` calls run at once, and up to `prefetch` more messages wait for one to end.
+    /// Every message is extended from the moment it arrives until it is settled, so neither a
+    /// wait nor a call may outlast the queue's ack wait. [`batched`](crate::batched) turns a
+    /// [`Batch`](crate::Batch) into a handler.
     ///
-    /// Once `stop` completes, the worker receives nothing more, lets the calls running finish,
-    /// settles their messages and returns. A receive that fails ends consuming the same way,
-    /// returning the error once the running calls are settled.
+    /// Messages come from one pull request at a time, held open on the server for the room the
+    /// worker has and handed over as they arrive, as NATS's Go `Consume` pulls. A new one is
+    /// asked for once half the prefetch is free, or a slot is when there is none.
     ///
-    /// PHP: `Utopia\Queue\Server::job($queue, coroutines: $concurrency)`.
+    /// Once `stop` completes, the worker asks for nothing more, lets the open request end,
+    /// runs and settles every message it holds, and returns. A pull that fails ends consuming
+    /// the same way, returning the error once the held messages are settled.
     pub async fn consume(
         &self,
-        concurrency: usize,
+        consume: Consume,
         stop: impl Future,
         handler: impl AsyncFn(&Delivery) -> std::result::Result<(), Failure>,
     ) -> Result<()> {
-        let concurrency = concurrency.max(1);
-        let mut running = FuturesUnordered::new();
-        // A receive is never dropped part way, which would leave the messages it pulled to come
-        // back only after the ack wait: it runs on until it returns, stop or no stop.
-        let mut receiving = None;
+        let concurrency = consume.concurrency.max(1);
+        // `Server::job()`'s maxInFlight: running, waiting and settling together.
+        let most = concurrency + consume.prefetch;
+        // As Go's PullThresholdMessages: half the buffer.
+        let threshold = (consume.prefetch / 2).max(1);
+        let slots = Semaphore::new(concurrency);
+        let mut held = FuturesUnordered::new();
+        // A request is never dropped part way, which would leave the messages the server sent it
+        // to come back only after the ack wait: it is read until it ends, stop or no stop.
+        let mut pull = None;
         let mut failed = None;
         tokio::pin!(stop);
         let mut stopping = false;
         loop {
-            if receiving.is_none() && !stopping && failed.is_none() && running.len() < concurrency {
-                receiving = Some(Box::pin(self.receive(concurrency - running.len(), WAIT)));
+            let room = most - held.len();
+            if pull.is_none() && !stopping && failed.is_none() && room >= threshold {
+                match self.consumer.batch().max_messages(room).expires(WAIT).messages().await {
+                    Ok(batch) => pull = Some(batch),
+                    Err(error) => failed = Some(nats(error)),
+                }
             }
-            if receiving.is_none() && running.is_empty() {
+            if pull.is_none() && held.is_empty() {
                 return failed.map_or(Ok(()), Err);
             }
             tokio::select! {
                 _ = &mut stop, if !stopping => stopping = true,
-                Some(()) = running.next() => {}
-                received = async { receiving.as_mut().expect("guarded").await }, if receiving.is_some() => {
-                    receiving = None;
-                    match received {
-                        Ok(deliveries) => running.extend(deliveries.into_iter().map(|delivery| self.call(&handler, delivery))),
+                Some(()) = held.next() => {}
+                message = async { pull.as_mut().expect("guarded").next().await }, if pull.is_some() => match message {
+                    Some(Ok(message)) => match self.accept(message).await {
+                        Ok(Some(delivery)) => held.push(self.call(&slots, &handler, delivery)),
+                        Ok(None) => {}
                         Err(error) => failed = Some(error),
+                    },
+                    Some(Err(error)) => {
+                        failed = Some(nats(error));
+                        pull = None;
                     }
+                    None => pull = None,
                 }
             }
         }
     }
 
-    /// One call of the handler, holding its message while it runs, then settling it. A
-    /// settlement that fails leaves the message to come back after the ack wait.
-    async fn call(&self, handler: &impl AsyncFn(&Delivery) -> std::result::Result<(), Failure>, delivery: Delivery) {
+    /// One message: waits for a slot, runs the handler and settles the message, holding it
+    /// throughout. A settlement that fails leaves the message to come back after the ack wait.
+    async fn call(
+        &self,
+        slots: &Semaphore,
+        handler: &impl AsyncFn(&Delivery) -> std::result::Result<(), Failure>,
+        mut delivery: Delivery,
+    ) {
+        let slot = self.hold(&[&delivery], slots.acquire()).await.expect("the slots are never closed");
+        // The work starts when the handler does, as PHP's starts when its job callback runs.
+        delivery.received = Instant::now();
+        self.metrics.received(delivery.envelope.timestamp, delivery.message.payload.len());
         let result = self.hold(&[&delivery], handler(&delivery)).await;
+        drop(slot);
         let _ = match result {
             Ok(()) => self.commit(delivery).await,
             Err(failure) => self.reject(delivery, failure == Failure::Permanent).await,
