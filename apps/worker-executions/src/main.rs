@@ -17,7 +17,8 @@
 //! execution is dead-lettered at once for the same reason.
 //!
 //! Configuration, as the PHP worker reads it:
-//! - `_APP_CONNECTIONS_QUEUE_EXECUTIONS`: the queue's `nats://` DSN.
+//! - `_APP_CONNECTIONS_QUEUE_EXECUTIONS`: the queue's `nats://` DSN, whose query provisions the queue
+//!   as it does for the PHP worker.
 //! - `_APP_EXECUTIONS_QUEUE_NAME`: the queue, `v1-executions` by default.
 //! - `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`: the ClickHouse DSN,
 //!   `http://user:password@host:port/database[?secure=true]`.
@@ -406,10 +407,11 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Instant;
 
-    use async_nats::jetstream::{self, Context, consumer, stream};
+    use async_nats::jetstream::{self, Context, consumer};
     use serde_json::Value;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use utopia_queue::Provision;
 
     use super::*;
 
@@ -419,23 +421,22 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a JetStream server at NATS_URL"]
     async fn a_refused_insert_is_retried_not_acknowledged() {
-        let (js, queue, stream) = queue("refused", Duration::from_secs(1)).await;
+        let (js, queue, worker) = queue("refused", Duration::from_secs(1)).await;
         publish(&js, &queue, execution("e1", "completed")).await;
         publish(&js, &queue, serde_json::json!({"project": {"$id": "p1"}})).await;
         let (clickhouse, inserts) = clickhouse(&[500, 200]).await;
-        let worker = Worker::join(js.clone(), &queue).await.unwrap();
 
         // The retry comes back after the consumer's 1 s backoff.
         run(&clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await.unwrap();
 
-        assert_eq!(left(&stream, &queue).await, (0, 1), "the stored execution is acknowledged, the other dead");
+        assert_eq!(left(&js, &queue).await, (0, 1), "the stored execution is acknowledged, the other dead");
         let inserts = inserts.lock().unwrap().clone();
         assert_eq!(inserts.len(), 2, "the refused insert and its retry");
         for (_, body) in &inserts {
             let row: Value = serde_json::from_str(body.trim_end()).unwrap();
             assert_eq!((&row["projectId"], &row["id"]), (&"p1".into(), &"e1".into()));
         }
-        js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+        remove(&js, &queue).await;
     }
 
     /// When ClickHouse refuses a batch's rows, each message is written on its own: the one that
@@ -443,19 +444,18 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a JetStream server at NATS_URL"]
     async fn a_refused_row_fails_only_its_message() {
-        let (js, queue, stream) = queue("split", Duration::from_secs(30)).await;
+        let (js, queue, worker) = queue("split", Duration::from_secs(30)).await;
         publish(&js, &queue, execution("e1", "processing")).await;
         publish(&js, &queue, execution("e2", "processing")).await;
         // The batch, then e1 on its own, then e2 on its own.
         let (clickhouse, inserts) = clickhouse(&[400, 200, 400]).await;
-        let worker = Worker::join(js.clone(), &queue).await.unwrap();
 
         run(&clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await.unwrap();
 
         let inserts: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
         assert_eq!(inserts, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
-        assert_eq!(left(&stream, &queue).await, (0, 1), "only e2 is dead-lettered");
-        js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+        assert_eq!(left(&js, &queue).await, (0, 1), "only e2 is dead-lettered");
+        remove(&js, &queue).await;
     }
 
     /// Messages that arrive apart, in separate receives, are written in one insert when they fall
@@ -463,9 +463,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a JetStream server at NATS_URL"]
     async fn messages_received_apart_are_written_together() {
-        let (js, queue, stream) = queue("linger", Duration::from_secs(30)).await;
+        let (js, queue, worker) = queue("linger", Duration::from_secs(30)).await;
         let (clickhouse, inserts) = clickhouse(&[200]).await;
-        let worker = Worker::join(js.clone(), &queue).await.unwrap();
 
         tokio::join!(run(&clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
             publish(&js, &queue, execution("e1", "processing")).await;
@@ -477,8 +476,8 @@ mod tests {
 
         let inserts = inserts.lock().unwrap().clone();
         assert_eq!(inserts.iter().map(|(_, body)| ids(body)).collect::<Vec<_>>(), [vec!["e1", "e2"]]);
-        assert_eq!(left(&stream, &queue).await, (0, 0));
-        js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+        assert_eq!(left(&js, &queue).await, (0, 0));
+        remove(&js, &queue).await;
     }
 
     /// An execution's first snapshot is written without waiting out the linger: the API has
@@ -486,9 +485,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a JetStream server at NATS_URL"]
     async fn a_first_snapshot_is_written_at_once() {
-        let (js, queue, stream) = queue("first", Duration::from_secs(30)).await;
+        let (js, queue, worker) = queue("first", Duration::from_secs(30)).await;
         let (clickhouse, inserts) = clickhouse(&[200]).await;
-        let worker = Worker::join(js.clone(), &queue).await.unwrap();
         let mut written = None;
 
         tokio::join!(run(&clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
@@ -501,8 +499,8 @@ mod tests {
         .unwrap();
 
         assert!(written.unwrap() < LINGER / 2, "written after {written:?}, not at once");
-        assert_eq!(left(&stream, &queue).await, (0, 0));
-        js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+        assert_eq!(left(&js, &queue).await, (0, 0));
+        remove(&js, &queue).await;
     }
 
     fn execution(id: &str, status: &str) -> Value {
@@ -522,51 +520,37 @@ mod tests {
     }
 
     /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
-    async fn left(stream: &stream::Stream, queue: &str) -> (u64, u64) {
-        let mut worker: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
+    async fn left(js: &Context, queue: &str) -> (u64, u64) {
+        let stream = format!("Q_{}", queue.to_uppercase());
+        let mut worker: consumer::PullConsumer = js.get_consumer_from_stream("worker", &stream).await.unwrap();
         let info = worker.info().await.unwrap();
-        let mut dead: consumer::PullConsumer = stream
-            .create_consumer(consumer::pull::Config {
-                filter_subject: format!("q.{queue}.dead.>"),
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        (info.num_pending + info.num_ack_pending as u64, dead.info().await.unwrap().num_pending)
+        let dead = js.get_stream(format!("{stream}_DEAD")).await.unwrap().cached_info().state.messages;
+        (info.num_pending + info.num_ack_pending as u64, dead)
     }
 
-    /// A queue as `Broker\Nats` provisions it, whose retries come back after `ack_wait`.
-    async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
+    /// A fresh queue, provisioned by its worker, whose retries come back after `ack_wait`.
+    async fn queue(name: &str, ack_wait: Duration) -> (Context, String, Worker) {
         let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").unwrap()).await.unwrap());
         let queue = format!("test-executions-{name}-{}", std::process::id());
-        let subject = format!("q.{queue}");
-        let stream = js
-            .create_stream(stream::Config {
-                name: format!("Q_{}", queue.to_uppercase()),
-                subjects: vec![subject.clone(), format!("q.{queue}.dead.>")],
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        stream
-            .create_consumer(consumer::pull::Config {
-                durable_name: Some("worker".to_string()),
-                filter_subject: subject,
-                ack_policy: consumer::AckPolicy::Explicit,
-                max_deliver: 3,
-                // Also the first delivery's ack wait.
-                backoff: vec![ack_wait],
-                ..Default::default()
-            })
-            .await
-            .unwrap();
-        (js, queue, stream)
+        let stream = format!("Q_{}", queue.to_uppercase());
+        let _ = js.delete_stream(&stream).await;
+        let _ = js.delete_stream(format!("{stream}_DEAD")).await;
+        let provision = Provision { ack_wait, max_deliver: 3, backoff: Some(vec![ack_wait]), ..Default::default() };
+        let worker = Worker::join(js.clone(), &queue, &provision).await.unwrap();
+        (js, queue, worker)
+    }
+
+    /// Deletes the queue's streams.
+    async fn remove(js: &Context, queue: &str) {
+        let stream = format!("Q_{}", queue.to_uppercase());
+        js.delete_stream(&stream).await.unwrap();
+        js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
     }
 
     /// Publishes `payload` in the envelope `Broker\Nats` writes.
     async fn publish(js: &Context, queue: &str, payload: Value) {
         let message = serde_json::json!({"pid": "1", "queue": queue, "timestamp": 0, "payload": payload});
-        js.publish(format!("q.{queue}"), message.to_string().into()).await.unwrap().await.unwrap();
+        js.publish(format!("q.{queue}.normal"), message.to_string().into()).await.unwrap().await.unwrap();
     }
 
     /// A ClickHouse that answers each insert with the next of `statuses`. Each insert is recorded
