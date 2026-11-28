@@ -14,7 +14,7 @@ publish = false
 [workspace]
 
 [dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Queue metrics, exported as analytics' are: OTLP over HTTP. The blocking client: the SDK's reader
 # is a plain thread.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }

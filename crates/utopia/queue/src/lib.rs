@@ -223,12 +223,6 @@ impl Worker {
         message.ack_with(AckKind::Term).await.map_err(nats)
     }
 
-    /// How long a delivery has before the queue redelivers it unless it is extended: the
-    /// consumer's ack wait, which is its first backoff step where it has a backoff.
-    pub fn ack_wait(&self) -> Duration {
-        self.ack_wait
-    }
-
     /// Keep a message that is still being worked on from coming back for another ack wait.
     pub async fn extend(&self, delivery: &Delivery) -> Result<()> {
         delivery.message.ack_with(AckKind::Progress).await.map_err(nats)
