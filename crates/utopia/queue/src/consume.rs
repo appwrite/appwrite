@@ -10,7 +10,7 @@ use crate::{Delivery, Result, Worker, nats};
 
 /// How long a pull request stays open on the server, delivering messages as they arrive: a stop
 /// is noticed at most this long after it comes.
-const WAIT: Duration = Duration::from_secs(5);
+pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 /// How much of a queue a worker takes on. There is no default: say what a queue needs.
 #[derive(Debug, Clone, Copy)]
@@ -20,9 +20,7 @@ pub struct Consume {
     /// Messages held ahead of the running calls, so one that ends finds the next waiting rather
     /// than asking the server for it (`Server::job()`'s `prefetch`). It saves a round trip per
     /// call, so it pays only when a call is about as quick as one: about `concurrency` for quick
-    /// handlers, 0 for slow ones and for [`batched`](crate::batched), whose calls only wait for
-    /// their batch, so that `concurrency` already is the buffer. Held messages
-    /// count against the consumer's maxAckPending, which every worker on the queue shares, and
+    /// handlers, 0 for slow ones. Held messages count against the consumer's maxAckPending, which every worker on the queue shares, and
     /// a stop runs them before it returns.
     pub prefetch: usize,
 }
@@ -43,8 +41,8 @@ impl Worker {
     /// Each call gets one message: `Ok` commits it, and a [`Failure`] rejects it. Up to
     /// `concurrency` calls run at once, and up to `prefetch` more messages wait for one to end.
     /// Every message is extended from the moment it arrives until it is settled, so neither a
-    /// wait nor a call may outlast the queue's ack wait. [`batched`](crate::batched) turns a
-    /// [`Batch`](crate::Batch) into a handler.
+    /// wait nor a call may outlast the queue's ack wait. To write messages together, see
+    /// [`consume_batch`](Worker::consume_batch).
     ///
     /// Messages come from one pull request at a time, held open on the server for the room the
     /// worker has and handed over as they arrive, as NATS's Go `Consume` pulls. A new one is

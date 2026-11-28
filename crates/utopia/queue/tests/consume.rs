@@ -1,4 +1,4 @@
-//! [`Worker::consume`] and [`batched`](utopia_queue::batched) against a real JetStream server, on a queue provisioned as `Broker\Nats`
+//! [`Worker::consume`] and [`Worker::consume_batch`] against a real JetStream server, on a queue provisioned as `Broker\Nats`
 //! provisions it.
 //!
 //! Needs a JetStream server, so it does not run by default:
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Consume, Delivery, Failure, Flushed, Worker, batched};
+use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Worker};
 
 /// A queue whose consumer gives each delivery `ack_wait` and retries on the same backoff.
 async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
@@ -297,19 +297,24 @@ async fn no_prefetch_takes_no_more_than_the_slots() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-/// A batch that records what it writes: each write's messages, and how long after the batch's
-/// first message it came.
+/// One write: its messages, how long after the batch's first message it began, and when it began
+/// and ended.
+type Write = (Vec<i64>, Duration, Instant, Instant);
+
+/// A batch that records what it writes.
 struct Recorder<'a> {
-    written: &'a Mutex<Vec<(Vec<i64>, Duration)>>,
+    written: &'a Mutex<Vec<Write>>,
     held: Vec<(i64, u64)>,
     opened: Option<Instant>,
     /// Full at this many messages; 0 never.
     full_at: usize,
+    /// How long a write takes.
+    takes: Duration,
 }
 
 impl<'a> Recorder<'a> {
-    fn new(written: &'a Mutex<Vec<(Vec<i64>, Duration)>>, full_at: usize) -> Self {
-        Self { written, held: Vec::new(), opened: None, full_at }
+    fn new(written: &'a Mutex<Vec<Write>>, full_at: usize, takes: Duration) -> Self {
+        Self { written, held: Vec::new(), opened: None, full_at, takes }
     }
 }
 
@@ -330,8 +335,11 @@ impl Batch for Recorder<'_> {
 
     /// 2 fails its first write, and the rest are written.
     async fn flush(self) -> Flushed {
+        let began = Instant::now();
+        tokio::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
-        self.written.lock().unwrap().push((numbers, self.opened.unwrap().elapsed()));
+        let after = began - self.opened.unwrap();
+        self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
         Ok(self
             .held
             .iter()
@@ -351,11 +359,9 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
-    let handler = batched(Duration::from_millis(500), || Recorder::new(&written, 0));
-    worker
-        .consume(Consume { concurrency: 10, prefetch: 0 }, until(|| written.lock().unwrap().len() == 2), handler)
-        .await
-        .unwrap();
+    let batches = Batches { linger: Duration::from_millis(500), size: 10 };
+    let stop = until(|| written.lock().unwrap().len() == 2);
+    worker.consume_batch(batches, stop, || Recorder::new(&written, 0, Duration::ZERO)).await.unwrap();
 
     let written = written.into_inner().unwrap();
     let mut first = written[0].0.clone();
@@ -376,15 +382,66 @@ async fn a_full_batch_is_written_at_once() {
     let worker = Worker::join(js.clone(), &queue).await.unwrap();
     let written = Mutex::new(Vec::new());
 
-    let handler = batched(Duration::from_secs(10), || Recorder::new(&written, 2));
+    let batches = Batches { linger: Duration::from_secs(10), size: 10 };
     let stop = until(|| written.lock().unwrap().len() == 2);
-    worker.consume(Consume { concurrency: 10, prefetch: 0 }, stop, handler).await.unwrap();
+    worker.consume_batch(batches, stop, || Recorder::new(&written, 2, Duration::ZERO)).await.unwrap();
 
     let written = written.into_inner().unwrap();
-    assert_eq!(written.iter().map(|(numbers, _)| numbers.len()).collect::<Vec<_>>(), [2, 2], "{written:?}");
-    assert!(
-        written.iter().all(|(_, after)| *after < Duration::from_secs(1)),
-        "none waited out the linger: {written:?}"
-    );
+    assert_eq!(written.iter().map(|w| w.0.len()).collect::<Vec<_>>(), [2, 2], "{written:?}");
+    assert!(written.iter().all(|w| w.1 < Duration::from_secs(1)), "none waited out the linger: {written:?}");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_batch_of_size_messages_is_written_at_once() {
+    let (js, queue, stream) = queue("size", Duration::from_secs(30)).await;
+    publish(&js, &queue, 7).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let written = Mutex::new(Vec::new());
+
+    let batches = Batches { linger: Duration::from_secs(10), size: 3 };
+    let stop = until(|| written.lock().unwrap().len() == 2);
+    worker.consume_batch(batches, stop, || Recorder::new(&written, 0, Duration::ZERO)).await.unwrap();
+
+    let written = written.into_inner().unwrap();
+    assert_eq!(written.iter().map(|w| w.0.len()).collect::<Vec<_>>(), [3, 3], "{written:?}");
+    assert!(written.iter().all(|w| w.1 < Duration::from_secs(1)), "none waited out the linger: {written:?}");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn one_batch_is_written_at_a_time() {
+    let (js, queue, stream) = queue("one-write", Duration::from_secs(30)).await;
+    // 0 is refused, so 1 to 6 make six full batches of one.
+    publish(&js, &queue, 7).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let written = Mutex::new(Vec::new());
+
+    let batches = Batches { linger: Duration::from_secs(10), size: 10 };
+    let stop = until(|| written.lock().unwrap().len() == 6);
+    worker.consume_batch(batches, stop, || Recorder::new(&written, 1, Duration::from_millis(100))).await.unwrap();
+
+    let written = written.into_inner().unwrap();
+    assert!(written.windows(2).all(|w| w[1].2 >= w[0].3), "a write began before the last ended: {written:?}");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
+    let (js, queue, stream) = queue("batch-hold", Duration::from_secs(1)).await;
+    publish(&js, &queue, 2).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let written = Mutex::new(Vec::new());
+
+    let batches = Batches { linger: Duration::from_millis(2_500), size: 10 };
+    let stop = until(|| written.lock().unwrap().len() == 1);
+    worker.consume_batch(batches, stop, || Recorder::new(&written, 0, Duration::from_millis(1_500))).await.unwrap();
+
+    let written = written.into_inner().unwrap();
+    assert_eq!(written[0].0, [1], "1 was not redelivered into its own batch while it waited");
+    assert_eq!(left(&stream, &queue).await, (0, 1), "nothing comes back after the write");
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }

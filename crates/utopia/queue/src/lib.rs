@@ -35,7 +35,7 @@ use futures_util::StreamExt;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
 
-pub use crate::batch::{Batch, Flushed, batched};
+pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 
