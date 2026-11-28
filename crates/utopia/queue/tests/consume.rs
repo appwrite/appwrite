@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
-use utopia_queue::{Batch, Delivery, Failure, Flushed, Worker, batched};
+use futures_util::StreamExt;
+use utopia_queue::{Batch, Consume, Delivery, Failure, Flushed, Worker, batched};
 
 /// A queue whose consumer gives each delivery `ack_wait` and retries on the same backoff.
 async fn queue(name: &str, ack_wait: Duration) -> (Context, String, stream::Stream) {
@@ -92,7 +93,10 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
         ended.lock().unwrap().push(number(delivery));
         Ok(())
     };
-    worker.consume(2, until(|| started.lock().unwrap().len() == 3), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 2, prefetch: 0 }, until(|| started.lock().unwrap().len() == 3), handler)
+        .await
+        .unwrap();
 
     assert_eq!(most.load(Ordering::SeqCst), 2, "two calls at once, no more");
     assert_eq!(ended.into_inner().unwrap(), [1, 2, 0], "2 did not wait for 0");
@@ -117,7 +121,10 @@ async fn each_message_is_settled_by_its_result() {
             _ => Ok(()),
         }
     };
-    worker.consume(3, until(|| calls.lock().unwrap().len() == 4), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 3, prefetch: 0 }, until(|| calls.lock().unwrap().len() == 4), handler)
+        .await
+        .unwrap();
 
     let mut calls = calls.into_inner().unwrap();
     calls.sort();
@@ -140,7 +147,10 @@ async fn a_lone_message_is_handed_over_at_once() {
         *called.lock().unwrap() = Some(started.elapsed());
         Ok(())
     };
-    worker.consume(10, until(|| called.lock().unwrap().is_some()), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 10, prefetch: 0 }, until(|| called.lock().unwrap().is_some()), handler)
+        .await
+        .unwrap();
 
     let called = called.into_inner().unwrap().unwrap();
     assert!(called < Duration::from_millis(100), "called after {called:?}");
@@ -160,7 +170,10 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
         tokio::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
-    worker.consume(1, until(|| started.lock().unwrap().is_some()), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 1, prefetch: 0 }, until(|| started.lock().unwrap().is_some()), handler)
+        .await
+        .unwrap();
 
     let ran = started.into_inner().unwrap().unwrap().elapsed();
     assert!(ran >= Duration::from_millis(1_500), "consume returned after {ran:?}, before the call ended");
@@ -182,11 +195,104 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
         Ok(())
     };
     // A second slot free to take the message, were it redelivered.
-    worker.consume(2, tokio::time::sleep(Duration::from_millis(500)), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 2, prefetch: 0 }, tokio::time::sleep(Duration::from_millis(500)), handler)
+        .await
+        .unwrap();
 
     assert_eq!(calls.load(Ordering::SeqCst), 1, "the message was not redelivered while its call ran");
     let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
     assert_eq!(consumer.info().await.unwrap().num_redelivered, 0);
+    assert_eq!(left(&stream, &queue).await, (0, 0));
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_quiet_queue_is_served_by_one_open_request() {
+    let (js, queue, stream) = queue("quiet", Duration::from_secs(30)).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    // Every pull request the worker sends, as the server receives it.
+    let client = async_nats::connect(std::env::var("NATS_URL").unwrap()).await.unwrap();
+    let name = stream.cached_info().config.name.clone();
+    let mut requests = client.subscribe(format!("$JS.API.CONSUMER.MSG.NEXT.{name}.worker")).await.unwrap();
+    client.flush().await.unwrap();
+    let calls = AtomicUsize::new(0);
+
+    let handler = async |_: &Delivery| {
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = Consume { concurrency: 10, prefetch: 0 };
+    let (consumed, ()) =
+        tokio::join!(worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 5), handler), async {
+            // Five messages, each alone on the queue when it arrives.
+            for n in 0..5 {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                let body = format!(r#"{{"pid":"{n}","queue":"{queue}","timestamp":0,"payload":{{"n":{n}}}}}"#);
+                js.publish(format!("q.{queue}.normal"), body.into()).await.unwrap().await.unwrap();
+            }
+        });
+    consumed.unwrap();
+
+    let mut sent = 0;
+    while tokio::time::timeout(Duration::from_millis(100), requests.next()).await.is_ok_and(|request| request.is_some())
+    {
+        sent += 1;
+    }
+    assert!(sent <= 2, "{sent} pull requests for five messages");
+    assert_eq!(left(&stream, &queue).await, (0, 0));
+    js.delete_stream(name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_prefetched_message_is_held_while_it_waits() {
+    // Each message waits behind the one before for longer than the ack wait.
+    let (js, queue, stream) = queue("prefetch", Duration::from_secs(1)).await;
+    publish(&js, &queue, 3).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let (calls, waiting) = (Mutex::new(Vec::new()), Mutex::new(None));
+
+    let handler = async |delivery: &Delivery| {
+        if calls.lock().unwrap().is_empty() {
+            let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
+            *waiting.lock().unwrap() = Some(consumer.info().await.unwrap().num_ack_pending);
+        }
+        calls.lock().unwrap().push(number(delivery));
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        Ok(())
+    };
+    let consume = Consume { concurrency: 1, prefetch: 2 };
+    worker.consume(consume, until(|| calls.lock().unwrap().len() == 3), handler).await.unwrap();
+
+    assert_eq!(waiting.into_inner().unwrap(), Some(3), "the two behind the first were taken ahead");
+    assert_eq!(calls.into_inner().unwrap(), [0, 1, 2], "each ran once, in order");
+    let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
+    assert_eq!(consumer.info().await.unwrap().num_redelivered, 0, "none came back while it waited");
+    assert_eq!(left(&stream, &queue).await, (0, 0));
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn no_prefetch_takes_no_more_than_the_slots() {
+    let (js, queue, stream) = queue("slots", Duration::from_secs(30)).await;
+    publish(&js, &queue, 3).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let (calls, held) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+
+    let handler = async |_: &Delivery| {
+        let mut consumer: consumer::PullConsumer = stream.get_consumer("worker").await.unwrap();
+        let pending = consumer.info().await.unwrap().num_ack_pending;
+        held.lock().unwrap().push(pending);
+        calls.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    };
+    let consume = Consume { concurrency: 1, prefetch: 0 };
+    worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 3), handler).await.unwrap();
+
+    assert_eq!(held.into_inner().unwrap(), [1, 1, 1], "one message held at a time");
     assert_eq!(left(&stream, &queue).await, (0, 0));
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
@@ -246,7 +352,10 @@ async fn a_batch_is_written_once_its_linger_ends() {
     let written = Mutex::new(Vec::new());
 
     let handler = batched(Duration::from_millis(500), || Recorder::new(&written, 0));
-    worker.consume(10, until(|| written.lock().unwrap().len() == 2), handler).await.unwrap();
+    worker
+        .consume(Consume { concurrency: 10, prefetch: 0 }, until(|| written.lock().unwrap().len() == 2), handler)
+        .await
+        .unwrap();
 
     let written = written.into_inner().unwrap();
     let mut first = written[0].0.clone();
@@ -269,7 +378,7 @@ async fn a_full_batch_is_written_at_once() {
 
     let handler = batched(Duration::from_secs(10), || Recorder::new(&written, 2));
     let stop = until(|| written.lock().unwrap().len() == 2);
-    worker.consume(10, stop, handler).await.unwrap();
+    worker.consume(Consume { concurrency: 10, prefetch: 0 }, stop, handler).await.unwrap();
 
     let written = written.into_inner().unwrap();
     assert_eq!(written.iter().map(|(numbers, _)| numbers.len()).collect::<Vec<_>>(), [2, 2], "{written:?}");

@@ -36,7 +36,7 @@ use serde::Deserialize;
 use utopia_dsn::Dsn;
 
 pub use crate::batch::{Batch, Flushed, batched};
-pub use crate::consume::Failure;
+pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 
 /// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
@@ -184,22 +184,26 @@ impl Worker {
         }
         let mut batch = fetch.messages().await.map_err(nats)?;
         while let Some(message) = batch.next().await {
-            let message = message.map_err(nats)?;
-            let delivered = delivered(&message)?;
-
-            if self.spare.is_some_and(|spare| delivered >= spare) {
-                self.park(&message).await?;
-                continue;
-            }
-
-            match serde_json::from_slice::<Envelope>(&message.payload) {
-                Ok(envelope) => {
-                    deliveries.push(Delivery { envelope, attempts: delivered - 1, message, received: Instant::now() })
-                }
-                Err(_) => self.park(&message).await?,
-            }
+            deliveries.extend(self.accept(message.map_err(nats)?).await?);
         }
         Ok(())
+    }
+
+    /// The delivery a message from the queue is, or none when no worker could read it or it is on
+    /// its spare delivery: then it is dead-lettered, as `Broker\Nats` parks it.
+    async fn accept(&self, message: jetstream::Message) -> Result<Option<Delivery>> {
+        let delivered = delivered(&message)?;
+        if self.spare.is_some_and(|spare| delivered >= spare) {
+            self.park(&message).await?;
+            return Ok(None);
+        }
+        match serde_json::from_slice::<Envelope>(&message.payload) {
+            Ok(envelope) => Ok(Some(Delivery { envelope, attempts: delivered - 1, message, received: Instant::now() })),
+            Err(_) => {
+                self.park(&message).await?;
+                Ok(None)
+            }
+        }
     }
 
     /// The message is done with.

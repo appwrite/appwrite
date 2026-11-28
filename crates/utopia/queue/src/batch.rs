@@ -35,8 +35,8 @@ pub trait Batch {
 /// [`full`](Batch::full).
 ///
 /// Each message's call waits for its batch to be written, so the message is held while it
-/// waits, and is settled by its own result. A batch holds at most as many messages as `work`
-/// runs calls at once, and while one is written the next one fills.
+/// waits, and is settled by its own result. A batch holds at most `concurrency` messages, the
+/// calls `consume` runs at once, and while one is written the next one fills.
 ///
 /// PHP has no batch handler: a job is one message.
 pub fn batched<B: Batch>(linger: Duration, new: impl Fn() -> B) -> impl AsyncFn(&Delivery) -> Result<(), Failure> {
