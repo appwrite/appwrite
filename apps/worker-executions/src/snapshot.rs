@@ -85,6 +85,23 @@ pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<V
     executions.into_iter().map(|execution| snapshot(&project, execution, deleted, retention, versions)).collect()
 }
 
+/// Whether the row is an execution's first snapshot (`Store::FIRST_STATUSES`), which the API
+/// answers the create before: the PHP store writes it past the insert buffer.
+pub fn is_first(row: &Row) -> bool {
+    let column = |name| row.get(&ArrayKey::from(name));
+    matches!(column("status"), Some(utopia_query::Value::Str(status)) if [&b"waiting"[..], b"scheduled"].contains(&status.as_bytes()))
+        && matches!(column("deleted"), Some(utopia_query::Value::Int(0)))
+}
+
+/// The bytes of the row's document, which carries the execution's logs and errors: most of an
+/// insert's body.
+pub fn size(row: &Row) -> usize {
+    match row.get(&ArrayKey::from("document")) {
+        Some(utopia_query::Value::Str(document)) => document.len(),
+        _ => 0,
+    }
+}
+
 /// The array `new Document($value ?? [])` holds: its permissions without duplicates.
 fn document(value: Option<&Value>) -> Result<Array, String> {
     let mut document = match value {
