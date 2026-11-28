@@ -30,7 +30,7 @@ pub trait Batch {
     fn flush(self) -> impl Future<Output = Flushed>;
 }
 
-/// A [`Worker::work`](crate::Worker::work) handler that collects messages into batches from
+/// A [`Worker::consume`](crate::Worker::consume) handler that collects messages into batches from
 /// `new`, each written at most `linger` after its first message, or once it is
 /// [`full`](Batch::full).
 ///
