@@ -215,7 +215,7 @@ async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> uto
         first: false,
         attempt: 1,
     };
-    worker.work(IN_FLIGHT, stop, batched(LINGER, batch)).await
+    worker.consume(IN_FLIGHT, stop, batched(LINGER, batch)).await
 }
 
 /// One insert's worth of executions: each message's rows, in the order they were added.
