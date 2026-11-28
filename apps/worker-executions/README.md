@@ -4,7 +4,7 @@ The `v1-executions` queue's worker in Rust. It writes function and site executio
 
 It reads the queue through `utopia-queue`, which consumes NATS JetStream only, so it serves an installation whose `_APP_CONNECTIONS_QUEUE_EXECUTIONS` is a `nats://` DSN. It shares the queue's `worker` consumer with the PHP worker, so either can take any message and they can run side by side during a switch.
 
-It collects messages into batches with utopia-queue's `batched`, and writes each batch in one insert, at most 500 ms after its first message, then acknowledges each message once ClickHouse has stored it. A pod so makes about two inserts a second, the bound ClickHouse's insert buffer (`_APP_EXECUTIONS_INSERT_BUFFER`) gives the PHP worker, which this worker does not use. A batch is written at once when it holds 2,500 rows, 16 MiB of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API answers the create before the snapshot exists. Up to 5,000 messages are held at once.
+It collects messages into batches with utopia-queue's `consume_batch`, and writes each batch in one insert, at most 500 ms after its first message, then acknowledges each message once ClickHouse has stored it. A pod so makes about two inserts a second, the bound ClickHouse's insert buffer (`_APP_EXECUTIONS_INSERT_BUFFER`) gives the PHP worker, which this worker does not use. A batch is written at once when it holds 2,500 messages, 2,500 rows, 16 MiB of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API answers the create before the snapshot exists. Up to 5,000 messages are held at once.
 
 The bound is per pod, where the PHP worker's buffer merges every pod's writes on the server, so scaling the worker out adds inserts.
 

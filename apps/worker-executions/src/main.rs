@@ -6,9 +6,9 @@
 //! Each message is an execution, a batch of them, or a cancelled execution's delete. Messages are
 //! collected into batches, each written in one insert at most LINGER after its first message, so
 //! a pod makes about two inserts a second, the bound ClickHouse's insert buffer gives the PHP
-//! worker. A batch is written at once when it holds MOST_ROWS rows or MOST_BYTES of documents, or
-//! an execution's first snapshot (`waiting` or `scheduled`): the API answers the create before it
-//! is written. A message is acknowledged once ClickHouse has stored it, so a killed worker loses
+//! worker. A batch is written at once when it holds MOST_MESSAGES messages, MOST_ROWS rows,
+//! MOST_BYTES of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API
+//! answers the create before it is written. A message is acknowledged once ClickHouse has stored it, so a killed worker loses
 //! nothing.
 //!
 //! An insert that fails is retried on the queue's backoff, unless ClickHouse refused the rows
@@ -46,7 +46,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format};
-use utopia_queue::{Batch, Consume, Delivery, Flushed, Worker, batched};
+use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
 use crate::snapshot::{Row, Versions};
@@ -56,12 +56,12 @@ const TABLE: &str = "executions";
 /// How long a batch waits for more messages after its first: the window the PHP worker's
 /// ClickHouse insert buffer (`_APP_EXECUTIONS_INSERT_BUFFER`) holds snapshots for.
 const LINGER: Duration = Duration::from_millis(500);
-/// Messages held at once, open and written batches together. The consumer's maxAckPending caps
+/// A batch of this many messages is written without waiting out its linger. A pod holds at most
+/// twice as many, one batch being written and the next filling; the consumer's maxAckPending caps
 /// them further.
-const IN_FLIGHT: usize = 5_000;
-/// A batch with this many rows is written without waiting out its linger: half of what is held,
-/// so the next batch fills while one is written.
-const MOST_ROWS: usize = IN_FLIGHT / 2;
+const MOST_MESSAGES: usize = 2_500;
+/// Nor one with this many rows: a message can hold several executions.
+const MOST_ROWS: usize = 2_500;
 /// Nor one with this many bytes of documents, which carry an execution's logs and errors.
 const MOST_BYTES: usize = 16 << 20;
 /// The PHP store's HTTP timeout is 3 s per connection; a batch gets longer.
@@ -216,8 +216,7 @@ async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> uto
         first: false,
         attempt: 1,
     };
-    // No prefetch: a call only waits for its batch, so the calls themselves are the buffer.
-    worker.consume(Consume { concurrency: IN_FLIGHT, prefetch: 0 }, stop, batched(LINGER, batch)).await
+    worker.consume_batch(Batches { linger: LINGER, size: MOST_MESSAGES }, stop, batch).await
 }
 
 /// One insert's worth of executions: each message's rows, in the order they were added.
