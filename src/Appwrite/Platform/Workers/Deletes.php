@@ -1747,20 +1747,13 @@ class Deletes extends Action
 
         /* delete log for a given $resourceInternalId  */
         $delete = function (string $resourceInternalId, string $resourceType) use ($executionsRetentionCount, $executionStore, $project) {
-            $executions = $executionStore->find($project->getId(), [
-                Query::equal('resourceInternalId', [$resourceInternalId]),
-                Query::equal('resourceType', [$resourceType]),
-                Query::orderDesc('$createdAt'),
-                Query::limit(1),
-                Query::offset($executionsRetentionCount),
-            ]);
-
-            if ($executions === []) {
-                return;
-            }
-
-            $cutoffTime = $executions[0]->getCreatedAt();
-            if ($cutoffTime === null || $cutoffTime === '') {
+            $cutoffTime = $executionStore->retentionCutoff(
+                $project->getId(),
+                $resourceInternalId,
+                $resourceType,
+                $executionsRetentionCount,
+            );
+            if ($cutoffTime === null) {
                 return;
             }
 

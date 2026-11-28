@@ -285,6 +285,46 @@ class Store
         $this->deleteWhere($projectId, $resourceInternalId, $resourceType, $createdBefore);
     }
 
+    /**
+     * The creation time of the live execution at position $keep, newest first,
+     * among one resource's executions, or null when the resource has $keep or
+     * fewer. Resolves each execution's latest createdAt and deleted flag only,
+     * so a resource with many executions does not read every document.
+     */
+    public function retentionCutoff(
+        string $projectId,
+        string $resourceInternalId,
+        string $resourceType,
+        int $keep,
+    ): ?string {
+        $params = [
+            'projectId' => $projectId,
+            'resourceInternalId' => $resourceInternalId,
+            'resourceType' => $resourceType,
+        ];
+        $offset = \max(0, $keep);
+        $response = $this->query(<<<SQL
+            SELECT toString(createdAt) AS createdAt
+            FROM (
+                SELECT argMax(source.createdAt, source.version) AS createdAt,
+                    argMax(source.deleted, source.version) AS deleted
+                FROM {$this->table()} AS source
+                WHERE source.projectId = {projectId:String}
+                    AND source.resourceInternalId = {resourceInternalId:String}
+                    AND source.resourceType = {resourceType:String}
+                GROUP BY source.id
+            )
+            WHERE deleted = 0
+            ORDER BY createdAt DESC
+            LIMIT 1 OFFSET {$offset}
+            FORMAT JSON
+            SQL, $params);
+
+        $createdAt = $this->rows($response)[0]['createdAt'] ?? null;
+
+        return \is_string($createdAt) && $createdAt !== '' ? $createdAt : null;
+    }
+
     public function deleteBefore(string $projectId, string $createdBefore): void
     {
         $this->deleteWhere($projectId, createdBefore: $createdBefore);
