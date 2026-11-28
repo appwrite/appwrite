@@ -129,6 +129,29 @@ async fn a_batch_is_what_has_arrived_up_to_its_size() {
 
 #[tokio::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
+async fn a_lone_message_does_not_wait_for_a_batch() {
+    let (js, queue, stream) = queue("lone", Duration::from_secs(30)).await;
+    publish(&js, &queue, 1).await;
+    let worker = Worker::join(js.clone(), &queue).await.unwrap();
+    let called = Mutex::new(None);
+
+    let started = Instant::now();
+    let handler = async |_: &[Delivery]| {
+        *called.lock().unwrap() = Some(started.elapsed());
+        [Ok(())]
+    };
+    worker
+        .work(Limits { concurrency: 1, batch: 10 }, until(|| called.lock().unwrap().is_some()), handler)
+        .await
+        .unwrap();
+
+    let called = called.into_inner().unwrap().unwrap();
+    assert!(called < Duration::from_millis(100), "called after {called:?}");
+    js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
 async fn each_message_is_settled_by_its_own_result() {
     let (js, queue, stream) = queue("results", Duration::from_secs(1)).await;
     publish(&js, &queue, 3).await;
