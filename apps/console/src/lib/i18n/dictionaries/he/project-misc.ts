@@ -1245,8 +1245,20 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'טוען נכס...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'ברירת המחדל היא כיבוד Do Not Track. העבירו { respectDoNotTrack: false } לאפשרויות הבנאי כדי לבטל. האירועים האוטומטיים נקראים pageview, outbound_link, file_download, scroll_depth ו-engagement_time.',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    'האירועים האוטומטיים נקראים screen_view, app_backgrounded ו-app_foregrounded.',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    'האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded.',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'נדרשת גרסה 3.3.0 ומעלה של react-native-appwrite. האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded. האירוע app_updated דורש development build, לא Expo Go.',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 21.3.0 ומעלה של ה-SDK של Apple. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 31.3.0 ומעלה של ה-SDK של Android. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'iOS and Android apps built with React Native or Expo.':
+    'אפליקציות iOS ו-Android שנבנו עם React Native או Expo.',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'אפליקציות iOS, macOS ו-tvOS נייטיב ב-Swift.',
+  'Native Android apps in Kotlin or Java.':
+    'אפליקציות Android נייטיב ב-Kotlin או Java.',
   // Analytics dimension panels
   'Top pages': 'דפים מובילים',
   'Entry pages': 'דפי כניסה',
@@ -1313,6 +1325,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Send your own events': 'שליחת אירועים משלכם',
   'Add the package': 'הוספת החבילה',
   'Track route changes': 'מעקב אחר שינויי ניתוב',
+  'Track screens': 'מעקב אחר מסכים',
   'Send an event': 'שליחת אירוע',
   'Send a custom event with properties': 'שליחת אירוע מותאם עם מאפיינים',
 
