@@ -235,8 +235,9 @@ const DATABASE_LINE = 'checkpoint complete'
 
 /**
  * The project's databases as the Databases page lists them: a PostgreSQL
- * database on dedicated compute, which logs, and a shared TablesDB, which
- * doesn't.
+ * database on dedicated compute, which logs, and two serverless TablesDB
+ * databases, which don't: one without a backing, one whose backing reports
+ * its engine on the serverless specification.
  */
 const DATABASE = {
   $id: 'compute1',
@@ -256,6 +257,14 @@ const SHARED_DATABASE = {
   type: 'tablesdb',
   engine: null,
   specification: null,
+}
+const SERVERLESS_DATABASE = {
+  ...DATABASE,
+  $id: 'serverless1',
+  name: 'Serverless',
+  type: 'tablesdb',
+  engine: 'mysql',
+  specification: 'serverless',
 }
 
 function projectLogs() {
@@ -481,7 +490,10 @@ async function mockAppwriteApi(page: Page) {
     if (apiPath === '/projects' || apiPath === '/organization/projects')
       return json(200, { total: 1, projects: [PROJECT] })
     if (apiPath === '/console/databases')
-      return json(200, { total: 2, databases: [DATABASE, SHARED_DATABASE] })
+      return json(200, {
+        total: 3,
+        databases: [DATABASE, SHARED_DATABASE, SERVERLESS_DATABASE],
+      })
     if (
       apiPath === '/project' ||
       apiPath === `/projects/${PROJECT.$id}` ||
@@ -697,7 +709,7 @@ test.describe('runtime logs', () => {
     await expect(lastHour).toHaveCount(0)
     await expect(page).toHaveURL(/from=.*to=/)
     await expect(chart).toContainText('0 lines')
-    await expect(page.getByText('No logs', { exact: true })).toBeVisible()
+    await expect(page.getByText('No logs in this time range')).toBeVisible()
 
     await chart.getByRole('button', { name: 'Reset zoom' }).click()
     await expect(lastHour).toBeVisible()
@@ -792,13 +804,16 @@ test.describe('runtime logs', () => {
     await expect(logs).not.toContainText(SITE_LINE)
 
     // Databases on dedicated compute are listed from the Databases page's
-    // own list; shared ones don't log. A picked database is read by path.
+    // own list; serverless ones don't log. A picked database is read by path.
     await resource.click()
     await expect(
       page.getByRole('option', { name: DATABASE.name }),
     ).toBeVisible()
     await expect(
       page.getByRole('option', { name: SHARED_DATABASE.name }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('option', { name: SERVERLESS_DATABASE.name }),
     ).toHaveCount(0)
     const byPath = page.waitForRequest((request) => {
       const url = new URL(request.url())
@@ -846,6 +861,49 @@ test.describe('runtime logs', () => {
       ),
       { timeout: 30_000 },
     )
+  })
+
+  test('the project Logs page opens on its product empty state', async ({
+    page,
+  }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+    // A project that hasn't written a line yet
+    await page.route('**/v1/logs**', (route) => {
+      const url = new URL(route.request().url())
+      const body = url.pathname.endsWith('/usage')
+        ? { interval: '1m', linesTotal: 0, buckets: [] }
+        : { total: 0, logs: [] }
+      return route.fulfill({
+        status: 200,
+        headers: {
+          'access-control-allow-origin':
+            route.request().headers()['origin'] ?? '*',
+          'access-control-allow-credentials': 'true',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+      })
+    })
+
+    await page.goto(`/projects/${PROJECT.$id}/logs`, {
+      waitUntil: 'domcontentloaded',
+    })
+    await expect(
+      page.getByRole('heading', { name: "Your project's runtime logs" }),
+    ).toBeVisible({ timeout: 30_000 })
+    await expect(
+      page.getByRole('link', { name: 'Read the docs' }),
+    ).toBeVisible()
+    // No empty chart under it, and the toolbar stays to look further back
+    await expect(page.getByRole('region', { name: 'Log volume' })).toHaveCount(
+      0,
+    )
+    await expect(page.getByPlaceholder('Search logs...')).toBeVisible()
+
+    // A narrowed list is just empty, not new
+    await page.getByPlaceholder('Search logs...').fill('timeout')
+    await expect(page.getByText('No matching lines')).toBeVisible()
   })
 
   test('the project Logs page keeps its filters in the URL', async ({

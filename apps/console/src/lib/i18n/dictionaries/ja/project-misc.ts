@@ -889,8 +889,20 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'プロパティを読み込んでいます...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'Do Not Track はデフォルトで尊重されます。無効にするにはコンストラクタのオプションに { respectDoNotTrack: false } を渡します。自動イベントの名前は pageview、outbound_link、file_download、scroll_depth、engagement_time です。',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    '自動イベントの名前は screen_view、app_backgrounded、app_foregrounded です。',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    '自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'react-native-appwrite 3.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。app_updated には Expo Go ではなく development build が必要です。',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Apple SDK 21.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Android SDK 31.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'iOS and Android apps built with React Native or Expo.':
+    'React Native または Expo で作る iOS と Android のアプリ。',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'Swift で作るネイティブの iOS、macOS、tvOS アプリ。',
+  'Native Android apps in Kotlin or Java.':
+    'Kotlin または Java で作るネイティブの Android アプリ。',
   // Analytics dimension panels
   'Top pages': '人気のページ',
   'Entry pages': '入口ページ',
@@ -958,6 +970,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Send your own events': '独自のイベントを送信',
   'Add the package': 'パッケージを追加',
   'Track route changes': 'ルート変更を計測',
+  'Track screens': '画面を計測',
   'Send an event': 'イベントを送信',
   'Send a custom event with properties':
     'プロパティ付きのカスタムイベントを送信',
@@ -4689,14 +4702,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'JSON copied': 'JSON をコピーしました',
   'Last 15 minutes': '過去 15 分',
   'Line copied': '行をコピーしました',
-  "Lines your database writes show up here. Logs may not be collected in this project's region yet.":
-    'データベースが出力した行がここに表示されます。このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
-  "Lines your function writes to stdout and stderr show up here. Logs may not be collected in this project's region yet.":
-    '関数が stdout と stderr に出力した行がここに表示されます。このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
-  "Lines your functions, sites and databases write to stdout and stderr show up here. Logs may not be collected in this project's region yet.":
-    '関数、サイト、データベースが stdout と stderr に出力した行がここに表示されます。このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
-  "Lines your site writes to stdout and stderr show up here. Logs may not be collected in this project's region yet.":
-    'サイトが stdout と stderr に出力した行がここに表示されます。このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
   'Live tail paused on an error and will retry:':
     'ライブ表示はエラーで一時停止しました。自動で再試行します:',
   'Load older': '古い行を読み込む',
@@ -4707,7 +4712,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Newer line': '新しい行',
   'No deployment selected': 'デプロイが選択されていません',
   'No lines in this time range': 'この時間範囲に行はありません',
-  'No logs': 'ログはありません',
   'No matching lines': '一致する行はありません',
   'No resources found': 'リソースが見つかりません',
   'Older line': '古い行',
@@ -4735,4 +4739,26 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Your plan keeps logs for a limited time. Pick a more recent range, or upgrade your plan for longer retention.':
     'ご利用のプランでは、ログを一定期間だけ保持します。より新しい範囲を選択するか、プランをアップグレードして保持期間を延ばしてください。',
   'Show the last 24 hours': '過去 24 時間を表示',
+  "Your project's runtime logs": 'プロジェクトのランタイムログ',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
+    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。この時間範囲にはまだ何も出力されていません。',
+  "Logs may not be collected in this project's region yet.":
+    'このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
+  'Every line, as it is written': '出力されたすべての行をすぐに',
+  'What your functions, sites and dedicated databases write to stdout and stderr lands here, newest first. Turn on Live to follow along.':
+    '関数、サイト、専用データベースが stdout と stderr に出力した内容が、新しい順にここに届きます。ライブをオンにすると、リアルタイムで追えます。',
+  'Narrow it down': '絞り込む',
+  'Filter by resource, level, stream and time, or search the lines you have loaded.':
+    'リソース、レベル、ストリーム、時間で絞り込むか、読み込み済みの行を検索できます。',
+  'Inspect any line': '行の詳細を確認',
+  'Open a line to read its fields, where it ran, and the line exactly as it was written.':
+    '行を開くと、フィールド、実行場所、出力されたままの行を確認できます。',
+  'No logs in this time range': 'この時間範囲にログはありません',
+  'Lines your functions, sites and databases write to stdout and stderr show up here.':
+    '関数、サイト、データベースが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your function writes to stdout and stderr show up here.':
+    '関数が stdout と stderr に出力した行がここに表示されます。',
+  'Lines your site writes to stdout and stderr show up here.':
+    'サイトが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your database writes show up here.': 'データベースが出力した行がここに表示されます。',
 }
