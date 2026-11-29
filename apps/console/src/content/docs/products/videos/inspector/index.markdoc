@@ -44,7 +44,7 @@ If you are new to video, these few numbers tell you most of what matters:
 
 | Metric | What it means | What good looks like |
 |--------|---------------|----------------------|
-| **Time to first frame** | How long from pressing play until the picture appears | As low as possible. Viewers notice anything near a second |
+| **Time to first frame** | How long the player takes to have the first frame ready once the manifest has loaded. The manifest's load time shows under it and is not counted | As low as possible. Viewers notice anything near a second |
 | **Rebuffering** | Time spent paused waiting for data after playback started | Zero, or close to it |
 | **Average bitrate** | The quality the player sustained, on average | Close to your top rendition on a fast connection |
 | **Quality switches** | How often the player changed rendition | A few early on, then stable |
@@ -67,7 +67,7 @@ Press `1` to `6` to switch sections. To hold the numbers still while you read th
 
 # Read the results {% #read-the-results %}
 
-- **Slow start**: Check time to first frame, and the first segment requests in **Network**. A large first segment or a slow time to first byte delays the picture.
+- **Slow start**: Check time to first frame and the manifest time under it, and the first segment requests in **Network**. A slow manifest, a large first segment, or a slow time to first byte delays the picture.
 - **Rebuffering**: Check buffer health against the bandwidth estimate. If the player stays on a rendition above the available bandwidth, add a lower [profile](/docs/products/videos/profiles) to the ladder.
 - **Soft picture**: Check **Upscaling** and the time spent per rendition. A ladder without a rendition near the player size forces upscaling.
 - **A rendition never plays**: Check **Device**. The device may not support that rendition's codec.
