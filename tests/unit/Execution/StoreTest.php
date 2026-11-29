@@ -51,6 +51,58 @@ final class StoreTest extends TestCase
 
 
 
+    public function testUpsertManyWritesEveryExecutionInOneInsert(): void
+    {
+        $client = new CapturingClient();
+        $store = $this->store($client);
+
+        $store->upsertMany('project', [
+            new Document(['$id' => 'first', '$createdAt' => '2026-08-25T10:00:00.000+00:00', 'resourceInternalId' => '11', 'resourceType' => 'functions', 'status' => 'completed']),
+            new Document(['$id' => 'second', '$createdAt' => '2026-08-25T10:00:00.000+00:00', 'resourceInternalId' => '11', 'resourceType' => 'functions', 'status' => 'failed']),
+        ]);
+        $store->upsertMany('project', []);
+
+        $this->assertCount(1, $client->requests);
+        \parse_str($client->requests[0]->getUri()->getQuery(), $parameters);
+        $this->assertSame('0', $parameters['async_insert'] ?? null);
+        $rows = \array_map(
+            fn (string $line) => \json_decode($line, true, flags: JSON_THROW_ON_ERROR),
+            \array_values(\array_filter(\explode("\n", (string) $client->requests[0]->getBody())))
+        );
+        $this->assertSame(['first', 'second'], \array_column($rows, 'id'));
+        $this->assertSame(['11', '11'], \array_column($rows, 'resourceInternalId'));
+        $this->assertSame([0, 0], \array_column($rows, 'deleted'));
+        // A live snapshot is kept for the retention from its creation.
+        $this->assertSame(['2026-09-08 10:00:00.000', '2026-09-08 10:00:00.000'], \array_column($rows, 'expiresAt'));
+    }
+
+    public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
+    {
+        $client = new CapturingClient();
+        $store = $this->store($client);
+        $execution = new Document([
+            '$id' => 'execution',
+            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
+            'status' => 'waiting',
+        ]);
+
+        $store->upsertMany('project', [$execution]);
+        $execution->setAttribute('status', 'completed');
+        $store->upsertMany('project', [$execution]);
+        $execution->setAttribute('status', 'waiting');
+        $store->upsertMany('project', [$execution]);
+        $store->delete('project', $execution);
+
+        [$waiting, $completed, $lateWaiting, $deleted] = \array_map(
+            fn ($request) => \json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR),
+            $client->requests
+        );
+
+        $this->assertGreaterThan($waiting['version'], $completed['version']);
+        $this->assertGreaterThan($lateWaiting['version'], $completed['version']);
+        $this->assertGreaterThan($completed['version'], $deleted['version']);
+    }
+
     public function testGetsLatestAuthorizedExecution(): void
     {
         $document = [
