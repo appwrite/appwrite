@@ -20,7 +20,8 @@ use Utopia\Query\Method as QueryMethod;
  * ClickHouse persistence for function and site executions.
  *
  * Rows are immutable snapshots, written by the worker-executions app
- * (apps/worker-executions) and, for deletes, by this store. ReplacingMergeTree
+ * (apps/worker-executions) and by this store, for deletes and for Cloud's
+ * repoint of a migrated project's executions. ReplacingMergeTree
  * and the version column make updates and deletes append-only, while reads resolve the latest
  * snapshot synchronously with argMax instead of waiting for background merges.
  */
@@ -33,6 +34,14 @@ class Store
     private const int VERSION_SHIFT = 60;
 
     private const int VERSION_DELETE_RANK = 7;
+
+    private const array VERSION_STATUS_RANKS = [
+        'scheduled' => 1,
+        'waiting' => 1,
+        'processing' => 2,
+        'completed' => 3,
+        'failed' => 3,
+    ];
 
     /** Executions one tombstone insert resolves and writes. */
     private const int DELETE_BATCH = 1_000;
@@ -213,9 +222,23 @@ class Store
         return $this->ready;
     }
 
+    /**
+     * Writes a new snapshot of each execution, versioned by its status.
+     *
+     * @param array<Document> $executions
+     */
+    public function upsertMany(string $projectId, array $executions): void
+    {
+        if ($executions === []) {
+            return;
+        }
+
+        $this->insert(\array_map(fn (Document $execution) => $this->snapshot($projectId, $execution, false), $executions));
+    }
+
     public function delete(string $projectId, Document $execution): void
     {
-        $this->insert([$this->tombstone($projectId, $execution)]);
+        $this->insert([$this->snapshot($projectId, $execution, true)]);
     }
 
     public function deleteProject(string $projectId): void
@@ -376,7 +399,7 @@ class Store
     }
 
     /** @return array<string, mixed> */
-    private function tombstone(string $projectId, Document $execution): array
+    private function snapshot(string $projectId, Document $execution, bool $deleted): array
     {
         $createdAt = $execution->getCreatedAt();
         if ($createdAt === null || $createdAt === '') {
@@ -427,9 +450,11 @@ class Store
             'requestMethod' => (string) $execution->getAttribute('requestMethod', ''),
             'requestPath' => (string) $execution->getAttribute('requestPath', ''),
             'document' => \json_encode($execution->getArrayCopy(), JSON_THROW_ON_ERROR),
-            'expiresAt' => $this->expiresAt(),
-            'deleted' => 1,
-            'version' => $this->nextVersion(self::VERSION_DELETE_RANK),
+            'expiresAt' => $this->expiresAt($createdAt, $deleted),
+            'deleted' => $deleted ? 1 : 0,
+            'version' => $this->nextVersion($deleted
+                ? self::VERSION_DELETE_RANK
+                : (self::VERSION_STATUS_RANKS[$execution->getAttribute('status', '')] ?? 2)),
         ];
     }
 
@@ -888,9 +913,13 @@ class Store
         }
     }
 
-    private function expiresAt(): string
+    private function expiresAt(string $createdAt, bool $deleted): string
     {
-        $date = new \DateTime();
+        try {
+            $date = new \DateTime($deleted ? 'now' : $createdAt);
+        } catch (\Throwable) {
+            $date = new \DateTime();
+        }
         $date->modify('+' . \max(0, $this->retention) . ' seconds');
 
         return DateTime::format($date);
