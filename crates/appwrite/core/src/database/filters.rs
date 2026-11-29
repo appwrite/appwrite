@@ -45,6 +45,13 @@ pub const USERS_SUBQUERIES: &[&str] = &[
 /// `APP_PROJECTS_SUBQUERIES`.
 pub const PROJECTS_SUBQUERIES: &[&str] = &["subQueryKeys", "subQueryWebhooks", "subQueryPlatforms", "subQueryBlocks"];
 
+/// `APP_VIDEOS_SUBQUERIES`.
+pub const VIDEOS_SUBQUERIES: &[&str] =
+    &["subQueryRenditions", "subQueryCaptions", "subQueryRenditionSegments", "subQueryCaptionSegments"];
+
+/// `Videos\Base::OUTPUTS`: the outputs a rendition can be packaged into.
+const VIDEO_OUTPUTS: [&str; 3] = ["hls", "dash", "cmaf"];
+
 /// `APP_TOPICS_SUBQUERIES`.
 pub const TOPICS_SUBQUERIES: &[&str] = &["subQueryTopicTargets"];
 
@@ -93,33 +100,42 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
     };
     vec![
         ("casting", Arc::new(Casting)),
-        ("enum", Arc::new(Passthrough(signature(27, 34)))),
-        ("range", Arc::new(Passthrough(signature(49, 59)))),
-        sub("subQueryAttributes", SubQuery::Attributes, 76, 79),
-        sub("subQueryIndexes", SubQuery::Indexes, 114, 117),
-        sub("subQueryPlatforms", SubQuery::Platforms, 129, 132),
-        sub("subQueryKeys", SubQuery::Keys("projects"), 149, 152),
-        sub("subQueryRuleRecords", SubQuery::RuleRecords, 164, 167),
-        sub("subQueryDevKeys", SubQuery::Empty, 181, 184),
-        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 191, 194),
-        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 205, 208),
-        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 218, 221),
-        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 231, 234),
-        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 245, 248),
-        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 259, 262),
-        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 274, 277),
-        sub("subQueryVariables", SubQuery::Variables, 288, 291),
+        ("enum", Arc::new(Passthrough(signature(28, 35)))),
+        ("range", Arc::new(Passthrough(signature(50, 60)))),
+        sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
+        sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
+        sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
+        sub("subQueryKeys", SubQuery::Keys("projects"), 150, 153),
+        sub("subQueryRuleRecords", SubQuery::RuleRecords, 165, 168),
+        sub("subQueryDevKeys", SubQuery::Empty, 182, 185),
+        sub("subQueryWebhooks", SubQuery::ByProject("webhooks"), 192, 195),
+        sub("subQuerySessions", SubQuery::ByUser("sessions", false), 206, 209),
+        sub("subQueryDeviceSessions", SubQuery::ByDevice("sessions"), 219, 222),
+        sub("subQueryTokens", SubQuery::ByUser("tokens", false), 232, 235),
+        sub("subQueryChallenges", SubQuery::ByUser("challenges", false), 246, 249),
+        sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
+        sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
+        sub("subQueryVariables", SubQuery::Variables, 289, 292),
         ("encrypt", Arc::new(Encrypt)),
-        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 341, 344),
-        search("userSearch", Search::User, 355, 371),
-        sub("subQueryTargets", SubQuery::ByUser("targets", false), 378, 381),
-        sub("subQueryTopicTargets", SubQuery::TopicTargets, 392, 395),
-        search("providerSearch", Search::Provider, 420, 432),
-        search("topicSearch", Search::Topic, 439, 450),
-        search("messageSearch", Search::Message, 457, 486),
-        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 494, 497),
-        sub("subQueryAccountKeys", SubQuery::Keys("users"), 509, 512),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 524, 527),
+        sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
+        search("userSearch", Search::User, 356, 372),
+        sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
+        sub("subQueryTopicTargets", SubQuery::TopicTargets, 393, 396),
+        search("providerSearch", Search::Provider, 421, 433),
+        search("topicSearch", Search::Topic, 440, 451),
+        search("messageSearch", Search::Message, 458, 487),
+        sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
+        sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
+        sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
+        sub("subQueryCaptions", SubQuery::Captions, 547, 550),
+        sub(
+            "subQueryRenditionSegments",
+            SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
+            565,
+            568,
+        ),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 579, 582),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 593, 596),
     ]
 }
 
@@ -155,7 +171,7 @@ impl Filter for Casting {
     }
 
     fn signature(&self) -> String {
-        signature(13, 16)
+        signature(14, 17)
     }
 }
 
@@ -212,7 +228,7 @@ impl Filter for Encrypt {
     }
 
     fn signature(&self) -> String {
-        signature(311, 328)
+        signature(312, 329)
     }
 }
 
@@ -243,6 +259,13 @@ enum SubQuery {
     ProjectVariables,
     /// `subQueryTopicTargets`.
     TopicTargets,
+    /// `subQueryRenditions`: a video's ready renditions, every output.
+    Renditions,
+    /// `subQueryCaptions`: a video's captions.
+    Captions,
+    /// `subQueryRenditionSegments`, `subQueryCaptionSegments`: every segment of a rendition or
+    /// caption, by the collection and the attribute naming its parent.
+    Segments(&'static str, &'static str),
     /// `subQueryReportInsights`.
     ReportInsights,
 }
@@ -442,6 +465,42 @@ impl Filter for Sub {
                     database,
                     "ruleRecords",
                     vec![Query::equal("ruleInternalId", [sequence(document)]), Query::limit(LIMIT_SUBQUERY)],
+                )
+                .await?
+            }
+            // With the video sub-queries skipped, so a rendition or caption read here does not
+            // load its segments.
+            SubQuery::Renditions => {
+                let queries = vec![
+                    Query::equal("videoInternalId", [sequence(document)]),
+                    Query::equal("output", VIDEO_OUTPUTS),
+                    Query::equal("status", ["ready"]),
+                    Query::order_asc("", None),
+                    Query::limit(LIMIT_SUBQUERY),
+                ];
+                database
+                    .skip_filters(Some(VIDEOS_SUBQUERIES), find_skipping(database, "videosRenditions", queries))
+                    .await?
+            }
+            SubQuery::Captions => {
+                let queries = vec![
+                    Query::equal("videoInternalId", [sequence(document)]),
+                    Query::order_asc("", None),
+                    Query::limit(LIMIT_SUBQUERY),
+                ];
+                database
+                    .skip_filters(Some(VIDEOS_SUBQUERIES), find_skipping(database, "videosCaptions", queries))
+                    .await?
+            }
+            SubQuery::Segments(collection, parent) => {
+                find_skipping(
+                    database,
+                    collection,
+                    vec![
+                        Query::equal(parent, [sequence(document)]),
+                        Query::order_asc("$sequence", None),
+                        Query::limit(i64::MAX),
+                    ],
                 )
                 .await?
             }
