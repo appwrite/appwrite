@@ -731,8 +731,13 @@ final class Adapter implements Base, Benchmarks
     public static function psrResponse(array $r): ResponseInterface
     {
         $response = new Response($r['status'], body: new Stream($r['body'] ?? ''));
-        foreach ($r['headers'] ?? [] as [$name, $value]) {
-            $response = $response->withHeader($name, $value);
+        // A scripted header is a [name, value] pair of strings; anything else (a fuzzed `[]`)
+        // is skipped, as the Rust adapter's raw_pairs() skips it.
+        foreach ($r['headers'] ?? [] as $pair) {
+            if (!\is_array($pair) || !\is_string($pair[0] ?? null) || !\is_string($pair[1] ?? null)) {
+                continue;
+            }
+            $response = $response->withHeader($pair[0], $pair[1]);
         }
 
         return $response;
