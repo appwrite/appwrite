@@ -618,14 +618,17 @@ jobs:
       # The extension is built here, under kache, rather than by the Dockerfile: the release profile's
       # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
       # The published image (extension.yml) and Build keep them.
-      # utopia-queue's and worker-executions' ignored tests need a real JetStream server.
+      # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
+      # utopia-queue's a real Redis server.
       - name: Check crates and build the extension
         run: |
           mkdir -p "$RUNNER_TEMP/extension"
           docker network create crates
           docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
+          docker run -d --name crates-redis --network crates redis:7-alpine
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/tmp/target \
             --network crates --env NATS_URL=nats://crates-nats:4222 \
+            --env REDIS_URL=redis://crates-redis:6379 \
             --volume "$RUNNER_TEMP/extension:/extension" \
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
             --volume "$RUNNER_TEMP/kache-bin:/opt/kache:ro" --volume "$HOME/.kache:/kache" \
