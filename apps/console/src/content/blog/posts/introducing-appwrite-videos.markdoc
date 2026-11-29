@@ -8,7 +8,7 @@ timeToRead: 6
 author: aditya-oberai
 category: announcements
 featured: false
-draft: true
+draft: false
 faqs:
   - question: "What is Appwrite Videos?"
     answer: "Appwrite Videos turns video and audio files in Appwrite Storage into adaptive streams. You create a video from a file in a bucket, encode it into a ladder of renditions, and play the master manifest in any HLS or DASH player, or embed the hosted Appwrite player. See the [Videos docs](/docs/products/videos)."

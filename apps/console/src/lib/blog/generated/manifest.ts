@@ -88,7 +88,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "aditya-oberai",
     "category": "announcements",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
     "hasCover": true
   },
