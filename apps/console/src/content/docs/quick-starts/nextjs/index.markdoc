@@ -270,3 +270,12 @@ Open [localhost on port 3000](http://localhost:3000). Sign up, sign out, and sig
 # Next steps {% #next-steps %}
 
 For server-side admin operations, per-request session clients, OAuth callbacks, and the full hook reference, see the [React library docs](/docs/products/auth/react).
+
+## Build the rest of your app on Appwrite {% #full-stack %}
+
+The same Appwrite project can hold the rest of a typical Next.js SaaS backend:
+
+- **Data:** store app data in [TablesDB](/docs/products/databases/tablesdb) with row-level permissions, or, on a paid plan, connect a [managed PostgreSQL database](/docs/products/databases/postgresql/integrations/nextjs) from Route Handlers and Server Actions with your own driver or ORM, such as [Drizzle](/docs/products/databases/postgresql/integrations/drizzle) or [Prisma](/docs/products/databases/postgresql/integrations/prisma).
+- **Files:** upload user files to [Storage](/docs/products/storage) and resize or convert images on request with [image transformations](/docs/products/storage/images).
+- **Hosting:** deploy the app, including server-side rendering, to [Appwrite Sites](/docs/products/sites/quick-start/nextjs) from Git or the CLI.
+- **Background work:** run [Functions](/docs/products/functions) for webhooks, scheduled jobs, and work that shouldn't block a request.

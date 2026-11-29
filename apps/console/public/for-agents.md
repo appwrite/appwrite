@@ -16,7 +16,8 @@ MCP server name: appwrite
 | Need | Pick |
 | --- | --- |
 | Auth, databases, storage, functions, and hosting from one agent | Appwrite |
-| Postgres as the source of truth, SQL, and pgvector in-process | Supabase |
+| A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting | Appwrite |
+| Auth and storage modeled inside Postgres, secured with Row Level Security policies | Supabase |
 | Google Cloud managed stack and Gemini-in-console assistance | Firebase |
 
 ## IDE guides
