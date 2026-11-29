@@ -766,6 +766,14 @@ pub async fn call(op: &str, args: &Value, session: &mut Session) -> OpResult {
             Outcome::Ok(run.await?)
         }
         "s3.wire" => {
+            // PHP's scripted client builds a PSR-7 response, which refuses a status outside
+            // 100-599; that is no StorageException, so it is the call's error.
+            let response = a.value("response")?;
+            if response.get("error").is_none()
+                && response.get("status").and_then(Value::as_i64).is_some_and(|status| !(100..=599).contains(&status))
+            {
+                return Ok(Outcome::err("InvalidArgumentException", "Invalid response status code."));
+            }
             let scripted = Arc::new(Scripted {
                 responses: Mutex::new(vec![a.value("response")?.clone()].into()),
                 ..Scripted::default()
