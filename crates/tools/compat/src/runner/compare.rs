@@ -194,11 +194,18 @@ fn unescape(segment: &str) -> String {
 
 /// The first difference between `a` and `b`, as `path: a vs b`.
 pub fn diff(a: &Value, b: &Value) -> Option<String> {
-    diff_at(a, b, &mut String::new())
+    diff_at(a, b, &mut String::new()).map(|(path, what)| format!("{path}: {what}"))
 }
 
-fn diff_at(a: &Value, b: &Value, path: &mut String) -> Option<String> {
-    let here = |path: &str, what: String| Some(format!("{}: {what}", if path.is_empty() { "/" } else { path }));
+/// Where the first difference between `a` and `b` is, as a JSON pointer (`/` for the root).
+/// Read from here, not from [`diff`]'s text: a key can hold `: `.
+pub fn diff_path(a: &Value, b: &Value) -> Option<String> {
+    diff_at(a, b, &mut String::new()).map(|(path, _)| path)
+}
+
+/// The first difference's path and what differs there.
+fn diff_at(a: &Value, b: &Value, path: &mut String) -> Option<(String, String)> {
+    let here = |path: &str, what: String| Some((if path.is_empty() { "/" } else { path }.to_owned(), what));
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             let kind = |n: &serde_json::Number| if n.is_f64() { "float" } else { "int" };
@@ -338,6 +345,13 @@ mod tests {
     fn reports_the_path() {
         let d = diff(&json!({"x": [1, {"y": "a"}]}), &json!({"x": [1, {"y": "b"}]})).unwrap();
         assert!(d.starts_with("/x/1/y:"), "{d}");
+    }
+
+    #[test]
+    fn reports_a_path_whose_key_holds_a_colon() {
+        let path = diff_path(&json!({"x: y": 1}), &json!({"x: y": 2}));
+        assert_eq!(path.as_deref(), Some("/x: y"));
+        assert_eq!(diff_path(&json!(1), &json!(2)).as_deref(), Some("/"));
     }
 
     #[test]

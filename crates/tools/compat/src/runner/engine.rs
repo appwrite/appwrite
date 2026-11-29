@@ -7,7 +7,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Value, json};
 
 use super::cases::{self, Case, CaseFile, Step};
-use super::compare::{diff, mask, normalize, settle, short, sort_keys, sort_rows, substitute};
+use super::compare::{diff, diff_path, mask, normalize, settle, short, sort_keys, sort_rows, substitute};
 use super::config::Config;
 use super::generate::{self, Rng};
 use super::process::Driver;
@@ -799,7 +799,7 @@ impl Engine {
         // is: one that differs elsewhere (a fuzzed header shrunk to `[]` that
         // only the harness refuses) would hide the difference that was found.
         let mut budget = if std::env::var_os("COMPAT_NO_SHRINK").is_some() { 0 } else { 400 };
-        let found = diff(&outs.0, &outs.1).map(|d| difference_path(&d).to_owned());
+        let found = diff_path(&outs.0, &outs.1);
         'outer: loop {
             for candidate in generate::shrink(&args) {
                 if budget == 0 {
@@ -811,7 +811,7 @@ impl Engine {
                 let r = rust.call(lib, op, &candidate)?;
                 if let (Ok(p), Ok(r)) = (p, r) {
                     let (cp, cr) = (comparable(&p, ns_p, masks, scrub), comparable(&r, ns_r, masks, scrub));
-                    if diff(&cp, &cr).is_some_and(|d| found.as_deref() == Some(difference_path(&d))) {
+                    if diff_path(&cp, &cr).is_some_and(|path| found.as_ref() == Some(&path)) {
                         args = candidate;
                         outs = (cp, cr);
                         continue 'outer;
@@ -1094,11 +1094,6 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
         }
     }
     Ok(report)
-}
-
-/// Where a [`diff`] description says the first difference is (`/a/0/b`).
-fn difference_path(description: &str) -> &str {
-    description.split_once(": ").map_or(description, |(path, _)| path)
 }
 
 #[cfg(test)]
