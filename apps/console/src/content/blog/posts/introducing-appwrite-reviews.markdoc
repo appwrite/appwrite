@@ -8,7 +8,6 @@ timeToRead: 7
 author: aditya-oberai
 category: announcements
 featured: false
-draft: true
 faqs:
   - question: "What is Appwrite Reviews?"
     answer: "Appwrite Reviews is AI code review for the pull requests in your Git repositories. Turn it on for a repository, and every pull request gets a review where it was opened: a summary, findings as inline comments on the lines they concern, a verdict, and a merge confidence grade from S to F. See the [Reviews docs](/docs/products/reviews)."
