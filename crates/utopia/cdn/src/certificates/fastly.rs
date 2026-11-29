@@ -308,10 +308,13 @@ impl<C: Client> Fastly<C> {
         let (Some(id), Some(fqdn)) = (id, fqdn) else {
             return Err(Error::Runtime("Fastly domain response was missing its ID or FQDN.".into()));
         };
+        // Fastly refuses to delete a versionless domain while a Fastly-managed TLS subscription
+        // still covers it, so the subscription goes first. A retry after a failed domain delete
+        // finds no subscription and goes on.
+        self.tls.delete(fqdn).await?;
         let path = format!("/domain-management/v1/domains/{}", rawurlencode(id.as_bytes()));
         let reply = self.request("DELETE", &path, None).await?;
-        assert_success("delete Fastly domain", &reply, Some(&[204]))?;
-        self.tls.delete(fqdn).await
+        assert_success("delete Fastly domain", &reply, Some(&[204]))
     }
 
     async fn delete_classic(&self, domain: &str) -> Result<(), Error> {
