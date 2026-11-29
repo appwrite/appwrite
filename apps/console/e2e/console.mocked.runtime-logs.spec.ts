@@ -360,43 +360,51 @@ async function mockAppwriteApi(page: Page) {
         body: JSON.stringify(body),
       })
 
-    if (apiPath === '/logs/usage') {
-      // Lines per bucket, counted from the same rows the list returns
-      const resourceType = url.searchParams.get('resourceType') ?? ''
-      const resourceId = url.searchParams.get('resourceId') ?? ''
+    if (apiPath === '/usage/events') {
+      // logs.lines and logs.lines.stderr per bucket, counted per resource
+      // across deployments, as the interval task records them
+      const types = equalValues(url, 'resourceType')
+      const ids = equalValues(url, 'resourceId')
+      const interval = url.searchParams.get('interval') ?? '1h'
       const step =
-        { '1m': 60, '15m': 900, '1h': 3600, '1d': 86400 }[
-          url.searchParams.get('interval') ?? '1h'
-        ]! * 1000
-      const deploymentIds = equalValues(url, 'deploymentId')
+        { '1m': 60, '15m': 900, '1h': 3600, '1d': 86400 }[interval]! * 1000
+      const startAt = url.searchParams.get('startAt')
+      const endAt = url.searchParams.get('endAt')
+      const resourceType = types?.[0] ?? ''
+      const resourceId = ids?.[0] ?? ''
       const rows = (
-        resourceType === 'databases'
-          ? projectLogs().filter((row) => row.resourceId === resourceId)
-          : resourceType
-            ? logsFor(resourceType, resourceId)
-            : projectLogs()
-      ).filter(
-        (row) =>
-          (!deploymentIds || deploymentIds.includes(row.deploymentId)) &&
-          inWindow(url, row.timestamp),
-      )
-      const buckets = new Map<number, { total: number; stderr: number }>()
-      for (const row of rows) {
-        const start = Math.floor(Date.parse(row.timestamp) / step) * step
-        const bucket = buckets.get(start) ?? { total: 0, stderr: 0 }
-        bucket.total++
-        if (row.stream === 'stderr') bucket.stderr++
-        buckets.set(start, bucket)
+        resourceType && resourceId && resourceType !== 'databases'
+          ? logsFor(resourceType, resourceId)
+          : projectLogs()
+      ).filter((row) => {
+        const time = Date.parse(row.timestamp)
+        return (
+          (!types || types.includes(row.resourceType)) &&
+          (!ids || ids.includes(row.resourceId)) &&
+          (!startAt || time >= Date.parse(startAt)) &&
+          (!endAt || time <= Date.parse(endAt))
+        )
+      })
+      const series = (stderrOnly: boolean) => {
+        const buckets = new Map<number, number>()
+        for (const row of rows) {
+          if (stderrOnly && row.stream !== 'stderr') continue
+          const start = Math.floor(Date.parse(row.timestamp) / step) * step
+          buckets.set(start, (buckets.get(start) ?? 0) + 1)
+        }
+        return [...buckets]
+          .sort(([a], [b]) => a - b)
+          .map(([start, value]) => ({
+            time: new Date(start).toISOString(),
+            value,
+          }))
       }
       return json(200, {
-        interval: url.searchParams.get('interval'),
-        linesTotal: rows.length,
-        buckets: [...buckets]
-          .sort(([a], [b]) => a - b)
-          .map(([start, bucket]) => ({
-            date: new Date(start).toISOString(),
-            ...bucket,
-          })),
+        interval,
+        metrics: url.searchParams.getAll('metrics[]').map((metric) => ({
+          metric,
+          points: series(metric === 'logs.lines.stderr'),
+        })),
       })
     }
 
@@ -686,9 +694,10 @@ test.describe('runtime logs', () => {
     )
 
     const chart = page.getByRole('region', { name: 'Log volume' })
-    // Six lines from the active deployment in the last hour, as the shared
-    // date picker names it
-    await expect(chart).toContainText('6 lines', { timeout: 30_000 })
+    // Seven lines in the last hour across every deployment, as the shared
+    // date picker names it; usage has no deployment dimension
+    await expect(chart).toContainText('7 lines', { timeout: 30_000 })
+    await expect(chart).toContainText('All deployments')
     await expect(page.getByRole('log')).toContainText(STDOUT)
     await expect(page.getByRole('button', { name: 'Last hour' })).toBeVisible()
 
@@ -869,10 +878,10 @@ test.describe('runtime logs', () => {
     await enableRuntimeLogs(page)
     await mockAppwriteApi(page)
     // A project that hasn't written a line yet
-    await page.route('**/v1/logs**', (route) => {
+    await page.route(/\/v1\/(logs|usage\/events)/, (route) => {
       const url = new URL(route.request().url())
-      const body = url.pathname.endsWith('/usage')
-        ? { interval: '1m', linesTotal: 0, buckets: [] }
+      const body = url.pathname.endsWith('/usage/events')
+        ? { interval: '1m', metrics: [] }
         : { total: 0, logs: [] }
       return route.fulfill({
         status: 200,
