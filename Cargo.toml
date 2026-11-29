@@ -45,6 +45,8 @@ ext-php-rs = "0.16.5"
 aho-corasick = "1"
 # JetStream for utopia-queue, which shares queues with utopia-php/queue's Broker\Nats.
 async-nats = "0.53"
+# Redis for utopia-queue, which shares queues with utopia-php/queue's Broker\Redis through its Lua scripts.
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 argon2 = { version = "0.5", features = ["std"] }
 # BLAKE2b for php-std's Argon2, which fills lanes on scoped threads (the `argon2` crate, a test

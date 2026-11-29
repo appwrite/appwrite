@@ -2,7 +2,7 @@
 
 [![Discord](https://img.shields.io/discord/564160730845151244?label=discord)](https://discord.gg/GSeTUeA)
 
-Queue workers that share their NATS JetStream queues with [utopia-php/queue](https://github.com/utopia-php/queue).
+Queue workers that share their NATS JetStream or Redis queues with [utopia-php/queue](https://github.com/utopia-php/queue).
 
 This library is maintained by the [Appwrite team](https://appwrite.io).
 
@@ -13,11 +13,11 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-queue = { git = "https://github.com/appwrite/appwrite" }
 ```
 
-A worker in Rust takes messages from the same NATS JetStream queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` does. A queue can move to Rust one replica at a time.
+A worker in Rust takes messages from the same NATS JetStream or Redis queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` or `Broker\Redis` does. A queue can move to Rust one replica at a time.
 
 ## Consume a queue
 
-Connect with the queue's `nats://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
+Connect with the queue's `nats://` or `redis://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
 
 ```rust
 use utopia_queue::{Consume, Delivery, Worker};
@@ -111,3 +111,7 @@ A stream that another queue's name maps to is refused rather than rewritten.
 Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.
 
 The max-deliveries advisory and `reap()` stay with the PHP workers.
+
+## Redis
+
+A `redis://[user:password@]host[:port]` DSN consumes the queue as `Broker\Redis` keeps it, with `Broker\Redis`'s own Lua scripts, so nothing is provisioned. A rejected message goes to the failed list, terminal or not, and waits there for PHP's `retry()`. Once a minute one worker on the queue returns reservations nobody claimed and requeues claims whose worker died, as `Broker\Redis::maintain()` does, whether that worker runs Rust or PHP.

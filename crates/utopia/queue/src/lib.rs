@@ -1,7 +1,10 @@
 //! Queue workers that share their queues with [utopia-php/queue].
 //!
-//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, so a
-//! Rust worker and PHP workers can take messages from the same queue at the same time:
+//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
+//! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
+//! messages from the same queue at the same time.
+//!
+//! On NATS JetStream:
 //!
 //! - It provisions the queue as `Broker\Nats` does on a worker's first receive: the `Q_<NAME>`
 //!   work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the
@@ -10,26 +13,29 @@
 //!   `payload`.
 //! - What `Broker\Nats` dead-letters, this dead-letters to the same subjects with the same
 //!   headers, so `retry()` in PHP requeues it.
+//! - What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`.
+//!   Both only matter for a message whose every delivery died unacknowledged, which
+//!   [`Worker::receive`] dead-letters itself on its spare delivery.
 //!
-//! What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`. Both of the last two only matter for a message whose every delivery died
-//! unacknowledged, which [`Worker::receive`] dead-letters itself on its spare delivery.
+//! On Redis, it runs `Broker\Redis`'s own Lua scripts on its lists and keys, so a message is
+//! reserved, claimed, heartbeated and settled exactly as a PHP worker would. Messages are the
+//! JSON envelope `Broker\Redis` writes with its default codec. A rejected message waits on the
+//! failed list for PHP's `retry()`, as it does from a PHP worker, and once a minute one worker
+//! on the queue recovers what crashed workers stranded, as `Broker\Redis::maintain()` does.
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
 mod batch;
 mod consume;
 mod metrics;
+mod nats;
 mod provision;
+mod redis;
 
 use std::time::{Duration, Instant};
 
-use async_nats::HeaderMap;
-use async_nats::jetstream::consumer::PullConsumer;
-use async_nats::jetstream::context::PublishErrorKind;
-use async_nats::jetstream::message::{AckKind, PublishMessage};
 use async_nats::jetstream::{self, Context};
-use bytes::Bytes;
-use futures_util::StreamExt;
+use futures_util::stream::BoxStream;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
 
@@ -38,33 +44,22 @@ pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
 
-/// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
-const CONSUMER: &str = "worker";
-/// Consumer metadata `Broker\Nats` sets when it provisions one delivery past its budget.
-const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
-const CONTENT_TYPE: &str = "Content-Type";
-/// How long a receive's top-up waits for more than the server already has. It must wait some
-/// time: a request without an expiry stays open while maxAckPending is reached, holding the
-/// receive, and the message it already has, until another worker acknowledges one.
-const TOP_UP: Duration = Duration::from_millis(10);
-const WORK_SEQUENCE: &str = "Utopia-Queue-Work-Sequence";
-const WORK_TIME: &str = "Utopia-Queue-Work-Time";
-
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid queue DSN: {0}")]
     Dsn(String),
     #[error("NATS: {0}")]
     Nats(async_nats::Error),
-}
-
-fn nats(error: impl Into<async_nats::Error>) -> Error {
-    Error::Nats(error.into())
+    #[error("Redis: {0}")]
+    Redis(#[from] ::redis::RedisError),
+    /// The delivery is no longer this worker's: its claim was recovered while it ran.
+    #[error("the queue delivery is no longer owned by this worker")]
+    Lost,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// A message as `Broker\Nats` enqueues it.
+/// A message as `Broker\Nats` and `Broker\Redis` enqueue it.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Envelope {
     pub pid: String,
@@ -76,161 +71,158 @@ pub struct Envelope {
 
 /// A message taken from the queue, held until it is committed or rejected.
 ///
-/// Dropping one without either leaves it to come back once the queue's ack wait passes.
+/// Dropping one without either leaves it to come back once the queue's ack wait passes on NATS,
+/// or once its claim lapses and a sweep recovers it on Redis.
 pub struct Delivery {
     pub envelope: Envelope,
     /// Deliveries before this one, as `Utopia\Queue\Message::getAttempts()` counts them.
     pub attempts: u64,
-    message: jetstream::Message,
+    /// The message's size as it arrived.
+    size: usize,
+    receipt: Receipt,
     received: Instant,
 }
 
+/// What settles a delivery with the broker it came from.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a delivery held a JetStream message before Redis; boxing it would allocate once per message"
+)]
+enum Receipt {
+    Nats(jetstream::Message),
+    /// The token `Broker\Redis` claims a message under.
+    Redis(String),
+}
+
+#[expect(clippy::large_enum_variant, reason = "one per worker")]
+enum Broker {
+    Nats(nats::Nats),
+    Redis(redis::Redis),
+}
+
+/// Messages from one request, handed over as they arrive.
+pub(crate) type Pull<'a> = BoxStream<'a, Result<Delivery>>;
+
 pub struct Worker {
-    js: Context,
-    consumer: PullConsumer,
-    dead_subject: String,
-    /// The delivery a rejection dead-letters on (`Broker\Nats`'s `maxDeliver`).
-    max_deliver: u64,
-    /// The extra delivery a message reaches only when every attempt before it died
-    /// unacknowledged. It is dead-lettered on arrival.
-    spare: u64,
-    backoff: Vec<Duration>,
-    ack_wait: Duration,
+    broker: Broker,
     metrics: Metrics,
 }
 
 impl Worker {
-    /// Connect with the `nats://[user:password@]host[:port]?param=value` DSN `Broker\Nats` takes,
-    /// provision `queue` from its query and join it.
+    /// Connect with the queue's DSN and join `queue`.
+    ///
+    /// - `nats://[user:password@]host[:port]?param=value`, as `Broker\Nats` takes it: `queue` is
+    ///   provisioned from the query ([`Provision`]).
+    /// - `redis://[user:password@]host[:port]`, the server `Broker\Redis` connects to: lists need
+    ///   no provisioning.
     pub async fn connect(dsn: &str, queue: &str) -> Result<Self> {
-        let dsn = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
-        if dsn.scheme() != "nats" {
-            return Err(Error::Dsn(format!("expected the nats scheme, got {}", dsn.scheme())));
+        let parsed = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
+        match parsed.scheme() {
+            "nats" => {
+                let (js, provision) = nats::Nats::connect(&parsed).await?;
+                Self::join(js, queue, &provision).await
+            }
+            "redis" => Ok(Self::new(Broker::Redis(redis::Redis::connect(dsn, queue).await?), queue)),
+            scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
         }
-        let provision = Provision::from_dsn(&dsn)?;
-        let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
-        let password = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
-        // As Broker\Nats::connectionOptions(): a user alone is a token.
-        let options = match (user.is_empty(), password.is_empty()) {
-            (false, false) => async_nats::ConnectOptions::with_user_and_password(user, password),
-            (false, true) => async_nats::ConnectOptions::with_token(user),
-            _ => async_nats::ConnectOptions::new(),
-        };
-        let server = format!("nats://{}:{}", dsn.host(), dsn.port().unwrap_or(4222));
-        let client = options.connect(server).await.map_err(nats)?;
-
-        Self::join(jetstream::new(client), queue, &provision).await
     }
 
     /// Provision `queue` as `provision` describes it and join it, on an existing JetStream
     /// context.
     pub async fn join(js: Context, queue: &str, provision: &Provision) -> Result<Self> {
-        let consumer = Self::provision(&js, queue, provision).await?;
-        let dead_subject = format!("q.{}.dead", token(queue).to_lowercase());
+        Ok(Self::new(Broker::Nats(nats::Nats::join(js, queue, provision).await?), queue))
+    }
 
+    fn new(broker: Broker, queue: &str) -> Self {
         // The global provider as it is now: one installed after a worker joins is not picked up.
-        let metrics = Metrics::new(&opentelemetry::global::meter("utopia-queue"), queue);
-
-        Ok(Self {
-            js,
-            consumer,
-            dead_subject,
-            max_deliver: provision.max_deliver,
-            spare: provision.max_deliver.saturating_add(1),
-            backoff: provision.backoff.clone().unwrap_or_default(),
-            ack_wait: provision.ack_wait,
-            metrics,
-        })
+        Self { broker, metrics: Metrics::new(&opentelemetry::global::meter("utopia-queue"), queue) }
     }
 
     /// Up to `max` messages, waiting at most `expires` for the first.
     ///
-    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up: a receive
-    /// never waits for a batch to fill.
+    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up and
+    /// `Broker\Redis::receive()`: a receive never waits for a batch to fill.
     ///
-    /// A message no worker could read, or one on its spare delivery, is dead-lettered here and
-    /// not returned, as `Broker\Nats` parks it.
+    /// A message no worker could read is set aside here and not returned, as the PHP brokers
+    /// park it: on NATS to the dead stream, as is one on its spare delivery, and on Redis to the
+    /// poison list.
     pub async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
-        let mut deliveries = Vec::new();
-        self.fetch(1, expires, &mut deliveries).await?;
-        if max > 1 && !deliveries.is_empty() {
-            self.fetch(max - 1, TOP_UP, &mut deliveries).await?;
-        }
+        let mut deliveries = match &self.broker {
+            Broker::Nats(nats) => nats.receive(max, expires).await?,
+            Broker::Redis(redis) => redis.receive(max, expires).await?,
+        };
         // The work starts when the caller has the batch, as PHP's starts when its job callback
         // runs.
         let now = Instant::now();
         for delivery in &mut deliveries {
             delivery.received = now;
-            self.metrics.received(delivery.envelope.timestamp, delivery.message.payload.len());
+            self.metrics.received(delivery.envelope.timestamp, delivery.size);
         }
         Ok(deliveries)
     }
 
-    /// Fetches up to `max`, waiting at most `expires` for the first. A fetch sends `no_wait`, but
-    /// the server still waits out the expiry when nothing is waiting, and with none it holds the
-    /// request until the consumer's maxAckPending has room.
-    async fn fetch(&self, max: usize, expires: Duration, deliveries: &mut Vec<Delivery>) -> Result<()> {
-        let mut batch = self.consumer.fetch().max_messages(max).expires(expires).messages().await.map_err(nats)?;
-        while let Some(message) = batch.next().await {
-            deliveries.extend(self.accept(message.map_err(nats)?).await?);
+    /// One request for up to `room` messages, open for at most `consume::WAIT`.
+    pub(crate) async fn pull(&self, room: usize) -> Result<Pull<'_>> {
+        match &self.broker {
+            Broker::Nats(nats) => nats.pull(room).await,
+            Broker::Redis(redis) => Ok(redis.pull(room)),
         }
-        Ok(())
     }
 
-    /// The delivery a message from the queue is, or none when no worker could read it or it is on
-    /// its spare delivery: then it is dead-lettered, as `Broker\Nats` parks it.
-    async fn accept(&self, message: jetstream::Message) -> Result<Option<Delivery>> {
-        let delivered = delivered(&message)?;
-        if delivered >= self.spare {
-            self.park(&message).await?;
-            return Ok(None);
-        }
-        match serde_json::from_slice::<Envelope>(&message.payload) {
-            Ok(envelope) => Ok(Some(Delivery { envelope, attempts: delivered - 1, message, received: Instant::now() })),
-            Err(_) => {
-                self.park(&message).await?;
-                Ok(None)
-            }
+    /// How often a held message is extended: a third of the time it is held for without one, so
+    /// two beats can be missed.
+    pub(crate) fn beat(&self) -> Duration {
+        match &self.broker {
+            Broker::Nats(nats) => nats.ack_wait / 3,
+            Broker::Redis(_) => redis::CLAIM_TTL / 3,
         }
     }
 
     /// The message is done with.
     pub async fn commit(&self, delivery: Delivery) -> Result<()> {
         self.metrics.settled(delivery.received);
-        delivery.message.double_ack().await.map_err(nats)
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.commit(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Commit).await
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
+        }
     }
 
-    /// The message failed. It comes back after the queue's backoff or, on its last attempt or
-    /// when `terminal`, goes to the dead stream, where PHP's `retry()` can requeue it.
+    /// The message failed.
+    ///
+    /// On NATS it comes back after the queue's backoff or, on its last attempt or when
+    /// `terminal`, goes to the dead stream, where PHP's `retry()` can requeue it. On Redis it
+    /// goes to the failed list, `terminal` or not, as `Broker\Redis` puts it there, and nothing
+    /// runs it again until PHP's `retry()` sweeps that list.
     pub async fn reject(&self, delivery: Delivery, terminal: bool) -> Result<()> {
         self.metrics.settled(delivery.received);
-        let message = &delivery.message;
-        let delivered = delivered(message)?;
-
-        if !terminal && delivered < self.max_deliver {
-            // Broker\Nats::backoffFor(): the step for this delivery, the last one past the end.
-            let step = delivered.min(self.backoff.len() as u64).saturating_sub(1) as usize;
-            return message.ack_with(AckKind::Nak(self.backoff.get(step).copied())).await.map_err(nats);
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => {
+                nats.reject(&delivery.envelope.pid, message, terminal).await
+            }
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Reject).await
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
         }
-
-        let info = message.info().map_err(nats)?;
-        let sequence = info.stream_sequence;
-        let time = info.published.unix_timestamp_nanos().to_string();
-        let id = format!("{}.dead.{sequence}", delivery.envelope.pid);
-        self.dead_letter(&id, sequence, &time, &message.payload).await?;
-        message.ack_with(AckKind::Term).await.map_err(nats)
     }
 
-    /// Keep a message that is still being worked on from coming back for another ack wait.
+    /// Keep a message that is still being worked on from going back to another worker.
     pub async fn extend(&self, delivery: &Delivery) -> Result<()> {
-        delivery.message.ack_with(AckKind::Progress).await.map_err(nats)
+        match (&self.broker, &delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.extend(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => redis.extend(&delivery.envelope.pid, token).await,
+            _ => unreachable!("a delivery is extended by the worker that received it"),
+        }
     }
 
-    /// Run `work` while holding `deliveries`: each is extended every third of the ack wait
-    /// (`Broker\Nats::extendInterval()`), so none is redelivered to another worker while this
+    /// Run `work` while holding `deliveries`: each is extended every third of the time it is held for
+    /// (`extendInterval()` of the PHP brokers), so none goes back to another worker while this
     /// one is still on it.
     pub async fn hold<F: Future>(&self, deliveries: &[&Delivery], work: F) -> F::Output {
-        let mut beat = tokio::time::interval(self.ack_wait / 3);
+        let mut beat = tokio::time::interval(self.beat());
         beat.tick().await;
         tokio::pin!(work);
         loop {
@@ -245,69 +237,9 @@ impl Worker {
             }
         }
     }
-
-    /// `Broker\Nats::park()`: the bytes as they arrived, on the shared dead subject.
-    async fn park(&self, message: &jetstream::Message) -> Result<()> {
-        let mut headers = HeaderMap::new();
-        if let Some(content_type) = message.headers.as_ref().and_then(|headers| headers.get(CONTENT_TYPE)) {
-            headers.insert(CONTENT_TYPE, content_type.as_str());
-        }
-        let publish = PublishMessage::build().payload(message.payload.clone()).headers(headers);
-        self.js.send_publish(self.dead_subject.clone(), publish).await.map_err(nats)?.await.map_err(nats)?;
-        message.ack_with(AckKind::Term).await.map_err(nats)
-    }
-
-    /// `Broker\Nats::deadLetter()`: one subject per dead letter, written once, so two workers
-    /// dead-lettering the same delivery store one copy.
-    async fn dead_letter(&self, id: &str, sequence: u64, time: &str, data: &Bytes) -> Result<()> {
-        let mut key = Vec::with_capacity(id.len() + 1 + data.len());
-        key.extend_from_slice(id.as_bytes());
-        key.push(b'\n');
-        key.extend_from_slice(data);
-        let subject = format!("{}.{:032x}", self.dead_subject, xxhash_rust::xxh3::xxh3_128(&key));
-
-        let mut headers = HeaderMap::new();
-        headers.insert(WORK_SEQUENCE, sequence.to_string().as_str());
-        headers.insert(WORK_TIME, time);
-        let publish = PublishMessage::build()
-            .payload(data.clone())
-            .headers(headers)
-            .message_id(id)
-            .expected_last_subject_sequence(0);
-
-        match self.js.send_publish(subject, publish).await.map_err(nats)?.await {
-            Ok(_) => Ok(()),
-            Err(error) if error.kind() == PublishErrorKind::WrongLastSequence => Ok(()),
-            Err(error) => Err(nats(error)),
-        }
-    }
-}
-
-/// Which delivery this is, counting from 1.
-fn delivered(message: &jetstream::Message) -> Result<u64> {
-    Ok(message.info().map_err(nats)?.delivered.max(1).unsigned_abs())
-}
-
-/// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
-/// becomes `_` (`Broker\Nats::streamToken()` and `subjectToken()`, before their case change).
-fn token(name: &str) -> String {
-    // Byte by byte, as PHP's preg_replace() without /u: `é` is two bytes, so two underscores.
-    name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' }).collect()
 }
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
-
-#[cfg(test)]
-mod tests {
-    use super::token;
-
-    #[test]
-    fn names_the_stream_and_subject_as_broker_nats_does() {
-        assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
-        assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
-        assert_eq!(token("café"), "caf__", "one underscore per byte, as preg_replace() without /u");
-    }
-}

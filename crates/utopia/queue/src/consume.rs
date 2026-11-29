@@ -6,10 +6,10 @@ use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
 use tokio::sync::Semaphore;
 
-use crate::{Delivery, Result, Worker, nats};
+use crate::{Delivery, Result, Worker};
 
-/// How long a pull request stays open on the server, delivering messages as they arrive: a stop
-/// is noticed at most this long after it comes.
+/// How long a pull stays open, delivering messages as they arrive (on NATS a pull request held
+/// on the server, on Redis a blocking pop): a stop is noticed at most this long after it comes.
 pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
 /// How much of a queue a worker takes on. There is no default: say what a queue needs.
@@ -75,9 +75,9 @@ impl Worker {
             stopping = stopping || stop.as_mut().now_or_never().is_some();
             let room = most - held.len();
             if pull.is_none() && !stopping && failed.is_none() && room >= threshold {
-                match self.consumer.batch().max_messages(room).expires(WAIT).messages().await {
+                match self.pull(room).await {
                     Ok(batch) => pull = Some(batch),
-                    Err(error) => failed = Some(nats(error)),
+                    Err(error) => failed = Some(error),
                 }
             }
             if pull.is_none() && held.is_empty() {
@@ -86,14 +86,10 @@ impl Worker {
             tokio::select! {
                 _ = &mut stop, if !stopping => stopping = true,
                 Some(()) = held.next() => {}
-                message = async { pull.as_mut().expect("guarded").next().await }, if pull.is_some() => match message {
-                    Some(Ok(message)) => match self.accept(message).await {
-                        Ok(Some(delivery)) => held.push(self.call(&slots, &handler, delivery)),
-                        Ok(None) => {}
-                        Err(error) => failed = Some(error),
-                    },
+                delivery = async { pull.as_mut().expect("guarded").next().await }, if pull.is_some() => match delivery {
+                    Some(Ok(delivery)) => held.push(self.call(&slots, &handler, delivery)),
                     Some(Err(error)) => {
-                        failed = Some(nats(error));
+                        failed = Some(error);
                         pull = None;
                     }
                     None => pull = None,
@@ -113,7 +109,7 @@ impl Worker {
         let slot = self.hold(&[&delivery], slots.acquire()).await.expect("the slots are never closed");
         // The work starts when the handler does, as PHP's starts when its job callback runs.
         delivery.received = Instant::now();
-        self.metrics.received(delivery.envelope.timestamp, delivery.message.payload.len());
+        self.metrics.received(delivery.envelope.timestamp, delivery.size);
         let result = self.hold(&[&delivery], handler(&delivery)).await;
         drop(slot);
         let _ = match result {
