@@ -100,7 +100,10 @@ class XList extends Base
             }
 
             $renditionId = $cursor->getValue();
-            $cursorDocument = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+            $cursorDocument = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+                APP_VIDEOS_SUBQUERIES,
+            ));
 
             if ($cursorDocument->isEmpty() || $cursorDocument->getAttribute('videoInternalId') !== $video->getSequence()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Rendition '{$renditionId}' for the 'cursor' value not found.");
@@ -112,7 +115,11 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $renditions = $authorization->skip(fn () => $dbForProject->find('videosRenditions', $queries));
+            // A listed rendition comes back without its segments list.
+            $renditions = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->find('videosRenditions', $queries),
+                APP_VIDEOS_SUBQUERIES,
+            ));
             $total = $includeTotal
                 ? $authorization->skip(fn () => $dbForProject->count('videosRenditions', $filterQueries, APP_LIMIT_COUNT))
                 : 0;

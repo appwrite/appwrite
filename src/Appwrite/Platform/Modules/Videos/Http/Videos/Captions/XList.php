@@ -100,7 +100,10 @@ class XList extends Base
             }
 
             $captionId = $cursor->getValue();
-            $cursorDocument = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+            $cursorDocument = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+                APP_VIDEOS_SUBQUERIES,
+            ));
 
             if ($cursorDocument->isEmpty() || $cursorDocument->getAttribute('videoInternalId') !== $video->getSequence()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Caption '{$captionId}' for the 'cursor' value not found.");
@@ -112,7 +115,11 @@ class XList extends Base
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $captions = $authorization->skip(fn () => $dbForProject->find('videosCaptions', $queries));
+            // A listed caption comes back without its segments list.
+            $captions = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->find('videosCaptions', $queries),
+                APP_VIDEOS_SUBQUERIES,
+            ));
             $total = $includeTotal
                 ? $authorization->skip(fn () => $dbForProject->count('videosCaptions', $filterQueries, APP_LIMIT_COUNT))
                 : 0;

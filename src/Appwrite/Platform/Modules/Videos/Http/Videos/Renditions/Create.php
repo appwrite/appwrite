@@ -107,12 +107,15 @@ class Create extends Base
         $this->assertCodecEnabled($codec);
         $this->assertCodecSupportsOutput($codec, $output);
 
-        $existing = $authorization->skip(fn () => $dbForProject->find('videosRenditions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('profileId', [$profile->getId()]),
-            Query::equal('output', [$output]),
-            Query::limit(1),
-        ]));
+        $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->find('videosRenditions', [
+                Query::equal('videoInternalId', [$video->getSequence()]),
+                Query::equal('profileId', [$profile->getId()]),
+                Query::equal('output', [$output]),
+                Query::limit(1),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
         if (!empty($existing)) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
@@ -168,6 +171,9 @@ class Create extends Base
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
+
+        // The video carries its renditions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,

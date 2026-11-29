@@ -241,7 +241,9 @@ class Videos extends Action
         $this->record($inflight, 1, ['action' => $action->value]);
 
         try {
-            match ($action) {
+            // A job never uses the nested lists. Skipped for the whole job, no
+            // read or write of a video, rendition or caption loads one.
+            $dbForProject->skipFilters(fn () => match ($action) {
                 VideoAction::Timeline => $this->timeline(
                     $dbForProject,
                     $deviceForFiles,
@@ -271,7 +273,7 @@ class Videos extends Action
                     $videoMessage,
                     $telemetry
                 ),
-            };
+            }, APP_VIDEOS_SUBQUERIES);
         } finally {
             $this->record($inflight, -1, ['action' => $action->value]);
         }
@@ -318,6 +320,10 @@ class Videos extends Action
                 $outcome = $current->isEmpty() ? 'halted' : 'duplicate';
                 return;
             }
+
+            // The claim is a bulk write. Purge the cached video so a reader does
+            // not keep `pending` after the row has left it.
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
 
             $video = $dbForProject->getDocument('videos', $video->getId());
             if ($video->isEmpty()) {
@@ -580,9 +586,13 @@ class Videos extends Action
                 $outcome = 'duplicate';
                 return;
             }
+            // Set before the purge. A throw here must still park this row:
+            // the catch only does that once the claim is owned, and a
+            // redelivery drops a row that has already left pending.
+            $claimed = true;
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
 
             $caption = $dbForProject->getDocument('videosCaptions', $caption->getId());
-            $claimed = true;
             $this->notify(
                 $queueForRealtime,
                 $project,
@@ -680,6 +690,7 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                     $this->notify(
                         $queueForRealtime,
                         $project,
@@ -815,9 +826,13 @@ class Videos extends Action
                 $status = Base::STATUS_STARTED;
                 return;
             }
+            // Set before the purge. A throw here must still park this row:
+            // the catch only does that once the claim is owned, and a
+            // redelivery drops a row that has already left pending.
+            $claimed = true;
+            $dbForProject->purgeCachedDocument('videos', $videoId);
 
             $rendition = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            $claimed = true;
             // The queued message carries the video as it was when the rendition
             // was created; its read permissions may have been narrowed since.
             $video = $dbForProject->getDocument('videos', $videoId);
@@ -1144,6 +1159,7 @@ class Videos extends Action
                     'targetDuration' => $targetDuration,
                 ], fn ($value) => $value !== null))
             );
+            $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
@@ -1193,6 +1209,9 @@ class Videos extends Action
                     'size' => $storageBytes,
                 ])
             );
+            // The rendition joins the video's list. Purged before the realtime
+            // message, so a client that reacts to it reads a fresh manifest.
+            $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
@@ -1239,6 +1258,7 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $videoId);
                     $permissions = $this->currentReadPermissions($dbForProject, $videoId);
                     $this->notify(
                         $queueForRealtime,
@@ -1504,6 +1524,9 @@ class Videos extends Action
                 'size' => $bytes,
             ])
         );
+        // The caption joins the video's list. Purged before the realtime
+        // message, so a client that reacts to it reads a fresh manifest.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
         $this->notify(
             $queueForRealtime,
             $project,
@@ -1659,6 +1682,7 @@ class Videos extends Action
                         'default' => $isDefault,
                         'status' => Base::STATUS_STARTED,
                     ]));
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                     // Reserve this row before the next track. Two untitled
                     // streams share a language and name; without this the
                     // second one finds the row just created and skips it.
@@ -1707,6 +1731,7 @@ class Videos extends Action
                                 'status' => Base::STATUS_ERROR,
                                 'error' => $this->reason($th, 'persist'),
                             ]));
+                            $dbForProject->purgeCachedDocument('videos', $video->getId());
                             $this->notify(
                                 $queueForRealtime,
                                 $project,
@@ -1746,6 +1771,7 @@ class Videos extends Action
                     $caption->getId(),
                     new Document(['default' => true])
                 );
+                $dbForProject->purgeCachedDocument('videos', $video->getId());
                 $this->notify(
                     $queueForRealtime,
                     $project,
@@ -2823,10 +2849,20 @@ class Videos extends Action
      */
     private function timelineStatus(Database $dbForProject, Document $video, string $status, ?string $error = null): Document
     {
-        return $dbForProject->updateDocument('videos', $video->getId(), new Document([
+        $updated = $dbForProject->updateDocument('videos', $video->getId(), new Document([
             'timelineStatus' => $status,
             'timelineError' => $error,
         ]));
+
+        // Purge again once the write has returned, before realtime tells a client
+        // to read the video. A reader can refill the pre-commit row after the
+        // purge inside the update, and this job skips the nested-list filters,
+        // so that refill would keep the previous timelineStatus.
+        if (! $updated->isEmpty()) {
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
+        }
+
+        return $updated;
     }
 
     /**
@@ -2893,6 +2929,8 @@ class Videos extends Action
         }
 
         $payload = $document->getArrayCopy();
+        // The sub-query columns are for the manifests, not for subscribers.
+        unset($payload['renditions'], $payload['captions'], $payload['segments']);
         if (empty($payload['$permissions'])) {
             $payload['$permissions'] = $permissions;
         }

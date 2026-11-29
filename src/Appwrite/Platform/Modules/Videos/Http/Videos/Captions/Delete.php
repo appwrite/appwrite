@@ -87,7 +87,10 @@ class Delete extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
@@ -123,13 +126,19 @@ class Delete extends Base
         }
 
         if ($deleted === 0) {
-            $current = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+            $current = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+                APP_VIDEOS_SUBQUERIES,
+            ));
             if ($current->isEmpty() || $current->getAttribute('videoInternalId') !== $video->getSequence()) {
                 throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
             }
 
             throw new Exception(Exception::VIDEO_CAPTION_IN_PROGRESS);
         }
+
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         $this->deleteCaption(
             $dbForProject,

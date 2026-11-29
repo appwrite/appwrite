@@ -160,6 +160,9 @@ class Create extends Base
             $caption = $this->takeDefaultFromEmbedded($dbForProject, $authorization, $video, $caption);
         }
 
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
+
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,
             action: VideoAction::Caption,
@@ -191,11 +194,14 @@ class Create extends Base
         Document $video,
         Document $caption
     ): Document {
-        $existing = $authorization->skip(fn () => $dbForProject->find('videosCaptions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('default', [true]),
-            Query::limit(1),
-        ]));
+        $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->find('videosCaptions', [
+                Query::equal('videoInternalId', [$video->getSequence()]),
+                Query::equal('default', [true]),
+                Query::limit(1),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         $current = $existing[0] ?? null;
 
@@ -238,7 +244,8 @@ class Create extends Base
         // lock through document ACL. API keys and privileged users are not on
         // the document's permission list, so they skip it. Caption rows have no
         // permissions; their writes stay skipped after the parent was authorized.
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
+        // None of these reads uses a nested list, so the video filters are off.
+        $dbForProject->skipFilters(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
             if ($isAPIKey || $isPrivilegedUser) {
                 $locked = $authorization->skip(fn () => $dbForProject->getDocument('videos', $video->getId(), forUpdate: true));
             } else {
@@ -270,6 +277,6 @@ class Create extends Base
                     $dbForProject->updateDocument('videosCaptions', $captionId, new Document(['default' => true]));
                 }
             });
-        });
+        }), APP_VIDEOS_SUBQUERIES);
     }
 }

@@ -89,7 +89,11 @@ class Get extends Base
     ): void {
         $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        // A segment request has no use for the caption's segments list.
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
@@ -109,7 +113,7 @@ class Get extends Base
 
         // A public video may sit at Fastly under the video Surrogate-Key.
         // A private one stays on the short revalidation window: the browser
-        // cache is not cleared by a Fastly purge, so a year-long immutable
+        // cache is not cleared by a Fastly purge, so a month-long immutable
         // copy would keep playing after read access is revoked. The stable
         // DASH WebVTT path uses that same short policy.
         $response->setContentType('text/vtt');
