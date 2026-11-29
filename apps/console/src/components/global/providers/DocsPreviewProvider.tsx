@@ -22,6 +22,10 @@ import {
   isAnalyticsDocsSlug,
 } from '@/lib/docs/analytics-docs-feature'
 import {
+  isReviewsDocsEnabled,
+  isReviewsDocsSlug,
+} from '@/lib/docs/reviews-docs-feature'
+import {
   isVideosDocsEnabled,
   isVideosDocsSlug,
 } from '@/lib/docs/videos-docs-feature'
@@ -92,6 +96,7 @@ export function DocsPreviewProvider({ children }: { children: ReactNode }) {
       if (isAnalyticsDocsSlug(nextSlug) && !isAnalyticsDocsEnabled()) return
       if (isVideosDocsSlug(nextSlug) && !isVideosDocsEnabled()) return
       if (isMonitorsDocsSlug(nextSlug) && !isMonitorsDocsEnabled()) return
+      if (isReviewsDocsSlug(nextSlug) && !isReviewsDocsEnabled()) return
       if (isBeepDocsSlug(nextSlug) && !isBeepDocsEnabled()) return
       if (isZeroDocsSlug(nextSlug) && !isZeroDocsEnabled()) return
       showDocs()

@@ -3,6 +3,21 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "introducing-appwrite-reviews",
+    "href": "/blog/post/introducing-appwrite-reviews",
+    "title": "Introducing Appwrite Reviews: AI code review for every PR",
+    "description": "Appwrite Reviews brings AI code review to your pull requests, with findings on the lines they concern, a verdict, and a merge confidence grade from S to F.",
+    "date": "2026-12-04",
+    "lastUpdated": "2026-12-04",
+    "timeToRead": 7,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-reviews/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-beep",
     "href": "/blog/post/introducing-appwrite-beep",
     "title": "Meet Appwrite Beep, the mobile app for Appwrite monitors and alerts",
@@ -75,6 +90,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "featured": false,
     "draft": true,
     "cover": "/images/blog/take-a-claimed-appwrite-zero-project-to-production/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "introducing-appwrite-videos",
+    "href": "/blog/post/introducing-appwrite-videos",
+    "title": "Introducing Appwrite Videos: adaptive video streaming",
+    "description": "Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with encoding profiles, captions, thumbnails, and an embeddable player.",
+    "date": "2026-12-01",
+    "lastUpdated": "2026-12-01",
+    "timeToRead": 6,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
     "hasCover": true
   },
   {

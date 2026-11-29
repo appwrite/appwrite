@@ -1,15 +1,17 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Balancer\Algorithm;
 
 use Utopia\Balancer\Algorithm;
 use Utopia\Balancer\Option;
 
-class First extends Algorithm
+class Random extends Algorithm
 {
     public function getName(): string
     {
-        return "First";
     }
 
     /**
@@ -17,8 +19,5 @@ class First extends Algorithm
      */
     public function run(array $options): ?Option
     {
-        $key = \array_key_first($options);
-
-        return $key === null ? null : $options[$key];
     }
 }

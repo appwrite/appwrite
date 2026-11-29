@@ -23,6 +23,7 @@ import {
   FileText,
   Folder,
   GitBranch,
+  GitPullRequest,
   Globe,
   Home,
   Key,
@@ -74,6 +75,7 @@ import { isAgentDocsPathname } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsPathname } from '@/lib/docs/analytics-docs-feature'
 import { isMonitorsDocsPathname } from '@/lib/docs/monitors-docs-feature'
 import { isPartnersDocsPathname } from '@/lib/docs/partners-docs-feature'
+import { isReviewsDocsPathname } from '@/lib/docs/reviews-docs-feature'
 import { isVideosDocsPathname } from '@/lib/docs/videos-docs-feature'
 import { isBeepDocsPathname } from '@/lib/docs/beep-docs-feature'
 import { isZeroDocsPathname } from '@/lib/docs/zero-docs-feature'
@@ -163,6 +165,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   platform: Layers,
   refresh: RefreshCw,
   environments: GitBranch,
+  'git-pull-request': GitPullRequest,
   radio: Radio,
   bell: BellRing,
 }
@@ -588,6 +591,10 @@ export function DocsGlobalSidebar({
       navigate({ to: '/docs', replace: true })
       return
     }
+    if (!features.reviews && isReviewsDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
     if (!features.alerts && isBeepDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return
@@ -600,6 +607,7 @@ export function DocsGlobalSidebar({
     features.alerts,
     features.analytics,
     features.partnersDocs,
+    features.reviews,
     features.videos,
     features.zero,
     hasMounted,
