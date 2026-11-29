@@ -36,11 +36,14 @@ pub struct Geo {
 impl Geo {
     /// Map the database at `path` into memory.
     ///
-    /// The file must not be changed or truncated while the `Geo` is open: ship
-    /// a new database by writing a new file and opening that, as a read-only
-    /// mount or an image layer does.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
-        // SAFETY: the contract above. A file changed under a mapping is undefined behaviour.
+    /// # Safety
+    ///
+    /// Nothing may change or truncate the file while the `Geo` is open, or
+    /// reading through the mapping is undefined behaviour. Ship a new database
+    /// by writing a new file and opening that, as a read-only mount or an image
+    /// layer does.
+    pub unsafe fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+        // SAFETY: the caller upholds the same contract `open_mmap` asks for.
         let reader = unsafe { Reader::open_mmap(path)? };
         Ok(Self { reader })
     }

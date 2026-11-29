@@ -2,12 +2,12 @@ An MMDB file maps IP networks to records about where they are. DB-IP and MaxMind
 
 ## Look up an address
 
-Open the file once at startup and keep the `Geo` for the life of the process. A lookup returns `None` when no network in the file contains the address, which is normal for private and reserved ranges.
+Open the file once at startup and keep the `Geo` for the life of the process. Opening is `unsafe` because the file is mapped, not read: nothing may change it while it is open (see the last section). A lookup returns `None` when no network in the file contains the address, which is normal for private and reserved ranges.
 
 ```no_run
 use utopia_geo::Geo;
 
-let geo = Geo::open("/usr/share/dbip/dbip-country-lite.mmdb")?;
+let geo = unsafe { Geo::open("/usr/share/dbip/dbip-country-lite.mmdb") }?;
 
 match geo.lookup("81.2.69.142".parse()?)? {
     Some(location) => println!("{:?}", location.country_code), // Some("GB")
@@ -24,7 +24,7 @@ Every field is optional, because databases carry different detail. A country-lev
 ```no_run
 use utopia_geo::Geo;
 
-let geo = Geo::open("/usr/share/dbip/dbip-full.mmdb")?;
+let geo = unsafe { Geo::open("/usr/share/dbip/dbip-full.mmdb") }?;
 
 if let Some(location) = geo.lookup("8.8.8.8".parse()?)? {
     let place = [location.city.unwrap_or_default(), location.country_code.unwrap_or_default()];
@@ -45,8 +45,8 @@ use std::net::IpAddr;
 
 use utopia_geo::{Geo, Location};
 
-let detailed = Geo::open("/usr/share/dbip/dbip-full.mmdb").ok();
-let basic = Geo::open("/usr/share/dbip/dbip-country-lite.mmdb")?;
+let detailed = unsafe { Geo::open("/usr/share/dbip/dbip-full.mmdb") }.ok();
+let basic = unsafe { Geo::open("/usr/share/dbip/dbip-country-lite.mmdb") }?;
 
 let locate = |ip: IpAddr| -> Option<Location<'_>> {
     detailed
@@ -60,4 +60,4 @@ println!("{:?}", locate("1.1.1.1".parse()?));
 
 ## Replace the database
 
-The file is mapped into memory, not read, so it must not change while a `Geo` has it open. Write the new file under a new name, open it, and swap the `Geo`. Images and read-only volumes already work this way.
+The file is mapped into memory, not read, so changing it while a `Geo` has it open is undefined behaviour. That is the promise each `unsafe` block around `Geo::open` makes. Write the new file under a new name, open it, and swap the `Geo`. Images and read-only volumes already work this way.

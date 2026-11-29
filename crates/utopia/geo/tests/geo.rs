@@ -44,7 +44,7 @@ fn ip(s: &str) -> IpAddr {
 
 #[test]
 fn an_enterprise_record_fills_every_field() {
-    let geo = Geo::open(database("full", &[("1.1.1.0", 24, full())])).unwrap();
+    let geo = unsafe { Geo::open(database("full", &[("1.1.1.0", 24, full())])) }.unwrap();
 
     assert_eq!(
         geo.lookup(ip("1.1.1.1")).unwrap(),
@@ -70,7 +70,7 @@ fn an_enterprise_record_fills_every_field() {
 
 #[test]
 fn a_country_record_fills_the_country_only() {
-    let geo = Geo::open(database("lite", &[("2001:db8::", 32, lite())])).unwrap();
+    let geo = unsafe { Geo::open(database("lite", &[("2001:db8::", 32, lite())])) }.unwrap();
 
     assert_eq!(
         geo.lookup(ip("2001:db8::1")).unwrap(),
@@ -80,7 +80,7 @@ fn a_country_record_fills_the_country_only() {
 
 #[test]
 fn an_address_outside_every_network_has_no_location() {
-    let geo = Geo::open(database("miss", &[("1.1.1.0", 24, full()), ("2001:db8::", 32, lite())])).unwrap();
+    let geo = unsafe { Geo::open(database("miss", &[("1.1.1.0", 24, full()), ("2001:db8::", 32, lite())])) }.unwrap();
 
     assert_eq!(geo.lookup(ip("1.1.2.1")).unwrap(), None);
     assert_eq!(geo.lookup(ip("2001:db9::1")).unwrap(), None);
@@ -89,7 +89,7 @@ fn an_address_outside_every_network_has_no_location() {
 
 #[test]
 fn a_missing_file_is_an_error() {
-    assert!(Geo::open(std::env::temp_dir().join("utopia-geo-absent.mmdb")).is_err());
+    assert!(unsafe { Geo::open(std::env::temp_dir().join("utopia-geo-absent.mmdb")) }.is_err());
 }
 
 // Just enough of an MMDB writer for the tests: an IPv6 tree with 32-bit records
