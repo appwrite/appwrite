@@ -1326,7 +1326,7 @@ class S3 extends Device
         return new S3\Response(
             code: $code,
             headers: $responseHeaders,
-            body: $decode && $isXml ? $this->decodeXml($responseBody) : $responseBody,
+            body: $decode && $isXml && $responseBody !== '' ? $this->decodeXml($responseBody) : $responseBody,
         );
     }
 
