@@ -222,10 +222,6 @@ services:
         TESTING: true
         VERSION: dev
     image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
   appwrite-worker-functions:
     build:
       context: .

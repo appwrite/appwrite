@@ -1,12 +1,10 @@
 //! The executions queue's worker: writes function and site execution snapshots to ClickHouse.
 //!
-//! It takes the place of the PHP `executions` worker on a queue served by NATS JetStream, which is
-//! the only broker utopia-queue's Rust worker reads. Both can consume the queue at once.
+//! It reads the queue from NATS JetStream or Redis, wherever the API publishes it.
 //!
 //! Each message is an execution, a batch of them, or a cancelled execution's delete. Messages are
 //! collected into batches, each written in one insert at most LINGER after its first message, so
-//! a pod makes about two inserts a second, the bound ClickHouse's insert buffer gives the PHP
-//! worker. A batch is written at once when it holds MOST_MESSAGES messages, MOST_ROWS rows,
+//! a pod makes about two inserts a second. A batch is written at once when it holds MOST_MESSAGES messages, MOST_ROWS rows,
 //! MOST_BYTES of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API
 //! answers the create before it is written. A message is acknowledged once ClickHouse has stored it, so a killed worker loses
 //! nothing.
@@ -16,9 +14,10 @@
 //! fails, and it is dead-lettered, since a retry cannot change its rows. A message that holds no
 //! execution is dead-lettered at once for the same reason.
 //!
-//! Configuration, as the PHP worker reads it:
-//! - `_APP_CONNECTIONS_QUEUE_EXECUTIONS`: the queue's `nats://` DSN, whose query provisions the queue
-//!   as it does for the PHP worker.
+//! Configuration:
+//! - `_APP_CONNECTIONS_QUEUE_EXECUTIONS`: the queue's `nats://` or `redis://` DSN. Without it, the
+//!   Redis server `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER` and `_APP_REDIS_PASS`
+//!   name, as the PHP workers of a self-hosted install read them.
 //! - `_APP_EXECUTIONS_QUEUE_NAME`: the queue, `v1-executions` by default.
 //! - `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`: the ClickHouse DSN,
 //!   `http://user:password@host:port/database[?secure=true]`.
@@ -54,8 +53,7 @@ use crate::snapshot::{Row, Versions};
 
 /// `Store::TABLE`.
 const TABLE: &str = "executions";
-/// How long a batch waits for more messages after its first: the window the PHP worker's
-/// ClickHouse insert buffer (`_APP_EXECUTIONS_INSERT_BUFFER`) holds snapshots for.
+/// How long a batch waits for more messages after its first.
 const LINGER: Duration = Duration::from_millis(500);
 /// A batch of this many messages is written without waiting out its linger. A pod holds at most
 /// twice as many, one batch being written and the next filling; the consumer's maxAckPending caps
@@ -196,8 +194,13 @@ async fn connect() -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), 
             format!("http://appwrite:{}@clickhouse:8123/appwrite", rawurlencode(password.as_bytes()))
         });
     let clickhouse = ClickHouse::from_dsn(&dsn)?;
-    let worker =
-        Worker::connect(&env("_APP_CONNECTIONS_QUEUE_EXECUTIONS")?, &queue()).await.map_err(|error| cause(&error))?;
+    let queue_dsn = env("_APP_CONNECTIONS_QUEUE_EXECUTIONS").unwrap_or_else(|_| {
+        let encode = |name| rawurlencode(env(name).unwrap_or_default().as_bytes());
+        let host = env("_APP_REDIS_HOST").unwrap_or_else(|_| "redis".to_string());
+        let port = env("_APP_REDIS_PORT").unwrap_or_else(|_| "6379".to_string());
+        format!("redis://{}:{}@{host}:{port}", encode("_APP_REDIS_USER"), encode("_APP_REDIS_PASS"))
+    });
+    let worker = Worker::connect(&queue_dsn, &queue()).await.map_err(|error| cause(&error))?;
     let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     Ok((clickhouse, worker, terminate))
 }
@@ -370,7 +373,6 @@ impl ClickHouse {
 
     /// One `INSERT … FORMAT JSONEachRow` of every row, its columns the rows' keys, written at
     /// once rather than through ClickHouse's insert buffer: the batch already is the buffer.
-    /// PHP: `Store::insertRows()`.
     async fn insert(&self, rows: impl IntoIterator<Item = Row>) -> Result<(), InsertFailure> {
         let insert = Builder::new()
             .from(format!("{}.{TABLE}", self.database), "")
