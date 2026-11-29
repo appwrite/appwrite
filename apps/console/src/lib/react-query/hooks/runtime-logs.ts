@@ -254,6 +254,7 @@ export function runtimeLogsUsageQueryOptions(
       const buckets = await listRuntimeLogVolume(
         projectId!,
         volumeQueries(scope.resourceType, scope.resourceId, filter),
+        filter.stream,
         interval,
         from,
         to,
@@ -417,18 +418,27 @@ export function runtimeLogSourcesQueryOptions(
 /**
  * The usage endpoint has no path resource, so the resource the list names in
  * its path becomes a filter. A database is still named by its own ID; the API
- * resolves the compute it files its lines under.
+ * resolves the compute it files its lines under. Usage has no deployment or
+ * stream dimension, so the chart counts the whole resource and splits streams
+ * from the stderr metric.
  */
 function volumeQueries(
   resourceType: RuntimeLogScope,
   resourceId: string | null | undefined,
   filter: RuntimeLogsFilter,
 ): string[] {
-  if (resourceType === null) return filterQueries(resourceType, filter)
+  if (resourceType === null) {
+    if (!filter.resourceType) return []
+    return [
+      Query.equal('resourceType', [filter.resourceType]),
+      ...(filter.resourceId
+        ? [Query.equal('resourceId', [filter.resourceId])]
+        : []),
+    ]
+  }
   return [
     Query.equal('resourceType', [resourceType]),
     Query.equal('resourceId', [resourceId!]),
-    ...filterQueries(resourceType, filter),
   ]
 }
 
@@ -436,6 +446,7 @@ function volumeQueries(
 async function listRuntimeLogVolume(
   projectId: string,
   queries: string[],
+  stream: RuntimeLogsFilter['stream'],
   interval: UsageChartInterval,
   from: Date | null,
   to: Date | null,
@@ -457,9 +468,14 @@ async function listRuntimeLogVolume(
       point.value,
     ]),
   )
-  return series(RUNTIME_LOG_METRICS.lines).map((point) => ({
-    date: point.time ?? '',
-    total: point.value,
-    stderr: stderr.get(point.time ?? '') ?? 0,
-  }))
+  return series(RUNTIME_LOG_METRICS.lines).map((point) => {
+    const errors = stderr.get(point.time ?? '') ?? 0
+    if (stream === 'stderr') {
+      return { date: point.time ?? '', total: errors, stderr: errors }
+    }
+    if (stream === 'stdout') {
+      return { date: point.time ?? '', total: point.value - errors, stderr: 0 }
+    }
+    return { date: point.time ?? '', total: point.value, stderr: errors }
+  })
 }
