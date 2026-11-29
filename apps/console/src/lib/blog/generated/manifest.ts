@@ -18,6 +18,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "introducing-appwrite-monitors",
+    "href": "/blog/post/introducing-appwrite-monitors",
+    "title": "Introducing Appwrite Monitors: usage and endpoint alerts",
+    "description": "Appwrite Monitors alert your team when project usage crosses a threshold or an endpoint check fails, with escalations, acknowledgements, and project events.",
+    "date": "2026-12-03",
+    "lastUpdated": "2026-12-03",
+    "timeToRead": 6,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-monitors/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "how-we-made-account-less-appwrite-cloud-safe-to-run",
     "href": "/blog/post/how-we-made-account-less-appwrite-cloud-safe-to-run",
     "title": "How we made account-less Appwrite Cloud safe to run",
@@ -3335,7 +3350,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase for AI app builders",
     "description": "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-04-27",
+    "lastUpdated": "2026-11-29",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "comparisons",

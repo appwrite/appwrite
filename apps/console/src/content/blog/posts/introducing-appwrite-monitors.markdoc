@@ -1,0 +1,138 @@
+---
+layout: post
+title: "Introducing Appwrite Monitors: usage and endpoint alerts"
+description: Appwrite Monitors alert your team when project usage crosses a threshold or an endpoint check fails, with escalations, acknowledgements, and project events.
+date: 2026-12-03
+cover: /images/blog/introducing-appwrite-monitors/cover.avif
+timeToRead: 6
+author: aditya-oberai
+category: announcements
+featured: false
+draft: true
+faqs:
+  - question: "What is Appwrite Monitors?"
+    answer: "Appwrite Monitors checks your project usage or an endpoint on a schedule and opens an alert when a usage condition is met or an endpoint check fails. You choose who gets notified, and review when each alert fired and recovered under **Observe** > **Monitors** in your project. See the [Monitors docs](/docs/products/monitors)."
+  - question: "What can an Appwrite usage monitor watch?"
+    answer: "A usage monitor compares one metric with a threshold, for the whole project or a single resource. Metrics include requests, outbound bandwidth, monthly active users, and storage for a project, reads and writes for a database, executions for a function or site, and CPU, memory, or connections for a dedicated database on Appwrite Cloud. See [Usage monitors](/docs/products/monitors/usage)."
+  - question: "Which endpoints can Appwrite Monitors check?"
+    answer: "Endpoint checks test an HTTP response status or an HTTPS certificate nearing expiration, a DNS record, a TCP port, or an SMTP server and its TLS handshake, every 30 seconds to every hour. They're available on paid Appwrite Cloud plans. See [Endpoint checks](/docs/products/monitors/endpoint-checks)."
+  - question: "Who gets notified when a monitor fires?"
+    answer: "The organization roles you pick, Owners by default, get an email and a Console notification when the monitor fires and again when it resolves, and members with a registered device can also get a push. An escalation notifies people in steps until someone acknowledges the alert. See [Alerts and notifications](/docs/products/monitors/alerts)."
+  - question: "Do Appwrite Monitors work on self-hosted Appwrite?"
+    answer: "Usage monitors do. They read the usage stats that the `_APP_USAGE_STATS` variable turns on, which is enabled by default. Endpoint checks run from Appwrite Cloud on paid plans."
+  - question: "Can my code react to an Appwrite alert?"
+    answer: "Yes. A monitor fires `monitors.[monitorId].alerts.[alertId].create` when it opens an alert, and an `update` event when the alert resolves or is acknowledged. Use them with webhooks, Functions, or Realtime, and acknowledge alerts from your own tools with an API key that has the `alerts.write` scope. See [Use project events](/docs/products/monitors/alerts#use-project-events)."
+---
+
+Your app is live, and now someone has to watch it. Bandwidth spikes overnight, an endpoint stops answering, or a certificate gets a few days from expiring, and too often the first person to notice is a user. Catching those moments early usually means a separate monitoring service, wired to your project by hand and blind to what Appwrite already measures.
+
+Today we are launching **Appwrite Monitors**, alerts built into your Appwrite project. Set a threshold on a usage metric Appwrite already records, or check an HTTP, DNS, TCP, or SMTP endpoint on a schedule, and Appwrite opens an alert the moment something is off. Your team hears about it by email, in the Console, and on their phones, and the alert resolves on its own when things recover.
+
+{% video project="659868b10fff07726b85" id="6b0aafc05f68481a3a83" title="Introducing Appwrite Monitors" thumbnail="/images/blog/introducing-appwrite-monitors/poster.avif" /%}
+
+# What Appwrite Monitors gives you
+
+- **Usage monitors**: Set a threshold on a metric such as outbound bandwidth, database reads, or executions, for the whole project or one resource.
+- **Endpoint checks**: Check an HTTP status or certificate, a DNS record, a TCP port, or a mail server every 30 seconds to every hour.
+- **Alerts that resolve themselves**: An alert opens when a monitor fires and closes when it recovers, with the reading that opened it.
+- **Notifications with a severity**: Notify your organization's owners and developers by email, in the Console, and with a push, at **Info**, **Warning**, **Error**, or **Critical**.
+- **Escalations**: Notify people in steps until someone acknowledges the alert.
+- **Project events**: React to alerts with webhooks, Functions, or Realtime.
+
+# Watch any usage metric
+
+A usage monitor compares one metric with a threshold. Choose the metric, then what it **Applies to**: the whole project, or a single database, bucket, function, or site. On Appwrite Cloud, a dedicated database can also be watched for CPU, memory, and connections.
+
+Counters such as requests and outbound bandwidth are summed over a window you choose, from 5 minutes to 30 days, and compared at each check. Gauges such as storage used compare the latest reading. To help you pick a threshold, the Console fills one in from your recent usage and charts it against the last 24 hours, so you see how often the monitor would have fired before you create it.
+
+{% only_dark %}
+![Create monitor page with outbound bandwidth greater than 10 GB counted over 1 hour, above a chart of the last 24 hours of usage](/images/docs/monitors/dark/usage-condition.avif)
+{% /only_dark %}
+{% only_light %}
+![Create monitor page with outbound bandwidth greater than 10 GB counted over 1 hour, above a chart of the last 24 hours of usage](/images/docs/monitors/usage-condition.avif)
+{% /only_light %}
+
+Monitors are part of the API, so you can create them with a server SDK, from a setup script or alongside the rest of your project's configuration. This one opens an alert when the project sends more than 1 GB in an hour:
+
+```js
+import { Client, Monitors, Query, MonitorSeverity } from 'node-appwrite';
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const monitors = new Monitors(client);
+
+await monitors.createUsageMonitor({
+    monitorId: 'outbound-bandwidth',
+    name: 'Outbound bandwidth spike',
+    rules: [Query.greaterThan('network.outbound', 1000000000)],
+    window: 3600,
+    notify: ['owner', 'developer'],
+    severity: MonitorSeverity.Error
+});
+```
+
+Thresholds use the metric's API unit, so bandwidth and storage are in bytes. Usage monitors work on Appwrite Cloud and on self-hosted Appwrite. On Appwrite Cloud, the **Budget cap** and **Billing alerts** on your organization's **Billing** page also work as monitors for additional usage charges.
+
+# Check your endpoints from Appwrite Cloud
+
+Not every problem shows up in usage. On paid Appwrite Cloud plans, endpoint checks connect to a target on a schedule and open an alert when the check fails:
+
+- **HTTP** sends a request with the method, headers, and body you choose, and expects a status code, any 2xx by default. For an HTTPS URL, it can also warn a set number of days before the certificate expires.
+- **DNS** resolves a domain's A, AAAA, CNAME, MX, TXT, or NS record, optionally through a resolver you choose, and can expect a specific answer.
+- **TCP** succeeds when a host accepts a connection on a port.
+- **SMTP** checks that a mail server accepts a session and completes the TLS handshake you configure. By default, the port decides: implicit TLS on 465 and STARTTLS on 587.
+
+Checks run every 30 seconds to every hour, with a timeout from 5 seconds to 1 minute. Your plan sets the shortest interval you can choose. The **Monitors** list shows each check's latest result, latency, and time.
+
+# Alerts that open and close on their own
+
+An alert records one period during which a monitor's condition holds or its check keeps failing. Appwrite opens it as **Firing** and marks it **Resolved** when the monitor recovers. If the monitor fires again later, that's a new alert.
+
+{% only_dark %}
+![Alerts tab with one firing alert and two resolved alerts, grouped by date](/images/docs/monitors/dark/alert-history.avif)
+{% /only_dark %}
+{% only_light %}
+![Alerts tab with one firing alert and two resolved alerts, grouped by date](/images/docs/monitors/alert-history.avif)
+{% /only_light %}
+
+The **Alerts** tab lists firing and resolved alerts, each with when it started, the usage reading or check result that opened it, and when it recovered. **Acknowledge** a firing alert to show your team someone is handling it. The count on the tab only includes firing alerts nobody has acknowledged yet.
+
+# Decide who hears about it
+
+Each monitor notifies the **Owners** or **Developers** of your organization, or both. Confirmed members in those roles get an email and a Console notification when the monitor fires and again when it resolves, and members with a registered device can also get a push. [Appwrite Beep](/blog/post/introducing-appwrite-beep), our mobile app launching alongside Monitors, brings those pushes to your phone.
+
+Two more settings keep alerts useful:
+
+- **Severity** marks each monitor as **Info**, **Warning**, **Error**, or **Critical**. Critical pushes can use higher urgency on supported devices.
+- **Cooldown** sets the minimum time between two firing notifications from the same monitor, so a flapping metric doesn't flood your inbox. Alerts are still recorded while the cooldown holds notifications back.
+
+# Escalate until someone acknowledges
+
+For alerts that can't wait, an **escalation** notifies people in steps. Create one under your organization's **Settings** > **Escalations**: each step names the roles or members to notify and how long to wait before it. Then pick the escalation as a monitor's recipient.
+
+Appwrite follows the steps while the alert is firing, and stops when someone acknowledges it or the monitor recovers. If someone undoes their acknowledgement while the alert is still firing, the escalation picks up from its next step.
+
+# React to alerts in your own code
+
+Every alert on a project monitor is also a [project event](/docs/products/monitors/alerts#use-project-events), with the alert as its payload:
+
+| Event | When it fires |
+| --- | --- |
+| `monitors.[monitorId].alerts.[alertId].create` | The monitor starts firing and opens an alert. |
+| `monitors.[monitorId].alerts.[alertId].update` | The alert resolves, is acknowledged, or has its acknowledgement undone. |
+
+Send them to a [webhook](/docs/apis/webhooks) to post in your team's chat, trigger a [function](/docs/products/functions) that pauses an expensive job, or subscribe with [Realtime](/docs/apis/realtime) to show alerts in your own dashboard. The cooldown only holds back team notifications, so events fire on every change.
+
+The other direction works too. With an API key that has the `alerts.write` scope, a chat command or an on-call integration can acknowledge an alert by calling `alerts.update` with `acknowledged: true`.
+
+# Get started with Appwrite Monitors
+
+Appwrite Monitors is available today on Appwrite Cloud. Open **Monitors** under **Observe** in your project, click **Create monitor**, and start with outbound bandwidth. The Console suggests a threshold from your own usage, and the monitor shows as **Pending** until its first check.
+
+- [Sign up for Appwrite Cloud](/sign-in)
+- [Monitors quick start](/docs/products/monitors/quick-start)
+- [Alerts and notifications](/docs/products/monitors/alerts)
+- [Appwrite Monitors product page](/products/monitors)
