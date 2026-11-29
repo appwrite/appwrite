@@ -534,6 +534,7 @@ Database::addFilter(
                 Query::equal('videoInternalId', [$document->getSequence()]),
                 Query::equal('output', Videos::OUTPUTS),
                 Query::equal('status', [Videos::STATUS_READY]),
+                Query::orderAsc('$sequence'),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]),
             APP_VIDEOS_SUBQUERIES,
@@ -551,6 +552,7 @@ Database::addFilter(
         return $database->getAuthorization()->skip(fn () => $database->skipFilters(
             fn () => $database->find('videosCaptions', [
                 Query::equal('videoInternalId', [$document->getSequence()]),
+                Query::orderAsc('$sequence'),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]),
             APP_VIDEOS_SUBQUERIES,
