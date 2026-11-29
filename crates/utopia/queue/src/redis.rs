@@ -138,7 +138,7 @@ impl Redis {
             let _: Option<Vec<u8>> = redis::cmd("BRPOPLPUSH")
                 .arg(&ready)
                 .arg(&incoming)
-                .arg(expires.as_secs().max(1))
+                .arg(expires.as_secs_f64())
                 .query_async(&mut receive)
                 .await?;
             batch = RESERVE.key(&keys).arg(max).arg(RESERVATION_GRACE).invoke_async(&mut receive).await?;
