@@ -41,6 +41,11 @@ export const docsMarkdocConfig: Config = {
         src: { type: String },
         title: { type: String },
         autoplay: { type: Boolean },
+        // An Appwrite Video instead of a file: its project and ID, played
+        // with the Appwrite player from its public HLS playlist.
+        project: { type: String },
+        id: { type: String },
+        thumbnail: { type: String },
       },
     },
     youtube: {
