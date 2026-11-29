@@ -115,7 +115,11 @@ export const forAgentsCompareRows = [
     pick: 'Appwrite',
   },
   {
-    need: 'Postgres as the source of truth, SQL, and pgvector in-process',
+    need: 'A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting',
+    pick: 'Appwrite',
+  },
+  {
+    need: 'Auth and storage modeled inside Postgres, secured with Row Level Security policies',
     pick: 'Supabase',
   },
   {

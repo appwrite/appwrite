@@ -350,7 +350,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Self-hosting",
     "description": "Set up your self-hosted Appwrite instance easily. Read the installation guide to configure and deploy Appwrite on your infrastructure for complete control.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/breached-passwords",
@@ -3798,7 +3798,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Apple",
     "description": "Build iOS apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/astro",
@@ -3833,7 +3833,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Flutter",
     "description": "Build Flutter apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "quick-starts/go",
@@ -3854,7 +3854,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Next.js",
     "description": "Build Next.js apps with the Appwrite React library. Add server-rendered authentication, sign-in, sign-up, and user state without writing the SSR plumbing yourself.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/node",
