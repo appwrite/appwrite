@@ -13,6 +13,7 @@ import {
   runtimeLogUsageInterval,
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
+import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { isServerlessDatabaseSpecId } from '@/lib/database-specs'
 import {
@@ -445,6 +446,8 @@ async function listRuntimeLogVolume(
     queries,
     startAt: from?.toISOString(),
     endAt: to?.toISOString(),
+    // Every bucket, oldest first, as the other usage charts ask for them.
+    ...resolveUsageListOrder({ interval, hasDimensions: false }),
   })
   const series = (metric: string) =>
     response.metrics?.find((entry) => entry.metric === metric)?.points ?? []
