@@ -106,7 +106,10 @@ class Update extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
@@ -198,12 +201,15 @@ class Update extends Base
             $this->clearDefault($dbForProject, $authorization, $user, $video, $caption->getId());
         }
 
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
+
         if ($sourceChanged) {
             // The old segment row still serves the previous VTT, and this write
             // does not change its URL. Drop the row before the job and the purge:
             // a refetch would store those bytes again, and the worker replaces
             // this row, so a later delete would remove the new segment.
-            $authorization->skip(fn () => $dbForProject->deleteDocuments('videosCaptionsSegments', [
+            $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosCaptionsSegments', [
                 Query::equal('captionInternalId', [$caption->getSequence()]),
             ]));
 
@@ -241,7 +247,8 @@ class Update extends Base
         // lock through document ACL. API keys and privileged users are not on
         // the document's permission list, so they skip it. Caption rows have no
         // permissions; their writes stay skipped after the parent was authorized.
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
+        // None of these reads uses a nested list, so the video filters are off.
+        $dbForProject->skipFilters(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
             if ($isAPIKey || $isPrivilegedUser) {
                 $locked = $authorization->skip(fn () => $dbForProject->getDocument('videos', $video->getId(), forUpdate: true));
             } else {
@@ -273,6 +280,6 @@ class Update extends Base
                     $dbForProject->updateDocument('videosCaptions', $captionId, new Document(['default' => true]));
                 }
             });
-        });
+        }), APP_VIDEOS_SUBQUERIES);
     }
 }

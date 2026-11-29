@@ -241,7 +241,9 @@ class Videos extends Action
         $this->record($inflight, 1, ['action' => $action->value]);
 
         try {
-            match ($action) {
+            // A job never uses the nested lists. Skipped for the whole job, no
+            // read or write of a video, rendition or caption loads one.
+            $dbForProject->skipFilters(fn () => match ($action) {
                 VideoAction::Timeline => $this->timeline(
                     $dbForProject,
                     $deviceForFiles,
@@ -271,7 +273,7 @@ class Videos extends Action
                     $videoMessage,
                     $telemetry
                 ),
-            };
+            }, APP_VIDEOS_SUBQUERIES);
         } finally {
             $this->record($inflight, -1, ['action' => $action->value]);
         }
@@ -299,21 +301,22 @@ class Videos extends Action
 
         try {
             $this->log('Videos worker: timeline started for video ' . $video->getId());
-            // Compare-and-swap: only one updateDocuments may leave pending.
+            // Compare-and-swap: only one lock may leave pending.
             // A deleted video or a stale redelivery updates nothing and stops
             // before download or tiling.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videos',
+                $video->getId(),
+                [
+                    Query::equal('timelineStatus', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'timelineStatus' => Base::STATUS_STARTED,
                     'timelineError' => null,
-                ]),
-                [
-                    Query::equal('$id', [$video->getId()]),
-                    Query::equal('timelineStatus', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 $current = $dbForProject->getDocument('videos', $video->getId());
                 $outcome = $current->isEmpty() ? 'halted' : 'duplicate';
                 return;
@@ -562,21 +565,22 @@ class Videos extends Action
         $claimed = false;
 
         try {
-            // Compare-and-swap: only one updateDocuments may leave pending.
+            // Compare-and-swap: only one lock may leave pending.
             // A delete that wins while still pending removes the row, this
             // updates nothing, and the job stops before download.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videosCaptions',
+                $caption->getId(),
+                [
+                    Query::equal('status', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'status' => Base::STATUS_STARTED,
                     'error' => null,
-                ]),
-                [
-                    Query::equal('$id', [$caption->getId()]),
-                    Query::equal('status', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 $outcome = 'duplicate';
                 return;
             }
@@ -654,6 +658,9 @@ class Videos extends Action
                 $queueForRealtime,
                 $project
             );
+            // The caption joins or updates the video's captions list. Purge
+            // before any listener reacts and re-reads the master manifest.
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
             $this->phase($telemetry, VideoAction::Caption->value, 'persist', $phaseStart);
             Span::add('caption.size', (int) $caption->getAttribute('size', 0));
             $outcome = 'ready';
@@ -680,6 +687,7 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                     $this->notify(
                         $queueForRealtime,
                         $project,
@@ -795,21 +803,22 @@ class Videos extends Action
             }
 
             // Compare-and-swap: concurrent coroutines can both see `pending`;
-            // only one updateDocuments may transition the row. Claim before
+            // only one lock may transition the row. Claim before
             // downloading so a duplicate redelivery never fetches the source.
-            $updated = $dbForProject->updateDocuments(
+            $updated = Base::updateDocumentIf(
+                $dbForProject,
                 'videosRenditions',
+                $rendition->getId(),
+                [
+                    Query::equal('status', [Base::STATUS_PENDING]),
+                ],
                 new Document([
                     'startedAt' => DateTime::now(),
                     'status' => Base::STATUS_STARTED,
                     'progress' => '0',
-                ]),
-                [
-                    Query::equal('$id', [$rendition->getId()]),
-                    Query::equal('status', [Base::STATUS_PENDING]),
-                ]
+                ])
             );
-            if ($updated === 0) {
+            if ($updated === null) {
                 // A sibling coroutine won the claim.
                 $outcome = 'duplicate';
                 $status = Base::STATUS_STARTED;
@@ -1106,10 +1115,10 @@ class Videos extends Action
             $stage = 'persist';
             $phaseStart = \microtime(true);
             // Drop any leftover segments from a previous attempt at the same id.
-            // deleteDocuments paginates internally, so a long rendition's >1000
-            // segment rows (a ~100-minute HLS ladder at 4s segments) are all
-            // removed, not just the first APP_LIMIT_SUBQUERY page.
-            $dbForProject->deleteDocuments('videosRenditionsSegments', [
+            // deleteMatchingDocuments pages internally, so a long rendition's
+            // >1000 segment rows (a ~100-minute HLS ladder at 4s segments)
+            // are all removed, not just the first APP_LIMIT_SUBQUERY page.
+            Base::deleteMatchingDocuments($dbForProject, 'videosRenditionsSegments', [
                 Query::equal('renditionInternalId', [$rendition->getSequence()]),
             ]);
 
@@ -1144,6 +1153,7 @@ class Videos extends Action
                     'targetDuration' => $targetDuration,
                 ], fn ($value) => $value !== null))
             );
+            $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
@@ -1193,6 +1203,7 @@ class Videos extends Action
                     'size' => $storageBytes,
                 ])
             );
+            $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
                 $queueForRealtime,
@@ -1239,6 +1250,7 @@ class Videos extends Action
                             'error' => $reason,
                         ])
                     );
+                    $dbForProject->purgeCachedDocument('videos', $videoId);
                     $permissions = $this->currentReadPermissions($dbForProject, $videoId);
                     $this->notify(
                         $queueForRealtime,
@@ -1463,7 +1475,7 @@ class Videos extends Action
         Realtime $queueForRealtime,
         Document $project
     ): Document {
-        $dbForProject->deleteDocuments('videosCaptionsSegments', [
+        Base::deleteMatchingDocuments($dbForProject, 'videosCaptionsSegments', [
             Query::equal('captionInternalId', [$caption->getSequence()]),
         ]);
 
@@ -1504,6 +1516,8 @@ class Videos extends Action
                 'size' => $bytes,
             ])
         );
+        $dbForProject->purgeCachedDocument('videosCaptions', $caption->getId());
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
         $this->notify(
             $queueForRealtime,
             $project,
@@ -1674,6 +1688,7 @@ class Videos extends Action
                         ],
                         $this->currentReadPermissions($dbForProject, $video->getId())
                     );
+                    $dbForProject->purgeCachedDocument('videos', $video->getId());
                 }
 
                 $this->persistCaptionVtt(
@@ -1718,6 +1733,7 @@ class Videos extends Action
                                 ],
                                 $this->currentReadPermissions($dbForProject, $video->getId())
                             );
+                            $dbForProject->purgeCachedDocument('videos', $video->getId());
                         } catch (\Throwable $park) {
                             // The failed extract or registration owns warning.message.
                             $this->log('Videos worker: failed to park embedded caption ' . $caption->getId() . ': ' . $park->getMessage(), 'error');
@@ -1757,6 +1773,7 @@ class Videos extends Action
                     ],
                     $this->currentReadPermissions($dbForProject, $video->getId())
                 );
+                $dbForProject->purgeCachedDocument('videos', $video->getId());
                 Span::add('captions.default.id', $caption->getId());
                 break;
             }
@@ -1970,16 +1987,17 @@ class Videos extends Action
         if (!$video->getAttribute('captionsExtracted', false)) {
             // Claim before extract so two jobs cannot register the same tracks.
             // Release the claim unless extraction finishes, so a later job retries.
-            $claimed = $dbForProject->updateDocuments(
+            $claimed = Base::updateDocumentIf(
+                $dbForProject,
                 'videos',
-                new Document(['captionsExtracted' => true]),
+                $video->getId(),
                 [
-                    Query::equal('$id', [$video->getId()]),
                     Query::equal('captionsExtracted', [false]),
-                ]
+                ],
+                new Document(['captionsExtracted' => true])
             );
 
-            if ($claimed > 0) {
+            if ($claimed !== null) {
                 $stage = 'captions';
                 $phaseStart = \microtime(true);
                 $extracted = false;
@@ -2002,13 +2020,14 @@ class Videos extends Action
                 }
 
                 if (!$extracted) {
-                    $dbForProject->updateDocuments(
+                    Base::updateDocumentIf(
+                        $dbForProject,
                         'videos',
-                        new Document(['captionsExtracted' => false]),
+                        $video->getId(),
                         [
-                            Query::equal('$id', [$video->getId()]),
                             Query::equal('captionsExtracted', [true]),
-                        ]
+                        ],
+                        new Document(['captionsExtracted' => false])
                     );
                 }
 
@@ -2408,6 +2427,8 @@ class Videos extends Action
                 $targetDuration = (string) (int) \ceil((float) $metaTarget);
             }
         }
+
+        $dbForProject->purgeCachedDocument('videosRenditions', $rendition->getId());
 
         return match ($output) {
             Base::OUTPUT_HLS => [['hls' => $streams], $targetDuration],
@@ -2819,14 +2840,24 @@ class Videos extends Action
      * Sparse timeline state write on the video row after a claim has won.
      * An empty result means the video was deleted mid-job and there is
      * nothing left to update or notify. The pending→started claim itself
-     * uses updateDocuments so overlapping deliveries cannot both proceed.
+     * uses updateDocumentIf so overlapping deliveries cannot both proceed.
      */
     private function timelineStatus(Database $dbForProject, Document $video, string $status, ?string $error = null): Document
     {
-        return $dbForProject->updateDocument('videos', $video->getId(), new Document([
+        $updated = $dbForProject->updateDocument('videos', $video->getId(), new Document([
             'timelineStatus' => $status,
             'timelineError' => $error,
         ]));
+
+        // Purge again once the write has returned, before realtime tells a client
+        // to read the video. A reader can refill the pre-commit row after the
+        // purge inside the update, and this job skips the nested-list filters,
+        // so that refill would keep the previous timelineStatus.
+        if (!$updated->isEmpty()) {
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
+        }
+
+        return $updated;
     }
 
     /**
