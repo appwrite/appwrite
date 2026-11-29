@@ -1,0 +1,32 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="lakeMalawiGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="lakeMalawiBack">
+<path d="M110 232Q113.6 222.2 122 216L140 204Q141.5 193.06 150 186L166 166Q168.32 154.66 176 146Q183.29 137.29 192 130Q199.69 124.51 208 129Q213.83 135.95 218 144Q227.8 147.6 234 156L246 176Q255.43 183.94 258 196L268 214Q273.85 222.05 274 232Z"/>
+<path d="M250 232Q253.6 222.2 262 216L280 202Q281.42 190.21 290 182Q297.25 172.34 306 164Q312.97 155.43 324 156Q332.16 159.37 338 166L348 186Q358.99 192.34 364 204L380 232Z"/>
+</g>
+<g id="lakeMalawi">
+<path d="M196 224L282 64C288 116 292 170 294 224Z"/>
+<path d="M184 228C206 236 276 236 300 226C294 240 282 246 266 246H218C202 246 190 240 184 228Z"/>
+<path d="M96 296V278C118 270 150 268 176 276C190 280 200 287 206 296Z"/>
+<path d="M111 278C114 268.2 113 232.9 121 203Q121 197 115 196Q105 189.8 91.1 185.7Q108.2 181 123.5 196Q117.8 180.4 111.8 166Q126.1 176 132 196Q137.9 176 152.2 166Q146.2 180.4 140.5 196Q155.8 181 172.9 185.7Q159 189.8 149 196Q143 197 143 203C151 232.9 150 268.2 153 278Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#lakeMalawiBack" fill="#19191C"/>
+<use href="#lakeMalawiBack" fill="url(#lakeMalawiGrad)"/>
+<use href="#lakeMalawiBack" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M146 204C152 198 160 198 164 204"/><path d="M172 168C178 162 188 164 190 172"/><path d="M194 140C200 136 208 138 210 146"/><path d="M206 190C212 184 222 186 224 194"/><path d="M228 168C232 164 238 166 240 172"/><path d="M290 196C296 190 304 192 306 198"/><path d="M314 174C320 170 328 172 330 178"/><path d="M332 206C338 200 346 202 348 208"/></g>
+<use href="#lakeMalawi" fill="#19191C"/>
+<use href="#lakeMalawi" fill="url(#lakeMalawiGrad)"/>
+<use href="#lakeMalawi" stroke="#FD366E" stroke-width="1.36239"/>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M190 232L290 50"/><path d="M240 224V138"/><path d="M262 120L270 224"/><path d="M91.1 185.7l-9.3 -3.7M91.1 185.7l-5 -8.7"/><path d="M111.8 166l-5.3 -8.5M111.8 166l1 -9.9"/><path d="M152.2 166l-1 -9.9M152.2 166l5.3 -8.5"/><path d="M172.9 185.7l5 -8.7M172.9 185.7l9.3 -3.7"/><path d="M214 254H274"/><path d="M226 262H262"/><path d="M210 242H180"/><path d="M306 242H372"/><path d="M168 254H200"/><path d="M290 254H350"/><path d="M196 266H340"/><path d="M222 276H370"/><path d="M240 286H380"/></g>
+</svg>

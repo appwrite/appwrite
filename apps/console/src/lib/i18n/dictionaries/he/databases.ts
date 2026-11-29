@@ -37,6 +37,23 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Suostei Cambodia': 'Suostei Cambodia',
   'Selam Ethiopia': 'Selam Ethiopia',
   'Karibu Tanzania': 'Karibu Tanzania',
+  'Halo Indonesia': 'Halo Indonesia',
+  'Bonjour Cameroon': 'Bonjour Cameroon',
+  "Akwaba Côte d'Ivoire": "Akwaba Côte d'Ivoire",
+  'Nanga def, Senegal': 'Nanga def, Senegal',
+  'Salut Benin': 'Salut Benin',
+  'Woezor Togo': 'Woezor Togo',
+  'Bonjour Burkina Faso': 'Bonjour Burkina Faso',
+  'Muraho Rwanda': 'Muraho Rwanda',
+  'Mulishani Zambia': 'Mulishani Zambia',
+  'Mhoro Zimbabwe': 'Mhoro Zimbabwe',
+  'Moni Malawi': 'Moni Malawi',
+  'Mbote DR Congo': 'Mbote DR Congo',
+  'Olá Angola': 'Olá Angola',
+  'Salama Madagascar': 'Salama Madagascar',
+  'Hola Peru': 'Hola Peru',
+  'Hola Bolivia': 'Hola Bolivia',
+  'Marhaba Jordan': 'Marhaba Jordan',
   'Appwrite Start, a plan built for Bangladeshi developers.':
     'Appwrite Start, תוכנית שנבנתה למפתחים בבנגלדש.',
   'Appwrite Start, a plan built for Filipino developers.':
@@ -67,6 +84,40 @@ export const heDatabasesDictionary: Record<string, string> = {
     'Appwrite Start, תוכנית שנבנתה למפתחים באתיופיה.',
   'Appwrite Start, a plan built for Tanzanian developers.':
     'Appwrite Start, תוכנית שנבנתה למפתחים בטנזניה.',
+  'Appwrite Start, a plan built for Indonesian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באינדונזיה.',
+  'Appwrite Start, a plan built for Cameroonian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בקמרון.',
+  'Appwrite Start, a plan built for Ivorian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בחוף השנהב.',
+  'Appwrite Start, a plan built for Senegalese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בסנגל.',
+  'Appwrite Start, a plan built for Beninese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבנין.',
+  'Appwrite Start, a plan built for Togolese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בטוגו.',
+  'Appwrite Start, a plan built for Burkinabè developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבורקינה פאסו.',
+  'Appwrite Start, a plan built for Rwandan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים ברואנדה.',
+  'Appwrite Start, a plan built for Zambian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בזמביה.',
+  'Appwrite Start, a plan built for Zimbabwean developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בזימבבואה.',
+  'Appwrite Start, a plan built for Malawian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במלאווי.',
+  'Appwrite Start, a plan built for Congolese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים ברפובליקה הדמוקרטית של קונגו.',
+  'Appwrite Start, a plan built for Angolan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באנגולה.',
+  'Appwrite Start, a plan built for Malagasy developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במדגסקר.',
+  'Appwrite Start, a plan built for Peruvian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בפרו.',
+  'Appwrite Start, a plan built for Bolivian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבוליביה.',
+  'Appwrite Start, a plan built for Jordanian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בירדן.',
   'New': 'חדש',
   'PostgreSQL announcement banner': 'באנר הודעה על PostgreSQL',
   'Read more': 'למידע נוסף',
