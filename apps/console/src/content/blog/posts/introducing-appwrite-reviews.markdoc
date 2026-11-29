@@ -1,0 +1,172 @@
+---
+layout: post
+title: "Introducing Appwrite Reviews: AI code review for every PR"
+description: Appwrite Reviews brings AI code review to your pull requests, with findings on the lines they concern, a verdict, and a merge confidence grade from S to F.
+date: 2026-12-04
+cover: /images/blog/introducing-appwrite-reviews/cover.avif
+timeToRead: 7
+author: aditya-oberai
+category: announcements
+featured: false
+draft: true
+faqs:
+  - question: "What is Appwrite Reviews?"
+    answer: "Appwrite Reviews is AI code review for the pull requests in your Git repositories. Turn it on for a repository, and every pull request gets a review where it was opened: a summary, findings as inline comments on the lines they concern, a verdict, and a merge confidence grade from S to F. See the [Reviews docs](/docs/products/reviews)."
+  - question: "Which Git providers does Appwrite Reviews support?"
+    answer: "Appwrite Reviews works with repositories on GitHub, GitLab, Gitea, Bitbucket, and Origin. On GitHub it runs through the Appwrite GitHub App and adds a check run to the reviewed commit. On GitLab, Gitea, and Bitbucket, reviews are posted as the account that connected the provider to Appwrite."
+  - question: "How much does Appwrite Reviews cost?"
+    answer: "Reviews are billed in credits, with no per-seat fees. A review costs 10 credits at Basic strength, 50 at Normal, and 500 at Expert. The Free plan includes 100 credits a month, Start 500, Pro 2,000 per project, and Scale 20,000 per project. On paid plans, extra credits cost $1 per 100, up to your budget cap. See [Credits and billing](/docs/products/reviews/billing)."
+  - question: "Does Appwrite Reviews run my tests?"
+    answer: "At Normal and Expert strength, yes. The reviewer can install dependencies, build, and run your tests and type checkers in an isolated sandbox to confirm a finding before it's posted. Basic strength reads the code without running it. See [Review strength](/docs/products/reviews/strength)."
+  - question: "Can Appwrite Reviews approve a pull request?"
+    answer: "Yes. A pull request with no blocking findings and no open bugs is approved. Your repository settings decide the verdict from the findings, not the model: a Major or Critical finding requests changes by default, and pull requests from people without write access, such as forks, aren't approved unless you allow it."
+  - question: "How do I ask Appwrite Reviews a question about a pull request?"
+    answer: "Mention the reviewer in a pull request comment, for example `@appwrite could this query run without an index?`. It reads the code and answers in the thread, for free. `@appwrite review` requests a new review of the whole pull request, and `@appwrite remember ...` teaches it a preference for later reviews."
+  - question: "Is Appwrite Reviews available on self-hosted Appwrite?"
+    answer: "No. Appwrite Reviews is available on Appwrite Cloud. Connect your Git provider to a Cloud project and turn on reviews from the Review page."
+---
+
+Code gets written faster than ever, much of it by coding agents, and every change still waits on a human reviewer. Reviewers skim large diffs, and a diff alone doesn't show the caller three files away that a change breaks. The review queue becomes the slowest part of shipping.
+
+Today we are launching **Appwrite Reviews**, AI code review for the pull requests in your Git repositories. Turn it on for a repository, and every pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works.
+
+{% video project="659868b10fff07726b85" id="6b0ab1165d71ef4b60cf" title="Introducing Appwrite Reviews" thumbnail="/images/blog/introducing-appwrite-reviews/poster.avif" /%}
+
+# What Appwrite Reviews gives you
+
+- **Reviews where you already work**: Findings land as inline comments on the pull request, with a summary and a verdict. On GitHub, the review also adds a check run to the commit.
+- **Context beyond the diff**: The reviewer checks out the pull request and reads the repository, the issues it links to, and the checks that failed on it.
+- **Findings that are checked first**: A second pass verifies every finding against the code before anything is posted.
+- **A grade you can act on**: Every review grades the pull request from **S**, ready to merge, down to **F**, do not merge.
+- **A reviewer you can talk to**: Ask questions, request a new review, and teach it your team's preferences from a pull request comment.
+- **Every Git provider Appwrite connects to**: GitHub, GitLab, Gitea, Bitbucket, and Origin, plus the repositories your [functions](/docs/products/functions/deploy-from-git) and [sites](/docs/products/sites/deploy-from-git) deploy from.
+- **Credits, not seats**: Reviews are billed per review, with no per-seat fees.
+
+# How AI code review works in Appwrite
+
+Every review follows the same four steps, from the change on the pull request to the comments posted on it:
+
+1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it.
+2. **The reviewer reads the code**: It reads the whole repository, not only the diff, so a finding can point at the code a change breaks. Depending on the strength, it can run tests, type checkers, and short scripts in an isolated sandbox.
+3. **Findings are verified**: A second pass checks every finding against the code, so speculative findings don't reach your pull request.
+4. **The review is posted**: Findings appear as inline comments, together with a summary and a verdict.
+
+{% only_dark %}
+![Pull request on GitHub where Appwrite Reviews requested changes, with a Tier B summary and a Major finding as an inline comment on the changed line](/images/docs/reviews/dark/github-review.avif)
+{% /only_dark %}
+{% only_light %}
+![Pull request on GitHub where Appwrite Reviews requested changes, with a Tier B summary and a Major finding as an inline comment on the changed line](/images/docs/reviews/github-review.avif)
+{% /only_light %}
+
+When you push new commits, the reviewer reviews only what changed since its last review and updates its summary instead of posting a new one. Commits that only merge the base branch don't start a new review. [How reviews work](/docs/products/reviews/how-it-works) covers statuses and the files every review skips, such as lockfiles and build output.
+
+# Turn on reviews for a repository
+
+Reviews live under **Review** in your Appwrite project:
+
+1. Open your project in the [Appwrite Console](/sign-in) and select **Review** in the sidebar.
+2. Click **Choose repositories**. If the project isn't connected to a Git provider yet, click **Add installation** and connect one.
+3. On the **Repositories** tab, turn on **Review** for each repository you want reviewed, or click **Review all**.
+4. Open a pull request in one of those repositories.
+
+{% only_dark %}
+![All repositories view in the Appwrite Console with code review turned on for four repositories, each at its own strength](/images/docs/reviews/dark/repositories.avif)
+{% /only_dark %}
+{% only_light %}
+![All repositories view in the Appwrite Console with code review turned on for four repositories, each at its own strength](/images/docs/reviews/repositories.avif)
+{% /only_light %}
+
+To review repositories you add to the installation later, turn on **Review new repositories**. The **Reviews** tab then lists every review in the project as its status moves from **Queued** to **Reviewing** to **Completed**. The [quick start](/docs/products/reviews/quick-start) walks through the same steps with your first pull request.
+
+# Findings, verdicts, and merge confidence
+
+Each finding is posted on the line it concerns, with a severity of **Critical**, **Major**, **Minor**, or **Info**. Info findings aren't posted by default, and one review posts at most 15 inline comments, so a large pull request doesn't bury the problems that matter.
+
+The verdict is **Approved**, **Changes requested**, or **Commented**, and your repository settings decide it from the findings, not the model:
+
+- A Major or Critical finding requests changes. You can raise the threshold, or have the reviewer only comment.
+- A pull request with no blocking findings and no open bugs is approved.
+- Pull requests from people without write access to the repository, such as pull requests from forks, aren't approved. Their changes could try to talk the model into an approval.
+
+The merge confidence grade sums up the review in one letter, from **S**, ready to merge, to **F**, do not merge. Open findings cap the grade, so the letter reflects what's still unresolved.
+
+{% only_dark %}
+![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/dark/review.avif)
+{% /only_dark %}
+{% only_light %}
+![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/review.avif)
+{% /only_light %}
+
+The Console keeps every review with its findings, filterable by severity, and a trace of every step the reviewer took, including the work of its subagents. [Review results](/docs/products/reviews/results) lists every grade and verdict rule.
+
+# Talk to the reviewer from a pull request
+
+Mention the reviewer in a pull request comment to work with it:
+
+```text
+@appwrite could this query run without an index?
+```
+
+Any mention gets an answer in the thread. The reviewer reads the code to answer, doesn't change it, and answers are free. To discuss a finding, reply in its thread without a mention.
+
+Two mentions do more than answer. `@appwrite review` reviews the whole pull request again at its latest commit, which also covers pull requests that were open before you turned on reviews. And when a review flags something your team doesn't care about, teach it once:
+
+```text
+@appwrite remember that we use early returns instead of nested conditions
+```
+
+The preference becomes a [learning](/docs/products/reviews/learnings), and later reviews and answers in that repository follow it. The reviewer only acts on comments from people with access to the repository, so people outside your team can't request reviews or add learnings. On GitLab and Gitea, mention the account that connected the provider instead; [Mention the reviewer](/docs/products/reviews/mentions) lists the handle for each provider.
+
+For rules your team has agreed on, add instructions to a configuration file in the repository instead. They go through a pull request like any other code, and they can target paths, such as a rule that migrations must be reversible. The same file limits reviews to some branches or files and sets how picky the reviewer is. See [Configure a repository](/docs/products/reviews/configuration).
+
+# Code review for your functions and sites
+
+A function or site that deploys from Git can have its repository reviewed too. When you create one from a Git repository, **Review pull requests** is on by default, so the code is reviewed from its first pull request.
+
+Each function and site has a **Reviews** tab that lists the reviews of pull requests that change its code. A function in `functions/api` and a site in `apps/web` of the same repository each see only their own. [Review functions and sites](/docs/products/reviews/functions-and-sites) covers the settings.
+
+# Choose a review strength
+
+Each repository is reviewed at a strength, and the strength sets the models, the tools, and the cost:
+
+| Strength | How it reviews | Credits per review |
+|----------|----------------|--------------------|
+| Basic | Cheaper models that read the code without running it | 10 |
+| Normal | The default models, running commands in a sandbox | 50 |
+| Expert | Stronger models that split the work across subagents and run commands in a sandbox | 500 |
+
+Normal is the default and the right choice for most repositories, since it can run your tests to confirm a finding. Basic suits repositories with many small pull requests or no tests to run. Keep Expert for code where a missed bug is expensive, such as payments, authentication, or database migrations.
+
+Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro and 20,000 on Scale, for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
+
+# Track how reviews perform
+
+The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days: the share approved, findings per pull request, the share of findings that were fixed rather than dismissed, and the median review time. The **Authors** and **Repositories** tables break the same figures down for each author and repository.
+
+{% only_dark %}
+![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/dark/performance.avif)
+{% /only_dark %}
+{% only_light %}
+![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/performance.avif)
+{% /only_light %}
+
+**Findings by category** marks a kind of finding **Noisy** when your team dismisses most of them, so you know which preference to teach next.
+
+# When to reach for Appwrite Reviews
+
+Appwrite Reviews fits teams that:
+
+- Merge a steady stream of pull requests, from people or from coding agents, and want every one reviewed before a human looks at it.
+- Deploy functions and sites from Git and want review on the same project as the deployments.
+- Want approvals to follow rules they set in the repository, not the model's judgment alone.
+
+It doesn't replace your human reviewers. It gives them a reviewed pull request, with the problems already on the lines that need attention.
+
+# Get started with Appwrite Reviews
+
+Appwrite Reviews is available on Appwrite Cloud today. [Sign in to Appwrite Cloud](/sign-in), open **Review** in your project, and turn it on for your first repository.
+
+- [Appwrite Reviews docs](/docs/products/reviews)
+- [Start with Reviews](/docs/products/reviews/quick-start)
+- [Review strength](/docs/products/reviews/strength)
+- [Configure a repository](/docs/products/reviews/configuration)

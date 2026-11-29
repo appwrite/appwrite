@@ -3,6 +3,21 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "introducing-appwrite-reviews",
+    "href": "/blog/post/introducing-appwrite-reviews",
+    "title": "Introducing Appwrite Reviews: AI code review for every PR",
+    "description": "Appwrite Reviews brings AI code review to your pull requests, with findings on the lines they concern, a verdict, and a merge confidence grade from S to F.",
+    "date": "2026-12-04",
+    "lastUpdated": "2026-12-04",
+    "timeToRead": 7,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-reviews/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-beep",
     "href": "/blog/post/introducing-appwrite-beep",
     "title": "Meet Appwrite Beep, the mobile app for Appwrite monitors and alerts",
@@ -3335,7 +3350,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase for AI app builders",
     "description": "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-04-27",
+    "lastUpdated": "2026-11-29",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "comparisons",
