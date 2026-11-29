@@ -42,7 +42,7 @@ export const Route = createFileRoute('/docs/$')({
         }
 
         const slug = splat.slice(0, -3)
-        // Match the HTML route: partners, analytics, videos, monitors, and reviews docs stay available on
+        // Match the HTML route: partners, analytics, videos, and reviews docs stay available on
         // the server until the client can apply a local override. A hard 404
         // here made `/docs/partners/...md` fail while the page itself rendered.
         // Zero and Beep docs follow the server flag: a Markdown export has no
