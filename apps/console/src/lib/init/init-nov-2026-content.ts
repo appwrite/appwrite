@@ -4,8 +4,14 @@ import type {
   LaunchEventPrizes,
   LaunchEventScheduleItem,
 } from './types'
-/** Init 5's launch events happen on the Appwrite Discord server. */
-const INIT_DISCORD_HREF = '/discord'
+/** Init 5's launch events happen on the Appwrite Discord server, one event per day. */
+const INIT_DISCORD_EVENT_HREFS = {
+  1: 'https://discord.gg/bRP2nEsyx?event=1575942749016957008',
+  2: 'https://discord.gg/bRP2nEsyx?event=1575942913379274772',
+  3: 'https://discord.gg/bRP2nEsyx?event=1575943040512823467',
+  4: 'https://discord.gg/bRP2nEsyx?event=1575943167709155448',
+  5: 'https://discord.gg/bRP2nEsyx?event=1575943306456596550',
+} as const
 import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
 
 /**
@@ -269,7 +275,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Analytics launch event',
     startsAt: '2026-11-30T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[1],
   },
   {
     id: 'sched-nov5-videos',
@@ -278,7 +284,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Videos launch event',
     startsAt: '2026-12-01T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[2],
   },
   {
     id: 'sched-nov5-zero',
@@ -287,7 +293,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Zero launch event',
     startsAt: '2026-12-02T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[3],
   },
   {
     id: 'sched-nov5-monitors',
@@ -296,7 +302,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Monitors & Appwrite Beep launch event',
     startsAt: '2026-12-03T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[4],
   },
   {
     id: 'sched-nov5-finale',
@@ -305,7 +311,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Reviews launch, plus the finale',
     startsAt: '2026-12-04T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[5],
   },
   {
     id: 'sched-nov5-ama',
@@ -331,7 +337,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-analytics',
       sessionTitle: 'Appwrite Analytics launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[1],
       prizeDescription: 'Init 5 hoodie and cap',
       presenceActivity: 'Hoodie and cap wishlist',
       // Init has no light theme: both themes show the image on its own dark ground.
@@ -347,7 +353,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-videos',
       sessionTitle: 'Appwrite Videos launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[2],
       prizeDescription: 'Light Appwriter keyboard and desk mat',
       presenceActivity: 'Keyboard and desk mat envy',
       visual: {
@@ -363,7 +369,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-zero',
       sessionTitle: 'Appwrite Zero launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[3],
       prizeDescription: 'Dark Appwriter keyboard, mug and stickers',
       presenceActivity: 'Keyboard, mug and sticker dreams',
       visual: {
@@ -379,7 +385,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-monitors',
       sessionTitle: 'Appwrite Monitors & Appwrite Beep launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[4],
       prizeDescription: 'Init 5 tee, beanie and poster',
       presenceActivity: 'Tee, beanie and poster wishlist',
       visual: {
@@ -396,7 +402,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
     scheduleItemId: 'sched-nov5-finale',
     sessionTitle: 'Appwrite Reviews launch, plus the finale',
     platform: 'discord',
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[5],
     title: 'The full Init 5 swag collection',
     presenceActivity: 'Full swag collection dreams',
     description:
