@@ -63,6 +63,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "introducing-appwrite-videos",
+    "href": "/blog/post/introducing-appwrite-videos",
+    "title": "Introducing Appwrite Videos: adaptive video streaming",
+    "description": "Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with encoding profiles, captions, thumbnails, and an embeddable player.",
+    "date": "2026-12-01",
+    "lastUpdated": "2026-12-01",
+    "timeToRead": 6,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "add-appwrite-analytics-to-your-mobile-app",
     "href": "/blog/post/add-appwrite-analytics-to-your-mobile-app",
     "title": "How to add Appwrite Analytics to your mobile app",
@@ -3335,7 +3350,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "title": "Appwrite vs Supabase for AI app builders",
     "description": "Appwrite vs Supabase AI: compare Auth, databases, Storage, Functions, Realtime, Sites, MCP, and self-hosting for AI-generated apps.",
     "date": "2026-04-27",
-    "lastUpdated": "2026-04-27",
+    "lastUpdated": "2026-11-29",
     "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "comparisons",
