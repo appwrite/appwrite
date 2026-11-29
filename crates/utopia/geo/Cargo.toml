@@ -1,0 +1,19 @@
+[package]
+name = "utopia-geo"
+description = "IP geolocation from a local MaxMind DB (MMDB) file: country, city, coordinates, network and ISP."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+maxminddb.workspace = true
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[package.metadata.utopia]
+category = "utilities"
