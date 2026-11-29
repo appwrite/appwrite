@@ -401,10 +401,12 @@ async function mockAppwriteApi(page: Page) {
       }
       return json(200, {
         interval,
-        metrics: url.searchParams.getAll('metrics[]').map((metric) => ({
-          metric,
-          points: series(metric === 'logs.lines.stderr'),
-        })),
+        metrics: [...url.searchParams]
+          .filter(([key]) => key.startsWith('metrics['))
+          .map(([, metric]) => ({
+            metric,
+            points: series(metric === 'logs.lines.stderr'),
+          })),
       })
     }
 
