@@ -330,3 +330,11 @@ class MyAppState extends State<MyApp> {
 {% section #step-6 step=6 title="All set" %}
 Run your project with `flutter run` and select a browser, platform, or emulator to run your project.
 {% /section %}
+
+# Next steps {% #next-steps %}
+
+- **Files:** upload images and documents to [Storage](/docs/products/storage/upload-download) and serve resized versions with [image transformations](/docs/products/storage/images).
+- **Realtime:** subscribe to database and account events with [Realtime](/docs/apis/realtime).
+- **Backend code in Dart:** write [Functions](/docs/products/functions/runtimes) in Dart, so your server logic uses the same language as your app.
+- **Push notifications:** send them with [Appwrite Push](/docs/products/messaging/appwrite-push), Appwrite's own push provider, or through [FCM](/docs/products/messaging/fcm) and [APNs](/docs/products/messaging/apns).
+- **Self-hosting:** the Flutter SDK works the same against Appwrite Cloud and a self-hosted instance, so you can [start on Cloud and self-host later](/docs/advanced/self-hosting#moving-between-cloud-and-self-hosted).

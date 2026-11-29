@@ -244,3 +244,10 @@ Use the [Appwrite CLI](/docs/products/databases/type-generation) to generate mod
 {% section #step-7 step=7 title="All set" %}
 Run your project by clicking **Start active scheme** in Xcode.
 {% /section %}
+
+# Next steps {% #next-steps %}
+
+- **Sign in with Apple:** use [native sign-in](/docs/products/auth/native-sign-in#apple) to exchange the ID token from `AuthenticationServices` for an Appwrite session, without a web redirect.
+- **Realtime data:** subscribe to database changes with [Realtime](/docs/apis/realtime), so every device sees updates as they happen.
+- **Files:** upload photos and documents to [Storage](/docs/products/storage/upload-download) and serve resized images with [image transformations](/docs/products/storage/images).
+- **Push notifications:** send them through [APNs](/docs/products/messaging/apns) or [Appwrite Push](/docs/products/messaging/appwrite-push) with Appwrite Messaging.

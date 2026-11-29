@@ -63,7 +63,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Image Transformations",
     "description": "Learn how to transform images using Appwrite's storage API.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/billing/oss",
@@ -350,7 +350,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Self-hosting",
     "description": "Set up your self-hosted Appwrite instance easily. Read the installation guide to configure and deploy Appwrite on your infrastructure for complete control.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "advanced/self-hosting/configuration/breached-passwords",
@@ -3546,7 +3546,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy a Next.js app to Appwrite Sites",
     "description": "Learn how to setup and deploy Next.js apps on Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/sites/quick-start/nuxt",
@@ -3663,7 +3663,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/storage/images",
     "title": "Image transformations",
-    "description": "Optimize image storage and processing with Appwrite. Explore image resizing, transformations, and manipulation to deliver rich media experiences in your apps.",
+    "description": "Resize, crop, and convert uploaded images to WebP or AVIF on the fly with Appwrite Storage. Upload once, request any size and format, and pay per origin image.",
     "layout": "article",
     "readingTimeMinutes": 5
   },
@@ -3798,7 +3798,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Apple",
     "description": "Build iOS apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/astro",
@@ -3833,7 +3833,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Flutter",
     "description": "Build Flutter apps with Appwrite and learn how to use our powerful backend to add authentication, user management, file storage, and more.",
     "layout": "article",
-    "readingTimeMinutes": 4
+    "readingTimeMinutes": 5
   },
   {
     "slug": "quick-starts/go",
@@ -3854,7 +3854,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Start with Next.js",
     "description": "Build Next.js apps with the Appwrite React library. Add server-rendered authentication, sign-in, sign-up, and user state without writing the SSR plumbing yourself.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "quick-starts/node",

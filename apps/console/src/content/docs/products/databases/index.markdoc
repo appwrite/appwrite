@@ -26,6 +26,14 @@ Store embeddings and run similarity search to power AI features.
 {% /cards_item %}
 {% /cards %}
 
+# Relational data and the engine underneath {% #engines %}
+
+TablesDB is a relational database. You define tables with typed columns, store rows, link tables with [relationships](/docs/products/databases/tablesdb/relationships) (one-to-one, one-to-many, many-to-one, and many-to-many), add indexes, and apply several writes atomically with [transactions](/docs/products/databases/tablesdb/transactions). You read and write through the Appwrite SDKs and REST API with [queries](/docs/products/databases/tablesdb/queries), which is what lets Appwrite enforce permissions and send realtime events. You don't write SQL against TablesDB. DocumentsDB is the schemaless, document-oriented option.
+
+A self-hosted Appwrite instance stores this data in PostgreSQL by default, and you can pick MariaDB or MongoDB when you install it. The API is the same whichever engine you pick. See [database configuration](/docs/advanced/self-hosting/configuration/databases).
+
+When you want the engine itself, with direct connections, SQL, your own ORM and migrations, or extensions like pgvector, create a [managed PostgreSQL](/docs/products/databases/postgresql) or [MySQL](/docs/products/databases/mysql) database on Appwrite Cloud. Native databases are available on paid plans and start at $10 per month.
+
 # Shared and dedicated databases {% #shared-and-dedicated %}
 
 An Appwrite database runs either on a shared pool that Appwrite manages for you, or on compute provisioned for your project alone.
