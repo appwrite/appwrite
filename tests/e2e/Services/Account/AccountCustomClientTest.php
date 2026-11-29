@@ -5688,7 +5688,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(401, $login['headers']['status-code']);
     }
 
-    public function testNativeAppIdIsNoRedirectHost(): void
+    public function testNativeAppIdIsNoHostname(): void
     {
         $project = $this->getProject(true);
         // Read as a DNS name, an app ID is a public domain someone else may register.
@@ -5718,14 +5718,21 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
-        // The app ID still passes as an origin's host, as before.
-        $response = $magicUrl('https://' . $applicationId, 'http://localhost/magic');
+        // The app announces its ID on its own scheme, which is how it is recognised.
+        $response = $magicUrl('appwrite-android://' . $applicationId, 'http://localhost/magic');
         $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
 
         /**
          * Test for FAILURE
          */
-        // But a link carrying the secret is never sent to it.
+        // A browser page served from that domain is no trusted origin, so it gets no
+        // credentialed CORS headers and the origin check refuses it.
+        $response = $magicUrl('https://' . $applicationId, 'http://localhost/magic');
+        $this->assertSame(403, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame('general_unknown_origin', $response['body']['type']);
+        $this->assertArrayNotHasKey('access-control-allow-origin', $response['headers']);
+
+        // And a link carrying a secret is never sent to it.
         $response = $magicUrl('http://localhost', 'https://' . $applicationId . '/magic');
         $this->assertSame(400, $response['headers']['status-code'], \json_encode($response['body']));
         $this->assertSame('general_argument_invalid', $response['body']['type']);

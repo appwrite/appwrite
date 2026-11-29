@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Network\Validators;
 
+use Appwrite\Network\Platform;
 use Appwrite\Network\Validator\Origin;
 use Appwrite\Network\Validator\Redirect;
 use PHPUnit\Framework\TestCase;
@@ -87,6 +88,27 @@ final class OriginTest extends TestCase
 
         $this->assertEquals(false, $validator->isValid('random-scheme://localhost'));
         $this->assertSame('Invalid Scheme. The scheme used (random-scheme) in the Origin (random-scheme://localhost) is not supported. If you are using a custom scheme, please change it to `appwrite-callback-<PROJECT_ID>`', $validator->getDescription());
+    }
+
+    public function testNativeAppIdIsNoWebOrigin(): void
+    {
+        $platforms = [
+            ['type' => 'android', 'key' => 'com.acme.app'],
+            ['type' => 'web', 'hostname' => 'acme.example.com'],
+        ];
+        $validator = new Origin(
+            allowedHostnames: Platform::getHostnames($platforms),
+            allowedSchemes: Platform::getSchemes($platforms)
+        );
+
+        /* The app announces its ID on its own scheme, which is what identifies it */
+        $this->assertTrue($validator->isValid('appwrite-android://com.acme.app'));
+
+        /* Read as a DNS name it is a domain anyone may register, so it is no browser origin */
+        $this->assertFalse($validator->isValid('https://com.acme.app'));
+        $this->assertFalse($validator->isValid('http://com.acme.app'));
+
+        $this->assertTrue($validator->isValid('https://acme.example.com'));
     }
 
     public function testLoopback(): void

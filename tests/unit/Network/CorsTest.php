@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Network;
 
 use Appwrite\Network\Cors;
+use Appwrite\Network\Platform;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -251,6 +252,28 @@ final class CorsTest extends TestCase
         ) {
             $this->assertArrayNotHasKey(Cors::HEADER_ALLOW_ORIGIN, $cors->headers($origin), 'Origin ' . $origin . ' was unexpectedly allowed');
         }
+    }
+
+    public function testNativeAppIdIsNoCredentialedOrigin(): void
+    {
+        /**
+         * Read as a DNS name, an Android package such as com.acme.app is a
+         * domain anyone may register, so it never answers as a browser origin.
+         * See Platform::getHostnames().
+         */
+        $cors = new Cors(
+            allowedHosts: Platform::getHostnames([
+                ['type' => 'android', 'key' => 'com.acme.app'],
+                ['type' => 'web', 'hostname' => 'acme.example.com'],
+            ]),
+            allowedMethods: ['GET'],
+            allowedHeaders: ['X-Test'],
+            exposedHeaders: [],
+            allowCredentials: true
+        );
+
+        $this->assertArrayNotHasKey(Cors::HEADER_ALLOW_ORIGIN, $cors->headers('https://com.acme.app'));
+        $this->assertSame('https://acme.example.com', $cors->headers('https://acme.example.com')[Cors::HEADER_ALLOW_ORIGIN] ?? null);
     }
 
     public function testHeaderFormatting(): void
