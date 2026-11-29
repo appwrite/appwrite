@@ -12,7 +12,9 @@ class TOTP extends Challenge
 {
     public static function verify(Document $user, string $otp): bool
     {
-        return self::step($user, $otp) !== null;
+        $authenticator = Type\TOTP::getVerifiedAuthenticatorFromUser($user);
+
+        return $authenticator !== null && self::step($authenticator, $otp) !== null;
     }
 
     public static function challenge(Document $challenge, Document $user, string $otp): bool
@@ -29,15 +31,12 @@ class TOTP extends Challenge
 
     /**
      * The time step $otp is the current code for, or null when it is not, or when that step was already spent.
+     *
+     * The caller picks the authenticator: an MFA challenge may only use a verified one
+     * (Type\TOTP::getVerifiedAuthenticatorFromUser), while enrolment checks the unverified row it is about to verify.
      */
-    public static function step(Document $user, string $otp): ?int
+    public static function step(Document $authenticator, string $otp): ?int
     {
-        $authenticator = Type\TOTP::getAuthenticatorFromUser($user);
-
-        if ($authenticator === null) {
-            return null;
-        }
-
         $data = $authenticator->getAttribute('data', []);
         $instance = TOTPLibrary::create($data['secret']);
         $timestamp = \time();
@@ -61,14 +60,8 @@ class TOTP extends Challenge
      * Call inside a transaction: the authenticator row lock serializes concurrent redemptions of the same code.
      * Returns false when another request spent this step first.
      */
-    public static function spend(Database $dbForProject, Document $user, int $step): bool
+    public static function spend(Database $dbForProject, Document $authenticator, int $step): bool
     {
-        $authenticator = Type\TOTP::getAuthenticatorFromUser($user);
-
-        if ($authenticator === null) {
-            return false;
-        }
-
         $authenticator = $dbForProject->getDocument('authenticators', $authenticator->getId(), forUpdate: true);
 
         if ($authenticator->isEmpty()) {

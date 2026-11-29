@@ -870,23 +870,23 @@ trait UsersBase
         $this->assertEquals(404, $response['headers']['status-code']);
 
         /**
-         * Test for FAILURE: a non-custom challenge (e.g. totp) must not be readable,
+         * Test for FAILURE: a non-custom challenge (e.g. recoveryCode) must not be readable,
          * even with valid ownership and a valid API key. Native factors deliver their
          * own code out of band (email/SMS); this endpoint only exists to hand the
          * 'custom' factor's code to the developer's own delivery mechanism.
          */
-        $totpChallenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenge', [
+        $nativeChallenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenge', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
             'x-appwrite-session' => $sessionSecret,
         ], [
-            'factor' => 'totp'
+            'factor' => 'recoveryCode'
         ]);
 
-        $this->assertEquals(201, $totpChallenge['headers']['status-code']);
-        $totpChallengeId = $totpChallenge['body']['$id'];
+        $this->assertEquals(201, $nativeChallenge['headers']['status-code']);
+        $nativeChallengeId = $nativeChallenge['body']['$id'];
 
-        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/challenges/' . $totpChallengeId, array_merge([
+        $response = $this->client->call(Client::METHOD_GET, '/users/' . $userId . '/mfa/challenges/' . $nativeChallengeId, array_merge([
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], $this->getHeaders()));

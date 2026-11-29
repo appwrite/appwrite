@@ -179,6 +179,11 @@ class Create extends Action
         $templatesPath = \dirname(__DIR__, 9) . '/app/config/locale/templates';
 
         switch ($factor) {
+            case Type::TOTP:
+                if (Type\TOTP::getVerifiedAuthenticatorFromUser($user) === null) {
+                    throw new Exception(Exception::USER_AUTHENTICATOR_NOT_FOUND);
+                }
+                break;
             case Type::PHONE:
                 if (empty(System::getEnv('_APP_SMS_PROVIDER'))) {
                     throw new Exception(Exception::GENERAL_PHONE_DISABLED, 'Phone provider not configured');

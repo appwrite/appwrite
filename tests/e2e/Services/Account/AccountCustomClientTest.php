@@ -8915,6 +8915,58 @@ final class AccountCustomClientTest extends Scope
         $this->assertSame(200, $account['headers']['status-code']);
     }
 
+    public function testMFAUnverifiedTOTPAuthenticatorIsNotASecondFactor(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ];
+
+        // Anyone holding the session can start an enrolment and keep its secret, so it must stay worthless until verified
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertSame(200, $authenticator['headers']['status-code']);
+        $this->assertNotEmpty($authenticator['body']['secret']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/account/mfa', $headers, ['mfa' => true]);
+        $this->assertSame(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $factors = $this->client->call(Client::METHOD_GET, '/account/mfa/factors', $headers);
+        $this->assertSame(200, $factors['headers']['status-code']);
+        $this->assertFalse($factors['body']['totp']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(404, $challenge['headers']['status-code']);
+        $this->assertSame('user_authenticator_not_found', $challenge['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        if ($totp->expiresIn() <= 10) {
+            $this->getNextTOTP($totp, $totp->now());
+        }
+
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
+            'otp' => $totp->now(),
+        ]);
+        $this->assertSame(200, $verification['headers']['status-code']);
+
+        $factors = $this->client->call(Client::METHOD_GET, '/account/mfa/factors', $headers);
+        $this->assertTrue($factors['body']['totp']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+    }
+
     protected function createJWTHeaders(string $session): array
     {
         $projectId = $this->getProject()['$id'];

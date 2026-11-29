@@ -126,7 +126,9 @@ class Update extends Action
             throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'The requested factor is disabled by the MFA factors policy');
         }
 
-        $step = $type === Type::TOTP ? Challenge\TOTP::step($user, $otp) : null;
+        // Only a verified authenticator is a second factor, so an enrolment awaiting its first code cannot pass a challenge
+        $authenticator = $type === Type::TOTP ? Type\TOTP::getVerifiedAuthenticatorFromUser($user) : null;
+        $step = $authenticator !== null ? Challenge\TOTP::step($authenticator, $otp) : null;
 
         $success = (match ($type) {
             Type::TOTP => $step !== null,
@@ -142,7 +144,7 @@ class Update extends Action
         }
 
         // Claim the challenge under the user row lock an address change takes, which deletes challenges sent to the old address
-        $dbForProject->withTransaction(function () use ($dbForProject, $user, $challengeId, $step, $type, $otp) {
+        $dbForProject->withTransaction(function () use ($dbForProject, $user, $challengeId, $authenticator, $step, $type, $otp) {
             $locked = $dbForProject->getDocument('users', $user->getId(), forUpdate: true);
 
             // A recovery code is single-use: remove it from the locked row so concurrent confirmations cannot redeem or restore it
@@ -159,7 +161,7 @@ class Update extends Action
             }
 
             // A TOTP code is single-use: spend its step so no other challenge or session can redeem it again
-            if ($step !== null && !Challenge\TOTP::spend($dbForProject, $user, $step)) {
+            if ($step !== null && !Challenge\TOTP::spend($dbForProject, $authenticator, $step)) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);
             }
 

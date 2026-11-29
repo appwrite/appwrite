@@ -26,6 +26,22 @@ class TOTP extends Type
     }
 
     /**
+     * The authenticator the user can authenticate with, as opposed to an enrolment still awaiting its first code.
+     * Only a verified authenticator counts as a second factor, so only it may pass an MFA challenge.
+     */
+    public static function getVerifiedAuthenticatorFromUser(Document $user): ?Document
+    {
+        foreach ($user->getAttribute('authenticators', []) as $authenticator) {
+            /** @var Document $authenticator */
+            if ($authenticator->getAttribute('type') === Type::TOTP && $authenticator->getAttribute('verified', false)) {
+                return $authenticator;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Whether the authenticator is the user's last verified second factor while MFA is on.
      * Removing it would leave the account reporting MFA as enabled with nothing to enforce.
      */

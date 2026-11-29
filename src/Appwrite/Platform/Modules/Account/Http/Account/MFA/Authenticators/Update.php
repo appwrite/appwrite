@@ -117,15 +117,15 @@ class Update extends Action
             throw new Exception(Exception::USER_AUTHENTICATOR_ALREADY_VERIFIED);
         }
 
-        $step = Challenge\TOTP::step($user, $otp);
+        $step = Challenge\TOTP::step($authenticator, $otp);
 
         if ($step === null) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }
 
         // Spend the enrolment code so it cannot also complete an MFA challenge within its step
-        $dbForProject->withTransaction(function () use ($dbForProject, $user, $authenticator, $step) {
-            if (!Challenge\TOTP::spend($dbForProject, $user, $step)) {
+        $dbForProject->withTransaction(function () use ($dbForProject, $authenticator, $step) {
+            if (!Challenge\TOTP::spend($dbForProject, $authenticator, $step)) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);
             }
 
