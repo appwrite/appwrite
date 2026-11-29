@@ -1,5 +1,8 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Balancer\Algorithm;
 
 use Utopia\Balancer\Algorithm;
@@ -9,43 +12,31 @@ class RoundRobin extends Algorithm
 {
     public function getName(): string
     {
-        return "RoundRobin";
     }
 
     private int $index;
 
+    /**
+     * @param int $lastIndex  the index of the option picked last; -1 starts at the first
+     */
     public function __construct(int $lastIndex)
     {
-        $this->index = $lastIndex;
     }
 
     public function getIndex(): int
     {
-        return $this->index;
     }
 
     public function setIndex(int $lastIndex): self
     {
-        $this->index = $lastIndex;
-        return $this;
     }
 
     /**
+     * The option after the last one picked, or the first when that was the last.
+     *
      * @param Option[] $options
      */
     public function run(array $options): ?Option
     {
-        $this->index++;
-
-        $option = null;
-
-        if (\array_key_exists($this->index, $options)) {
-            $option = $options[$this->index];
-        } else {
-            $option = $options[0] ?? null;
-            $this->index = 0;
-        }
-
-        return $option;
     }
 }

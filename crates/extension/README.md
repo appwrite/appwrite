@@ -70,6 +70,7 @@ utopia.libraries = "validators,dsn,domains"
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |
+| `balancer`    | `Utopia\Balancer\*`                                                              |
 | `compression` | `Utopia\Compression\*`                                                           |
 | `database`    | `Utopia\Database\Id`, `Role`, `Permission`, `DateTime`                           |
 | `database-validators` | `Utopia\Database\Validator\Key`, `Label`, `UID`, and `validators` with them |
@@ -109,14 +110,14 @@ utopia.libraries = "validators,dsn,domains"
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
 `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email`, the validators
 of `packages/validators`, the password hashes of `packages/auth`, every class of
-`packages/detector` and `packages/compression` and the 104 classes of
+`packages/detector`, `packages/compression` and `packages/balancer` and the 104 classes of
 `packages/query` listed under [Utopia\Query](#utopiaquery-the-classifiers-the-tokenizers-query-the-ast-and-the-schemas) are registered unless
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
-`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/` and `packages/compression/stubs/` for PHPStan, which runs without the
+`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
 extension. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today that is `balancer` and
-`database-validators` (utopia-php/database's `Key`, `Label` and `UID`, apart from `database`).
+`_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
+(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
 `vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
@@ -273,9 +274,10 @@ response falls back to gzip).
 
 ## Utopia\Balancer
 
-Over `crates/utopia/balancer`, registered when `_APP_EXTENSION_LIBRARIES` names `balancer`: every
-class of `packages/balancer` (`Option`, the abstract `Algorithm`, `First`, `Last`, `Random`,
-`RoundRobin`, `Balancer` and `Group`), so none of the package's PHP classes loads. Off by default.
+Over `crates/utopia/balancer`, always registered: every class of `packages/balancer` (`Option`,
+the abstract `Algorithm`, `First`, `Last`, `Random`, `RoundRobin`, `Balancer` and `Group`). The
+PHP sources were removed once it ran in every Cloud region (2026-11-26); their signatures are in
+`packages/balancer/stubs/`, for PHPStan and editors.
 
 Built by hand like the detector, in `src/balancer.rs`: the same names, inheritance, signatures and
 typed properties (`Option`'s private `$state`, `Balancer`'s `$algo`, `$filters` and `$options`,
@@ -303,8 +305,9 @@ straight from the options list with nothing copied but the option returned; a ru
 makes the same calls as `array_filter()` and builds one list where PHP built two. `Group` looks up
 its telemetry classes and `createHistogram()` once per request.
 
-`packages/balancer/tests` run on the extension (and `packages/cdn/tests` pass on it), and
-`tests/balancer.php` (885 cases) is identical on both: reflection of every class; 34 keys against
+`packages/balancer/tests` run on the extension (and `packages/cdn/tests` pass on it), and so does
+`tests/balancer.php` (885 cases), diffed against `tests/balancer.expected.jsonl`: what it printed
+on the PHP classes before they were removed (it was identical on both). It covers reflection of every class; 34 keys against
 7 states for every `Option` method, argument coercion in weak and strict mode, references and
 typed references in state, destructor order, uninitialized options; every algorithm over 14 kinds
 of arrays (empty, keyed, sparse, holes, references, non-options), `Random` under 6 seeds and the

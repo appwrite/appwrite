@@ -1,5 +1,8 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Balancer;
 
 class Balancer
@@ -18,18 +21,14 @@ class Balancer
 
     public function __construct(Algorithm $algo)
     {
-        $this->algo = $algo;
     }
 
     public function getAlgo(): Algorithm
     {
-        return $this->algo;
     }
 
     public function addOption(Option $option): self
     {
-        $this->options[] = $option;
-        return $this;
     }
 
     /**
@@ -37,13 +36,10 @@ class Balancer
      */
     public function getOptions(): array
     {
-        return $this->options;
     }
 
     public function addFilter(callable $filter): self
     {
-        $this->filters[] = $filter;
-        return $this;
     }
 
     /**
@@ -57,23 +53,12 @@ class Balancer
      */
     public function getFilteredOptions(): array
     {
-        $options = $this->options;
-
-        foreach ($this->filters as $filter) {
-            $options = \array_filter($options, $filter);
-        }
-
-        return \array_values($options);
     }
 
+    /**
+     * The option the algorithm picks from the filtered options, or null when none passed.
+     */
     public function run(): ?Option
     {
-        $options = $this->getFilteredOptions();
-
-        if (\count($options) === 0) {
-            return null;
-        }
-
-        return $this->algo->run($options);
     }
 }
