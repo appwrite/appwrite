@@ -261,8 +261,18 @@ fn raw_pairs(value: Option<&Value>) -> Vec<(String, String)> {
         .unwrap_or_default()
 }
 
+/// A scripted response's status as `new Response($r['status'])` takes it from a file without
+/// strict types: a float or a numeric string becomes an int (a float truncated).
+fn status(r: &Value) -> Option<i64> {
+    match r.get("status")? {
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f as i64)),
+        Value::String(s) => s.trim().parse::<f64>().ok().map(|f| f as i64),
+        _ => None,
+    }
+}
+
 fn response(r: &Value) -> Response {
-    let mut response = Response::new(r.get("status").and_then(Value::as_u64).unwrap_or(200) as u16);
+    let mut response = Response::new(status(r).and_then(|s| u16::try_from(s).ok()).unwrap_or(200));
     response.headers = pairs(r.get("headers"));
     response.body = r.get("body").and_then(bytes).map(Bytes::from).unwrap_or_default();
     response
@@ -769,8 +779,7 @@ pub async fn call(op: &str, args: &Value, session: &mut Session) -> OpResult {
             // PHP's scripted client builds a PSR-7 response, which refuses a status outside
             // 100-599; that is no StorageException, so it is the call's error.
             let response = a.value("response")?;
-            if response.get("error").is_none()
-                && response.get("status").and_then(Value::as_i64).is_some_and(|status| !(100..=599).contains(&status))
+            if response.get("error").is_none() && status(response).is_some_and(|status| !(100..=599).contains(&status))
             {
                 return Ok(Outcome::err("InvalidArgumentException", "Invalid response status code."));
             }
