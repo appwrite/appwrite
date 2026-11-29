@@ -2622,6 +2622,52 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * Create order does not decide STREAM-INF order: the master lists the
+     * lowest resolution first so a player can open on the cheapest rung.
+     */
+    public function testMasterListsLowestRenditionFirst(): void
+    {
+        $videoId = $this->createVideo();
+
+        // Create the taller rung first so a create-order cache would list it ahead of 360p.
+        $taller = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $taller['headers']['status-code']);
+        $tallerId = $taller['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $tallerId)['status']);
+
+        $lower = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('360p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $lower['headers']['status-code']);
+        $lowerId = $lower['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $lowerId)['status']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/hls/master.m3u8', $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $variantIds = [];
+        $pendingStream = false;
+        foreach (\explode("\n", (string) $response['body']) as $raw) {
+            $line = \trim($raw);
+            if (\str_starts_with($line, '#EXT-X-STREAM-INF:')) {
+                $pendingStream = true;
+                continue;
+            }
+            if (!$pendingStream || \str_starts_with($line, '#')) {
+                continue;
+            }
+            $variantIds[] = $this->playlistToken($line, '/renditions/', '/', 'STREAM-INF URI carries no rendition id: ' . $line);
+            $pendingStream = false;
+        }
+
+        $this->assertSame([$lowerId, $tallerId], $variantIds, 'Expected 360p before 480p in the HLS master');
+    }
+
+    /**
      * The master lists the renditions as they are when it is requested. Every
      * step fetches it before the change, so a copy kept from that moment would
      * show as a rendition that is missing or still listed.

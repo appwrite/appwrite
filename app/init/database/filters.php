@@ -534,7 +534,10 @@ Database::addFilter(
                 Query::equal('videoInternalId', [$document->getSequence()]),
                 Query::equal('output', Videos::OUTPUTS),
                 Query::equal('status', [Videos::STATUS_READY]),
-                Query::orderAsc(),
+                // Lowest resolution first so a player can open on the cheapest rung.
+                Query::orderAsc('height'),
+                Query::orderAsc('width'),
+                Query::orderAsc('videoBitRate'),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]),
             APP_VIDEOS_SUBQUERIES,

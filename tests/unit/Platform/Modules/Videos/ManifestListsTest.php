@@ -28,9 +28,9 @@ final class ManifestListsTest extends TestCase
             '$id' => 'video1',
             '$sequence' => '7',
             'renditions' => [
-                $this->row('hls-low', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264]),
-                $this->row('dash-low', ['output' => Base::OUTPUT_DASH, 'codec' => Base::CODEC_H264]),
-                $this->row('hls-high', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264]),
+                $this->row('hls-low', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
+                $this->row('dash-low', ['output' => Base::OUTPUT_DASH, 'codec' => Base::CODEC_H264, 'height' => 360, 'width' => 640, 'videoBitRate' => 800]),
+                $this->row('hls-high', ['output' => Base::OUTPUT_HLS, 'codec' => Base::CODEC_H264, 'height' => 720, 'width' => 1280, 'videoBitRate' => 2500]),
             ],
             'captions' => [
                 $this->row('ready', ['status' => Base::STATUS_READY]),
@@ -45,6 +45,49 @@ final class ManifestListsTest extends TestCase
             $this->ids($manifest->renditions($db, new Authorization(), $video, Base::OUTPUT_HLS))
         );
         $this->assertSame(['ready'], $this->ids($manifest->captions($db, new Authorization(), $video)));
+    }
+
+    /**
+     * Cached lists can arrive in create order; the master still lists the
+     * lowest resolution first so a player can open on the cheapest rung.
+     */
+    public function testReadyRenditionsAreLowestHeightFirst(): void
+    {
+        $db = $this->database();
+        $db->expects($this->never())->method('find');
+
+        $video = new Document([
+            '$id' => 'video1',
+            '$sequence' => '7',
+            'renditions' => [
+                $this->row('hls-720', [
+                    'output' => Base::OUTPUT_HLS,
+                    'codec' => Base::CODEC_H264,
+                    'height' => 720,
+                    'width' => 1280,
+                    'videoBitRate' => 2500,
+                ]),
+                $this->row('hls-360', [
+                    'output' => Base::OUTPUT_HLS,
+                    'codec' => Base::CODEC_H264,
+                    'height' => 360,
+                    'width' => 640,
+                    'videoBitRate' => 800,
+                ]),
+                $this->row('hls-1080', [
+                    'output' => Base::OUTPUT_HLS,
+                    'codec' => Base::CODEC_H264,
+                    'height' => 1080,
+                    'width' => 1920,
+                    'videoBitRate' => 5000,
+                ]),
+            ],
+        ]);
+
+        $this->assertSame(
+            ['hls-360', 'hls-720', 'hls-1080'],
+            $this->ids($this->manifest()->renditions($db, new Authorization(), $video, Base::OUTPUT_HLS))
+        );
     }
 
     public function testRenditionListIsUsedWithoutAQuery(): void

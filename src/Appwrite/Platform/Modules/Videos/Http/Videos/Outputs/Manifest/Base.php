@@ -56,6 +56,9 @@ abstract class Base extends VideosAction
                     Query::equal('videoInternalId', [$video->getSequence()]),
                     Query::equal('output', [$output]),
                     Query::equal('status', [self::STATUS_READY]),
+                    Query::orderAsc('height'),
+                    Query::orderAsc('width'),
+                    Query::orderAsc('videoBitRate'),
                     Query::limit(APP_LIMIT_SUBQUERY),
                 ]),
                 APP_VIDEOS_SUBQUERIES,
@@ -66,6 +69,8 @@ abstract class Base extends VideosAction
                 $renditions,
                 fn (Document $rendition) => $rendition->getAttribute('output') === $output
             ));
+            // Cache order can lag create order; keep the ladder lowest-first.
+            \usort($renditions, self::compareRenditionSize(...));
         }
 
         if (empty($renditions)) {
@@ -84,6 +89,22 @@ abstract class Base extends VideosAction
 
         // $renditions was non-empty, so a codec bucket exists.
         return \reset($byCodec);
+    }
+
+    /**
+     * Ladder order: height, then width, then video bitrate — lowest first.
+     */
+    private static function compareRenditionSize(Document $a, Document $b): int
+    {
+        foreach (['height', 'width', 'videoBitRate'] as $attribute) {
+            $left = (int) $a->getAttribute($attribute, 0);
+            $right = (int) $b->getAttribute($attribute, 0);
+            if ($left !== $right) {
+                return $left <=> $right;
+            }
+        }
+
+        return 0;
     }
 
     /**
