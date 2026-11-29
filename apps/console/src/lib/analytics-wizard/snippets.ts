@@ -322,7 +322,9 @@ function reactNativeBlocks(input: SnippetInput): SnippetBlock[] {
     {
       label: 'Initialize tracking',
       language: 'typescript',
-      code: `import { Client, Analytics, Tracking, trackNavigation } from 'react-native-appwrite'
+      code: `// Load the polyfill once in your entry file, before any SDK code runs.
+import 'react-native-url-polyfill/auto'
+import { Client, Analytics, Tracking, trackNavigation } from 'react-native-appwrite'
 
 const client = new Client()
   .setEndpoint('${endpoint}')
