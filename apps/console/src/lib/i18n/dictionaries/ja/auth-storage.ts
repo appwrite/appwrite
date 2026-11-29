@@ -855,7 +855,9 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'この URL を連携先に共有してください。OAuth ライブラリは認可・トークン・JWKS の各エンドポイントを一度取得します。',
   'Point your consent screen at the authorization URL and choose which scopes clients can request.':
     '同意画面を認可 URL に向け、クライアントがリクエストできるスコープを選択します。',
+  'OTP Reset Password': 'OTP でパスワードをリセット',
   'OTP Session': 'OTP セッション',
+  'OTP Verification': 'OTP 確認',
   Okta: 'Okta',
   'One-time password code': 'ワンタイムパスワードコード',
   Only: 'のみ',
@@ -1070,6 +1072,7 @@ export const jaAuthStorageDictionary: Record<string, string> = {
   Seconds: '秒',
   Security: 'セキュリティ',
   'Security has been updated': 'セキュリティを更新しました',
+  'Security phrase': 'セキュリティフレーズ',
   'See whether your current settings meet widely used password guidance. Stricter policies than a standard still count as compliant.':
     '現在の設定が広く使われるパスワードガイダンスを満たしているか確認できます。標準より厳しいポリシーも準拠として扱われます。',
   'Select Teams': 'チームを選択',
@@ -1099,8 +1102,12 @@ export const jaAuthStorageDictionary: Record<string, string> = {
     'メールとパスワードでサインインするユーザーに確認メールを送信します。',
   'Send an email to users that sign in with a magic URL.':
     'Magic URL でサインインするユーザーにメールを送信します。',
+  'Send an email to users that reset their password with an OTP.':
+    'OTP でパスワードをリセットするユーザーにメールを送信します。',
   'Send an email to users that sign in with an email OTP.':
     'Email OTP でサインインするユーザーにメールを送信します。',
+  'Send an email to users that verify their email address with an OTP.':
+    'OTP でメールアドレスを確認するユーザーにメールを送信します。',
   'Send an email to users when a new session is created.':
     '新しいセッションが作成されたときにユーザーへメールを送信します。',
   'Send an invitation email to become a member of your project.':
