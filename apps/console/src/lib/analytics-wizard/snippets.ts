@@ -1,12 +1,15 @@
 /**
  * Integration snippets for an analytics property.
  *
- * The Web and Flutter tabs mirror the `Tracking` helpers shipped in the client
- * SDKs, which wrap the generated `Analytics` service:
+ * The SDK tabs mirror the `Tracking` helpers shipped in the client SDKs, which
+ * wrap the generated `Analytics` service:
  *
- *   web:     new Tracking(analytics: Analytics, propertyId: string, options?: TrackingOptions)
- *   flutter: Tracking(Analytics analytics, String propertyId, {String? url})
- *   flutter: TrackingObserver(tracking, {nameExtractor, eventName = 'screen_view'})
+ *   web:          new Tracking(analytics: Analytics, propertyId: string, options?: TrackingOptions)
+ *   flutter:      Tracking(Analytics analytics, String propertyId, {String? url})
+ *   flutter:      TrackingObserver(tracking, {nameExtractor, eventName = 'screen_view'})
+ *   react-native: new Tracking(analytics, propertyId, options?), trackNavigation(tracking, ref) (3.3.0+)
+ *   apple:        Tracking(_ analytics: Analytics, propertyId: String, url: String? = nil) (21.3.0+)
+ *   android:      Tracking(analytics: Analytics, propertyId: String, url: String = "app://android") (31.3.0+)
  *
  * `start()` is NOT "everything" on either platform, and the snippets must keep
  * saying so:
@@ -14,8 +17,9 @@
  *            Downloads are excluded because the extension list is
  *            application-specific; `enableAutoDownloadTracking()` is required
  *            for any `file_download` event.
- *   flutter: covers app lifecycle events only. Route tracking (`screen_view`)
- *            requires attaching a `TrackingObserver`.
+ *   mobile:  covers first_open / app_updated and app lifecycle events. Screen
+ *            tracking needs `TrackingObserver` (Flutter), `trackNavigation`
+ *            (React Native) or manual `screenView` calls (Apple, Android).
  *
  * The helpers take `props` as a map and flatten it; the raw endpoint (and the
  * service's `createEvent`) takes a flat alternating key/value list instead,
@@ -32,7 +36,14 @@
 
 import type { CodeBlockLanguage } from '@/components/global/shared/CodeBlock'
 
-export const ANALYTICS_PLATFORMS = ['web', 'flutter', 'rest'] as const
+export const ANALYTICS_PLATFORMS = [
+  'web',
+  'flutter',
+  'react-native',
+  'apple',
+  'android',
+  'rest',
+] as const
 
 export type AnalyticsPlatform = (typeof ANALYTICS_PLATFORMS)[number]
 
@@ -62,7 +73,28 @@ export const ANALYTICS_PLATFORM_META: Record<
     label: 'Flutter',
     description: 'iOS, Android, web and desktop from one codebase.',
     iconSlug: 'flutter',
-    note: 'Automatic events are named screen_view, app_backgrounded and app_foregrounded.',
+    note: 'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.',
+  },
+  'react-native': {
+    id: 'react-native',
+    label: 'React Native',
+    description: 'iOS and Android apps built with React Native or Expo.',
+    iconSlug: 'react-native',
+    note: 'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.',
+  },
+  apple: {
+    id: 'apple',
+    label: 'Apple',
+    description: 'Native iOS, macOS and tvOS apps in Swift.',
+    iconSlug: 'apple',
+    note: 'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.',
+  },
+  android: {
+    id: 'android',
+    label: 'Android',
+    description: 'Native Android apps in Kotlin or Java.',
+    iconSlug: 'android',
+    note: 'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.',
   },
   rest: {
     id: 'rest',
@@ -94,7 +126,7 @@ type SnippetInput = {
   domain: string
   /**
    * Path on the site's own domain that receives events (see
-   * `buildAnalyticsProxyRecipes`). Web only; ignored for Flutter and REST.
+   * `buildAnalyticsProxyRecipes`). Web only; ignored on other platforms.
    */
   proxyPath?: string
 }
@@ -251,7 +283,7 @@ final tracking = Tracking(Analytics(client), '${trackingId}');`,
     {
       label: 'Turn on automatic tracking',
       language: 'dart',
-      code: `// Currently this only covers app lifecycle events
+      code: `// Covers first_open / app_updated and app lifecycle events
 // (app_backgrounded / app_foregrounded).
 tracking.start();
 
@@ -275,6 +307,147 @@ MaterialApp(
       code: `tracking.event('signup_completed', props: {'plan': 'pro'});
 
 tracking.screenView('Checkout', className: 'CheckoutPage');`,
+    },
+  ]
+}
+
+function reactNativeBlocks(input: SnippetInput): SnippetBlock[] {
+  const { endpoint, projectId, trackingId } = input
+  return [
+    {
+      label: 'Install the SDK',
+      language: 'bash',
+      code: `npx expo install react-native-appwrite expo-file-system react-native-url-polyfill`,
+    },
+    {
+      label: 'Initialize tracking',
+      language: 'typescript',
+      code: `// Load the polyfill once in your entry file, before any SDK code runs.
+import 'react-native-url-polyfill/auto'
+import { Client, Analytics, Tracking, trackNavigation } from 'react-native-appwrite'
+
+const client = new Client()
+  .setEndpoint('${endpoint}')
+  .setProject('${projectId}')
+  .setPlatform('com.example.myapp') // Your app's bundle ID or package name
+
+const tracking = new Tracking(new Analytics(client), '${trackingId}')`,
+    },
+    {
+      label: 'Turn on automatic tracking',
+      language: 'typescript',
+      code: `// Covers first_open / app_updated and app lifecycle events
+// (app_backgrounded / app_foregrounded).
+tracking.start()`,
+    },
+    {
+      label: 'Track route changes',
+      language: 'typescript',
+      code: `import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native'
+
+// Screen tracking is NOT part of start(): spread trackNavigation onto
+// React Navigation's container to get screen_view events.
+const navigationRef = createNavigationContainerRef()
+
+<NavigationContainer ref={navigationRef} {...trackNavigation(tracking, navigationRef)}>
+  {/* your screens */}
+</NavigationContainer>`,
+    },
+    {
+      label: 'Send your own events',
+      language: 'typescript',
+      code: `tracking.track('signup_completed', { props: { plan: 'pro' } })
+
+tracking.screenView('Checkout', { className: 'CheckoutScreen' })`,
+    },
+  ]
+}
+
+function appleBlocks(input: SnippetInput): SnippetBlock[] {
+  const { endpoint, projectId, trackingId } = input
+  return [
+    {
+      label: 'Add the package',
+      language: 'swift',
+      code: `// Package.swift, or in Xcode: File > Add Package Dependencies...
+.package(url: "https://github.com/appwrite/sdk-for-apple", from: "21.5.0")`,
+    },
+    {
+      label: 'Initialize tracking',
+      language: 'swift',
+      code: `import Appwrite
+
+let client = Client()
+    .setEndpoint("${endpoint}")
+    .setProject("${projectId}")
+
+let tracking = Tracking(Analytics(client), propertyId: "${trackingId}")`,
+    },
+    {
+      label: 'Turn on automatic tracking',
+      language: 'swift',
+      code: `// Covers first_open / app_updated and app lifecycle events
+// (app_backgrounded / app_foregrounded). Call it at launch, before signing
+// in: an install that already has a session is not counted as a first open.
+tracking.start()`,
+    },
+    {
+      label: 'Track screens',
+      language: 'swift',
+      code: `// Screen tracking is NOT part of start(): send a screen_view when a
+// screen appears.
+CheckoutView()
+    .onAppear { tracking.screenView("Checkout", className: "CheckoutView") }`,
+    },
+    {
+      label: 'Send your own events',
+      language: 'swift',
+      code: `tracking.event("signup_completed", props: ["plan": "pro"])`,
+    },
+  ]
+}
+
+function androidBlocks(input: SnippetInput): SnippetBlock[] {
+  const { endpoint, projectId, trackingId } = input
+  return [
+    {
+      label: 'Add the package',
+      language: 'kotlin',
+      code: `// app/build.gradle.kts
+implementation("io.appwrite:sdk-for-android:31.5.0")`,
+    },
+    {
+      label: 'Initialize tracking',
+      language: 'kotlin',
+      code: `import io.appwrite.Client
+import io.appwrite.Tracking
+import io.appwrite.services.Analytics
+
+val client = Client(context)
+    .setEndpoint("${endpoint}")
+    .setProject("${projectId}")
+
+val tracking = Tracking(Analytics(client), "${trackingId}")`,
+    },
+    {
+      label: 'Turn on automatic tracking',
+      language: 'kotlin',
+      code: `// Covers first_open / app_updated and app lifecycle events
+// (app_backgrounded / app_foregrounded). Call it from Application.onCreate
+// so the lifecycle callbacks see every activity.
+tracking.start()`,
+    },
+    {
+      label: 'Track screens',
+      language: 'kotlin',
+      code: `// Screen tracking is NOT part of start(): send a screen_view when a
+// screen is shown, for example in onResume.
+tracking.screenView("Checkout", className = "CheckoutActivity")`,
+    },
+    {
+      label: 'Send your own events',
+      language: 'kotlin',
+      code: `tracking.event("signup_completed", props = mapOf("plan" to "pro"))`,
     },
   ]
 }
@@ -346,6 +519,44 @@ tracking.event('signup_completed', props: {
       },
     ]
   }
+  if (platform === 'react-native') {
+    return [
+      {
+        label: 'Track an event',
+        language: 'typescript',
+        code: `// After initialising tracking (see the full setup guide)
+tracking.track('signup_completed', {
+  props: { plan: 'pro', source: 'pricing_page' },
+})`,
+      },
+    ]
+  }
+  if (platform === 'apple') {
+    return [
+      {
+        label: 'Track an event',
+        language: 'swift',
+        code: `// After initialising tracking (see the full setup guide)
+tracking.event("signup_completed", props: [
+    "plan": "pro",
+    "source": "pricing_page",
+])`,
+      },
+    ]
+  }
+  if (platform === 'android') {
+    return [
+      {
+        label: 'Track an event',
+        language: 'kotlin',
+        code: `// After initialising tracking (see the full setup guide)
+tracking.event("signup_completed", props = mapOf(
+    "plan" to "pro",
+    "source" to "pricing_page",
+))`,
+      },
+    ]
+  }
   return [
     {
       label: 'Track an event',
@@ -381,7 +592,8 @@ export function buildAnalyticsInstallGuide(
 ): AnalyticsInstallGuide {
   const blocks = buildAnalyticsSnippets(platform, input)
   const [first, ...others] = blocks
-  const hasInstall = platform !== 'rest' && first?.language === 'bash'
+  // Every SDK's first block installs it, whatever the language (Gradle, SwiftPM).
+  const hasInstall = platform !== 'rest' && !!first
   const parts = hasInstall ? others : blocks
   const comment = platform === 'rest' ? '#' : '//'
   return {
@@ -748,5 +960,8 @@ export function buildAnalyticsSnippets(
 ): SnippetBlock[] {
   if (platform === 'web') return webBlocks(input)
   if (platform === 'flutter') return flutterBlocks(input)
+  if (platform === 'react-native') return reactNativeBlocks(input)
+  if (platform === 'apple') return appleBlocks(input)
+  if (platform === 'android') return androidBlocks(input)
   return restBlocks(input)
 }
