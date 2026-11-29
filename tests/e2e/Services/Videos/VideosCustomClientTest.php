@@ -1409,6 +1409,9 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals(200, $updateCaption['headers']['status-code']);
         $this->assertEquals('Owned Renamed', $updateCaption['body']['name']);
 
+        // A caption the worker is packaging at this instant answers 409, so let it settle first.
+        $this->waitForCaptionTerminalState($videoId, $captionId);
+
         $deleteCaption = $this->client->call(
             Client::METHOD_DELETE,
             '/videos/' . $videoId . '/captions/' . $captionId,
