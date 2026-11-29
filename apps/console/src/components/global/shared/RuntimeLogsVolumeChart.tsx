@@ -37,6 +37,8 @@ export interface RuntimeLogsVolumeChartProps {
   zoomed: boolean
   onZoom: (range: DateRange) => void
   onResetZoom: () => void
+  /** A muted caption beside the totals, such as the scope the chart counts. */
+  note?: string
   insetClassName?: string
 }
 
@@ -52,6 +54,7 @@ export function RuntimeLogsVolumeChart({
   zoomed,
   onZoom,
   onResetZoom,
+  note,
   insetClassName,
 }: RuntimeLogsVolumeChartProps) {
   const t = useT()
@@ -115,6 +118,9 @@ export function RuntimeLogsVolumeChart({
                 stderr.toLocaleString(),
               )}
             </span>
+          )}
+          {note && (
+            <span className="text-[12px] text-muted-foreground">{note}</span>
           )}
         </div>
         <div className="flex items-center gap-3">
