@@ -855,21 +855,22 @@ final class AbuseTest extends Scope
             'x-forwarded-for' => '2001:db8::' . \dechex(\random_int(1, 0xffff)) . ':' . \dechex(\random_int(1, 0xffff)),
         ];
 
+        // The limit is keyed on projectId, url and userId, so any factor that needs no enrolment exercises it
         $this->startCountingInOneWindow(3600);
         for ($i = 0; $i < 10; $i++) {
             $response = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers($projects[1]), [
-                'factor' => 'totp',
+                'factor' => 'recoveryCode',
             ]);
             $this->assertSame(201, $response['headers']['status-code'], 'Request ' . ($i + 1) . ' is within the limit');
         }
 
         $response = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers($projects[1]), [
-            'factor' => 'totp',
+            'factor' => 'recoveryCode',
         ]);
         $this->assertSame(429, $response['headers']['status-code'], 'An account past the limit is throttled');
 
         $response = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers($projects[0]), [
-            'factor' => 'totp',
+            'factor' => 'recoveryCode',
         ]);
         $this->assertSame(201, $response['headers']['status-code'], 'The same user ID in another project keeps its own limit');
     }
