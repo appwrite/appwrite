@@ -286,15 +286,23 @@ pub async fn call(op: &str, args: &Value, session: &mut Session) -> OpResult {
             )
         }
         "response.build" => {
-            // A pair without a value gives PHP's adapter `null` (`[$name, $value]`), which
-            // the builder refuses as a header value; Rust's values are strings.
-            if a.opt("headers")
-                .and_then(Value::as_array)
-                .is_some_and(|list| list.iter().any(|p| !p.get(1).is_some_and(Value::is_string)))
-            {
-                tri!(Err::<(), _>(Error::InvalidArgument("Invalid header value.".into())));
+            // PHP's message casts a scalar header value to a string and refuses anything else:
+            // `null` (a pair without a value, as `[$name, $value]` reads it), an array or an
+            // object. Rust's values are strings, so the adapter does both.
+            let mut pairs = Vec::new();
+            for pair in a.opt("headers").and_then(Value::as_array).into_iter().flatten() {
+                let name = pair.get(0).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let value = match pair.get(1) {
+                    Some(Value::String(s)) => s.clone(),
+                    Some(Value::Bool(b)) => if *b { "1" } else { "" }.to_owned(),
+                    Some(Value::Number(n)) => match n.as_i64() {
+                        Some(i) => i.to_string(),
+                        None => php_std::number::to_string(n.as_f64().unwrap_or_default()),
+                    },
+                    _ => tri!(Err::<String, _>(Error::InvalidArgument("Invalid header value.".into()))),
+                };
+                pairs.push((name, value));
             }
-            let pairs = pairs(a.opt("headers"));
             let body = a.opt("body").and_then(bytes).unwrap_or_default();
             let built = tri!(Response::build(
                 a.i64("status")? as u16,
