@@ -33,6 +33,9 @@ class Store
 
     private const int VERSION_DELETE_RANK = 7;
 
+    /** Executions one tombstone insert resolves and writes. */
+    private const int DELETE_BATCH = 1_000;
+
     private const array VERSION_STATUS_RANKS = [
         'scheduled' => 1,
         'waiting' => 1,
@@ -285,6 +288,46 @@ class Store
         $this->deleteWhere($projectId, $resourceInternalId, $resourceType, $createdBefore);
     }
 
+    /**
+     * The creation time of the live execution at position $keep, newest first,
+     * among one resource's executions, or null when the resource has $keep or
+     * fewer. Resolves each execution's latest createdAt and deleted flag only,
+     * so a resource with many executions does not read every document.
+     */
+    public function retentionCutoff(
+        string $projectId,
+        string $resourceInternalId,
+        string $resourceType,
+        int $keep,
+    ): ?string {
+        $params = [
+            'projectId' => $projectId,
+            'resourceInternalId' => $resourceInternalId,
+            'resourceType' => $resourceType,
+        ];
+        $offset = \max(0, $keep);
+        $response = $this->query(<<<SQL
+            SELECT toString(createdAt) AS createdAt
+            FROM (
+                SELECT argMax(source.createdAt, source.version) AS createdAt,
+                    argMax(source.deleted, source.version) AS deleted
+                FROM {$this->table()} AS source
+                WHERE source.projectId = {projectId:String}
+                    AND source.resourceInternalId = {resourceInternalId:String}
+                    AND source.resourceType = {resourceType:String}
+                GROUP BY source.id
+            )
+            WHERE deleted = 0
+            ORDER BY createdAt DESC
+            LIMIT 1 OFFSET {$offset}
+            FORMAT JSON
+            SQL, $params);
+
+        $createdAt = $this->rows($response)[0]['createdAt'] ?? null;
+
+        return \is_string($createdAt) && $createdAt !== '' ? $createdAt : null;
+    }
+
     public function deleteBefore(string $projectId, string $createdBefore): void
     {
         $this->deleteWhere($projectId, createdBefore: $createdBefore);
@@ -535,23 +578,57 @@ class Store
         // snapshot reads every column, the document included, so pick the
         // executions still live from the id, version and deleted columns
         // first and resolve snapshots only for those.
+        //
+        // They are tombstoned in id order, DELETE_BATCH at a time. One insert
+        // for all of them carries every document through the aggregation, and
+        // a function with a large backlog does not fit in the query memory
+        // limit. Each batch starts after the previous batch's last id, so a
+        // read that does not see the previous tombstones yet still moves on.
         $where = \implode(' AND ', $conditions);
-        $live = 'SELECT source.id FROM ' . $this->table()
-            . " AS source WHERE {$where} GROUP BY source.id"
-            . ' HAVING argMax(source.deleted, source.version) = 0';
-        $latest = $this->latestSql("{$where} AND source.id IN ({$live})");
         $columns = \implode(', ', \array_filter(
             self::COLUMNS,
             fn (string $column) => !\in_array($column, ['expiresAt', 'deleted', 'version'], true)
         ));
         $deleteVersionBase = $this->versionBase(self::VERSION_DELETE_RANK);
         $retention = \max(0, $this->retention);
-        $this->query(<<<SQL
-            INSERT INTO {$this->table()} ({$columns}, expiresAt, deleted, version)
-            SELECT {$columns}, now64(6) + INTERVAL {$retention} SECOND, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
-            FROM ({$latest})
-            WHERE deleted = 0
-            SQL, $params);
+        $batch = self::DELETE_BATCH;
+        $params['after'] = '';
+
+        do {
+            $next = $this->rows($this->query(
+                'SELECT count() AS executions, max(id) AS last FROM ('
+                    . $this->liveSql("{$where} AND source.id > {after:String}")
+                    . " ORDER BY source.id LIMIT {$batch}) FORMAT JSON",
+                $params,
+            ))[0] ?? [];
+            $executions = (int) ($next['executions'] ?? 0);
+            if ($executions === 0) {
+                return;
+            }
+
+            $params['last'] = (string) ($next['last'] ?? '');
+            $range = "{$where} AND source.id > {after:String} AND source.id <= {last:String}";
+            $latest = $this->latestSql("{$range} AND source.id IN (" . $this->liveSql($range) . ')');
+            $this->query(<<<SQL
+                INSERT INTO {$this->table()} ({$columns}, expiresAt, deleted, version)
+                SELECT {$columns}, now64(6) + INTERVAL {$retention} SECOND, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
+                FROM ({$latest})
+                WHERE deleted = 0
+                SQL, $params);
+
+            $params['after'] = $params['last'];
+        } while ($executions === $batch);
+    }
+
+    /**
+     * The ids of the executions matching $where whose latest version is not a
+     * tombstone, read from the id, version and deleted columns alone.
+     */
+    private function liveSql(string $where): string
+    {
+        return 'SELECT source.id AS id FROM ' . $this->table()
+            . " AS source WHERE {$where} GROUP BY source.id"
+            . ' HAVING argMax(source.deleted, source.version) = 0';
     }
 
     private function latestSql(string $where): string

@@ -15,37 +15,73 @@ utopia-queue = { git = "https://github.com/appwrite/appwrite" }
 
 A worker in Rust takes messages from the same NATS JetStream queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` does. A queue can move to Rust one replica at a time.
 
-## Work a queue
+## Consume a queue
 
-Connect with the queue's `nats://` DSN and name the queue. Hold the messages while the work runs, so none goes back to another worker before it ends, then commit what was done and reject what failed. A rejected message comes back on the queue's backoff.
+Connect with the queue's `nats://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
+
+```rust
+use utopia_queue::{Consume, Delivery, Worker};
+
+let worker = Worker::connect("nats://user:password@nats:4222", "v1-mails").await?;
+let stop = std::future::pending::<()>(); // tokio::signal::ctrl_c(), say
+
+worker
+    .consume(Consume { concurrency: 6, prefetch: 0 }, stop, async |delivery: &Delivery| {
+        // Process delivery.envelope.payload.
+        Ok(())
+    })
+    .await?;
+```
+
+## Prefetch
+
+`prefetch` messages wait ahead of the running calls, so a call that ends finds the next one waiting instead of asking the server for it. That saves one round trip per call, and it is held against the queue's maxAckPending, which every worker on the queue shares, and run before a stop returns. Choose it by how long a call takes:
+
+| Handler | Prefetch |
+| --- | --- |
+| Slow: builds, deletes, mails, webhooks | 0. A message waiting behind a slow call is one another worker could be running, and one a stop has to wait for. |
+| Quick, about a round trip | About `concurrency` |
+
+Prefetch or not, messages come from a pull request held open on the server and handed over as they arrive, so a quiet queue is not asked once per message. PHP's `prefetch` defaults to `coroutines`; there is no default here.
+
+## Consume in batches
+
+For work that is cheaper done together, such as one insert for many rows, implement `Batch` and call `consume_batch`. `add` takes each message into the open batch as it arrives, `full` says when to write before the batch has `size` messages, and `flush` writes it. A batch is written at most `linger` after its first message. Each message is held until its batch is written and gets its own result: an `Err` from `add` fails it alone, an `Err` from `flush` fails the whole batch, and `flush` can fail some messages by their position.
 
 ```rust
 use std::time::Duration;
-use utopia_queue::Worker;
+use utopia_queue::{Batch, Batches, Delivery, Failure, Flushed, Worker};
 
-let worker = Worker::connect("nats://user:password@nats:4222", "v1-analytics").await?;
+#[derive(Default)]
+struct Rows(Vec<serde_json::Value>);
 
-loop {
-    let deliveries = worker.receive(100, Duration::from_secs(5)).await?;
-    let held: Vec<_> = deliveries.iter().collect();
-    let written = worker.hold(&held, async { /* write each delivery.envelope.payload */ true }).await;
+impl Batch for Rows {
+    fn add(&mut self, delivery: &Delivery) -> Result<(), Failure> {
+        self.0.push(delivery.envelope.payload.clone());
+        Ok(())
+    }
 
-    for delivery in deliveries {
-        if written {
-            worker.commit(delivery).await?;
-        } else {
-            worker.reject(delivery, false).await?;
-        }
+    async fn flush(self) -> Flushed {
+        // Write self.0 in one insert.
+        Ok(Vec::new())
     }
 }
+
+let batches = Batches { linger: Duration::from_millis(500), size: 1_000 };
+worker.consume_batch(batches, stop, Rows::default).await?;
 ```
+
+There is no concurrency to set: `add` does not wait on anything, and one batch is written at a time while the next one fills. A worker holds at most `2 × size` messages, so a write slower than the next batch fills stops it taking more until the write ends.
 
 ## Give up on a message
 
 A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.
 
 ```rust
-worker.reject(delivery, true).await?;
+use utopia_queue::Failure;
+
+// The handler's result for the message, or add's in a batch:
+Err(Failure::Permanent)
 ```
 
 ## Metrics
@@ -54,26 +90,24 @@ A worker records the histograms `Utopia\Queue\Server` records, under the same na
 
 They go to the OpenTelemetry global meter provider as it is when the worker joins. Install an SDK with an exporter before that, or they are not recorded.
 
-## What stays in PHP
+## Provision a queue
 
-The worker joins the `worker` consumer that `Broker\Nats` provisions, and waits for it if it starts first. It reads the redelivery budget and backoff from that consumer. Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery `Broker\Nats` provisions, is dead-lettered on arrival.
+`connect` provisions the queue before it consumes, as `Broker\Nats` does on a PHP worker's first receive: the `Q_<NAME>` work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` consumer, created or rewritten to what the DSN's query says. The query is read as `Broker\Nats::fromDSN()` reads it (`ackWait`, `maxDeliver`, `replicas`, `backoff`, `deadMaxAge`, `duplicateWindow`, `maxAge`, `maxMsgSize`, `maxMsgs`, `maxBytes`, `discard`, `maxAckPending`, `maxWaiting`), and anything else in it is refused. Given the same DSN, a Rust worker and a PHP one write the same configuration, so a DSN change reaches the queue when either restarts.
 
-Provisioning, the max-deliveries advisory and `reap()` stay with the PHP workers.
+A configuration built some other way goes to `join` as a `Provision`:
 
-## Contributing
+```rust
+use std::time::Duration;
+use utopia_queue::{Provision, Worker};
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/queue`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/queue). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
-
-### Test
-
-```bash
-cargo test -p utopia-queue
-# The worker against a JetStream server, metrics included:
-NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue -- --ignored
-cargo clippy -p utopia-queue --all-targets -- -D warnings
-cargo fmt --all --check
+let provision = Provision { ack_wait: Duration::from_secs(120), max_deliver: 10, replicas: 3, ..Default::default() };
+let worker = Worker::join(js, "v1-mails", &provision).await?;
 ```
 
-## License
+A stream that another queue's name maps to is refused rather than rewritten.
 
-BSD-3-Clause. See [LICENSE](LICENSE).
+## What stays in PHP
+
+Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.
+
+The max-deliveries advisory and `reap()` stay with the PHP workers.

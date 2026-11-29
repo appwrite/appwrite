@@ -1,7 +1,7 @@
 [package]
 name = "utopia-queue"
 description = "Queue consumers that share queues with utopia-php/queue: a JetStream worker that reads, settles and dead-letters the way Broker\\Nats does."
-version = "0.1.1"
+version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,8 +14,9 @@ bytes.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
+php-std.workspace = true
 xxhash-rust.workspace = true
 futures-util.workspace = true
 opentelemetry.workspace = true

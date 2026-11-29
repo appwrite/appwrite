@@ -2328,6 +2328,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'Deploy manually',
             href: '/docs/products/sites/deploy-manually',
           },
+          {
+            label: 'Migrate from Vercel',
+            href: '/docs/products/sites/migrations/vercel',
+          },
         ],
       },
       {

@@ -11,10 +11,10 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use async_nats::jetstream::{self, consumer, stream};
+use async_nats::jetstream;
 use opentelemetry_sdk::metrics::data::{AggregatedMetrics, MetricData};
 use opentelemetry_sdk::metrics::{InMemoryMetricExporter, PeriodicReader, SdkMeterProvider};
-use utopia_queue::Worker;
+use utopia_queue::{Provision, Worker};
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a JetStream server at NATS_URL"]
@@ -24,34 +24,15 @@ async fn a_committed_message_exports_what_php_workers_do() {
     let provider = SdkMeterProvider::builder().with_reader(PeriodicReader::builder(exporter.clone()).build()).build();
     opentelemetry::global::set_meter_provider(provider.clone());
 
-    // The work stream and consumer as Broker\Nats provisions them for the queue `metrics-test`.
     let js = jetstream::new(async_nats::connect(&url).await.unwrap());
     let _ = js.delete_stream("Q_METRICS-TEST").await;
-    let stream = js
-        .create_stream(stream::Config {
-            name: "Q_METRICS-TEST".into(),
-            subjects: vec!["q.metrics-test.normal".into()],
-            retention: stream::RetentionPolicy::WorkQueue,
-            ..Default::default()
-        })
-        .await
-        .unwrap();
-    stream
-        .create_consumer(consumer::pull::Config {
-            durable_name: Some("worker".into()),
-            ack_policy: consumer::AckPolicy::Explicit,
-            filter_subject: "q.metrics-test.normal".into(),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
+    let worker = Worker::join(js.clone(), "metrics-test", &Provision::default()).await.unwrap();
 
     let enqueued = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() - 3;
     let body = format!(r#"{{"pid":"1","queue":"metrics-test","timestamp":{enqueued},"payload":{{"to":"a@b.c"}}}}"#);
     js.publish("q.metrics-test.normal", body.clone().into()).await.unwrap().await.unwrap();
 
-    let worker = Worker::join(js.clone(), "metrics-test").await.unwrap();
-    // Room for two, so the receive tops up for 250 ms after the first message arrives.
+    // Room for two, so the receive tops up after the first message arrives.
     let mut deliveries = worker.receive(2, Duration::from_secs(5)).await.unwrap();
     assert_eq!(deliveries.len(), 1);
     worker.commit(deliveries.remove(0)).await.unwrap();
@@ -82,7 +63,7 @@ async fn a_committed_message_exports_what_php_workers_do() {
     assert_eq!(count, 1);
     assert!((2.0..6.0).contains(&waited), "waited {waited}s");
     assert_eq!(histogram("messaging.process.message.size"), (1, body.len() as f64));
-    // Committed as soon as it was handed over: the top-up is waiting, not processing.
+    // Committed as soon as it was handed over: the top-up is not processing.
     let (count, processed) = histogram("messaging.process.duration");
     assert_eq!(count, 1);
     assert!(processed < 0.2, "processed in {processed}s");

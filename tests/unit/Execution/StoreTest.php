@@ -160,12 +160,13 @@ final class StoreTest extends TestCase
 
     public function testBulkDeleteUsesLatestSnapshots(): void
     {
-        $client = new CapturingClient();
+        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteByResource('project', '10', 'functions', '2026-08-01T00:00:00.000+00:00');
 
-        $body = (string) $client->requests[0]->getBody();
+        $this->assertCount(2, $client->requests);
+        $body = (string) $client->requests[1]->getBody();
         $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', $body);
         $this->assertStringContainsString('argMax(source.deleted, source.version)', $body);
         $this->assertStringContainsString('source.resourceInternalId = {resourceInternalId:String}', $body);
@@ -176,24 +177,87 @@ final class StoreTest extends TestCase
 
     public function testRetentionDeleteResolvesSnapshotsOnlyForLiveExecutions(): void
     {
-        $client = new CapturingClient();
+        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteBefore('project', '2026-08-01T00:00:00.000+00:00');
 
-        $this->assertCount(1, $client->requests);
-        $body = (string) $client->requests[0]->getBody();
+        $this->assertCount(2, $client->requests);
+        $body = (string) $client->requests[1]->getBody();
         $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', $body);
         // Tombstoned executions are dropped on id, version and deleted alone,
         // before any snapshot column is aggregated.
         $this->assertStringContainsString(
-            'source.id IN (SELECT source.id FROM `appwrite`.`executions` AS source WHERE source.projectId = {projectId:String} AND source.createdAt < {createdBefore:String} GROUP BY source.id HAVING argMax(source.deleted, source.version) = 0)',
+            'source.id IN (SELECT source.id AS id FROM `appwrite`.`executions` AS source WHERE source.projectId = {projectId:String} AND source.createdAt < {createdBefore:String} AND source.id > {after:String} AND source.id <= {last:String} GROUP BY source.id HAVING argMax(source.deleted, source.version) = 0)',
             $body,
         );
         $live = \substr($body, \strpos($body, 'source.id IN (SELECT'));
         $live = \substr($live, 0, \strpos($live, ' = 0)'));
         $this->assertStringNotContainsString('document', $live);
         $this->assertStringContainsString('WHERE deleted = 0', $body);
+    }
+
+    public function testBulkDeleteTombstonesInBatchesAfterTheLastId(): void
+    {
+        $client = new CapturingClient([
+            $this->jsonResponse([['executions' => 1000, 'last' => 'e0999']]),
+            new Response(200),
+            $this->jsonResponse([['executions' => 3, 'last' => 'e1002']]),
+        ]);
+        $store = $this->store($client);
+
+        $store->deleteByResource('project', '10', 'functions');
+
+        // A full batch asks for the next one; a short batch is the last.
+        $this->assertCount(4, $client->requests);
+        $first = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('SELECT count() AS executions, max(id) AS last', $first);
+        $this->assertStringContainsString('ORDER BY source.id LIMIT 1000', $first);
+        $this->assertStringNotContainsString('document', $first);
+        $this->assertStringNotContainsString('INSERT', $first);
+
+        $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', (string) $client->requests[1]->getBody());
+        $this->assertSame('e0999', $this->param($client->requests[1], 'last'));
+        $this->assertSame('e0999', $this->param($client->requests[2], 'after'));
+        $this->assertSame('e1002', $this->param($client->requests[3], 'last'));
+        $this->assertSame('e0999', $this->param($client->requests[3], 'after'));
+    }
+
+    public function testBulkDeleteWritesNothingWhenNoExecutionIsLive(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([['executions' => 0, 'last' => '']])]);
+
+        $this->store($client)->deleteProject('project');
+
+        $this->assertCount(1, $client->requests);
+        $this->assertStringNotContainsString('INSERT', (string) $client->requests[0]->getBody());
+    }
+
+    public function testRetentionCutoffReadsOnlyCreatedAtAndDeleted(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([['createdAt' => '2026-11-28 10:00:00.000000']])]);
+        $store = $this->store($client);
+
+        $cutoff = $store->retentionCutoff('project', '42', 'functions', 100);
+
+        $this->assertSame('2026-11-28 10:00:00.000000', $cutoff);
+        $this->assertCount(1, $client->requests);
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('argMax(source.createdAt, source.version) AS createdAt', $body);
+        $this->assertStringContainsString('argMax(source.deleted, source.version) AS deleted', $body);
+        $this->assertStringContainsString('source.resourceInternalId = {resourceInternalId:String}', $body);
+        $this->assertStringContainsString('source.resourceType = {resourceType:String}', $body);
+        $this->assertStringContainsString('WHERE deleted = 0', $body);
+        $this->assertStringContainsString('ORDER BY createdAt DESC', $body);
+        $this->assertStringContainsString('LIMIT 1 OFFSET 100', $body);
+        $this->assertStringNotContainsString('document', $body);
+    }
+
+    public function testRetentionCutoffIsNullWhenTheResourceKeepsFewerExecutions(): void
+    {
+        $store = $this->store(new CapturingClient([$this->jsonResponse([])]));
+
+        $this->assertNull($store->retentionCutoff('project', '42', 'functions', 100));
     }
 
     public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
@@ -539,6 +603,22 @@ final class StoreTest extends TestCase
         $parsed = \DateTimeImmutable::createFromFormat(\DateTimeInterface::RFC3339_EXTENDED, $value);
         $this->assertInstanceOf(\DateTimeImmutable::class, $parsed, $value);
         $this->assertSame($parsed->format(\DateTimeInterface::RFC3339_EXTENDED), $value);
+    }
+
+    private function param(RequestInterface $request, string $name): ?string
+    {
+        $body = (string) $request->getBody();
+        $part = \strpos($body, 'name="param_' . $name . '"');
+        if ($part === false) {
+            return null;
+        }
+        $start = \strpos($body, "\r\n\r\n", $part);
+        $end = $start === false ? false : \strpos($body, "\r\n--", $start + 4);
+        if ($start === false || $end === false) {
+            return null;
+        }
+
+        return \substr($body, $start + 4, $end - $start - 4);
     }
 
     /** @param list<array<string, mixed>> $rows */
