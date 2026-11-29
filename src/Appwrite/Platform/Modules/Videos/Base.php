@@ -480,11 +480,10 @@ abstract class Base extends Action
 
     /**
      * Playback reads its nested lists (a video's renditions and captions, a
-     * rendition's or caption's segments) only when this is true. Off until
-     * every Cloud host has the columns. A missing list always falls back to
-     * the query, so this is safe to turn on before a host is migrated.
+     * rendition's or caption's segments) when this is true. A missing list
+     * always falls back to the query.
      */
-    public const bool SUBQUERIES = false;
+    public const bool SUBQUERIES = true;
 
     /**
      * Runs a read whose caller uses a nested list. With the switch off the

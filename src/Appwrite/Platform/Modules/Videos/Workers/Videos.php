@@ -321,6 +321,10 @@ class Videos extends Action
                 return;
             }
 
+            // The claim is a bulk write. Purge the cached video so a reader does
+            // not keep `pending` after the row has left it.
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
+
             $video = $dbForProject->getDocument('videos', $video->getId());
             if ($video->isEmpty()) {
                 $outcome = 'halted';
@@ -2845,10 +2849,20 @@ class Videos extends Action
      */
     private function timelineStatus(Database $dbForProject, Document $video, string $status, ?string $error = null): Document
     {
-        return $dbForProject->updateDocument('videos', $video->getId(), new Document([
+        $updated = $dbForProject->updateDocument('videos', $video->getId(), new Document([
             'timelineStatus' => $status,
             'timelineError' => $error,
         ]));
+
+        // Purge again once the write has returned, before realtime tells a client
+        // to read the video. A reader can refill the pre-commit row after the
+        // purge inside the update, and this job skips the nested-list filters,
+        // so that refill would keep the previous timelineStatus.
+        if (! $updated->isEmpty()) {
+            $dbForProject->purgeCachedDocument('videos', $video->getId());
+        }
+
+        return $updated;
     }
 
     /**
