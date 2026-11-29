@@ -790,6 +790,15 @@ final class EvaluationCustomServerTest extends Scope
         $projectInternalId = $this->projectInternalId($project['$id']);
         $from = $this->client->call(Client::METHOD_GET, '/projects/' . $project['$id'], $this->consoleHeaders())['body']['teamId'];
 
+        // The monitor uses an escalation of the organization it is about to leave.
+        $escalation = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($from), [
+            'escalationId' => 'unique()',
+            'name' => $name,
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $escalation['headers']['status-code']);
+        $escalationId = $escalation['body']['$id'];
+
         $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
@@ -799,6 +808,7 @@ final class EvaluationCustomServerTest extends Scope
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 10)->toString()],
             'enabled' => false,
+            'escalationId' => $escalationId,
         ]);
         $this->assertSame(201, $created['headers']['status-code']);
         $monitorId = $created['body']['$id'];
@@ -866,6 +876,14 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame(204, $this->unsubscribe(Client::METHOD_POST, $formerToken)['headers']['status-code']);
         $this->assertFalse($this->unsubscribe(Client::METHOD_GET, $formerToken)['body']['monitor']);
         $this->inCoroutine(fn () => $this->assertNotContains(Monitors::id($projectInternalId, $monitorId), $this->platform()->getDocument('users', $former['$id'])->getAttribute('alertsUnsubscribed', [])));
+
+        /**
+         * Test for SUCCESS
+         */
+        // The organization the project left deletes its escalation: a monitor it no longer owns does
+        // not hold it, and is not named to it.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($from));
+        $this->assertSame(204, $deleted['headers']['status-code'], \json_encode($deleted['body']));
     }
 
     public function testAlertEmailsCanBeUnsubscribed(): void
