@@ -71,6 +71,16 @@ describe('video tag in Markdown exports', () => {
     )
   })
 
+  test('escapes brackets in the title', () => {
+    expect(
+      markdocToMarkdown(
+        '{% video project="p1" id="v1" title="Demo [preview]" /%}',
+      ),
+    ).toBe(
+      '[Video: Demo \\[preview\\]](https://cloud.appwrite.io/v1/videos/v1/outputs/hls/master.m3u8?project=p1)\n',
+    )
+  })
+
   test('still links a file', () => {
     expect(markdocToMarkdown('{% video src="/demo.mp4" /%}')).toBe(
       '[Video](/demo.mp4)\n',
