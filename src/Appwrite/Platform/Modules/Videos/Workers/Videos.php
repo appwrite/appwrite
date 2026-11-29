@@ -582,10 +582,13 @@ class Videos extends Action
                 $outcome = 'duplicate';
                 return;
             }
+            // Set before the purge. A throw here must still park this row:
+            // the catch only does that once the claim is owned, and a
+            // redelivery drops a row that has already left pending.
+            $claimed = true;
             $dbForProject->purgeCachedDocument('videos', $video->getId());
 
             $caption = $dbForProject->getDocument('videosCaptions', $caption->getId());
-            $claimed = true;
             $this->notify(
                 $queueForRealtime,
                 $project,
@@ -819,10 +822,13 @@ class Videos extends Action
                 $status = Base::STATUS_STARTED;
                 return;
             }
+            // Set before the purge. A throw here must still park this row:
+            // the catch only does that once the claim is owned, and a
+            // redelivery drops a row that has already left pending.
+            $claimed = true;
             $dbForProject->purgeCachedDocument('videos', $videoId);
 
             $rendition = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            $claimed = true;
             // The queued message carries the video as it was when the rendition
             // was created; its read permissions may have been narrowed since.
             $video = $dbForProject->getDocument('videos', $videoId);

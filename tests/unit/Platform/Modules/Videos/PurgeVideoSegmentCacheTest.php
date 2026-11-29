@@ -13,6 +13,7 @@ use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -273,7 +274,7 @@ final class PurgeVideoSegmentCacheTest extends TestCase
      * getAuthorizedVideo wraps the read in skipFilters. The real method runs
      * the callback; an unstubbed mock returns null and isEmpty() fatals.
      */
-    private function skipFilters(Database $db): void
+    private function skipFilters(Database&Stub $db): void
     {
         $db->method('skipFilters')->willReturnCallback(
             static fn (callable $callback): mixed => $callback()
