@@ -286,6 +286,14 @@ pub async fn call(op: &str, args: &Value, session: &mut Session) -> OpResult {
             )
         }
         "response.build" => {
+            // A pair without a value gives PHP's adapter `null` (`[$name, $value]`), which
+            // the builder refuses as a header value; Rust's values are strings.
+            if a.opt("headers")
+                .and_then(Value::as_array)
+                .is_some_and(|list| list.iter().any(|p| !p.get(1).is_some_and(Value::is_string)))
+            {
+                tri!(Err::<(), _>(Error::InvalidArgument("Invalid header value.".into())));
+            }
             let pairs = pairs(a.opt("headers"));
             let body = a.opt("body").and_then(bytes).unwrap_or_default();
             let built = tri!(Response::build(
