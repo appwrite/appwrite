@@ -232,7 +232,11 @@ export function markdocToMarkdown(source: string): string {
       const { src, project, id, title } = parseTagAttrs(rawAttrs)
       if (project && id) {
         const playlist = `${DEFAULT_CLOUD_APPWRITE_ENDPOINT}/videos/${encodeURIComponent(id)}/outputs/hls/master.m3u8?project=${encodeURIComponent(project)}`
-        return `[${title ? `Video: ${title}` : 'Video'}](${playlist})`
+        // Brackets in the title would end the link label early.
+        const label = title
+          ? `Video: ${title.replaceAll('\\', '\\\\').replaceAll('[', '\\[').replaceAll(']', '\\]')}`
+          : 'Video'
+        return `[${label}](${playlist})`
       }
       return src ? `[Video](${src})` : ''
     },
