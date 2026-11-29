@@ -560,9 +560,6 @@ jobs:
       && format('gcrunner={0}-extension/runner=build', github.run_id)
       || 'ubuntu-24.04' }}
     timeout-minutes: 45
-    permissions:
-      contents: read
-      actions: write # deletes the kache store a main push replaces
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -595,8 +592,8 @@ jobs:
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. Its
       # store is restored from main's latest and saved only by pushes to main. A saved key cannot be
-      # updated, so each push saves under its run id and deletes the entry it restored: the repository
-      # keeps one store, and pull requests read it and never write it. kache's own GC (5% of the disk)
+      # updated, so each push saves under its run and Extension cache deletes the older ones: the
+      # repository keeps one store, and pull requests read it and never write it. kache's own GC (5% of the disk)
       # bounds its size, and line tables instead of full debug info keep it small. The path is ~ rather
       # than the runner's temp directory because actions/cache versions an entry by the path as written,
       # and gcrunner's temp directory is not GitHub's.
@@ -612,7 +609,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/kache.tar.gz" -C "$RUNNER_TEMP/kache-bin" kache kache-engine
 
       - name: Restore the kache store
-        id: kache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.kache
@@ -660,18 +656,7 @@ jobs:
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.kache
-          key: kache-extension-${{ github.run_id }}
-
-      # A concurrent push may have deleted it already.
-      - name: Delete the replaced kache store
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.kache.outputs.cache-matched-key != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEY: ${{ steps.kache.outputs.cache-matched-key }}
-        run: |
-          curl -fsS -X DELETE -G -H "Authorization: Bearer ${GH_TOKEN}" \
-            --data-urlencode "key=${KEY}" --data-urlencode "ref=${GITHUB_REF}" \
-            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/actions/caches" || true
+          key: kache-extension-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build the image
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
@@ -688,6 +673,24 @@ jobs:
         run: |
           docker run --rm --volume "$PWD/packages:/usr/src/code/packages" \
             --volume "$PWD/crates:/usr/src/code/crates" appwrite-utopia crates/extension/tests/run.sh
+
+  # Keeps main's newest kache store and deletes the rest, in its own job so that only a main push, and
+  # not a pull request's code, holds actions: write. Serialised, so concurrent pushes never race a delete.
+  extension-cache:
+    name: Extension cache
+    needs: extension
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.extension.result == 'success'
+    runs-on: ubuntu-24.04
+    concurrency: extension-cache
+    permissions:
+      actions: write
+    steps:
+      - name: Delete older kache stores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key kache-extension- --sort created_at \
+            --order desc --limit 100 --json id -q '.[1:][].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
 
   build:
     name: Build
