@@ -620,6 +620,63 @@ final class LDAPSessionIntegrationTest extends Scope
         $this->assertSame('alice@appwrite.test', $identities['body']['identities'][0]['providerEmail']);
     }
 
+    public function testAccountTakesTheDirectoryAddressUnverifiedWhileMfaIsInForce(): void
+    {
+        $alice = $this->signInAlice();
+        $users = '/users/' . $alice['userId'];
+
+        // MFA is in force on a verified phone and the account's address is unverified, so the
+        // account holds no email factor. A sign-in that has only passed the directory bind must
+        // not mint one at the address the directory carries.
+        $response = $this->client->call(Client::METHOD_PATCH, $users . '/verification', $this->serverHeaders(), ['emailVerification' => false]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, $users . '/phone', $this->serverHeaders(), ['number' => '+15550000009']);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, $users . '/verification/phone', $this->serverHeaders(), ['phoneVerification' => true]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, $users . '/mfa', $this->serverHeaders(), ['mfa' => true]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $this->configureDirectory([
+            'emailAttribute' => 'description',
+        ]);
+
+        $response = $this->signIn('alice', 'alicepass');
+
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($alice['userId'], $response['body']['userId']);
+        $this->assertSame(['password'], $response['body']['factors']);
+
+        $session = $response['cookies']['a_session_' . $this->getProject()['$id']] ?? '';
+        $this->assertNotEmpty($session);
+
+        $user = $this->client->call(Client::METHOD_GET, $users, $this->serverHeaders());
+
+        // The account follows the directory, and the address it moved to carries the messaging
+        // target, but it is not verified: the directory vouches for who the user is, not for
+        // who reads the mail.
+        $this->assertSame('alice.alt@appwrite.test', $user['body']['email']);
+        $this->assertFalse($user['body']['emailVerification']);
+        $this->assertTrue($user['body']['mfa']);
+
+        $targets = $this->client->call(Client::METHOD_GET, $users . '/targets', $this->serverHeaders());
+        $identifiers = \array_column($targets['body']['targets'], 'identifier', 'providerType');
+        $this->assertSame('alice.alt@appwrite.test', $identifiers['email'] ?? null);
+
+        // The session is still short of factors, and the email factor it would otherwise
+        // complete with the directory's address is unavailable.
+        $factors = $this->client->call(Client::METHOD_GET, '/account/mfa/factors', $this->sessionHeaders($session));
+
+        $this->assertSame(200, $factors['headers']['status-code']);
+        $this->assertFalse($factors['body']['email']);
+        $this->assertTrue($factors['body']['phone']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', $this->sessionHeaders($session));
+
+        $this->assertSame(401, $account['headers']['status-code']);
+        $this->assertSame('user_more_factors_required', $account['body']['type']);
+    }
+
     public function testAccountKeepsItsAddressWhenTheDirectoryOneIsTaken(): void
     {
         // Another account already holds the address the directory now lists. The user
