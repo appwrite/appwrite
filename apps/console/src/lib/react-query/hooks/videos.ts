@@ -22,6 +22,7 @@ import {
   VideoOutput,
   type Models,
 } from '@appwrite.io/console'
+import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   publicHlsPlayback,
@@ -322,8 +323,10 @@ export async function fetchVideoTimeline(
   videoId: string,
 ): Promise<{ url: string; vtt: string; cues: VideoTimelineCue[] } | null> {
   const url = getVideoTimelineUrl(projectId, videoId)
-  // A location method: load it with the Console session, like the thumbnails it lists.
-  const response = await fetch(url, { credentials: 'include' })
+  // Location URLs carry the project, not X-Appwrite-Mode. Without mode=admin
+  // the API reads the project session cookie, misses the console session, and
+  // answers 404 video_not_found. The page treats that 404 as "no timeline".
+  const response = await fetch(withAdminMode(url), { credentials: 'include' })
   if (response.status === 404) return null
   if (!response.ok) {
     throw new Error(`Timeline request failed (HTTP ${response.status})`)
@@ -728,8 +731,6 @@ export function useCreateVideoCaption(
         fileId: input.fileId,
         name: input.name,
         language: input.code,
-        // The preview SDK still lists the removed `code` param (previews keep pinned params); the API ignores it.
-        code: input.code,
         xdefault: input.isDefault,
       }),
     onSuccess: async () => {

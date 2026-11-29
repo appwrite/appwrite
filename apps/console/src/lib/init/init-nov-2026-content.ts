@@ -23,7 +23,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 1,
     dateLabel: 'NOVEMBER 30',
     weekdayLabel: 'MONDAY, NOVEMBER 30',
-    films: [film('6b06b807746b9f1ac5e4', 'Appwrite Analytics')],
+    films: [film('6b0aab0d22ef06964aaa', 'Appwrite Analytics')],
     title: 'Introducing Appwrite Analytics',
     description: 'Privacy-friendly analytics for your websites and apps.',
     longDescription:
@@ -69,7 +69,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 2,
     dateLabel: 'DECEMBER 1',
     weekdayLabel: 'TUESDAY, DECEMBER 1',
-    films: [film('6b06b8ea2b4ba42f96fc', 'Appwrite Videos')],
+    films: [film('6b0ab42d477095ae3bf9', 'Appwrite Videos')],
     launchesFilmPlayer: true,
     title: 'Introducing Appwrite Videos',
     description: 'Transcode, stream, and caption video in your project.',
@@ -108,7 +108,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 3,
     dateLabel: 'DECEMBER 2',
     weekdayLabel: 'WEDNESDAY, DECEMBER 2',
-    films: [film('6b06b92633329b5d1258', 'Appwrite Zero')],
+    films: [film('6b0aac9c50f56469a118', 'Appwrite Zero')],
     title: 'Introducing Appwrite Zero',
     description: 'A working Appwrite project, no signup needed.',
     longDescription:
@@ -155,7 +155,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
           imageAlt:
             'A bandwidth monitor triggered as usage crosses its 80% threshold',
         },
-        films: [film('6b06b977275a9c08faf9', 'Appwrite Monitors')],
+        films: [film('6b0aafc05f68481a3a83', 'Appwrite Monitors')],
         resources: [
           {
             id: 'init5-day4-monitors-announce',
@@ -163,6 +163,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             title: 'Introducing Appwrite Monitors',
             href: '/init',
             actionLabel: 'Coming soon',
+          },
+          {
+            id: 'init5-day4-monitors-product',
+            typeLabel: 'Product',
+            title: 'Appwrite Monitors',
+            href: '/products/monitors',
+            actionLabel: 'View product',
           },
         ],
       },
@@ -176,7 +183,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
           imageAlt:
             'Project updates arriving on a phone as pushes from Appwrite Beep: a triggered monitor, a failed SSL certificate and an Appwrite launch',
         },
-        films: [film('6b0823090857b823a173', 'Appwrite Beep')],
+        films: [film('6b0aadf05c41fa7c2c99', 'Appwrite Beep')],
         resources: [
           {
             id: 'init5-day4-beep-announce',
@@ -185,17 +192,29 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             href: '/init',
             actionLabel: 'Coming soon',
           },
+          {
+            id: 'init5-day4-beep-product',
+            typeLabel: 'Product',
+            title: 'Appwrite Beep',
+            href: '/products/beep',
+            actionLabel: 'View product',
+          },
         ],
       },
     ],
     sessionCount: 1,
+    headerNavCta: {
+      label: 'Explore Appwrite Monitors',
+      href: '/products/monitors',
+      external: false,
+    },
     resources: [],
   },
   {
     day: 5,
     dateLabel: 'DECEMBER 4',
     weekdayLabel: 'FRIDAY, DECEMBER 4',
-    films: [film('6b06ba0983ebf4f23ebb', 'Appwrite Reviews')],
+    films: [film('6b0ab1165d71ef4b60cf', 'Appwrite Reviews')],
     title: 'Introducing Appwrite Reviews',
     description: 'Code review for your Sites, Functions and repositories.',
     longDescription:
@@ -204,9 +223,14 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     visual: {
       mockVisualId: 'reviews',
       imageAlt:
-        'Every pull request, reviewed: Appwrite Reviews on Sites, Functions and repositories on GitHub, GitLab, Bitbucket or Gitea, with a finding posted beside the lines it is about',
+        'Every pull request, reviewed: Appwrite Reviews on Sites, Functions and repositories on GitHub, GitLab or Bitbucket, with a finding posted beside the lines it is about',
     },
     sessionCount: 1,
+    headerNavCta: {
+      label: 'Explore Appwrite Reviews',
+      href: '/products/reviews',
+      external: false,
+    },
     resources: [
       {
         id: 'init5-day5-announce',
@@ -214,6 +238,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Introducing Appwrite Reviews',
         href: '/init',
         actionLabel: 'Coming soon',
+      },
+      {
+        id: 'init5-day5-product',
+        typeLabel: 'Product',
+        title: 'Appwrite Reviews',
+        href: '/products/reviews',
+        actionLabel: 'View product',
       },
       {
         id: 'init5-day5-recap',
