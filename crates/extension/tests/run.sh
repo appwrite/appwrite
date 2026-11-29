@@ -127,7 +127,7 @@ echo "$warnings" | grep -q 'utopia.libraries: unknown library "bogus" ignored' |
 echo "$warnings" | grep -q '^ok$'
 
 # Classes with no PHP implementation left: their packages' own tests, on the extension.
-for package in user-agent domains emails validators auth detector compression; do
+for package in user-agent domains emails validators auth detector compression balancer; do
     echo "== $package (no PHP)" >&2
     vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$package/tests"
 done
@@ -155,6 +155,14 @@ php "$tests/compression.php" > "$output/compression.jsonl"
 diff "$tests/compression.expected.jsonl" "$output/compression.jsonl"
 php -d opcache.enable_cli=1 "$tests/compression.php" > "$output/compression.opcache.jsonl"
 diff "$tests/compression.expected.jsonl" "$output/compression.opcache.jsonl"
+
+# Balancer likewise: its corpus (reflection, every Option method, the algorithms over every kind of
+# array, filters, subclasses, Group's telemetry) against the output pinned from the PHP classes.
+echo "== balancer (pinned PHP output)" >&2
+php "$tests/balancer.php" > "$output/balancer.jsonl"
+diff "$tests/balancer.expected.jsonl" "$output/balancer.jsonl"
+php -d opcache.enable_cli=1 "$tests/balancer.php" > "$output/balancer.opcache.jsonl"
+diff "$tests/balancer.expected.jsonl" "$output/balancer.opcache.jsonl"
 
 # Locale has no package to test, so its corpus is checked against the output pinned from the PHP
 # class it replaced (utopia-php/locale).
