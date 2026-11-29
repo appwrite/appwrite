@@ -607,9 +607,18 @@ final class StoreTest extends TestCase
 
     private function param(RequestInterface $request, string $name): ?string
     {
-        $pattern = '/name="param_' . \preg_quote($name, '/') . '"\r\n(?:[^\r\n]+\r\n)*\r\n(.*?)\r\n--/s';
+        $body = (string) $request->getBody();
+        $part = \strpos($body, 'name="param_' . $name . '"');
+        if ($part === false) {
+            return null;
+        }
+        $start = \strpos($body, "\r\n\r\n", $part);
+        $end = $start === false ? false : \strpos($body, "\r\n--", $start + 4);
+        if ($start === false || $end === false) {
+            return null;
+        }
 
-        return \preg_match($pattern, (string) $request->getBody(), $match) === 1 ? $match[1] : null;
+        return \substr($body, $start + 4, $end - $start - 4);
     }
 
     /** @param list<array<string, mixed>> $rows */
