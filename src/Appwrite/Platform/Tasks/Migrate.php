@@ -81,7 +81,7 @@ class Migrate extends Action
             'subQueryRenditions',
             'subQueryCaptions',
             'subQueryCaptionSegments',
-            'subQuerySegments',
+            'subQueryRenditionSegments',
             'subQuerySessions',
             'subQueryTargets',
             'subQueryTokens',

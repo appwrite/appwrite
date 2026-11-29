@@ -87,7 +87,7 @@ const APP_FUNCTIONS_SUBQUERIES = [
 const APP_VIDEOS_SUBQUERIES = [
     'subQueryRenditions',
     'subQueryCaptions',
-    'subQuerySegments',
+    'subQueryRenditionSegments',
     'subQueryCaptionSegments',
 ];
 

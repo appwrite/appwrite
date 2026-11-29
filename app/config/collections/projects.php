@@ -506,7 +506,7 @@ return [
             // sums it into the videos.storage gauge.
             Attribute::integer(key: 'size', width: IntegerWidth::Bits64, signed: false, default: 0),
             // Populated when the rendition is read, ordered by $sequence. Nothing is stored.
-            Attribute::text(key: 'segments', size: 65535, filters: ['subQuerySegments']),
+            Attribute::text(key: 'segments', size: 65535, filters: ['subQueryRenditionSegments']),
         ],
         'indexes' => [
             Index::unique(key: '_key_video_output_profile', attributes: ['videoId', 'output', 'profileId']),

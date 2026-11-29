@@ -559,7 +559,7 @@ Database::addFilter(
 );
 
 Database::addFilter(
-    'subQuerySegments',
+    'subQueryRenditionSegments',
     function (mixed $value) {
         return;
     },
