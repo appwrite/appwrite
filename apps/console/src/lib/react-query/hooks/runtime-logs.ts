@@ -9,9 +9,11 @@ import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   fillRuntimeLogVolume,
+  RUNTIME_LOG_METRICS,
   runtimeLogUsageInterval,
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
+import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { isServerlessDatabaseSpecId } from '@/lib/database-specs'
 import {
   hasDedicatedDatabaseCompute,
@@ -248,33 +250,23 @@ export function runtimeLogsUsageQueryOptions(
       const span = from ? end.getTime() - from.getTime() : null
       const interval = runtimeLogUsageInterval(span)
       const scope = requestScope(resourceType, resourceId, filter)
-      const queries = [
-        ...filterQueries(scope.resourceType, filter),
-        ...rangeQuery(filter),
-      ]
-      const usage = await getRuntimeLogUsage(
+      const buckets = await listRuntimeLogVolume(
         projectId!,
-        scope.resourceType,
-        scope.resourceId,
-        queries,
+        volumeQueries(scope.resourceType, scope.resourceId, filter),
         interval,
+        from,
+        to,
       )
       return {
         interval,
-        total: usage.linesTotal,
-        points: fillRuntimeLogVolume(usage.buckets, from, end, interval),
+        total: buckets.reduce((sum, bucket) => sum + bucket.total, 0),
+        points: fillRuntimeLogVolume(buckets, from, end, interval),
       }
     },
     enabled: canListRuntimeLogs(projectId, resourceType, resourceId, filter),
     retry: false,
     refetchOnWindowFocus: false,
   })
-}
-
-interface RuntimeLogUsage {
-  interval: string
-  linesTotal: number
-  buckets: RuntimeLogUsageBucket[]
 }
 
 /** The resource that wrote a line on a project-wide list, by name. */
@@ -421,26 +413,50 @@ export function runtimeLogSourcesQueryOptions(
   })
 }
 
-/** Like the list, a project-wide count leaves out the resource. */
-async function getRuntimeLogUsage(
-  projectId: string,
+/**
+ * The usage endpoint has no path resource, so the resource the list names in
+ * its path becomes a filter. A database is still named by its own ID; the API
+ * resolves the compute it files its lines under.
+ */
+function volumeQueries(
   resourceType: RuntimeLogScope,
   resourceId: string | null | undefined,
+  filter: RuntimeLogsFilter,
+): string[] {
+  if (resourceType === null) return filterQueries(resourceType, filter)
+  return [
+    Query.equal('resourceType', [resourceType]),
+    Query.equal('resourceId', [resourceId!]),
+    ...filterQueries(resourceType, filter),
+  ]
+}
+
+/** Log lines, and the stderr share of them, per bucket from the usage endpoint. */
+async function listRuntimeLogVolume(
+  projectId: string,
   queries: string[],
-  interval: string,
-): Promise<RuntimeLogUsage> {
-  const response: Partial<RuntimeLogUsage> = await sdk
-    .forProject(projectId)
-    .logs.getUsage({
-      ...(resourceType !== null
-        ? { resourceType, resourceId: resourceId! }
-        : {}),
-      queries,
-      interval,
-    })
-  return {
-    interval: response.interval ?? interval,
-    linesTotal: response.linesTotal ?? 0,
-    buckets: response.buckets ?? [],
-  }
+  interval: UsageChartInterval,
+  from: Date | null,
+  to: Date | null,
+): Promise<RuntimeLogUsageBucket[]> {
+  const response = await sdk.forProject(projectId).usage.listEvents({
+    metrics: [RUNTIME_LOG_METRICS.lines, RUNTIME_LOG_METRICS.stderr],
+    interval,
+    queries,
+    startAt: from?.toISOString(),
+    endAt: to?.toISOString(),
+  })
+  const series = (metric: string) =>
+    response.metrics?.find((entry) => entry.metric === metric)?.points ?? []
+  const stderr = new Map(
+    series(RUNTIME_LOG_METRICS.stderr).map((point) => [
+      point.time ?? '',
+      point.value,
+    ]),
+  )
+  return series(RUNTIME_LOG_METRICS.lines).map((point) => ({
+    date: point.time ?? '',
+    total: point.value,
+    stderr: stderr.get(point.time ?? '') ?? 0,
+  }))
 }

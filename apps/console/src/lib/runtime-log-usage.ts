@@ -1,6 +1,7 @@
 /**
- * Log volume over time (Cloud `/v1/logs/usage`): which bucket width to ask for
- * and how to turn the sparse buckets the API returns into one bar per bucket.
+ * Log volume over time (Cloud `usage.listEvents` with the log metrics): which
+ * bucket width to ask for and how to turn the sparse buckets the API returns
+ * into one bar per bucket.
  */
 
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
@@ -13,7 +14,13 @@ export const RUNTIME_LOG_USAGE_INTERVAL_MS: Record<UsageChartInterval, number> =
     '1d': 24 * 60 * 60_000,
   }
 
-/** One bucket as the API returns it; empty buckets are left out. */
+/** Usage metrics counting runtime log lines, read from the same rows as the log list. */
+export const RUNTIME_LOG_METRICS = {
+  lines: 'logs.lines',
+  stderr: 'logs.lines.stderr',
+} as const
+
+/** One bucket of both metrics; empty buckets are left out. */
 export interface RuntimeLogUsageBucket {
   date: string
   total: number
