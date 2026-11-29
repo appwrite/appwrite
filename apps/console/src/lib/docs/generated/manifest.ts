@@ -63,7 +63,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Image Transformations",
     "description": "Learn how to transform images using Appwrite's storage API.",
     "layout": "article",
-    "readingTimeMinutes": 1
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/billing/oss",
@@ -3546,7 +3546,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Deploy a Next.js app to Appwrite Sites",
     "description": "Learn how to setup and deploy Next.js apps on Appwrite Sites.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "products/sites/quick-start/nuxt",
@@ -3663,7 +3663,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
   {
     "slug": "products/storage/images",
     "title": "Image transformations",
-    "description": "Optimize image storage and processing with Appwrite. Explore image resizing, transformations, and manipulation to deliver rich media experiences in your apps.",
+    "description": "Resize, crop, and convert uploaded images to WebP or AVIF on the fly with Appwrite Storage. Upload once, request any size and format, and pay per origin image.",
     "layout": "article",
     "readingTimeMinutes": 5
   },

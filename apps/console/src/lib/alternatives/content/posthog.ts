@@ -25,8 +25,8 @@ export const posthogAlternativeContent: AlternativeContent = {
           competitor: { value: 'Persistent', note: 'Built for identifying users' },
         },
         {
-          label: 'Do Not Track and GPC',
-          appwrite: { value: true, note: 'Honored by default' },
+          label: 'Do Not Track',
+          appwrite: { value: true, note: 'Honored by default in the Web SDK' },
           competitor: { value: 'partial', note: 'Do Not Track is an SDK option' },
         },
         {
