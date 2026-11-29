@@ -160,7 +160,7 @@ final class StoreTest extends TestCase
 
     public function testBulkDeleteUsesLatestSnapshots(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
+        $client = new CapturingClient([$this->jsonResponse([['id' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteByResource('project', '10', 'functions', '2026-08-01T00:00:00.000+00:00');
@@ -177,7 +177,7 @@ final class StoreTest extends TestCase
 
     public function testRetentionDeleteResolvesSnapshotsOnlyForLiveExecutions(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
+        $client = new CapturingClient([$this->jsonResponse([['id' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteBefore('project', '2026-08-01T00:00:00.000+00:00');
@@ -197,35 +197,35 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('WHERE deleted = 0', $body);
     }
 
-    public function testBulkDeleteTombstonesInBatchesAfterTheLastId(): void
+    public function testBulkDeleteTombstonesEachRangeBetweenBoundaries(): void
     {
         $client = new CapturingClient([
-            $this->jsonResponse([['executions' => 1000, 'last' => 'e0999']]),
-            new Response(200),
-            $this->jsonResponse([['executions' => 3, 'last' => 'e1002']]),
+            $this->jsonResponse([['id' => 'e0999'], ['id' => 'e1999'], ['id' => 'e2002']]),
         ]);
         $store = $this->store($client);
 
         $store->deleteByResource('project', '10', 'functions');
 
-        // A full batch asks for the next one; a short batch is the last.
+        // One boundary lookup, then one insert per range.
         $this->assertCount(4, $client->requests);
-        $first = (string) $client->requests[0]->getBody();
-        $this->assertStringContainsString('SELECT count() AS executions, max(id) AS last', $first);
-        $this->assertStringContainsString('ORDER BY source.id LIMIT 1000', $first);
-        $this->assertStringNotContainsString('document', $first);
-        $this->assertStringNotContainsString('INSERT', $first);
+        $lookup = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('row_number() OVER (ORDER BY id) AS position', $lookup);
+        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = executions', $lookup);
+        $this->assertStringNotContainsString('document', $lookup);
+        $this->assertStringNotContainsString('INSERT', $lookup);
 
-        $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', (string) $client->requests[1]->getBody());
-        $this->assertSame('e0999', $this->param($client->requests[1], 'last'));
-        $this->assertSame('e0999', $this->param($client->requests[2], 'after'));
-        $this->assertSame('e1002', $this->param($client->requests[3], 'last'));
-        $this->assertSame('e0999', $this->param($client->requests[3], 'after'));
+        $ranges = [['', 'e0999'], ['e0999', 'e1999'], ['e1999', 'e2002']];
+        foreach ($ranges as $index => [$after, $last]) {
+            $insert = $client->requests[$index + 1];
+            $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', (string) $insert->getBody());
+            $this->assertSame($after, $this->param($insert, 'after'));
+            $this->assertSame($last, $this->param($insert, 'last'));
+        }
     }
 
     public function testBulkDeleteWritesNothingWhenNoExecutionIsLive(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 0, 'last' => '']])]);
+        $client = new CapturingClient([$this->jsonResponse([])]);
 
         $this->store($client)->deleteProject('project');
 

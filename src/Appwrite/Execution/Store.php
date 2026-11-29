@@ -579,11 +579,12 @@ class Store
         // executions still live from the id, version and deleted columns
         // first and resolve snapshots only for those.
         //
-        // They are tombstoned in id order, DELETE_BATCH at a time. One insert
-        // for all of them carries every document through the aggregation, and
-        // a function with a large backlog does not fit in the query memory
-        // limit. Each batch starts after the previous batch's last id, so a
-        // read that does not see the previous tombstones yet still moves on.
+        // They are tombstoned in id ranges of DELETE_BATCH executions. One
+        // insert for all of them carries every document through the
+        // aggregation, and a function with a large backlog does not fit in the
+        // query memory limit. The range boundaries come from one aggregation
+        // of the live ids, so the cost stays linear in the backlog: looking up
+        // each next batch would aggregate every remaining id once per batch.
         $where = \implode(' AND ', $conditions);
         $columns = \implode(', ', \array_filter(
             self::COLUMNS,
@@ -592,21 +593,17 @@ class Store
         $deleteVersionBase = $this->versionBase(self::VERSION_DELETE_RANK);
         $retention = \max(0, $this->retention);
         $batch = self::DELETE_BATCH;
+
+        $boundaries = $this->rows($this->query(
+            'SELECT id FROM (SELECT id, row_number() OVER (ORDER BY id) AS position, count() OVER () AS executions FROM ('
+                . $this->liveSql($where)
+                . ")) WHERE position % {$batch} = 0 OR position = executions ORDER BY id FORMAT JSON",
+            $params,
+        ));
+
         $params['after'] = '';
-
-        do {
-            $next = $this->rows($this->query(
-                'SELECT count() AS executions, max(id) AS last FROM ('
-                    . $this->liveSql("{$where} AND source.id > {after:String}")
-                    . " ORDER BY source.id LIMIT {$batch}) FORMAT JSON",
-                $params,
-            ))[0] ?? [];
-            $executions = (int) ($next['executions'] ?? 0);
-            if ($executions === 0) {
-                return;
-            }
-
-            $params['last'] = (string) ($next['last'] ?? '');
+        foreach ($boundaries as $boundary) {
+            $params['last'] = (string) ($boundary['id'] ?? '');
             $range = "{$where} AND source.id > {after:String} AND source.id <= {last:String}";
             $latest = $this->latestSql("{$range} AND source.id IN (" . $this->liveSql($range) . ')');
             $this->query(<<<SQL
@@ -617,7 +614,7 @@ class Store
                 SQL, $params);
 
             $params['after'] = $params['last'];
-        } while ($executions === $batch);
+        }
     }
 
     /**
