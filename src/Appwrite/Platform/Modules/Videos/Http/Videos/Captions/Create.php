@@ -194,18 +194,15 @@ class Create extends Base
         Document $video,
         Document $caption
     ): Document {
-        $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
-            fn () => $dbForProject->find('videosCaptions', [
+        $current = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->findOne('videosCaptions', [
                 Query::equal('videoInternalId', [$video->getSequence()]),
                 Query::equal('default', [true]),
-                Query::limit(1),
             ]),
             APP_VIDEOS_SUBQUERIES,
         ));
 
-        $current = $existing[0] ?? null;
-
-        if ($current === null || !empty($current->getAttribute('fileId', ''))) {
+        if ($current->isEmpty() || !empty($current->getAttribute('fileId', ''))) {
             return $caption;
         }
 
@@ -216,16 +213,23 @@ class Create extends Base
             return $caption;
         }
 
-        $authorization->skip(fn () => $dbForProject->updateDocument(
-            'videosCaptions',
-            $current->getId(),
-            new Document(['default' => false])
+        // updateDocument re-reads the row forUpdate; keep the caption filters off.
+        $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument(
+                'videosCaptions',
+                $current->getId(),
+                new Document(['default' => false])
+            ),
+            APP_VIDEOS_SUBQUERIES,
         ));
 
-        return $authorization->skip(fn () => $dbForProject->updateDocument(
-            'videosCaptions',
-            $caption->getId(),
-            new Document(['default' => true])
+        return $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument(
+                'videosCaptions',
+                $caption->getId(),
+                new Document(['default' => true])
+            ),
+            APP_VIDEOS_SUBQUERIES,
         ));
     }
 

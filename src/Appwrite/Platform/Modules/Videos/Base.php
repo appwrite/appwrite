@@ -545,7 +545,7 @@ abstract class Base extends Action
             while (true) {
                 $documents = $dbForProject->find($collection, [
                     ...$queries,
-                    Query::limit(100),
+                    Query::limit(1000),
                 ]);
                 if ($documents === []) {
                     return $deleted;

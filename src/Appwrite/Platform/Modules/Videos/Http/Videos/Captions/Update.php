@@ -193,7 +193,11 @@ class Update extends Base
             $updates['path'] = null;
         }
 
-        $caption = $authorization->skip(fn () => $dbForProject->updateDocument('videosCaptions', $caption->getId(), new Document($updates)));
+        // updateDocument re-reads the row forUpdate; keep the caption filters off.
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument('videosCaptions', $caption->getId(), new Document($updates)),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         // After the update, so a failed write cannot cost the video its
         // default track.

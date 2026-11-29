@@ -108,15 +108,14 @@ class Create extends Base
         $this->assertCodecSupportsOutput($codec, $output);
 
         $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
-            fn () => $dbForProject->find('videosRenditions', [
+            fn () => $dbForProject->findOne('videosRenditions', [
                 Query::equal('videoInternalId', [$video->getSequence()]),
                 Query::equal('profileId', [$profile->getId()]),
                 Query::equal('output', [$output]),
-                Query::limit(1),
             ]),
             APP_VIDEOS_SUBQUERIES,
         ));
-        if (!empty($existing)) {
+        if (!$existing->isEmpty()) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
 
