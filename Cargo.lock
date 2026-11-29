@@ -3520,7 +3520,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-queue"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "async-nats",
  "bytes",
@@ -3532,6 +3532,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "utopia-dsn",
+ "utopia-php-std",
  "xxhash-rust",
 ]
 

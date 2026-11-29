@@ -3,49 +3,52 @@
 //! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, so a
 //! Rust worker and PHP workers can take messages from the same queue at the same time:
 //!
-//! - It joins the `worker` durable consumer on the `Q_<NAME>` stream that `Broker\Nats`
-//!   provisions. It provisions nothing itself: publishers create the stream on their first
-//!   publish, and a worker started before that waits for it.
+//! - It provisions the queue as `Broker\Nats` does on a worker's first receive: the `Q_<NAME>`
+//!   work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the
+//!   same DSN query ([`Provision`]), so a Rust worker writes what a PHP worker would.
 //! - Messages are the JSON envelope `Broker\Nats` writes: `pid`, `queue`, `timestamp` and
 //!   `payload`.
-//! - The redelivery budget and the backoff are read from the consumer, which carries the values
-//!   the queue's DSN gave it, so this worker retries exactly as the PHP ones do.
 //! - What `Broker\Nats` dead-letters, this dead-letters to the same subjects with the same
 //!   headers, so `retry()` in PHP requeues it.
 //!
-//! What stays with the PHP workers sharing the queue: provisioning, the max-deliveries advisory
-//! and `reap()`. Both of the last two only matter for a message whose every delivery died
+//! What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`. Both of the last two only matter for a message whose every delivery died
 //! unacknowledged, which [`Worker::receive`] dead-letters itself on its spare delivery.
 //!
 //! [utopia-php/queue]: https://github.com/utopia-php/queue
 
+mod batch;
+mod consume;
 mod metrics;
+mod provision;
 
 use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::consumer::PullConsumer;
-use async_nats::jetstream::context::{GetStreamErrorKind, PublishErrorKind};
+use async_nats::jetstream::context::PublishErrorKind;
 use async_nats::jetstream::message::{AckKind, PublishMessage};
-use async_nats::jetstream::{self, Context, ErrorCode};
+use async_nats::jetstream::{self, Context};
 use bytes::Bytes;
 use futures_util::StreamExt;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
 
+pub use crate::batch::{Batch, Batches, Flushed};
+pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
+pub use crate::provision::Provision;
 
 /// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
 const CONSUMER: &str = "worker";
 /// Consumer metadata `Broker\Nats` sets when it provisions one delivery past its budget.
 const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
 const CONTENT_TYPE: &str = "Content-Type";
+/// How long a receive's top-up waits for more than the server already has. It must wait some
+/// time: a request without an expiry stays open while maxAckPending is reached, holding the
+/// receive, and the message it already has, until another worker acknowledges one.
+const TOP_UP: Duration = Duration::from_millis(10);
 const WORK_SEQUENCE: &str = "Utopia-Queue-Work-Sequence";
 const WORK_TIME: &str = "Utopia-Queue-Work-Time";
-/// How long a receive waits for more once it has a message (`Broker\Nats::pull()`'s top-up).
-const TOP_UP: Duration = Duration::from_millis(250);
-/// How long a worker waits for a stream no publisher has created yet before asking again.
-const PROVISION_POLL: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -90,20 +93,21 @@ pub struct Worker {
     max_deliver: u64,
     /// The extra delivery a message reaches only when every attempt before it died
     /// unacknowledged. It is dead-lettered on arrival.
-    spare: Option<u64>,
+    spare: u64,
     backoff: Vec<Duration>,
     ack_wait: Duration,
     metrics: Metrics,
 }
 
 impl Worker {
-    /// Connect with the `nats://[user:password@]host[:port]` DSN `Broker\Nats` takes (its query
-    /// configures provisioning and is not read here) and join `queue`.
+    /// Connect with the `nats://[user:password@]host[:port]?param=value` DSN `Broker\Nats` takes,
+    /// provision `queue` from its query and join it.
     pub async fn connect(dsn: &str, queue: &str) -> Result<Self> {
         let dsn = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
         if dsn.scheme() != "nats" {
             return Err(Error::Dsn(format!("expected the nats scheme, got {}", dsn.scheme())));
         }
+        let provision = Provision::from_dsn(&dsn)?;
         let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
         let password = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
         // As Broker\Nats::connectionOptions(): a user alone is a token.
@@ -115,45 +119,34 @@ impl Worker {
         let server = format!("nats://{}:{}", dsn.host(), dsn.port().unwrap_or(4222));
         let client = options.connect(server).await.map_err(nats)?;
 
-        Self::join(jetstream::new(client), queue).await
+        Self::join(jetstream::new(client), queue, &provision).await
     }
 
-    /// Join `queue` on an existing JetStream context.
-    pub async fn join(js: Context, queue: &str) -> Result<Self> {
-        let stream = format!("Q_{}", token(queue).to_uppercase());
-        let mut consumer: PullConsumer = loop {
-            match js.get_stream(&stream).await {
-                Ok(stream) => break stream.get_consumer(CONSUMER).await.map_err(nats)?,
-                Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
-                {
-                    tokio::time::sleep(PROVISION_POLL).await;
-                }
-                Err(error) => return Err(nats(error)),
-            }
-        };
-
-        let config = &consumer.info().await.map_err(nats)?.config;
-        let spare = config.metadata.get(SPARE_DELIVERY).is_some_and(|value| value == "1");
-        let (max_deliver, spare) = match u64::try_from(config.max_deliver) {
-            Ok(n) if spare && n > 1 => (n - 1, Some(n)),
-            Ok(n) if n > 0 => (n, None),
-            _ => (u64::MAX, None),
-        };
-        let backoff = config.backoff.clone();
-        let ack_wait = config.ack_wait.max(Duration::from_secs(1));
+    /// Provision `queue` as `provision` describes it and join it, on an existing JetStream
+    /// context.
+    pub async fn join(js: Context, queue: &str, provision: &Provision) -> Result<Self> {
+        let consumer = Self::provision(&js, queue, provision).await?;
         let dead_subject = format!("q.{}.dead", token(queue).to_lowercase());
 
         // The global provider as it is now: one installed after a worker joins is not picked up.
         let metrics = Metrics::new(&opentelemetry::global::meter("utopia-queue"), queue);
 
-        Ok(Self { js, consumer, dead_subject, max_deliver, spare, backoff, ack_wait, metrics })
+        Ok(Self {
+            js,
+            consumer,
+            dead_subject,
+            max_deliver: provision.max_deliver,
+            spare: provision.max_deliver.saturating_add(1),
+            backoff: provision.backoff.clone().unwrap_or_default(),
+            ack_wait: provision.ack_wait,
+            metrics,
+        })
     }
 
     /// Up to `max` messages, waiting at most `expires` for the first.
     ///
-    /// The rest are only what arrives within a short top-up, as in `Broker\Nats::pull()`: a
-    /// batch the consumer's maxAckPending will not let fill would otherwise hold the first
-    /// messages, unextended, for all of `expires`.
+    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up: a receive
+    /// never waits for a batch to fill.
     ///
     /// A message no worker could read, or one on its spare delivery, is dead-lettered here and
     /// not returned, as `Broker\Nats` parks it.
@@ -164,7 +157,7 @@ impl Worker {
             self.fetch(max - 1, TOP_UP, &mut deliveries).await?;
         }
         // The work starts when the caller has the batch, as PHP's starts when its job callback
-        // runs: the top-up wait counts as waiting, not as processing.
+        // runs.
         let now = Instant::now();
         for delivery in &mut deliveries {
             delivery.received = now;
@@ -173,25 +166,32 @@ impl Worker {
         Ok(deliveries)
     }
 
+    /// Fetches up to `max`, waiting at most `expires` for the first. A fetch sends `no_wait`, but
+    /// the server still waits out the expiry when nothing is waiting, and with none it holds the
+    /// request until the consumer's maxAckPending has room.
     async fn fetch(&self, max: usize, expires: Duration, deliveries: &mut Vec<Delivery>) -> Result<()> {
         let mut batch = self.consumer.fetch().max_messages(max).expires(expires).messages().await.map_err(nats)?;
         while let Some(message) = batch.next().await {
-            let message = message.map_err(nats)?;
-            let delivered = delivered(&message)?;
-
-            if self.spare.is_some_and(|spare| delivered >= spare) {
-                self.park(&message).await?;
-                continue;
-            }
-
-            match serde_json::from_slice::<Envelope>(&message.payload) {
-                Ok(envelope) => {
-                    deliveries.push(Delivery { envelope, attempts: delivered - 1, message, received: Instant::now() })
-                }
-                Err(_) => self.park(&message).await?,
-            }
+            deliveries.extend(self.accept(message.map_err(nats)?).await?);
         }
         Ok(())
+    }
+
+    /// The delivery a message from the queue is, or none when no worker could read it or it is on
+    /// its spare delivery: then it is dead-lettered, as `Broker\Nats` parks it.
+    async fn accept(&self, message: jetstream::Message) -> Result<Option<Delivery>> {
+        let delivered = delivered(&message)?;
+        if delivered >= self.spare {
+            self.park(&message).await?;
+            return Ok(None);
+        }
+        match serde_json::from_slice::<Envelope>(&message.payload) {
+            Ok(envelope) => Ok(Some(Delivery { envelope, attempts: delivered - 1, message, received: Instant::now() })),
+            Err(_) => {
+                self.park(&message).await?;
+                Ok(None)
+            }
+        }
     }
 
     /// The message is done with.
@@ -291,7 +291,8 @@ fn delivered(message: &jetstream::Message) -> Result<u64> {
 /// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
 /// becomes `_` (`Broker\Nats::streamToken()` and `subjectToken()`, before their case change).
 fn token(name: &str) -> String {
-    name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect()
+    // Byte by byte, as PHP's preg_replace() without /u: `é` is two bytes, so two underscores.
+    name.bytes().map(|b| if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' { b as char } else { '_' }).collect()
 }
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
@@ -307,5 +308,6 @@ mod tests {
     fn names_the_stream_and_subject_as_broker_nats_does() {
         assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
         assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
+        assert_eq!(token("café"), "caf__", "one underscore per byte, as preg_replace() without /u");
     }
 }
