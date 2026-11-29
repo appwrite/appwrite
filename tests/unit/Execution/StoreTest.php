@@ -16,61 +16,40 @@ use Utopia\Psr7\Stream;
 
 final class StoreTest extends TestCase
 {
-    public function testCreatesExecutionSnapshot(): void
+    public function testDeleteWritesATombstoneThatOutlivesTheExecution(): void
     {
         $client = new CapturingClient();
         $store = $this->store($client);
 
-        $store->create('project', new Document([
+        $store->delete('project', new Document([
             '$id' => 'execution',
             '$sequence' => 42,
-            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
-            '$updatedAt' => '2026-08-25T10:00:00.000+00:00',
+            '$createdAt' => '2020-08-25T10:00:00.000+00:00',
+            '$updatedAt' => '2020-08-25T10:00:01.000+00:00',
             '$permissions' => ['read("user:abc")'],
             'resourceInternalId' => '10',
             'resourceId' => 'function',
             'resourceType' => 'functions',
-            'status' => 'waiting',
+            'status' => 'completed',
+            'logs' => 'done',
         ]));
 
         $request = $client->requests[0];
         $this->assertStringContainsString('INSERT+INTO+%60appwrite%60.%60executions%60', (string) $request->getUri());
+        \parse_str($request->getUri()->getQuery(), $parameters);
+        $this->assertSame('0', $parameters['async_insert'] ?? null);
         $row = \json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('project', $row['projectId']);
         $this->assertSame('execution', $row['id']);
         $this->assertSame(['user:abc'], $row['readRoles']);
-        $this->assertSame('waiting', $row['status']);
-        $this->assertSame(0, $row['deleted']);
+        $this->assertSame(1, $row['deleted']);
         $this->assertSame(42, $row['sequence']);
-        $this->assertGreaterThan(0, $row['version']);
-        $this->assertSame('2026-09-08 10:00:00.000', $row['expiresAt']);
+        $this->assertStringContainsString('"logs":"done"', (string) $row['document']);
+        // Kept for the retention from now, not from its creation, so it outlives every snapshot.
+        $this->assertGreaterThan(\date('Y-m-d H:i:s', \time() + 1_209_600 - 60), $row['expiresAt']);
     }
 
-    public function testUpdatesAndDeletesWithNewSnapshots(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
-        $execution = new Document([
-            '$id' => 'execution',
-            '$createdAt' => '2020-08-25T10:00:00.000+00:00',
-            '$updatedAt' => '2020-08-25T10:00:01.000+00:00',
-            'resourceInternalId' => '10',
-            'resourceType' => 'sites',
-            'status' => 'completed',
-            'logs' => 'done',
-        ]);
 
-        $store->update('project', $execution);
-        $store->delete('project', $execution);
-
-        $updated = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $deleted = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertSame(0, $updated['deleted']);
-        $this->assertSame(1, $deleted['deleted']);
-        $this->assertGreaterThan($updated['version'], $deleted['version']);
-        $this->assertGreaterThan($updated['expiresAt'], $deleted['expiresAt']);
-        $this->assertStringContainsString('"logs":"done"', (string) $updated['document']);
-    }
 
     public function testGetsLatestAuthorizedExecution(): void
     {
@@ -260,32 +239,6 @@ final class StoreTest extends TestCase
         $this->assertNull($store->retentionCutoff('project', '42', 'functions', 100));
     }
 
-    public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
-        $execution = new Document([
-            '$id' => 'execution',
-            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
-            'status' => 'waiting',
-        ]);
-
-        $store->upsert('project', $execution);
-        $execution->setAttribute('status', 'completed');
-        $store->upsert('project', $execution);
-        $execution->setAttribute('status', 'waiting');
-        $store->upsert('project', $execution);
-        $store->delete('project', $execution);
-
-        $waiting = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $completed = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $lateWaiting = \json_decode((string) $client->requests[2]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $deleted = \json_decode((string) $client->requests[3]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertGreaterThan($waiting['version'], $completed['version']);
-        $this->assertGreaterThan($lateWaiting['version'], $completed['version']);
-        $this->assertGreaterThan($completed['version'], $deleted['version']);
-    }
 
     public function testCursorUsesEveryOrderAndReversesCursorBeforeOrdering(): void
     {
@@ -382,58 +335,14 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('resourceInternalId', (string) $client->requests[1]->getBody());
     }
 
-    public function testAssignsSequenceFromCreatedAtWhenMissing(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
-        $createdAt = '2026-08-25T10:00:00.123456+00:00';
 
-        $store->create('project', new Document([
-            '$id' => 'execution-a',
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-b',
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-c',
-            '$createdAt' => '2026-08-25T10:00:01.000000+00:00',
-            '$updatedAt' => '2026-08-25T10:00:01.000000+00:00',
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-d',
-            '$sequence' => 42,
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-
-        $first = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $sameCreatedAt = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $later = \json_decode((string) $client->requests[2]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $preserved = \json_decode((string) $client->requests[3]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $document = \json_decode((string) $first['document'], true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertGreaterThan(0, $first['sequence']);
-        $this->assertSame($first['sequence'], $document['$sequence']);
-        $this->assertSame($first['sequence'], $sameCreatedAt['sequence']);
-        $this->assertNotSame($first['sequence'], $later['sequence']);
-        $this->assertSame(42, $preserved['sequence']);
-    }
-
-    public function testPersistsPublicIso8601Timestamps(): void
+    public function testTombstonesKeepPublicIso8601Timestamps(): void
     {
         $client = new CapturingClient();
         $store = $this->store($client);
         $stored = '2026-09-14 21:27:33.884';
 
-        $store->create('project', new Document([
+        $store->delete('project', new Document([
             '$id' => 'execution',
             '$createdAt' => $stored,
             '$updatedAt' => $stored,
@@ -452,21 +361,6 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-09-14 21:27:33.884', $row['updatedAt']);
     }
 
-    public function testFillsMissingTimestampsAsIso8601(): void
-    {
-        $client = new CapturingClient();
-        $this->store($client)->create('project', new Document([
-            '$id' => 'execution',
-            'resourceType' => 'functions',
-            'status' => 'completed',
-        ]));
-
-        $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $document = \json_decode((string) $row['document'], true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertRfc3339($document['$createdAt']);
-        $this->assertRfc3339($document['$updatedAt']);
-    }
 
     public function testReadsStoredDbTimestampsAsIso8601(): void
     {
@@ -489,74 +383,8 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-09-14T21:27:33.884+00:00', $execution->getAttribute('scheduledAt'));
     }
 
-    public function testWritesBypassAsyncInsertBuffer(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
 
-        $store->upsertMany('project', [
-            new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'waiting']),
-            new Document(['$id' => 'second', 'resourceType' => 'functions', 'status' => 'completed']),
-        ]);
-        $store->delete('project', new Document(['$id' => 'first', 'resourceType' => 'functions']));
 
-        $this->assertCount(2, $client->requests);
-        foreach ($client->requests as $request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            $this->assertSame('0', $parameters['async_insert'] ?? null);
-        }
-    }
-
-    public function testInsertBufferWritesThroughAsyncInsert(): void
-    {
-        $client = new CapturingClient();
-        $store = new Store(
-            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
-            client: $client,
-            insertBuffer: 1500,
-        );
-
-        $store->upsert('project', new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'completed']));
-        $store->delete('project', new Document(['$id' => 'first', 'resourceType' => 'functions']));
-
-        $this->assertCount(2, $client->requests);
-        foreach ($client->requests as $request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            $this->assertSame('1', $parameters['async_insert'] ?? null);
-            // The write must not return before its rows are stored.
-            $this->assertSame('1', $parameters['wait_for_async_insert'] ?? null);
-            $this->assertSame('0', $parameters['async_insert_use_adaptive_busy_timeout'] ?? null);
-            $this->assertSame('1500', $parameters['async_insert_busy_timeout_max_ms'] ?? null);
-        }
-    }
-
-    public function testFirstSnapshotBypassesInsertBuffer(): void
-    {
-        $client = new CapturingClient();
-        $store = new Store(
-            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
-            client: $client,
-            insertBuffer: 500,
-        );
-
-        $store->upsert('project', new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']));
-        $store->upsert('project', new Document(['$id' => 'later', 'resourceType' => 'functions', 'status' => 'scheduled']));
-        $store->upsertMany('project', [
-            new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']),
-            new Document(['$id' => 'done', 'resourceType' => 'functions', 'status' => 'completed']),
-        ]);
-
-        $this->assertCount(4, $client->requests);
-        $modes = \array_map(function ($request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            return $parameters['async_insert'] ?? null;
-        }, $client->requests);
-        // A mixed batch writes its first snapshots unbuffered and the rest buffered.
-        $this->assertSame(['0', '0', '0', '1'], $modes);
-        $this->assertStringContainsString('"queued"', (string) $client->requests[2]->getBody());
-        $this->assertStringNotContainsString('"done"', (string) $client->requests[2]->getBody());
-        $this->assertStringContainsString('"done"', (string) $client->requests[3]->getBody());
-    }
 
     public function testWriteFailuresPropagate(): void
     {
@@ -571,7 +399,7 @@ final class StoreTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('ClickHouse execution insert failed');
 
-        $store->create('project', $execution);
+        $store->delete('project', $execution);
     }
 
     public function testDeleteFailuresPropagate(): void
@@ -596,13 +424,6 @@ final class StoreTest extends TestCase
             dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
             client: $client,
         );
-    }
-
-    private function assertRfc3339(string $value): void
-    {
-        $parsed = \DateTimeImmutable::createFromFormat(\DateTimeInterface::RFC3339_EXTENDED, $value);
-        $this->assertInstanceOf(\DateTimeImmutable::class, $parsed, $value);
-        $this->assertSame($parsed->format(\DateTimeInterface::RFC3339_EXTENDED), $value);
     }
 
     private function param(RequestInterface $request, string $name): ?string

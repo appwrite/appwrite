@@ -74,6 +74,15 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/target/release/libutopia.so /utopia.so
 
+# The executions queue's worker (apps/worker-executions), a static binary.
+FROM extension-toolchain AS worker-executions
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps/worker-executions ./apps/worker-executions
+
+RUN . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml
+
 FROM appwrite/base:2.6.0@sha256:baf37ca0213eb6fabbaef181ca568d2e0de0c6d79f56f971a6ccb0efba3c9d05 AS base
 
 LABEL maintainer="team@appwrite.io"
@@ -115,6 +124,7 @@ COPY --from=composer /usr/local/src/vendor /usr/src/code/vendor
 COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
+COPY --from=worker-executions /usr/local/src/apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev
@@ -190,7 +200,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-certificates && \
     chmod +x /usr/local/bin/worker-databases && \
     chmod +x /usr/local/bin/worker-deletes && \
-    chmod +x /usr/local/bin/worker-executions && \
     chmod +x /usr/local/bin/worker-functions && \
     chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
