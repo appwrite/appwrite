@@ -545,7 +545,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "advanced/self-hosting",
     "title": "Self-hosting",
     "description": "Set up your self-hosted Appwrite instance easily. Read the installation guide to configure and deploy Appwrite on your infrastructure for complete control.",
-    "excerpt": "Appwrite was designed from the ground up with self-hosting in mind. You can install and run Appwrite on any operating system that can run a Docker CLI, or on your own Kubernetes cluster with the official Helm chart. Self-hosted Appwrite instances can be configured flexibly with access to the same features found on Appwrite Cloud. Appwrite is open source. Peek at the Docker files, services, and the rest of the stack in the appwrite/appwrite repository. If you are migrating from…",
+    "excerpt": "Appwrite was designed from the ground up with self-hosting in mind. You can install and run Appwrite on any operating system that can run a Docker CLI, or on your own Kubernetes cluster with the official Helm chart. A self-hosted instance serves the same Auth, Databases, Storage, Functions, Messaging, Realtime, and Sites APIs as Appwrite Cloud, so the same SDKs and app code work against both. It stores data in PostgreSQL by default, with MariaDB and MongoDB as alternatives. Appwrite…",
     "breadcrumbs": [
       "Self-hosting",
       "Getting started",
@@ -5454,8 +5454,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "This guide walks you through migrating from Vercel to Appwrite Sites, covering project setup, configuration, routing, and serverless functionality. Prerequisites Before starting your migration: - Have access to your Vercel project dashboard - Ensure you can modify your domain's DNS settings - Prepare your source code repository Platform differences Understanding the key differences between Vercel and Appwrite Sites will help you plan your migration effectively. - Feature - Vercel - Appwrite Sites --- - DNS configuration - Uses A records…",
     "breadcrumbs": [
       "Sites",
-      "migrations",
-      "Migrating from Vercel to Appwrite Sites"
+      "Guides",
+      "Migrate from Vercel"
     ]
   },
   {
@@ -5714,8 +5714,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
   {
     "slug": "products/storage/images",
     "title": "Image transformations",
-    "description": "Optimize image storage and processing with Appwrite. Explore image resizing, transformations, and manipulation to deliver rich media experiences in your apps.",
-    "excerpt": "Appwrite provides utilities to manipulate images for previewing images in your apps. Appwrite Storage's preview endpoint let you manipulate resolution, add borders and the border-radius, add background-color, set the opacity for the image, and get the image in the appropriate output format. You can manipulate images resolution to display appropriately on responsive websites. You can also adjust the image border, background color, and border-radius to match the theming of your application. The Appwrite Storage also allows you to change the…",
+    "description": "Resize, crop, and convert uploaded images to WebP or AVIF on the fly with Appwrite Storage. Upload once, request any size and format, and pay per origin image.",
+    "excerpt": "Appwrite Storage resizes, crops, and converts images on request. Upload the original once, then ask the preview endpoint for the width, height, crop, quality, and format you need, including WebP and AVIF. Appwrite caches each result, and you pay per origin image, not per variant. Appwrite Storage's preview endpoint let you manipulate resolution, add borders and the border-radius, add background-color, set the opacity for the image, and get the image in the appropriate output format. You can manipulate images resolution…",
     "breadcrumbs": [
       "Storage",
       "Guides",

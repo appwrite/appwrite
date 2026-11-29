@@ -54,3 +54,17 @@ Click on the **Deploy** button.
 After successful deployment, click on the **Visit site** button.
 
 {% /section %}
+
+# What your Next.js app gets on Sites {% #features %}
+
+Sites runs Next.js out of the box, with no adapter to configure. Every deployment gets:
+
+- **Server-side rendering and streaming:** pages render on the server for each request, and streamed responses such as React Suspense reach the browser as each chunk is ready. See [server-side rendering](/docs/products/sites/rendering/ssr).
+- **Preview deployments:** every pull request gets its own deployment, private to members of your organization. See [previews](/docs/products/sites/previews).
+- **Custom domains:** connect your own domain or use a generated one, with TLS certificates issued automatically. See [domains](/docs/products/sites/domains).
+- **Instant rollbacks:** serve an earlier deployment again without rebuilding, with no downtime. See [instant rollbacks](/docs/products/sites/instant-rollbacks).
+- **A backend in the same project:** Auth, Databases, Storage, and Functions sit next to the site, under one bill.
+
+On Appwrite Cloud, a server-rendered request can run for up to 30 seconds. Sites are unlimited on every plan. Free includes 5GB of bandwidth and 15-minute builds. Pro includes 2TB of bandwidth, then $15 per 100GB, and 45-minute builds. See [pricing](/pricing).
+
+Moving an existing app? Follow [Migrating from Vercel to Appwrite Sites](/docs/products/sites/migrations/vercel).
