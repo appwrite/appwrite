@@ -406,10 +406,7 @@ abstract class Base extends VideosAction
             // already holds the rows it needs and makes no extra read.
             if ($listed) {
                 $renditionId = $rendition->getId();
-                $rendition = $authorization->skip(fn () => self::nested(
-                    $dbForProject,
-                    fn () => $dbForProject->getDocument('videosRenditions', $renditionId)
-                ));
+                $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
 
                 // Deleted since the video's list was cached.
                 if ($rendition->isEmpty()) {
@@ -557,11 +554,9 @@ abstract class Base extends VideosAction
         // Loaded by id and then checked against the video, rather than the
         // pre-merge `Query::equal('_uid', ...)` which reached for a raw internal
         // column and never verified the rendition belonged to this video.
-        // The playlist is built from the rendition's own segments list.
-        $rendition = $authorization->skip(fn () => self::nested(
-            $dbForProject,
-            fn () => $dbForProject->getDocument('videosRenditions', $renditionId)
-        ));
+        // The playlist is built from the rendition's own segments list, so this
+        // read keeps the list filters on.
+        $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
         Span::add('video.nested', $rendition->getAttribute('segments') !== null);
 
         // Unpublished until ready, and only on the output this rendition was

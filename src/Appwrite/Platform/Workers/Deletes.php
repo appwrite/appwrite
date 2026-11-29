@@ -754,64 +754,64 @@ class Deletes extends Action
         $failed = 0;
 
         $sweep = function (Document $rendition) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
-                try {
-                    // Re-check status and staleness: progress can refresh $updatedAt
-                    // after the list query and before this write.
-                    $updated = VideosBase::updateDocumentIf(
-                        $dbForProject,
-                        'videosRenditions',
-                        $rendition->getId(),
-                        [
-                            Query::equal('status', [
-                                VideosBase::STATUS_PENDING,
-                                VideosBase::STATUS_STARTED,
-                                VideosBase::STATUS_ENDED,
-                            ]),
-                            Query::lessThanEqual('$updatedAt', $date),
-                        ],
-                        new Document([
-                            'status' => VideosBase::STATUS_ABORTED,
-                            'endedAt' => DateTime::now(),
-                            'error' => $reason,
-                        ])
+            try {
+                // Re-check status and staleness: progress can refresh $updatedAt
+                // after the list query and before this write.
+                $updated = VideosBase::updateDocumentIf(
+                    $dbForProject,
+                    'videosRenditions',
+                    $rendition->getId(),
+                    [
+                        Query::equal('status', [
+                            VideosBase::STATUS_PENDING,
+                            VideosBase::STATUS_STARTED,
+                            VideosBase::STATUS_ENDED,
+                        ]),
+                        Query::lessThanEqual('$updatedAt', $date),
+                    ],
+                    new Document([
+                        'status' => VideosBase::STATUS_ABORTED,
+                        'endedAt' => DateTime::now(),
+                        'error' => $reason,
+                    ])
+                );
+                $videoId = (string) $rendition->getAttribute('videoId', '');
+                if ($updated === null) {
+                    // A concurrent sweep may have parked the row without
+                    // finishing scratch cleanup; still remove this
+                    // rendition's folder when the row is already aborted.
+                    $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
+                    if (
+                        $current->isEmpty()
+                        || $current->getAttribute('status') !== VideosBase::STATUS_ABORTED
+                    ) {
+                        return;
+                    }
+                    $videoId = (string) ($current->getAttribute('videoId') ?: $videoId);
+                } else {
+                    // The video carries its renditions, so its cached copy is now stale.
+                    $dbForProject->purgeCachedDocument('videos', $videoId);
+                    $aborted++;
+                    $age = \max(0, \time() - (int) \strtotime((string) $rendition->getUpdatedAt()));
+                    Console::info(
+                        'Aborted stale rendition ' . $rendition->getId()
+                        . ' for project ' . $project->getId()
+                        . ' status=' . $rendition->getAttribute('status', '')
+                        . ' progress=' . $rendition->getAttribute('progress', '0')
+                        . ' age=' . $age . 's'
                     );
-                    $videoId = (string) $rendition->getAttribute('videoId', '');
-                    if ($updated === null) {
-                        // A concurrent sweep may have parked the row without
-                        // finishing scratch cleanup; still remove this
-                        // rendition's folder when the row is already aborted.
-                        $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-                        if (
-                            $current->isEmpty()
-                            || $current->getAttribute('status') !== VideosBase::STATUS_ABORTED
-                        ) {
-                            return;
-                        }
-                        $videoId = (string) ($current->getAttribute('videoId') ?: $videoId);
-                    } else {
-                        // The video carries its renditions, so its cached copy is now stale.
-                        $dbForProject->purgeCachedDocument('videos', $videoId);
-                        $aborted++;
-                        $age = \max(0, \time() - (int) \strtotime((string) $rendition->getUpdatedAt()));
-                        Console::info(
-                            'Aborted stale rendition ' . $rendition->getId()
-                            . ' for project ' . $project->getId()
-                            . ' status=' . $rendition->getAttribute('status', '')
-                            . ' progress=' . $rendition->getAttribute('progress', '0')
-                            . ' age=' . $age . 's'
-                        );
-                    }
-                    if ($videoId !== '') {
-                        $this->deleteVideoTmpJobs(
-                            $project->getId(),
-                            $videoId,
-                            VideosBase::JOB_RENDITION . '-' . $rendition->getId()
-                        );
-                    }
-                } catch (Throwable $th) {
-                    $failed++;
-                    Console::error("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
                 }
+                if ($videoId !== '') {
+                    $this->deleteVideoTmpJobs(
+                        $project->getId(),
+                        $videoId,
+                        VideosBase::JOB_RENDITION . '-' . $rendition->getId()
+                    );
+                }
+            } catch (Throwable $th) {
+                $failed++;
+                Console::error("Failed to abort stale rendition {$rendition->getId()} for project {$project->getId()}: " . $th->getMessage());
+            }
         };
 
         $dbForProject->skipFilters(
@@ -867,42 +867,42 @@ class Deletes extends Action
         $failed = 0;
 
         $sweep = function (Document $caption) use ($dbForProject, $project, $reason, $date, &$aborted, &$failed) {
-                try {
-                    // Re-check status and staleness: progress can refresh $updatedAt
-                    // after the list query and before this write.
-                    $updated = VideosBase::updateDocumentIf(
-                        $dbForProject,
-                        'videosCaptions',
-                        $caption->getId(),
-                        [
-                            Query::equal('status', [
-                                VideosBase::STATUS_PENDING,
-                                VideosBase::STATUS_STARTED,
-                            ]),
-                            Query::lessThanEqual('$updatedAt', $date),
-                        ],
-                        new Document([
-                            'status' => VideosBase::STATUS_ABORTED,
-                            'error' => $reason,
-                        ])
-                    );
-                    if ($updated === null) {
-                        return;
-                    }
-                    // The video carries its captions, so its cached copy is now stale.
-                    $dbForProject->purgeCachedDocument('videos', (string) $caption->getAttribute('videoId', ''));
-                    $aborted++;
-                    $age = \max(0, \time() - (int) \strtotime((string) $caption->getUpdatedAt()));
-                    Console::info(
-                        'Aborted stale caption ' . $caption->getId()
-                        . ' for project ' . $project->getId()
-                        . ' status=' . $caption->getAttribute('status', '')
-                        . ' age=' . $age . 's'
-                    );
-                } catch (Throwable $th) {
-                    $failed++;
-                    Console::error("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
+            try {
+                // Re-check status and staleness: progress can refresh $updatedAt
+                // after the list query and before this write.
+                $updated = VideosBase::updateDocumentIf(
+                    $dbForProject,
+                    'videosCaptions',
+                    $caption->getId(),
+                    [
+                        Query::equal('status', [
+                            VideosBase::STATUS_PENDING,
+                            VideosBase::STATUS_STARTED,
+                        ]),
+                        Query::lessThanEqual('$updatedAt', $date),
+                    ],
+                    new Document([
+                        'status' => VideosBase::STATUS_ABORTED,
+                        'error' => $reason,
+                    ])
+                );
+                if ($updated === null) {
+                    return;
                 }
+                // The video carries its captions, so its cached copy is now stale.
+                $dbForProject->purgeCachedDocument('videos', (string) $caption->getAttribute('videoId', ''));
+                $aborted++;
+                $age = \max(0, \time() - (int) \strtotime((string) $caption->getUpdatedAt()));
+                Console::info(
+                    'Aborted stale caption ' . $caption->getId()
+                    . ' for project ' . $project->getId()
+                    . ' status=' . $caption->getAttribute('status', '')
+                    . ' age=' . $age . 's'
+                );
+            } catch (Throwable $th) {
+                $failed++;
+                Console::error("Failed to abort stale caption {$caption->getId()} for project {$project->getId()}: " . $th->getMessage());
+            }
         };
 
         $dbForProject->skipFilters(

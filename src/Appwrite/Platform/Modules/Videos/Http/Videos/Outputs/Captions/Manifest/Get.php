@@ -87,7 +87,7 @@ class Get extends Base
         // and CMAF serve the file itself and have no use for it.
         $read = fn () => $dbForProject->getDocument('videosCaptions', $captionId);
         $caption = $authorization->skip(fn () => $output === self::OUTPUT_HLS
-            ? self::nested($dbForProject, $read)
+            ? $read()
             : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES));
 
         if (

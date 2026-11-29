@@ -479,18 +479,6 @@ abstract class Base extends Action
     }
 
     /**
-     * Runs a read that needs the video's nested playback lists. All other video,
-     * rendition, and caption reads skip these filters so they do not fill the
-     * manifest cache slot or drag in child rows needlessly.
-     *
-     * @param callable(): Document $read
-     */
-    protected static function nested(Database $dbForProject, callable $read): Document
-    {
-        return $read();
-    }
-
-    /**
      * Conditional write of one document. Locks the row, then updates it only
      * when every query still matches, so a pending→started claim cannot race
      * a delete.
@@ -595,8 +583,23 @@ abstract class Base extends Action
             default => $document->getAttribute($attribute),
         };
         $values = $query->getValues();
+        $method = $query->getMethod();
 
-        return match ($query->getMethod()) {
+        // A document carries its dates with a `T` and an offset, a cutoff from
+        // DateTime::addSeconds() with a space and none. Compared as strings the
+        // two disagree whenever they share a calendar day, so compare instants.
+        if (
+            \in_array($attribute, ['$createdAt', '$updatedAt'], true)
+            && \in_array($method, [QueryMethod::LessThan, QueryMethod::LessThanEqual, QueryMethod::GreaterThan, QueryMethod::GreaterThanEqual], true)
+            && \is_string($actual)
+            && \is_string($values[0] ?? null)
+        ) {
+            $utc = new \DateTimeZone('UTC');
+            $actual = new \DateTime($actual, $utc);
+            $values = [new \DateTime($values[0], $utc)];
+        }
+
+        return match ($method) {
             QueryMethod::Equal => self::inValues($actual, $values),
             QueryMethod::NotEqual => !self::inValues($actual, $values),
             QueryMethod::LessThanEqual => $values !== [] && $actual <= $values[0],
@@ -648,8 +651,10 @@ abstract class Base extends Action
             ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
             : $dbForProject->getDocument('videos', $videoId);
 
+        // Every other read skips the list filters, so it neither loads the child
+        // rows nor fills the cache slot the manifests read.
         $video = $nested
-            ? self::nested($dbForProject, $read)
+            ? $read()
             : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
 
         if ($video->isEmpty()) {

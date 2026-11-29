@@ -2692,6 +2692,8 @@ final class VideosCustomServerTest extends Scope
         $this->assertStringContainsString('NAME="English"', $line);
         $this->assertStringContainsString('DEFAULT=YES', $line);
         $this->assertStringNotContainsString('OVERRIDE CUE', $this->captionCue($videoId, $captionId));
+        // The HLS playlist is built from the caption's own segments, read before the replace.
+        $this->assertStringNotContainsString('OVERRIDE CUE', $this->hlsCaptionCue($videoId, $captionId));
 
         // A rename and a cleared default flag show on the next request.
         $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $this->headers(), [
@@ -2712,6 +2714,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals(200, $replace['headers']['status-code']);
         $this->assertEquals('ready', $this->waitForCaptionTerminalState($videoId, $captionId)['status']);
         $this->assertStringContainsString('OVERRIDE CUE', $this->captionCue($videoId, $captionId));
+        $this->assertStringContainsString('OVERRIDE CUE', $this->hlsCaptionCue($videoId, $captionId));
 
         // A deleted caption is no longer listed.
         $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/captions/' . $captionId, $this->headers());
@@ -2751,6 +2754,20 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertStringContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
 
+        // A second DASH rendition reaches ready and joins the first in the manifest.
+        $added = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('480p')['$id'],
+            'output' => 'dash',
+        ]);
+        $this->assertEquals(202, $added['headers']['status-code']);
+        $addedId = $added['body']['$id'];
+        $this->assertEquals('ready', $this->waitForRenditionTerminalState($videoId, $addedId)['status']);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $addedId . '/segments/', (string) $response['body']);
+
         // The deleted rendition's playlists stop answering.
         $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $firstId, $this->headers());
         $this->assertEquals(204, $delete['headers']['status-code']);
@@ -2779,6 +2796,14 @@ final class VideosCustomServerTest extends Scope
 
         // The DASH manifest follows its own rendition the same way.
         $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $dashId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertStringNotContainsString('/renditions/' . $dashId . '/segments/', (string) $response['body']);
+        $this->assertStringContainsString('/renditions/' . $addedId . '/segments/', (string) $response['body']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId . '/renditions/' . $addedId, $this->headers());
         $this->assertEquals(204, $delete['headers']['status-code']);
 
         $response = $this->client->call(Client::METHOD_GET, $dash, $this->headers());
@@ -4854,6 +4879,27 @@ final class VideosCustomServerTest extends Scope
         }
 
         $this->fail('HLS master did not list subtitle ' . $captionId);
+    }
+
+    /**
+     * WebVTT body of the first segment the HLS captions playlist lists.
+     */
+    private function hlsCaptionCue(string $videoId, string $captionId): string
+    {
+        $playlist = $this->client->call(
+            Client::METHOD_GET,
+            '/videos/' . $videoId . '/outputs/hls/captions/' . $captionId . '/manifest',
+            $this->headers()
+        );
+        $this->assertEquals(200, $playlist['headers']['status-code']);
+
+        $segmentUri = $this->firstPlaylistSegmentUri((string) $playlist['body']);
+        $this->assertNotSame('', $segmentUri, 'HLS captions playlist did not reference a segment');
+
+        $segment = $this->client->call(Client::METHOD_GET, $this->manifestRequestPath($segmentUri), $this->headers());
+        $this->assertEquals(200, $segment['headers']['status-code']);
+
+        return (string) $segment['body'];
     }
 
     /**

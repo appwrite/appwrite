@@ -104,7 +104,11 @@ class Delete extends Base
         ], true)) {
             $retention = (int) System::getEnv('_APP_MAINTENANCE_RETENTION_RENDITION', '43200');
             $cutoff = DateTime::addSeconds(new \DateTime(), -1 * $retention);
-            if ($rendition->getUpdatedAt() > $cutoff) {
+            // Instants, not strings: the row's date carries a `T` and an offset,
+            // the cutoff a space and none, and as strings every row updated on
+            // the cutoff's own day looks newer than it.
+            $utc = new \DateTimeZone('UTC');
+            if (new \DateTime((string) $rendition->getUpdatedAt(), $utc) > new \DateTime($cutoff, $utc)) {
                 throw new Exception(Exception::VIDEO_RENDITION_IN_PROGRESS);
             }
         }
