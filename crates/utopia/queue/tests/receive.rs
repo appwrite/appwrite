@@ -7,12 +7,14 @@
 //! NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue --test receive -- --ignored
 //! ```
 
+#![cfg(feature = "nats")]
+
 use std::time::Duration;
 
 use async_nats::jetstream;
-use utopia_queue::{Provision, Worker};
+use utopia_queue::jetstream::{Provision, Worker};
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_receive_at_max_ack_pending_returns_what_it_has() {
     let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").expect("NATS_URL")).await.unwrap());
@@ -28,7 +30,7 @@ async fn a_receive_at_max_ack_pending_returns_what_it_has() {
     }
 
     // The first message takes the consumer's only slot, so the top-up gets nothing.
-    let received = tokio::time::timeout(Duration::from_secs(1), worker.receive(2, Duration::from_secs(1)))
+    let received = utopia_async::time::timeout(Duration::from_secs(1), worker.receive(2, Duration::from_secs(1)))
         .await
         .expect("the top-up holds the receive until another message is acknowledged")
         .unwrap();

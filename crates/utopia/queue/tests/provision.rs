@@ -7,11 +7,13 @@
 //! NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue --test provision -- --ignored
 //! ```
 
+#![cfg(feature = "nats")]
+
 use std::collections::HashMap;
 use std::time::Duration;
 
 use async_nats::jetstream::{self, Context, consumer, stream};
-use utopia_queue::Worker;
+use utopia_queue::jetstream::Worker;
 
 async fn fresh(name: &str) -> (Context, String, String) {
     let url = std::env::var("NATS_URL").expect("NATS_URL");
@@ -29,7 +31,7 @@ async fn consumer_config(js: &Context, queue: &str) -> consumer::Config {
     consumer.info().await.unwrap().config.clone()
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_worker_creates_the_queue_nothing_has_published_to() {
     let (js, queue, dsn) = fresh("cold").await;
@@ -59,7 +61,7 @@ async fn a_worker_creates_the_queue_nothing_has_published_to() {
     js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_changed_dsn_rewrites_the_consumer() {
     let (js, queue, dsn) = fresh("change").await;
@@ -72,7 +74,7 @@ async fn a_changed_dsn_rewrites_the_consumer() {
     js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_stream_another_queue_owns_is_refused() {
     let (js, queue, dsn) = fresh("owned").await;

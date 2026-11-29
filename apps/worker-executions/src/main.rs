@@ -47,7 +47,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format};
-use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
+use utopia_queue::jetstream::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
 use crate::snapshot::{Row, Versions};
@@ -203,7 +203,7 @@ async fn connect() -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), 
 }
 
 /// Works the queue until `stop`.
-async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::Result<()> {
+async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::jetstream::Result<()> {
     let retention =
         env("_APP_MAINTENANCE_RETENTION_EXECUTION").ok().and_then(|value| value.parse().ok()).unwrap_or(1_209_600);
     let versions = RefCell::new(Versions::default());
@@ -237,7 +237,7 @@ struct Inserts<'a> {
 
 impl Batch for Inserts<'_> {
     /// Takes in a message's rows. One that holds no execution is dead-lettered.
-    fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::Failure> {
+    fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::jetstream::Failure> {
         let rows = snapshot::rows(&delivery.envelope.payload, self.retention, &mut self.versions.borrow_mut())
             .map_err(|error| {
                 let refused = span(ACTION);
@@ -246,7 +246,7 @@ impl Batch for Inserts<'_> {
                     refused.set("project.id", project);
                 }
                 refused.finish_with(None, Some(Failure::new("Exception", error)));
-                utopia_queue::Failure::Permanent
+                utopia_queue::jetstream::Failure::Permanent
             })?;
         self.rows += rows.len();
         self.bytes += rows.iter().map(snapshot::size).sum::<usize>();
@@ -319,8 +319,8 @@ impl InsertFailure {
     }
 
     /// Refused rows are dead-lettered, since no retry changes them. Anything else is retried.
-    fn outcome(&self) -> utopia_queue::Failure {
-        if self.refused { utopia_queue::Failure::Permanent } else { utopia_queue::Failure::Retry }
+    fn outcome(&self) -> utopia_queue::jetstream::Failure {
+        if self.refused { utopia_queue::jetstream::Failure::Permanent } else { utopia_queue::jetstream::Failure::Retry }
     }
 }
 
@@ -411,7 +411,7 @@ mod tests {
     use serde_json::Value;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
-    use utopia_queue::Provision;
+    use utopia_queue::jetstream::Provision;
 
     use super::*;
 

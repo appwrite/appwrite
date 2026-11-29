@@ -36,7 +36,8 @@ utopia-queue = { path = "../../crates/utopia/queue" }
 utopia-span = { path = "../../crates/utopia/span", default-features = false }
 
 [dev-dependencies]
-async-nats = "0.53"
+# The version utopia-queue is built with: the tests hand its Worker a JetStream context.
+async-nats = { version = "0.50", default-features = false, features = ["ring", "server_2_10", "jetstream"] }
 tokio = { version = "1", features = ["io-util", "net"] }
 
 [profile.release]

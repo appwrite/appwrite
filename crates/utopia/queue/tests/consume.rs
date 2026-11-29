@@ -8,13 +8,15 @@
 //! NATS_URL=nats://127.0.0.1:4222 cargo test -p utopia-queue --test consume -- --ignored
 //! ```
 
+#![cfg(feature = "nats")]
+
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context, consumer, stream};
 use futures_util::StreamExt;
-use utopia_queue::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
+use utopia_queue::jetstream::{Batch, Batches, Consume, Delivery, Failure, Flushed, Provision, Worker};
 
 /// A fresh queue, provisioned by its worker: each delivery gets `ack_wait`, three attempts, and
 /// retries on the same backoff.
@@ -46,7 +48,7 @@ fn number(delivery: &Delivery) -> i64 {
 async fn until(done: impl Fn() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !done() && Instant::now() < deadline {
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        utopia_async::time::sleep(Duration::from_millis(20)).await;
     }
 }
 
@@ -59,7 +61,7 @@ async fn left(js: &Context, queue: &str) -> (u64, u64) {
     (info.num_pending + info.num_ack_pending as u64, dead)
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_task_queue_fills_each_slot_as_it_frees() {
     let (js, queue, stream, worker) = queue("tasks", Duration::from_secs(30)).await;
@@ -72,7 +74,7 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
         let now = running.fetch_add(1, Ordering::SeqCst) + 1;
         most.fetch_max(now, Ordering::SeqCst);
         started.lock().unwrap().push(number(delivery));
-        tokio::time::sleep(Duration::from_millis(if number(delivery) == 0 { 1_000 } else { 100 })).await;
+        utopia_async::time::sleep(Duration::from_millis(if number(delivery) == 0 { 1_000 } else { 100 })).await;
         running.fetch_sub(1, Ordering::SeqCst);
         ended.lock().unwrap().push(number(delivery));
         Ok(())
@@ -88,7 +90,7 @@ async fn a_task_queue_fills_each_slot_as_it_frees() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn each_message_is_settled_by_its_result() {
     let (js, queue, stream, worker) = queue("results", Duration::from_secs(1)).await;
@@ -116,7 +118,7 @@ async fn each_message_is_settled_by_its_result() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_lone_message_is_handed_over_at_once() {
     let (js, queue, stream, worker) = queue("lone", Duration::from_secs(30)).await;
@@ -139,7 +141,7 @@ async fn a_lone_message_is_handed_over_at_once() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
     let (js, queue, stream, worker) = queue("stop", Duration::from_secs(30)).await;
@@ -148,7 +150,7 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
 
     let handler = async |_: &Delivery| {
         *started.lock().unwrap() = Some(Instant::now());
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        utopia_async::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
     worker
@@ -162,7 +164,7 @@ async fn a_stop_lets_the_running_calls_finish_and_settles_them() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
     let (js, queue, stream, worker) = queue("long", Duration::from_secs(1)).await;
@@ -171,12 +173,16 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
 
     let handler = async |_: &Delivery| {
         calls.fetch_add(1, Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        utopia_async::time::sleep(Duration::from_secs(3)).await;
         Ok(())
     };
     // A second slot free to take the message, were it redelivered.
     worker
-        .consume(Consume { concurrency: 2, prefetch: 0 }, tokio::time::sleep(Duration::from_millis(500)), handler)
+        .consume(
+            Consume { concurrency: 2, prefetch: 0 },
+            utopia_async::time::sleep(Duration::from_millis(500)),
+            handler,
+        )
         .await
         .unwrap();
 
@@ -187,7 +193,7 @@ async fn a_call_longer_than_the_ack_wait_keeps_its_message() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_quiet_queue_is_served_by_one_open_request() {
     let (js, queue, stream, worker) = queue("quiet", Duration::from_secs(30)).await;
@@ -204,10 +210,10 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
     };
     let consume = Consume { concurrency: 10, prefetch: 0 };
     let (consumed, ()) =
-        tokio::join!(worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 5), handler), async {
+        utopia_async::join!(worker.consume(consume, until(|| calls.load(Ordering::SeqCst) == 5), handler), async {
             // Five messages, each alone on the queue when it arrives.
             for n in 0..5 {
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                utopia_async::time::sleep(Duration::from_millis(100)).await;
                 let body = format!(r#"{{"pid":"{n}","queue":"{queue}","timestamp":0,"payload":{{"n":{n}}}}}"#);
                 js.publish(format!("q.{queue}.normal"), body.into()).await.unwrap().await.unwrap();
             }
@@ -215,7 +221,9 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
     consumed.unwrap();
 
     let mut sent = 0;
-    while tokio::time::timeout(Duration::from_millis(100), requests.next()).await.is_ok_and(|request| request.is_some())
+    while utopia_async::time::timeout(Duration::from_millis(100), requests.next())
+        .await
+        .is_ok_and(|request| request.is_some())
     {
         sent += 1;
     }
@@ -224,7 +232,7 @@ async fn a_quiet_queue_is_served_by_one_open_request() {
     js.delete_stream(name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_prefetched_message_is_held_while_it_waits() {
     // Each message waits behind the one before for longer than the ack wait.
@@ -238,7 +246,7 @@ async fn a_prefetched_message_is_held_while_it_waits() {
             *waiting.lock().unwrap() = Some(consumer.info().await.unwrap().num_ack_pending);
         }
         calls.lock().unwrap().push(number(delivery));
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
+        utopia_async::time::sleep(Duration::from_millis(1_500)).await;
         Ok(())
     };
     // Stopped with two still waiting, which the stop runs before consume returns.
@@ -253,7 +261,7 @@ async fn a_prefetched_message_is_held_while_it_waits() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn no_prefetch_takes_no_more_than_the_slots() {
     let (js, queue, stream, worker) = queue("slots", Duration::from_secs(30)).await;
@@ -314,7 +322,7 @@ impl Batch for Recorder<'_> {
     /// 2 fails its first write, and the rest are written.
     async fn flush(self) -> Flushed {
         let began = Instant::now();
-        tokio::time::sleep(self.takes).await;
+        utopia_async::time::sleep(self.takes).await;
         let numbers = self.held.iter().map(|(n, _)| *n).collect();
         let after = began - self.opened.unwrap();
         self.written.lock().unwrap().push((numbers, after, began, Instant::now()));
@@ -328,7 +336,7 @@ impl Batch for Recorder<'_> {
     }
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_batch_is_written_once_its_linger_ends() {
     // 2 comes back 1 s after its failed write.
@@ -350,7 +358,7 @@ async fn a_batch_is_written_once_its_linger_ends() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_full_batch_is_written_at_once() {
     let (js, queue, stream, worker) = queue("full", Duration::from_secs(30)).await;
@@ -368,7 +376,7 @@ async fn a_full_batch_is_written_at_once() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_batch_of_size_messages_is_written_at_once() {
     let (js, queue, stream, worker) = queue("size", Duration::from_secs(30)).await;
@@ -385,7 +393,7 @@ async fn a_batch_of_size_messages_is_written_at_once() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn one_batch_is_written_at_a_time() {
     let (js, queue, stream, worker) = queue("one-write", Duration::from_secs(30)).await;
@@ -402,7 +410,7 @@ async fn one_batch_is_written_at_a_time() {
     js.delete_stream(stream.cached_info().config.name.as_str()).await.unwrap();
 }
 
-#[tokio::test]
+#[utopia_async::test]
 #[ignore = "needs a JetStream server at NATS_URL"]
 async fn a_linger_longer_than_the_ack_wait_keeps_its_messages() {
     let (js, queue, stream, worker) = queue("batch-hold", Duration::from_secs(1)).await;
