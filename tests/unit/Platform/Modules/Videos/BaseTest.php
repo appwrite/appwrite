@@ -168,7 +168,7 @@ final class BaseTest extends TestCase
             Query::lessThanEqual('$updatedAt', '2026-11-29 14:00:00.000'),
         ];
 
-        $this->assertNotNull(Base::updateDocumentIf($db, 'videosRenditions', 'row1', $queries, new Document(['status' => Base::STATUS_ABORTED])));
+        $this->assertInstanceOf(Document::class, Base::updateDocumentIf($db, 'videosRenditions', 'row1', $queries, new Document(['status' => Base::STATUS_ABORTED])));
         $this->assertTrue(Base::deleteDocumentIf($db, 'videosRenditions', 'row1', $queries));
     }
 
