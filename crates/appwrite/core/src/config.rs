@@ -175,6 +175,29 @@ fn default_port(scheme: &str) -> u16 {
     }
 }
 
+/// The database DSNs: `main` (from `_APP_DB_*`) first, then the named project databases of
+/// `_APP_CONNECTIONS_DATABASE` ("name=scheme://user:pass@host:port/db,..."). The first is the
+/// `console` pool, so it is always the primary database, as PHP's `console` pool is; an entry
+/// named like `main` replaces it as a project database only.
+fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
+    let mut databases = vec![main];
+    for entry in connections.unwrap_or("").split(',') {
+        let Some((name, dsn)) = entry.split_once('=') else { continue };
+        let Ok(parsed) = utopia_dsn::Dsn::parse(dsn.trim()) else { continue };
+        let text = |b: Option<&[u8]>| b.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+        databases.push(DatabaseDsn {
+            name: name.trim().to_owned(),
+            scheme: parsed.scheme().to_owned(),
+            host: parsed.host().to_owned(),
+            port: parsed.port().unwrap_or_else(|| default_port(parsed.scheme())),
+            user: text(parsed.user()),
+            password: text(parsed.password()),
+            database: String::from_utf8_lossy(parsed.path()).into_owned(),
+        });
+    }
+    databases
+}
+
 fn list(value: Option<String>) -> Vec<String> {
     value.map(|v| v.split(',').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect()).unwrap_or_default()
 }
@@ -200,25 +223,7 @@ impl Config {
             password: env_or("_APP_DB_PASS", "").into_owned(),
             database: env_or("_APP_DB_SCHEMA", "appwrite").into_owned(),
         };
-        let mut databases = vec![main];
-        // `_APP_CONNECTIONS_DATABASE`: "name=scheme://user:pass@host:port/db,..."
-        if let Some(raw) = env("_APP_CONNECTIONS_DATABASE") {
-            databases.clear();
-            for entry in raw.split(',') {
-                let Some((name, dsn)) = entry.split_once('=') else { continue };
-                let Ok(parsed) = utopia_dsn::Dsn::parse(dsn.trim()) else { continue };
-                let text = |b: Option<&[u8]>| b.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-                databases.push(DatabaseDsn {
-                    name: name.trim().to_owned(),
-                    scheme: parsed.scheme().to_owned(),
-                    host: parsed.host().to_owned(),
-                    port: parsed.port().unwrap_or_else(|| default_port(parsed.scheme())),
-                    user: text(parsed.user()),
-                    password: text(parsed.password()),
-                    database: String::from_utf8_lossy(parsed.path()).into_owned(),
-                });
-            }
-        }
+        let databases = databases(main, env("_APP_CONNECTIONS_DATABASE").as_deref());
 
         let cpus = cpus();
         Self {
@@ -383,4 +388,48 @@ fn platform() -> serde_json::Value {
     m.insert("sitesDomain".into(), Value::String(first("_APP_DOMAIN_SITES")));
     m.insert("functionsDomain".into(), Value::String(first("_APP_DOMAIN_FUNCTIONS")));
     Value::Object(m)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn main_dsn() -> DatabaseDsn {
+        DatabaseDsn {
+            name: "db_main".to_owned(),
+            scheme: "mariadb".to_owned(),
+            host: "primary".to_owned(),
+            port: 3306,
+            user: "user".to_owned(),
+            password: "pass".to_owned(),
+            database: "appwrite".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_primary_database_stays_first_for_the_console() {
+        let all = databases(
+            main_dsn(),
+            Some("db_fra1_01=mysql://u:p@shard-1:3307/appwrite,db_fra1_02=mysql://u:p@shard-2/appwrite"),
+        );
+        let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["db_main", "db_fra1_01", "db_fra1_02"]);
+        assert_eq!(all[0].host, "primary");
+        assert_eq!((all[1].host.as_str(), all[1].port, all[1].scheme.as_str()), ("shard-1", 3307, "mysql"));
+        assert_eq!(all[2].port, 3306, "the scheme's default port");
+    }
+
+    #[test]
+    fn without_connections_only_the_primary_database() {
+        assert_eq!(databases(main_dsn(), None).len(), 1);
+        assert_eq!(databases(main_dsn(), Some("")).len(), 1);
+        assert_eq!(databases(main_dsn(), Some("no-equals-sign")).len(), 1);
+    }
+
+    #[test]
+    fn an_entry_named_like_the_primary_is_an_extra_project_database() {
+        let all = databases(main_dsn(), Some("db_main=mysql://u:p@elsewhere/appwrite"));
+        assert_eq!(all[0].host, "primary", "the console keeps the primary database");
+        assert_eq!((all[1].name.as_str(), all[1].host.as_str()), ("db_main", "elsewhere"));
+    }
 }
