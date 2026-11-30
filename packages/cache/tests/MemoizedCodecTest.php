@@ -7,6 +7,7 @@ namespace Utopia\Cache\Tests;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Codec;
+use Utopia\Cache\Codec\Compat;
 use Utopia\Cache\Codec\Igbinary;
 use Utopia\Cache\Codec\Json;
 use Utopia\Cache\Codec\Memoized;
@@ -323,6 +324,39 @@ final class MemoizedCodecTest extends TestCase
 
         $this->assertSame(3, $inner->decodes);
         $this->assertSame('shared', $this->at($third, 'right'));
+    }
+
+    public function testKeepsEachFormatReadThroughCompatByItsOwnDefaults(): void
+    {
+        $memoized = new Memoized(new Compat());
+        $value = self::value();
+        $value['padding'] = \str_repeat('x', 2048);
+        $json = new Json()->encode($value);
+        $igbinary = new Igbinary()->encode($value);
+
+        foreach ([[$json, 2], [$igbinary, 4]] as [$payload, $reads]) {
+            for ($i = 1; $i <= $reads; $i++) {
+                $this->assertTrue($this->decodes($memoized, $payload), "read {$i} decodes");
+            }
+            $this->assertFalse($this->decodes($memoized, $payload), 'the read after the payload was kept decodes');
+        }
+    }
+
+    public function testChecksIgbinaryPayloadsReadThroughCompatForReferences(): void
+    {
+        $memoized = new Memoized(new Compat(), minimumBytes: 512, keepAfter: 2);
+        $value = self::value();
+        $shared = 'shared';
+        $value['left'] = &$shared;
+        $value['right'] = &$shared;
+        $payload = new Igbinary()->encode($value);
+
+        $memoized->decode($payload);
+        $second = $memoized->decode($payload);
+        $this->assertIsArray($second);
+        $second['left'] = 'changed';
+
+        $this->assertSame('shared', $this->at($memoized->decode($payload), 'right'));
     }
 
     public function testChecksJsonPayloadsOfOtherCodecsForReferences(): void

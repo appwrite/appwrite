@@ -28,8 +28,8 @@ use Utopia\Cache\Codec;
  * The defaults are told from each payload rather than from the wrapped codec, so a codec reading several formats
  * (such as Compat) gets the JSON defaults for its JSON payloads: a payload is taken for JSON when it starts with `{`
  * or `[`, as every cache envelope does. The reference check is skipped only when the wrapped codec is also known to
- * decode such payloads as JSON, since another codec could write payloads starting the same way that do restore
- * references.
+ * decode such payloads as JSON (Json, and Compat, which reads every payload without igbinary's NUL header as JSON),
+ * since another codec could write payloads starting the same way that do restore references.
  */
 final class Memoized implements Codec
 {
@@ -63,7 +63,7 @@ final class Memoized implements Codec
         private readonly int $maximumBytes = 8 * 1024 * 1024,
         private readonly ?int $keepAfter = null,
     ) {
-        $this->decodesJson = $codec instanceof Json;
+        $this->decodesJson = $codec instanceof Json || $codec instanceof Compat;
     }
 
     public function encode(mixed $value): string
