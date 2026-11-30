@@ -147,26 +147,38 @@ final class ListingsTest extends TestCase
     }
 
     /**
-     * @return \Iterator<string, array{string, bool}>
+     * @return \Iterator<string, array{string}>
      */
     public static function unsnapshotted(): \Iterator
     {
-        yield 'beta track' => ['beta', true];
-        yield 'internal track' => ['internal', true];
-        yield 'production without listings' => ['production', false];
+        yield 'beta track' => ['beta'];
+        yield 'internal track' => ['internal'];
     }
 
     #[DataProvider('unsnapshotted')]
-    public function testSnapshotWritesNothing(string $track, bool $listed): void
+    public function testSnapshotWritesNothing(string $track): void
     {
-        if ($listed) {
-            $this->listingOf('listing', 'android', 'en-US', ['name' => 'Example']);
-        }
+        $this->listingOf('listing', 'android', 'en-US', ['name' => 'Example']);
 
         $this->listings()->snapshot($this->release, Platform::Android, $track);
 
         $this->assertSame([], $this->database->writes('distributionReleases'));
         $this->assertSame([], $this->snapshot());
+    }
+
+    #[DataProvider('platforms')]
+    public function testProductionSnapshotWithoutListingsKeepsLaterListingsOutOfTheRelease(string $platform): void
+    {
+        $this->listings()->snapshot($this->release, Platform::from($platform), 'production');
+        $this->listingOf('listing', $platform, 'en-US', ['name' => 'Added later']);
+
+        $this->listings()->snapshot($this->release, Platform::from($platform), 'production');
+        $external = $this->sync($this->submission($platform), $platform, $this->uploaded());
+
+        $this->assertSame([$platform => ['listings' => []]], $this->snapshot());
+        $this->assertCount(1, $this->database->writes('distributionReleases'));
+        $this->assertSame($this->uploaded(), $external);
+        $this->assertSame([], $this->store->calls);
     }
 
     public function testSnapshotOfASecondPlatformKeepsTheFirst(): void

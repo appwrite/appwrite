@@ -140,10 +140,6 @@ readonly class Listings
             Query::limit(APP_LIMIT_SUBQUERY),
         ]);
 
-        if ($listings === []) {
-            return;
-        }
-
         $snapshot = ['listings' => \array_values(\array_map($this->entry(...), $listings))];
 
         if ($platform === Platform::Ios) {
