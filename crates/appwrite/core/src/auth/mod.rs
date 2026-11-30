@@ -119,6 +119,17 @@ impl ApiKey {
                 if !project_check_disabled && sequence.is_some_and(|s| s != project.sequence) {
                     return None;
                 }
+                // Keys from the ephemeral key routes name the organization that owned the project
+                // then; a transfer to another one revokes them. Internal keys carry no such claim.
+                let team = match claims.get("teamInternalId") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) => Some(s.clone()),
+                    Some(Value::Bool(b)) => Some(if *b { "1".to_owned() } else { String::new() }),
+                    Some(other) => Some(other.to_string()),
+                };
+                if !project_check_disabled && team.is_some_and(|t| t != project.team_internal_id) {
+                    return None;
+                }
                 let mut scopes: Vec<String> = claims
                     .get("scopes")
                     .and_then(Value::as_array)
@@ -227,6 +238,7 @@ mod tests {
         let mut document = Document::default();
         document.put("$id", utopia_database::Value::from("p1"));
         document.put("$sequence", utopia_database::Value::from("7"));
+        document.put("teamInternalId", utopia_database::Value::from("3"));
         Project::from(&document)
     }
 
@@ -280,6 +292,22 @@ mod tests {
         assert!(decode(&ephemeral(json!({"projectId": "p1"}))).is_some());
         // With the project check off, neither is checked.
         let unchecked = json!({"projectId": "p2", "projectSequence": 8, "projectCheckDisabled": true});
+        assert!(decode(&ephemeral(unchecked)).is_some());
+    }
+
+    #[test]
+    fn revokes_ephemeral_keys_of_the_projects_former_organization() {
+        // PHP compares `(string) $teamInternalId` with the project's.
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": 3}))).is_some());
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": "3"}))).is_some());
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": 4}))).is_none());
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": "4"}))).is_none());
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": ""}))).is_none());
+        // No claim, or null: an internal key, not checked.
+        assert!(decode(&ephemeral(json!({"projectId": "p1", "teamInternalId": null}))).is_some());
+        assert!(decode(&ephemeral(json!({"projectId": "p1"}))).is_some());
+        // With the project check off, it is not checked either.
+        let unchecked = json!({"projectId": "p1", "teamInternalId": 4, "projectCheckDisabled": true});
         assert!(decode(&ephemeral(unchecked)).is_some());
     }
 }
