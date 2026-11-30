@@ -280,15 +280,6 @@ class Alerts extends Action
                 $publisherForFunctions,
                 $queueForRealtime,
             );
-            $publisherForUsage?->enqueue(new UsageMessage(
-                project: $project,
-                metrics: (new UsageContext())
-                    ->setResourceType('monitor')
-                    ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
-                    ->setResourceInternalId((string) $monitor->getSequence())
-                    ->addMetric($status === Status::Firing ? METRIC_ALERTS_FIRED : METRIC_ALERTS_RESOLVED, 1)
-                    ->getMetrics(),
-            ));
         }
 
         if (!$reading->isEmpty()) {
@@ -301,6 +292,19 @@ class Alerts extends Action
         }
 
         $dbForPlatform->updateDocument('monitors', $monitor->getId(), $changes);
+
+        // Counted once the new state is stored, so a retry that finds the transition again does not count it twice.
+        if (!$alert->isEmpty() && $status !== $previous) {
+            $publisherForUsage?->enqueue(new UsageMessage(
+                project: $project,
+                metrics: (new UsageContext())
+                    ->setResourceType('monitor')
+                    ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
+                    ->setResourceInternalId((string) $monitor->getSequence())
+                    ->addMetric($status === Status::Firing ? METRIC_ALERTS_FIRED : METRIC_ALERTS_RESOLVED, 1)
+                    ->getMetrics(),
+            ));
+        }
     }
 
     /**
