@@ -34,6 +34,8 @@ final class TriggersCustomServerTest extends Scope
 
     private const string TAGS = 'refs/tags/';
 
+    private const int REPOSITORY_PAGE = 100;
+
     public function testTriggerBuildsFromPush(): void
     {
         $repository = $this->prepareRepository();
@@ -412,6 +414,31 @@ final class TriggersCustomServerTest extends Scope
 
         $builds = $this->awaitVcsBuilds($appId, 1, [Query::equal('providerCommitHash', [$head])->toString()]);
         $this->assertSame(self::GITEA_BRANCH, $builds[0]['providerBranch'], 'The push builds the app.');
+    }
+
+    public function testTriggerBuildsEveryLinkedApp(): void
+    {
+        $repository = $this->prepareRepository();
+        $installationId = $this->createGiteaInstallation()['$id'];
+
+        for ($link = 0; $link < self::REPOSITORY_PAGE; $link++) {
+            $created = $this->createApp([
+                'installationId' => $installationId,
+                'providerRepositoryId' => (string) $repository['id'],
+                'providerBranch' => self::GITEA_BRANCH,
+            ]);
+            $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']));
+        }
+
+        $appId = $this->linkApp($repository)['appId'];
+
+        $head = $this->pushGiteaCommit($repository['name'], 'lib/main.dart', "void main() {}\n", 'Build every link');
+
+        /**
+         * Test for SUCCESS
+         */
+        $builds = $this->awaitVcsBuilds($appId, 1, [Query::equal('providerCommitHash', [$head])->toString()]);
+        $this->assertSame(self::GITEA_BRANCH, $builds[0]['providerBranch'], 'An app linked after a full page of repository links still builds.');
     }
 
     public function testTriggerSubmitsToInternal(): void
