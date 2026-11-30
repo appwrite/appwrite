@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { DeploymentInfo } from '@/components/global/shared/DeploymentInfo'
 import type { Models } from '@appwrite.io/console'
@@ -627,6 +628,14 @@ function FunctionLayoutContent() {
                 params: { projectId: projectId! },
                 'aria-label': t('Back to functions'),
               }}
+            />
+          }
+          titleRightContent={
+            <MonitorMenu
+              projectId={projectId!}
+              resourceType="function"
+              resourceId={func.$id}
+              resourceName={func.name || func.$id}
             />
           }
           tabs={tabs}
