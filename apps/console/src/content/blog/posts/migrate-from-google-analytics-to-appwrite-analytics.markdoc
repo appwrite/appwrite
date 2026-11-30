@@ -161,8 +161,6 @@ Before that, export the GA4 reports to keep: in GA4, open **Share this report** 
 
 # When GA4 still fits
 
-![The Analytics date range picker showing Last 30 days, Last 90 days, Last 12 months, and custom calendar selection](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/date-range.avif)
-
 GA4 remains the better fit when a team relies on capabilities outside Appwrite Analytics today.
 
 - Long history: Appwrite keeps 30 days on Free, 90 days on Start and Pro, and up to 180 days on Enterprise.

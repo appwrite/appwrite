@@ -188,8 +188,6 @@ export async function getLinkStats(slug, dateRange = '7d') {
 
 # Limits to plan for
 
-![The date range menu on the Short Links Analytics dashboard with presets from Last hour to Last 12 months and All time, next to a custom range calendar](/images/blog/build-link-analytics-with-appwrite/date-range.avif)
-
 - Redirect time: the Function waits for `createEvent` before redirecting because Functions cannot run work after the response. Create the project in the region closest to your customers' audience.
 - Billing: every API-key event counts toward the monthly quota, bots included, so skip known preview bots before calling `createEvent` if customers do not need them. Free includes 50K events a month per organization; Start includes 50K and Pro 100K per project, then $3 per additional 100K.
 - Rate limit: 10,000 events per minute per property; above that, the API returns `429`.
