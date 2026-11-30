@@ -445,6 +445,9 @@ return [
             Attribute::integer(key: 'audioBitRate', width: IntegerWidth::Bits64, signed: false),
             Attribute::string(key: 'audioSampleRate'),
             Attribute::string(key: 'search', size: 16384),
+            // Populated when the video is read. The filter queries the child rows; nothing is stored.
+            Attribute::text(key: 'renditions', size: 65535, filters: ['subQueryRenditions']),
+            Attribute::text(key: 'captions', size: 65535, filters: ['subQueryCaptions']),
         ],
         'indexes' => [
             Index::key(key: '_key_bucket_file', attributes: ['bucketId', 'fileId']),
@@ -502,6 +505,8 @@ return [
             // Bytes of this rendition on the videos device. StatsResources
             // sums it into the videos.storage gauge.
             Attribute::integer(key: 'size', width: IntegerWidth::Bits64, signed: false, default: 0),
+            // Populated when the rendition is read, ordered by $sequence. Nothing is stored.
+            Attribute::text(key: 'segments', size: 65535, filters: ['subQueryRenditionSegments']),
         ],
         'indexes' => [
             Index::unique(key: '_key_video_output_profile', attributes: ['videoId', 'output', 'profileId']),
@@ -523,6 +528,8 @@ return [
             Attribute::string(key: 'duration'),
             Attribute::integer(key: 'streamId', signed: false, default: 0),
             Attribute::integer(key: 'isInit', signed: false, default: 0),
+            // Bytes of this segment on the videos device.
+            Attribute::integer(key: 'size', width: IntegerWidth::Bits64, signed: false, default: 0),
         ],
         'indexes' => [
             Index::key(key: '_key_renditionId', attributes: ['renditionId']),
@@ -568,6 +575,8 @@ return [
             Attribute::string(key: 'status'),
             Attribute::string(key: 'error', size: 2048),
             Attribute::integer(key: 'size', width: IntegerWidth::Bits64, signed: false, default: 0),
+            // Populated when the caption is read, ordered by $sequence. Nothing is stored.
+            Attribute::text(key: 'segments', size: 65535, filters: ['subQueryCaptionSegments']),
         ],
         'indexes' => [
             Index::key(key: '_key_videoId', attributes: ['videoId']),
@@ -639,6 +648,8 @@ return [
             // Public filters go by the repository's public id, not its internal one.
             Index::key(key: '_key_repositoryId_pullRequest', attributes: ['repositoryId', 'providerPullRequestId']),
             Index::key(key: '_key_status', attributes: ['status']),
+            // Completed reviews of a range, newest first: what review performance is computed from.
+            Index::key(key: '_key_status_createdAt', attributes: ['status', '$createdAt']),
         ],
     ],
 
@@ -669,6 +680,8 @@ return [
         ],
         'indexes' => [
             Index::key(key: '_key_reviewInternalId', attributes: ['reviewInternalId']),
+            // The findings of many reviews but the dropped ones, for review performance.
+            Index::key(key: '_key_reviewInternalId_status', attributes: ['reviewInternalId', 'status']),
         ],
     ],
 

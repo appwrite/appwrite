@@ -1,0 +1,32 @@
+# worker-executions
+
+The `v1-executions` queue's worker. It writes function and site execution snapshots to ClickHouse, the rows `Appwrite\Execution\Store` reads. The image installs it as `worker-executions`.
+
+It reads the queue through `utopia-queue`, from NATS JetStream or Redis, whichever `_APP_CONNECTIONS_QUEUE_EXECUTIONS` names. Without that variable it reads the Redis server the other workers of a self-hosted install use.
+
+It collects messages into batches with utopia-queue's `consume_batch`, and writes each batch in one insert, at most 500 ms after its first message, then acknowledges each message once ClickHouse has stored it. A pod so makes about two inserts a second, and scaling the worker out adds inserts. A batch is written at once when it holds 2,500 messages, 2,500 rows, 16 MiB of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API answers the create before the snapshot exists. Up to 5,000 messages are held at once.
+
+An insert that fails is retried on the queue's backoff. When ClickHouse refuses the rows themselves (HTTP 400), each message is written on its own instead: the one holding the bad row is dead-lettered, and the rest are stored. A message that holds no execution is dead-lettered at once.
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `_APP_CONNECTIONS_QUEUE_EXECUTIONS` | `redis://` from `_APP_REDIS_*` | The queue's `nats://` or `redis://` DSN |
+| `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER`, `_APP_REDIS_PASS` | `redis`, `6379` | The Redis server, without `_APP_CONNECTIONS_QUEUE_EXECUTIONS` |
+| `_APP_EXECUTIONS_QUEUE_NAME` | `v1-executions` | |
+| `_APP_CONNECTIONS_DB_EXECUTIONS` | `_APP_CONNECTIONS_DB_USAGE` | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
+| `_APP_MAINTENANCE_RETENTION_EXECUTION` | `1209600` | Seconds a snapshot is kept |
+| `_APP_TELEMETRY_ENDPOINT_METRICS` | none | Where utopia-queue's metrics are exported, OTLP over HTTP as service `executions` |
+| `_APP_REGION`, `_APP_SLOW_REQUEST_THRESHOLD_SECONDS` | | Span attributes and sampling, as the PHP workers' |
+
+## Development
+
+The queue tests need JetStream (CI runs them):
+
+```bash
+docker run -d --name nats -p 4222:4222 nats:2.12-alpine --jetstream
+NATS_URL=nats://localhost:4222 cargo test --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored
+```
+
+`cargo build --release --manifest-path apps/worker-executions/Cargo.toml` builds the binary.

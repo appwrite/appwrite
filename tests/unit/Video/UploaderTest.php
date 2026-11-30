@@ -78,6 +78,25 @@ final class UploaderTest extends TestCase
     }
 
     #[RunInSeparateProcess]
+    public function testASlowUploadStillReportsItsSpeed(): void
+    {
+        run(function (): void {
+            $store = new Store($this->root, delay: 0.05);
+            $uploader = new Uploader($store, $this->path);
+            $uploader->start();
+
+            foreach ($this->segments(3) as $written) {
+                $uploader->take($written);
+            }
+            $uploader->close();
+            $uploader->finish();
+
+            $this->assertGreaterThan(0.0, $uploader->speed());
+            $this->assertLessThan(600 / 0.15 / 1_000_000, $uploader->speed());
+        });
+    }
+
+    #[RunInSeparateProcess]
     public function testHandingOverNeverWaitsForASlowStore(): void
     {
         run(function (): void {
@@ -118,7 +137,12 @@ final class UploaderTest extends TestCase
             $segments = $this->segments(4);
             $uploader->take($segments[0]);
             $uploader->take($segments[1]);
-            $this->waitUntil($uploader->failed(...), 'the second upload never failed');
+
+            $deadline = \microtime(true) + 5;
+            while (!$uploader->failed() && \microtime(true) < $deadline) {
+                Coroutine::sleep(0.001);
+            }
+            $this->assertTrue($uploader->failed(), 'the second upload never failed');
 
             $thrown = null;
             try {
@@ -180,7 +204,12 @@ final class UploaderTest extends TestCase
             foreach ($segments as $written) {
                 $uploader->take($written);
             }
-            $this->waitUntil(fn (): bool => $uploader->pending() < 5, 'the first write never started');
+
+            $deadline = \microtime(true) + 5;
+            while ($uploader->pending() === 5 && \microtime(true) < $deadline) {
+                Coroutine::sleep(0.001);
+            }
+            $this->assertLessThan(5, $uploader->pending(), 'the first write never started');
 
             $start = \microtime(true);
             $uploader->abandon();
@@ -234,18 +263,6 @@ final class UploaderTest extends TestCase
         \sort($names, SORT_NATURAL);
 
         return $names;
-    }
-
-    private function waitUntil(callable $condition, string $message): void
-    {
-        $deadline = \microtime(true) + 5;
-
-        while (!$condition()) {
-            if (\microtime(true) > $deadline) {
-                $this->fail($message);
-            }
-            Coroutine::sleep(0.001);
-        }
     }
 
     private function remove(string $directory): void

@@ -14,8 +14,11 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Query;
+use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Authorization\Input;
+use Utopia\Query\Method as QueryMethod;
 
 /**
  * Shared behaviour for the Videos module.
@@ -236,6 +239,63 @@ abstract class Base extends Action
     public const MIN_DIMENSION = 16;
     public const MAX_DIMENSION = 4320;
 
+    /**
+     * Profiles store kilobits per second, the unit encoders take; the API takes
+     * bits per second, the unit a video's probed bitrates are reported in.
+     */
+    protected static function toKilobits(string $param, int $bitsPerSecond): int
+    {
+        if ($bitsPerSecond % 1000 !== 0) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid `' . $param . '` param: Value must be in bits per second and a multiple of 1000');
+        }
+
+        return \intdiv($bitsPerSecond, 1000);
+    }
+
+    /**
+     * Profiles and renditions store kilobits per second; filters arrive in bits per
+     * second, like the response. Logical queries hold their children in their values.
+     *
+     * @param array<Query> $queries
+     */
+    protected function toStoredBitRates(array $queries): void
+    {
+        foreach ($queries as $query) {
+            $method = $query->getMethod();
+            if (\in_array($method, [QueryMethod::And, QueryMethod::Or], true)) {
+                $this->toStoredBitRates($query->getValues());
+                continue;
+            }
+
+            if (!\in_array($query->getAttribute(), ['videoBitRate', 'audioBitRate'], true)) {
+                continue;
+            }
+
+            $values = $query->getValues();
+            foreach ($values as $index => $value) {
+                if (!\is_int($value)) {
+                    continue;
+                }
+
+                $lower = $method === QueryMethod::GreaterThanEqual
+                    || $method === QueryMethod::LessThan
+                    || (\in_array($method, [QueryMethod::Between, QueryMethod::NotBetween], true) && $index === 0);
+                $upper = $method === QueryMethod::GreaterThan
+                    || $method === QueryMethod::LessThanEqual
+                    || \in_array($method, [QueryMethod::Between, QueryMethod::NotBetween], true);
+
+                $values[$index] = match (true) {
+                    $value % 1000 === 0 => \intdiv($value, 1000),
+                    $lower => (int) \ceil($value / 1000),
+                    $upper => (int) \floor($value / 1000),
+                    // No stored rate is that large, so equal never matches and notEqual always does.
+                    default => PHP_INT_MAX,
+                };
+            }
+            $query->setValues($values);
+        }
+    }
+
     /** Videos one project may create within ENCODE_PERIOD. */
     public const VIDEO_LIMIT = 10;
 
@@ -321,14 +381,250 @@ abstract class Base extends Action
     }
 
     /**
-     * Playback routes authenticate via a `project` query parameter (see the
-     * `locationAuth` on each SDK method), so every URL a player follows out of a
-     * manifest or timeline has to carry it forward or the next request has no
-     * project context.
+     * The binding a playback request authenticated with, as query parameters.
+     * Players cannot send headers, so every URL they follow out of a manifest or
+     * timeline must carry the same binding: the project the request named, and
+     * the project environment (X-Appwrite-Environment) and impersonated user when
+     * it carried them. The project is the one named, not `$project->getId()`:
+     * under an environment the resolved project is the environment's own, which
+     * is not addressable directly.
+     *
+     * @return array<string, string>
      */
-    protected function withProject(string $uri, Document $project): string
+    protected function binding(Request $request): array
     {
-        return $uri . (\str_contains($uri, '?') ? '&' : '?') . 'project=' . \urlencode($project->getId());
+        $binding = ['project' => $request->getProject()];
+
+        foreach ([
+            'environment' => 'x-appwrite-environment',
+            'impersonateuserid' => 'x-appwrite-impersonate-user-id',
+        ] as $param => $header) {
+            $value = $request->getHeaderLine($header, '');
+            if ($value === '') {
+                $value = $request->getQuery($param, '');
+            }
+            if (\is_string($value) && $value !== '') {
+                $binding[$param] = $value;
+            }
+        }
+
+        return $binding;
+    }
+
+    /**
+     * Appends the request's binding (see binding()) to a URL a player follows.
+     * `updatedAt` is the video document's last write: a fresh playlist emits a
+     * new value and Fastly treats those segment addresses as new objects. Copies
+     * that still carry an older time share the video's Surrogate-Key and are
+     * dropped by purgeVideoSegmentCache.
+     */
+    protected function withProject(string $uri, Request $request, Document $video): string
+    {
+        $query = \http_build_query(
+            $this->binding($request) + ['updatedAt' => $video->getUpdatedAt()],
+            '',
+            '&'
+        );
+
+        return $uri . (\str_contains($uri, '?') ? '&' : '?') . $query;
+    }
+
+    /**
+     * True when the video is world-readable. Shared caches may store a segment
+     * only then: the same URL is 200 for every caller.
+     */
+    protected function isPublicRead(Document $video): bool
+    {
+        return \in_array(
+            Role::any()->toString(),
+            \array_map('strval', $video->getPermissionsByType(PermissionType::Read)),
+            true
+        );
+    }
+
+    /**
+     * Surrogate-Key Fastly stores with every public segment of this video.
+     * One purge of this name drops the whole ladder, including URLs that still
+     * carry an older updatedAt.
+     */
+    public static function videoSurrogateKey(string $projectId, string $videoId): string
+    {
+        return \strtolower('video-' . $projectId . '-' . $videoId);
+    }
+
+    /**
+     * Cache policy for a playback segment whose URL carries the video's updatedAt.
+     *
+     * A world-readable video may sit at a shared cache; the Surrogate-Key is
+     * what one purge uses to drop every copy, including older updatedAt URLs.
+     * Anything else stays private so that cache cannot keep serving the URL
+     * after access is revoked.
+     */
+    protected function cachePlaybackSegment(Response $response, Document $project, Document $video): void
+    {
+        $public = $this->isPublicRead($video);
+        $response->addHeader(
+            'Cache-Control',
+            $public
+                ? 'public, max-age=31536000, immutable'
+                : 'private, max-age=31536000, immutable'
+        );
+        if ($public) {
+            // CORS echoes Origin with credentials; without Vary, Fastly would
+            // reuse the first viewer's origin for every later site.
+            $response
+                ->addHeader('Vary', 'Origin')
+                ->addHeader('Surrogate-Key', self::videoSurrogateKey($project->getId(), $video->getId()));
+        }
+    }
+
+    /**
+     * Conditional write of one document. Locks the row, then updates it only
+     * when every query still matches, so a pending→started claim cannot race
+     * a delete.
+     *
+     * @param array<Query> $queries
+     */
+    public static function updateDocumentIf(
+        Database $dbForProject,
+        string $collection,
+        string $id,
+        array $queries,
+        Document $data
+    ): ?Document {
+        return $dbForProject->skipFilters(
+            fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $id, $queries, $data): ?Document {
+                $current = $dbForProject->getDocument($collection, $id, forUpdate: true);
+                if ($current->isEmpty() || !self::matches($current, $queries)) {
+                    return null;
+                }
+
+                return $dbForProject->updateDocument($collection, $id, $data);
+            }),
+            APP_VIDEOS_SUBQUERIES,
+        );
+    }
+
+    /**
+     * Conditional delete of one document. Same lock as {@see updateDocumentIf}.
+     *
+     * @param array<Query> $queries
+     */
+    public static function deleteDocumentIf(
+        Database $dbForProject,
+        string $collection,
+        string $id,
+        array $queries
+    ): bool {
+        return $dbForProject->skipFilters(
+            fn () => $dbForProject->withTransaction(function () use ($dbForProject, $collection, $id, $queries): bool {
+                $current = $dbForProject->getDocument($collection, $id, forUpdate: true);
+                if ($current->isEmpty() || !self::matches($current, $queries)) {
+                    return false;
+                }
+
+                return $dbForProject->deleteDocument($collection, $id);
+            }),
+            APP_VIDEOS_SUBQUERIES,
+        );
+    }
+
+    /**
+     * Deletes every document matching `$queries` one row at a time.
+     *
+     * @param array<Query> $queries
+     */
+    public static function deleteMatchingDocuments(
+        Database $dbForProject,
+        string $collection,
+        array $queries
+    ): int {
+        return $dbForProject->skipFilters(function () use ($dbForProject, $collection, $queries): int {
+            $deleted = 0;
+
+            while (true) {
+                $documents = $dbForProject->find($collection, [
+                    ...$queries,
+                    Query::limit(1000),
+                ]);
+                if ($documents === []) {
+                    return $deleted;
+                }
+
+                foreach ($documents as $document) {
+                    if ($dbForProject->deleteDocument($collection, $document->getId())) {
+                        $deleted++;
+                    }
+                }
+            }
+        }, APP_VIDEOS_SUBQUERIES);
+    }
+
+    /**
+     * @param array<Query> $queries
+     */
+    private static function matches(Document $document, array $queries): bool
+    {
+        foreach ($queries as $query) {
+            if (!self::match($document, $query)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static function match(Document $document, Query $query): bool
+    {
+        $attribute = $query->getAttribute();
+        $actual = match ($attribute) {
+            '$id' => $document->getId(),
+            '$updatedAt' => $document->getUpdatedAt(),
+            default => $document->getAttribute($attribute),
+        };
+        $values = $query->getValues();
+        $method = $query->getMethod();
+
+        // A document carries its dates with a `T` and an offset, a cutoff from
+        // DateTime::addSeconds() with a space and none. Compared as strings the
+        // two disagree whenever they share a calendar day, so compare instants.
+        if (
+            \in_array($attribute, ['$createdAt', '$updatedAt'], true)
+            && \in_array($method, [QueryMethod::LessThan, QueryMethod::LessThanEqual, QueryMethod::GreaterThan, QueryMethod::GreaterThanEqual], true)
+            && \is_string($actual)
+            && \is_string($values[0] ?? null)
+        ) {
+            $utc = new \DateTimeZone('UTC');
+            $actual = new \DateTime($actual, $utc);
+            $values = [new \DateTime($values[0], $utc)];
+        }
+
+        return match ($method) {
+            QueryMethod::Equal => self::inValues($actual, $values),
+            QueryMethod::NotEqual => !self::inValues($actual, $values),
+            QueryMethod::LessThanEqual => $values !== [] && $actual <= $values[0],
+            QueryMethod::LessThan => $values !== [] && $actual < $values[0],
+            QueryMethod::GreaterThanEqual => $values !== [] && $actual >= $values[0],
+            QueryMethod::GreaterThan => $values !== [] && $actual > $values[0],
+            default => false,
+        };
+    }
+
+    /**
+     * @param array<mixed> $values
+     */
+    private static function inValues(mixed $actual, array $values): bool
+    {
+        foreach ($values as $expected) {
+            if ($actual === $expected) {
+                return true;
+            }
+            if (\is_bool($expected) && (bool) $actual === $expected) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -337,19 +633,29 @@ abstract class Base extends Action
      * Privileged users and API keys skip authorization. Empty → VIDEO_NOT_FOUND.
      * Static so play routes and the shared response-cache hook in
      * `app/controllers/shared/api.php` share the same check.
+     *
+     * The video comes back without its renditions and captions lists unless
+     * `$nested` is set. Only the master manifests read them.
      */
     public static function getAuthorizedVideo(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
-        string $videoId
+        string $videoId,
+        bool $nested = false
     ): Document {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
 
-        $video = ($isAPIKey || $isPrivilegedUser)
+        $read = fn () => ($isAPIKey || $isPrivilegedUser)
             ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
             : $dbForProject->getDocument('videos', $videoId);
+
+        // Every other read skips the list filters, so it neither loads the child
+        // rows nor fills the cache slot the manifests read.
+        $video = $nested
+            ? $read()
+            : $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
 
         if ($video->isEmpty()) {
             throw new Exception(Exception::VIDEO_NOT_FOUND);
@@ -458,11 +764,18 @@ abstract class Base extends Action
         Document $project,
         Document $rendition
     ): void {
-        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()));
+        // The delete reads the row first; skipped, it does not load every segment.
+        $deleted = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->deleteDocument('videosRenditions', $rendition->getId()),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video rendition from DB');
         }
+
+        // The video carries its renditions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $rendition->getAttribute('videoId', ''));
 
         $publisherForDeletes->enqueue(new DeleteMessage(
             project: $project,
@@ -475,7 +788,7 @@ abstract class Base extends Action
      * Enqueues lazy cleanup of a caption's segments and files.
      *
      * The caller must already have removed the caption row with a status-scoped
-     * deleteDocuments so the pending→started claim cannot race past a 409.
+     * deleteDocumentIf so the pending→started claim cannot race past a 409.
      */
     protected function deleteCaption(
         Database $dbForProject,
