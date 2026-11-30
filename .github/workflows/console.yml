@@ -238,6 +238,8 @@ jobs:
       # resolves them again.
       - name: Fingerprint system packages
         id: packages
+        # Before checkout, so the console directory does not exist yet.
+        working-directory: /
         run: echo "hash=$(sha256sum /var/lib/dpkg/status | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
