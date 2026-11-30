@@ -24,7 +24,7 @@ final readonly class ScriptedChecks extends Checks
     }
 
     #[\Override]
-    public function run(Document $app, Document $target, string $track, ?Document $artifact = null, bool $store = true): array
+    public function run(Document $app, Document $target, string $track, ?Document $artifact = null, bool $store = true, bool $contended = false): array
     {
         $this->calls->append([$track, $store]);
 

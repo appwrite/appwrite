@@ -42,11 +42,11 @@ final class GoogleOperationsTest extends TestCase
 
     private const string STALE_EDIT = '07700000000000000001';
 
-    private const string RESUMABLE = self::ENDPOINT . '/resumable/upload/androidpublisher/v3/applications/io.example.app/edits/' . self::EDIT . '/bundles?uploadType=resumable';
+    private const string RESUMABLE = self::ENDPOINT . '/upload/androidpublisher/v3/applications/io.example.app/edits/' . self::EDIT . '/bundles?uploadType=resumable';
 
     private const string SESSION = self::RESUMABLE . '&upload_id=session-new';
 
-    private const string STALE_SESSION = self::ENDPOINT . '/resumable/upload/androidpublisher/v3/applications/io.example.app/edits/' . self::STALE_EDIT . '/bundles?uploadType=resumable&upload_id=session-stale';
+    private const string STALE_SESSION = self::ENDPOINT . '/upload/androidpublisher/v3/applications/io.example.app/edits/' . self::STALE_EDIT . '/bundles?uploadType=resumable&upload_id=session-stale';
 
     private const string COMMIT = self::EDITS . '/' . self::EDIT . ':commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW';
 

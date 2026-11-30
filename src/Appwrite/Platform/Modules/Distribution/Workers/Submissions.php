@@ -177,7 +177,7 @@ class Submissions extends Action
             Span::add('submission.contended', true);
         }
 
-        $this->publishRelease($dbForProject, $release, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $project);
+        $this->publishRelease($dbForProject, $release, (string) ($payload->data[DistributionSubmissions::RELEASE_STATUS] ?? $release->getAttribute('status', '')), $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $project);
     }
 
     /**
@@ -299,6 +299,7 @@ class Submissions extends Action
     private function publishRelease(
         Database $dbForProject,
         Document $release,
+        string $status,
         Event $queueForEvents,
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
@@ -311,7 +312,7 @@ class Submissions extends Action
 
         $current = $dbForProject->getDocument('distributionReleases', $release->getId());
 
-        if ($current->isEmpty() || $current->getAttribute('status') === $release->getAttribute('status')) {
+        if ($current->isEmpty() || $current->getAttribute('status') === $status) {
             return;
         }
 
