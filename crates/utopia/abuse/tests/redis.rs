@@ -770,16 +770,35 @@ async fn nonce_concurrent_claims_admit_exactly_one() {
 
 // ---- Logs (E2E/RedisPoolTest.php) ---------------------------------------------------
 
-/// Deletes every `abuse__*` key, as the PHP test's `clearRedisPoolLogs()` does.
+/// The prefixes of the keys the logs test writes.
+const LOG_KEYS: [&str; 2] = ["abuse__redis-pool-logs-", "abuse__tb-logs"];
+
+/// Deletes the keys the logs test wrote, and only those.
 async fn clear(redis: &mut MultiplexedConnection) {
-    let keys: Vec<String> = redis.keys("abuse__*").await.unwrap();
-    if !keys.is_empty() {
-        let _: () = redis.del(keys).await.unwrap();
+    for prefix in LOG_KEYS {
+        let keys: Vec<String> = redis.keys(format!("{prefix}*")).await.unwrap();
+        if !keys.is_empty() {
+            let _: () = redis.del(keys).await.unwrap();
+        }
     }
 }
 
+/// Logs list every `abuse__*` key, so the test needs a database holding no other: it stops
+/// rather than delete keys it did not write.
+async fn assert_no_foreign_keys(redis: &mut MultiplexedConnection) {
+    let keys: Vec<String> = redis.keys("abuse__*").await.unwrap();
+    let foreign: Vec<&String> = keys.iter().filter(|k| !LOG_KEYS.iter().any(|p| k.starts_with(p))).collect();
+    assert!(
+        foreign.is_empty(),
+        "database 9 holds abuse keys this test did not write ({} of them, e.g. {:?}); run it on a Redis whose database 9 has none",
+        foreign.len(),
+        foreign.first()
+    );
+}
+
 /// testGetLogsSupportsNullableLimit and testGetLogsAppliesOffset, and the token buckets'
-/// logs. They list every `abuse__*` key, so they run alone in database 9.
+/// logs. They list every `abuse__*` key, so they run in database 9 and need it free of other
+/// `abuse__*` keys.
 #[utopia_async::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn redis_pool_logs_list_the_keys() {
@@ -796,6 +815,7 @@ async fn redis_pool_logs_list_the_keys() {
         })
     });
 
+    assert_no_foreign_keys(&mut redis).await;
     clear(&mut redis).await;
     let limit =
         TimeLimit::new("redis-pool-logs-null-limit", 1, 60, time_limit::RedisPool::shared(pool.clone())).unwrap();
