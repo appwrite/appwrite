@@ -52,8 +52,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         id: 'init5-day1-announce',
         typeLabel: 'Blog',
         title: 'Introducing Appwrite Analytics',
-        href: '/init',
-        actionLabel: 'Coming soon',
+        href: '/blog/post/introducing-appwrite-analytics',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day1-product',
