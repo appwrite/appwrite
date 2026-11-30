@@ -184,9 +184,13 @@ export function CreateMonitor({
         ? monitorInputFromForm(form, t)
         : probeInputFromForm(probe)
     createMutation.mutate(input, {
-      onSuccess: () => {
+      onSuccess: (monitor) => {
         toast.success(t('Monitor has been created'))
         onOpenChange(false)
+        void navigate({
+          to: '/projects/$projectId/monitors/$monitorId',
+          params: { projectId, monitorId: monitor.$id },
+        })
       },
       onError: (err: Error) => {
         const message = getErrorMessage(err, t('Failed to create monitor'))

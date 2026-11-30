@@ -333,8 +333,22 @@ async function mockAppwriteApi(
     if (apiPath.endsWith('/specifications'))
       return json(200, { total: 0, specifications: [] })
     if (apiPath === '/monitors/http' && request.method() === 'POST') {
-      created.push(request.postDataJSON())
-      return json(201, { $id: 'monitor000000000000010', type: 'http' })
+      const body = request.postDataJSON()
+      created.push(body)
+      const monitor = {
+        ...usageMonitor(
+          body.monitorId ?? 'monitor000000000000010',
+          body.name,
+          '',
+          0,
+          60,
+        ),
+        type: 'http',
+        rules: [],
+        url: body.url,
+      }
+      monitors.push(monitor)
+      return json(201, monitor)
     }
     if (apiPath === '/monitors/usage' && request.method() === 'POST') {
       const body = request.postDataJSON()
@@ -351,6 +365,13 @@ async function mockAppwriteApi(
       }
       monitors.push(monitor)
       return json(201, monitor)
+    }
+    if (apiPath.startsWith('/monitors/') && request.method() === 'GET') {
+      const monitorId = apiPath.split('/')[2]
+      const monitor = monitors.find(
+        (item) => (item as { $id: string }).$id === monitorId,
+      )
+      if (monitor) return json(200, monitor)
     }
 
     if (apiPath === '/account') return json(200, ACCOUNT)
@@ -512,7 +533,11 @@ test.describe('usage shortcuts (mocked API)', () => {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     await expect.poll(() => created.length).toBe(1)
-    const body = created[0] as { window?: number; rules?: unknown }
+    const body = created[0] as {
+      monitorId?: string
+      window?: number
+      rules?: unknown
+    }
     // One chart bucket is one window: an hour of requests.
     expect(body.window).toBe(3600)
     const rules = JSON.stringify(body.rules)
@@ -520,7 +545,13 @@ test.describe('usage shortcuts (mocked API)', () => {
     expect(rules).toContain('greaterThan')
     expect(rules).toContain(String(nudged))
 
-    // The new monitor's line stays on the chart from now on.
+    // The new monitor's page opens.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/monitors/${body.monitorId}$`),
+    )
+
+    // Back on the chart, the new monitor's line stays from now on.
+    await page.goBack()
     await page.mouse.move(0, 0)
     await expect(
       page.getByRole('link', {
@@ -887,6 +918,7 @@ test.describe('usage shortcuts (mocked API)', () => {
 
     await expect.poll(() => created.length).toBe(1)
     const body = created[0] as {
+      monitorId?: string
       name?: string
       window?: number
       rules?: unknown
@@ -897,6 +929,14 @@ test.describe('usage shortcuts (mocked API)', () => {
     expect(rules).toContain('executions')
     expect(rules).toContain('function')
     expect(rules).toContain(FUNCTION.$id)
+
+    // The new monitor's page opens.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/monitors/${body.monitorId}$`),
+    )
+    await expect(
+      page.getByText('Execution spike · Checkout API').first(),
+    ).toBeVisible()
   })
 
   test('creates an uptime check from a site page', async ({ page }) => {
@@ -924,9 +964,20 @@ test.describe('usage shortcuts (mocked API)', () => {
     await page.getByRole('button', { name: 'Create', exact: true }).click()
 
     await expect.poll(() => created.length).toBe(1)
-    const body = created[0] as { name?: string; url?: string }
+    const body = created[0] as {
+      monitorId?: string
+      name?: string
+      url?: string
+    }
     expect(body.name).toBe('Uptime · Storefront')
     expect(body.url).toBe('https://storefront.appwrite.network')
+
+    // The new monitor's page opens.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/monitors/${body.monitorId}$`),
+    )
+    await expect(page.getByText('Uptime · Storefront').first()).toBeVisible()
+    await attachScreenshot(page, 'site-created')
   })
 
   test('offers no Monitor menu while monitors are off', async ({ page }) => {
