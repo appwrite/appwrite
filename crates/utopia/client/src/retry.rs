@@ -367,6 +367,7 @@ impl Adapter for Retry {
 fn clone_parts(parts: &http::response::Parts) -> http::response::Parts {
     let mut response = Response::builder().status(parts.status).version(parts.version).body(()).unwrap();
     *response.headers_mut() = parts.headers.clone();
+    *response.extensions_mut() = parts.extensions.clone();
     response.into_parts().0
 }
 
@@ -420,5 +421,21 @@ mod tests {
         let err = Response::builder().status(StatusCode::INTERNAL_SERVER_ERROR).body(Bytes::new()).unwrap();
         assert_eq!(backoff.delay(&get, 1, Ok(&bad)), None);
         assert_eq!(backoff.delay(&get, 1, Ok(&err)), None);
+    }
+
+    #[test]
+    fn clone_parts_preserves_extensions() {
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        struct Marker(&'static str);
+
+        let mut response =
+            Response::builder().status(StatusCode::SERVICE_UNAVAILABLE).header(RETRY_AFTER, "1").body(()).unwrap();
+        response.extensions_mut().insert(Marker("from-adapter"));
+        let (parts, ()) = response.into_parts();
+
+        let cloned = clone_parts(&parts);
+        assert_eq!(cloned.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(cloned.headers.get(RETRY_AFTER).unwrap(), "1");
+        assert_eq!(cloned.extensions.get::<Marker>(), Some(&Marker("from-adapter")));
     }
 }
