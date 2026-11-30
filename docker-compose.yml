@@ -1063,6 +1063,7 @@ services:
       - _APP_DISTRIBUTION_SIGNING_JOBS_HOST
       - _APP_DISTRIBUTION_SIGNING_JOBS_SECRET
       - _APP_DISTRIBUTION_IMAGE_ANDROID
+      - _APP_DISTRIBUTION_BUILDS_QUEUE_NAME
   appwrite-worker-databases:
     profiles:
       - separate
