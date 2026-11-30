@@ -1,0 +1,12 @@
+includes:
+    - phpstan-baseline.neon
+
+parameters:
+    level: max
+    scanFiles:
+        - stubs/Hash.php
+    paths:
+        - src
+        - tests
+    excludePaths:
+        - tests/bench

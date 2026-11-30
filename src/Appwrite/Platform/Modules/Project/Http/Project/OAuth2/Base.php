@@ -9,14 +9,19 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
+use Utopia\Client\Client;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\Authorization;
+use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Validator\ArrayList;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
+use Utopia\Validator\Validator;
+use Utopia\Validator\WhiteList;
 
 abstract class Base extends Action
 {
@@ -188,7 +193,79 @@ abstract class Base extends Action
             ];
         }
 
+        $promptValues = static::getPromptValues();
+        if (!empty($promptValues)) {
+            $parameters[] = [
+                '$id' => 'prompt',
+                'name' => 'Prompt',
+                'example' => \json_encode(static::getPromptDefault() ?: [$promptValues[0]]),
+                'hint' => '',
+            ];
+        }
+
         return $parameters;
+    }
+
+    /**
+     * Prompt values the provider accepts in its authorization URL. Providers
+     * that return values get an optional `prompt` param on the update
+     * endpoint and a `prompt` field on the response.
+     *
+     * @return array<int, string> e.g. ['none', 'consent']
+     */
+    public static function getPromptValues(): array
+    {
+        return [];
+    }
+
+    /**
+     * Prompt values used when none are configured.
+     *
+     * @return array<int, string>
+     */
+    public static function getPromptDefault(): array
+    {
+        return [];
+    }
+
+    /**
+     * Maximum number of prompt values the provider accepts together.
+     */
+    public static function getPromptLimit(): int
+    {
+        return \count(static::getPromptValues());
+    }
+
+    public static function getPromptDescription(): string
+    {
+        $meanings = [
+            'none' => '"none" means: don\'t display any authentication or consent screens.',
+            'login' => '"login" means: prompt the user to re-authenticate.',
+            'consent' => '"consent" means: prompt the user for consent.',
+            'select_account' => '"select_account" means: prompt the user to select an account.',
+            'create' => '"create" means: prompt the user to sign up.',
+        ];
+
+        $description = 'Array of ' . static::getProviderLabel() . ' OAuth2 prompt values.';
+        if (\in_array('none', static::getPromptValues()) && static::getPromptLimit() > 1) {
+            $description .= ' If "none" is included, it must be the only element.';
+        }
+
+        foreach (static::getPromptValues() as $value) {
+            $description .= ' ' . $meanings[$value];
+        }
+
+        return $description . ' Pass an empty array to use the ' . static::getProviderLabel() . ' default.';
+    }
+
+    public static function getPromptValidator(): Validator
+    {
+        return new Nullable(new ArrayList(new WhiteList(static::getPromptValues(), true), static::getPromptLimit()));
+    }
+
+    public static function getPromptEnum(): Enum
+    {
+        return new Enum(name: 'ProjectOAuth2' . static::getProviderLabel() . 'Prompt');
     }
 
     /**
@@ -257,13 +334,21 @@ abstract class Base extends Action
             ))
             ->param(static::getClientIdParamName(), null, new Nullable(new Text(256, 0)), static::getClientIdDescription(), optional: true)
             ->param(static::getClientSecretParamName(), null, new Nullable(new Text(512, 0)), static::getClientSecretDescription(), optional: true)
-            ->param('enabled', null, new Nullable(new Boolean()), 'OAuth2 sign-in method status. Set to true to enable new session creation. Setting to true will trigger end-to-end credentials validation, and will throw if the credentials are invalid.', true)
+            ->param('enabled', null, new Nullable(new Boolean()), 'OAuth2 sign-in method status. Set to true to enable new session creation. Setting to true will trigger end-to-end credentials validation, and will throw if the credentials are invalid.', true);
+
+        $prompt = !empty(static::getPromptValues());
+        if ($prompt) {
+            $this->param('prompt', null, static::getPromptValidator(), static::getPromptDescription(), optional: true, enum: static::getPromptEnum());
+        }
+
+        $this
             ->inject('response')
             ->inject('dbForPlatform')
             ->inject('project')
             ->inject('authorization')
             ->inject('queueForEvents')
-            ->callback($this->action(...));
+            ->inject('clientForOAuth2')
+            ->callback($prompt ? $this->updateWithPrompt(...) : $this->action(...));
     }
 
     /**
@@ -292,6 +377,7 @@ abstract class Base extends Action
             'yandex' => Yandex\Update::class,
             'x' => X\Update::class,
             'wordpress' => WordPress\Update::class,
+            'webflow' => Webflow\Update::class,
             'twitch' => Twitch\Update::class,
             'stripe' => Stripe\Update::class,
             'spotify' => Spotify\Update::class,
@@ -301,6 +387,21 @@ abstract class Base extends Action
             'salesforce' => Salesforce\Update::class,
             'yahoo' => Yahoo\Update::class,
             'huggingface' => HuggingFace\Update::class,
+            'instagram' => Instagram\Update::class,
+            'patreon' => Patreon\Update::class,
+            'strava' => Strava\Update::class,
+            'vk' => VK\Update::class,
+            'netlify' => Netlify\Update::class,
+            'clerk' => Clerk\Update::class,
+            'supabase' => Supabase\Update::class,
+            'railway' => Railway\Update::class,
+            'reddit' => Reddit\Update::class,
+            'vercel' => Vercel\Update::class,
+            'atlassian' => Atlassian\Update::class,
+            'line' => Line\Update::class,
+            'linear' => Linear\Update::class,
+            'roblox' => Roblox\Update::class,
+            'workos' => WorkOS\Update::class,
             'linkedin' => Linkedin\Update::class,
             'disqus' => Disqus\Update::class,
             'amazon' => Amazon\Update::class,
@@ -321,9 +422,13 @@ abstract class Base extends Action
             'kick' => Kick\Update::class,
             'kakao' => Kakao\Update::class,
             'tiktok' => TikTok\Update::class,
+            'naver' => Naver\Update::class,
             'apple' => Apple\Update::class,
             'microsoft' => Microsoft\Update::class,
             'resend' => Resend\Update::class,
+            'bird' => Bird\Update::class,
+            'vipps' => Vipps\Update::class,
+            'vippsSandbox' => VippsSandbox\Update::class,
         ];
     }
 
@@ -340,12 +445,29 @@ abstract class Base extends Action
         $providerId = static::getProviderId();
         $oAuthProviders = $project->getAttribute('oAuthProviders', []);
 
-        return new Document([
+        $document = new Document([
             '$id' => $providerId,
             'enabled' => $oAuthProviders[$providerId . 'Enabled'] ?? false,
             static::getClientIdParamName() => $oAuthProviders[$providerId . 'Appid'] ?? '',
             static::getClientSecretParamName() => '',
         ]);
+
+        if (!empty(static::getPromptValues())) {
+            $document->setAttribute('prompt', $this->decodeStoredSecret($project)['prompt'] ?? static::getPromptDefault());
+        }
+
+        return $document;
+    }
+
+    /**
+     * Throw when "none" is combined with other prompt values, since it means
+     * no screens at all.
+     */
+    protected function validatePrompt(?array $prompt): void
+    {
+        if ($prompt !== null && \in_array('none', $prompt) && \count($prompt) > 1) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'When "none" is used as a prompt value, it must be the only element in the array.');
+        }
     }
 
     /**
@@ -363,6 +485,41 @@ abstract class Base extends Action
 
         $decoded = \json_decode($stored, true);
         return \is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * A secret stored as JSON with a `clientSecret` key counts only when that
+     * key is set. Other secrets, plain or JSON (Apple), count when not empty.
+     */
+    protected function hasClientSecret(string $secret): bool
+    {
+        $decoded = \json_decode($secret, true);
+        if (\is_array($decoded) && \array_key_exists('clientSecret', $decoded)) {
+            return !empty($decoded['clientSecret']);
+        }
+
+        return !empty($secret);
+    }
+
+    /**
+     * The stored client secret is write-only, so it is only kept while every
+     * endpoint it is sent to stays the same. Changing one requires the secret
+     * again.
+     *
+     * @param array<string, mixed> $existing Decoded stored secret.
+     * @param array<string, ?string> $endpoints Stored key => new value, null when not provided.
+     */
+    protected function requireSecretOnEndpointChange(?string $clientSecret, array $existing, array $endpoints): void
+    {
+        if (!\is_null($clientSecret) || empty($existing['clientSecret'] ?? '')) {
+            return;
+        }
+
+        foreach ($endpoints as $key => $value) {
+            if (!\is_null($value) && $value !== ($existing[$key] ?? '')) {
+                throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Param "' . static::getClientSecretParamName() . '" is required when changing the provider endpoint.');
+            }
+        }
     }
 
     /**
@@ -389,6 +546,7 @@ abstract class Base extends Action
         Document $project,
         Database $dbForPlatform,
         Authorization $authorization,
+        Client $clientForOAuth2,
         ?string $clientId,
         ?string $clientSecret,
         ?bool $enabled,
@@ -446,12 +604,12 @@ abstract class Base extends Action
 
         if ($enabled === true || $implicitEnable) {
             try {
-                if (empty($oAuthProviders[$appIdKey]) || empty($oAuthProviders[$appSecretKey])) {
+                if (empty($oAuthProviders[$appIdKey]) || !$this->hasClientSecret($oAuthProviders[$appSecretKey] ?? '')) {
                     throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Client ID and Client Secret are required when enabling OAuth2 provider.');
                 }
 
                 $providerClass = static::getProviderClass();
-                $providerInstance = new $providerClass(appId: $oAuthProviders[$appIdKey], appSecret: $oAuthProviders[$appSecretKey], callback: '', state: [], scopes: []);
+                $providerInstance = new $providerClass(client: $clientForOAuth2, appId: $oAuthProviders[$appIdKey], appSecret: $oAuthProviders[$appSecretKey], callback: '', state: [], scopes: []);
 
                 // E2E integration check
                 if (\method_exists($providerInstance, 'verifyCredentials')) {
@@ -484,14 +642,58 @@ abstract class Base extends Action
         Database $dbForPlatform,
         Document $project,
         Authorization $authorization,
-        QueueEvent $queueForEvents
+        QueueEvent $queueForEvents,
+        Client $clientForOAuth2
     ): void {
-        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientId, $clientSecret, $enabled);
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $clientSecret, $enabled);
 
         $queueForEvents->setParam('providerId', static::getProviderId());
 
         // Reuse buildReadResponse to keep PATCH/GET shapes identical and
         // guarantee the clientSecret is write-only on every response path.
+        $response->dynamic($this->buildReadResponse($project), static::getResponseModel());
+    }
+
+    /**
+     * Callback for providers with prompt values. Stores the client secret and
+     * prompt as JSON `{"clientSecret": "...", "prompt": [...]}`, reading a
+     * secret stored before prompt support as a plain client secret.
+     */
+    public function updateWithPrompt(
+        ?string $clientId,
+        ?string $clientSecret,
+        ?bool $enabled,
+        ?array $prompt,
+        Response $response,
+        Database $dbForPlatform,
+        Document $project,
+        Authorization $authorization,
+        QueueEvent $queueForEvents,
+        Client $clientForOAuth2
+    ): void {
+        $providerId = static::getProviderId();
+        $queueForEvents->setParam('providerId', $providerId);
+
+        $this->validatePrompt($prompt);
+
+        $encodedSecret = null;
+        if (!\is_null($clientSecret) || !\is_null($prompt)) {
+            $storedRaw = $project->getAttribute('oAuthProviders', [])[$providerId . 'Secret'] ?? '';
+            $existing = $this->decodeStoredSecret($project);
+            if (!empty($storedRaw) && empty($existing)) {
+                $existing = ['clientSecret' => $storedRaw];
+            }
+
+            $secret = [
+                'clientSecret' => $clientSecret ?? ($existing['clientSecret'] ?? ''),
+                'prompt' => $prompt ?? ($existing['prompt'] ?? []),
+            ];
+
+            $encodedSecret = \json_encode($secret);
+        }
+
+        $project = $this->persistCredentials($project, $dbForPlatform, $authorization, $clientForOAuth2, $clientId, $encodedSecret, $enabled);
+
         $response->dynamic($this->buildReadResponse($project), static::getResponseModel());
     }
 }

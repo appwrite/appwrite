@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Network\Validators;
 
 use Appwrite\Network\Validator\Origin;
+use Appwrite\Network\Validator\Redirect;
 use PHPUnit\Framework\TestCase;
 
 final class OriginTest extends TestCase
@@ -208,5 +209,90 @@ final class OriginTest extends TestCase
         $this->assertSame(['appwrite-callback-456'], $validator->getAllowedSchemes());
         $this->assertEquals(true, $validator->isValid('appwrite-callback-456://'));
         $this->assertEquals(false, $validator->isValid('exp://'));
+    }
+
+    public function testHttpAuthority(): void
+    {
+        $validator = new Origin(
+            allowedHostnames: ['appwrite.io', 'localhost'],
+            allowedSchemes: ['exp', 'appwrite-callback-123']
+        );
+
+        $this->assertTrue($validator->isValid('https://appwrite.io'));
+        $this->assertTrue($validator->isValid('http://appwrite.io'));
+        $this->assertTrue($validator->isValid('http://appwrite.io:80'));
+        $this->assertTrue($validator->isValid('https://appwrite.io/reset'));
+        $this->assertTrue($validator->isValid('https://appwrite.io/reset?next=1'));
+        $this->assertTrue($validator->isValid('https://appwrite.io:443/reset?next=1#ok'));
+        $this->assertTrue($validator->isValid('http://localhost:3000/callback'));
+        $this->assertTrue($validator->isValid('https://appwrite.io/@account/reset'));
+        $this->assertTrue($validator->isValid('exp://'));
+        $this->assertTrue($validator->isValid('exp://index'));
+        $this->assertTrue($validator->isValid('appwrite-callback-123://'));
+        $this->assertTrue($validator->isValid('appwrite-callback-123://com.company.appname'));
+
+        $this->assertFalse($validator->isValid('https://other.example' . '\\' . '@appwrite.io/reset'));
+        $this->assertFalse($validator->isValid('https://other.example' . '\\\\' . 'appwrite.io/reset'));
+        $this->assertFalse($validator->isValid('https://other.example/' . '\\' . 'appwrite.io/reset'));
+        $this->assertFalse($validator->isValid('http://user@appwrite.io'));
+        $this->assertFalse($validator->isValid('https://user:pass@appwrite.io/reset'));
+        $this->assertFalse($validator->isValid('http://127.0.0.1@localhost'));
+        $this->assertFalse($validator->isValid("https://appwrite.io\t.other.example"));
+        $this->assertFalse($validator->isValid("https://appwrite.io\n.other.example"));
+        $this->assertFalse($validator->isValid("https://appwrite.io\r.other.example"));
+    }
+
+    public function testRequireHttps(): void
+    {
+        $validator = new Origin(
+            allowedHostnames: ['appwrite.io', 'localhost'],
+            allowedSchemes: ['exp'],
+            requireHttps: true,
+        );
+
+        $this->assertTrue($validator->isValid('https://appwrite.io'));
+        $this->assertTrue($validator->isValid('https://appwrite.io:8443/callback'));
+        $this->assertTrue($validator->isValid('http://localhost:3000/callback'));
+        $this->assertTrue($validator->isValid('http://127.0.0.1:3000'));
+        $this->assertTrue($validator->isValid('http://[::1]:3000'));
+        $this->assertTrue($validator->isValid('exp://index'));
+
+        // Subdomains of localhost are loopback too, once allowed
+        $validator->setAllowedHostnames(['appwrite.io', 'localhost', 'my_app.localhost', 'localhost.appwrite.io']);
+        $this->assertTrue($validator->isValid('http://my_app.localhost:3000'));
+        $this->assertFalse($validator->isValid('http://other.localhost:3000'));
+        $this->assertStringNotContainsString('only accepts https', $validator->getDescription());
+        $this->assertFalse($validator->isValid('http://localhost.appwrite.io'));
+        $this->assertStringContainsString('only accepts https', $validator->getDescription());
+        $this->assertFalse($validator->isValid('http://my_app.localhost.'));
+        $validator->setAllowedHostnames(['appwrite.io', 'localhost']);
+
+        $this->assertFalse($validator->isValid('http://appwrite.io'));
+        $this->assertFalse($validator->isValid('http://appwrite.io/callback?next=1'));
+        $this->assertStringContainsString('https://appwrite.io', $validator->getDescription());
+
+        // The description of a later origin isn't left over from a refused http one
+        $this->assertFalse($validator->isValid('https://example.com'));
+        $this->assertStringNotContainsString('only accepts https', $validator->getDescription());
+
+        // Loopback is exempt from the https rule, not from the allow list
+        $validator = new Origin(
+            allowedHostnames: ['appwrite.io'],
+            allowedSchemes: [],
+            requireHttps: true,
+        );
+        $this->assertFalse($validator->isValid('http://localhost:3000'));
+
+        $redirect = new Redirect(
+            allowedHostnames: ['appwrite.io'],
+            allowedSchemes: [],
+            requireHttps: true,
+        );
+        $this->assertTrue($redirect->isValid('https://appwrite.io/success'));
+        $this->assertFalse($redirect->isValid('http://appwrite.io/success'));
+        $this->assertStringContainsString('only redirects to https', $redirect->getDescription());
+
+        $redirect->setAllowedHostnames(['appwrite.io', 'my_app.localhost']);
+        $this->assertTrue($redirect->isValid('http://my_app.localhost:3000/success'));
     }
 }

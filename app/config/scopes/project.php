@@ -5,12 +5,12 @@ return [
     // Project
     "project.read" => [
         "description" =>
-            "Access to read project\'s information",
+            "Access to read project's information",
         "category" => "Project",
     ],
     "project.write" => [
         "description" =>
-            "Access to update project\'s information",
+            "Access to update project's information",
         "category" => "Project",
     ],
     'usage.read' => [
@@ -21,84 +21,94 @@ return [
     // manage project keys through the Organization API (organization.projects.keys.*)
     "keys.read" => [
         "description" =>
-            "Access to read project\'s keys",
+            "Access to read project's keys",
         "category" => "Project",
     ],
     "keys.write" => [
         "description" =>
-            "Access to create, update, and delete project\'s keys",
+            "Access to create, update, and delete project's keys",
         "category" => "Project",
     ],
     "platforms.read" => [
         "description" =>
-            "Access to read project\'s platforms",
+            "Access to read project's platforms",
         "category" => "Project",
     ],
     "platforms.write" => [
         "description" =>
-            "Access to create, update, and delete project\'s platforms",
+            "Access to create, update, and delete project's platforms",
         "category" => "Project",
     ],
     "mocks.read" => [
         "description" =>
-            "Access to read project\'s mocks",
+            "Access to read project's mocks",
         "category" => "Project",
     ],
     "mocks.write" => [
         "description" =>
-            "Access to create, update, and delete project\'s mocks",
+            "Access to create, update, and delete project's mocks",
         "category" => "Project",
     ],
     "policies.read" => [
         "description" =>
-            "Access to read project\'s policies. Replaced by \'project.policies.read\' for more granular control",
+            "Access to read project's policies. Replaced by 'project.policies.read' for more granular control",
         "category" => "Project",
         'deprecated' => true,
     ],
     "policies.write" => [
         "description" =>
-            "Access to update project\'s policies. Replaces by \'project.policies.write\' for more granular control",
+            "Access to update project's policies. Replaces by 'project.policies.write' for more granular control",
         "category" => "Project",
         'deprecated' => true,
     ],
     "project.policies.read" => [
         "description" =>
-            "Access to read project\'s policies",
+            "Access to read project's policies",
         "category" => "Project",
     ],
     "project.policies.write" => [
         "description" =>
-            "Access to update project\'s policies",
+            "Access to update project's policies",
+        "category" => "Project",
+    ],
+    "project.videos.profiles.read" => [
+        "description" =>
+            "Access to read the project's video encode profiles",
+        "category" => "Project",
+    ],
+    "project.videos.profiles.write" => [
+        "description" =>
+            "Access to create, update, and delete the project's video encode profiles",
         "category" => "Project",
     ],
     "project.oauth2.read" => [
         "description" =>
-            "Access to read project\'s OAuth2 configuration.",
+            "Access to read project's OAuth2 configuration.",
         "category" => "Project",
     ],
     "project.oauth2.write" => [
         "description" =>
-            "Access to update project\'s OAuth2 configuration.",
+            "Access to update project's OAuth2 configuration.",
         "category" => "Project",
     ],
     "templates.read" => [
         "description" =>
-            "Access to read project\'s templates",
+            "Access to read project's templates",
         "category" => "Project",
     ],
     "templates.write" => [
         "description" =>
-            "Access to create, update, and delete project\'s templates",
+            "Access to create, update, and delete project's templates",
         "category" => "Project",
     ],
     "stages.read" => [
         "description" =>
-            "Access to read project\'s stages",
+            "Access to read project's stages",
         "category" => "Project",
     ],
     "stages.write" => [
         "description" =>
-            "Access to update project\'s stages",
+            "Access to update project's stages",
         "category" => "Project",
     ],
 
@@ -407,6 +417,22 @@ return [
             "Access to create, update, and delete webhooks",
         'category' => 'Other',
     ],
+    'monitors.read' => [
+        'description' => 'Access to read monitors',
+        'category' => 'Other',
+    ],
+    'monitors.write' => [
+        'description' => 'Access to create, update, and delete monitors',
+        'category' => 'Other',
+    ],
+    'alerts.read' => [
+        'description' => 'Access to read the alerts monitors raise',
+        'category' => 'Other',
+    ],
+    'alerts.write' => [
+        'description' => 'Access to acknowledge the alerts monitors raise',
+        'category' => 'Other',
+    ],
     'locale.read' => [
         'description' => 'Access to use Locale service',
         'category' => 'Other',
@@ -415,13 +441,20 @@ return [
         'description' => 'Access to use Avatars service',
         'category' => 'Other',
     ],
+    'avatars.write' => [
+        'description' => 'Access to update and delete the user photo',
+        'category' => 'Other',
+    ],
     'health.read' => [
         'description' => 'Access to use Health service',
         'category' => 'Other',
     ],
+    // The Assistant endpoint is gone, but OAuth2 clients registered with this scope
+    // (e.g. the ChatGPT app) still request it, so it must stay a known scope.
     'assistant.read' => [
-        'description' => 'Access to use Assistant service',
+        'description' => 'Access to use Assistant service. This scope is deprecated, the Assistant service has been removed.',
         'category' => 'Other',
+        'deprecated' => true,
     ],
     'migrations.read' => [
         'description' => 'Access to read migrations',
@@ -467,6 +500,15 @@ return [
         'description' => 'Access to delete reports under Advisor service.',
         'category' => 'Advisor',
     ],
+    // Reviews
+    'reviews.read' => [
+        'description' => 'Access to read code review repositories and reviews.',
+        'category' => 'Reviews',
+    ],
+    'reviews.write' => [
+        'description' => 'Access to turn code review on and off for repositories.',
+        'category' => 'Reviews',
+    ],
     'presences.read' => [
         'description' => 'Access to read your project\'s presences',
         'category' => 'Presences',
@@ -474,5 +516,19 @@ return [
     'presences.write' => [
         'description' => 'Access to create, update, and delete your project\'s presences',
         'category' => 'Presences',
+    ],
+
+    // Videos
+    'videos.play' => [
+        'description' => 'Access to play your project\'s video streams and related media',
+        'category' => 'Videos',
+    ],
+    'videos.read' => [
+        'description' => 'Access to read your project\'s video content',
+        'category' => 'Videos',
+    ],
+    'videos.write' => [
+        'description' => 'Access to create, update, and delete your project\'s video content',
+        'category' => 'Videos',
     ],
 ];

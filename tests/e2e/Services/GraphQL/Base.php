@@ -3,9 +3,10 @@
 namespace Tests\E2E\Services\GraphQL;
 
 use CURLFile;
-use Utopia\Command;
-use Utopia\Console;
-use Utopia\Image\Image;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
+use Utopia\Image\Canvas;
+use Utopia\Image\Format;
 
 trait Base
 {
@@ -504,10 +505,9 @@ trait Base
         $this->assertEquals('image/png', $file['headers']['content-type']);
         $this->assertNotEmpty($file['body']);
 
-        $image = new Image($file['body']);
         $dimensions = \getimagesizefromstring($file['body']);
 
-        $this->assertNotEmpty($image->output('png'));
+        $this->assertNotEmpty((new Canvas($file['body']))->encode(Format::Png));
         $this->assertIsArray($dimensions);
         $this->assertSame(100, $dimensions[0]);
         $this->assertSame(100, $dimensions[1]);
@@ -1192,8 +1192,8 @@ trait Base
                 }';
 
             case self::GET_DOCUMENT:
-                return 'query getDocument($databaseId: String!, $collectionId: String!, $documentId: String!) {
-                    databasesGetDocument(databaseId: $databaseId, collectionId: $collectionId, documentId: $documentId) {
+                return 'query getDocument($databaseId: String!, $collectionId: String!, $documentId: String!, $queries: [String!] = []) {
+                    databasesGetDocument(databaseId: $databaseId, collectionId: $collectionId, documentId: $documentId, queries: $queries) {
                         _id
                         _collectionId
                         _permissions
@@ -1201,8 +1201,8 @@ trait Base
                     }
                 }';
             case self::GET_DOCUMENTS:
-                return 'query listDocuments($databaseId: String!, $collectionId: String!){
-                    databasesListDocuments(databaseId: $databaseId, collectionId: $collectionId) {
+                return 'query listDocuments($databaseId: String!, $collectionId: String!, $queries: [String!] = []) {
+                    databasesListDocuments(databaseId: $databaseId, collectionId: $collectionId, queries: $queries) {
                         total
                         documents {
                             _id
@@ -1210,7 +1210,7 @@ trait Base
                             _permissions
                             data
                         }
-                    }   
+                    }
                 }';
             case self::CREATE_DOCUMENT:
                 return 'mutation createDocument($databaseId: String!, $collectionId: String!, $documentId: String!, $data: Json!, $permissions: [String!]){
@@ -1244,8 +1244,8 @@ trait Base
                     }
                 }';
             case self::GET_ROW:
-                return 'query getRow($databaseId: String!, $tableId: String!, $rowId: String!) {
-                    tablesDBGetRow(databaseId: $databaseId, tableId: $tableId, rowId: $rowId) {
+                return 'query getRow($databaseId: String!, $tableId: String!, $rowId: String!, $queries: [String!] = []) {
+                    tablesDBGetRow(databaseId: $databaseId, tableId: $tableId, rowId: $rowId, queries: $queries) {
                         _id
                         _tableId
                         _permissions
@@ -3373,7 +3373,7 @@ trait Base
     protected function packageFunction(string $function): CURLFile
     {
         $folderPath = realpath(__DIR__ . '/../../../resources/functions') . "/$function";
-        $tarPath = "$folderPath/code.tar.gz";
+        $tarPath = \sys_get_temp_dir() . '/appwrite-function-' . $function . '-' . \getmypid() . '-' . \uniqid('', true) . '.tar.gz';
 
         $tar = (new Command('tar'))
             ->option('--exclude', 'code.tar.gz')
@@ -3387,6 +3387,12 @@ trait Base
         if (filesize($tarPath) > 1024 * 1024 * 5) {
             throw new \Exception('Code package is too large. Use the chunked upload method instead.');
         }
+
+        register_shutdown_function(static function () use ($tarPath) {
+            if (\is_file($tarPath)) {
+                @\unlink($tarPath);
+            }
+        });
 
         return new CURLFile($tarPath, 'application/x-gzip', \basename($tarPath));
     }

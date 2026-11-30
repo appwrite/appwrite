@@ -2,7 +2,9 @@
 
 namespace Appwrite\Utopia\Database;
 
+use Utopia\Database\Exception\Query as QueryException;
 use Utopia\Database\Query;
+use Utopia\Query\Method;
 
 /**
  * RuntimeQuery handles real-time query filtering for Appwrite's Realtime subscriptions.
@@ -13,23 +15,25 @@ class RuntimeQuery extends Query
 {
     public const ALLOWED_QUERIES = [
         // Equality & comparison
-        Query::TYPE_EQUAL,
-        Query::TYPE_NOT_EQUAL,
-        Query::TYPE_LESSER,
-        Query::TYPE_LESSER_EQUAL,
-        Query::TYPE_GREATER,
-        Query::TYPE_GREATER_EQUAL,
+        Method::Equal,
+        Method::NotEqual,
+        Method::LessThan,
+        Method::LessThanEqual,
+        Method::GreaterThan,
+        Method::GreaterThanEqual,
+        Method::Between,
+        Method::NotBetween,
 
         // Null checks
-        Query::TYPE_IS_NULL,
-        Query::TYPE_IS_NOT_NULL,
+        Method::IsNull,
+        Method::IsNotNull,
 
         // Recursive checks
-        Query::TYPE_AND,
-        Query::TYPE_OR,
+        Method::And,
+        Method::Or,
 
         // Special: select("*") means "listen to all events"
-        Query::TYPE_SELECT
+        Method::Select
     ];
 
     /**
@@ -40,7 +44,7 @@ class RuntimeQuery extends Query
      */
     public static function isSelectAll(Query $query): bool
     {
-        if ($query->getMethod() !== Query::TYPE_SELECT) {
+        if ($query->getMethod() !== Method::Select) {
             return false;
         }
 
@@ -52,16 +56,16 @@ class RuntimeQuery extends Query
      * Validates a select query - only select("*") is allowed in Realtime
      *
      * @param Query $query
-     * @throws \InvalidArgumentException
+     * @throws QueryException
      */
     public static function validateSelectQuery(Query $query): void
     {
-        if ($query->getMethod() !== Query::TYPE_SELECT) {
+        if ($query->getMethod() !== Method::Select) {
             return;
         }
 
         if (!self::isSelectAll($query)) {
-            throw new \InvalidArgumentException(
+            throw new QueryException(
                 'Only select("*") is allowed in Realtime queries. select("*") means "listen to all events".'
             );
         }
@@ -74,7 +78,7 @@ class RuntimeQuery extends Query
      * @param array<Query> $queries
      * @return array Compiled query structure with 'type' key
      */
-    public static function compile(array $queries): array
+    public static function prepare(array $queries): array
     {
         if (empty($queries)) {
             return ['type' => 'selectAll'];
@@ -82,7 +86,7 @@ class RuntimeQuery extends Query
 
         // Check for select("*") upfront
         foreach ($queries as $query) {
-            if ($query->getMethod() === Query::TYPE_SELECT) {
+            if ($query->getMethod() === Method::Select) {
                 $values = $query->getValues();
                 if (count($values) === 1 && $values[0] === '*') {
                     return ['type' => 'selectAll'];
@@ -116,14 +120,14 @@ class RuntimeQuery extends Query
     {
         $method = $query->getMethod();
 
-        if ($method === Query::TYPE_AND) {
+        if ($method === Method::And) {
             return [
                 'op' => 'AND',
                 'conditions' => array_map([self::class, 'compileCondition'], $query->getValues()),
             ];
         }
 
-        if ($method === Query::TYPE_OR) {
+        if ($method === Method::Or) {
             return [
                 'op' => 'OR',
                 'conditions' => array_map([self::class, 'compileCondition'], $query->getValues()),
@@ -228,7 +232,7 @@ class RuntimeQuery extends Query
 
         // Inlined comparisons - no closures, no method calls
         switch ($op) {
-            case Query::TYPE_EQUAL:
+            case Method::Equal:
                 foreach ($targets as $target) {
                     if ($value === $target) {
                         return true;
@@ -236,7 +240,7 @@ class RuntimeQuery extends Query
                 }
                 return false;
 
-            case Query::TYPE_NOT_EQUAL:
+            case Method::NotEqual:
                 foreach ($targets as $target) {
                     if ($value === $target) {
                         return false;
@@ -244,7 +248,7 @@ class RuntimeQuery extends Query
                 }
                 return true;
 
-            case Query::TYPE_LESSER:
+            case Method::LessThan:
                 foreach ($targets as $target) {
                     if ($value < $target) {
                         return true;
@@ -252,7 +256,7 @@ class RuntimeQuery extends Query
                 }
                 return false;
 
-            case Query::TYPE_LESSER_EQUAL:
+            case Method::LessThanEqual:
                 foreach ($targets as $target) {
                     if ($value <= $target) {
                         return true;
@@ -260,7 +264,7 @@ class RuntimeQuery extends Query
                 }
                 return false;
 
-            case Query::TYPE_GREATER:
+            case Method::GreaterThan:
                 foreach ($targets as $target) {
                     if ($value > $target) {
                         return true;
@@ -268,7 +272,7 @@ class RuntimeQuery extends Query
                 }
                 return false;
 
-            case Query::TYPE_GREATER_EQUAL:
+            case Method::GreaterThanEqual:
                 foreach ($targets as $target) {
                     if ($value >= $target) {
                         return true;
@@ -276,10 +280,18 @@ class RuntimeQuery extends Query
                 }
                 return false;
 
-            case Query::TYPE_IS_NULL:
+            case Method::Between:
+                // Inclusive on both ends, like SQL BETWEEN; null never matches
+                return \count($targets) === 2 && $value !== null && $value >= $targets[0] && $value <= $targets[1];
+
+            case Method::NotBetween:
+                // SQL NULL NOT BETWEEN evaluates to NULL, so null never matches either
+                return \count($targets) === 2 && $value !== null && ($value < $targets[0] || $value > $targets[1]);
+
+            case Method::IsNull:
                 return $value === null;
 
-            case Query::TYPE_IS_NOT_NULL:
+            case Method::IsNotNull:
                 return $value !== null;
 
             default:

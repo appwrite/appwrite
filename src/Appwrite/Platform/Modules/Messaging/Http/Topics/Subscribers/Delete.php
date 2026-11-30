@@ -4,12 +4,17 @@ namespace Appwrite\Platform\Modules\Messaging\Http\Topics\Subscribers;
 
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Response;
+use Utopia\Console\Console;
 use Utopia\Database\Database;
+use Utopia\Database\Document;
+use Utopia\Database\Exception\Limit as LimitException;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
@@ -50,16 +55,18 @@ class Delete extends Action
                 ],
                 contentType: ContentType::NONE
             ))
-            ->param('topicId', '', fn (Database $dbForProject) => new UID($dbForProject->getAdapter()->getMaxUIDLength()), 'Topic ID. The topic ID subscribed to.', false, ['dbForProject'])
-            ->param('subscriberId', '', fn (Database $dbForProject) => new UID($dbForProject->getAdapter()->getMaxUIDLength()), 'Subscriber ID.', false, ['dbForProject'])
+            ->param('topicId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Topic ID. The topic ID subscribed to.', false, ['dbForProject'])
+            ->param('subscriberId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Subscriber ID.', false, ['dbForProject'])
             ->inject('queueForEvents')
             ->inject('dbForProject')
             ->inject('authorization')
             ->inject('response')
+            ->inject('project')
+            ->inject('mqtt')
             ->callback($this->action(...));
     }
 
-    public function action(string $topicId, string $subscriberId, Event $queueForEvents, Database $dbForProject, Authorization $authorization, Response $response)
+    public function action(string $topicId, string $subscriberId, Event $queueForEvents, Database $dbForProject, Authorization $authorization, Response $response, Document $project, Mqtt $mqtt)
     {
         $topic = $authorization->skip(fn () => $dbForProject->getDocument('topics', $topicId));
 
@@ -75,8 +82,6 @@ class Delete extends Action
 
         $target = $dbForProject->getDocument('targets', $subscriber->getAttribute('targetId'));
 
-        $dbForProject->deleteDocument('subscribers', $subscriberId);
-
         $totalAttribute = match ($target->getAttribute('providerType')) {
             MESSAGE_TYPE_EMAIL => 'emailTotal',
             MESSAGE_TYPE_SMS => 'smsTotal',
@@ -84,15 +89,42 @@ class Delete extends Action
             default => throw new Exception(Exception::TARGET_PROVIDER_INVALID_TYPE),
         };
 
-        $authorization->skip(fn () => $dbForProject->skipFilters(
-            fn () => $dbForProject->decreaseDocumentAttribute(
-                'topics',
-                $topicId,
-                $totalAttribute,
-                min: 0
-            ),
-            APP_TOPICS_SUBQUERIES
-        ));
+        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $subscriberId, $topicId, $totalAttribute) {
+            // Only the request that removed the row uncounts it, so concurrent deletes count once
+            if (!$dbForProject->deleteDocument('subscribers', $subscriberId)) {
+                return;
+            }
+
+            try {
+                $authorization->skip(fn () => $dbForProject->skipFilters(
+                    fn () => $dbForProject->decreaseDocumentAttribute(
+                        'topics',
+                        $topicId,
+                        $totalAttribute,
+                        min: 0
+                    ),
+                    APP_TOPICS_SUBQUERIES
+                ));
+            } catch (LimitException) {
+                // Already 0 after drift; the unsubscribe must still go through
+            }
+        });
+
+        // Drop the user's live MQTT subscription once they hold no other subscriber row for the topic,
+        // matching the subscribe gate (membership is per user, not per target).
+        $userId = $subscriber->getAttribute('userId');
+        $stillSubscribed = $authorization->skip(fn () => $dbForProject->findOne('subscribers', [
+            Query::equal('topicInternalId', [$topic->getSequence()]),
+            Query::equal('userId', [$userId]),
+        ]));
+
+        if ($stillSubscribed->isEmpty()) {
+            try {
+                $mqtt->revokeTopic($project->getId(), $userId, $topic->getId());
+            } catch (\Throwable $error) {
+                Console::error('Failed to unsubscribe MQTT connection: ' . $error->getMessage());
+            }
+        }
 
         $queueForEvents
             ->setParam('topicId', $topic->getId())

@@ -8,6 +8,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Validator\Queries\Keys;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -18,6 +19,7 @@ use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Query\Cursor;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Query\Method as QueryMethod;
 use Utopia\Validator\Boolean;
 
 class XList extends Action
@@ -36,7 +38,7 @@ class XList extends Action
             ->setHttpPath('/v1/organization/projects/:projectId/keys')
             ->desc('List project keys')
             ->groups(['api', 'organization'])
-            ->label('scope', ['organization.projects.keys.read', 'keys.read'])
+            ->label('scope', [self::SCOPE_READ, 'keys.read'])
             ->label('sdk', new Method(
                 namespace: 'organization',
                 group: 'keys',
@@ -60,6 +62,7 @@ class XList extends Action
             ->inject('team')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('request')
             ->callback($this->action(...));
     }
 
@@ -75,8 +78,9 @@ class XList extends Action
         Document $team,
         Authorization $authorization,
         ?Key $apiKey,
+        Request $request,
     ) {
-        $project = $this->getProject($projectId, $team, $dbForPlatform, $apiKey);
+        $project = $this->getProject($projectId, $team, $dbForPlatform, $apiKey, self::SCOPE_READ);
 
         try {
             $queries = Query::parseQueries($queries);
@@ -85,7 +89,7 @@ class XList extends Action
         }
 
         // Backwards compatibility
-        if (\count(Query::getByType($queries, [Query::TYPE_LIMIT])) === 0) {
+        if (\count(Query::getByType($queries, [QueryMethod::Limit])) === 0) {
             $queries[] = Query::limit(5000);
         }
 
@@ -115,13 +119,25 @@ class XList extends Action
             $cursor->setValue($cursorDocument);
         }
 
-        $filterQueries = Query::groupByType($queries)['filters'];
+        $filterQueries = Query::groupByType($queries)->filters;
 
         try {
             $keys = $authorization->skip(fn () => $dbForPlatform->find('keys', $queries));
             $total = $includeTotal ? $authorization->skip(fn () => $dbForPlatform->count('keys', $filterQueries, APP_LIMIT_COUNT)) : 0;
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
+        }
+
+        // Secrets are only for callers that could have created the keys: a session with the
+        // keys write scope, or a key whose grant covers them. A JWT never sees them.
+        foreach ($keys as $key) {
+            if (
+                \array_intersect([self::SCOPE_WRITE, 'keys.write'], $request->getScopes()) === []
+                || $request->getHeaderLine('x-appwrite-jwt', '') !== ''
+                || ($apiKey !== null && !$apiKey->mayCreate(API_KEY_STANDARD, $key->getAttribute('scopes', []), $key->getAttribute('expire')))
+            ) {
+                $key->setAttribute('secret', '');
+            }
         }
 
         $response->dynamic(new Document([

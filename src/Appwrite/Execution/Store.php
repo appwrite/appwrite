@@ -14,13 +14,18 @@ use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\Query\Builder\ClickHouse as ClickHouseBuilder;
 use Utopia\Query\Builder\ClickHouse\Format;
 use Utopia\Query\Builder\Statement;
+use Utopia\Query\Method as QueryMethod;
 
 /**
  * ClickHouse persistence for function and site executions.
  *
- * Rows are immutable snapshots. ReplacingMergeTree and the version column
- * make updates and deletes append-only, while reads resolve the latest
- * snapshot synchronously with argMax instead of waiting for background merges.
+ * Rows are immutable snapshots, written by the worker-executions app
+ * (apps/worker-executions) and by this store, for deletes and for Cloud's
+ * repoint of a migrated project's executions. ReplacingMergeTree
+ * and the version column make updates and deletes append-only, and reads
+ * resolve the latest snapshot at query time instead of waiting for background
+ * merges: lists and counts read the table with FINAL, a single execution and
+ * the retention cutoff with argMax.
  */
 class Store
 {
@@ -39,6 +44,9 @@ class Store
         'completed' => 3,
         'failed' => 3,
     ];
+
+    /** Executions one tombstone insert resolves and writes. */
+    private const int DELETE_BATCH = 1_000;
 
     private const array COLUMNS = [
         'projectId',
@@ -208,34 +216,18 @@ class Store
         return $this->ready;
     }
 
-    public function create(string $projectId, Document $execution): void
-    {
-        $this->upsert($projectId, $execution);
-    }
-
-    public function update(string $projectId, Document $execution): void
-    {
-        $this->upsert($projectId, $execution);
-    }
-
-    public function upsert(string $projectId, Document $execution): void
-    {
-        $this->upsertMany($projectId, [$execution]);
-    }
-
-    /** @param array<Document> $executions */
+    /**
+     * Writes a new snapshot of each execution, versioned by its status.
+     *
+     * @param array<Document> $executions
+     */
     public function upsertMany(string $projectId, array $executions): void
     {
         if ($executions === []) {
             return;
         }
 
-        $rows = [];
-        foreach ($executions as $execution) {
-            $rows[] = $this->snapshot($projectId, $execution, false);
-        }
-
-        $this->insert($rows);
+        $this->insert(\array_map(fn (Document $execution) => $this->snapshot($projectId, $execution, false), $executions));
     }
 
     public function delete(string $projectId, Document $execution): void
@@ -255,6 +247,46 @@ class Store
         ?string $createdBefore = null,
     ): void {
         $this->deleteWhere($projectId, $resourceInternalId, $resourceType, $createdBefore);
+    }
+
+    /**
+     * The creation time of the live execution at position $keep, newest first,
+     * among one resource's executions, or null when the resource has $keep or
+     * fewer. Resolves each execution's latest createdAt and deleted flag only,
+     * so a resource with many executions does not read every document.
+     */
+    public function retentionCutoff(
+        string $projectId,
+        string $resourceInternalId,
+        string $resourceType,
+        int $keep,
+    ): ?string {
+        $params = [
+            'projectId' => $projectId,
+            'resourceInternalId' => $resourceInternalId,
+            'resourceType' => $resourceType,
+        ];
+        $offset = \max(0, $keep);
+        $response = $this->query(<<<SQL
+            SELECT toString(createdAt) AS createdAt
+            FROM (
+                SELECT argMax(source.createdAt, source.version) AS createdAt,
+                    argMax(source.deleted, source.version) AS deleted
+                FROM {$this->table()} AS source
+                WHERE source.projectId = {projectId:String}
+                    AND source.resourceInternalId = {resourceInternalId:String}
+                    AND source.resourceType = {resourceType:String}
+                GROUP BY source.id
+            )
+            WHERE deleted = 0
+            ORDER BY createdAt DESC
+            LIMIT 1 OFFSET {$offset}
+            FORMAT JSON
+            SQL, $params);
+
+        $createdAt = $this->rows($response)[0]['createdAt'] ?? null;
+
+        return \is_string($createdAt) && $createdAt !== '' ? $createdAt : null;
     }
 
     public function deleteBefore(string $projectId, string $createdBefore): void
@@ -278,7 +310,7 @@ class Store
             ->select(['document'])
             ->whereRaw("deleted = 0{$permission}")
             ->limit(1);
-        $rows = $this->rows($this->select($builder->build(), $latest, $params));
+        $rows = $this->rows($this->select($builder->build(), "({$latest})", $params));
 
         return $this->document($rows[0]['document'] ?? null);
     }
@@ -304,20 +336,16 @@ class Store
             }
         }
 
-        $where = $filters === [] ? '' : ' WHERE ' . \implode(' AND ', $filters);
-        $before = $cursor?->getMethod() === Query::TYPE_CURSOR_BEFORE;
+        $before = $cursor?->getMethod() === QueryMethod::CursorBefore;
         $orderSql = $this->orderSql($order, $before);
-        $latest = $this->latestSql($this->latestWhere($queries, $params));
         $builder = $this->builder()
             ->from('__latest__')
-            ->select(['document']);
-        if ($where !== '') {
-            $builder->whereRaw(\substr($where, 7));
-        }
-        $builder->orderByRaw(\substr($orderSql, 9))
+            ->select(['document'])
+            ->whereRaw(\implode(' AND ', ['projectId = {projectId:String}', ...$filters]))
+            ->orderByRaw(\substr($orderSql, 9))
             ->limit($limit)
             ->offset($offset);
-        $response = $this->select($builder->build(), $latest, $params);
+        $response = $this->select($builder->build(), $this->latestTable(), $params);
 
         $documents = [];
         foreach ($this->rows($response) as $row) {
@@ -347,15 +375,11 @@ class Store
             $filters[] = \substr($permission, 5);
         }
 
-        $where = $filters === [] ? '' : ' WHERE ' . \implode(' AND ', $filters);
-        $latest = $this->latestSql($this->latestWhere($queries, $params));
         $builder = $this->builder()
             ->from('__latest__')
-            ->selectRaw('least(count(), {max:UInt64}) AS total');
-        if ($where !== '') {
-            $builder->whereRaw(\substr($where, 7));
-        }
-        $rows = $this->rows($this->select($builder->build(), $latest, $params));
+            ->selectRaw('least(count(), {max:UInt64}) AS total')
+            ->whereRaw(\implode(' AND ', ['projectId = {projectId:String}', ...$filters]));
+        $rows = $this->rows($this->select($builder->build(), $this->latestTable(), $params));
 
         return (int) ($rows[0]['total'] ?? 0);
     }
@@ -380,6 +404,8 @@ class Store
             $sequence = $this->sequenceFromCreatedAt($createdAt);
             $execution->setAttribute('$sequence', $sequence);
         }
+
+        $this->publicTimestamps($execution);
 
         $permissions = \array_values($execution->getPermissions());
 
@@ -412,28 +438,20 @@ class Store
             'document' => \json_encode($execution->getArrayCopy(), JSON_THROW_ON_ERROR),
             'expiresAt' => $this->expiresAt($createdAt, $deleted),
             'deleted' => $deleted ? 1 : 0,
-            'version' => $this->executionVersion($execution, $deleted),
+            'version' => $this->nextVersion($deleted
+                ? self::VERSION_DELETE_RANK
+                : (self::VERSION_STATUS_RANKS[$execution->getAttribute('status', '')] ?? 2)),
         ];
     }
 
     /** @param array<array<string, mixed>> $rows */
     private function insert(array $rows): void
     {
-        $this->insertRows($this->database() . '.' . self::TABLE, self::COLUMNS, $rows);
-    }
-
-    /**
-     * @param list<string> $columns
-     * @param list<array<string, mixed>> $rows
-     */
-    private function insertRows(string $table, array $columns, array $rows): void
-    {
         $statement = (new ClickHouseBuilder())
-            ->from($table)
-            ->bulkInsert(Format::JSONEachRow, $rows, $columns);
-        $url = $this->url() . '?' . \http_build_query(['query' => $statement->query]);
-        $body = $statement->body;
-        $request = $this->requestFactory->body(Method::POST, $url, $body, 'application/x-ndjson', $this->headers());
+            ->from($this->database() . '.' . self::TABLE)
+            ->bulkInsert(Format::JSONEachRow, $rows, self::COLUMNS);
+        $url = $this->url() . '?' . \http_build_query(['query' => $statement->query, 'async_insert' => 0]);
+        $request = $this->requestFactory->body(Method::POST, $url, $statement->body, 'application/x-ndjson', $this->headers());
 
         try {
             $response = $this->client()->sendRequest($request);
@@ -467,19 +485,59 @@ class Store
             $conditions[] = 'source.createdAt < {createdBefore:String}';
         }
 
-        $latest = $this->latestSql(\implode(' AND ', $conditions));
+        // Most executions in the window were tombstoned by an earlier run, and
+        // their tombstones stay until the TTL drops them. Resolving the latest
+        // snapshot reads every column, the document included, so pick the
+        // executions still live from the id, version and deleted columns
+        // first and resolve snapshots only for those.
+        //
+        // They are tombstoned in id ranges of DELETE_BATCH executions. One
+        // insert for all of them carries every document through the
+        // aggregation, and a function with a large backlog does not fit in the
+        // query memory limit. The range boundaries come from one aggregation
+        // of the live ids, so the cost stays linear in the backlog: looking up
+        // each next batch would aggregate every remaining id once per batch.
+        $where = \implode(' AND ', $conditions);
         $columns = \implode(', ', \array_filter(
             self::COLUMNS,
             fn (string $column) => !\in_array($column, ['expiresAt', 'deleted', 'version'], true)
         ));
         $deleteVersionBase = $this->versionBase(self::VERSION_DELETE_RANK);
         $retention = \max(0, $this->retention);
-        $this->query(<<<SQL
-            INSERT INTO {$this->table()} ({$columns}, expiresAt, deleted, version)
-            SELECT {$columns}, now64(6) + INTERVAL {$retention} SECOND, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
-            FROM ({$latest})
-            WHERE deleted = 0
-            SQL, $params);
+        $batch = self::DELETE_BATCH;
+
+        $boundaries = $this->rows($this->query(
+            'SELECT id FROM (SELECT id, row_number() OVER (ORDER BY id) AS position, count() OVER () AS executions FROM ('
+                . $this->liveSql($where)
+                . ")) WHERE position % {$batch} = 0 OR position = executions ORDER BY id FORMAT JSON",
+            $params,
+        ));
+
+        $params['after'] = '';
+        foreach ($boundaries as $boundary) {
+            $params['last'] = (string) ($boundary['id'] ?? '');
+            $range = "{$where} AND source.id > {after:String} AND source.id <= {last:String}";
+            $latest = $this->latestSql("{$range} AND source.id IN (" . $this->liveSql($range) . ')');
+            $this->query(<<<SQL
+                INSERT INTO {$this->table()} ({$columns}, expiresAt, deleted, version)
+                SELECT {$columns}, now64(6) + INTERVAL {$retention} SECOND, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
+                FROM ({$latest})
+                WHERE deleted = 0
+                SQL, $params);
+
+            $params['after'] = $params['last'];
+        }
+    }
+
+    /**
+     * The ids of the executions matching $where whose latest version is not a
+     * tombstone, read from the id, version and deleted columns alone.
+     */
+    private function liveSql(string $where): string
+    {
+        return 'SELECT source.id AS id FROM ' . $this->table()
+            . " AS source WHERE {$where} GROUP BY source.id"
+            . ' HAVING argMax(source.deleted, source.version) = 0';
     }
 
     private function latestSql(string $where): string
@@ -502,33 +560,24 @@ class Store
     }
 
     /**
-     * Resource identity is immutable and part of the sorting key, so applying
-     * the route's internal resource filters before aggregation avoids scanning
-     * and grouping every execution in a large project.
+     * The table as lists and counts read it: FINAL keeps each sorting key's
+     * highest version, so every filter, the order and the limit apply to the
+     * latest snapshot, the same row argMax(…, version) per id resolves.
      *
-     * @param array<Query> $queries
-     * @param array<string, mixed> $params
+     * The sorting key holds the resource next to the id, and resource identity
+     * is immutable, so one key is one execution. Every caller lists one
+     * resource (the function executions and site logs routes), and that
+     * filter on the key prefix narrows the read through the primary index.
+     * Filters on other columns run after FINAL (ClickHouse moves only
+     * sorting-key conditions ahead of it). An `ORDER BY … LIMIT` on top reads
+     * the wide `document` column for the returned rows alone, so the cost no
+     * longer grows with the number of executions the resource has. Grouping
+     * every version of every matching execution first had to carry each one's
+     * document through the aggregation, gigabytes for a busy function.
      */
-    private function latestWhere(array $queries, array &$params): string
+    private function latestTable(): string
     {
-        $conditions = ['source.projectId = {projectId:String}'];
-        foreach ($queries as $query) {
-            if ($query->getMethod() !== Query::TYPE_EQUAL
-                || !\in_array($query->getAttribute(), ['resourceInternalId', 'resourceType'], true)) {
-                continue;
-            }
-
-            [$column, $type] = $this->column($query->getAttribute());
-            $parameters = [];
-            foreach ($query->getValues() as $value) {
-                $parameters[] = $this->parameter($type, $value, $params);
-            }
-            if ($parameters !== []) {
-                $conditions[] = "source.{$column} IN (" . \implode(', ', $parameters) . ')';
-            }
-        }
-
-        return \implode(' AND ', $conditions);
+        return $this->table() . ' FINAL';
     }
 
     /**
@@ -545,28 +594,14 @@ class Store
         $cursor = null;
 
         foreach ($queries as $query) {
-            switch ($query->getMethod()) {
-                case Query::TYPE_ORDER_ASC:
-                case Query::TYPE_ORDER_DESC:
-                case Query::TYPE_ORDER_RANDOM:
-                    $order[] = $query;
-                    break;
-                case Query::TYPE_LIMIT:
-                    $limit = \max(1, (int) $query->getValue(25));
-                    break;
-                case Query::TYPE_OFFSET:
-                    $offset = \max(0, (int) $query->getValue(0));
-                    break;
-                case Query::TYPE_CURSOR_AFTER:
-                case Query::TYPE_CURSOR_BEFORE:
-                    $cursor = $query;
-                    break;
-                case Query::TYPE_SELECT:
-                    break;
-                default:
-                    $filters[] = $this->filterSql($query, $params);
-                    break;
-            }
+            match ($query->getMethod()) {
+                QueryMethod::OrderAsc, QueryMethod::OrderDesc, QueryMethod::OrderRandom => $order[] = $query,
+                QueryMethod::Limit => $limit = \max(1, (int) $query->getValue(25)),
+                QueryMethod::Offset => $offset = \max(0, (int) $query->getValue(0)),
+                QueryMethod::CursorAfter, QueryMethod::CursorBefore => $cursor = $query,
+                QueryMethod::Select => null,
+                default => $filters[] = $this->filterSql($query, $params),
+            };
         }
 
         if ($order === []) {
@@ -581,8 +616,8 @@ class Store
             $first = $order[0];
             $method = \in_array($first->getAttribute(), ['$createdAt', '$updatedAt'], true)
                 ? $first->getMethod()
-                : Query::TYPE_ORDER_ASC;
-            $order[] = $method === Query::TYPE_ORDER_DESC
+                : QueryMethod::OrderAsc;
+            $order[] = $method === QueryMethod::OrderDesc
                 ? Query::orderDesc('$sequence')
                 : Query::orderAsc('$sequence');
         }
@@ -596,7 +631,7 @@ class Store
         }
         if (!$hasId) {
             $last = $order[\array_key_last($order)];
-            $order[] = $last->getMethod() === Query::TYPE_ORDER_ASC
+            $order[] = $last->getMethod() === QueryMethod::OrderAsc
                 ? Query::orderAsc('$id')
                 : Query::orderDesc('$id');
         }
@@ -608,7 +643,7 @@ class Store
     private function filterSql(Query $query, array &$params): string
     {
         $method = $query->getMethod();
-        if ($method === Query::TYPE_AND || $method === Query::TYPE_OR) {
+        if ($method === QueryMethod::And || $method === QueryMethod::Or) {
             $parts = [];
             foreach ($query->getValues() as $nested) {
                 if (!$nested instanceof Query) {
@@ -619,13 +654,13 @@ class Store
             if ($parts === []) {
                 throw new \InvalidArgumentException('Empty logical execution query');
             }
-            return '(' . \implode($method === Query::TYPE_AND ? ' AND ' : ' OR ', $parts) . ')';
+            return '(' . \implode($method === QueryMethod::And ? ' AND ' : ' OR ', $parts) . ')';
         }
-        if ($method === Query::TYPE_EXISTS || $method === Query::TYPE_NOT_EXISTS) {
+        if ($method === QueryMethod::Exists || $method === QueryMethod::NotExists) {
             $parts = [];
             foreach ($query->getValues() as $attribute) {
                 [$column] = $this->column((string) $attribute);
-                $parts[] = $column . ($method === Query::TYPE_EXISTS ? " != ''" : " = ''");
+                $parts[] = $column . ($method === QueryMethod::Exists ? " != ''" : " = ''");
             }
             if ($parts === []) {
                 throw new \InvalidArgumentException('Empty execution exists query');
@@ -642,28 +677,28 @@ class Store
         }
 
         return match ($method) {
-            Query::TYPE_EQUAL => "{$column} IN (" . \implode(', ', $parameters) . ')',
-            Query::TYPE_NOT_EQUAL => "{$column} NOT IN (" . \implode(', ', $parameters) . ')',
-            Query::TYPE_LESSER => "{$column} < {$parameters[0]}",
-            Query::TYPE_LESSER_EQUAL => "{$column} <= {$parameters[0]}",
-            Query::TYPE_GREATER => "{$column} > {$parameters[0]}",
-            Query::TYPE_GREATER_EQUAL => "{$column} >= {$parameters[0]}",
-            Query::TYPE_BETWEEN => "{$column} BETWEEN {$parameters[0]} AND {$parameters[1]}",
-            Query::TYPE_NOT_BETWEEN => "{$column} NOT BETWEEN {$parameters[0]} AND {$parameters[1]}",
-            Query::TYPE_CONTAINS => $this->containsSql($column, $parameters, false),
-            Query::TYPE_CONTAINS_ANY => $this->containsSql($column, $parameters, false),
-            Query::TYPE_CONTAINS_ALL => $this->containsAllSql($column, $parameters),
-            Query::TYPE_NOT_CONTAINS => $this->containsSql($column, $parameters, true),
-            Query::TYPE_SEARCH => "positionCaseInsensitive({$column}, {$parameters[0]}) > 0",
-            Query::TYPE_NOT_SEARCH => "positionCaseInsensitive({$column}, {$parameters[0]}) = 0",
-            Query::TYPE_STARTS_WITH => "startsWith({$column}, {$parameters[0]})",
-            Query::TYPE_NOT_STARTS_WITH => "NOT startsWith({$column}, {$parameters[0]})",
-            Query::TYPE_ENDS_WITH => "endsWith({$column}, {$parameters[0]})",
-            Query::TYPE_NOT_ENDS_WITH => "NOT endsWith({$column}, {$parameters[0]})",
-            Query::TYPE_REGEX => "match({$column}, {$parameters[0]})",
-            Query::TYPE_IS_NULL => "{$column} = ''",
-            Query::TYPE_IS_NOT_NULL => "{$column} != ''",
-            default => throw new \InvalidArgumentException("Unsupported execution query method: {$method}"),
+            QueryMethod::Equal => "{$column} IN (" . \implode(', ', $parameters) . ')',
+            QueryMethod::NotEqual => "{$column} NOT IN (" . \implode(', ', $parameters) . ')',
+            QueryMethod::LessThan => "{$column} < {$parameters[0]}",
+            QueryMethod::LessThanEqual => "{$column} <= {$parameters[0]}",
+            QueryMethod::GreaterThan => "{$column} > {$parameters[0]}",
+            QueryMethod::GreaterThanEqual => "{$column} >= {$parameters[0]}",
+            QueryMethod::Between => "{$column} BETWEEN {$parameters[0]} AND {$parameters[1]}",
+            QueryMethod::NotBetween => "{$column} NOT BETWEEN {$parameters[0]} AND {$parameters[1]}",
+            QueryMethod::Contains => $this->containsSql($column, $parameters, false),
+            QueryMethod::ContainsAny => $this->containsSql($column, $parameters, false),
+            QueryMethod::ContainsAll => $this->containsAllSql($column, $parameters),
+            QueryMethod::NotContains => $this->containsSql($column, $parameters, true),
+            QueryMethod::Search => "positionCaseInsensitive({$column}, {$parameters[0]}) > 0",
+            QueryMethod::NotSearch => "positionCaseInsensitive({$column}, {$parameters[0]}) = 0",
+            QueryMethod::StartsWith => "startsWith({$column}, {$parameters[0]})",
+            QueryMethod::NotStartsWith => "NOT startsWith({$column}, {$parameters[0]})",
+            QueryMethod::EndsWith => "endsWith({$column}, {$parameters[0]})",
+            QueryMethod::NotEndsWith => "NOT endsWith({$column}, {$parameters[0]})",
+            QueryMethod::Regex => "match({$column}, {$parameters[0]})",
+            QueryMethod::IsNull => "{$column} = ''",
+            QueryMethod::IsNotNull => "{$column} != ''",
+            default => throw new \InvalidArgumentException("Unsupported execution query method: {$method->value}"),
         };
     }
 
@@ -694,12 +729,12 @@ class Store
     {
         $parts = [];
         foreach ($order as $query) {
-            if ($query->getMethod() === Query::TYPE_ORDER_RANDOM) {
+            if ($query->getMethod() === QueryMethod::OrderRandom) {
                 $parts[] = 'rand()';
                 continue;
             }
             [$column] = $this->column($query->getAttribute());
-            $ascending = $query->getMethod() === Query::TYPE_ORDER_ASC;
+            $ascending = $query->getMethod() === QueryMethod::OrderAsc;
             if ($before) {
                 $ascending = !$ascending;
             }
@@ -720,11 +755,11 @@ class Store
             return '';
         }
 
-        if ($order[0]->getMethod() === Query::TYPE_ORDER_RANDOM) {
+        if ($order[0]->getMethod() === QueryMethod::OrderRandom) {
             return '';
         }
 
-        $after = $cursor->getMethod() === Query::TYPE_CURSOR_AFTER;
+        $after = $cursor->getMethod() === QueryMethod::CursorAfter;
         $branches = [];
         $equal = [];
 
@@ -746,7 +781,7 @@ class Store
             }
 
             $parameter = $this->parameter($type, $value, $params);
-            $ascending = $query->getMethod() === Query::TYPE_ORDER_ASC;
+            $ascending = $query->getMethod() === QueryMethod::OrderAsc;
             $operator = ($ascending === $after) ? '>' : '<';
             $conditions = [...$equal, "{$column} {$operator} {$parameter}"];
             $branches[] = '(' . \implode(' AND ', $conditions) . ')';
@@ -806,16 +841,28 @@ class Store
         }
 
         $data = \json_decode($json, true);
-        return \is_array($data) ? new Document($data) : new Document();
+        if (!\is_array($data)) {
+            return new Document();
+        }
+
+        $document = new Document($data);
+        $this->publicTimestamps($document);
+
+        return $document;
     }
 
-    private function executionVersion(Document $execution, bool $deleted): int
+    private function publicTimestamps(Document $execution): void
     {
-        $rank = $deleted
-            ? self::VERSION_DELETE_RANK
-            : (self::VERSION_STATUS_RANKS[$execution->getAttribute('status', '')] ?? 2);
-
-        return $this->nextVersion($rank);
+        foreach (['$createdAt', '$updatedAt', 'scheduledAt'] as $attribute) {
+            $value = $execution->getAttribute($attribute);
+            if (!\is_string($value) || $value === '') {
+                continue;
+            }
+            $formatted = DateTime::formatTz($value);
+            if (\is_string($formatted)) {
+                $execution->setAttribute($attribute, $formatted);
+            }
+        }
     }
 
     private function expiresAt(string $createdAt, bool $deleted): string
@@ -867,7 +914,7 @@ class Store
     /** @param array<string, mixed> $params */
     private function select(Statement $statement, string $source, array $params): string
     {
-        $sql = \str_replace('FROM `__latest__`', "FROM ({$source})", $statement->query) . ' FORMAT JSON';
+        $sql = \str_replace('FROM `__latest__`', "FROM {$source}", $statement->query) . ' FORMAT JSON';
 
         return $this->query($sql, \array_merge($params, $statement->namedBindings ?? []));
     }

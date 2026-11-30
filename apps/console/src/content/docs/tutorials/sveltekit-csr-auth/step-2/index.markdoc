@@ -1,0 +1,21 @@
+---
+layout: tutorial
+title: Create project
+description: Add Authentication to a SvelteKit project using Appwrite.
+step: 2
+---
+
+Create a minimal SvelteKit project with JavaScript and JSDoc type checking.
+
+```sh
+npx sv create my-svelte-project --template minimal --types jsdoc --add eslint --install npm
+cd my-svelte-project
+```
+
+## Adding Appwrite to your Svelte app {% #adding-appwrite-to-your-svelte-app %}
+
+Appwrite provides a Web SDK that can be used in your Svelte apps. You can use Appwrite by installing the Web SDK as an NPM package.
+
+```sh
+npm install appwrite
+```

@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Migration\Migration;
 use Redis;
-use Utopia\Console;
+use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception;
@@ -78,6 +78,10 @@ class Migrate extends Action
             'subQueryOrganizationKeys',
             'subQueryPlatforms',
             'subQueryProjectVariables',
+            'subQueryRenditions',
+            'subQueryCaptions',
+            'subQueryCaptionSegments',
+            'subQueryRenditionSegments',
             'subQuerySessions',
             'subQueryTargets',
             'subQueryTokens',
@@ -93,7 +97,7 @@ class Migrate extends Action
             );
         }
 
-        $dbForPlatform->disableValidation();
+        $dbForPlatform->setValidation(false);
         $dbForPlatform->purgeCachedCollection('projects');
 
         $count = 0;
@@ -103,10 +107,10 @@ class Migrate extends Action
             $total = 0;
         }
 
-        $dbForPlatform->foreach('projects', function (Document $project) use ($dbForPlatform, $getProjectDB, $register, $migration, &$count, $total, $authorization) {
+        foreach ($dbForPlatform->cursor('projects', batchSize: 25) as $project) {
             /** @var Database $dbForProject */
             $dbForProject = $getProjectDB($project);
-            $dbForProject->disableValidation();
+            $dbForProject->setValidation(false);
 
             try {
                 $migration
@@ -124,7 +128,7 @@ class Migrate extends Action
             }
 
             Console::log('Migrated ' . ++$count . '/' . $total . ' projects...');
-        });
+        }
 
         try {
             $migration

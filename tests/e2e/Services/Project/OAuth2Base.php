@@ -3,6 +3,7 @@
 namespace Tests\E2E\Services\Project;
 
 use PHPUnit\Framework\Attributes\Before;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\E2E\Client;
 use Utopia\Database\Query;
 
@@ -17,12 +18,24 @@ trait OAuth2Base
         $providers = [
             'amazon' => ['clientId' => '', 'clientSecret' => '', 'enabled' => false],
             'cloudflare' => ['clientId' => '', 'clientSecret' => '', 'enabled' => false],
-            'github' => ['clientId' => '', 'clientSecret' => '', 'enabled' => false],
             'apple' => ['serviceId' => '', 'keyId' => '', 'teamId' => '', 'p8File' => '', 'nativeClientIds' => [], 'enabled' => false, 'nativeEnabled' => false],
             'oidc' => ['clientId' => '', 'clientSecret' => '', 'wellKnownURL' => '', 'authorizationURL' => '', 'tokenURL' => '', 'userInfoURL' => '', 'prompt' => [], 'enabled' => false],
-            'okta' => ['clientId' => '', 'clientSecret' => '', 'domain' => '', 'authorizationServerId' => '', 'enabled' => false],
+            'okta' => ['clientId' => '', 'clientSecret' => '', 'domain' => '', 'authorizationServerId' => '', 'prompt' => [], 'enabled' => false],
             'google' => ['clientId' => '', 'clientSecret' => '', 'prompt' => ['consent'], 'nativeClientIds' => [], 'enabled' => false, 'nativeEnabled' => false],
+            'auth0' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'prompt' => [], 'enabled' => false],
+            'discord' => ['clientId' => '', 'clientSecret' => '', 'prompt' => [], 'enabled' => false],
+            'github' => ['clientId' => '', 'clientSecret' => '', 'prompt' => [], 'enabled' => false],
+            'kakao' => ['clientId' => '', 'clientSecret' => '', 'prompt' => [], 'enabled' => false],
+            'microsoft' => ['applicationId' => '', 'applicationSecret' => '', 'tenant' => '', 'prompt' => [], 'enabled' => false],
+            'naver' => ['clientId' => '', 'clientSecret' => '', 'enabled' => false],
+            'salesforce' => ['customerKey' => '', 'customerSecret' => '', 'prompt' => [], 'enabled' => false],
+            'zoho' => ['clientId' => '', 'clientSecret' => '', 'prompt' => [], 'enabled' => false],
             'dropbox' => ['appKey' => '', 'appSecret' => '', 'enabled' => false],
+            'gitlab' => ['applicationId' => '', 'secret' => '', 'endpoint' => '', 'enabled' => false],
+            'authentik' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
+            'fusionauth' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
+            'keycloak' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'realmName' => '', 'enabled' => false],
+            'clerk' => ['clientId' => '', 'clientSecret' => '', 'endpoint' => '', 'enabled' => false],
         ];
 
         foreach ($providers as $provider => $payload) {
@@ -445,6 +458,57 @@ trait OAuth2Base
         $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
+    /**
+     * @return iterable<string, array{string, string, string, array<string, string>, array<string, string>}>
+     */
+    public static function endpointChangeProvider(): iterable
+    {
+        yield 'oidc wellKnownURL' => ['oidc', 'clientId', 'clientSecret', ['wellKnownURL' => 'https://idp.example/.well-known/openid-configuration'], ['wellKnownURL' => 'https://other.example/.well-known/openid-configuration']];
+        yield 'oidc tokenURL' => ['oidc', 'clientId', 'clientSecret', ['wellKnownURL' => 'https://idp.example/.well-known/openid-configuration'], ['tokenURL' => 'https://other.example/oauth2/token']];
+        yield 'okta domain' => ['okta', 'clientId', 'clientSecret', ['domain' => 'trial-6400025.okta.com'], ['domain' => 'other-6400025.okta.com']];
+        yield 'okta authorizationServerId' => ['okta', 'clientId', 'clientSecret', ['domain' => 'trial-6400025.okta.com', 'authorizationServerId' => 'aus000000000000000h7z'], ['authorizationServerId' => 'aus000000000000000x9y']];
+        yield 'auth0 endpoint' => ['auth0', 'clientId', 'clientSecret', ['endpoint' => 'example.us.auth0.com'], ['endpoint' => 'other.us.auth0.com']];
+        yield 'gitlab endpoint' => ['gitlab', 'applicationId', 'secret', ['endpoint' => 'https://gitlab.example.com'], ['endpoint' => 'https://other.example.com']];
+        yield 'authentik endpoint' => ['authentik', 'clientId', 'clientSecret', ['endpoint' => 'example.authentik.com'], ['endpoint' => 'other.authentik.com']];
+        yield 'clerk endpoint' => ['clerk', 'clientId', 'clientSecret', ['endpoint' => 'clerk.example.com'], ['endpoint' => 'clerk.other.com']];
+        yield 'fusionauth endpoint' => ['fusionauth', 'clientId', 'clientSecret', ['endpoint' => 'example.fusionauth.io'], ['endpoint' => 'other.fusionauth.io']];
+        yield 'keycloak endpoint' => ['keycloak', 'clientId', 'clientSecret', ['endpoint' => 'keycloak.example.com', 'realmName' => 'appwrite-realm'], ['endpoint' => 'keycloak.other.com']];
+        yield 'keycloak realmName' => ['keycloak', 'clientId', 'clientSecret', ['endpoint' => 'keycloak.example.com', 'realmName' => 'appwrite-realm'], ['realmName' => 'other-realm']];
+    }
+
+    #[DataProvider('endpointChangeProvider')]
+    public function testUpdateOAuth2EndpointChangeRequiresSecret(string $provider, string $idParam, string $secretParam, array $seed, array $change): void
+    {
+        $response = $this->updateOAuth2($provider, [
+            $idParam => $provider . '-client',
+            $secretParam => $provider . '-secret',
+            'enabled' => false,
+            ...$seed,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->updateOAuth2($provider, $change);
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->updateOAuth2($provider, $seed);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->updateOAuth2($provider, [
+            $secretParam => $provider . '-rotated',
+            ...$change,
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(\array_values($change)[0], $response['body'][\array_key_first($change)]);
+        $this->assertSame('', $response['body'][$secretParam]);
+    }
+
     public function testUpdateOAuth2OktaRoundTrip(): void
     {
         $update = $this->updateOAuth2('okta', [
@@ -464,6 +528,34 @@ trait OAuth2Base
         $this->assertTrue($update['body']['enabled']);
     }
 
+    public function testUpdateOAuth2ClerkRoundTrip(): void
+    {
+        $update = $this->updateOAuth2('clerk', [
+            'clientId' => 'clerk-client',
+            'clientSecret' => 'clerk-secret',
+            'endpoint' => 'clerk.example.com',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(200, $update['headers']['status-code']);
+        $this->assertSame('clerk-client', $update['body']['clientId']);
+        $this->assertSame('clerk.example.com', $update['body']['endpoint']);
+        $this->assertSame('', $update['body']['clientSecret']);
+        $this->assertTrue($update['body']['enabled']);
+    }
+
+    public function testUpdateOAuth2ClerkEnableRequiresEndpoint(): void
+    {
+        $response = $this->updateOAuth2('clerk', [
+            'clientId' => 'clerk-client',
+            'clientSecret' => 'clerk-secret',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+    }
+
     public function testUpdateOAuth2GoogleRoundTrip(): void
     {
         $update = $this->updateOAuth2('google', [
@@ -479,6 +571,148 @@ trait OAuth2Base
         $this->assertSame(['select_account'], $update['body']['prompt']);
         $this->assertSame('', $update['body']['clientSecret']);
         $this->assertTrue($update['body']['enabled']);
+    }
+
+    public function testUpdateOAuth2NaverRoundTrip(): void
+    {
+        /**
+         * Test for SUCCESS
+         */
+        $update = $this->updateOAuth2('naver', [
+            'clientId' => 'naver-client',
+            'clientSecret' => 'naver-secret',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(200, $update['headers']['status-code']);
+        $this->assertSame('naver', $update['body']['$id']);
+        $this->assertSame('naver-client', $update['body']['clientId']);
+        $this->assertSame('', $update['body']['clientSecret']);
+        $this->assertTrue($update['body']['enabled']);
+
+        $get = $this->getOAuth2Provider('naver');
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('naver-client', $get['body']['clientId']);
+        $this->assertSame('', $get['body']['clientSecret']);
+        $this->assertTrue($get['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        $update = $this->updateOAuth2('naver', [
+            'clientSecret' => '',
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(400, $update['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $update['body']['type']);
+
+        $update = $this->updateOAuth2('naver', [
+            'enabled' => false,
+        ], authenticated: false);
+
+        $this->assertSame(401, $update['headers']['status-code']);
+    }
+
+    /**
+     * @return \Iterator<string, array{string, array<string, string>, array<int, string>, string, bool}>
+     */
+    public static function promptProviders(): \Iterator
+    {
+        // Providers that verify credentials against the real API when enabled are only checked through the project API.
+        yield 'auth0' => ['auth0', ['clientId' => 'auth0-client', 'clientSecret' => 'auth0-secret', 'endpoint' => 'example.us.auth0.com'], ['login', 'consent'], 'login consent', true];
+        yield 'discord' => ['discord', ['clientId' => '950722000000343754', 'clientSecret' => 'discord-secret'], ['none'], 'none', true];
+        yield 'github' => ['github', ['clientId' => 'github-client', 'clientSecret' => 'github-secret'], ['select_account'], 'select_account', false];
+        yield 'kakao' => ['kakao', ['clientId' => 'kakao-client', 'clientSecret' => 'kakao-secret'], ['login', 'select_account'], 'login,select_account', false];
+        yield 'microsoft' => ['microsoft', ['applicationId' => 'microsoft-client', 'applicationSecret' => 'microsoft-secret', 'tenant' => 'common'], ['select_account'], 'select_account', false];
+        yield 'okta' => ['okta', ['clientId' => 'okta-client', 'clientSecret' => 'okta-secret', 'domain' => 'trial-6400025.okta.com'], ['none'], 'none', true];
+        yield 'salesforce' => ['salesforce', ['customerKey' => 'salesforce-client', 'customerSecret' => 'salesforce-secret'], ['login', 'consent'], 'login consent', true];
+        yield 'zoho' => ['zoho', ['clientId' => 'zoho-client', 'clientSecret' => 'zoho-secret'], ['consent'], 'consent', true];
+    }
+
+    /**
+     * @param array<string, string> $credentials
+     * @param array<int, string> $prompt
+     */
+    #[DataProvider('promptProviders')]
+    public function testUpdateOAuth2Prompt(string $provider, array $credentials, array $prompt, string $query, bool $login): void
+    {
+        /**
+         * Test for SUCCESS
+         */
+        $update = $this->updateOAuth2($provider, \array_merge($credentials, [
+            'prompt' => $prompt,
+            'enabled' => $login,
+        ]));
+
+        $this->assertSame(200, $update['headers']['status-code']);
+        $this->assertSame($prompt, $update['body']['prompt']);
+
+        $get = $this->getOAuth2Provider($provider);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame($prompt, $get['body']['prompt']);
+
+        if ($login) {
+            $this->assertSame($query, $this->getLoginQuery($provider)['prompt'] ?? null);
+        }
+
+        $update = $this->updateOAuth2($provider, [
+            'prompt' => [],
+            'enabled' => $login,
+        ]);
+
+        $this->assertSame(200, $update['headers']['status-code']);
+        $this->assertSame([], $update['body']['prompt']);
+
+        if ($login) {
+            $this->assertArrayNotHasKey('prompt', $this->getLoginQuery($provider));
+        }
+
+        /**
+         * Test for FAILURE
+         */
+        $update = $this->updateOAuth2($provider, [
+            'prompt' => ['unknown'],
+        ]);
+
+        $this->assertSame(400, $update['headers']['status-code']);
+    }
+
+    public function testUpdateOAuth2PromptEnableRequiresClientSecret(): void
+    {
+        $response = $this->updateOAuth2('zoho', [
+            'clientId' => 'zoho-client',
+            'prompt' => ['consent'],
+            'enabled' => true,
+        ]);
+
+        $this->assertSame(400, $response['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
+
+        $response = $this->updateOAuth2('salesforce', [
+            'customerKey' => 'salesforce-client',
+            'prompt' => ['login'],
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(['login'], $response['body']['prompt']);
+        $this->assertFalse($response['body']['enabled']);
+    }
+
+    public function testUpdateOAuth2PromptNoneMustBeAlone(): void
+    {
+        $update = $this->updateOAuth2('okta', [
+            'prompt' => ['none', 'login'],
+        ]);
+
+        $this->assertSame(400, $update['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $update['body']['type']);
+
+        $update = $this->updateOAuth2('discord', [
+            'prompt' => ['none', 'consent'],
+        ]);
+
+        $this->assertSame(400, $update['headers']['status-code']);
     }
 
     public function testUpdateOAuth2DropboxCustomFieldRoundTrip(): void
@@ -500,6 +734,22 @@ trait OAuth2Base
         $this->assertSame(200, $get['headers']['status-code']);
         $this->assertSame('dropbox-app-key', $get['body']['appKey']);
         $this->assertSame('', $get['body']['appSecret']);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    protected function getLoginQuery(string $provider): array
+    {
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], followRedirects: false);
+
+        $this->assertSame(301, $response['headers']['status-code']);
+
+        \parse_str((string) \parse_url($response['headers']['location'], PHP_URL_QUERY), $query);
+
+        return $query;
     }
 
     /**

@@ -76,7 +76,7 @@ class Delete extends Action
                     contentType: ContentType::NONE
                 )
             ])
-            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getAdapter()->getMaxUIDLength()), 'User ID.', false, ['dbForProject'])
+            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'User ID.', false, ['dbForProject'])
             ->param('type', null, new WhiteList([Type::TOTP]), 'Type of authenticator.', enum: new Enum(name: 'AuthenticatorType'))
             ->inject('response')
             ->inject('dbForProject')
@@ -96,6 +96,11 @@ class Delete extends Action
 
         if ($authenticator === null) {
             throw new Exception(Exception::USER_AUTHENTICATOR_NOT_FOUND);
+        }
+
+        // MFA has to be disabled first, so the account never reports more protection than it enforces
+        if (TOTP::isLastFactor($user, $authenticator)) {
+            throw new Exception(Exception::USER_AUTHENTICATOR_LAST_FACTOR);
         }
 
         $dbForProject->deleteDocument('authenticators', $authenticator->getId());
