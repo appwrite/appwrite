@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Targets;
 
+use Appwrite\Distribution\Approval;
 use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Checks;
 use Appwrite\Distribution\Platform;
@@ -20,7 +21,6 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
-use Utopia\Distribution\Release;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -57,7 +57,7 @@ class Update extends Action
                 group: 'targets',
                 name: 'updateTarget',
                 description: <<<EOT
-                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change. Turning on automatic submissions to the production track needs both `automatic` and `track` in the same request, so a change to one of them never starts production releases by itself, and the `distribution.submissions.write` scope.
+                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change. Turning on automatic submissions to the production track needs both `automatic` and `track` in the same request, so a change to one of them never starts production releases by itself, and the `distribution.submissions.write` scope. Any change to a target that submits to the production track automatically also needs that scope; turning `automatic` off does not.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -145,8 +145,8 @@ class Update extends Action
 
         $this->assertApproval($automatic, $track, $target);
 
-        if (!\is_null($automatic) || !\is_null($track)) {
-            $this->assertRelease($automatic ?? (bool) $target->getAttribute('automatic', false), $track ?? (string) $target->getAttribute('track', ''), $request);
+        if (Approval::isApproved($automatic ?? (bool) $target->getAttribute('automatic', false), $track ?? (string) $target->getAttribute('track', ''))) {
+            Approval::assert($request->getScopes(), 'Changing a target that submits to the production track automatically');
         }
 
         if (!\is_null($timeout)) {
@@ -231,25 +231,13 @@ class Update extends Action
         return $signingIdentity;
     }
 
-    private function assertRelease(bool $automatic, string $track, Request $request): void
-    {
-        if (!$automatic || $track !== Release::TRACK_PRODUCTION || \in_array(Create::SCOPE_SUBMISSIONS, $request->getScopes(), true)) {
-            return;
-        }
-
-        throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Automatic submissions to the production track need the ' . Create::SCOPE_SUBMISSIONS . ' scope.');
-    }
-
     private function assertApproval(?bool $automatic, ?string $track, Document $target): void
     {
         if (\is_null($automatic) === \is_null($track)) {
             return;
         }
 
-        $approved = ($automatic ?? (bool) $target->getAttribute('automatic', false))
-            && ($track ?? (string) $target->getAttribute('track', '')) === Release::TRACK_PRODUCTION;
-
-        if ($approved) {
+        if (Approval::isApproved($automatic ?? (bool) $target->getAttribute('automatic', false), $track ?? (string) $target->getAttribute('track', ''))) {
             throw new Exception(Exception::DISTRIBUTION_TRACK_INVALID, 'Automatic submissions to the production track need both automatic and track in the same request.');
         }
     }

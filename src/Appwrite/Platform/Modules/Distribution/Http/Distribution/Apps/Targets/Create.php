@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Targets;
 
+use Appwrite\Distribution\Approval;
 use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Checks;
 use Appwrite\Distribution\Platform;
@@ -23,7 +24,6 @@ use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
 use Utopia\Database\Validator\UID;
-use Utopia\Distribution\Release;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -36,8 +36,6 @@ use Utopia\Validator\WhiteList;
 class Create extends Action
 {
     use HTTP;
-
-    public const string SCOPE_SUBMISSIONS = 'distribution.submissions.write';
 
     public const array CONFIGURATION_KEYS = [
         'scheme',
@@ -153,7 +151,9 @@ class Create extends Action
         $configuration = $this->parseConfiguration($configuration, $platform);
         $this->assertTrack($track, $platform, $configuration);
         $this->assertTimeout($timeout, $distributionBuilds);
-        $this->assertRelease($automatic, $track, $request);
+        if (Approval::isApproved($automatic, $track)) {
+            Approval::assert($request->getScopes(), 'Automatic submissions to the production track');
+        }
 
         $targetId = $targetId === 'unique()' ? Id::unique() : $targetId;
 
@@ -233,15 +233,6 @@ class Create extends Action
         }
 
         return $signingIdentity;
-    }
-
-    private function assertRelease(bool $automatic, string $track, Request $request): void
-    {
-        if (!$automatic || $track !== Release::TRACK_PRODUCTION || \in_array(self::SCOPE_SUBMISSIONS, $request->getScopes(), true)) {
-            return;
-        }
-
-        throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Automatic submissions to the production track need the ' . self::SCOPE_SUBMISSIONS . ' scope.');
     }
 
     private function assertTimeout(int $timeout, Builds $distributionBuilds): void

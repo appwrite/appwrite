@@ -135,6 +135,64 @@ final class TargetsCustomServerTest extends Scope
         $this->assertSame('production', $approved['body']['track']);
     }
 
+    public function testApprovedTargetChangesNeedTheSubmissionsScope(): void
+    {
+        $app = $this->createApp(['framework' => 'android']);
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $target = $this->createTarget($appId, ['track' => 'production', 'automatic' => true]);
+        $this->assertSame(201, $target['headers']['status-code']);
+        $targetId = $target['body']['$id'];
+        $path = '/distribution/apps/' . $appId;
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['distribution.read', 'distribution.write']),
+        ];
+        $variable = [
+            'variableId' => ID::unique(),
+            'key' => 'RELEASE_FLAVOR',
+            'value' => 'production',
+        ];
+
+        /**
+         * Test for FAILURE
+         */
+        $command = $this->client->call(Client::METHOD_PATCH, $path . '/targets/' . $targetId, $headers, ['buildCommand' => './gradlew bundleRelease']);
+        $this->assertSame(401, $command['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $command['body']['type']);
+        $this->assertSame($target['body']['buildCommand'], $this->getTarget($appId, $targetId)['body']['buildCommand']);
+
+        $source = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['providerRootDirectory' => 'mobile']);
+        $this->assertSame(401, $source['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $source['body']['type']);
+
+        $created = $this->client->call(Client::METHOD_POST, $path . '/variables', $headers, $variable);
+        $this->assertSame(401, $created['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $created['body']['type']);
+        $this->assertSame(0, $this->client->call(Client::METHOD_GET, $path . '/variables', $this->headers())['body']['total']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $renamed = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['name' => 'Renamed']);
+        $this->assertSame(200, $renamed['headers']['status-code']);
+
+        $paused = $this->client->call(Client::METHOD_PATCH, $path . '/targets/' . $targetId, $headers, ['automatic' => false]);
+        $this->assertSame(200, $paused['headers']['status-code']);
+        $this->assertFalse($paused['body']['automatic']);
+
+        $command = $this->client->call(Client::METHOD_PATCH, $path . '/targets/' . $targetId, $headers, ['buildCommand' => './gradlew bundleRelease']);
+        $this->assertSame(200, $command['headers']['status-code']);
+        $this->assertSame('./gradlew bundleRelease', $command['body']['buildCommand']);
+
+        $source = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['providerRootDirectory' => 'mobile']);
+        $this->assertSame(200, $source['headers']['status-code']);
+
+        $created = $this->client->call(Client::METHOD_POST, $path . '/variables', $headers, $variable);
+        $this->assertSame(201, $created['headers']['status-code']);
+    }
+
     /**
      * Creates a target in this project and an app with the same ID in another project.
      *

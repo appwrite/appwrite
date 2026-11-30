@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps;
 
+use Appwrite\Distribution\Approval;
 use Appwrite\Distribution\Framework;
 use Appwrite\Distribution\Platform;
 use Appwrite\Event\Event;
@@ -11,6 +12,7 @@ use Appwrite\Platform\Permission;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationRepositories;
@@ -59,7 +61,7 @@ class Update extends Action
                 group: 'apps',
                 name: 'updateApp',
                 description: <<<EOT
-                Update an app by its unique ID. Only the parameters you pass are changed. The framework can only change to one that supports every platform the app already has a target for. Pass `installationId`, `providerRepositoryId` and `providerBranch` to connect or replace the repository, or an empty `providerRepositoryId` to disconnect it.
+                Update an app by its unique ID. Only the parameters you pass are changed. The framework can only change to one that supports every platform the app already has a target for. Pass `installationId`, `providerRepositoryId` and `providerBranch` to connect or replace the repository, or an empty `providerRepositoryId` to disconnect it. While the app has a target that submits to the production track automatically, changing its framework, repository, branches, tags or root directory needs the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -86,6 +88,7 @@ class Update extends Action
             ->param('providerComments', null, new Nullable(new Boolean()), 'Post a build summary on pull requests for the repo linked to the app. Distribution posts no pull request comments today, so the value is only stored.', true)
             ->param('providerDeployments', null, new Nullable(new Boolean()), 'Build every push and tag that matches the branch, path and tag rules for the repo linked to the app. When disabled, build manually.', true)
             ->param('providerStatuses', null, new Nullable(new Boolean()), 'Report the build status as a check on each commit for the repo linked to the app. Ignored in silent mode.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('project')
@@ -118,6 +121,7 @@ class Update extends Action
         ?bool $providerComments,
         ?bool $providerDeployments,
         ?bool $providerStatuses,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Document $project,
@@ -150,6 +154,16 @@ class Update extends Action
         if ($settings === [] && \is_null($framework) && \is_null($installationId) && \is_null($providerRepositoryId)) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'At least one parameter to update is required.');
         }
+
+        $this->assertApproval($request, $dbForProject, $app, [
+            'framework' => $framework,
+            'installationId' => $installationId,
+            'providerRepositoryId' => $providerRepositoryId,
+            'providerBranch' => $providerBranch,
+            'providerRootDirectory' => $providerRootDirectory,
+            'providerBranches' => $providerBranches,
+            'providerTags' => $providerTags,
+        ]);
 
         $updates = new Document($settings);
 
@@ -302,6 +316,20 @@ class Update extends Action
         foreach ($dbForPlatform->find('repositories', $queries) as $repository) {
             $dbForPlatform->deleteDocument('repositories', $repository->getId());
         }
+    }
+
+    /**
+     * @param array<string, mixed> $source
+     */
+    private function assertApproval(Request $request, Database $dbForProject, Document $app, array $source): void
+    {
+        $changed = \array_filter($source, static fn (mixed $value, string $key): bool => !\is_null($value) && $value !== $app->getAttribute($key), ARRAY_FILTER_USE_BOTH);
+
+        if ($changed === [] || !Approval::hasApprovedTarget($dbForProject, $app)) {
+            return;
+        }
+
+        Approval::assert($request->getScopes(), 'Changing the source of an app with a target that submits to the production track automatically');
     }
 
     private function assertTargetsSupported(Database $dbForProject, Document $app, string $framework): void
