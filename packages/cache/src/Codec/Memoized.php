@@ -21,8 +21,10 @@ use Utopia\Cache\Codec;
  * for more reads. What is kept is bounded by
  * the memory it takes, each payload counted with the memory its decode allocated (about 6 times the payload for
  * JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per worker for a
- * codec built once per worker. Payloads below the minimum size are not kept, as decoding them costs about as much
- * as hashing.
+ * codec built once per worker. Payloads below the minimum size are never kept. For JSON that is 512 bytes, below
+ * which decoding costs about as much as hashing. Other codecs decode small payloads so cheaply that keeping them
+ * pays off only when they are read many times, so they default to 1.5 KB: about the size of a collection definition
+ * with 20 attributes in igbinary, and above a typical document.
  */
 final class Memoized implements Codec
 {
@@ -46,18 +48,22 @@ final class Memoized implements Codec
 
     private readonly bool $json;
 
+    private readonly int $minimumBytes;
+
     private readonly int $keepAfter;
 
     /**
+     * @param  int|null  $minimumBytes  smallest payload kept: 512 bytes for Json, 1.5 KB for other codecs by default
      * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for Json, 4 for other codecs by default
      */
     public function __construct(
         private readonly Codec $codec,
-        private readonly int $minimumBytes = 512,
+        ?int $minimumBytes = null,
         private readonly int $maximumBytes = 8 * 1024 * 1024,
         ?int $keepAfter = null,
     ) {
         $this->json = $codec instanceof Json;
+        $this->minimumBytes = $minimumBytes ?? ($this->json ? 512 : 1536);
         $this->keepAfter = \max(1, $keepAfter ?? ($this->json ? 2 : 4));
     }
 

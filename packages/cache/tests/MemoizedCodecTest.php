@@ -63,7 +63,7 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('codecs')]
     public function testDecodesLikeTheCodecItWraps(Codec $codec): void
     {
-        $memoized = new Memoized($codec, keepAfter: 2);
+        $memoized = new Memoized($codec, minimumBytes: 512, keepAfter: 2);
         $payload = $codec->encode(self::value());
 
         for ($i = 0; $i < 4; $i++) {
@@ -77,7 +77,7 @@ final class MemoizedCodecTest extends TestCase
     {
         foreach ([1, 2, 3] as $keepAfter) {
             $inner = new CountingCodec($codec);
-            $memoized = new Memoized($inner, keepAfter: $keepAfter);
+            $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: $keepAfter);
             $payload = $codec->encode(self::value());
 
             for ($i = 0; $i < 6; $i++) {
@@ -100,7 +100,7 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('defaultKeepAfter')]
     public function testKeepsJsonPayloadsSoonerThanOthersByDefault(Codec $codec, int $reads): void
     {
-        $memoized = new Memoized($codec);
+        $memoized = new Memoized($codec, minimumBytes: 512);
         $kept = new \ReflectionProperty(Memoized::class, 'kept');
         $payload = $codec->encode(self::value());
 
@@ -117,7 +117,7 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('codecs')]
     public function testNewBytesDecodeAfresh(Codec $codec): void
     {
-        $memoized = new Memoized($codec, keepAfter: 2);
+        $memoized = new Memoized($codec, minimumBytes: 512, keepAfter: 2);
         $first = $codec->encode(self::value('first'));
         $second = $codec->encode(self::value('second'));
 
@@ -131,7 +131,7 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('codecs')]
     public function testChangingADecodedValueLeavesLaterReadsAlone(Codec $codec): void
     {
-        $memoized = new Memoized($codec, keepAfter: 2);
+        $memoized = new Memoized($codec, minimumBytes: 512, keepAfter: 2);
         $payload = $codec->encode(self::value());
 
         $memoized->decode($payload);
@@ -158,7 +158,7 @@ final class MemoizedCodecTest extends TestCase
     public function testNeverKeepsValuesHoldingObjects(Codec $codec): void
     {
         $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner, keepAfter: 2);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
         $value = self::value();
         $value['empty'] = new \stdClass();
         $payload = $codec->encode($value);
@@ -175,7 +175,7 @@ final class MemoizedCodecTest extends TestCase
 
     public function testNeverSharesTheEmptyObjectsOfJsonPayloads(): void
     {
-        $memoized = new Memoized(new Json(), keepAfter: 2);
+        $memoized = new Memoized(new Json(), minimumBytes: 512, keepAfter: 2);
         $value = self::value();
         $value['nested'] = ['empty' => new \stdClass()];
         $payload = new Json()->encode($value);
@@ -193,7 +193,7 @@ final class MemoizedCodecTest extends TestCase
     {
         $codec = new Igbinary();
         $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner, keepAfter: 2);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
         $value = self::value();
         $shared = 'shared';
         $value['left'] = &$shared;
@@ -210,11 +210,37 @@ final class MemoizedCodecTest extends TestCase
         $this->assertSame('shared', $this->at($third, 'right'));
     }
 
+    /**
+     * @return iterable<string, array{Codec, int}>
+     */
+    public static function defaultMinimumBytes(): iterable
+    {
+        yield 'json' => [new Json(), 512];
+        yield 'igbinary' => [new Igbinary(), 1536];
+    }
+
+    #[DataProvider('defaultMinimumBytes')]
+    public function testKeepsOnlyPayloadsOfTheDefaultMinimumSize(Codec $codec, int $minimumBytes): void
+    {
+        $kept = new \ReflectionProperty(Memoized::class, 'kept');
+        foreach ([$minimumBytes - 1 => 0, $minimumBytes => 1] as $length => $expected) {
+            $memoized = new Memoized($codec, keepAfter: 1);
+            $overhead = \strlen($codec->encode(['time' => 1, 'data' => \str_repeat('x', 1000)])) - 1000;
+            $value = ['time' => 1, 'data' => \str_repeat('x', $length - $overhead)];
+            $payload = $codec->encode($value);
+            $this->assertSame($length, \strlen($payload));
+
+            $memoized->decode($payload);
+            $this->assertIsArray($kept->getValue($memoized));
+            $this->assertCount($expected, $kept->getValue($memoized));
+        }
+    }
+
     #[DataProvider('codecs')]
     public function testDoesNotKeepPayloadsBelowTheMinimumSize(Codec $codec): void
     {
         $inner = new CountingCodec($codec);
-        $memoized = new Memoized($inner, keepAfter: 2);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
         $payload = $codec->encode(['time' => 1, 'data' => 'small']);
 
         for ($i = 0; $i < 3; $i++) {
@@ -233,7 +259,7 @@ final class MemoizedCodecTest extends TestCase
         $size = \strlen($payloads[0]) + \memory_get_usage() - $before;
         unset($decoded);
         // Room for two payloads with their decoded values, not three.
-        $memoized = new Memoized($inner, maximumBytes: (int) ($size * 2.5), keepAfter: 2);
+        $memoized = new Memoized($inner, minimumBytes: 512, maximumBytes: (int) ($size * 2.5), keepAfter: 2);
 
         foreach ($payloads as $payload) {
             $memoized->decode($payload);
@@ -255,7 +281,7 @@ final class MemoizedCodecTest extends TestCase
         $inner = new CountingCodec($codec);
         $payload = $codec->encode(self::value());
         // Room for the payload, not for what it decodes to.
-        $memoized = new Memoized($inner, maximumBytes: \strlen($payload) + 1, keepAfter: 2);
+        $memoized = new Memoized($inner, minimumBytes: 512, maximumBytes: \strlen($payload) + 1, keepAfter: 2);
 
         for ($i = 0; $i < 3; $i++) {
             $memoized->decode($payload);
@@ -267,7 +293,7 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('codecs')]
     public function testDecodeFailuresStillThrow(Codec $codec): void
     {
-        $memoized = new Memoized($codec, keepAfter: 2);
+        $memoized = new Memoized($codec, minimumBytes: 512, keepAfter: 2);
         $garbage = "\x00\x01".\str_repeat('not a payload ', 100);
 
         $failures = 0;
