@@ -1,116 +1,57 @@
 ---
 layout: post
 title: "Build link analytics like Bitly or Dub with Appwrite"
-description: Build a link shortener with per-link click analytics using Appwrite Databases, Functions, and Analytics. Record server-side clicks without cookies, filter link-preview bots, and query per-link breakdowns through listMetrics.
+description: Build per-link click analytics like Bitly or Dub with an Appwrite Function that redirects short links and records each click in Appwrite Analytics, then serve per-link stats to your customers with listMetrics.
 date: 2026-11-30
 cover: /images/blog/build-link-analytics-with-appwrite/cover.avif
-timeToRead: 9
+timeToRead: 5
 author: atharva
 category: tutorials
 featured: false
 draft: true
 faqs:
-  - question: "How does an Appwrite Function get the visitor's real IP address and user agent for link tracking?"
-    answer: "Appwrite and the Appwrite Network strip any client-supplied reserved headers and set x-appwrite-client-ip to the visitor's resolved IP address. The visitor's user-agent and referer headers arrive directly on req.headers, and the redirect function forwards all three to Analytics createEvent."
-  - question: "Does Appwrite Analytics separate link-preview bots like Slackbot and Twitterbot from human clicks?"
-    answer: "Yes. Slackbot, Twitterbot, Discordbot, Facebook External Hit, and LinkedInBot are all labeled as bots in the social preview category, while headless scrapers on cloud networks land in datacenter. WhatsApp is not matched by user agent alone and only enters the datacenter bucket if its request comes from a hosting network."
-  - question: "Why does listMetrics reject page or props filters on a flat total query?"
-    answer: "Totals without a breakdown or interval, and entry or exit page breakdowns, are counted per visit, and a visit has no single page, event name, user ID, or prop value to filter on. Query per-link totals by passing dimensions: [AnalyticsDimension.EventName] or dimensions: [AnalyticsDimension.TrafficType], or use an interval for a time series."
-  - question: "Do server-side bot clicks count toward my Appwrite Analytics monthly quota?"
-    answer: "Yes. While browser events from datacenter networks are unbilled, every event sent from a server with an API key counts toward the plan's monthly event limit, including link-preview bots and datacenter crawlers."
-  - question: "Should a tracked short link return a 301 or 302 redirect?"
-    answer: "Use a 302 temporary redirect. Browsers cache 301 permanent redirects aggressively and skip the redirect function on repeat clicks, which stops repeat clicks from reaching Appwrite Analytics."
+  - question: "How does the redirect Function get the visitor's IP address and user agent?"
+    answer: "Appwrite sets the x-appwrite-client-ip header to the visitor's IP and replaces any value the client sent. The user-agent and referer headers arrive on req.headers, and the Function forwards all three to createEvent."
+  - question: "Does Appwrite Analytics separate link-preview bots from human clicks?"
+    answer: "Yes: Slackbot, Discordbot, Twitterbot, LinkedInBot, and Facebook External Hit are labeled as social preview bots, and scrapers on cloud networks as datacenter traffic. Events sent with an API key count toward the monthly event quota, bots included."
+  - question: "Should a tracked short link return a 301 or a 302?"
+    answer: "Return a 302. Browsers cache a 301 and skip the Function on repeat clicks, so those clicks never reach Analytics."
 ---
 
-Every link platform like Bitly or Dub sells the same core feature: per-link analytics. Your customers expect to open any short link and see clicks over time, top countries, referrers, devices, browsers, and how much traffic came from link-preview bots.
+Link platforms like Bitly and Dub sell per-link analytics: clicks over time, countries, referrers, devices, and how much traffic is link-preview bots. On Appwrite, that takes a table of links, a Function that redirects each short link and records the click, and Appwrite Analytics for the breakdowns. That removes the need for a separate analytics database, GeoIP lookup, or user-agent parser.
 
-Building that feature in-house usually means running a separate analytics database, maintaining a GeoIP pipeline, parsing user agents, and writing bot filters alongside the redirect service. This tutorial builds a link shortener where Appwrite Databases stores the links, an Appwrite Function serves the redirects and records clicks server-side, and Appwrite Analytics powers every per-link breakdown through a programmable API.
-
-# How the link shortener works
+# How it works
 
 ![Architecture diagram showing the write path from a click through the redirect function to Databases and Analytics, and the read path querying per-link stats through listMetrics](/images/blog/build-link-analytics-with-appwrite/architecture.avif)
 
-The application splits into a write path that handles redirects and a read path that serves customer-facing stats. Both paths live in one Appwrite project and share the same SDK.
+- A `links` table in Appwrite Databases stores each short link.
+- A `redirect` Function looks up the slug, records a `link_clicked` event, and returns a `302` redirect.
+- An Analytics property adds location, device, referrer, and bot labels to every click, and your backend reads per-link stats back with `listMetrics`.
 
-- **Databases (`links` table)**: stores each short link's `slug` (the short path segment), `destination` URL, `workspaceId` (the owning customer workspace), and `title`, indexed on `slug` for fast lookups.
-- **Functions (`redirect`)**: resolves the requested path, reads the visitor's real IP address, user agent, and referrer from request headers, logs a `link_clicked` event, and returns a `302` redirect.
-- **Analytics (`links` property)**: enriches each click with country, city, browser, OS, device, referrer channel, and bot classification without cookies or stored IP addresses. For the privacy model behind daily visitor hashes, see [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite).
-- **Metrics API (`listMetrics`)**: serves per-link totals, time series, countries, referrers, devices, browsers, and human-vs-bot splits back to your customers' dashboard.
-
-# Store short links in Appwrite Databases
+# Create the links table
 
 ![The links table in Appwrite Databases showing rows for launch, docs, pricing, changelog, discord, and templates with their destination URLs and workspace IDs](/images/blog/build-link-analytics-with-appwrite/links-table.avif)
 
-Create a database named **Links** (`links-db`) and a table named **Links** (`links`) in Appwrite Databases. Keeping `workspaceId` on every row lets one redirect function and one analytics property serve multiple customer workspaces cleanly.
+In the Console, open Databases, create a database, and add a table with the ID `links`:
 
-- **`slug`** (varchar, **64**, required): the short path segment, such as `launch` or `docs`, backed by a unique index (`idx_slug`).
-- **`destination`** (URL, required): the full target URL that receives the redirect.
-- **`workspaceId`** (varchar, **64**, required): the owning customer or team ID, backed by a key index (`idx_workspace`) for listing a customer's links.
-- **`title`** (varchar, **255**, optional): a readable label shown on the customer stats page.
+- `slug`: text, up to 64 characters, with a unique index for the short path, such as `launch`.
+- `destination`: URL where the link points.
+- `workspaceId`: text, up to 64 characters, with an index for the customer that owns the link.
+- `title`: optional text shown on the customer's stats page.
 
-Install `node-appwrite@32.5.0` and run a setup script with an API key that has database, table, column, index, row, function, rule, and analytics permissions:
+`workspaceId` lets one Function and one Analytics property serve every customer. Add a few rows to test with.
 
-```server-nodejs
-import { Client, TablesDB, TablesDBIndexType } from 'node-appwrite';
-
-const client = new Client()
-    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
-    .setProject('<PROJECT_ID>')
-    .setKey(process.env.APPWRITE_API_KEY);
-
-const tablesDB = new TablesDB(client);
-
-await tablesDB.create({ databaseId: 'links-db', name: 'Links' });
-await tablesDB.createTable({ databaseId: 'links-db', tableId: 'links', name: 'Links' });
-
-await tablesDB.createVarcharColumn({ databaseId: 'links-db', tableId: 'links', key: 'slug', size: 64, required: true });
-await tablesDB.createUrlColumn({ databaseId: 'links-db', tableId: 'links', key: 'destination', required: true });
-await tablesDB.createVarcharColumn({ databaseId: 'links-db', tableId: 'links', key: 'workspaceId', size: 64, required: true });
-await tablesDB.createVarcharColumn({ databaseId: 'links-db', tableId: 'links', key: 'title', size: 255, required: false });
-
-await tablesDB.createIndex({ databaseId: 'links-db', tableId: 'links', key: 'idx_slug', type: TablesDBIndexType.Unique, columns: ['slug'] });
-await tablesDB.createIndex({ databaseId: 'links-db', tableId: 'links', key: 'idx_workspace', type: TablesDBIndexType.Key, columns: ['workspaceId'] });
-```
-
-Seed a few rows (`launch`, `docs`, `pricing`, `changelog`) so the redirect function has destinations to resolve right away.
-
-# Create an Analytics property and lock its origins
+# Create an Analytics property
 
 ![The Settings tab of the Short Links analytics property with the short domain set and an empty Allowed origins list, so only requests with an API key are accepted](/images/blog/build-link-analytics-with-appwrite/property-settings.avif)
 
-Create a **Web** property named **Short Links** (`links`) in **Analytics**. A Web property exposes the full set of link-relevant cards on the Console dashboard: **Pages**, **Traffic sources**, **Locations**, **Technology**, **Humans vs bots**, and **Event properties**.
+In Analytics, create a **Web** property named Short Links with the ID `links`, and set its domain to the short domain. In the property's **Settings** tab, leave **Allowed origins** empty so browsers cannot post forged clicks, while requests with an `analytics.write` API key stay accepted.
 
-- **Lock browser writes out**: pass `allowedOrigins: []` (or clear `*` in the property's **Settings** tab) so browsers cannot post forged clicks directly to the property. Requests authenticated with an `analytics.write` API key bypass allowed origins and stay accepted.
-- **Set the short domain**: attach the function's public hostname to the property's `domain` field so links and referrers match the short domain cleanly.
-
-Create the property programmatically with `Analytics.createProperty`:
-
-```server-nodejs
-import { Analytics, AnalyticsPropertyType } from 'node-appwrite';
-
-const analytics = new Analytics(client);
-
-await analytics.createProperty({
-    propertyId: 'links',
-    name: 'Short Links',
-    domain: '<SHORT_DOMAIN>',
-    allowedOrigins: [],
-    type: AnalyticsPropertyType.Web,
-});
-```
-
-# Build the redirect Function
+# Write the redirect Function
 
 ![The Link Redirect function overview in the Appwrite Console showing its node 22 runtime, active deployment, and attached domain](/images/blog/build-link-analytics-with-appwrite/function-overview.avif)
 
-Create a Node.js **22** Function named **Link Redirect** (`redirect`) with execute permissions set to `any` so public traffic can hit short links without signing in. Assign the `rows.read` and `analytics.write` scopes to the Function and add `DATABASE_ID`, `TABLE_ID`, and `PROPERTY_ID` as environment variables.
-
-- **No static secret in the Function**: Appwrite injects a short-lived `x-appwrite-key` header on every execution scoped strictly to `rows.read` and `analytics.write`.
-- **Trusted visitor IP**: Appwrite and the Appwrite Network strip any client-supplied reserved headers and populate `x-appwrite-client-ip` with the visitor's real IP address, while `user-agent` and `referer` arrive on `req.headers`.
-- **Custom props per click**: `createEvent` takes `props` as a flat alternating key-and-value array (up to **16** pairs, **255** characters each). Attaching `['slug', slug, 'workspace', link.workspaceId]` alongside the full short `url` makes every link filterable by both path and prop.
-- **302 instead of 301**: returning `302` keeps browsers from permanently caching the redirect and skipping the Function on repeat clicks.
-
-Save the redirect handler as `src/main.js`, with `node-appwrite@32.5.0` in the Function's dependencies:
+Create a Node.js 22 Function with the ID `redirect`. Set execute access to **Any** so anyone can open a short link, grant the `rows.read` and `analytics.write` scopes, and add `DATABASE_ID`, `TABLE_ID`, and `PROPERTY_ID` as environment variables. Save this as `src/main.js` with `node-appwrite@32.5.0` as a dependency:
 
 ```server-nodejs
 import { Analytics, Client, Query, TablesDB } from 'node-appwrite';
@@ -140,7 +81,8 @@ export default async ({ req, res, error }) => {
         return res.text('Short link not found.', 404);
     }
 
-    const shortUrl = `${req.scheme}://${req.host}/${slug}`;
+    const query = req.queryString ? `?${req.queryString}` : '';
+    const shortUrl = `${req.scheme}://${req.host}/${slug}${query}`;
 
     try {
         await analytics.createEvent({
@@ -160,98 +102,59 @@ export default async ({ req, res, error }) => {
 };
 ```
 
-Wrapping `createEvent` in `try` / `catch` ensures an analytics error or rate limit never blocks a redirect from completing. Omit `userId` for public short links; passing `userId` appends that ID to the server-side session key, which fits authenticated app events rather than anonymous redirects. See [Track events from your server](/docs/products/analytics/server-side) for all server-side parameters.
+- `x-appwrite-key`: Appwrite passes a short-lived key with the Function's scopes on every execution, so no API key lives in the Function.
+- `x-appwrite-client-ip`: the visitor's IP, set by Appwrite. Without it, every click would be located in the Function's own region.
+- Keeping the query string on the event URL passes UTM parameters on a short link to Analytics.
+- `props` tags each click with its `slug` and `workspace` as a flat list of keys and values.
+- The response returns `302` rather than `301`, and `try`/`catch` ensures an Analytics error never blocks a redirect.
 
-## Attach a public domain and verify redirects
+## Add a short domain
 
 ![The Domains tab of the Link Redirect function showing the link-analytics-demo.appwrite.network domain as Active](/images/blog/build-link-analytics-with-appwrite/function-domains.avif)
 
-Functions created in the Console receive a generated `.<region>.appwrite.run` domain automatically. An `.appwrite.network` subdomain or a custom short domain such as `go.example.com` attaches on the same **Domains** tab, and a custom domain needs only a `CNAME` record before Appwrite provisions its TLS certificate.
+On the Function's **Domains** tab, add an `appwrite.network` subdomain, or a custom domain such as `go.example.com` with a `CNAME` record. Appwrite provisions the TLS certificate.
 
-Attach a domain programmatically with `Proxy.createFunctionRule`:
-
-```server-nodejs
-import { Proxy } from 'node-appwrite';
-
-const proxy = new Proxy(client);
-
-const rule = await proxy.createFunctionRule({
-    domain: '<SUBDOMAIN>.appwrite.network',
-    functionId: 'redirect',
-});
-```
-
-## Inspect the redirect execution log
+## Test a link
 
 ![The Executions tab of the Link Redirect function showing completed 302 redirect executions and a 404 for an unknown slug](/images/blog/build-link-analytics-with-appwrite/function-executions.avif)
 
-Send a test request to a valid slug and an unknown slug to confirm both the `302` `Location` header and the `404` fallback. The Function's **Executions** tab records each status code, duration, and any caught errors.
+Request a short link with `curl` to print the status code and redirect target. An unknown slug returns `404`, and the **Executions** tab lists every request with its status code and duration.
 
 ```bash
-curl -sS -D - -o /dev/null \
-  -e "https://news.ycombinator.com/" \
-  "https://<SUBDOMAIN>.appwrite.network/launch"
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' \
+  "https://<SUBDOMAIN>.appwrite.network/launch?utm_source=newsletter"
 ```
 
-When `createEvent` succeeds, the Analytics API responds with an empty `204 No Content` body and queues the event for enrichment and aggregation.
-
-# Explore clicks on the Analytics dashboard
+# Read clicks in the Console
 
 ![The Pages and Locations cards on the Short Links Analytics dashboard, ranking /launch, /docs, /pricing, /changelog, /discord, and /templates next to a world map of clicks](/images/blog/build-link-analytics-with-appwrite/dashboard-pages.avif)
 
-Because every click passes the short URL (`https://<SUBDOMAIN>.appwrite.network/launch`) as `url`, the property's **Pages** card doubles as a live top-links leaderboard. Selecting any path filters the entire dashboard to that short link.
+Every click carries the short URL, so the **Pages** card ranks links by clicks and selecting a row filters the dashboard to that link. The **Locations** map uses the forwarded IP address, which Appwrite discards after lookup.
 
-- **Events vs pageviews**: naming the event `link_clicked` keeps redirects in **Events** and **Custom events** instead of browser **Pageviews** (which are reserved for `pageview` and `screen_view`).
-- **Cookieless unique visitors**: repeat clicks from the same IP address and user agent on the same day collapse into one unique visitor without cookies.
-- **Click locations**: passing `x-appwrite-client-ip` lets Appwrite resolve country, region, and city on ingest before discarding the IP address. Without `ip`, every click would resolve to the Function runtime's own server region instead of the visitor's location.
+Clicks appear under **Events** as `link_clicked`, separate from pageviews. Visitors are [counted without cookies](/blog/post/how-cookieless-analytics-works-in-appwrite): the same IP address and user agent on the same day count as one visitor.
 
-## Break down links by custom properties
+## Break down by slug and workspace
 
 ![The Event properties card on the Analytics dashboard showing the slug tab ranking launch, docs, pricing, changelog, discord, and templates](/images/blog/build-link-analytics-with-appwrite/event-properties-slug.avif)
 
-The **Event properties** card gives every prop key its own tab. With `slug` and `workspace` attached to every `link_clicked` event, the dashboard ranks both top slugs and busiest customer workspaces with zero extra database tables.
+The **Event properties** card has a tab for each prop key, here `slug` and `workspace`. Selecting a `workspace` value shows one customer's links, and filtering by `slug` keeps a link's history together even if the customer later moves it to a custom domain.
 
-- **Domain-independent filtering**: filtering by `props.slug` keeps a link's history intact even when a workspace migrates from a shared domain to a custom short domain.
-- **Workspace slicing**: selecting a `workspace` value scopes the Console view to every link owned by that customer.
-
-## Traffic sources and referrers
+## Referrers and link-preview bots
 
 ![The Traffic sources card on the Analytics dashboard with the Sources tab ranking t.co, news.ycombinator.com, google.com, chatgpt.com, and other referrers, next to the Humans vs bots card](/images/blog/build-link-analytics-with-appwrite/traffic-sources.avif)
 
-Forwarding the incoming `referer` header populates both **Sources** (referring hostnames such as `t.co`, `news.ycombinator.com`, `google.com`, and `chatgpt.com`) and **Channels** (`social`, `ai`, `search`, `referral`, `direct`, `email`, and `paid`). UTM query parameters attached to a short link are also parsed automatically before the path is stored.
+**Traffic sources** lists referring sites such as `t.co`, `news.ycombinator.com`, and `chatgpt.com`, groups them into channels such as social, search, and AI, and shows UTM campaigns under **Campaigns**.
 
-## Devices, browsers, and link-preview bots
+Posting a link in Slack, Discord, X, LinkedIn, or Facebook triggers preview fetches before anyone clicks. **Humans vs bots** labels Slackbot, Discordbot, Twitterbot, LinkedInBot, and Facebook External Hit as social preview bots and cloud scrapers as datacenter traffic, keeping bots out of browser and device charts. Read [how Appwrite Analytics classifies bots and AI traffic](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics) for the full breakdown.
 
-![The Technology card ranking Chrome, Mobile Safari, Chrome Mobile, Safari, Firefox, and Microsoft Edge next to the AI agents and crawlers card listing Discordbot, Slackbot, Twitterbot, LinkedInBot, and Facebook External Hit](/images/blog/build-link-analytics-with-appwrite/technology-bots.avif)
-
-Forwarding `user-agent` populates browser, browser version, operating system, and device type (`desktop`, `smartphone`, `tablet`). Bot user agents deliberately leave browser, OS, and device blank so automated fetches never skew human device charts.
-
-Sharing a short link in Slack, Discord, X, Facebook, or LinkedIn triggers automated preview fetchers immediately, often before a single person clicks. Appwrite checks each event's user agent, referrer, and IP network to label those fetches automatically.
-
-- **Social preview bots (`trafficType: bot`)**: `Slackbot`, `Twitterbot`, `Discordbot`, `Facebook External Hit`, and `LinkedInBot` are all recognized by user agent and placed in the `social preview` category.
-- **WhatsApp exception**: `WhatsApp` user agents (`WhatsApp/2.23.x`) are not matched by the user-agent bot list. From a non-hosting IP, a WhatsApp fetch lands in `human`; from a hosting IP range, the network check classifies it as `datacenter`.
-- **Headless scrapers**: automated browsers running on cloud providers (such as AWS) land in `datacenter` even when they send a normal Chrome user agent. For full details on bot detection and AI traffic, see [AI crawlers, assistants, and referrals](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics).
-
-# Read per-link stats with the Metrics API
+# Show stats to your customers
 
 ![The Create API key panel for a key named Link stats service, with the analytics.read scope selected](/images/blog/build-link-analytics-with-appwrite/api-key-scopes.avif)
 
-The Console dashboard serves your team. For your customers, a stats service in your backend reads the same data with `listMetrics` and an API key that has the `analytics.read` and `rows.read` scopes. One rule shapes every per-link query: totals without `dimensions` or `interval`, and entry or exit page breakdowns, are counted per visit, so they reject event-level filters such as `page`, `eventName`, `userId`, and `props.<key>`.
-
-- **Per-link totals**: break down by `AnalyticsDimension.EventName` filtered to `props.slug` and `eventName = link_clicked`. That returns one deduplicated row with range-wide `events` and `visitors`.
-- **Humans vs bots**: break down by `AnalyticsDimension.TrafficType` with the same link filter to split human clicks from bots, then add `Query.equal('trafficType', 'human')` to the country, referrer, channel, device, and browser queries.
-- **Time series and limits**: pass `interval` (`1h`, `1d`, `1w`, or `1m`) without `dimensions`, since the two cannot be combined. Each breakdown returns up to **500** rows (**100** by default) and accepts up to **10** filter queries.
-
-Run all per-link queries concurrently with `Promise.all`:
+The Console is for your team. For your customers, a backend stats endpoint reads the same data with `listMetrics` and an `analytics.read` API key. Because a total without `dimensions` or `interval` is counted per visit and rejects event filters such as `props.slug`, per-link totals query a breakdown by event name.
 
 ```server-nodejs
-import {
-    Analytics,
-    AnalyticsDimension,
-    AnalyticsInterval,
-    Client,
-    Query,
-} from 'node-appwrite';
+import { Analytics, AnalyticsDimension, AnalyticsInterval, Client, Query } from 'node-appwrite';
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -261,104 +164,36 @@ const client = new Client()
 const analytics = new Analytics(client);
 
 export async function getLinkStats(slug, dateRange = '7d') {
-    const linkFilter = [
-        Query.equal('props.slug', slug),
-        Query.equal('eventName', 'link_clicked'),
-    ];
-    const humanFilter = [...linkFilter, Query.equal('trafficType', 'human')];
-    const botFilter = [...linkFilter, Query.equal('trafficType', 'bot')];
+    const link = [Query.equal('props.slug', slug), Query.equal('eventName', 'link_clicked')];
+    const humans = [...link, Query.equal('trafficType', 'human')];
+    const query = (options) => analytics.listMetrics({ propertyId: 'links', dateRange, ...options });
 
-    const [totals, trafficSplit, series, countries, referrers, channels, devices, browsers, bots] =
-        await Promise.all([
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.EventName],
-                dateRange,
-                queries: linkFilter,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.TrafficType],
-                dateRange,
-                queries: linkFilter,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                interval: AnalyticsInterval.OneDay,
-                dateRange,
-                queries: linkFilter,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.Country],
-                dateRange,
-                queries: humanFilter,
-                limit: 10,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.ReferrerSource],
-                dateRange,
-                queries: humanFilter,
-                limit: 10,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.Channel],
-                dateRange,
-                queries: humanFilter,
-                limit: 10,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.Device],
-                dateRange,
-                queries: humanFilter,
-                limit: 10,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.Browser],
-                dateRange,
-                queries: humanFilter,
-                limit: 10,
-            }),
-            analytics.listMetrics({
-                propertyId: 'links',
-                dimensions: [AnalyticsDimension.BotName],
-                dateRange,
-                queries: botFilter,
-                limit: 10,
-            }),
-        ]);
+    const [totals, traffic, daily, countries, referrers] = await Promise.all([
+        query({ dimensions: [AnalyticsDimension.EventName], queries: link }),
+        query({ dimensions: [AnalyticsDimension.TrafficType], queries: link }),
+        query({ interval: AnalyticsInterval.OneDay, queries: link }),
+        query({ dimensions: [AnalyticsDimension.Country], queries: humans, limit: 10 }),
+        query({ dimensions: [AnalyticsDimension.ReferrerSource], queries: humans, limit: 10 }),
+    ]);
 
-    return { totals, trafficSplit, series, countries, referrers, channels, devices, browsers, bots };
+    return { totals, traffic, daily, countries, referrers };
 }
 ```
 
-In a multi-tenant link product, verify that the signed-in customer owns the link's `workspaceId` in Appwrite Databases before calling `getLinkStats`, or include `Query.equal('props.workspace', workspaceId)` in `linkFilter`.
+`traffic` splits clicks into humans and bots, and the country and referrer breakdowns count humans only. Before returning stats, check that the signed-in customer owns the link's `workspaceId`.
 
-## Render a customer-facing stats page
-
-![Dark-theme customer link analytics dashboard for the /launch short link showing 227 total clicks, 185 human clicks, top countries, referrers, devices, browsers, and link-preview bots](/images/blog/build-link-analytics-with-appwrite/stats-page.avif)
-
-The JSON payload from `getLinkStats` maps directly onto a customer-facing link analytics view. On the demo's `/launch` link, **227** total clicks break cleanly into **185** human clicks (**81.5%**) and **42** bot clicks (**18.5%**), with human-only country, referrer, channel, device, and browser breakdowns alongside a dedicated list of link-preview bots.
-
-# Redirect timing, retention, and plan limits
+# Limits to plan for
 
 ![The date range menu on the Short Links Analytics dashboard with presets from Last hour to Last 12 months and All time, next to a custom range calendar](/images/blog/build-link-analytics-with-appwrite/date-range.avif)
 
-Before shipping a link platform to production, account for redirect timing, data retention, and server-side billing rules.
-
-- **Await the click event**: Appwrite Functions has no API for work after the response, so the handler awaits `createEvent` before it redirects. Create the project in the region closest to your audience to keep that round trip short.
-- **Server-side rate limit**: events sent with an `analytics.write` API key share a limit of **10,000** events per minute per property. Exceeding it returns `429` with `Retry-After` and `X-RateLimit-Limit` headers.
-- **Bot billing on server events**: browser events from datacenter networks are unbilled, whereas **every event sent with an API key counts toward your monthly quota**, including link-preview bots and datacenter crawlers. Filter known preview user agents before calling `createEvent` when those hits do not need to appear in customer reports.
-- **Events per plan**: **Free** includes **50K** events per month per organization and **1** property per project. **Start** includes **50K** and **Pro** **100K** events per month per project, both with unlimited properties and **$3** per additional **100K** events.
-- **Retention**: **Free** keeps **30 days** of history, **Start** and **Pro** keep **90 days**, **Enterprise** sets a custom period, and events are stored for at most **180 days** on every plan. Link platforms that promise year-over-year history can roll daily `listMetrics` totals into Appwrite Databases with a scheduled Function.
+- Redirect time: the Function waits for `createEvent` before redirecting because Functions cannot run work after the response. Create the project in the region closest to your customers' audience.
+- Billing: every API-key event counts toward the monthly quota, bots included, so skip known preview bots before calling `createEvent` if customers do not need them. Free includes 50K events a month per organization; Start includes 50K and Pro 100K per project, then $3 per additional 100K.
+- Rate limit: 10,000 events per minute per property; above that, the API returns `429`.
+- History: 30 days on Free, 90 days on Start and Pro, and up to 180 days on Enterprise. For longer history, save daily totals to a table with a scheduled Function.
 
 # Conclusion
 
-Shipping per-link analytics used to mean operating a separate ingestion queue, GeoIP database, and OLAP cluster just to answer where clicks came from. Putting Databases, Functions, and Appwrite Analytics in the same project lets small teams deliver country, referrer, device, and bot breakdowns to their customers in an afternoon instead of maintaining a parallel analytics stack. If your team builds a link tracker or custom analytics view with `listMetrics`, share what works or ask questions on the [Appwrite Discord](https://appwrite.io/discord).
+A table, a Function, and an Analytics property give a link product per-link analytics without a separate analytics stack. Join the [Appwrite Discord](https://appwrite.io/discord) to share your project or ask questions.
 
 # Resources
 
@@ -367,6 +202,5 @@ Shipping per-link analytics used to mean operating a separate ingestion queue, G
 - [AI crawlers, assistants, and referrals: how Appwrite Analytics tells AI traffic apart](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics)
 - [Track events from your server](/docs/products/analytics/server-side)
 - [Metrics and API reference](/docs/products/analytics/metrics)
-- [Bots and AI traffic](/docs/products/analytics/bots)
 - [Limits and retention](/docs/products/analytics/limits)
 - [Appwrite Functions domains](/docs/products/functions/domains)

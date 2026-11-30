@@ -1,67 +1,48 @@
 ---
 layout: post
 title: "How to migrate from Google Analytics 4 to Appwrite Analytics"
-description: Map GA4 concepts to Appwrite Analytics, run both tools side by side, port custom events and server-side tracking, understand why numbers differ, and archive GA4 history before cutting over.
+description: "Move from Google Analytics 4 to Appwrite Analytics without a gap in your reports: run both side by side, port events and UTM links, replace Measurement Protocol and user_id, and know why the numbers differ."
 date: 2026-11-30
 cover: /images/blog/migrate-from-google-analytics-to-appwrite-analytics/cover.avif
-timeToRead: 10
+timeToRead: 6
 author: atharva
 category: tutorials
 featured: false
 draft: true
 faqs:
   - question: "Can Appwrite Analytics import historical data from Google Analytics 4?"
-    answer: "No. Appwrite Analytics does not import historical GA4 data today. Run both tools side by side for a few weeks to build a baseline, and export key GA4 reports as CSV, PDF, or Google Sheets before removing the Google tag."
+    answer: "No, Appwrite Analytics cannot import historical data from Google Analytics 4 today. Run both tools side by side for a few weeks and export key GA4 reports as PDF, CSV, or Google Sheets before removing the Google tag."
   - question: "Do existing UTM links and Google Ads click IDs work in Appwrite Analytics?"
-    answer: "Yes. Appwrite reads utm_source, utm_medium, utm_campaign, utm_content, and utm_term from landing URLs, and recognizes gclid, gbraid, wbraid, msclkid, and dclid as paid traffic. After extracting campaign parameters, Appwrite strips the query string from stored page paths."
-  - question: "Why do visitor and bounce rate numbers differ between GA4 and Appwrite Analytics?"
-    answer: "GA4 uses first-party cookies that persist across days and hides known bot traffic automatically. Appwrite Analytics uses cookieless visitor hashes that rotate daily at midnight UTC, labels and displays bot traffic, honors Do Not Track by default in the Web SDK, and clears a bounce on any interactive custom event rather than only designated key events."
-  - question: "Does Appwrite Analytics replace Google Analytics 4 for every team?"
-    answer: "Not for every use case. GA4 still fits better when a team relies on multi-year reporting history, funnel and cohort explorations, Google Ads bidding and remarketing audiences, or raw event exports to BigQuery."
-  - question: "How much does Appwrite Analytics cost compared with GA4?"
-    answer: "Appwrite Analytics is included in Appwrite Cloud plans. The Free plan includes 50K events per month per organization with 1 property per project and 30 days of retention. Start includes 50K events per month per project and Pro includes 100K events per month per project, both with unlimited properties, 90 days of retention, and $3 per additional 100K events."
+    answer: "Yes. Appwrite reads utm_source, utm_medium, utm_campaign, utm_content, and utm_term from landing URLs, and gclid, gbraid, wbraid, msclkid, and dclid mark a visit as paid."
+  - question: "Why do visitor numbers differ between GA4 and Appwrite Analytics?"
+    answer: "GA4 recognizes returning visitors with a cookie that lasts across days and hides known bots. Appwrite sets no cookies, uses a visitor ID that resets daily, and labels bots instead of hiding them."
+  - question: "How much does Appwrite Analytics cost?"
+    answer: "Appwrite Analytics is included in Appwrite Cloud plans, with Free covering 50K events a month per organization, 1 property per project, and 30 days of history. Start includes 50K events a month per project and Pro includes 100K events a month per project, both with unlimited properties, 90 days of history, and $3 per additional 100K events."
 ---
 
-Moving off Google Analytics 4 touches tracking snippets, custom events, server pipelines, and the weekly reports a team depends on. Switching without a plan leaves blind spots in campaign tracking or breaks attribution during a launch.
+Appwrite Analytics does not import historical data from Google Analytics 4, so a safe migration runs both tools side by side for a few weeks. Port tracking and events, compare the numbers during the overlap, export the reports needed from GA4, and then remove the Google tag.
 
-This guide maps GA4 concepts to Appwrite Analytics, walks through a side-by-side cutover for websites and apps, explains why metrics shift after switching, and outlines where GA4 remains the stronger fit.
-
-# How GA4 concepts map to Appwrite Analytics
+# How GA4 maps to Appwrite Analytics
 
 ![The Appwrite Analytics dashboard showing unique visitors, visits, pageviews, events, bounce rate, and a 30-day comparison chart](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/dashboard.avif)
 
-Most GA4 building blocks have a direct counterpart in Appwrite Analytics, though a few work differently by design.
+Most core concepts in Google Analytics 4 have a direct equivalent in Appwrite Analytics, with a few features handled differently or unavailable today.
 
-| Google Analytics 4 | Appwrite Analytics | Key difference |
-| --- | --- | --- |
-| Data stream and Measurement ID (`G-...`) | Property and property ID | Each website, mobile app, or AI agent gets its own property; one **Mobile** property covers both iOS and Android. |
-| Google tag (`gtag.js`) | `tracker.js`, Web SDK `Tracking`, or Appwrite Sites toggle | Cookieless by default; sites hosted on Appwrite Sites need a single switch in settings. |
-| `gtag('event', name, params)` | `tracking.track(name, { props })` | Custom events take up to **16** string key-value pairs; values are counted rather than summed. |
-| Measurement Protocol (`/mp/collect`) | `analytics.createEvent()` with `analytics.write` API key | Uses `ip` and `userAgent` overrides to join a browser visit, or `userId` for signed-in attribution. |
-| `user_id` configuration parameter | **Identify signed-in users** toggle or server `userId` | Links Appwrite Auth sessions automatically without pushing `user_id` or `null` on sign-in and sign-out. |
-| Engaged sessions and bounce rate | Bounce rule (**<2** views, no interaction, **<10 seconds**) | Any interactive custom event clears a bounce in Appwrite; GA4 requires a designated key event. |
-| Default channel groups, UTMs, click IDs | **7** channels, **5** UTMs, **5** paid click IDs | Channels cover `direct`, `search`, `ai`, `social`, `email`, `paid`, and `referral`; query strings are stripped after parsing. |
-| Google Analytics Data API (`runReport`) | `analytics.listMetrics()` with `analytics.read` API key | Returns totals, one-dimension breakdowns, or time series (`1h`, `1d`, `1w`, `1m`). |
+| Google Analytics 4 | Appwrite Analytics |
+| --- | --- |
+| Data stream and Measurement ID (`G-...`) | Property and property ID, one per website, mobile app, or AI agent |
+| Google tag (`gtag.js`) | `tracker.js` script, the Web SDK, or the analytics switch on Appwrite Sites |
+| `gtag('event', ...)` | `track()` |
+| Measurement Protocol | `createEvent` with an API key |
+| `user_id` | The **Identify signed-in users** setting |
+| Data API (`runReport`) | `listMetrics` |
+| Explorations, funnels, and cohorts | Not available today |
 
-Switching scripts also trims client payload weight: the Google tag downloads about **155 KB** compressed, while the Appwrite tracker is about **19 KB**.
-
-# Switch safely side by side
+# Add Appwrite next to the Google tag
 
 ![The Install tracking screen in the Appwrite Console confirming that the first pageview event arrived](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/install-tracking.avif)
 
-Running both tools in parallel avoids a hard break in reporting. Keep GA4 collecting for **2 to 4 weeks** while verifying pageviews, custom events, and campaign attribution in Appwrite.
-
-## 1. Create a property
-
-![The Create property page with a name, the Web type, a domain, and the Web SDK selected](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/create-property.avif)
-
-Each website, mobile app, or AI agent gets an analytics property with its own dashboard and property ID. Follow [How to add Appwrite Analytics to your website](/blog/post/add-appwrite-analytics-to-your-website) or [How to add Appwrite Analytics to your mobile app](/blog/post/add-appwrite-analytics-to-your-mobile-app) for the complete platform registration steps, then keep the Console install page open to confirm the first event arrives.
-
-## 2. Add the tracker script, Web SDK, or Sites toggle
-
-![The Analytics card in an Appwrite Site's Settings tab with the Web analytics switch turned on](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/site-analytics.avif)
-
-Both trackers coexist on the same page without interfering with each other. Add the tracker script to `<head>` alongside the existing Google tag:
+Create a property in Analytics using the setup guide for [websites](/blog/post/add-appwrite-analytics-to-your-website) or [mobile apps](/blog/post/add-appwrite-analytics-to-your-mobile-app). Add the tracker script to `<head>` next to the existing Google tag; both run on the same page without interfering. Keep GA4 running alongside Appwrite for 2 to 4 weeks to compare the numbers before removing it.
 
 ```html
 <script defer src="https://sdk.appwrite.io/web/29.4.0/tracker.js"
@@ -70,13 +51,13 @@ Both trackers coexist on the same page without interfering with each other. Add 
         data-property="<PROPERTY_ID>"></script>
 ```
 
-Bundled apps can install `appwrite` and call `tracking.start()` instead. Sites hosted on Appwrite Sites need neither: turn on **Web analytics** in settings and the [Appwrite Network](/docs/products/network) injects the tracker on production domains and relays events first-party through the site's own host.
+Bundled apps call `tracking.start()` from the `appwrite` Web SDK instead of adding the script tag. Sites hosted on Appwrite Sites need neither: turn on **Web analytics** in the site's settings, and Appwrite adds the tracker on production domains.
 
-## 3. Port custom events
+# Port custom events
 
 ![The Custom events card on the Analytics dashboard listing add_to_cart, checkout_started, purchase_completed, and newsletter_signup](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/custom-events.avif)
 
-Start from an existing GA4 frontend event call:
+Start from an existing GA4 event call:
 
 ```js
 gtag('event', 'sign_up', {
@@ -85,7 +66,7 @@ gtag('event', 'sign_up', {
 });
 ```
 
-Mirror it with `track()` on the Appwrite tracker (`window.__appwriteTracker` with the script tag, or the `tracking` instance with the Web SDK):
+Send the same event to Appwrite Analytics with `track()`:
 
 ```client-web
 tracking.track('signup_completed', {
@@ -93,31 +74,23 @@ tracking.track('signup_completed', {
 });
 ```
 
-Keep three differences in mind while porting frontend events:
+- Props take up to 16 string key-value pairs per event. Values are ranked by count and never summed, so keep amounts such as revenue in your database.
+- Automatic events cover `pageview` (including single-page app route changes), `outbound_link`, `scroll_depth`, and `engagement_time`. GA4 enhanced measurement for forms, site search, and YouTube embeds becomes custom events.
+- Background events such as heartbeats take `interactive: false` so they do not clear a visit's bounce.
 
-- **Automatic web events:** `start()` records `pageview` (including single-page app route changes), `outbound_link`, `scroll_depth`, and `engagement_time`, while `data-track-downloads="true"` or `tracking.enableAutoDownloadTracking()` adds `file_download`. Form interactions, site search parameters, and YouTube embeds from GA4's enhanced measurement become custom events if needed.
-- **Event limits:** Event names allow up to **64 characters**; keep names in stable lowercase `snake_case` because renaming starts a new row on the dashboard.
-- **Non-interactive telemetry:** Pass `interactive: false` on automated events such as heartbeats or background syncs so they do not clear a visit's bounce flag.
-
-### Inspect event properties
-
-![The Event properties card showing a tab for each prop key and ranked counts for its values](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/event-props.avif)
-
-Each event accepts up to **16** string key-value pairs in `props` (keys and values up to **255 characters** each), and every key gets its own tab in the **Event properties** card. Because Appwrite stores props as text and ranks values by count rather than summing numbers, keep revenue totals in your database and pass categorical values such as `plan` or `currency`. See [Track custom events](/docs/products/analytics/custom-events).
-
-## 4. Keep existing UTMs, channels, and campaigns
+# Keep your UTM links
 
 ![The Traffic sources card on the UTM campaigns tab listing each campaign by unique visitors](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/campaigns.avif)
 
-Existing campaign links carry over untouched. Appwrite extracts `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, and `utm_term` from landing URLs, maps `gclid`, `gbraid`, `wbraid`, `msclkid`, and `dclid` into the `paid` channel, and strips the remaining query string from stored page paths.
+Existing campaign links keep working without edits. Appwrite reads `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, and `utm_term` from landing URLs, places visits with `gclid`, `gbraid`, `wbraid`, `msclkid`, or `dclid` in the paid channel, and strips the rest of the query string from stored URLs.
 
-Unlike paid click IDs, `fbclid` does not force the `paid` channel because Facebook appends it to unpaid shares too. Switch the **Campaigns** dropdown inside **Traffic sources** between **UTM campaigns**, **UTM sources**, **UTM mediums**, **UTM contents**, and **UTM terms**; see [Traffic sources](/docs/products/analytics/sources).
+Campaign results appear under **Campaigns** in the **Traffic sources** card.
 
-## 5. Replace Measurement Protocol with server-side events
+# Replace Measurement Protocol with server events
 
 ![The Create API key panel in the Appwrite Console with the analytics.write scope selected](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/api-key.avif)
 
-GA4's Measurement Protocol requires an `api_secret` plus a browser `client_id` (or mobile `app_instance_id`) to supplement client tagging. Appwrite accepts server-side events via `node-appwrite` with an `analytics.write` API key: pass the visitor's `ip` and `userAgent` to join an active browser visit, or pass `userId` to attribute the event to a signed-in user in its own visit:
+Server events replace GA4 Measurement Protocol requests and require an API key with the `analytics.write` scope. Passing the visitor's `ip` and `userAgent` joins the event to their browser visit, while passing `userId` attributes it to one of your users. Read [Track events from your server](/docs/products/analytics/server-side) for details on sending events from backend code.
 
 ```server-nodejs
 import { Client, Analytics } from 'node-appwrite';
@@ -139,179 +112,61 @@ await analytics.createEvent({
 });
 ```
 
-Server SDKs accept `props` as a flat alternating list of keys and values (up to **32** items) with a rate limit of **10,000** events per minute per property. See [Track events from your server](/docs/products/analytics/server-side).
+Server SDKs take `props` as a flat list of keys and values.
 
-## 6. Replace signed-in user tracking
-
-![User identification card in a property's Settings tab with Identify signed-in users turned on](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/user-identification.avif)
-
-In GA4, cross-device user tracking requires setting `user_id` as a configuration parameter on sign-in, omitting it for anonymous visitors, and sending `null` on sign-out, while raw `user_id` values remain hidden from standard reports outside User Explorer and BigQuery.
-
-Turning on **Identify signed-in users** under a property's **Settings** tab attaches the Appwrite Auth user ID automatically on signed-in requests. Appwrite records only the opaque user ID (never an email address or name) and leaves the setting off by default so teams can verify their privacy policy first.
-
-### Inspect per-user activity in Auth
+# Replace user_id with Appwrite Auth
 
 ![The Analytics tab of a user in Auth showing events, visits, views, active days, and properties used over the last 30 days](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/user-analytics.avif)
 
-Once user identification is enabled (or when a server passes `userId`), the property dashboard shows a **Users** card ranked by visits, and every user in **Auth** gains an **Analytics** tab covering their last **30 days** of activity across all properties. See [Analytics in Auth](/docs/products/auth/analytics).
+GA4 requires setting `user_id` when your users sign in and clearing it when they sign out. In Appwrite, turn on **Identify signed-in users** in the property's **Settings** tab so events from signed-in Appwrite Auth sessions carry the user's ID.
 
-## 7. Serve tracking first-party outside Appwrite Sites
+Appwrite stores only the ID, never an email or name. Each account in **Auth** gets an **Analytics** tab showing that user's last 30 days of activity.
 
-![The Ad blockers card in a property's Settings tab showing the Custom domain and Proxy options for first-party tracking](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/ad-blockers.avif)
-
-Sites on Appwrite Sites send events through their own domain automatically. For sites hosted elsewhere, open the **Ad blockers** card under a property's **Settings** tab to route events first-party through a domain the team owns:
-
-- **Custom domain:** Point a subdomain such as `appwrite.example.com` at the Appwrite project and use it as the tracker endpoint.
-- **Proxy:** Forward events from a route on your own site (such as `/relay`) using an `analytics.write` API key, passing each visitor's `ip` and `userAgent`.
-
-See [Serve tracking from your domain](/docs/products/analytics/own-domain) for Next.js, Cloudflare Workers, and Express proxy examples.
-
-## 8. Export GA4 history, mark the cutover, and remove the Google tag
-
-![The Add note dialog in Appwrite Analytics with a date and note text field to mark a release or migration cutover on the chart](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/add-note.avif)
-
-Appwrite Analytics does not import historical GA4 data today, so archive key baselines before deleting the Google tag or closing the GA4 property:
-
-- **Report downloads in GA4:** Open each standard report, select **Share this report** > **Download File**, and save a **PDF**, **CSV**, or **Google Sheets** copy (**up to 100,000 rows** for CSV and Google Sheets).
-- **Google Analytics Data API:** Pull aggregated historical tables programmatically through `runReport` when exports need scripted date splits or archival storage.
-- **BigQuery Export (forward-looking only):** Linking GA4 to BigQuery exports raw daily event tables (**up to 1 million events per day** on standard properties), though Google does not backfill dates prior to linking.
-
-Once Appwrite holds enough baseline history, remove the `gtag.js` snippet (or GA4 tags in Google Tag Manager), clean up remaining `gtag()` calls, and click **Add note** on the Appwrite chart to mark the cutover date for the team.
-
-# Reporting workflows that replace GA4 reports
-
-![The Pages card with top pages next to the Locations card showing a world map of visitors](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/pages-locations.avif)
-
-Day-to-day traffic analysis in Appwrite happens on one interactive dashboard rather than splitting across standard reports and Explorations. Every card below the chart breaks traffic down by pages, locations, sources, technology, bots, users, and custom events.
-
-## Filter and exclude traffic
+# Find your GA4 reports
 
 ![Filters popover with Channel, equal, and search selected](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/filters.avif)
 
-Selecting any row in a card filters every headline metric, chart, and breakdown on the page. Right-clicking a row offers **Exclude this value**, which leaves out noise such as a staging hostname on the **Hostnames** tab.
+GA4's reports and Explorations become one dashboard in Appwrite Analytics.
 
-For partial matches, open **Filters** in the toolbar and combine rules with **equal**, **not equal**, **contains**, **starts with**, or **ends with** across channels, pages, locations, technology, bot categories, custom events, and event props. Active filters live in the page URL, so sharing a link opens the exact same view; see [Filter and compare traffic](/docs/products/analytics/filters).
+- Filters apply across the whole dashboard by selecting any row or opening **Filters** for rules such as contains or starts with. Active filters live in the URL, so a link shares the exact view.
+- Saved views store a filter for personal use or for the whole team.
+- Comparisons pair every range against the previous period by default, or against the same period last year.
+- Reports can be saved from **Export** as a PDF report or CSV data, or pulled by querying `listMetrics` with an `analytics.read` API key for automated reports.
 
-## Save filters for yourself or your team
-
-![Filters popover with an active Channel filter, For team selected, and the name Search traffic under Save for later](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/save-filter.avif)
-
-Instead of rebuilding GA4 report comparisons every Monday, store recurring slices under **Save for later** at the bottom of the **Filters** popover. Choose **For me** for personal views or **For team** to share a filter across the organization, then apply, rename, or reorder views from the **Saved** tab.
-
-## Compare date ranges
-
-![Dashboard filtered to the search channel, with the comparison menu open](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/filter-compare.avif)
-
-The dashboard compares every date range against **Previous period** by default, displaying each metric's change and drawing the earlier period as a dashed line. Open the compare menu next to the date picker to switch to **Same period last year**, **Custom range**, or **No comparison**. Active filters apply to both periods automatically.
-
-## Mark releases with chart notes
-
-![Note badges on the chart with one badge open, showing its note, date, and edit and delete buttons](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/notes.avif)
-
-Notes pin launches, pricing changes, or migration milestones directly onto the chart timeline for everyone in the project, with up to **512 characters** per note. Hover over any chart point to click **Add note**, or create notes automatically from a deploy pipeline with `node-appwrite` and an `analytics.write` API key:
-
-```server-nodejs
-import { Client, Analytics, ID } from 'node-appwrite';
-
-const client = new Client()
-    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
-    .setProject('<PROJECT_ID>')
-    .setKey(process.env.APPWRITE_API_KEY);
-
-const analytics = new Analytics(client);
-
-await analytics.createAnnotation({
-    propertyId: '<PROPERTY_ID>',
-    annotationId: ID.unique(),
-    date: new Date().toISOString(),
-    content: 'Removed gtag.js and switched traffic reporting to Appwrite Analytics',
-});
-```
-
-## Export PDF and CSV reports
-
-![Export menu with the CSV data and PDF report options](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/export.avif)
-
-Select **Export** to download the current date range, filters, and comparison period in two formats:
-
-- **PDF report:** A shareable summary with headline metrics, the comparison chart, the humans-vs-bots bar, and the top **10** rows of each active breakdown.
-- **CSV data:** A `.tar.gz` archive containing `README.txt`, `summary.csv`, `timeseries.csv`, and individual breakdown files under `breakdowns/` with up to **100** rows each.
-
-For automated reporting or custom internal dashboards, query `listMetrics` with an `analytics.read` API key. See [Export a report](/docs/products/analytics/export) and [Metrics](/docs/products/analytics/metrics).
-
-# Why your numbers will differ after switching
+# Why the numbers won't match
 
 ![Traffic sources card on the Channels tab, next to the Humans vs bots card](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/traffic-sources.avif)
 
-During a parallel run, totals in GA4 and Appwrite Analytics will not match. Four deliberate measurement differences explain the gap.
+Totals between GA4 and Appwrite Analytics will differ during the side-by-side run because the two tools measure visits, bots, and attribution differently.
 
-## Cookies vs. a daily visitor ID
+- Visitors are counted differently across days: GA4 recognizes returning visitors with a cookie that lasts up to 2 years, while Appwrite sets no cookies and uses a [visitor ID](/blog/post/how-cookieless-analytics-works-in-appwrite) that resets daily at 00:00 UTC. One person visiting on three days counts three times over that range.
+- Bots are hidden in GA4, whereas Appwrite labels bots and AI agents and shows them. Web property totals include them until filtered to **Humans**.
+- Bounces clear in GA4 only on key events, while Appwrite clears a bounce on any interactive event.
+- Attribution in GA4 credits a returning direct visit to the earlier source for up to 90 days. Appwrite uses each visit's own referrer and UTM parameters.
+- Do Not Track is respected by default in the Appwrite Web SDK, which skips your visitors who turn it on.
 
-![The Users card ranking signed-in users by visits next to the Event properties card](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/users-card.avif)
+# Export GA4 history and remove the Google tag
 
-Visitor identity is the largest source of divergence over multi-day ranges:
+![The Add note dialog in Appwrite Analytics with a date and note text field to mark a release or migration cutover on the chart](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/add-note.avif)
 
-- **GA4 cookies:** GA4 sets first-party `_ga` and `_ga_<container-id>` cookies with a **2-year** default expiration (capped by browsers such as **400 days** in Chrome and **7 days** in Safari) to recognize returning users across days.
-- **Appwrite daily hashes:** Appwrite sets no cookies or browser storage, hashing the IP address, user agent, hostname, property ID, and a random salt that rotates at **00:00 UTC** before discarding the IP address.
-- **Multi-day impact:** One anonymous person returning on three separate days counts once in GA4 and three times in Appwrite's multi-day **Unique visitors**. See [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite).
+Before removing GA4, export the reports to keep. In GA4, open **Share this report** and select **Download File** to save a PDF, CSV, or Google Sheets copy. BigQuery export only covers dates after it is linked, so it cannot recover past data.
 
-## Consent and Do Not Track handling
-
-![The Tracking and User identification settings cards in a property's Settings tab](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/tracking.avif)
-
-Privacy controls also shift observed volume between the two dashboards:
-
-- **GA4 consent mode:** Cookie-based GA4 setups often depend on consent banners and Google Consent Mode, where denied consent blocks tags in basic mode or falls back to cookieless pings and modeled estimates in advanced mode.
-- **Appwrite defaults:** Appwrite sets no cookies, discards IP addresses after lookup and hashing, rotates salts daily, and honors **Do Not Track** by default in the Web SDK (disable with `data-respect-dnt="false"` or `respectDoNotTrack: false`).
-- **Local requirements:** Confirm regional privacy and consent obligations with your counsel before changing any banner or consent setup. See [Privacy](/docs/products/analytics/privacy).
-
-## Session, bounce, and attribution rules
-
-![The Analytics dashboard with the Bounce rate metric tab selected alongside Visit duration and Engagement time](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/metrics.avif)
-
-Both tools end sessions after **30 minutes** of inactivity by default and clear bounces at **2+** views or **10 seconds**, yet two details still diverge:
-
-- **Interactive events and timers:** GA4 clears a bounce only for events marked as **key events** (and allows adjusting the engaged-session timer), whereas Appwrite clears a bounce on any interactive custom event, `outbound_link`, `file_download`, or `push_opened` unless marked `interactive: false`.
-- **Attribution lookback:** GA4 credits returning direct visits to a prior non-direct source within a **90-day** default lookback window, while Appwrite classifies each event and visit from its own referrer and UTM parameters.
-
-## Bot and AI traffic labeling
-
-![The AI agents and crawlers card listing named bots next to the Technology card](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/technology-bots.avif)
-
-GA4 automatically excludes known bots and spiders using Google research and the IAB list, with no option to inspect or disable the filter. Appwrite labels automated traffic (including AI crawlers like `GPTBot`, live AI assistants like `ChatGPT User`, search crawlers, and datacenter traffic) and displays it on the dashboard.
-
-Unfiltered **Web** properties include bots in headline totals until filtered to **Humans**, whereas **Mobile** properties open with **Humans only** enabled. Traffic from datacenter networks and Firebase Test Lab devices does not count toward monthly plan limits, except for server-side events sent with an API key, which always count even from a datacenter IP. See [AI crawlers, assistants, and referrals](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics).
-
-# Plans, limits, and retention
-
-![The Analytics date range picker showing Last 30 days, Last 90 days, Last 12 months, and custom calendar selection](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/date-range.avif)
-
-Appwrite Analytics is bundled into Appwrite Cloud plans with predictable event limits and no separate analytics contract:
-
-- **Free:** **50K** events per month per organization, **1** property per project, **30 days** of retention, and no additional events.
-- **Start:** **50K** events per month per project, unlimited properties, **90 days** of retention, and **$3** per additional **100K** events.
-- **Pro:** **100K** events per month per project, unlimited properties, **90 days** of retention, and **$3** per additional **100K** events.
-- **Enterprise:** Custom event allowances, unlimited properties, and custom retention, within the **180-day** maximum storage period enforced across every plan.
-
-Monthly allowances count automatic events such as `pageview`, `scroll_depth`, and `engagement_time`. Traffic from datacenter networks and Firebase Test Lab devices does not count toward the limit, except for server-side events sent with an API key, which always count even when sent from a datacenter IP. See [Limits and retention](/docs/products/analytics/limits).
+Remove `gtag.js` (or the GA4 tags in Google Tag Manager) and any leftover `gtag()` calls once the exports are saved. Use **Add note** on the Appwrite chart to mark the cutover date.
 
 # When GA4 still fits
 
-![The Analytics properties overview showing Web, Mobile, and Agent properties with 30-day visitor, pageview, duration, and bounce rate summaries](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/properties.avif)
+![The Analytics date range picker showing Last 30 days, Last 90 days, Last 12 months, and custom calendar selection](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/date-range.avif)
 
-Appwrite Analytics focuses on fast, cookieless traffic and product event analytics inside the same project as your backend. Google Analytics 4 remains the better choice in five scenarios:
+GA4 remains the better fit when a team relies on capabilities outside Appwrite Analytics today.
 
-- **Multi-year history:** GA4 retains standard aggregated reports beyond its **2-month** or **14-month** exploration retention limits (and up to **50 months** of event-level data on Analytics 360). Appwrite stores events for at most **180 days** on every plan (**30 days** readable on Free, **90 days** on Start and Pro) and does not import past GA4 data today.
-- **Funnels, goals, and cohorts:** GA4 Explorations support multi-step open and closed funnels as well as cohort explorations that track groups of users who share an attribute, such as acquisition date, over time. Appwrite Analytics has no funnels, conversion goals, or cohorts today.
-- **Google Ads audiences and bidding:** Linking GA4 to Google Ads shares key events for automated bidding and exports remarketing audiences. Appwrite Analytics does not connect to Google Ads bidding or audience lists.
-- **BigQuery raw event exports:** GA4 provides native daily and streaming exports of raw events to BigQuery (**up to 1 million events per day** on standard properties). Appwrite exports aggregated PDFs, CSVs, and API metrics through `listMetrics` rather than streaming raw rows to a data warehouse.
-- **Multi-day anonymous user stitching:** Because Appwrite rotates visitor salts daily at **00:00 UTC**, anonymous users are deduplicated per day rather than across weeks unless signed in with Appwrite Auth or identified via a server-side `userId`.
+- Long history: Appwrite keeps 30 days on Free, 90 days on Start and Pro, and up to 180 days on Enterprise.
+- Funnels, goals, and cohorts are not in Appwrite Analytics today.
+- Google Ads integration in GA4 shares conversions for bidding and builds remarketing audiences.
+- Raw data exports go to BigQuery from GA4; Appwrite exports aggregated reports and metrics.
 
 # Conclusion
 
-Moving analytics into the same project as Auth, Appwrite Sites, and Firewall removes a heavy third-party script and keeps product metrics close to the engineering work that moves them. Running Appwrite alongside GA4 for a few weeks lets a team verify custom events, compare trends calmly, and cut over without losing context on what changed and when.
-
-Questions about migrating an existing setup or comparing metrics during a parallel run are always welcome in the Appwrite [Discord](https://appwrite.io/discord).
+Running analytics in the same project as Auth, Sites, and Firewall keeps traffic data alongside the rest of the stack with a lighter script. A side-by-side run lets a team switch without losing context. Bring questions about a migration to the [Appwrite Discord](https://appwrite.io/discord).
 
 # Resources
 
@@ -319,10 +174,6 @@ Questions about migrating an existing setup or comparing metrics during a parall
 - [How to add Appwrite Analytics to your website](/blog/post/add-appwrite-analytics-to-your-website)
 - [How to add Appwrite Analytics to your mobile app](/blog/post/add-appwrite-analytics-to-your-mobile-app)
 - [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite)
-- [AI crawlers, assistants, and referrals](/blog/post/ai-crawlers-assistants-referrals-appwrite-analytics)
 - [Track custom events](/docs/products/analytics/custom-events)
 - [Track events from your server](/docs/products/analytics/server-side)
-- [Filter and compare traffic](/docs/products/analytics/filters)
-- [Export a report](/docs/products/analytics/export)
 - [Limits and retention](/docs/products/analytics/limits)
-- [Privacy](/docs/products/analytics/privacy)
