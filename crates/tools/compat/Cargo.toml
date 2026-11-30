@@ -1,0 +1,58 @@
+[package]
+name = "compat"
+description = "Differential compatibility tester for the PHP and Rust Utopia libraries."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[[bin]]
+name = "compat"
+path = "src/bin/compat.rs"
+
+[[bin]]
+name = "compat-driver"
+path = "src/bin/compat-driver.rs"
+
+[dependencies]
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+futures-util.workspace = true
+# The challenge cases' hex digests (abuse adapter).
+hex.workspace = true
+indexmap.workspace = true
+chrono.workspace = true
+mimalloc.workspace = true
+# The migration cases verify the Firebase source's signed JWT.
+libc.workspace = true
+redis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+utopia-async.workspace = true
+# A WebSocket client for the mqtt cases' MQTT-over-WebSocket steps.
+# A TLS collector for the telemetry transport cases.
+rustls.workspace = true
+# The runner snapshots PostgreSQL schemas (`postgres@<service>`).
+tokio-postgres.workspace = true
+# The runner snapshots SQLite database files (`sqlite`).
+rusqlite.workspace = true
+# ... and MariaDB/MySQL databases (`mysql@<service>`).
+mysql_async.workspace = true
+# And MongoDB databases (`mongo@<service>`), with the official driver.
+# Verifies the JWTs the messaging adapters sign, with the fixture keys.
+
+# Libraries under test (one adapter each in src/libs).
+php-std.workspace = true
+utopia-compression.workspace = true
+utopia-cache = { workspace = true, features = ["memcached", "redis-cluster"] }
+utopia-database = { workspace = true, features = ["memory", "mysql", "pool", "redis", "sqlite"] }
+utopia-telemetry = { workspace = true, features = ["otlp"] }
+utopia-pools.workspace = true
+utopia-circuit-breaker = { workspace = true, features = ["redis"] }
+utopia-validators.workspace = true
+http.workspace = true
+utopia-query.workspace = true
