@@ -170,17 +170,21 @@ final class VCSGitHubConsoleClientTest extends Scope
     public function testCreateSharedInstallation(): void
     {
         $project = $this->getProject();
-
-        $sibling = $this->client->call(Client::METHOD_POST, '/projects', [
+        $console = [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'cookie' => 'a_session_console=' . $this->getRoot()['session'],
             'x-appwrite-project' => 'console',
-        ], [
+        ];
+
+        $organization = $this->client->call(Client::METHOD_GET, '/projects/' . $project['$id'], $console);
+        $this->assertSame(200, $organization['headers']['status-code']);
+
+        $sibling = $this->client->call(Client::METHOD_POST, '/projects', $console, [
             'projectId' => Id::unique(),
             'region' => System::getEnv('_APP_REGION', 'default'),
             'name' => 'Sibling Project',
-            'teamId' => $project['teamId'],
+            'teamId' => $organization['body']['teamId'],
         ]);
         $this->assertSame(201, $sibling['headers']['status-code']);
 
