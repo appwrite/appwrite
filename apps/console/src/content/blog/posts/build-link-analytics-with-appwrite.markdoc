@@ -1,7 +1,7 @@
 ---
 layout: post
 title: "Build link analytics like Bitly or Dub with Appwrite"
-description: Build per-link click analytics like Bitly or Dub with an Appwrite Function that redirects short links and records each click in Appwrite Analytics, then serve per-link stats to your customers with listMetrics.
+description: Build per-link click analytics like Bitly or Dub with Appwrite. Track every click, see where it came from, and show each customer the stats for their own links.
 date: 2026-11-30
 cover: /images/blog/build-link-analytics-with-appwrite/cover.avif
 timeToRead: 5
