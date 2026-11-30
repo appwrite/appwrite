@@ -101,6 +101,11 @@ class TimeTravel extends Action
         $update = new Document($data);
         $dbForProject->withPreserveDates(true, fn () => $dbForProject->updateDocument($collection, $resourceId, $update));
 
+        // A rendition or caption sits in its video's cached lists.
+        if ($resourceType === 'videos_rendition' || $resourceType === 'videos_caption') {
+            $dbForProject->purgeCachedDocument('videos', (string) $resource->getAttribute('videoId', ''));
+        }
+
         Console::success(
             'Time-travel successful. Updated ' . $resourceType . ' ' . $resourceId
             . ' fields: ' . \implode(', ', \array_keys($data))

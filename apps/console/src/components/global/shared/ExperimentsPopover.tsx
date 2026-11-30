@@ -1,8 +1,7 @@
 import {
   FlaskConical,
   Gauge,
-  GitBranch,
-  Layers,
+  GitPullRequest,
   type LucideIcon,
 } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
@@ -34,8 +33,7 @@ import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 const EXPERIMENT_ICONS = {
   alerts: Gauge,
   analytics: ANALYTICS_PRODUCT_ICON,
-  projectEnvironments: Layers,
-  vcsOrigin: GitBranch,
+  reviews: GitPullRequest,
   videos: VIDEOS_PRODUCT_ICON,
 } as const satisfies Record<Experiment['flag'], LucideIcon>
 

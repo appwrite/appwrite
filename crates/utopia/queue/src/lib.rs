@@ -1,0 +1,245 @@
+//! Queue workers that share their queues with [utopia-php/queue].
+//!
+//! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
+//! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
+//! messages from the same queue at the same time.
+//!
+//! On NATS JetStream:
+//!
+//! - It provisions the queue as `Broker\Nats` does on a worker's first receive: the `Q_<NAME>`
+//!   work stream, the `Q_<NAME>_DEAD` dead stream and the `worker` durable consumer, from the
+//!   same DSN query ([`Provision`]), so a Rust worker writes what a PHP worker would.
+//! - Messages are the JSON envelope `Broker\Nats` writes: `pid`, `queue`, `timestamp` and
+//!   `payload`.
+//! - What `Broker\Nats` dead-letters, this dead-letters to the same subjects with the same
+//!   headers, so `retry()` in PHP requeues it.
+//! - What stays with the PHP workers sharing the queue: the max-deliveries advisory and `reap()`.
+//!   Both only matter for a message whose every delivery died unacknowledged, which
+//!   [`Worker::receive`] dead-letters itself on its spare delivery.
+//!
+//! On Redis, it runs `Broker\Redis`'s own Lua scripts on its lists and keys, so a message is
+//! reserved, claimed, heartbeated and settled exactly as a PHP worker would. Messages are the
+//! JSON envelope `Broker\Redis` writes with its default codec. A rejected message waits on the
+//! failed list for PHP's `retry()`, as it does from a PHP worker, and once a minute one worker
+//! on the queue recovers what crashed workers stranded, as `Broker\Redis::maintain()` does.
+//!
+//! [utopia-php/queue]: https://github.com/utopia-php/queue
+
+mod batch;
+mod consume;
+mod metrics;
+mod nats;
+mod provision;
+mod redis;
+
+use std::time::{Duration, Instant};
+
+use async_nats::jetstream::{self, Context};
+use futures_util::stream::BoxStream;
+use serde::Deserialize;
+use utopia_dsn::Dsn;
+
+pub use crate::batch::{Batch, Batches, Flushed};
+pub use crate::consume::{Consume, Failure};
+use crate::metrics::Metrics;
+pub use crate::provision::Provision;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("invalid queue DSN: {0}")]
+    Dsn(String),
+    #[error("NATS: {0}")]
+    Nats(async_nats::Error),
+    #[error("Redis: {0}")]
+    Redis(#[from] ::redis::RedisError),
+    /// The delivery is no longer this worker's: its claim was recovered while it ran.
+    #[error("the queue delivery is no longer owned by this worker")]
+    Lost,
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// A message as `Broker\Nats` and `Broker\Redis` enqueue it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Envelope {
+    pub pid: String,
+    pub queue: String,
+    pub timestamp: i64,
+    #[serde(default)]
+    pub payload: serde_json::Value,
+}
+
+/// A message taken from the queue, held until it is committed or rejected.
+///
+/// Dropping one without either leaves it to come back once the queue's ack wait passes on NATS,
+/// or once its claim lapses and a sweep recovers it on Redis.
+pub struct Delivery {
+    pub envelope: Envelope,
+    /// Deliveries before this one, as `Utopia\Queue\Message::getAttempts()` counts them.
+    pub attempts: u64,
+    /// The message's size as it arrived.
+    size: usize,
+    receipt: Receipt,
+    received: Instant,
+}
+
+/// What settles a delivery with the broker it came from.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a delivery held a JetStream message before Redis; boxing it would allocate once per message"
+)]
+enum Receipt {
+    Nats(jetstream::Message),
+    /// The token `Broker\Redis` claims a message under.
+    Redis(String),
+}
+
+#[expect(clippy::large_enum_variant, reason = "one per worker")]
+enum Broker {
+    Nats(nats::Nats),
+    Redis(redis::Redis),
+}
+
+/// Messages from one request, handed over as they arrive.
+pub(crate) type Pull<'a> = BoxStream<'a, Result<Delivery>>;
+
+pub struct Worker {
+    broker: Broker,
+    metrics: Metrics,
+}
+
+impl Worker {
+    /// Connect with the queue's DSN and join `queue`.
+    ///
+    /// - `nats://[user:password@]host[:port]?param=value`, as `Broker\Nats` takes it: `queue` is
+    ///   provisioned from the query ([`Provision`]).
+    /// - `redis://[user:password@]host[:port]`, the server `Broker\Redis` connects to: lists need
+    ///   no provisioning.
+    pub async fn connect(dsn: &str, queue: &str) -> Result<Self> {
+        let parsed = Dsn::parse(dsn).map_err(|error| Error::Dsn(error.to_string()))?;
+        match parsed.scheme() {
+            "nats" => {
+                let (js, provision) = nats::Nats::connect(&parsed).await?;
+                Self::join(js, queue, &provision).await
+            }
+            "redis" => Ok(Self::new(Broker::Redis(redis::Redis::connect(dsn, queue).await?), queue)),
+            scheme => Err(Error::Dsn(format!("expected the nats or redis scheme, got {scheme}"))),
+        }
+    }
+
+    /// Provision `queue` as `provision` describes it and join it, on an existing JetStream
+    /// context.
+    pub async fn join(js: Context, queue: &str, provision: &Provision) -> Result<Self> {
+        Ok(Self::new(Broker::Nats(nats::Nats::join(js, queue, provision).await?), queue))
+    }
+
+    fn new(broker: Broker, queue: &str) -> Self {
+        // The global provider as it is now: one installed after a worker joins is not picked up.
+        Self { broker, metrics: Metrics::new(&opentelemetry::global::meter("utopia-queue"), queue) }
+    }
+
+    /// Up to `max` messages, waiting at most `expires` for the first.
+    ///
+    /// The rest are only what is already waiting, as in `Broker\Nats::pull()`'s top-up and
+    /// `Broker\Redis::receive()`: a receive never waits for a batch to fill.
+    ///
+    /// A message no worker could read is set aside here and not returned, as the PHP brokers
+    /// park it: on NATS to the dead stream, as is one on its spare delivery, and on Redis to the
+    /// poison list.
+    pub async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
+        let mut deliveries = match &self.broker {
+            Broker::Nats(nats) => nats.receive(max, expires).await?,
+            Broker::Redis(redis) => redis.receive(max, expires).await?,
+        };
+        // The work starts when the caller has the batch, as PHP's starts when its job callback
+        // runs.
+        let now = Instant::now();
+        for delivery in &mut deliveries {
+            delivery.received = now;
+            self.metrics.received(delivery.envelope.timestamp, delivery.size);
+        }
+        Ok(deliveries)
+    }
+
+    /// One request for up to `room` messages, open for at most `consume::WAIT`.
+    pub(crate) async fn pull(&self, room: usize) -> Result<Pull<'_>> {
+        match &self.broker {
+            Broker::Nats(nats) => nats.pull(room).await,
+            Broker::Redis(redis) => Ok(redis.pull(room)),
+        }
+    }
+
+    /// How often a held message is extended: a third of the time it is held for without one, so
+    /// two beats can be missed.
+    pub(crate) fn beat(&self) -> Duration {
+        match &self.broker {
+            Broker::Nats(nats) => nats.ack_wait / 3,
+            Broker::Redis(_) => redis::CLAIM_TTL / 3,
+        }
+    }
+
+    /// The message is done with.
+    pub async fn commit(&self, delivery: Delivery) -> Result<()> {
+        self.metrics.settled(delivery.received);
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.commit(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Commit).await
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
+        }
+    }
+
+    /// The message failed.
+    ///
+    /// On NATS it comes back after the queue's backoff or, on its last attempt or when
+    /// `terminal`, goes to the dead stream, where PHP's `retry()` can requeue it. On Redis it
+    /// goes to the failed list, `terminal` or not, as `Broker\Redis` puts it there, and nothing
+    /// runs it again until PHP's `retry()` sweeps that list.
+    pub async fn reject(&self, delivery: Delivery, terminal: bool) -> Result<()> {
+        self.metrics.settled(delivery.received);
+        match (&self.broker, delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => {
+                nats.reject(&delivery.envelope.pid, message, terminal).await
+            }
+            (Broker::Redis(redis), Receipt::Redis(token)) => {
+                redis.settle(&delivery.envelope.pid, &token, redis::Settle::Reject).await
+            }
+            _ => unreachable!("a delivery is settled by the worker that received it"),
+        }
+    }
+
+    /// Keep a message that is still being worked on from going back to another worker.
+    pub async fn extend(&self, delivery: &Delivery) -> Result<()> {
+        match (&self.broker, &delivery.receipt) {
+            (Broker::Nats(nats), Receipt::Nats(message)) => nats.extend(message).await,
+            (Broker::Redis(redis), Receipt::Redis(token)) => redis.extend(&delivery.envelope.pid, token).await,
+            _ => unreachable!("a delivery is extended by the worker that received it"),
+        }
+    }
+
+    /// Run `work` while holding `deliveries`: each is extended every third of the time it is held for
+    /// (`extendInterval()` of the PHP brokers), so none goes back to another worker while this
+    /// one is still on it.
+    pub async fn hold<F: Future>(&self, deliveries: &[&Delivery], work: F) -> F::Output {
+        let mut beat = tokio::time::interval(self.beat());
+        beat.tick().await;
+        tokio::pin!(work);
+        loop {
+            tokio::select! {
+                output = &mut work => return output,
+                _ = beat.tick() => {
+                    for delivery in deliveries {
+                        // A missed beat costs a redelivery, never the work in hand.
+                        let _ = self.extend(delivery).await;
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The getting started guide (`guide.md`), compiled and run with the doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../guide.md")]
+pub struct GettingStarted;

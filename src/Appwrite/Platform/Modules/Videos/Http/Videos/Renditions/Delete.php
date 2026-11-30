@@ -6,6 +6,7 @@ use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Videos\Base;
+use Appwrite\Platform\Modules\Videos\SegmentCache;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -47,8 +48,6 @@ class Delete extends Base
                 namespace: 'videos',
                 group: 'renditions',
                 name: 'deleteRendition',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/delete-rendition.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -68,6 +67,7 @@ class Delete extends Base
             ->inject('project')
             ->inject('queueForEvents')
             ->inject('publisherForDeletes')
+            ->inject('purgeVideoSegmentCache')
             ->callback($this->action(...));
     }
 
@@ -80,12 +80,16 @@ class Delete extends Base
         Authorization $authorization,
         Document $project,
         Event $queueForEvents,
-        DeletePublisher $publisherForDeletes
+        DeletePublisher $publisherForDeletes,
+        SegmentCache $segmentCache
     ): void {
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+        $rendition = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($rendition->isEmpty() || $rendition->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_RENDITION_NOT_FOUND);
@@ -100,7 +104,11 @@ class Delete extends Base
         ], true)) {
             $retention = (int) System::getEnv('_APP_MAINTENANCE_RETENTION_RENDITION', '43200');
             $cutoff = DateTime::addSeconds(new \DateTime(), -1 * $retention);
-            if ($rendition->getUpdatedAt() > $cutoff) {
+            // Instants, not strings: the row's date carries a `T` and an offset,
+            // the cutoff a space and none, and as strings every row updated on
+            // the cutoff's own day looks newer than it.
+            $utc = new \DateTimeZone('UTC');
+            if (new \DateTime((string) $rendition->getUpdatedAt(), $utc) > new \DateTime($cutoff, $utc)) {
                 throw new Exception(Exception::VIDEO_RENDITION_IN_PROGRESS);
             }
         }
@@ -112,6 +120,11 @@ class Delete extends Base
             $project,
             $rendition
         );
+
+        // Deleting a rendition does not bump the video's $updatedAt, so the
+        // video key is what takes the cached segments down. The other
+        // qualities share that key and are re-fetched on the next miss.
+        $segmentCache->purge($project->getId(), $video->getId());
 
         $queueForEvents
             ->setParam('videoId', $video->getId())
