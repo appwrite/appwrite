@@ -207,7 +207,7 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/lock`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/lock). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/lock`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/lock). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 
