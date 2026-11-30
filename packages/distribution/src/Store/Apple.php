@@ -808,6 +808,14 @@ class Apple extends Store
      */
     private function profile(array $resource): Profile
     {
+        $content = $this->content($resource, 'profileContent', 'profile');
+
+        try {
+            Signing\Profile::parse($content);
+        } catch (Invalid $invalid) {
+            throw new Unavailable('App Store Connect returned a profile that cannot be parsed', previous: $invalid);
+        }
+
         return new Profile(
             $this->identify($resource),
             $this->attribute($resource, 'name') ?? '',
@@ -815,7 +823,7 @@ class Apple extends Store
             $this->attribute($resource, 'profileState') ?? '',
             $this->attribute($resource, 'uuid') ?? throw new Unavailable('App Store Connect returned a profile without a uuid'),
             $this->date($resource, 'expirationDate') ?? throw new Unavailable('App Store Connect returned a profile without an expiration date'),
-            $this->content($resource, 'profileContent', 'profile'),
+            $content,
         );
     }
 
