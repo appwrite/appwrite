@@ -101,6 +101,24 @@ class Usage
     }
 
     /**
+     * @param array<int, array<string, mixed>> $metrics
+     */
+    public function addBatchBefore(array $metrics, string $type, string $deadline): bool
+    {
+        return $this->adapter->addBatchBefore($metrics, $type, $deadline);
+    }
+
+    /**
+     * @param list<string> $times
+     * @param list<string> $ids
+     * @return array{now: string, found: list<array{id: string, time: string}>}
+     */
+    public function findIds(string $tenant, string $metric, array $times, array $ids, string $type = self::TYPE_EVENT, int $timeout = 3): array
+    {
+        return $this->adapter->findIds($tenant, $metric, $times, $ids, $type, $timeout);
+    }
+
+    /**
      * @param list<Sample> $samples
      */
     public function addSamples(array $samples, int $batchSize = 1000): bool

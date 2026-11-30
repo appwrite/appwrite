@@ -59,6 +59,30 @@ abstract class Adapter
     abstract public function addBatch(array $metrics, string $type, int $batchSize = 1000): bool;
 
     /**
+     * Add metrics in one request that is refused, storing nothing, once the
+     * store's clock has reached $deadline. A row may carry its own `id`.
+     *
+     * @param array<int, array<string, mixed>> $metrics
+     */
+    public function addBatchBefore(array $metrics, string $type, string $deadline): bool
+    {
+        throw new \Exception($this->getName() . ' does not support inserts with a deadline');
+    }
+
+    /**
+     * Which of $ids are stored under $tenant and $metric at one of $times, and
+     * the store's clock when the lookup started.
+     *
+     * @param list<string> $times
+     * @param list<string> $ids
+     * @return array{now: string, found: list<array{id: string, time: string}>}
+     */
+    public function findIds(string $tenant, string $metric, array $times, array $ids, string $type = Usage::TYPE_EVENT, int $timeout = 3): array
+    {
+        throw new \Exception($this->getName() . ' does not support id lookups');
+    }
+
+    /**
      * Add immutable, canonically identified usage samples.
      *
      * Adapters that do not provide canonical sample storage leave this
