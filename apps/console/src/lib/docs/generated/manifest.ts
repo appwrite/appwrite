@@ -367,6 +367,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 2
   },
   {
+    "slug": "advanced/self-hosting/configuration/distribution",
+    "title": "Distribution",
+    "description": "Build, sign and submit iOS and Android apps from your self-hosted Appwrite instance. Enable Distribution, configure the jobs and signing planes, and enrol macOS runners.",
+    "layout": "article",
+    "readingTimeMinutes": 9
+  },
+  {
     "slug": "advanced/self-hosting/configuration/email",
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
@@ -378,7 +385,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 26
+    "readingTimeMinutes": 30
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",

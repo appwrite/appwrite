@@ -9,6 +9,7 @@ use Appwrite\Distribution\Build\Status as BuildStatus;
 use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Leases;
 use Appwrite\Distribution\Provider;
+use Appwrite\Distribution\Runners;
 use Appwrite\Distribution\Schedules;
 use Appwrite\Distribution\Signing;
 use Appwrite\Distribution\Stores;
@@ -25,7 +26,9 @@ use OpenRuntimes\Orchestrator\Model\Volume;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Distribution\Fakes\AgingMemory;
+use Tests\Unit\Distribution\Fakes\CappedBuilds;
 use Tests\Unit\Distribution\Fakes\ExposedBuilds;
+use Tests\Unit\Distribution\Fakes\GatedBuilds;
 use Tests\Unit\Distribution\Fakes\LocalBuilds;
 use Tests\Unit\Distribution\Fakes\MemoryBuilds;
 use Tests\Unit\Distribution\Fakes\MemoryDatabase;
@@ -786,6 +789,46 @@ final class BuildsTest extends TestCase
         ]);
 
         $this->assertEqualsWithDelta($expected, Builds::runtime($build), 1);
+    }
+
+    /**
+     * @return \Iterator<string, array{int, int}>
+     */
+    public static function limitedTimeouts(): \Iterator
+    {
+        yield 'instance default' => [0, 1800];
+        yield 'below the limit' => [900, 900];
+        yield 'at the limit' => [1800, 1800];
+        yield 'above the limit' => [3600, 1800];
+    }
+
+    #[DataProvider('limitedTimeouts')]
+    public function testTimeoutIsClampedToTheLimit(int $timeout, int $expected): void
+    {
+        $this->setEnvironment('_APP_DISTRIBUTION_BUILD_TIMEOUT', '1800');
+        $builds = $this->builds(ExposedBuilds::class);
+
+        $this->assertSame(1800, $builds->limit());
+        $this->assertSame($expected, $builds->targetTimeout(new Document(['timeout' => $timeout])));
+    }
+
+    /**
+     * @return \Iterator<string, array{int, int}>
+     */
+    public static function cappedTimeouts(): \Iterator
+    {
+        yield 'instance default' => [0, CappedBuilds::LIMIT];
+        yield 'below the cap' => [300, 300];
+        yield 'between the cap and the instance limit' => [900, CappedBuilds::LIMIT];
+    }
+
+    #[DataProvider('cappedTimeouts')]
+    public function testLimitIsOverridable(int $timeout, int $expected): void
+    {
+        $builds = $this->builds(CappedBuilds::class);
+
+        $this->assertSame(CappedBuilds::LIMIT, $builds->limit());
+        $this->assertSame($expected, $builds->targetTimeout(new Document(['timeout' => $timeout])));
     }
 
     public function testBuildPayloadCarriesNoKeystoreStoreCredentialOrApiKey(): void
@@ -1619,6 +1662,151 @@ final class BuildsTest extends TestCase
         $this->assertFalse($this->builds(LocalBuilds::class)->report($this->app(), $this->build(), new RecordingGit(failure: new \RuntimeException('Provider unavailable'))));
     }
 
+    public function testReportOfAFailedBuildCarriesItsError(): void
+    {
+        $git = new RecordingGit();
+
+        $this->builds(LocalBuilds::class)->report($this->app(), new Document([
+            ...$this->build()->getArrayCopy(),
+            'status' => 'failed',
+            'duration' => 12,
+            'errorCode' => Builds::ERROR_VARIABLE_INVALID,
+            'errorMessage' => 'Variable key "SECRET-TOKEN" is not a valid environment variable name.',
+        ]), $git);
+
+        $this->assertSame("- Commit abc1234 on main: Ship it\n- Platform android\n- Version 1.2.3 (7)\n- Failed after 12s\n- " . Builds::message(Builds::ERROR_VARIABLE_INVALID), $git->checks[0]['summary']);
+        $this->assertStringNotContainsString('SECRET-TOKEN', $git->checks[0]['summary']);
+        $this->assertSame('https://console.example.test/projects/project1/distribution/app1/builds/build1', $git->checks[0]['detailsUrl']);
+    }
+
+    public function testReportOfAFailedSigningCarriesItsDescription(): void
+    {
+        $git = new RecordingGit();
+
+        $this->builds(LocalBuilds::class)->report($this->app(), new Document([
+            ...$this->build()->getArrayCopy(),
+            'status' => 'failed',
+            'errorCode' => Builds::ERROR_SIGNING_FAILED,
+            'errorMessage' => '',
+        ]), $git);
+
+        $this->assertStringEndsWith("\n- Signing failed. Check the passwords and key alias of the signing identity.", $git->checks[0]['summary']);
+    }
+
+    public function testReportLeavesOutATemplatedDescription(): void
+    {
+        $git = new RecordingGit();
+
+        $this->builds(LocalBuilds::class)->report($this->app(), new Document([
+            ...$this->build()->getArrayCopy(),
+            'status' => 'failed',
+            'errorCode' => Exception::DATABASE_NOT_FOUND,
+            'errorMessage' => "Database with the requested ID 'private' could not be found.",
+        ]), $git);
+
+        $this->assertSame("- Commit abc1234 on main: Ship it\n- Platform android\n- Version 1.2.3 (7)", $git->checks[0]['summary']);
+    }
+
+    public function testAdmitSeesTheResolvedBuild(): void
+    {
+        $app = $this->storedApp();
+        $target = $this->storedTarget();
+        $builds = $this->gated();
+
+        $builds->create($app, $target, $this->request(), new RecordingGit(), 'appwrite', 'mobile-app');
+
+        $this->assertCount(1, $builds->admitted);
+        $admitted = $builds->admitted[0];
+        $this->assertSame('build1', $admitted->getId());
+        $this->assertSame('app1', $admitted->getAttribute('appId'));
+        $this->assertSame($app->getSequence(), $admitted->getAttribute('appInternalId'));
+        $this->assertSame('target1', $admitted->getAttribute('targetId'));
+        $this->assertSame($target->getSequence(), $admitted->getAttribute('targetInternalId'));
+        $this->assertSame('android', $admitted->getAttribute('platform'));
+        $this->assertSame('appwrite', $admitted->getAttribute('providerRepositoryOwner'));
+        $this->assertSame('mobile-app', $admitted->getAttribute('providerRepositoryName'));
+        $this->assertSame('d-4vcpu-8gb', $admitted->getAttribute('specification'));
+        $this->assertSame('abc1234def5678', $admitted->getAttribute('providerCommitHash'));
+        $this->assertNull($admitted->getAttribute('status'));
+        $this->assertNull($admitted->getAttribute('versionCode'));
+    }
+
+    public function testAdmitRefusalReportsAFailedCheck(): void
+    {
+        $refusal = new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'This project has reached its limit of 2 concurrent distribution builds.');
+        $git = new RecordingGit();
+
+        try {
+            $this->gated($refusal)->create($this->storedApp(), $this->storedTarget(), $this->request(), $git, 'appwrite', 'mobile-app');
+            $this->fail('The refusal must surface.');
+        } catch (Exception $error) {
+            $this->assertSame($refusal, $error);
+        }
+
+        $this->assertSame([[
+            'owner' => 'appwrite',
+            'repository' => 'mobile-app',
+            'commit' => 'abc1234def5678',
+            'state' => 'failure',
+            'name' => 'Example',
+            'title' => 'Build failed.',
+            'summary' => "- Commit abc1234 on main: Ship it\n- Platform android\n- Version 1.2.3\n- " . Config::getParam('errors')[Exception::GENERAL_RATE_LIMIT_EXCEEDED]['description'],
+            'detailsUrl' => 'https://console.example.test/projects/project1/distribution/app1/builds',
+            'suite' => '',
+            'key' => 'project1/distributionApps/app1/android',
+            'suiteKey' => 'project1',
+        ]], $git->checks);
+        $this->assertStringNotContainsString('concurrent distribution builds', $git->checks[0]['summary']);
+        $this->assertSame([], $this->dbForProject->documents['distributionBuilds'] ?? []);
+        $this->assertSame(0, $this->dbForProject->getDocument('distributionTargets', 'target1')->getAttribute('versionCode'));
+        $this->assertSame([], $this->broker->messages);
+    }
+
+    /**
+     * @return \Iterator<string, array{\Throwable}>
+     */
+    public static function unreported(): \Iterator
+    {
+        yield 'server error' => [new Exception(Exception::GENERAL_SERVER_ERROR)];
+        yield 'unexpected error' => [new \RuntimeException('Plan lookup failed')];
+    }
+
+    #[DataProvider('unreported')]
+    public function testServerErrorInAdmitReportsNothing(\Throwable $refusal): void
+    {
+        $git = new RecordingGit();
+
+        try {
+            $this->gated($refusal)->create($this->storedApp(), $this->storedTarget(), $this->request(), $git, 'appwrite', 'mobile-app');
+            $this->fail('The error must surface.');
+        } catch (\Throwable $error) {
+            $this->assertSame($refusal, $error);
+        }
+
+        $this->assertSame([], $git->checks);
+        $this->assertSame([], $this->dbForProject->documents['distributionBuilds'] ?? []);
+    }
+
+    /**
+     * @param array<string, mixed> $app
+     * @param array<string, mixed> $build
+     */
+    #[DataProvider('silences')]
+    public function testSilentAppIsNotReportedOnRefusal(array $app, array $build): void
+    {
+        $refusal = new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED);
+        $git = new RecordingGit();
+
+        try {
+            $this->gated($refusal)->create($this->storedApp($app), $this->storedTarget(), $this->request('build1', $build), $git, 'appwrite', 'mobile-app');
+            $this->fail('The refusal must surface.');
+        } catch (Exception $error) {
+            $this->assertSame($refusal, $error);
+        }
+
+        $this->assertSame([], $git->checks);
+    }
+
     public function testAbortCancelsTheBuildJob(): void
     {
         $build = $this->storedBuild([
@@ -1971,17 +2159,19 @@ final class BuildsTest extends TestCase
         $this->assertTrue($this->schedule('build1')->getAttribute('active'));
     }
 
-    public function testDispatchFailsAnIosBuildWithoutAVersionName(): void
+    public function testDispatchLeasesAnIosBuildWithoutAVersionName(): void
     {
         $this->runner();
+        $builds = $this->builds(LocalBuilds::class);
 
-        $failed = $this->builds(LocalBuilds::class)->dispatch($this->iosBuild(build: ['versionName' => '']), new RecordingGit());
+        $dispatched = $builds->dispatch($this->iosBuild(build: ['versionName' => '']), new RecordingGit());
+        $lease = $this->dbForPlatform->getDocument('distributionLeases', (string) $dispatched->getAttribute('jobId'));
+        $assignment = $builds->claim($lease, 'lease-token');
 
-        $this->assertSame('failed', $failed->getAttribute('status'));
-        $this->assertSame(Builds::ERROR_BUILD_INVALID, $failed->getAttribute('errorCode'));
-        $this->assertSame("iOS builds need a version name until the runner agent supports keeping the project's version; set versionName on the build.", $failed->getAttribute('errorMessage'));
-        $this->assertSame('', $failed->getAttribute('jobId'));
-        $this->assertSame([], $this->dbForPlatform->documents['distributionLeases'] ?? []);
+        $this->assertSame('waiting', $dispatched->getAttribute('status'));
+        $this->assertSame('queued', $lease->getAttribute('status'));
+        $this->assertIsArray($assignment);
+        $this->assertSame(['name' => '', 'code' => 7], $assignment['version'], "The runner keeps the project's version.");
     }
 
     public function testDispatchFailsAnIosBuildWhenNoRunnerHasTheLabels(): void
@@ -1994,6 +2184,38 @@ final class BuildsTest extends TestCase
         $this->assertSame('failed', $failed->getAttribute('status'));
         $this->assertSame(Builds::ERROR_RUNNER_UNAVAILABLE, $failed->getAttribute('errorCode'));
         $this->assertSame([], $this->dbForPlatform->documents['distributionLeases'] ?? []);
+    }
+
+    public function testDispatchFailsAFirstIosAttemptWhenItsRunnerIsAway(): void
+    {
+        $this->runner(['seenAt' => DateTime::addSeconds(new \DateTime(), -Runners::SEEN - 60)]);
+
+        $failed = $this->builds(LocalBuilds::class)->dispatch($this->iosBuild(), new RecordingGit());
+
+        $this->assertSame('failed', $failed->getAttribute('status'));
+        $this->assertSame(Builds::ERROR_RUNNER_UNAVAILABLE, $failed->getAttribute('errorCode'));
+        $this->assertSame([], $this->dbForPlatform->documents['distributionLeases'] ?? []);
+    }
+
+    public function testRedispatchQueuesAnIosAttemptWhileItsRunnerIsAway(): void
+    {
+        $runner = $this->runner();
+        $builds = $this->builds(LocalBuilds::class);
+        $first = $builds->dispatch($this->iosBuild(), new RecordingGit());
+        $this->dbForPlatform->updateDocument('distributionRunners', $runner->getId(), new Document([
+            'seenAt' => DateTime::addSeconds(new \DateTime(), -Runners::SEEN - 60),
+        ]));
+
+        $requeued = $builds->redispatch($first, new RecordingGit());
+        $leaseId = Leases::id($this->project, $requeued, 2);
+        $lease = $this->dbForPlatform->getDocument('distributionLeases', $leaseId);
+
+        $this->assertSame('waiting', $requeued->getAttribute('status'), 'the runner that held the expired lease is stale by now, and the attempt waits for it');
+        $this->assertSame(2, $requeued->getAttribute('attempt'));
+        $this->assertSame('', (string) ($requeued->getAttribute('errorCode') ?? ''));
+        $this->assertSame($leaseId, $requeued->getAttribute('jobId'));
+        $this->assertSame('queued', $lease->getAttribute('status'));
+        $this->assertSame(2, $lease->getAttribute('attempt'));
     }
 
     public function testDispatchQueuesAnIosLeaseForADrainingRunner(): void
@@ -2052,6 +2274,21 @@ final class BuildsTest extends TestCase
             ['apiHostname' => 'appwrite', 'consoleUrl' => 'https://console.example.test'],
             new DistributionBuildPublisher($this->broker, new Queue('v1-distribution-builds')),
             $this->cache,
+        );
+    }
+
+    private function gated(?\Throwable $refusal = null): GatedBuilds
+    {
+        return new GatedBuilds(
+            new Jobs($this->buildPlane),
+            new Jobs($this->signingPlane),
+            $this->dbForProject,
+            $this->dbForPlatform,
+            $this->project,
+            ['apiHostname' => 'appwrite', 'consoleUrl' => 'https://console.example.test'],
+            new DistributionBuildPublisher($this->broker, new Queue('v1-distribution-builds')),
+            $this->cache,
+            $refusal,
         );
     }
 

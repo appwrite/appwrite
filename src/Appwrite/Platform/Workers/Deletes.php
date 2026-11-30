@@ -10,6 +10,7 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
 use Appwrite\Distribution\Artifact\Status as ArtifactStatus;
+use Appwrite\Distribution\Build\Status as BuildStatus;
 use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Platform;
 use Appwrite\Distribution\Schedules;
@@ -18,6 +19,7 @@ use Appwrite\Distribution\Submissions;
 use Appwrite\Event\Message\Delete as DeleteMessage;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\DistributionBuild as DistributionBuildPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store;
@@ -30,6 +32,7 @@ use Appwrite\Storage\Uploads;
 use Appwrite\Usage\Connection as UsageConnection;
 use Appwrite\Usage\Context as UsageContext;
 use Executor\Executor;
+use OpenRuntimes\Orchestrator\Jobs;
 use Throwable;
 use Utopia\Abuse\Adapter\TimeLimit\Database as AbuseDatabase;
 use Utopia\Bus\Bus;
@@ -51,6 +54,7 @@ use Utopia\DSN\DSN;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention as LockContention;
 use Utopia\Platform\Action;
+use Utopia\Pools\Group;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
 use Utopia\Storage\Device;
@@ -110,7 +114,13 @@ class Deletes extends Action
             ->inject('distributionBuilds')
             ->inject('locks')
             ->inject('logs')
-            ->inject('uploads');
+            ->inject('uploads')
+            ->inject('jobsForDistribution')
+            ->inject('jobsForDistributionSigning')
+            ->inject('platform')
+            ->inject('publisherForDistributionBuilds')
+            ->inject('cache')
+            ->inject('pools');
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -150,6 +160,12 @@ class Deletes extends Action
         callable $locks,
         Logs $logs,
         Uploads $uploads,
+        Jobs $jobsForDistribution,
+        Jobs $jobsForDistributionSigning,
+        array $platform,
+        DistributionBuildPublisher $publisherForDistributionBuilds,
+        Cache $cache,
+        Group $pools,
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -192,6 +208,12 @@ class Deletes extends Action
             $locks,
             $logs,
             $uploads,
+            $jobsForDistribution,
+            $jobsForDistributionSigning,
+            $platform,
+            $publisherForDistributionBuilds,
+            $cache,
+            $pools,
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -294,6 +316,12 @@ class Deletes extends Action
         ?callable $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
+        ?Jobs $jobsForDistribution = null,
+        ?Jobs $jobsForDistributionSigning = null,
+        ?array $platform = null,
+        ?DistributionBuildPublisher $publisherForDistributionBuilds = null,
+        ?Cache $cache = null,
+        ?Group $pools = null,
     ): void {
         $payload = $message->getPayload();
 
@@ -322,7 +350,7 @@ class Deletes extends Action
             case DELETE_TYPE_DOCUMENT:
                 switch ($document->getCollection()) {
                     case DELETE_TYPE_PROJECTS:
-                        $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs);
+                        $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs, $jobsForDistribution, $jobsForDistributionSigning, $platform, $publisherForDistributionBuilds, $cache, $pools);
                         break;
                     case DELETE_TYPE_SITES:
                         $this->deleteSite($dbForPlatform, $getProjectDB, $deviceForSites, $deviceForBuilds, $deviceForFiles, $document, $certificates, $project, $bus, $executionStore, $logs);
@@ -361,7 +389,7 @@ class Deletes extends Action
                         $this->deleteTransactionLogs($getProjectDB, $document, $project);
                         break;
                     case DELETE_TYPE_DISTRIBUTION_APPS:
-                        $this->deleteDistributionApp($dbForPlatform, $getProjectDB, $deviceForDistribution, $distributionBuilds, $document, $project);
+                        $this->deleteDistributionApp($dbForPlatform, $getProjectDB, $deviceForDistribution, $distributionBuilds, $document, $project, $pools);
                         break;
                     case DELETE_TYPE_DISTRIBUTION_BUILDS:
                         $this->deleteDistributionBuild($dbForPlatform, $getProjectDB, $deviceForDistribution, $distributionBuilds, $document, $project);
@@ -370,7 +398,7 @@ class Deletes extends Action
                         $this->deleteDistributionArtifact($dbForPlatform, $deviceForDistribution, $distributionBuilds, $document, $project);
                         break;
                     case DELETE_TYPE_DISTRIBUTION_RELEASES:
-                        $this->deleteDistributionRelease($dbForPlatform, $getProjectDB, $document, $project);
+                        $this->deleteDistributionRelease($dbForPlatform, $getProjectDB, $document, $project, $pools);
                         break;
                     default:
                         Console::error('No lazy delete operation available for document of type: ' . $document->getCollection());
@@ -385,7 +413,7 @@ class Deletes extends Action
                 $deviceForFiles->delete($resource);
                 break;
             case DELETE_TYPE_TEAM_PROJECTS:
-                $this->deleteProjectsByTeam($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs);
+                $this->deleteProjectsByTeam($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $document, $bus, $executionStore, $logs, $jobsForDistribution, $jobsForDistributionSigning, $platform, $publisherForDistributionBuilds, $cache, $pools);
                 break;
             case DELETE_TYPE_EXECUTIONS:
                 $this->deleteExecutionLogs($project, $getProjectDB, $executionRetention, executionStore: $executionStore);
@@ -1270,16 +1298,15 @@ class Deletes extends Action
      * @throws Structure
      * @throws Exception
      */
-    protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
+    protected function deleteProjectsByTeam(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null, ?Jobs $jobsForDistribution = null, ?Jobs $jobsForDistributionSigning = null, ?array $platform = null, ?DistributionBuildPublisher $publisherForDistributionBuilds = null, ?Cache $cache = null, ?Group $pools = null): void
     {
-
         $projects = $dbForPlatform->find('projects', [
             Query::equal('teamInternalId', [$document->getSequence()]),
             Query::equal('region', [System::getEnv('_APP_REGION', 'default')])
         ]);
 
         foreach ($projects as $project) {
-            $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs);
+            $this->deleteProject($dbForPlatform, $getProjectDB, $getDatabasesDB, $telemetry, $certificates, $project, $bus, $executionStore, $logs, $jobsForDistribution, $jobsForDistributionSigning, $platform, $publisherForDistributionBuilds, $cache, $pools);
             $dbForPlatform->deleteDocument('projects', $project->getId());
         }
 
@@ -1294,7 +1321,7 @@ class Deletes extends Action
         }
     }
 
-    protected function deleteProject(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null): void
+    protected function deleteProject(Database $dbForPlatform, callable $getProjectDB, callable $getDatabasesDB, Telemetry $telemetry, Provider $certificates, Document $document, Bus $bus, ?Store $executionStore = null, ?Logs $logs = null, ?Jobs $jobsForDistribution = null, ?Jobs $jobsForDistributionSigning = null, ?array $platform = null, ?DistributionBuildPublisher $publisherForDistributionBuilds = null, ?Cache $cache = null, ?Group $pools = null): void
     {
         $projectId = $document->getId();
 
@@ -1423,6 +1450,25 @@ class Deletes extends Action
             ], $dbForPlatform);
         } catch (Throwable $th) {
             Console::error('Failed to delete VCS comments: ' . $th->getMessage());
+        }
+
+        if ($jobsForDistribution !== null && $jobsForDistributionSigning !== null && $platform !== null && $publisherForDistributionBuilds !== null && $cache !== null) {
+            try {
+                $dbForProject = $getProjectDB($document);
+                $this->cancelDistributionBuilds($dbForProject, new Builds($jobsForDistribution, $jobsForDistributionSigning, $dbForProject, $dbForPlatform, $document, $platform, $publisherForDistributionBuilds, $cache));
+            } catch (Throwable $th) {
+                Console::error('Failed to cancel distribution builds: ' . $th->getMessage());
+            }
+        }
+
+        if ($pools !== null) {
+            try {
+                $this->listByGroup('distributionSubmissions', [], $getProjectDB($document), function (Document $submission) use ($pools) {
+                    Submissions::unclaim($pools, $submission);
+                });
+            } catch (Throwable $th) {
+                Console::error('Failed to free distribution claims: ' . $th->getMessage());
+            }
         }
 
         try {
@@ -2690,7 +2736,7 @@ class Deletes extends Action
         }
     }
 
-    private function deleteDistributionApp(Database $dbForPlatform, callable $getProjectDB, Device $deviceForDistribution, Builds $distributionBuilds, Document $app, Document $project): void
+    private function deleteDistributionApp(Database $dbForPlatform, callable $getProjectDB, Device $deviceForDistribution, Builds $distributionBuilds, Document $app, Document $project, ?Group $pools): void
     {
         $dbForProject = $getProjectDB($project);
         $schedules = new Schedules($dbForPlatform);
@@ -2708,8 +2754,12 @@ class Deletes extends Action
 
         $this->listByGroup('distributionSubmissions', [
             Query::equal('appInternalId', [$appInternalId]),
-        ], $dbForProject, function (Document $submission) use ($schedules, $project) {
+        ], $dbForProject, function (Document $submission) use ($schedules, $project, $pools) {
             $schedules->stop($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission->getId());
+
+            if ($pools !== null) {
+                Submissions::unclaim($pools, $submission);
+            }
         });
         $this->deleteByGroup('distributionSubmissions', [
             Query::equal('appInternalId', [$appInternalId]),
@@ -2811,20 +2861,25 @@ class Deletes extends Action
         }
     }
 
-    private function deleteDistributionRelease(Database $dbForPlatform, callable $getProjectDB, Document $release, Document $project): void
+    private function deleteDistributionRelease(Database $dbForPlatform, callable $getProjectDB, Document $release, Document $project, ?Group $pools): void
     {
         $dbForProject = $getProjectDB($project);
         $schedules = new Schedules($dbForPlatform);
 
         $this->listByGroup('distributionSubmissions', [
             Query::equal('releaseInternalId', [$release->getSequence()]),
-        ], $dbForProject, function (Document $submission) use ($dbForProject, $schedules, $project) {
+        ], $dbForProject, function (Document $submission) use ($dbForProject, $schedules, $project, $pools) {
             if (Submissions::isActive($submission->getAttribute('status', ''), (float) $submission->getAttribute('rollout', 1))) {
                 Console::warning('Keeping active submission ' . $submission->getId() . ' of a deleted release');
                 return;
             }
 
             $schedules->stop($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission->getId());
+
+            if ($pools !== null) {
+                Submissions::unclaim($pools, $submission);
+            }
+
             $dbForProject->deleteDocument('distributionSubmissions', $submission->getId());
         });
     }
@@ -2892,6 +2947,21 @@ class Deletes extends Action
 
             $this->deleteDistributionArtifact($dbForPlatform, $deviceForDistribution, $distributionBuilds, $artifact, $project);
             $dbForProject->deleteDocument('distributionArtifacts', $artifact->getId());
+        });
+    }
+
+    /**
+     * Each build is made terminal first, so the exit of its killed job is not retried.
+     */
+    private function cancelDistributionBuilds(Database $dbForProject, Builds $distributionBuilds): void
+    {
+        $this->listByGroup('distributionBuilds', [
+            Query::equal('status', Builds::ACTIVE),
+        ], $dbForProject, function (Document $build) use ($dbForProject, $distributionBuilds) {
+            $dbForProject->updateDocument('distributionBuilds', $build->getId(), new Document([
+                'status' => BuildStatus::Canceled->value,
+            ]));
+            $this->cancelDistributionJob($distributionBuilds, $build);
         });
     }
 

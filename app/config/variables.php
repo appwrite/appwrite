@@ -2177,7 +2177,7 @@ return [
             ],
             [
                 'name' => '_APP_DISTRIBUTION_IOS_SIGNING',
-                'description' => 'How iOS builds are signed on a macOS runner. `inject` signs inside the build VM. The default value is `inject`.',
+                'description' => 'Reserved, and not read yet. iOS builds are always signed inside the build VM on the macOS runner (`inject`), whatever its value. The default value is `inject`.',
                 'introduction' => '2.8.0',
                 'default' => 'inject',
                 'required' => false,

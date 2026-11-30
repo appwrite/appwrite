@@ -13,6 +13,7 @@ use Appwrite\Database\Factory as DatabaseFactory;
 use Appwrite\Databases\TransactionState;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Distribution\Builds;
+use Appwrite\Distribution\Leases;
 use Appwrite\Distribution\Stores;
 use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
@@ -240,6 +241,7 @@ return function (Container $context): void {
         return fn (Database $dbForProject, Document $project): Builds => new Builds($jobsForDistribution, $jobsForDistributionSigning, $dbForProject, $dbForPlatform, $project, $platform, $publisherForDistributionBuilds, $cache);
     }, ['jobsForDistribution', 'jobsForDistributionSigning', 'dbForPlatform', 'platform', 'publisherForDistributionBuilds', 'cache']);
     $context->set('distributionBuilds', fn (callable $distributionBuildsFactory, Database $dbForProject, Document $project) => $distributionBuildsFactory($dbForProject, $project), ['distributionBuildsFactory', 'dbForProject', 'project']);
+    $context->set('distributionLeases', fn (Database $dbForPlatform) => new Leases($dbForPlatform), ['dbForPlatform']);
     $context->set('eventProcessor', fn () => new EventProcessor(), []);
     $context->set('databaseFactory', fn (Registry $register, Group $pools, Cache $cache, Authorization $authorization) => $register->get('databaseFactory')(
         $pools,

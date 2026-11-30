@@ -27,6 +27,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Pools\Group;
 use Utopia\System\System;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Range;
@@ -79,7 +80,11 @@ class Create extends Action
                     new SDKResponse(
                         code: Response::STATUS_CODE_ACCEPTED,
                         model: Response::MODEL_DISTRIBUTION_BUILD,
-                    )
+                    ),
+                    new SDKResponse(
+                        code: Response::STATUS_CODE_OK,
+                        model: Response::MODEL_DISTRIBUTION_BUILD,
+                    ),
                 ],
                 // Hidden until Distribution is generally available; preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
@@ -103,6 +108,7 @@ class Create extends Action
             ->inject('installationTokens')
             ->inject('installationRepositories')
             ->inject('locks')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -126,6 +132,7 @@ class Create extends Action
         InstallationTokens $installationTokens,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ): void {
         $app = $dbForProject->getDocument('distributionApps', $appId);
 
@@ -200,8 +207,8 @@ class Create extends Action
                 $vcs,
                 $owner,
                 $repository,
-                $manual ? null : $this->latest($locks, $distributionStores, $dbForProject, $target),
-                new Checks($dbForProject, $distributionStores),
+                $manual ? null : $this->latest($locks, $pools, $distributionStores, $dbForProject, $target),
+                new Checks($dbForProject, $distributionStores, $dbForPlatform, $project),
             );
         } catch (Duplicate) {
             $queueForEvents->reset();
@@ -291,9 +298,10 @@ class Create extends Action
 
     /**
      * The store's latest version code, so an automatic code never repeats one the store already has.
-     * The lock is the one submissions take, because opening a Google edit invalidates the others.
+     * The locks are the ones submissions take, the store lock and then the claim of a Google upload, because opening
+     * a Google edit invalidates the others: while another project's upload holds the claim there is no version code.
      */
-    private function latest(callable $locks, Stores $stores, Database $dbForProject, Document $target): ?int
+    private function latest(callable $locks, Group $pools, Stores $stores, Database $dbForProject, Document $target): ?int
     {
         $connectionId = (string) $target->getAttribute('connectionId', '');
 
@@ -305,14 +313,14 @@ class Create extends Action
             $connection = $dbForProject->getDocument('distributionConnections', $connectionId);
             $identifier = (string) $target->getAttribute('identifier', '');
 
-            if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
+            if ($connection->isEmpty()) {
                 return null;
             }
 
             return $locks(
                 Submissions::storeLock($connection, $identifier),
                 self::LOCK_TTL,
-                fn (): int => $stores->connection($connection)->latestVersionCode($identifier),
+                fn (): int => Submissions::guard($dbForProject, $pools, $connection, $identifier, fn (): int => $stores->connection($connection)->latestVersionCode($identifier)),
                 self::LOCK_TIMEOUT,
             );
         } catch (\Throwable) {

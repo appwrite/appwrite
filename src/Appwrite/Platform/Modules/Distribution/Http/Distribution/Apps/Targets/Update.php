@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Targets;
 
+use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Checks;
 use Appwrite\Distribution\Platform;
 use Appwrite\Distribution\Provider;
@@ -18,6 +19,7 @@ use Utopia\Config\Config;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Validator\UID;
+use Utopia\Distribution\Release;
 use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
@@ -54,7 +56,7 @@ class Update extends Action
                 group: 'targets',
                 name: 'updateTarget',
                 description: <<<EOT
-                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change.
+                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change. Turning on automatic submissions to the production track needs both `automatic` and `track` in the same request, so a change to one of them never starts production releases by itself.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -71,18 +73,19 @@ class Update extends Action
             ->param('identifier', null, new Nullable(new Text(256, 1)), 'Bundle ID on iOS or package name on Android. Max length: 256 chars.', true)
             ->param('connectionId', null, new Nullable(new Text(Database::LENGTH_KEY, 0)), 'ID of the store connection used for submissions. Its provider must match the platform: Apple for iOS, Google for Android. Pass an empty string to detach it.', true)
             ->param('signingIdentityId', null, new Nullable(new Text(Database::LENGTH_KEY, 0)), 'ID of the signing identity used to sign builds. Its platform must match the target platform. Pass an empty string to detach it.', true)
-            ->param('track', null, new Nullable(new Text(64, 0)), 'Default store track for automatic submissions. iOS accepts testflight, testflight-external and production; Android accepts any track of the app.', true)
-            ->param('automatic', null, new Nullable(new Boolean()), 'Whether successful Git builds are submitted to the default track automatically.', true)
+            ->param('track', null, new Nullable(new Text(64, 0)), 'Default store track for automatic submissions. Pass an empty string to submit to the testing track: testflight on iOS, internal on Android. Setting production on an automatic target needs `automatic` in the same request. iOS accepts testflight, testflight-external and production; Android accepts any track of the app.', true)
+            ->param('automatic', null, new Nullable(new Boolean()), 'Whether successful Git builds are submitted to the default track automatically. Turning it on for the production track needs `track` in the same request.', true)
             ->param('versionStrategy', null, new Nullable(new WhiteList(VersionStrategy::values(), true)), 'How build numbers are allocated.', true, enum: new Enum(name: 'DistributionVersionStrategy'))
             ->param('installCommand', null, new Nullable(new Text(16384, 0)), 'Command that installs dependencies. Pass an empty string to use the framework default.', true)
             ->param('buildCommand', null, new Nullable(new Text(16384, 0)), 'Command that builds the app. Pass an empty string to use the framework default.', true)
             ->param('outputPath', null, new Nullable(new Text(16384, 0)), 'Path of the built binary. Pass an empty string to use the framework default.', true)
             ->param('configuration', null, new Nullable(new JSON()), 'Platform build settings as an object of strings. Replaces the current settings. Allowed keys: ' . \implode(', ', Create::CONFIGURATION_KEYS) . '.', true)
             ->param('specification', null, new Nullable(new WhiteList(['', ...\array_keys(Config::getParam('distribution')['specifications'])], true)), 'Build specification key. Pass an empty string to use the instance default.', true)
-            ->param('timeout', null, new Nullable(new Range(0, (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', '3600'))), 'Build timeout in seconds. Use 0 for the instance default.', true)
+            ->param('timeout', null, new Nullable(new Range(0, (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', '3600'))), 'Build timeout in seconds. Use 0 for the instance default. Cannot exceed the instance limit.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
+            ->inject('distributionBuilds')
             ->callback($this->action(...));
     }
 
@@ -106,7 +109,8 @@ class Update extends Action
         ?int $timeout,
         Response $response,
         Database $dbForProject,
-        Event $queueForEvents
+        Event $queueForEvents,
+        Builds $distributionBuilds
     ): void {
         $app = $dbForProject->getDocument('distributionApps', $appId);
 
@@ -134,6 +138,12 @@ class Update extends Action
 
         if (empty($attributes) && \is_null($connectionId) && \is_null($signingIdentityId) && \is_null($configuration)) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'At least one parameter to update is required.');
+        }
+
+        $this->assertApproval($automatic, $track, $target);
+
+        if (!\is_null($timeout)) {
+            $this->assertTimeout($timeout, $distributionBuilds);
         }
 
         $platform = $target->getAttribute('platform');
@@ -212,6 +222,29 @@ class Update extends Action
         }
 
         return $signingIdentity;
+    }
+
+    private function assertApproval(?bool $automatic, ?string $track, Document $target): void
+    {
+        if (\is_null($automatic) === \is_null($track)) {
+            return;
+        }
+
+        $approved = ($automatic ?? (bool) $target->getAttribute('automatic', false))
+            && ($track ?? (string) $target->getAttribute('track', '')) === Release::TRACK_PRODUCTION;
+
+        if ($approved) {
+            throw new Exception(Exception::DISTRIBUTION_TRACK_INVALID, 'Automatic submissions to the production track need both automatic and track in the same request.');
+        }
+    }
+
+    private function assertTimeout(int $timeout, Builds $distributionBuilds): void
+    {
+        $limit = $distributionBuilds->limit();
+
+        if ($timeout > $limit) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, "Timeout cannot exceed {$limit} seconds.");
+        }
     }
 
     /**

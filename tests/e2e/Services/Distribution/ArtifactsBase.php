@@ -46,6 +46,7 @@ trait ArtifactsBase
         $this->assertNotEmpty($created['body']['$id']);
         $this->assertSame($appId, $created['body']['appId']);
         $this->assertSame('upload', $created['body']['source']);
+        $this->assertSame('android', $created['body']['platform']);
         $this->assertSame('aab', $created['body']['type']);
         $this->assertSame('processing', $created['body']['status']);
         $this->assertSame('app-unsigned.aab', $created['body']['name']);
@@ -61,6 +62,7 @@ trait ArtifactsBase
 
         $ipa = $this->uploadArtifact($appId, \random_bytes(2048), 'app.ipa')[0];
         $this->assertSame(202, $ipa['headers']['status-code']);
+        $this->assertSame('ios', $ipa['body']['platform']);
         $this->assertSame('ipa', $ipa['body']['type']);
         $this->assertSame('processing', $ipa['body']['status']);
 
@@ -128,6 +130,7 @@ trait ArtifactsBase
             $this->assertSame(\strlen($content), $chunk['body']['size']);
         }
 
+        $this->assertSame('android', $chunks[0]['body']['platform']);
         $this->assertSame('uploading', $chunks[0]['body']['status']);
         $this->assertSame('uploading', $chunks[1]['body']['status']);
         $this->assertSame('processing', $chunks[2]['body']['status']);

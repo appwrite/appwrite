@@ -241,7 +241,7 @@ class DistributionBuild extends Model
             ])
             ->addRule('duration', [
                 'type' => self::TYPE_INTEGER,
-                'description' => 'Build runtime in seconds.',
+                'description' => 'Build runtime in seconds. For iOS builds it is the VM occupancy the runner reports, from the creation of the VM to its teardown.',
                 'default' => 0,
                 'example' => 540,
             ])

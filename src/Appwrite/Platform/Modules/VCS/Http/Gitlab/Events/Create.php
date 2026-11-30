@@ -29,6 +29,7 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DSN\DSN;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Pools\Group;
 use Utopia\Span\Span;
 use Utopia\System\System;
 use Utopia\VCS\Adapter\Git;
@@ -75,6 +76,7 @@ class Create extends Action
             ->inject('distributionStores')
             ->inject('installationRepositories')
             ->inject('locks')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -95,6 +97,7 @@ class Create extends Action
         Stores $distributionStores,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ) {
         $vcs = $vcsFactory->fromProvider('gitlab');
 
@@ -126,7 +129,7 @@ class Create extends Action
             }
 
             match ($event) {
-                'Push Hook' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks),
+                'Push Hook' => $this->handlePushEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks, $pools),
                 'Merge Request Hook' => $this->handlePullRequestEvent($parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $bus, $getProjectDB, $platform, $deploymentsFactory),
                 default => null,
             };
@@ -190,6 +193,7 @@ class Create extends Action
         Stores $distributionStores,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ) {
         $providerBranchDeleted = $parsedPayload['branchDeleted'] ?? false;
         $providerBranch = $parsedPayload['branch'] ?? '';
@@ -226,7 +230,7 @@ class Create extends Action
 
         // Read per delivery. Before the deployments, because a failed deployment throws out of their loop and must not cost the builds.
         if (System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled' && $apps !== []) {
-            $this->handleDistributionPush($apps, $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks, $errors);
+            $this->handleDistributionPush($apps, $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks, $pools, $errors);
         }
 
         foreach (\array_diff_key($repositories, $apps) as $repository) {
@@ -262,6 +266,7 @@ class Create extends Action
         Stores $distributionStores,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
         array &$errors,
     ): void {
         $push = Push::fromPayload($parsedPayload);
@@ -353,7 +358,7 @@ class Create extends Action
                             'versionName' => '',
                             ...$trigger->attributes(),
                         ]);
-                        $latest = $authorization->skip(fn () => $this->latest($locks, $distributionStores, $dbForProject, $target));
+                        $latest = $authorization->skip(fn () => $this->latest($locks, $pools, $distributionStores, $dbForProject, $target));
 
                         $authorization->skip(fn () => $distributionBuildsFactory($dbForProject, $project)->create($app, $target, $build, $vcs, $owner, $repository, $latest, new Checks($dbForProject, $distributionStores)));
                     } catch (Duplicate) {
@@ -418,9 +423,10 @@ class Create extends Action
 
     /**
      * The store's latest version code, so an automatic code never repeats one the store already has.
-     * The lock is the one submissions take, because opening a Google edit invalidates the others.
+     * The locks are the ones submissions take, the store lock and then the claim of a Google upload, because opening
+     * a Google edit invalidates the others: while another project's upload holds the claim there is no version code.
      */
-    private function latest(callable $locks, Stores $stores, Database $dbForProject, Document $target): ?int
+    private function latest(callable $locks, Group $pools, Stores $stores, Database $dbForProject, Document $target): ?int
     {
         $connectionId = (string) $target->getAttribute('connectionId', '');
 
@@ -432,14 +438,14 @@ class Create extends Action
             $connection = $dbForProject->getDocument('distributionConnections', $connectionId);
             $identifier = (string) $target->getAttribute('identifier', '');
 
-            if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
+            if ($connection->isEmpty()) {
                 return null;
             }
 
             return $locks(
                 Submissions::storeLock($connection, $identifier),
                 self::LOCK_TTL,
-                fn (): int => $stores->connection($connection)->latestVersionCode($identifier),
+                fn (): int => Submissions::guard($dbForProject, $pools, $connection, $identifier, fn (): int => $stores->connection($connection)->latestVersionCode($identifier)),
                 self::LOCK_TIMEOUT,
             );
         } catch (\Throwable) {

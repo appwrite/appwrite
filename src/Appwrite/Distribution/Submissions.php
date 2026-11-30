@@ -21,6 +21,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
+use Utopia\Distribution\App;
 use Utopia\Distribution\Exception as StoreException;
 use Utopia\Distribution\Exception\Conflict;
 use Utopia\Distribution\Exception\Invalid;
@@ -31,7 +32,9 @@ use Utopia\Distribution\Exception\Unavailable;
 use Utopia\Distribution\Issue;
 use Utopia\Distribution\Release;
 use Utopia\Distribution\State;
+use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention;
+use Utopia\Pools\Group;
 use Utopia\Storage\Device;
 
 readonly class Submissions
@@ -48,6 +51,10 @@ readonly class Submissions
     ];
 
     public const int CLAIM = 90;
+
+    public const int HOLD = 3900;
+
+    public const int PROBE = 120;
 
     public const string ERROR_REJECTED = 'store_rejected';
 
@@ -115,6 +122,7 @@ readonly class Submissions
         private Schedules $schedules,
         private Device $deviceForDistribution,
         private DistributionSubmissionPublisher $publisher,
+        private ?Group $pools = null,
     ) {
     }
 
@@ -145,6 +153,16 @@ readonly class Submissions
     }
 
     /**
+     * Held from the claim of a Google upload until its edit closes, across every project on the host, because
+     * opening an edit invalidates the other open edits of the same service account and package. It is not the
+     * store lock, which each step takes for one store call and does not re-enter.
+     */
+    public static function claimLock(Document $connection, string $identifier): string
+    {
+        return self::storeLock($connection, $identifier) . ':claim';
+    }
+
+    /**
      * Opening a Google edit invalidates the other open edits of the same service account and package.
      */
     public static function isContended(Database $dbForProject, Document $connection, string $identifier, string $submissionId = ''): bool
@@ -171,6 +189,51 @@ readonly class Submissions
 
             return \is_array($external) && (self::isClaimed($external) || self::isEditing($external));
         });
+    }
+
+    /**
+     * Runs one store call while no submission of any project can open a Google edit of the same service account
+     * and package. The claim key is taken for at most PROBE seconds on lock-pool connections popped only to take
+     * it and to let it go, so no connection is held while the store call runs. Apple stores have no claim.
+     *
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     *
+     * @throws Contention while another submission holds the edit, or while the lock pool cannot be reached
+     */
+    public static function guard(Database $dbForProject, ?Group $pools, Document $connection, string $identifier, callable $callback, string $submissionId = ''): mixed
+    {
+        if (!Stores::isExclusive($connection)) {
+            return $callback();
+        }
+
+        if (self::isContended($dbForProject, $connection, $identifier, $submissionId)) {
+            throw new Contention("Another submission holds a Google edit of {$identifier}.");
+        }
+
+        if ($pools === null) {
+            return $callback();
+        }
+
+        $key = self::claimLock($connection, $identifier);
+        $token = self::acquire($pools, $key, self::PROBE) ?? throw new Contention("Another submission holds the Google edit claimed by {$key}.");
+
+        try {
+            return $callback();
+        } finally {
+            self::free($pools, $key, $token);
+        }
+    }
+
+    /**
+     * Extends the claim of a Google edit by HOLD seconds. False once another submission holds it.
+     *
+     * @throws Contention while the lock pool cannot be reached
+     */
+    public static function refresh(Group $pools, string $key, string $token): bool
+    {
+        return self::redis($pools, static fn (\Redis $redis): bool => (new Distributed($redis, $key, self::HOLD))->adopt($token)->refresh());
     }
 
     /**
@@ -230,6 +293,24 @@ readonly class Submissions
         return \is_array($external) ? (string) ($external['claim']['id'] ?? '') : '';
     }
 
+    /**
+     * The Redis claim a submission holds on its Google edit. It is stored apart from the upload claim, which
+     * record() and retry() drop while the edit stays open.
+     *
+     * @param array<string, mixed> $external
+     * @return array{key: string, token: string}|null
+     */
+    public static function lockOf(array $external): ?array
+    {
+        $lock = $external['lock'] ?? null;
+
+        if (!\is_array($lock) || !\is_string($lock['key'] ?? null) || !\is_string($lock['token'] ?? null) || $lock['token'] === '') {
+            return null;
+        }
+
+        return ['key' => $lock['key'], 'token' => $lock['token']];
+    }
+
     public static function isAt(Document $submission, ?Step $step): bool
     {
         return Step::tryFrom((string) $submission->getAttribute('step', '')) === $step;
@@ -266,7 +347,11 @@ readonly class Submissions
         $track = (string) $target->getAttribute('track', '') ?: Stores::testing(Stores::provider($platform));
         $key = self::key($target, $artifact, $track);
 
-        if (!$this->existing($app, $key)->isEmpty()) {
+        $existing = $this->existing($app, $key);
+
+        if (!$existing->isEmpty()) {
+            $this->schedule($existing);
+
             return [];
         }
 
@@ -430,12 +515,12 @@ readonly class Submissions
             throw new Exception(Exception::DISTRIBUTION_SUBMISSION_TRANSITION_INVALID, "Submission '{$id}' is halted. Resume it with updateSubmissionStatus before changing its rollout.");
         }
 
-        if (self::isHaltPending($submission)) {
-            throw new Exception(Exception::DISTRIBUTION_SUBMISSION_TRANSITION_INVALID, "A halt is pending for submission '{$id}'. Wait for it before changing its rollout.");
-        }
-
         if ($submission->getAttribute('provider') !== Provider::Google->value || $status !== Status::Published->value || $current >= 1.0) {
             throw new Exception(Exception::DISTRIBUTION_SUBMISSION_TRANSITION_INVALID, "Submission '{$id}' was already released to the store, so its rollout can change only while it is a published Google Play staged rollout.");
+        }
+
+        if (self::isHaltPending($submission)) {
+            throw new Exception(Exception::DISTRIBUTION_SUBMISSION_TRANSITION_INVALID, "A halt is pending for submission '{$id}'. Wait for it before changing its rollout.");
         }
 
         if ($rollout < $current) {
@@ -494,7 +579,7 @@ readonly class Submissions
             return null;
         }
 
-        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, self::interval(Status::Waiting->value, 1.0));
+        $this->schedule($submission);
         $this->publisher->enqueue(new DistributionSubmissionMessage(
             project: $this->project,
             action: DistributionSubmissionAction::Advance,
@@ -503,6 +588,15 @@ readonly class Submissions
         $this->derive($submission, $release);
 
         return $submission;
+    }
+
+    public function schedule(Document $submission): void
+    {
+        $minutes = self::interval((string) $submission->getAttribute('status', ''), (float) $submission->getAttribute('rollout', 1.0));
+
+        if ($minutes > 0) {
+            $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, $minutes);
+        }
     }
 
     public function validate(Document $submission, Document $target, Document $artifact): Document
@@ -522,7 +616,16 @@ readonly class Submissions
         }
 
         $app = $this->dbForProject->getDocument('distributionApps', (string) $submission->getAttribute('appId', ''));
-        $check = (new Checks($this->dbForProject, $this->stores))->run($app, $target, (string) $submission->getAttribute('track', ''), $artifact);
+        $track = (string) $submission->getAttribute('track', '');
+        $checks = new Checks($this->dbForProject, $this->stores);
+        $connection = $this->dbForProject->getDocument('distributionConnections', (string) $target->getAttribute('connectionId'));
+
+        try {
+            $check = $this->probe($submission, $connection, fn (): array => $checks->run($app, $target, $track, $artifact));
+        } catch (Contention) {
+            $check = $checks->run($app, $target, $track, $artifact, store: false);
+        }
+
         $errors = \array_filter($check['issues'], static fn (array $issue): bool => $issue['severity'] === Severity::Error->value);
 
         if ($errors !== []) {
@@ -534,11 +637,11 @@ readonly class Submissions
 
     public function locate(Document $submission, Document $target, Document $connection): Document
     {
-        if ($this->contended($submission, $connection)) {
+        try {
+            $app = $this->probe($submission, $connection, fn (): App => $this->stores->connection($connection)->app((string) $target->getAttribute('identifier', '')));
+        } catch (Contention) {
             return $submission;
         }
-
-        $app = $this->stores->connection($connection)->app((string) $target->getAttribute('identifier', ''));
 
         if ($app->id !== $target->getAttribute('storeAppId')) {
             $this->dbForProject->updateDocument('distributionTargets', $target->getId(), new Document([
@@ -561,13 +664,33 @@ readonly class Submissions
             return null;
         }
 
-        if ($this->contended($submission, $this->connection($submission))) {
+        $connection = $this->connection($submission);
+
+        if ($this->contended($submission, $connection)) {
             return null;
+        }
+
+        $key = $this->claimKey($submission, $connection);
+
+        if ($key !== null) {
+            $lock = $this->hold($key, self::lockOf($external));
+
+            if ($lock === null) {
+                return null;
+            }
+
+            $external['lock'] = $lock;
         }
 
         $external['claim'] = ['id' => Id::unique(), 'expiresAt' => DateTime::addSeconds(new \DateTime(), self::CLAIM)];
 
-        return $this->transition($submission, Status::Uploading, ['external' => $external]);
+        try {
+            return $this->transition($submission, Status::Uploading, ['external' => $external]);
+        } catch (\Throwable $error) {
+            $this->unlock($external);
+
+            throw $error;
+        }
     }
 
     /**
@@ -592,7 +715,7 @@ readonly class Submissions
         }
 
         try {
-            return $store->upload($upload, Checkpoint::restore($external), new Checkpoint($this->dbForProject, $submission->getId(), self::claimOf($submission)));
+            return $store->upload($upload, Checkpoint::restore($external), new Checkpoint($this->dbForProject, $submission->getId(), self::claimOf($submission), $this->pools));
         } catch (Contention) {
             return null;
         }
@@ -628,6 +751,13 @@ readonly class Submissions
 
     public function release(Document $submission, Document $release, Document $target, Document $artifact, Document $connection): Document
     {
+        $kept = $this->keep($submission, $connection);
+
+        if ($kept === null) {
+            return $submission;
+        }
+
+        $submission = $kept;
         $store = $this->stores->connection($connection);
         $external = $this->external($submission);
 
@@ -647,13 +777,17 @@ readonly class Submissions
         }
 
         $external = $store->release($this->stores->release($submission, $release, $target, $artifact), $external);
+        unset($external['lock']);
 
-        return $this->advance($submission, Step::Released, [
+        $released = $this->advance($submission, Step::Released, [
             'external' => $external,
             'submittedAt' => $submission->getAttribute('submittedAt') ?? DateTime::now(),
             'errorCode' => null,
             'errorMessage' => null,
         ]);
+        $this->unlock($this->external($submission));
+
+        return $released;
     }
 
     public function settle(Document $submission, Document $connection): Document
@@ -667,15 +801,15 @@ readonly class Submissions
             return Status::tryFrom($status) === Status::Canceled ? $this->cancel($submission) : $submission;
         }
 
-        if (Status::tryFrom($status) === Status::Published && $rollout !== null && self::isHaltPending($submission)) {
+        if (Status::tryFrom($status) === Status::Published && $rollout !== null && (self::isHaltPending($submission) || $this->isStale($submission, $rollout))) {
             return $submission;
         }
 
-        if ($this->contended($submission, $connection)) {
+        try {
+            return $this->probe($submission, $connection, fn (): Document => $this->command($submission, $this->releaseOf($submission), $connection, $status, $rollout));
+        } catch (Contention) {
             return $this->defer($submission, $status, $rollout, $this->attemptOf($submission, $status, $rollout));
         }
-
-        return $this->command($submission, $this->releaseOf($submission), $connection, $status, $rollout);
     }
 
     public function reconcile(Document $submission, Document $release, Document $connection): Document
@@ -686,17 +820,19 @@ readonly class Submissions
             return $submission;
         }
 
-        if ($this->contended($submission, $connection)) {
+        try {
+            return $this->probe($submission, $connection, function () use ($submission, $release, $connection): Document {
+                $pending = $this->external($submission)['control'] ?? null;
+
+                if (\is_array($pending) && \is_string($pending['status'] ?? null)) {
+                    return $this->command($submission, $release, $connection, $pending['status'], self::rolloutOf($pending));
+                }
+
+                return $this->observe($submission, $release, $connection);
+            });
+        } catch (Contention) {
             return $submission;
         }
-
-        $pending = $this->external($submission)['control'] ?? null;
-
-        if (\is_array($pending) && \is_string($pending['status'] ?? null)) {
-            return $this->command($submission, $release, $connection, $pending['status'], self::rolloutOf($pending));
-        }
-
-        return $this->observe($submission, $release, $connection);
     }
 
     public function fail(Document $submission, \Throwable $error): Document
@@ -761,7 +897,7 @@ readonly class Submissions
                 return $this->update($submission, ['external' => $this->withoutControl($submission)]);
             }
         } catch (StoreException $error) {
-            return $this->uncontrolled($submission, $status, $rollout, $this->attemptOf($submission, $status, $rollout) + 1, $error);
+            return $this->uncontrolled($submission, $release, $connection, $status, $rollout, $this->attemptOf($submission, $status, $rollout) + 1, $error);
         }
 
         return $this->observe($submission, $release, $connection, [
@@ -787,7 +923,7 @@ readonly class Submissions
         return $submission;
     }
 
-    private function uncontrolled(Document $submission, string $status, ?float $rollout, int $attempt, StoreException $error): Document
+    private function uncontrolled(Document $submission, Document $release, Document $connection, string $status, ?float $rollout, int $attempt, StoreException $error): Document
     {
         $codes = \array_map(static fn (Issue $issue): string => $issue->code, $error->getIssues());
         $transient = $error instanceof RateLimited || $error instanceof Unavailable;
@@ -810,18 +946,37 @@ readonly class Submissions
             return $this->update($submission, [...$changes, 'external' => $this->withoutControl($submission), 'retryAt' => null]);
         }
 
-        return $this->defer($submission, $status, $rollout, $attempt, [...$changes, 'retryAt' => DateTime::addSeconds(new \DateTime(), $delay)]);
+        $changes = [
+            ...$changes,
+            'external' => $this->parked($submission, $status, $rollout, $attempt),
+            'retryAt' => DateTime::addSeconds(new \DateTime(), $delay),
+        ];
+
+        try {
+            return $this->observe($submission, $release, $connection, $changes);
+        } catch (StoreException) {
+            return $this->update($submission, $changes);
+        }
+    }
+
+    private function defer(Document $submission, string $status, ?float $rollout, int $attempt): Document
+    {
+        return $this->update($submission, ['external' => $this->parked($submission, $status, $rollout, $attempt)]);
     }
 
     /**
-     * @param array<string, mixed> $changes
+     * @return array<string, mixed>
      */
-    private function defer(Document $submission, string $status, ?float $rollout, int $attempt, array $changes = []): Document
+    private function parked(Document $submission, string $status, ?float $rollout, int $attempt): array
     {
-        return $this->update($submission, [
-            ...$changes,
-            'external' => [...$this->external($submission), 'control' => ['status' => $status, 'rollout' => $rollout, 'attempt' => $attempt]],
-        ]);
+        return [...$this->external($submission), 'control' => ['status' => $status, 'rollout' => $rollout, 'attempt' => $attempt]];
+    }
+
+    private function isStale(Document $submission, float $rollout): bool
+    {
+        $pending = $this->external($submission)['control'] ?? null;
+
+        return \is_array($pending) && self::rolloutOf($pending) !== $rollout && !self::isRaise($submission, $rollout);
     }
 
     private function attemptOf(Document $submission, string $status, ?float $rollout): int
@@ -861,12 +1016,13 @@ readonly class Submissions
         }
 
         $external = $this->external($submission);
-        unset($external['claim'], $external['control']);
+        unset($external['claim'], $external['control'], $external['lock']);
 
-        $submission = $this->transition($submission, Status::Canceled, ['external' => $external]);
-        $this->derive($submission);
+        $canceled = $this->transition($submission, Status::Canceled, ['external' => $external]);
+        $this->unlock($this->external($submission));
+        $this->derive($canceled);
 
-        return $submission;
+        return $canceled;
     }
 
     /**
@@ -886,12 +1042,12 @@ readonly class Submissions
         $rollout = \in_array($state->status, self::ROLLING, true) ? $state->fraction : (float) $submission->getAttribute('rollout', 1.0);
 
         $changes = [
+            'attempt' => 0,
+            'retryAt' => null,
             ...$changes,
             'status' => $to->value,
             'storeStatus' => \mb_substr($state->raw, 0, 64),
             'rollout' => $rollout,
-            'attempt' => 0,
-            'retryAt' => null,
         ];
 
         $issue = $state->issues[0] ?? null;
@@ -910,7 +1066,12 @@ readonly class Submissions
         }
 
         if (!self::isActive($to->value, $rollout)) {
+            $external = $changes['external'] ?? $this->external($submission);
+            unset($external['control']);
+
             $changes['step'] = Step::Settled->value;
+            $changes['external'] = $external;
+            $changes['retryAt'] = null;
         }
 
         return $this->update($submission, $changes);
@@ -935,21 +1096,30 @@ readonly class Submissions
 
     private function committed(Document $submission): Document
     {
-        return $this->advance($submission, Step::Released, [
-            'external' => [...$this->external($submission), 'committed' => true],
+        $external = $this->external($submission);
+        unset($external['lock']);
+
+        $committed = $this->advance($submission, Step::Released, [
+            'external' => [...$external, 'committed' => true],
             'submittedAt' => DateTime::now(),
         ]);
+        $this->unlock($this->external($submission));
+
+        return $committed;
     }
 
     private function reupload(Document $submission, \Throwable $error): Document
     {
         $external = $this->external($submission);
-        unset($external['editId'], $external['expiryTimeSeconds'], $external['checkpoint'], $external['committed']);
+        unset($external['editId'], $external['expiryTimeSeconds'], $external['checkpoint'], $external['committed'], $external['lock']);
 
-        return $this->retry($submission, $error, [
+        $retried = $this->retry($submission, $error, [
             'step' => Step::Located->value,
             'external' => $external,
         ]);
+        $this->unlock($this->external($submission));
+
+        return $retried;
     }
 
     private static function isUnanswered(StoreException $error): bool
@@ -1031,16 +1201,17 @@ readonly class Submissions
     private function terminate(Document $submission, string $code, string $message): Document
     {
         $external = $this->external($submission);
-        unset($external['claim'], $external['control']);
+        unset($external['claim'], $external['control'], $external['lock']);
 
-        $submission = $this->transition($submission, Status::Failed, [
+        $failed = $this->transition($submission, Status::Failed, [
             'errorCode' => \mb_substr($code, 0, 64),
             'errorMessage' => \mb_substr($message, 0, 4096),
             'external' => $external,
         ]);
-        $this->derive($submission);
+        $this->unlock($this->external($submission));
+        $this->derive($failed);
 
-        return $submission;
+        return $failed;
     }
 
     /**
@@ -1133,9 +1304,178 @@ readonly class Submissions
             return false;
         }
 
+        return self::isContended($this->dbForProject, $connection, $this->identifier($submission), $submission->getId());
+    }
+
+    /**
+     * @template T
+     * @param callable(): T $callback
+     * @return T
+     *
+     * @throws Contention while another submission holds an edit
+     */
+    private function probe(Document $submission, Document $connection, callable $callback): mixed
+    {
+        if (!Stores::isExclusive($connection)) {
+            return $callback();
+        }
+
+        return self::guard($this->dbForProject, $this->pools, $connection, $this->identifier($submission), $callback, $submission->getId());
+    }
+
+    /**
+     * Keeps the claim of a Google edit alive while the edit stays open between ticks. Null while another
+     * submission holds the claim.
+     */
+    private function keep(Document $submission, Document $connection): ?Document
+    {
+        $key = $this->claimKey($submission, $connection);
+
+        if ($key === null) {
+            return $submission;
+        }
+
+        $external = $this->external($submission);
+        $held = self::lockOf($external);
+        $lock = $this->hold($key, $held);
+
+        if ($lock === null) {
+            return null;
+        }
+
+        if ($lock === $held) {
+            return $submission;
+        }
+
+        try {
+            return $this->update($submission, ['external' => [...$external, 'lock' => $lock]]);
+        } catch (\Throwable $error) {
+            $this->unlock(['lock' => $lock]);
+
+            throw $error;
+        }
+    }
+
+    /**
+     * Refreshes the claim the submission holds, or takes it after a crash or a lapse while no one else holds it.
+     * A claim held under another key, of a service account or package the target no longer has, is let go.
+     *
+     * @param array{key: string, token: string}|null $held
+     * @return array{key: string, token: string}|null null while another submission holds the claim or the lock pool cannot be reached
+     */
+    private function hold(string $key, ?array $held): ?array
+    {
+        $pools = $this->pools ?? throw new \LogicException('Submissions has no lock pool.');
+
+        try {
+            if ($held !== null && $held['key'] !== $key) {
+                self::free($pools, $held['key'], $held['token']);
+                $held = null;
+            }
+
+            if ($held !== null && self::refresh($pools, $key, $held['token'])) {
+                return $held;
+            }
+
+            $token = self::acquire($pools, $key, self::HOLD);
+        } catch (Contention) {
+            return null;
+        }
+
+        return $token === null ? null : ['key' => $key, 'token' => $token];
+    }
+
+    /**
+     * @throws Contention while the lock pool cannot be reached
+     */
+    private static function acquire(Group $pools, string $key, int $ttl): ?string
+    {
+        return self::redis($pools, static function (\Redis $redis) use ($key, $ttl): ?string {
+            $lock = new Distributed($redis, $key, $ttl);
+
+            return $lock->tryAcquire() ? $lock->token() : null;
+        });
+    }
+
+    /**
+     * Lets the claim go once its edit is closed in the database.
+     *
+     * @param array<string, mixed> $external
+     */
+    private function unlock(array $external): void
+    {
+        $lock = self::lockOf($external);
+
+        if ($lock !== null && $this->pools !== null) {
+            self::free($this->pools, $lock['key'], $lock['token']);
+        }
+    }
+
+    /**
+     * Frees the claim a submission being deleted holds on its Google edit, so another project of the same
+     * service account and package is not kept waiting for the claim to lapse. Only the stored token is
+     * released: a claim another submission took since stays held.
+     */
+    public static function unclaim(Group $pools, Document $submission): void
+    {
+        $external = $submission->getAttribute('external', []);
+        $lock = \is_array($external) ? self::lockOf($external) : null;
+
+        if ($lock !== null) {
+            self::free($pools, $lock['key'], $lock['token']);
+        }
+    }
+
+    private static function free(Group $pools, string $key, string $token): void
+    {
+        try {
+            self::redis($pools, static function (\Redis $redis) use ($key, $token): void {
+                (new Distributed($redis, $key))->adopt($token)->release();
+            });
+        } catch (\Exception) {
+            // The edit is already closed in the database and the key expires on its own.
+        }
+    }
+
+    /**
+     * @template T
+     * @param callable(\Redis): T $callback
+     * @return T
+     *
+     * @throws Contention while the lock pool cannot be reached
+     */
+    private static function redis(Group $pools, callable $callback): mixed
+    {
+        $pool = $pools->get('lock');
+
+        try {
+            return $pool->use($callback);
+        } catch (\RedisException $error) {
+            throw new Contention($error->getMessage(), previous: $error);
+        } catch (\Exception $error) {
+            // Pool::pop() reports an exhausted pool with a plain \Exception.
+            if (\get_class($error) !== \Exception::class) {
+                throw $error;
+            }
+
+            throw new Contention($error->getMessage(), previous: $error);
+        }
+    }
+
+    private function claimKey(Document $submission, Document $connection): ?string
+    {
+        if ($this->pools === null || !Stores::isExclusive($connection)) {
+            return null;
+        }
+
+        return self::claimLock($connection, $this->identifier($submission));
+    }
+
+    private function identifier(Document $submission): string
+    {
         $target = $this->dbForProject->getDocument('distributionTargets', (string) $submission->getAttribute('targetId', ''));
 
-        return self::isContended($this->dbForProject, $connection, (string) $target->getAttribute('identifier', ''), $submission->getId());
+        return (string) $target->getAttribute('identifier', '');
     }
 
     private function connection(Document $submission): Document

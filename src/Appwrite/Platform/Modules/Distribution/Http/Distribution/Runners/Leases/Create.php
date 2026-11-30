@@ -52,6 +52,7 @@ class Create extends Action
             ->inject('response')
             ->inject('dbForPlatform')
             ->inject('authorization')
+            ->inject('distributionLeases')
             ->inject('getProjectDB')
             ->inject('distributionBuildsFactory')
             ->callback($this->action(...));
@@ -67,6 +68,7 @@ class Create extends Action
         Response $response,
         Database $dbForPlatform,
         Authorization $authorization,
+        Leases $distributionLeases,
         callable $getProjectDB,
         callable $distributionBuildsFactory,
     ): void {
@@ -92,23 +94,22 @@ class Create extends Action
         $runner = $authorization->skip(fn () => $runners->touch($runner, \time()));
         $labels ??= \array_values(\array_map(strval(...), $runner->getAttribute('labels', [])));
 
-        $leases = new Leases($dbForPlatform);
         $tries = Leases::TRIES;
 
         try {
-            while ($tries > 0 && ($claimed = $authorization->skip(fn () => $leases->claim($runner, $labels, $tries))) !== null) {
+            while ($tries > 0 && ($claimed = $authorization->skip(fn () => $distributionLeases->claim($runner, $labels, $tries))) !== null) {
                 $tries -= \max(1, $claimed['tries']);
                 $lease = $claimed['lease'];
 
                 $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', (string) $lease->getAttribute('projectId', '')));
                 if ($project->isEmpty() || (string) $project->getSequence() !== (string) $lease->getAttribute('projectInternalId', '')) {
-                    $authorization->skip(fn () => $leases->release($lease));
+                    $authorization->skip(fn () => $distributionLeases->release($lease));
                     continue;
                 }
 
-                $assignment = $authorization->skip(fn () => $distributionBuildsFactory($getProjectDB($project), $project)->claim($lease, $claimed['token']));
+                $assignment = $authorization->skip(fn () => $distributionLeases->assign($lease, $project, $claimed['token'], $getProjectDB, $distributionBuildsFactory));
                 if ($assignment === null) {
-                    $authorization->skip(fn () => $leases->release($lease));
+                    $authorization->skip(fn () => $distributionLeases->release($lease));
                     continue;
                 }
 

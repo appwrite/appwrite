@@ -40,6 +40,13 @@ final class LeaseDatabase extends Database
      */
     public ?\Closure $beforeUpdate = null;
 
+    /**
+     * Runs before every delete while set, to interleave a concurrent writer.
+     *
+     * @var (\Closure(string, string): void)|null
+     */
+    public ?\Closure $beforeDelete = null;
+
     private int $sequence = 0;
 
     private ?string $clock = null;
@@ -136,6 +143,21 @@ final class LeaseDatabase extends Database
         ]);
 
         return $this->getDocument($collection, $id);
+    }
+
+    #[\Override]
+    public function deleteDocument(string $collection, string $id): bool
+    {
+        $this->beforeDelete?->__invoke($collection, $id);
+
+        if (!isset($this->documents[$collection][$id])) {
+            return false;
+        }
+
+        $this->writes++;
+        unset($this->documents[$collection][$id]);
+
+        return true;
     }
 
     #[\Override]
