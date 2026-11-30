@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { devices, type PlaywrightTestConfig } from '@playwright/test'
 import { env } from './e2e/config/env'
+import { SERVER_ENV } from './e2e/config/server'
 import { E2E_VIEWPORT } from './e2e/config/viewport'
 
 const isCI = env.CI
@@ -63,6 +64,8 @@ const config: PlaywrightTestConfig = {
     {
       name: 'website',
       testMatch: /website\..*\.spec\.ts/,
+      // Independent page checks: spread them over workers and CI shards.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
       },
@@ -83,6 +86,8 @@ const config: PlaywrightTestConfig = {
       // setup: the specs fulfil `account.get` themselves.
       name: 'console-mocked',
       testMatch: /console\.mocked\..*\.spec\.ts/,
+      // Each test mocks its own API, so tests spread over workers and CI shards.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
       },
@@ -186,24 +191,9 @@ const config: PlaywrightTestConfig = {
   webServer: {
     reuseExistingServer: !isCI,
     timeout: 180_000,
-    env: {
-      VITE_APPWRITE_ENDPOINT: env.VITE_APPWRITE_ENDPOINT,
-      PUBLIC_CONSOLE_MODE: process.env.PUBLIC_CONSOLE_MODE || '',
-      PUBLIC_APPWRITE_MULTI_REGION:
-        process.env.PUBLIC_APPWRITE_MULTI_REGION || '',
-      VITE_STRIPE_PUBLISHABLE_KEY:
-        process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
-      // Cloud profile enables native / dedicated database feature flags.
-      VITE_CONSOLE_PROFILE: process.env.VITE_CONSOLE_PROFILE || 'cloud',
-      VITE_CONSOLE_FINGERPRINT_KEY:
-        process.env.VITE_CONSOLE_FINGERPRINT_KEY || '',
-      // Left empty so the backend's `_APP_USAGE_STATS` decides, which is what
-      // the self-hosted lane asserts against.
-      VITE_CONSOLE_USAGE_STATS: process.env.VITE_CONSOLE_USAGE_STATS || '',
-      // Pre-launch locks the app to /init; e2e must keep the full console/site reachable.
-      VITE_CONSOLE_PRE_LAUNCH: process.env.VITE_CONSOLE_PRE_LAUNCH || 'false',
-    },
-    // Set E2E_SKIP_BUILD=1 to reuse an existing `dist/` (faster local iteration).
+    env: SERVER_ENV,
+    // Set E2E_SKIP_BUILD=1 to reuse an existing `dist/`, such as one from
+    // `bun run e2e:build` (faster local iteration).
     command:
       process.env.E2E_SKIP_BUILD === '1'
         ? 'PORT=4173 bun run start'

@@ -9,6 +9,7 @@
     "clean": "rm -rf .output dist node_modules/.vite .nitro .tanstack",
     "dev": "tsr generate && vite dev --port 3000",
     "e2e": "playwright test",
+    "e2e:build": "bun run e2e/build.ts",
     "e2e:mysql": "playwright test --project=console-mysql",
     "e2e:postgres": "playwright test --project=console-postgres",
     "e2e:tablesdb": "playwright test --project=console-tablesdb",

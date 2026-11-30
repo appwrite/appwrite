@@ -22,14 +22,20 @@ jobs:
   changes:
     name: Console / Changes
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       console: ${{ steps.changes.outputs.console }}
+      session: ${{ steps.session.outputs.session }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          # The diff needs every commit and tree but no file contents, and the
+          # scripts below need only .github.
           fetch-depth: 0
+          filter: blob:none
+          sparse-checkout: .github
 
       - name: Compute changes
         id: changes
@@ -41,10 +47,26 @@ jobs:
           MERGE_BASE: ${{ github.event.merge_group.base_sha }}
         run: node .github/scripts/changes.mjs
 
+      # E2E runs against a live backend with the shared test account, so it
+      # needs repository secrets: same-repository pull requests only. Every
+      # shard shares this one session.
+      - name: Create console session
+        id: session
+        if: >-
+          steps.changes.outputs.console == 'true'
+          && github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
+          E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
+        run: bash .github/scripts/console/create-session.sh
+
+  # The jobs below run even when signing in failed, which fails Changes.
   checks:
     name: Console / Checks
     needs: changes
-    if: needs.changes.outputs.console == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.console == 'true' }}
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -59,8 +81,6 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          # HEAD^1 is the base commit, whose type baseline this one must not exceed.
-          fetch-depth: 2
 
       - name: Check deployment scripts
         working-directory: .github/scripts/console
@@ -91,9 +111,6 @@ jobs:
       - name: Check for preview SDK pins
         run: bun run lint:sdk-pins
 
-      - name: Check types against the baseline
-        run: bun run lint:types --against HEAD^1
-
       - name: Unit tests
         run: bun run test:unit
 
@@ -103,37 +120,48 @@ jobs:
           VITE_APPWRITE_ENDPOINT: http://appwrite.test/v1
           PUBLIC_APPWRITE_ENDPOINT: http://appwrite.test/v1
 
-  # E2E runs against a live backend with the shared test account, so it needs
-  # repository secrets: same-repository pull requests only.
-  session:
-    name: Console / E2E / Session
+  # Its own job: the type check takes as long as everything in Checks.
+  types:
+    name: Console / Types
     needs: changes
-    if: >-
-      needs.changes.outputs.console == 'true'
-      && github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: gcrunner=${{ github.run_id }}-console-e2e-session/runner=small
-    timeout-minutes: 5
-    outputs:
-      session: ${{ steps.create.outputs.session }}
+    if: ${{ !cancelled() && needs.changes.outputs.console == 'true' }}
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && format('gcrunner={0}-console-types/runner=standard', github.run_id)
+      || 'ubuntu-24.04' }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/console
     steps:
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+          # HEAD^1 is the base commit, whose type baseline this one must not exceed.
+          fetch-depth: 2
 
-      - name: Create console session
-        id: create
-        env:
-          VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
-          E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
-          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
-        run: bash .github/scripts/console/create-session.sh
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4
 
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Check types against the baseline
+        run: bun run lint:types --against HEAD^1
+
+  # E2E needs repository secrets: same-repository pull requests only.
   e2e:
-    name: Console / E2E / ${{ matrix.project }}
-    needs: session
-    if: ${{ !cancelled() && needs.session.result != 'skipped' }}
+    name: Console / E2E / ${{ matrix.name }}
+    needs: changes
+    if: >-
+      !cancelled()
+      && needs.changes.outputs.console == 'true'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.timeout }}
     defaults:
@@ -141,59 +169,94 @@ jobs:
         working-directory: apps/console
     strategy:
       fail-fast: false
+      # Every lane builds the console itself: one shared build would cost
+      # another runner start before any test could begin. The website and
+      # mocked tests are split by count over shards that each serve one build
+      # to two workers.
       matrix:
         include:
-          - project: website
-            args: --project=website
-            timeout: 15
-            runner: gcrunner=${{ github.run_id }}-console-e2e-website/runner=e2e
-          - project: console-mocked
-            args: --project=console-mocked
-            timeout: 20
-            runner: gcrunner=${{ github.run_id }}-console-e2e-mocked/runner=e2e
-          - project: console
-            args: --project=console
+          - name: console, usage
+            args: --project=console --project=console-usage
             auth: true
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-console/runner=e2e
-          - project: console-usage
-            args: --project=console-usage
-            auth: true
+          - name: 1/8
+            args: --project=website --project=console-mocked --shard=1/8
             timeout: 20
-            runner: gcrunner=${{ github.run_id }}-console-e2e-usage/runner=e2e
+            runner: gcrunner=${{ github.run_id }}-console-e2e-1/runner=e2e-large
+          - name: 2/8
+            args: --project=website --project=console-mocked --shard=2/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-2/runner=e2e
+          - name: 3/8
+            args: --project=website --project=console-mocked --shard=3/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-3/runner=e2e
+          - name: 4/8
+            args: --project=website --project=console-mocked --shard=4/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-4/runner=e2e
+          - name: 5/8
+            args: --project=website --project=console-mocked --shard=5/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-5/runner=e2e
+          - name: 6/8
+            args: --project=website --project=console-mocked --shard=6/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-6/runner=e2e
+          - name: 7/8
+            args: --project=website --project=console-mocked --shard=7/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-7/runner=e2e
+          - name: 8/8
+            args: --project=website --project=console-mocked --shard=8/8
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-8/runner=e2e
           # Database console e2e is off in CI (dedicated compute + e2e-long runners).
           # Run locally from apps/console: bun run e2e:databases or bun run e2e:mysql, etc.
           # To run in CI again, uncomment the matrix entries below.
-          # - project: console-mysql
+          # - name: mysql
           #   args: --project=console-mysql
           #   auth: true
           #   timeout: 40
           #   runner: gcrunner=${{ github.run_id }}-console-e2e-mysql/runner=e2e-long
-          # - project: console-postgres
+          # - name: postgres
           #   args: --project=console-postgres
           #   auth: true
           #   timeout: 40
           #   runner: gcrunner=${{ github.run_id }}-console-e2e-postgres/runner=e2e-long
-          # - project: console-tablesdb
+          # - name: tablesdb
           #   args: --project=console-tablesdb
           #   auth: true
           #   timeout: 40
           #   runner: gcrunner=${{ github.run_id }}-console-e2e-tablesdb/runner=e2e-long
-          # - project: console-documentsdb
+          # - name: documentsdb
           #   args: --project=console-documentsdb
           #   auth: true
           #   timeout: 40
           #   runner: gcrunner=${{ github.run_id }}-console-e2e-documentsdb/runner=e2e-long
-          # - project: console-vectorsdb
+          # - name: vectorsdb
           #   args: --project=console-vectorsdb
           #   auth: true
           #   timeout: 40
           #   runner: gcrunner=${{ github.run_id }}-console-e2e-vectorsdb/runner=e2e-long
+    env:
+      VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
+      PUBLIC_CONSOLE_MODE: ${{ vars.PUBLIC_CONSOLE_MODE }}
+      PUBLIC_APPWRITE_MULTI_REGION: ${{ vars.PUBLIC_APPWRITE_MULTI_REGION }}
+      VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.CONSOLE_VITE_STRIPE_PUBLISHABLE_KEY }}
+      # Required to resume paused free-plan projects (baked into the build).
+      VITE_CONSOLE_FINGERPRINT_KEY: ${{ secrets.CONSOLE_VITE_CONSOLE_FINGERPRINT_KEY }}
+      E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
+      E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
+      E2E_TEST_SESSION_SECRET: ${{ secrets.CONSOLE_E2E_TEST_SESSION_SECRET }}
+      E2E_ORG_ID: ${{ secrets.CONSOLE_E2E_ORG_ID }}
+      E2E_PROJECT_ID: ${{ secrets.CONSOLE_E2E_PROJECT_ID }}
     steps:
       - name: Check console session
-        if: matrix.auth && needs.session.outputs.session == ''
+        if: matrix.auth && needs.changes.outputs.session == ''
         run: |
-          echo '::error::The session job did not create a console session'
+          echo '::error::Changes did not create a console session'
           exit 1
 
       - name: Checkout repository
@@ -211,42 +274,43 @@ jobs:
 
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('apps/console/bun.lock') }}
           restore-keys: |
             ${{ runner.os }}-playwright-
 
-      # System libraries live outside the cached browser directory.
-      - name: Install Playwright system dependencies
-        run: bunx playwright install-deps chromium
-
-      - name: Install Playwright browsers
-        if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: bunx playwright install chromium
+      # Playwright installs in the background while the console builds. System
+      # libraries live outside the cached browser directory, and `install`
+      # downloads only what the cache did not restore.
+      - name: Build, and install Playwright
+        run: |
+          echo "TEMP cpus=$(nproc) $(free -g | awk '/Mem/ {print $2}')G"
+          log="$RUNNER_TEMP/playwright-install.log"
+          { bunx playwright install-deps chromium && bunx playwright install chromium; } > "$log" 2>&1 &
+          install=$!
+          bun run e2e:build
+          status=0
+          wait "$install" || status=$?
+          echo '::group::Playwright install'
+          cat "$log"
+          echo '::endgroup::'
+          exit "$status"
 
       - name: E2E tests
         env:
-          VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
-          PUBLIC_CONSOLE_MODE: ${{ vars.PUBLIC_CONSOLE_MODE }}
-          PUBLIC_APPWRITE_MULTI_REGION: ${{ vars.PUBLIC_APPWRITE_MULTI_REGION }}
-          VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.CONSOLE_VITE_STRIPE_PUBLISHABLE_KEY }}
-          # Required to resume paused free-plan projects (baked into the webServer build).
-          VITE_CONSOLE_FINGERPRINT_KEY: ${{ secrets.CONSOLE_VITE_CONSOLE_FINGERPRINT_KEY }}
-          E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
-          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
-          E2E_TEST_SESSION_SECRET: ${{ secrets.CONSOLE_E2E_TEST_SESSION_SECRET }}
-          E2E_ORG_ID: ${{ secrets.CONSOLE_E2E_ORG_ID }}
-          E2E_PROJECT_ID: ${{ secrets.CONSOLE_E2E_PROJECT_ID }}
-          SESSION: ${{ matrix.auth && needs.session.outputs.session || '' }}
+          E2E_SKIP_BUILD: '1'
+          SESSION: ${{ matrix.auth && needs.changes.outputs.session || '' }}
+          ARGS: ${{ matrix.args }}
         run: |
           if [ -n "$SESSION" ]; then
             E2E_FALLBACK_COOKIES=$(printf '%s\n' "$SESSION" | openssl enc -d -aes-256-cbc -pbkdf2 -a -A -pass env:E2E_TEST_PASSWORD)
             echo "::add-mask::$E2E_FALLBACK_COOKIES"
             export E2E_FALLBACK_COOKIES
           fi
-          bun run e2e -- ${{ matrix.args }}
+          # ARGS holds several flags.
+          # shellcheck disable=SC2086
+          bun run e2e -- $ARGS
 
       # Prints the page snapshot of each failure into the log rather than
       # uploading artifacts.
@@ -259,34 +323,32 @@ jobs:
             echo '::endgroup::'
           done
 
-  session-cleanup:
-    name: Console / E2E / Session cleanup
-    needs: [session, e2e]
-    if: ${{ always() && needs.session.outputs.session != '' }}
-    runs-on: gcrunner=${{ github.run_id }}-console-e2e-session-cleanup/runner=small
-    timeout-minutes: 5
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Delete console session
-        env:
-          VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
-          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
-          SESSION: ${{ needs.session.outputs.session }}
-        run: bash .github/scripts/console/delete-session.sh
-
   # The one required check: skipped jobs pass (change detection skips untouched
-  # areas), failed or cancelled ones fail.
+  # areas), failed or cancelled ones fail. It also signs the e2e session out.
   gate:
     name: Console
     if: always()
-    needs: [changes, checks, session, e2e, session-cleanup]
+    needs: [changes, checks, types, e2e]
     runs-on: ubuntu-24.04
     steps:
+      - name: Checkout repository
+        if: ${{ always() && needs.changes.outputs.session != '' }}
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          filter: blob:none
+          sparse-checkout: .github/scripts/console
+
+      - name: Delete console session
+        if: ${{ always() && needs.changes.outputs.session != '' }}
+        env:
+          VITE_APPWRITE_ENDPOINT: ${{ secrets.CONSOLE_VITE_APPWRITE_ENDPOINT }}
+          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
+          SESSION: ${{ needs.changes.outputs.session }}
+        run: bash .github/scripts/console/delete-session.sh
+
       - name: Check results
+        if: always()
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
