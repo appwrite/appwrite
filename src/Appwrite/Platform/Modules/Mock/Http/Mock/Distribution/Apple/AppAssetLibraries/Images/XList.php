@@ -15,7 +15,9 @@ use Utopia\Validator\Text;
 
 class XList extends Base
 {
-    private const array FILTERS = ['referenceName', 'category', 'state', 'id'];
+    private const array ALLOWED_QUERY = [
+        'filter' => ['referenceName', 'category', 'state', 'id'],
+    ];
 
     public static function getName(): string
     {
@@ -67,7 +69,7 @@ class XList extends Base
 
         $filters = [];
 
-        foreach (\array_intersect_key($filter, \array_flip(self::FILTERS)) as $name => $values) {
+        foreach (\array_intersect_key($filter, \array_flip(self::ALLOWED_QUERY['filter'])) as $name => $values) {
             if (!\is_string($values)) {
                 $this->error(
                     $response,

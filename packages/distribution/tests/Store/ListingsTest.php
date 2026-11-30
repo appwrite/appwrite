@@ -53,6 +53,10 @@ final class ListingsTest extends TestCase
 
     private const string APPLE_LOST_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000009';
 
+    private const string APPLE_ABANDONED_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000007';
+
+    private const string APPLE_FAILED_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000006';
+
     private const string APPLE_STALE_PLACEMENT_ID = '3c4d5e6f-aaaa-4aaa-8aaa-000000000001';
 
     private const string APPLE_FIRST_PLACEMENT_ID = '3c4d5e6f-aaaa-4aaa-8aaa-000000000002';
@@ -503,6 +507,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('asset-library-images'),
+            $this->applePage(204, ''),
             $this->appleReply('asset-image-second', 201),
             $this->applePage(200, ''),
             $this->appleReply('asset-image-second-ready'),
@@ -524,6 +529,7 @@ final class ListingsTest extends TestCase
             'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
             'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
             'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_ABANDONED_IMAGE_ID,
             'POST /v1/appAssetLibraryImages',
             'PUT https://storage.test/apple/asset/' . self::APPLE_SECOND_IMAGE_ID . '/1',
             'PATCH /v1/appAssetLibraryImages/' . self::APPLE_SECOND_IMAGE_ID,
@@ -533,7 +539,40 @@ final class ListingsTest extends TestCase
             'POST /v1/appAssetLibraryPlacements',
             'POST /v1/appAssetLibraryPlacementOrderingRequests',
         ], $this->appleCalls($transport));
-        $this->assertStringContainsString('"referenceName":"' . $this->appleDigest(self::APPLE_SECOND_SCREENSHOT) . '"', (string) $transport->requests()[3]->getBody());
+        $this->assertStringContainsString('"referenceName":"' . $this->appleDigest(self::APPLE_SECOND_SCREENSHOT) . '"', (string) $transport->requests()[4]->getBody());
+    }
+
+    public function testAppleListingDiscardsAbandonedImagesBeforeUploadingAgain(): void
+    {
+        $digest = $this->appleDigest(self::APPLE_FIRST_SCREENSHOT);
+        $transport = new Transport(
+            $this->appleReply('app-store-versions'),
+            $this->appleReply('app-store-version-localizations'),
+            $this->appleReply('asset-library-images-abandoned'),
+            $this->applePage(204, ''),
+            $this->applePage(204, ''),
+            $this->appleReply('asset-image', 201),
+            $this->applePage(200, ''),
+            $this->appleReply('asset-image-processing'),
+        );
+
+        $external = $this->appleStore($transport)->listing(
+            $this->appleListing([], [$this->appleScreenshot('first.png', self::APPLE_FIRST_SCREENSHOT)]),
+            [...self::APPLE_EXTERNAL, 'libraryId' => self::APPLE_LIBRARY_ID],
+        );
+
+        $this->assertSame([$digest => self::APPLE_FIRST_IMAGE_ID], $external['assets']);
+        $this->assertFalse($external['complete']);
+        $this->assertSame([
+            'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
+            'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_ABANDONED_IMAGE_ID,
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_FAILED_IMAGE_ID,
+            'POST /v1/appAssetLibraryImages',
+            'PUT https://storage.test/apple/asset/' . self::APPLE_FIRST_IMAGE_ID . '/1',
+            'PATCH /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
+        ], $this->appleCalls($transport));
     }
 
     public function testAppleListingOperationBeyondTheScreenshotThrowsUnavailable(): void

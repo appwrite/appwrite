@@ -319,6 +319,8 @@ class Apple extends Store
 
     private const string ASSET_STATE_UPLOADED = 'UPLOAD_COMPLETE';
 
+    private const array ASSET_STATES_ABANDONED = ['AWAITING_UPLOAD', self::ASSET_STATE_FAILED];
+
     private const array ASSET_STATES_READY = ['COMPLETE', 'PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'APPROVED'];
 
     private const string PLACEMENT_TYPE = 'APP_SCREENSHOT';
@@ -2322,21 +2324,31 @@ class Apple extends Store
         ]));
 
         $uploaded = [];
+        $abandoned = [];
 
         foreach ($images as $image) {
             $digest = $this->attribute($image, 'referenceName');
             $state = $this->attribute($image, 'state');
 
-            if (
-                $digest === null
-                || isset($uploaded[$digest])
-                || !\in_array($digest, $digests, true)
-                || ($state !== self::ASSET_STATE_UPLOADED && !\in_array($state, self::ASSET_STATES_READY, true))
-            ) {
+            if ($digest === null || !\in_array($digest, $digests, true)) {
+                continue;
+            }
+
+            if (\in_array($state, self::ASSET_STATES_ABANDONED, true)) {
+                $abandoned[] = $this->identify($image);
+
+                continue;
+            }
+
+            if (isset($uploaded[$digest]) || ($state !== self::ASSET_STATE_UPLOADED && !\in_array($state, self::ASSET_STATES_READY, true))) {
                 continue;
             }
 
             $uploaded[$digest] = $image;
+        }
+
+        foreach ($abandoned as $imageId) {
+            $this->discard(self::PATH_ASSET_IMAGES, $imageId);
         }
 
         return $uploaded;
