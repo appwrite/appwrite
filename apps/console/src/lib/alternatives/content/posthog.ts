@@ -72,7 +72,7 @@ export const posthogAlternativeContent: AlternativeContent = {
         },
         {
           label: 'Free monthly allowance',
-          appwrite: { value: '50,000 events', note: 'Free plan, then $3 per 100K on Pro' },
+          appwrite: { value: '50,000 events', note: 'Free plan, then $3 per 100K on Start and Pro' },
           competitor: { value: '1M events', note: 'Then usage-based' },
         },
         {
@@ -162,7 +162,7 @@ export const posthogAlternativeContent: AlternativeContent = {
     {
       question: 'How does pricing compare?',
       answer:
-        'PostHog includes 1 million analytics events a month for free, then bills per event. Appwrite Analytics is part of your Appwrite plan: Free includes 50,000 events a month and one property, and Pro includes 100,000 events and five properties, then $3 per additional 100,000 events.',
+        'PostHog includes 1 million analytics events a month for free, then bills per event. Appwrite Analytics is part of your Appwrite plan: Free includes 50,000 events a month and one property per project. Start includes 50,000 events a month per project and Pro includes 100,000, both with unlimited properties, then $3 per additional 100,000 events.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

@@ -209,7 +209,7 @@ function PlansVisual() {
         </div>
       </div>
       <p className="mt-6 text-[11px] leading-4 text-muted-foreground">
-        {t('Plausible counts pageviews and Appwrite counts events, which include pageviews and custom events. Appwrite Pro includes 100K events and five properties, then $3 per additional 100K events.')}
+        {t('Plausible counts pageviews and Appwrite counts events, which include pageviews and custom events. Appwrite Start includes 50K events a month per project and Pro includes 100K, both with unlimited properties, then $3 per additional 100K events.')}
       </p>
     </ProductVisualAura>
   )
