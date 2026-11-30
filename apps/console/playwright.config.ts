@@ -32,12 +32,9 @@ const config: PlaywrightTestConfig = {
     timeout: 15_000,
   },
   reportSlowTests: null,
+  // CI prints failures to the log and uploads no report.
   reporter: isCI
-    ? [
-        ['list'],
-        ['github'],
-        ['html', { open: 'never', outputFolder: 'playwright-report' }],
-      ]
+    ? [['list'], ['github']]
     : [['html', { open: 'never', outputFolder: 'playwright-report' }]],
   retries: isCI ? 2 : 0,
   forbidOnly: isCI,
