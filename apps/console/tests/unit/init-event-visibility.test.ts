@@ -122,12 +122,16 @@ describe('init day reveal time', () => {
   const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
 
   test("counts down to each day's launch event, not midnight", () => {
-    expect(resolveInitDayRevealDate(init5, 1).toISOString()).toBe(
+    const days = [1, 2, 3, 4, 5].map((day) =>
+      resolveInitDayRevealDate(init5, day).toISOString(),
+    )
+    expect(days).toEqual([
       '2026-11-30T16:00:00.000Z',
-    )
-    expect(resolveInitDayRevealDate(init5, 5).toISOString()).toBe(
+      '2026-12-01T16:00:00.000Z',
+      '2026-12-02T16:00:00.000Z',
+      '2026-12-03T16:00:00.000Z',
       '2026-12-04T16:00:00.000Z',
-    )
+    ])
   })
 
   test('falls back to local midnight for a day without sessions', () => {
