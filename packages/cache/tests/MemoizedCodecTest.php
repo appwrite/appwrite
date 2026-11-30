@@ -359,6 +359,22 @@ final class MemoizedCodecTest extends TestCase
         $this->assertSame('shared', $this->at($memoized->decode($payload), 'right'));
     }
 
+    public function testNeverKeepsValuesHoldingResources(): void
+    {
+        $codec = new StreamCodec();
+        $inner = new CountingCodec($codec);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
+        $payload = $codec->encode(self::value());
+
+        $streams = [];
+        for ($i = 0; $i < 3; $i++) {
+            $streams[] = $this->at($memoized->decode($payload), 'stream');
+        }
+
+        $this->assertSame(3, $inner->decodes);
+        $this->assertNotSame($streams[1], $streams[2]);
+    }
+
     public function testChecksJsonPayloadsOfOtherCodecsForReferences(): void
     {
         $codec = new ReferencingJsonCodec();

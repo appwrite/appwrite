@@ -11,9 +11,9 @@ use Utopia\Cache\Codec;
  * Wraps a codec and hands back the value it last decoded from the same bytes, instead of decoding them again.
  *
  * A hit needs the stored payload to be byte for byte the one read, so it can never return a stale value: a
- * rewritten entry has new bytes and decodes afresh. Only values made of scalars and arrays are kept. PHP arrays
- * are copied on write, so a caller changing its copy never changes the kept one; objects and references would
- * be shared, so a value holding either is never kept.
+ * rewritten entry has new bytes and decodes afresh. Only values made of scalars, nulls and arrays are kept. PHP
+ * arrays are copied on write, so a caller changing its copy never changes the kept one; objects, resources and
+ * references would be shared, so a value holding any of them is never kept.
  *
  * A payload is kept once it has been read a given number of times, so payloads read fewer times cost only a hash.
  * Keeping one checks its value for objects and references: a fraction of a decode for JSON, which has no
@@ -131,18 +131,23 @@ final class Memoized implements Codec
     }
 
     /**
-     * Whether the value holds neither objects nor references. A value decoded from JSON has no references, so it
-     * skips that check.
+     * Whether the value holds nothing but scalars, nulls and arrays of them, with no references: anything else (an
+     * object, a resource) would be shared by every read. A value decoded from JSON has no references, so it skips
+     * that check.
      *
      * @param  array<mixed>  $value
      */
     private function shareable(array $value, bool $fromJson): bool
     {
         foreach ($value as $key => $item) {
-            if (\is_object($item) || (! $fromJson && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
+            if (! $fromJson && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference) {
                 return false;
             }
-            if (\is_array($item) && ! $this->shareable($item, $fromJson)) {
+            if (\is_array($item)) {
+                if (! $this->shareable($item, $fromJson)) {
+                    return false;
+                }
+            } elseif ($item !== null && ! \is_scalar($item)) {
                 return false;
             }
         }
