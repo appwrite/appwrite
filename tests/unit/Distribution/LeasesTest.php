@@ -266,17 +266,59 @@ final class LeasesTest extends TestCase
         $this->assertSame('2026-01-01 00:00:01.000', $this->row('lease-b')->getAttribute('queuedAt'));
     }
 
-    public function testClaimGivesTheLeaseBackWhenTheRunnerChanged(): void
+    public function testClaimCountsAgainAfterAConcurrentRunnerWrite(): void
     {
         $this->queued('lease-a', '2026-01-01 00:00:00.000');
-        $this->dbForPlatform->beforeUpdate = function (): void {
-            $this->dbForPlatform->beforeUpdate = null;
-            $this->dbForPlatform->bump('distributionRunners', 'runner1');
+        $this->dbForPlatform->beforeUpdate = function (string $collection): void {
+            if ($collection === 'distributionRunners') {
+                $this->dbForPlatform->beforeUpdate = null;
+                $this->dbForPlatform->bump('distributionRunners', 'runner1');
+            }
         };
 
-        $this->assertNull($this->leases->claim($this->runner, [], Leases::TRIES));
-        $this->assertSame(Status::Queued->value, $this->row('lease-a')->getAttribute('status'));
-        $this->assertNotNull($this->leases->claim($this->runner, [], Leases::TRIES));
+        $claimed = $this->leases->claim($this->runner, [], Leases::TRIES);
+
+        $this->assertNotNull($claimed, 'A heartbeat racing the reservation must not cost the claim its lease.');
+        $this->assertSame(Status::Leased->value, $this->row('lease-a')->getAttribute('status'));
+    }
+
+    public function testRenewOfAnExpiredLeaseCannotTakeASlotAClaimReserved(): void
+    {
+        $lease = $this->leased('lease-a', 'runner1', '1', DateTime::addSeconds(new \DateTime(), 10));
+        $this->queued('lease-b', '2026-01-01 00:00:00.000');
+        $claimed = null;
+        $this->dbForPlatform->beforeUpdate = function () use (&$claimed): void {
+            $this->dbForPlatform->beforeUpdate = null;
+            $row = $this->dbForPlatform->documents['distributionLeases'][$this->id('lease-a')];
+            $this->dbForPlatform->documents['distributionLeases'][$this->id('lease-a')] = new Document([
+                ...$row->getArrayCopy(),
+                'expiresAt' => DateTime::addSeconds(new \DateTime(), -1),
+            ]);
+            $claimed = $this->leases->claim($this->runner, [], Leases::TRIES);
+        };
+
+        $this->assertRenewRefused($lease, $this->current($lease));
+
+        $this->assertNotNull($claimed);
+        $this->assertSame($this->id('lease-b'), $claimed['lease']->getId());
+        $this->assertTrue(Leases::isExpired($this->row('lease-a'), \time()), 'A renewal delayed past its expiry must not revive the lease.');
+        $this->assertFalse(Leases::isExpired($this->row('lease-b'), \time()));
+    }
+
+    public function testRenewCountsAgainAfterAConcurrentRunnerWrite(): void
+    {
+        $lease = $this->leased('lease-a', 'runner1', '1', DateTime::addSeconds(new \DateTime(), 10));
+        $this->dbForPlatform->beforeUpdate = function (string $collection): void {
+            if ($collection === 'distributionRunners') {
+                $this->dbForPlatform->beforeUpdate = null;
+                $this->dbForPlatform->bump('distributionRunners', 'runner1');
+            }
+        };
+
+        $renewed = $this->leases->renew($lease, $this->current($lease));
+
+        $this->assertInstanceOf(Document::class, $renewed);
+        $this->assertFalse(Leases::isExpired($this->row('lease-a'), \time() + Leases::TTL - 5));
     }
 
     public function testClaimRefusesADeletedRunner(): void
@@ -406,7 +448,7 @@ final class LeasesTest extends TestCase
         $this->assertGreaterThan($lease->getAttribute('expiresAt'), $renewed->getAttribute('expiresAt'));
         $this->assertFalse(Leases::isExpired($renewed, \time() + Leases::TTL - 5));
         $this->assertSame($renewed->getAttribute('expiresAt'), $this->row('lease-a')->getAttribute('expiresAt'));
-        $this->assertSame(['distributionLeases:' . $this->id('lease-a')], $this->dbForPlatform->purged);
+        $this->assertSame(['distributionLeases:' . $this->id('lease-a'), 'distributionRunners:runner1'], $this->dbForPlatform->purged);
     }
 
     public function testRenewStopsAReleasedLease(): void
@@ -462,7 +504,7 @@ final class LeasesTest extends TestCase
         $this->assertInstanceOf(Document::class, $first);
         $this->assertInstanceOf(Document::class, $second, 'A renewal that lost the compare-and-set to another renewal keeps the lease.');
         $this->assertSame($first->getAttribute('expiresAt'), $second->getAttribute('expiresAt'));
-        $this->assertSame(1, $this->dbForPlatform->writes);
+        $this->assertSame(2, $this->dbForPlatform->writes, 'The first renewal writes its lease and reserves its slot; the second writes nothing.');
         $this->assertSame(Status::Leased->value, $this->row('lease-a')->getAttribute('status'));
         $this->assertSame($first->getAttribute('expiresAt'), $this->row('lease-a')->getAttribute('expiresAt'));
     }

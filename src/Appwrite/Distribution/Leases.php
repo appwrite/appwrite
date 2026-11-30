@@ -21,8 +21,9 @@ use Utopia\System\System;
  * The queue of iOS builds waiting for a macOS runner. A lease is one attempt of
  * a build: queued at dispatch, leased by the runner that claims it, and released
  * when the build ends. Every state change of a claimed lease is a compare-and-set
- * on its `$updatedAt`, so two runners never hold the same lease, and every claim
- * is a compare-and-set on its runner's, so a runner never holds more than its capacity.
+ * on its `$updatedAt`, so two runners never hold the same lease. Every claim and
+ * renewal then reserves its slot with a compare-and-set on its runner's, so a
+ * runner never holds more live leases than its capacity.
  */
 readonly class Leases
 {
@@ -271,9 +272,8 @@ readonly class Leases
     /**
      * Leases the oldest queued lease the runner has the labels for, unless the
      * runner is at capacity. A lease another runner claimed first is passed over,
-     * for at most $tries compare-and-sets. The claim then writes the runner as of
-     * before its leases were counted, so of two claims racing for its last slot
-     * one gives its lease back to the queue.
+     * for at most $tries compare-and-sets. A lease whose slot cannot be reserved,
+     * because a concurrent claim or renewal took it, goes back to the queue.
      *
      * @param list<string> $labels
      * @return array{lease: Document, token: string, tries: int}|null
@@ -281,19 +281,9 @@ readonly class Leases
      */
     public function claim(Document $runner, array $labels, int $tries): ?array
     {
-        $runner = $this->dbForPlatform->getDocument('distributionRunners', $runner->getId());
-        if ($runner->isEmpty()) {
-            return null;
-        }
-
         $runnerInternalId = (string) $runner->getSequence();
 
-        $held = $this->dbForPlatform->count('distributionLeases', [
-            Query::equal('status', [Status::Leased->value]),
-            Query::equal('runnerInternalId', [$runnerInternalId]),
-            Query::greaterThan('expiresAt', DateTime::now()),
-        ]);
-        if ($held >= (int) $runner->getAttribute('capacity', 1)) {
+        if ($this->live($runner) >= (int) $runner->getAttribute('capacity', 1)) {
             return null;
         }
 
@@ -328,7 +318,7 @@ readonly class Leases
                 continue;
             }
 
-            if ($this->compareAndSet('distributionRunners', $runner, new Document(['seenAt' => DateTime::now()])) === null) {
+            if (!$this->reserve($lease)) {
                 $this->compareAndSet('distributionLeases', $lease, new Document([
                     'status' => Status::Queued->value,
                     'runnerId' => null,
@@ -370,7 +360,8 @@ readonly class Leases
     /**
      * Extends the lease of the build's current active attempt to TTL from now. A lease that
      * changed since it was read is read again, so a concurrent extension of the same lease
-     * answers with its expiry instead of stopping the runner.
+     * answers with its expiry instead of stopping the runner. An extension whose slot a
+     * claim took after the lease expired is undone, so the runner reports the lease lost.
      *
      * @return Document|null The extended lease, or null when the runner should stop because
      *                       the lease was released or is no longer the build's current attempt
@@ -422,9 +413,52 @@ readonly class Leases
 
     private function extend(Document $lease): Document
     {
-        return $this->compareAndSet('distributionLeases', $lease, new Document([
+        $extended = $this->compareAndSet('distributionLeases', $lease, new Document([
             'expiresAt' => DateTime::addSeconds(new \DateTime(), self::TTL),
+        ]));
+
+        if ($extended === null) {
+            return $this->dbForPlatform->getDocument('distributionLeases', $lease->getId());
+        }
+
+        if ($this->reserve($extended)) {
+            return $extended;
+        }
+
+        return $this->compareAndSet('distributionLeases', $extended, new Document([
+            'expiresAt' => DateTime::now(),
         ])) ?? $this->dbForPlatform->getDocument('distributionLeases', $lease->getId());
+    }
+
+    /**
+     * Whether the runner of a lease just written is within its capacity, counting that
+     * lease, as of a compare-and-set on the runner from the version read before the count.
+     * Every claim and renewal writes its lease before reserving, so of two racing for one
+     * slot the later count sees both leases, or the later compare-and-set fails and counts again.
+     */
+    private function reserve(Document $lease): bool
+    {
+        for ($try = 0; $try < self::TRIES; $try++) {
+            $runner = $this->dbForPlatform->getDocument('distributionRunners', (string) $lease->getAttribute('runnerId', ''));
+            if ($runner->isEmpty() || $this->live($runner) > (int) $runner->getAttribute('capacity', 1)) {
+                return false;
+            }
+
+            if ($this->compareAndSet('distributionRunners', $runner, new Document(['seenAt' => DateTime::now()])) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function live(Document $runner): int
+    {
+        return $this->dbForPlatform->count('distributionLeases', [
+            Query::equal('status', [Status::Leased->value]),
+            Query::equal('runnerInternalId', [(string) $runner->getSequence()]),
+            Query::greaterThan('expiresAt', DateTime::now()),
+        ]);
     }
 
     /**
