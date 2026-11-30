@@ -7,8 +7,8 @@ cover: /images/blog/introducing-appwrite-monitors/cover.avif
 timeToRead: 6
 author: aditya-oberai
 category: announcements
-featured: false
-draft: true
+featured: true
+draft: false
 faqs:
   - question: "What is Appwrite Monitors?"
     answer: "Appwrite Monitors checks your project usage or an endpoint on a schedule and opens an alert when a usage condition is met or an endpoint check fails. You choose who gets notified, and review when each alert fired and recovered under **Observe** > **Monitors** in your project. See the [Monitors docs](/docs/products/monitors)."
