@@ -186,6 +186,13 @@ function readInitDayFromStorage(key: string): number {
   return parsed
 }
 
+/** True when a day was picked in the debug menu, even one equal to the default. */
+export function hasInitDayOverride(): boolean {
+  const raw = getStorage()?.getItem(DEBUG_OVERRIDE_KEYS.mockInitCurrentDay)
+  if (raw === null || raw === undefined) return false
+  return isValidInitMockCurrentDay(Number.parseInt(raw, 10))
+}
+
 function readNullableInitActiveEventIdFromStorage(key: string): string | null {
   const storage = getStorage()
   if (!storage) return null

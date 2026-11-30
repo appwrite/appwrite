@@ -173,8 +173,7 @@
         "utopia-php/video": "0.0.7",
         "captioning/captioning": "^3.0",
         "halaxa/json-machine": "^1.2",
-        "web-auth/webauthn-lib": "^5.3",
-        "freedsx/ldap": "^0.9"
+        "web-auth/webauthn-lib": "^5.3"
     },
     "require-dev": {
         "ext-fileinfo": "*",

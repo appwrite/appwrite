@@ -263,6 +263,32 @@ test('an alert link from before the move opens the alert under monitors', () => 
 
 describe('identity servers', () => {
   const params = { projectId: 'project' }
+  const globals = globalThis as { window?: unknown; localStorage?: unknown }
+  const originalWindow = globals.window
+  const originalLocalStorage = globals.localStorage
+
+  afterEach(() => {
+    globals.window = originalWindow
+    globals.localStorage = originalLocalStorage
+  })
+
+  /** Identity servers (LDAP) are an Appwrite Cloud feature, so each test picks a profile. */
+  function useProfile(id: 'cloud' | 'self-hosted') {
+    const storage = new Map<string, string>([
+      ['debug:consoleProfile', JSON.stringify({ id, features: {} })],
+    ])
+    const localStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    }
+    globals.localStorage = localStorage
+    globals.window = {
+      localStorage,
+      location: new URL('https://cloud.appwrite.io/console'),
+      dispatchEvent: () => true,
+    }
+  }
 
   function enter(pathname: string): unknown {
     const beforeLoad = IdentityServersRoute.options
@@ -290,6 +316,7 @@ describe('identity servers', () => {
   })
 
   test('the index opens LDAP, the only identity server so far', () => {
+    useProfile('cloud')
     for (const pathname of [
       '/projects/project/settings/identity-servers',
       '/projects/project/settings/identity-servers/',
@@ -306,6 +333,21 @@ describe('identity servers', () => {
   })
 
   test('the LDAP page opens without a redirect', () => {
+    useProfile('cloud')
     expect(enter('/projects/project/settings/identity-servers/ldap')).toBeNull()
+  })
+
+  test('self-hosted is sent back to project settings', () => {
+    useProfile('self-hosted')
+    for (const pathname of [
+      '/projects/project/settings/identity-servers',
+      '/projects/project/settings/identity-servers/ldap',
+    ]) {
+      const thrown = enter(pathname)
+      expect(isRedirect(thrown)).toBe(true)
+      expect(
+        (thrown as { options: { to: string; params: unknown } }).options,
+      ).toMatchObject({ to: '/projects/$projectId/settings', params })
+    }
   })
 })
