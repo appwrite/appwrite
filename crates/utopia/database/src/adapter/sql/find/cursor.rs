@@ -66,19 +66,15 @@ fn cursor_value(cursor: &Array, attribute: &str) -> Value {
 }
 
 /// A cursor value as `Query::lessThan()` / `greaterThan()` take it
-/// (`string|int|float|bool`): PHP refuses `null` and a list with a
-/// `TypeError` from the call at `Adapter/SQL.php` line `less_line` (the
-/// `greaterThan()` one follows two lines later).
-fn comparable(value: &Value, direction: OrderDirection, less_line: u32) -> Result<utopia_query::Value> {
+/// (`string|int|float|bool`). `Utopia\Query\Query` is the utopia extension's
+/// class, which refuses `null`, a list and an object with a `TypeError`
+/// before the statement is built (`crates/extension/src/query/value.rs`,
+/// `scalar()`).
+fn comparable(value: &Value) -> Result<utopia_query::Value> {
     if matches!(value, Value::Null | Value::Array(_) | Value::Object(_) | Value::Ext(_)) {
-        let (method, line) =
-            if direction == OrderDirection::Desc { ("lessThan", less_line) } else { ("greaterThan", less_line + 2) };
         return Err(crate::error::Error::new(
             crate::error::Kind::TypeError,
-            format!(
-                "Utopia\\Query\\Query::{method}(): Argument #2 ($value) must be of type string|int|float|bool, {} given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line {line}",
-                value.debug_type()
-            ),
+            "Argument must be of type string|int|float|bool",
         ));
     }
     Ok(crate::value::to_query(value))
@@ -264,7 +260,7 @@ impl Sql {
             let internal = self.qualify_order_attribute(original, join_aliases);
 
             if !nullable && order_attributes.len() == 1 && i == 0 && original == crate::document::SEQUENCE {
-                let value = comparable(&cursor_value(cursor, original), direction, 5806)?;
+                let value = comparable(&cursor_value(cursor, original))?;
                 conditions.push(wrap(if direction == OrderDirection::Desc {
                     utopia_query::Query::less_than(internal, value)
                 } else {
@@ -285,7 +281,7 @@ impl Sql {
                     None => continue,
                 }
             } else {
-                let value = comparable(&value, direction, 5843)?;
+                let value = comparable(&value)?;
                 and.push(wrap(if direction == OrderDirection::Desc {
                     utopia_query::Query::less_than(internal, value)
                 } else {

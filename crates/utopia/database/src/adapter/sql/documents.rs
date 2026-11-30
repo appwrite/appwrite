@@ -47,17 +47,23 @@ pub(crate) fn json_encode_permissions(document: &Document) -> Result<Value> {
     ))))
 }
 
+/// The builder values of a list of database values ([`crate::value::to_builder`]).
+fn builder_values(values: &[Value]) -> Result<utopia_query::Array> {
+    Ok(utopia_query::Array::from_list(values.iter().map(crate::value::to_builder).collect::<Result<Vec<_>>>()?))
+}
+
 /// The query values of a list of database values.
 fn query_values(values: &[Value]) -> utopia_query::Array {
     utopia_query::Array::from_list(values.iter().map(crate::value::to_query).collect())
 }
 
 /// `setRaw($column, $expression, $bindings)`.
-fn set_raw(builder: &mut SqlBuilder, column: &str, expression: &str, bindings: &[Value]) {
-    let bindings = query_values(bindings);
+fn set_raw(builder: &mut SqlBuilder, column: &str, expression: &str, bindings: &[Value]) -> Result<()> {
+    let bindings = builder_values(bindings)?;
     crate::each_builder!(builder, b => {
         b.set_raw(column, expression, bindings);
     });
+    Ok(())
 }
 
 /// `insertColumnExpression($column, $expression)`.
@@ -191,7 +197,7 @@ impl Sql {
                 row.set(key(&column), value);
             }
             let row = self.decorate_row(row, &document);
-            builder.set(crate::value::to_query_array(&row)).map_err(crate::query::query_error)?;
+            builder.set(crate::value::to_builder_array(&row)?).map_err(crate::query::query_error)?;
             let result = builder.insert().map_err(crate::query::query_error)?;
             let mut statement = self.execute_result(&result, Some(Event::DocumentCreate), "").await?;
             self.execute(&mut statement).await?;
@@ -363,7 +369,7 @@ impl Sql {
         for document in documents {
             let row = self.build_document_row(document, &keys, spatial, int_bools)?;
             let row = self.decorate_row(row, document);
-            builder.set(crate::value::to_query_array(&row)).map_err(crate::query::query_error)?;
+            builder.set(crate::value::to_builder_array(&row)?).map_err(crate::query::query_error)?;
         }
         Ok(builder)
     }
@@ -609,18 +615,18 @@ impl Sql {
                 let column = self.filter(&attribute);
                 if let Value::Ext(Ext::Operator(operator)) = &value {
                     let expression = self.operator_builder_expression(&column, operator).await?;
-                    set_raw(&mut builder, &column, &expression.sql, &expression.bindings);
+                    set_raw(&mut builder, &column, &expression.sql, &expression.bindings)?;
                 } else if self.engine != Engine::Sqlite && spatial.contains(&attribute) {
                     let value = self.encode_spatial_write_value(value)?;
                     let value = if self.engine == Engine::Postgres { value } else { int_bool(value) };
-                    set_raw(&mut builder, &column, &self.spatial_geometry_from_text("?", None), &[value]);
+                    set_raw(&mut builder, &column, &self.spatial_geometry_from_text("?", None), &[value])?;
                 } else {
                     let value = if matches!(value, Value::Array(_)) { json_encode(&value) } else { value };
                     let value = if self.engine == Engine::Postgres { value } else { int_bool(value) };
                     row.set(key(&column), value);
                 }
             }
-            builder.set(crate::value::to_query_array(&row)).map_err(crate::query::query_error)?;
+            builder.set(crate::value::to_builder_array(&row)?).map_err(crate::query::query_error)?;
             let filter = if self.engine == Engine::Sqlite {
                 utopia_query::Query::equal(storage::UID, [id])
             } else {
@@ -701,15 +707,15 @@ impl Sql {
             regular.set(key(&column), value);
         }
         if !regular.is_empty() {
-            builder.set(crate::value::to_query_array(&regular)).map_err(crate::query::query_error)?;
+            builder.set(crate::value::to_builder_array(&regular)?).map_err(crate::query::query_error)?;
         }
         for (column, value) in &spatial_rows {
-            set_raw(&mut builder, column, &self.spatial_geometry_from_text("?", None), std::slice::from_ref(value));
+            set_raw(&mut builder, column, &self.spatial_geometry_from_text("?", None), std::slice::from_ref(value))?;
         }
         for (attribute, operator) in &operators {
             let column = self.filter(attribute);
             let expression = self.operator_builder_expression(&column, operator).await?;
-            set_raw(&mut builder, &column, &expression.sql, &expression.bindings);
+            set_raw(&mut builder, &column, &expression.sql, &expression.bindings)?;
         }
         let sequences: Vec<Value> =
             documents.iter().map(|d| d.get(document::SEQUENCE).cloned().unwrap_or(Value::Null)).collect();
@@ -747,7 +753,7 @@ impl Sql {
             &attribute,
             &format!("COALESCE({}, 0) + ?", self.quote(&attribute)),
             std::slice::from_ref(&value),
-        );
+        )?;
         let mut row = utopia_query::Array::new();
         row.set(ArrayKey::normalize(Str::from(storage::UPDATED_AT)), utopia_query::Value::Str(Str::from(updated_at)));
         builder.set(row).map_err(crate::query::query_error)?;

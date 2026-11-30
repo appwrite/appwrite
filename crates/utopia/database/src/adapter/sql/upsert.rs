@@ -36,11 +36,6 @@ fn put(row: &mut Array, key: &str, value: Value) {
     row.set(ArrayKey::normalize(Str::from(key)), value);
 }
 
-/// The query values of a list of database values.
-fn query_values(values: &[Value]) -> utopia_query::Array {
-    utopia_query::Array::from_list(values.iter().map(crate::value::to_query).collect())
-}
-
 impl Sql {
     /// `insertRequiresAlias()`: PostgreSQL inserts `AS target` so its
     /// conflict update can read the stored row.
@@ -338,7 +333,7 @@ impl Sql {
                 }
                 row.set(array_key, value);
             }
-            builder.set(crate::value::to_query_array(&row)).map_err(crate::query::query_error)?;
+            builder.set(crate::value::to_builder_array(&row)?).map_err(crate::query::query_error)?;
         }
 
         let conflict_keys: Vec<String> = if self.shared_tables() {
@@ -360,12 +355,12 @@ impl Sql {
             let column = self.filter(attribute);
             if self.shared_tables() {
                 let expression = self.conflict_tenant_increment_expression(&column);
-                conflict_set_raw(&mut builder, &column, expression, Vec::new());
+                conflict_set_raw(&mut builder, &column, expression, Vec::new())?;
                 let expression = self.conflict_tenant_expression(storage::UPDATED_AT);
-                conflict_set_raw(&mut builder, storage::UPDATED_AT, expression, Vec::new());
+                conflict_set_raw(&mut builder, storage::UPDATED_AT, expression, Vec::new())?;
             } else {
                 let expression = self.conflict_increment_expression(&column);
-                conflict_set_raw(&mut builder, &column, expression, Vec::new());
+                conflict_set_raw(&mut builder, &column, expression, Vec::new())?;
             }
         } else if !operators.is_empty() {
             for column in &columns {
@@ -375,16 +370,16 @@ impl Sql {
                 let text = key_text(column);
                 if let Some((_, operator)) = operators.iter().find(|(k, _)| *k == text) {
                     let expression = self.operator_upsert_expression(&self.filter(&text), operator).await?;
-                    conflict_set_raw(&mut builder, &text, expression.sql, expression.bindings);
+                    conflict_set_raw(&mut builder, &text, expression.sql, expression.bindings)?;
                 } else if self.shared_tables() {
                     let expression = self.conflict_tenant_expression(&text);
-                    conflict_set_raw(&mut builder, &text, expression, Vec::new());
+                    conflict_set_raw(&mut builder, &text, expression, Vec::new())?;
                 }
             }
         } else if self.shared_tables() {
             for column in &update_columns {
                 let expression = self.conflict_tenant_expression(column);
-                conflict_set_raw(&mut builder, column, expression, Vec::new());
+                conflict_set_raw(&mut builder, column, expression, Vec::new())?;
             }
         }
 
@@ -500,11 +495,13 @@ impl Sql {
 }
 
 /// `conflictSetRaw($column, $expression, $bindings)`.
-fn conflict_set_raw(builder: &mut SqlBuilder, column: &str, expression: String, bindings: Vec<Value>) {
-    let bindings = query_values(&bindings);
+fn conflict_set_raw(builder: &mut SqlBuilder, column: &str, expression: String, bindings: Vec<Value>) -> Result<()> {
+    let bindings =
+        utopia_query::Array::from_list(bindings.iter().map(crate::value::to_builder).collect::<Result<Vec<_>>>()?);
     crate::each_builder!(builder, b => {
         b.conflict_set_raw(column, expression, bindings);
     });
+    Ok(())
 }
 
 /// A sorted column name (an array key) as the key it was.

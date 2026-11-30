@@ -1,7 +1,7 @@
 //! A cursor value the order compares against must be a scalar: PHP builds
-//! the comparison with `Query::greaterThan()` / `lessThan()`, typed
-//! `string|int|float|bool`, so a missing (null) or list value is a
-//! `TypeError` from the call at `Adapter/SQL.php` line 5831 / 5833 (10.0.0).
+//! the comparison with `Query::greaterThan()` / `lessThan()`, the utopia
+//! extension's `Utopia\Query\Query`, which refuses a missing (null) or list
+//! value with a `TypeError`.
 
 #![cfg(feature = "sqlite")]
 
@@ -29,13 +29,7 @@ async fn find(cursor: Value, order: OrderDirection) -> utopia_database::Error {
 async fn a_null_or_list_cursor_value_is_a_type_error() {
     let error = find(Value::Null, OrderDirection::Asc).await;
     assert_eq!(error.kind(), Kind::TypeError);
-    assert_eq!(
-        error.message(),
-        "Utopia\\Query\\Query::greaterThan(): Argument #2 ($value) must be of type string|int|float|bool, null given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 5833"
-    );
+    assert_eq!(error.message(), "Argument must be of type string|int|float|bool");
     let error = find(Value::Array(Array::from_list(vec![Value::Int(1)])), OrderDirection::Desc).await;
-    assert_eq!(
-        error.message(),
-        "Utopia\\Query\\Query::lessThan(): Argument #2 ($value) must be of type string|int|float|bool, array given, called in /usr/src/code/vendor/utopia-php/database/src/Database/Adapter/SQL.php on line 5831"
-    );
+    assert_eq!(error.message(), "Argument must be of type string|int|float|bool");
 }

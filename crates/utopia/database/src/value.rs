@@ -230,6 +230,33 @@ pub fn to_query(value: &Value) -> utopia_query::Value {
     }
 }
 
+/// [`to_query`] for a value handed to the query builder (`set()`, `setRaw()`
+/// and the like). `Utopia\Query\Builder` is the utopia extension's class,
+/// which takes scalars, arrays and queries and refuses any other object with
+/// a `TypeError` before a statement is built
+/// (`crates/extension/src/query/builder.rs`, `value()`).
+pub fn to_builder(value: &Value) -> crate::error::Result<utopia_query::Value> {
+    match value {
+        Value::Array(a) => Ok(utopia_query::Value::Array(to_builder_array(a)?)),
+        Value::Object(_) | Value::Ext(Ext::Document(_) | Ext::Operator(_) | Ext::Bson(_) | Ext::Enum(_)) => {
+            Err(crate::error::Error::new(
+                crate::error::Kind::TypeError,
+                "A builder value must be a scalar, an array or a query",
+            ))
+        }
+        other => Ok(to_query(other)),
+    }
+}
+
+/// [`to_builder`] over an array, keys kept.
+pub fn to_builder_array(array: &Array) -> crate::error::Result<utopia_query::Array> {
+    let mut out = utopia_query::Array::with_capacity(array.len());
+    for (k, v) in array.iter() {
+        out.set(k.to_owned(), to_builder(v)?);
+    }
+    Ok(out)
+}
+
 /// [`to_query`] over an array, keys kept.
 pub fn to_query_array(array: &Array) -> utopia_query::Array {
     let mut out = utopia_query::Array::with_capacity(array.len());
