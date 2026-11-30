@@ -78,6 +78,10 @@ impl Lock for Semaphore {
     fn contention(&self) -> Error {
         Error::Contention("Failed to acquire semaphore within timeout".into())
     }
+
+    fn abandon(&self) {
+        self.release_inner();
+    }
 }
 
 /// One holder at a time, within one process.
@@ -119,6 +123,10 @@ impl Lock for Mutex {
     fn contention(&self) -> Error {
         Error::Contention("Failed to acquire mutex within timeout".into())
     }
+
+    fn abandon(&self) {
+        self.0.release_inner();
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +135,15 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[utopia_async::test]
+    async fn a_cancelled_section_releases_the_mutex() {
+        let m = Mutex::new();
+        let pending = m.with_lock(Wait::None, std::future::pending::<()>());
+        assert!(utopia_async::timeout(Duration::from_millis(20), pending).await.is_err());
+        assert!(m.try_acquire().await.unwrap(), "the cancelled section must release its permit");
+        assert!(!m.try_acquire().await.unwrap());
+    }
 
     #[utopia_async::test]
     async fn mutex_excludes_and_release_is_idempotent() {

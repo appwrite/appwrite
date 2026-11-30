@@ -199,7 +199,11 @@ impl<C: ConnectionLike + Clone + Send + Sync> Lock for Distributed<C> {
         let mut conn = self.conn.clone();
         let _: Option<i64> =
             reply(redis::cmd("EVAL").arg(RELEASE).arg(1).arg(&self.key).arg(&token).query_async(&mut conn).await)?;
-        self.set_token(None);
+        // An acquisition while the EVAL ran holds a new token: keep it.
+        let mut held = self.token.lock().unwrap_or_else(|e| e.into_inner());
+        if held.as_deref() == Some(token.as_str()) {
+            *held = None;
+        }
         Ok(())
     }
 

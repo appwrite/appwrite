@@ -1,6 +1,7 @@
 //! Advisory locks on files, shared between processes on one machine.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rustix::fs::{Access, FlockOperation};
@@ -25,6 +26,10 @@ pub struct File {
     path: String,
     mode: Mode,
     handle: std::sync::Mutex<Option<std::fs::File>>,
+    /// Whether this instance holds the lock. `flock` grants a lock again
+    /// through the same open file, so this keeps a second acquisition
+    /// through one instance from succeeding while the first holds it.
+    held: AtomicBool,
 }
 
 impl File {
@@ -35,7 +40,7 @@ impl File {
     /// or not writable, and with [`Error::Runtime`] when the file cannot be
     /// opened.
     pub fn new(path: impl Into<String>, mode: Mode) -> Self {
-        Self { path: path.into(), mode, handle: std::sync::Mutex::new(None) }
+        Self { path: path.into(), mode, handle: std::sync::Mutex::new(None), held: AtomicBool::new(false) }
     }
 
     /// The path of the lock file.
@@ -63,6 +68,17 @@ impl File {
             .map_err(|_| Error::Runtime(format!("Failed to open lock file: {}", self.path)))?;
         *handle = Some(file);
         Ok(())
+    }
+}
+
+impl File {
+    /// Unlocks and closes the file.
+    fn unlock(&self) {
+        let mut handle = self.handle.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(file) = handle.take() {
+            let _ = rustix::fs::flock(&file, FlockOperation::Unlock);
+        }
+        self.held.store(false, Ordering::Release);
     }
 }
 
@@ -97,20 +113,26 @@ impl Lock for File {
         self.open()?;
         let handle = self.handle.lock().unwrap_or_else(|e| e.into_inner());
         let Some(file) = handle.as_ref() else { return Ok(false) };
+        if self.held.load(Ordering::Acquire) {
+            return Ok(false);
+        }
         let operation = match self.mode {
             Mode::Exclusive => FlockOperation::NonBlockingLockExclusive,
             Mode::Shared => FlockOperation::NonBlockingLockShared,
         };
-        Ok(rustix::fs::flock(file, operation).is_ok())
+        let acquired = rustix::fs::flock(file, operation).is_ok();
+        self.held.store(acquired, Ordering::Release);
+        Ok(acquired)
     }
 
     /// Unlocks and closes the file; the next acquisition reopens it.
     async fn release(&self) -> Result<(), Error> {
-        let mut handle = self.handle.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(file) = handle.take() {
-            let _ = rustix::fs::flock(&file, FlockOperation::Unlock);
-        }
+        self.unlock();
         Ok(())
+    }
+
+    fn abandon(&self) {
+        self.unlock();
     }
 
     /// [`Error::Contention`] naming the lock file.
@@ -135,6 +157,32 @@ mod tests {
         a.release().await.unwrap();
         assert!(b.try_acquire().await.unwrap());
         b.release().await.unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[utopia_async::test]
+    async fn one_instance_is_held_once() {
+        let path = std::env::temp_dir().join(format!("utopia-lock-once-{}", std::process::id()));
+        let path = path.to_string_lossy().into_owned();
+        let lock = File::new(&path, Mode::Exclusive);
+        assert!(lock.try_acquire().await.unwrap());
+        assert!(!lock.try_acquire().await.unwrap(), "the same instance must not enter twice");
+        lock.release().await.unwrap();
+        assert!(lock.try_acquire().await.unwrap());
+        lock.release().await.unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[utopia_async::test]
+    async fn a_cancelled_section_releases_the_lock() {
+        let path = std::env::temp_dir().join(format!("utopia-lock-cancel-{}", std::process::id()));
+        let path = path.to_string_lossy().into_owned();
+        let lock = File::new(&path, Mode::Exclusive);
+        let pending = lock.with_lock(Wait::None, std::future::pending::<()>());
+        assert!(utopia_async::timeout(Duration::from_millis(20), pending).await.is_err());
+        let other = File::new(&path, Mode::Exclusive);
+        assert!(other.try_acquire().await.unwrap());
+        other.release().await.unwrap();
         let _ = std::fs::remove_file(&path);
     }
 

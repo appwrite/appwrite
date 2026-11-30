@@ -100,6 +100,11 @@ pub trait Lock: Sync {
     /// The error [`Lock::with_lock`] returns when the lock cannot be acquired.
     fn contention(&self) -> Error;
 
+    /// Releases the lock without waiting, for a [`Lock::with_lock`] whose
+    /// future is dropped before its section finishes. Locks whose release
+    /// needs I/O leave the lock to expire.
+    fn abandon(&self) {}
+
     /// Acquires the lock, runs `section`, then releases the lock, also when
     /// `section` returns an error. Fails with [`Error::Contention`] when the
     /// lock cannot be acquired in time.
@@ -112,9 +117,23 @@ pub trait Lock: Sync {
             if !self.acquire(wait).await? {
                 return Err(self.contention());
             }
+            let guard = Abandon(Some(self));
             let result = section.await;
+            std::mem::forget(guard);
             self.release().await?;
             Ok(result)
+        }
+    }
+}
+
+/// Abandons the lock it holds when dropped: [`Lock::with_lock`] forgets it
+/// once the section finishes, so it only runs when the future is cancelled.
+struct Abandon<'a, L: Lock + ?Sized>(Option<&'a L>);
+
+impl<L: Lock + ?Sized> Drop for Abandon<'_, L> {
+    fn drop(&mut self) {
+        if let Some(lock) = self.0.take() {
+            lock.abandon();
         }
     }
 }
