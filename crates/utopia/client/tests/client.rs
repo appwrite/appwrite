@@ -240,6 +240,11 @@ async fn redirects_off_by_default_and_followed_when_enabled() {
                 .header(LOCATION, "/final")
                 .body(Full::new(Bytes::from("temp-body")))
                 .unwrap(),
+            "/r304" => Response::builder()
+                .status(StatusCode::NOT_MODIFIED)
+                .header(LOCATION, "/final")
+                .body(Full::new(Bytes::new()))
+                .unwrap(),
             "/loop" => Response::builder()
                 .status(StatusCode::FOUND)
                 .header(LOCATION, "/loop")
@@ -260,11 +265,19 @@ async fn redirects_off_by_default_and_followed_when_enabled() {
     assert_eq!(r.headers().get(LOCATION).unwrap(), "sub/../final");
     assert_eq!(r.body().as_ref(), b"redirect-body");
 
-    // Enabled: 302 rewrites POST -> GET and resolves relative dot-segments.
+    // Enabled: 302 rewrites POST -> GET, preserves PUT + body, and resolves relative dot-segments.
     let follow = default_client.with_follow_redirects(true);
     let r302 = follow.post(format!("http://{addr}/r302")).body("payload").send().await.unwrap();
     assert_eq!(r302.status(), StatusCode::OK);
     assert_eq!(r302.body().as_ref(), b"GET:");
+
+    let r302_put = follow.put(format!("http://{addr}/r302")).body("payload").send().await.unwrap();
+    assert_eq!(r302_put.status(), StatusCode::OK);
+    assert_eq!(r302_put.body().as_ref(), b"PUT:payload");
+
+    // 304 Not Modified is never followed even when carrying a Location header.
+    let r304 = follow.get(format!("http://{addr}/r304")).send().await.unwrap();
+    assert_eq!(r304.status(), StatusCode::NOT_MODIFIED);
 
     // 307 preserves POST and body.
     let r307 = follow.post(format!("http://{addr}/r307")).body("payload").send().await.unwrap();
@@ -536,6 +549,17 @@ async fn retry_retries_503_and_respects_idempotency_and_stream_safety() {
                     .body(Full::new(Bytes::from("busy")))
                     .unwrap(),
                 "/flaky" => Response::new(Full::new(Bytes::from("recovered"))),
+                "/flaky-empty" if n < 3 => Response::builder()
+                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                    .header(RETRY_AFTER, "0")
+                    .body(Full::new(Bytes::new()))
+                    .unwrap(),
+                "/flaky-empty" => Response::new(Full::new(Bytes::from("recovered-stream"))),
+                "/always-empty-503" => Response::builder()
+                    .status(StatusCode::SERVICE_UNAVAILABLE)
+                    .header(RETRY_AFTER, "0")
+                    .body(Full::new(Bytes::new()))
+                    .unwrap(),
                 _ => Response::builder()
                     .status(StatusCode::SERVICE_UNAVAILABLE)
                     .body(Full::new(Bytes::from("partial-data")))
@@ -561,20 +585,70 @@ async fn retry_retries_503_and_respects_idempotency_and_stream_safety() {
     assert_eq!(post.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    // Streaming: once bytes hit the sink, 503 is NOT replayed.
+    // Streaming: once bytes hit the sink, 503 is NOT replayed, and on_response runs once before body.
     calls.store(0, Ordering::SeqCst);
     let mut got = Vec::new();
+    let events = std::sync::Mutex::new(Vec::new());
     let streamed = client
         .get(format!("http://{addr}/stream-503"))
-        .stream(|chunk| {
-            got.extend_from_slice(&chunk);
-            Ok(())
-        })
+        .stream_with(
+            |parts| {
+                events.lock().unwrap().push(format!("head:{}", parts.status.as_u16()));
+                Ok(())
+            },
+            |chunk| {
+                events.lock().unwrap().push("chunk".to_owned());
+                got.extend_from_slice(&chunk);
+                Ok(())
+            },
+        )
         .await
         .unwrap();
     assert_eq!(streamed.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(got, b"partial-data");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(events.lock().unwrap().as_slice(), &["head:503", "chunk"]);
+
+    // Streaming: empty-body 503 retries and invokes on_response only once for the final 200.
+    calls.store(0, Ordering::SeqCst);
+    let mut got = Vec::new();
+    let hook_statuses = std::sync::Mutex::new(Vec::new());
+    let streamed_ok = client
+        .get(format!("http://{addr}/flaky-empty"))
+        .stream_with(
+            |parts| {
+                hook_statuses.lock().unwrap().push(parts.status);
+                Ok(())
+            },
+            |chunk| {
+                got.extend_from_slice(&chunk);
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(streamed_ok.status(), StatusCode::OK);
+    assert_eq!(got, b"recovered-stream");
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(hook_statuses.lock().unwrap().as_slice(), &[StatusCode::OK]);
+
+    // Streaming: exhausted empty-body 503 still invokes on_response once on the final attempt.
+    calls.store(0, Ordering::SeqCst);
+    let hook_statuses = std::sync::Mutex::new(Vec::new());
+    let exhausted = client
+        .get(format!("http://{addr}/always-empty-503"))
+        .stream_with(
+            |parts| {
+                hook_statuses.lock().unwrap().push(parts.status);
+                Ok(())
+            },
+            |_| Ok(()),
+        )
+        .await
+        .unwrap();
+    assert_eq!(exhausted.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(hook_statuses.lock().unwrap().as_slice(), &[StatusCode::SERVICE_UNAVAILABLE]);
 }
 
 #[utopia_async::test]

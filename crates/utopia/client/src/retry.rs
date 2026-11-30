@@ -270,36 +270,81 @@ impl Adapter for Retry {
         'a: 'b,
     {
         Box::pin(async move {
+            struct AttemptState<'s> {
+                on_response: Option<ResponseHook<'s>>,
+                pending_parts: Option<http::response::Parts>,
+                deferred_delay: Option<Duration>,
+                hook_called: bool,
+                delivered: usize,
+            }
+
             for attempt in 1.. {
-                let mut delivered: usize = 0;
+                let has_hook = on_response.is_some();
+                let state = std::sync::Mutex::new(AttemptState {
+                    on_response: on_response.take(),
+                    pending_parts: None,
+                    deferred_delay: None,
+                    hook_called: false,
+                    delivered: 0,
+                });
+
                 let outcome = {
                     let mut counting_sink = |chunk: Bytes| {
-                        delivered += chunk.len();
+                        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(parts) = guard.pending_parts.take() {
+                            guard.hook_called = true;
+                            if let Some(cb) = guard.on_response.as_mut() {
+                                cb(&parts)?;
+                            }
+                        }
+                        guard.delivered += chunk.len();
+                        drop(guard);
                         sink(chunk)
                     };
-                    let mut hook_closure;
-                    let hook = match on_response.as_mut() {
-                        Some(cb) => {
-                            hook_closure = |head: &http::response::Parts| cb(head);
-                            Some(&mut hook_closure as ResponseHook<'_>)
+                    let mut hook_closure = |parts: &http::response::Parts| {
+                        let mut guard = state.lock().unwrap_or_else(|e| e.into_inner());
+                        let probe = Response::from_parts(clone_parts(parts), Bytes::new());
+                        if let Some(wait) = self.strategy.delay(&request, attempt, Ok(&probe)) {
+                            guard.deferred_delay = Some(wait);
+                            guard.pending_parts = Some(clone_parts(parts));
+                            return Ok(());
                         }
-                        None => None,
+                        guard.hook_called = true;
+                        if let Some(cb) = guard.on_response.as_mut() {
+                            cb(parts)?;
+                        }
+                        Ok(())
                     };
+                    let hook = if has_hook { Some(&mut hook_closure as ResponseHook<'_>) } else { None };
                     self.inner.stream(request.clone(), timeout, hook, &mut counting_sink).await
                 };
 
-                // Once bytes have reached the caller's sink, replaying would duplicate them.
-                if delivered > 0 {
+                let mut guard = state.into_inner().unwrap_or_else(|e| e.into_inner());
+                on_response = guard.on_response.take();
+
+                // Once bytes have reached the caller's sink or the response hook has run,
+                // replaying would duplicate caller-visible side effects.
+                if guard.delivered > 0 || guard.hook_called {
                     return outcome;
                 }
 
                 let delay = match &outcome {
-                    Ok(response) => self.strategy.delay(&request, attempt, Ok(response)),
+                    Ok(response) => {
+                        guard.deferred_delay.or_else(|| self.strategy.delay(&request, attempt, Ok(response)))
+                    }
                     Err(error) => self.strategy.delay(&request, attempt, Err(error)),
                 };
                 match delay {
                     Some(wait) => self.wait(wait).await,
-                    None => return outcome,
+                    None => {
+                        if outcome.is_ok()
+                            && let Some(parts) = guard.pending_parts.take()
+                            && let Some(cb) = on_response.as_mut()
+                        {
+                            cb(&parts).map_err(|e| Error::Stream(e.to_string()))?;
+                        }
+                        return outcome;
+                    }
                 }
             }
             unreachable!()
@@ -317,6 +362,12 @@ impl Adapter for Retry {
             sleeper: self.sleeper.clone(),
         })
     }
+}
+
+fn clone_parts(parts: &http::response::Parts) -> http::response::Parts {
+    let mut response = Response::builder().status(parts.status).version(parts.version).body(()).unwrap();
+    *response.headers_mut() = parts.headers.clone();
+    response.into_parts().0
 }
 
 #[cfg(test)]

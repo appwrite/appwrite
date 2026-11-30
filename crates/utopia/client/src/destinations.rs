@@ -91,13 +91,33 @@ impl IpRange {
         Ok(Self { network, prefix })
     }
 
-    /// Creates a range from a concrete IP address and prefix length.
-    pub const fn new_v4(network: Ipv4Addr, prefix: u8) -> Self {
-        Self { network: IpAddr::V4(network), prefix }
+    /// Creates an IPv4 range from a concrete IPv4 address and prefix length.
+    ///
+    /// Fails with [`Error::InvalidRequest`] if `prefix` exceeds `32`.
+    pub fn new_v4(network: Ipv4Addr, prefix: u8) -> Result<Self, Error> {
+        if prefix > 32 {
+            return Err(Error::InvalidRequest(format!("Invalid IPv4 prefix length: {prefix} (expected 0..=32).")));
+        }
+        Ok(Self { network: IpAddr::V4(network), prefix })
     }
 
     /// Creates an IPv6 range from a concrete IPv6 address and prefix length.
-    pub const fn new_v6(network: Ipv6Addr, prefix: u8) -> Self {
+    ///
+    /// Fails with [`Error::InvalidRequest`] if `prefix` exceeds `128`.
+    pub fn new_v6(network: Ipv6Addr, prefix: u8) -> Result<Self, Error> {
+        if prefix > 128 {
+            return Err(Error::InvalidRequest(format!("Invalid IPv6 prefix length: {prefix} (expected 0..=128).")));
+        }
+        Ok(Self { network: IpAddr::V6(network), prefix })
+    }
+
+    const fn v4(network: Ipv4Addr, prefix: u8) -> Self {
+        assert!(prefix <= 32, "IPv4 prefix must be <= 32");
+        Self { network: IpAddr::V4(network), prefix }
+    }
+
+    const fn v6(network: Ipv6Addr, prefix: u8) -> Self {
+        assert!(prefix <= 128, "IPv6 prefix must be <= 128");
         Self { network: IpAddr::V6(network), prefix }
     }
 
@@ -146,37 +166,34 @@ pub struct PublicInternet {
 }
 
 const RESERVED_V4: [IpRange; 14] = [
-    IpRange::new_v4(Ipv4Addr::new(0, 0, 0, 0), 8), // Unspecified / "this network"
-    IpRange::new_v4(Ipv4Addr::new(10, 0, 0, 0), 8), // Private (RFC 1918)
-    IpRange::new_v4(Ipv4Addr::new(100, 64, 0, 0), 10), // CGNAT (RFC 6598)
-    IpRange::new_v4(Ipv4Addr::new(127, 0, 0, 0), 8), // Loopback
-    IpRange::new_v4(Ipv4Addr::new(169, 254, 0, 0), 16), // Link-local / cloud metadata
-    IpRange::new_v4(Ipv4Addr::new(172, 16, 0, 0), 12), // Private (RFC 1918)
-    IpRange::new_v4(Ipv4Addr::new(192, 0, 0, 0), 24), // IETF protocol assignments
-    IpRange::new_v4(Ipv4Addr::new(192, 0, 2, 0), 24), // TEST-NET-1
-    IpRange::new_v4(Ipv4Addr::new(192, 168, 0, 0), 16), // Private (RFC 1918)
-    IpRange::new_v4(Ipv4Addr::new(198, 18, 0, 0), 15), // Benchmarking
-    IpRange::new_v4(Ipv4Addr::new(198, 51, 100, 0), 24), // TEST-NET-2
-    IpRange::new_v4(Ipv4Addr::new(203, 0, 113, 0), 24), // TEST-NET-3
-    IpRange::new_v4(Ipv4Addr::new(224, 0, 0, 0), 4), // Multicast
-    IpRange::new_v4(Ipv4Addr::new(240, 0, 0, 0), 4), // Reserved + 255.255.255.255 broadcast
+    IpRange::v4(Ipv4Addr::new(0, 0, 0, 0), 8),       // Unspecified / "this network"
+    IpRange::v4(Ipv4Addr::new(10, 0, 0, 0), 8),      // Private (RFC 1918)
+    IpRange::v4(Ipv4Addr::new(100, 64, 0, 0), 10),   // CGNAT (RFC 6598)
+    IpRange::v4(Ipv4Addr::new(127, 0, 0, 0), 8),     // Loopback
+    IpRange::v4(Ipv4Addr::new(169, 254, 0, 0), 16),  // Link-local / cloud metadata
+    IpRange::v4(Ipv4Addr::new(172, 16, 0, 0), 12),   // Private (RFC 1918)
+    IpRange::v4(Ipv4Addr::new(192, 0, 0, 0), 24),    // IETF protocol assignments
+    IpRange::v4(Ipv4Addr::new(192, 0, 2, 0), 24),    // TEST-NET-1
+    IpRange::v4(Ipv4Addr::new(192, 168, 0, 0), 16),  // Private (RFC 1918)
+    IpRange::v4(Ipv4Addr::new(198, 18, 0, 0), 15),   // Benchmarking
+    IpRange::v4(Ipv4Addr::new(198, 51, 100, 0), 24), // TEST-NET-2
+    IpRange::v4(Ipv4Addr::new(203, 0, 113, 0), 24),  // TEST-NET-3
+    IpRange::v4(Ipv4Addr::new(224, 0, 0, 0), 4),     // Multicast
+    IpRange::v4(Ipv4Addr::new(240, 0, 0, 0), 4),     // Reserved + 255.255.255.255 broadcast
 ];
 
-const RESERVED_V6: [IpRange; 14] = [
-    IpRange::new_v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0), 128), // Unspecified ::
-    IpRange::new_v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1), 128), // Loopback ::1
-    IpRange::new_v6(Ipv6Addr::new(0, 0, 0, 0, 0, 0xffff, 0, 0), 96), // IPv4-mapped ::ffff:0:0/96
-    IpRange::new_v6(Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, 0, 0), 96), // IPv4-translated ::ffff:0:0:0/96
-    IpRange::new_v6(Ipv6Addr::new(0x0064, 0xff9b, 0, 0, 0, 0, 0, 0), 96), // IPv4/IPv6 translation
-    IpRange::new_v6(Ipv6Addr::new(0x0064, 0xff9b, 1, 0, 0, 0, 0, 0), 48), // Local-use translation
-    IpRange::new_v6(Ipv6Addr::new(0x0100, 0, 0, 0, 0, 0, 0, 0), 64), // Discard
-    IpRange::new_v6(Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 32), // Teredo
-    IpRange::new_v6(Ipv6Addr::new(0x2001, 2, 0, 0, 0, 0, 0, 0), 48), // Benchmarking
-    IpRange::new_v6(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0), 32), // Documentation
-    IpRange::new_v6(Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16), // 6to4
-    IpRange::new_v6(Ipv6Addr::new(0xfc00, 0, 0, 0, 0, 0, 0, 0), 7), // Unique-local fc00::/7
-    IpRange::new_v6(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10), // Link-local fe80::/10
-    IpRange::new_v6(Ipv6Addr::new(0xff00, 0, 0, 0, 0, 0, 0, 0), 8), // Multicast ff00::/8
+/// IANA IPv6 Global Unicast space (`2000::/3`, RFC 4291). Every IPv6 address
+/// outside this range (loopback, link-local, deprecated site-local `fec0::/10`,
+/// unique-local `fc00::/7`, multicast, IPv4-mapped/translated, NAT64, discard,
+/// and unallocated ranges such as `4000::/2`) is non-global.
+const GLOBAL_UNICAST_V6: IpRange = IpRange::v6(Ipv6Addr::new(0x2000, 0, 0, 0, 0, 0, 0, 0), 3);
+
+/// Non-globally-routable special-purpose ranges carved out of `2000::/3`.
+const RESERVED_GLOBAL_V6: [IpRange; 4] = [
+    IpRange::v6(Ipv6Addr::new(0x2001, 0, 0, 0, 0, 0, 0, 0), 23), // IETF protocol assignments (Teredo, benchmarking, ORCHID/ORCHIDv2)
+    IpRange::v6(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 0), 32), // Documentation (RFC 3849)
+    IpRange::v6(Ipv6Addr::new(0x2002, 0, 0, 0, 0, 0, 0, 0), 16), // 6to4 (RFC 3056)
+    IpRange::v6(Ipv6Addr::new(0x3fff, 0, 0, 0, 0, 0, 0, 0), 20), // Documentation (RFC 9637)
 ];
 
 impl PublicInternet {
@@ -199,7 +216,9 @@ impl Destinations for PublicInternet {
         }
         match address {
             IpAddr::V4(_) => !RESERVED_V4.iter().any(|range| range.contains(address)),
-            IpAddr::V6(_) => !RESERVED_V6.iter().any(|range| range.contains(address)),
+            IpAddr::V6(_) => {
+                GLOBAL_UNICAST_V6.contains(address) && !RESERVED_GLOBAL_V6.iter().any(|range| range.contains(address))
+            }
         }
     }
 
@@ -234,6 +253,12 @@ mod tests {
         for bad in ["10.0.0.0/", "10.0.0.0/foo", "10.0.0.0/33", "::/129", "10.0.0.0/-1", "example.com", ""] {
             assert!(IpRange::parse(bad).is_err(), "expected error for {bad:?}");
         }
+        assert!(matches!(IpRange::new_v4(Ipv4Addr::new(10, 0, 0, 0), 33), Err(Error::InvalidRequest(_))));
+        assert!(matches!(IpRange::new_v6(Ipv6Addr::LOCALHOST, 129), Err(Error::InvalidRequest(_))));
+        assert!(IpRange::new_v4(Ipv4Addr::UNSPECIFIED, 0).unwrap().contains("1.2.3.4".parse().unwrap()));
+        assert!(IpRange::new_v4(Ipv4Addr::LOCALHOST, 32).unwrap().contains("127.0.0.1".parse().unwrap()));
+        assert!(IpRange::new_v6(Ipv6Addr::UNSPECIFIED, 0).unwrap().contains("::1".parse().unwrap()));
+        assert!(IpRange::new_v6(Ipv6Addr::LOCALHOST, 128).unwrap().contains("::1".parse().unwrap()));
     }
 
     #[test]
@@ -259,22 +284,31 @@ mod tests {
             "::1",
             "::",
             "fe80::1",
+            "fec0::1",
             "fc00::1",
             "fd12:3456:789a::1",
             "ff02::1",
+            "4000::1",
+            "5f00::1",
+            "8000::1",
             "::ffff:127.0.0.1",
             "::ffff:10.0.0.1",
             "::ffff:169.254.169.254",
+            "64:ff9b::1",
+            "100::1",
             "2002:7f00:1::",
             "2002:a9fe:a9fe::",
             "2001:0:1::1",
+            "2001:2::1",
+            "2001:20::1",
             "2001:db8::1",
+            "3fff::1",
         ] {
             let ip: IpAddr = reserved.parse().unwrap();
             assert!(!policy.allows(ip), "expected {reserved} to be blocked");
         }
 
-        for public in ["8.8.8.8", "1.1.1.1", "208.67.222.222", "2606:4700:4700::1111"] {
+        for public in ["8.8.8.8", "1.1.1.1", "208.67.222.222", "2606:4700:4700::1111", "2001:4860:4860::8888"] {
             let ip: IpAddr = public.parse().unwrap();
             assert!(policy.allows(ip), "expected {public} to be allowed");
         }

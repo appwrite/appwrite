@@ -14,10 +14,17 @@ use crate::Error;
 /// PHP: `Redirect::MAX_HOPS`.
 pub const MAX_HOPS: usize = 50;
 
-/// Whether a response with `status` and `headers` is an HTTP redirect carrying
-/// a non-empty `Location` header.
+/// Whether a response with `status` and `headers` is an HTTP redirect
+/// (`301`, `302`, `303`, `307`, or `308`) carrying a non-empty `Location` header.
 pub fn is_redirect(status: StatusCode, headers: &HeaderMap) -> bool {
-    status.is_redirection() && location(headers).is_some()
+    matches!(
+        status,
+        StatusCode::MOVED_PERMANENTLY
+            | StatusCode::FOUND
+            | StatusCode::SEE_OTHER
+            | StatusCode::TEMPORARY_REDIRECT
+            | StatusCode::PERMANENT_REDIRECT
+    ) && location(headers).is_some()
 }
 
 /// Extracts a non-empty `Location` header value as UTF-8, if present.
@@ -166,9 +173,12 @@ pub(crate) fn follow(
     let mut body = request.body().clone();
     let mut next_headers = request.headers().clone();
 
-    if matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND | StatusCode::SEE_OTHER)
-        && !matches!(method, Method::GET | Method::HEAD)
-    {
+    let rewrite_to_get = match status {
+        StatusCode::SEE_OTHER => !matches!(method, Method::GET | Method::HEAD),
+        StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND => method == Method::POST,
+        _ => false,
+    };
+    if rewrite_to_get {
         method = Method::GET;
         body = Bytes::new();
         next_headers.remove(CONTENT_LENGTH);
@@ -298,8 +308,30 @@ mod tests {
     }
 
     #[test]
-    fn rewrites_post_to_get_on_301_302_303_and_preserves_on_307_308() {
-        let req = Request::builder()
+    fn recognizes_only_redirect_statuses_with_location() {
+        let mut with_loc = HeaderMap::new();
+        with_loc.insert(LOCATION, "/next".parse().unwrap());
+        let empty = HeaderMap::new();
+
+        for status in [
+            StatusCode::MOVED_PERMANENTLY,
+            StatusCode::FOUND,
+            StatusCode::SEE_OTHER,
+            StatusCode::TEMPORARY_REDIRECT,
+            StatusCode::PERMANENT_REDIRECT,
+        ] {
+            assert!(is_redirect(status, &with_loc), "expected redirect for {status}");
+            assert!(!is_redirect(status, &empty), "missing Location must not redirect for {status}");
+        }
+
+        for non_redirect in [StatusCode::MULTIPLE_CHOICES, StatusCode::NOT_MODIFIED, StatusCode::OK] {
+            assert!(!is_redirect(non_redirect, &with_loc), "expected non-redirect for {non_redirect}");
+        }
+    }
+
+    #[test]
+    fn rewrites_post_to_get_on_301_302_and_non_get_head_on_303_preserving_put_delete_on_301_302() {
+        let post_req = Request::builder()
             .method(Method::POST)
             .uri("https://example.com/submit")
             .header(AUTHORIZATION, "Bearer secret")
@@ -311,15 +343,42 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(LOCATION, "https://other.example/done".parse().unwrap());
 
-        let moved = follow(&req, StatusCode::FOUND, &headers).unwrap();
-        assert_eq!(moved.method(), Method::GET);
-        assert!(moved.body().is_empty());
-        assert!(!moved.headers().contains_key(CONTENT_TYPE));
-        assert!(!moved.headers().contains_key(CONTENT_LENGTH));
-        assert!(!moved.headers().contains_key(AUTHORIZATION));
+        for status in [StatusCode::MOVED_PERMANENTLY, StatusCode::FOUND, StatusCode::SEE_OTHER] {
+            let moved = follow(&post_req, status, &headers).unwrap();
+            assert_eq!(moved.method(), Method::GET);
+            assert!(moved.body().is_empty());
+            assert!(!moved.headers().contains_key(CONTENT_TYPE));
+            assert!(!moved.headers().contains_key(CONTENT_LENGTH));
+            assert!(!moved.headers().contains_key(AUTHORIZATION));
+        }
+
+        // PUT and DELETE keep their method and body on 301/302, but become GET on 303.
+        headers.insert(LOCATION, "/target".parse().unwrap());
+        for method in [Method::PUT, Method::DELETE] {
+            let req = Request::builder()
+                .method(method.clone())
+                .uri("https://example.com/item")
+                .header(CONTENT_TYPE, "application/json")
+                .header(CONTENT_LENGTH, "2")
+                .body(Bytes::from_static(b"{}"))
+                .unwrap();
+
+            for status in [StatusCode::MOVED_PERMANENTLY, StatusCode::FOUND] {
+                let preserved = follow(&req, status, &headers).unwrap();
+                assert_eq!(preserved.method(), &method);
+                assert_eq!(preserved.body().as_ref(), b"{}");
+                assert_eq!(preserved.headers().get(CONTENT_TYPE).unwrap(), "application/json");
+            }
+
+            let see_other = follow(&req, StatusCode::SEE_OTHER, &headers).unwrap();
+            assert_eq!(see_other.method(), Method::GET);
+            assert!(see_other.body().is_empty());
+            assert!(!see_other.headers().contains_key(CONTENT_TYPE));
+            assert!(!see_other.headers().contains_key(CONTENT_LENGTH));
+        }
 
         headers.insert(LOCATION, "/retry".parse().unwrap());
-        let temp = follow(&req, StatusCode::TEMPORARY_REDIRECT, &headers).unwrap();
+        let temp = follow(&post_req, StatusCode::TEMPORARY_REDIRECT, &headers).unwrap();
         assert_eq!(temp.method(), Method::POST);
         assert_eq!(temp.body().as_ref(), b"{}");
         assert_eq!(temp.headers().get(AUTHORIZATION).unwrap(), "Bearer secret");
