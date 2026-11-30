@@ -24,6 +24,7 @@ use Tests\Unit\Distribution\Fakes\MemoryDevice;
 use Tests\Unit\Distribution\Fakes\Orchestrator;
 use Tests\Unit\Distribution\Fakes\RemoteBuilds;
 use Tests\Unit\Distribution\Fakes\SilentBroker;
+use Tests\Unit\Distribution\Fakes\UnavailableDatabase;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -72,7 +73,7 @@ final class BuildsTest extends TestCase
 
     private MemoryDatabase $dbForProject;
 
-    private MemoryDatabase $dbForPlatform;
+    private MemoryDatabase|UnavailableDatabase $dbForPlatform;
 
     private Cache $cache;
 
@@ -238,7 +239,7 @@ final class BuildsTest extends TestCase
         $this->assertSame(Builds::TIMEOUT, $payload['timeoutSeconds']);
         $this->assertSame([
             'DISTRIBUTION_ARTIFACT_TYPE' => 'ipa',
-            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1.ipa',
+            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1-upload1.ipa',
         ], $payload['environment']);
 
         $this->assertCount(1, $payload['volumes']);
@@ -263,7 +264,7 @@ final class BuildsTest extends TestCase
         $this->assertSame([
             'DISTRIBUTION_IDENTIFIER' => 'io.appwrite.example',
             'DISTRIBUTION_VERSION_CODE' => '57',
-            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1.aab',
+            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1-upload1.aab',
             'DISTRIBUTION_OUTPUT_DIR' => '/mnt/storage/signed/artifact1',
         ], $payload['environment']);
         $this->assertDirectoryExists(LocalBuilds::root('project1') . '/signed/artifact1');
@@ -288,7 +289,7 @@ final class BuildsTest extends TestCase
 
         [$input, $result] = $payload['artifacts'];
         $this->assertInstanceOf(DownloadArtifact::class, $input);
-        $this->assertSame('s3://distribution/app-project1/artifact1.aab', $input->in);
+        $this->assertSame('s3://distribution/app-project1/artifact1-upload1.aab', $input->in);
         $this->assertSame('input/artifact', $input->out);
         $this->assertSame(Builds::TRANSFER_TIMEOUT, $input->timeoutSeconds);
         $this->assertResult($result);
@@ -311,7 +312,7 @@ final class BuildsTest extends TestCase
         $this->assertSame('signing/bundle.json', $signing['out']);
 
         $this->assertSame('input', $input['id']);
-        $this->assertSame('s3://distribution/app-project1/artifact1.aab', $input['in']);
+        $this->assertSame('s3://distribution/app-project1/artifact1-upload1.aab', $input['in']);
         $this->assertSame('input/app-unsigned.aab', $input['out']);
 
         $this->assertSame('output', $output['id']);
@@ -501,6 +502,42 @@ final class BuildsTest extends TestCase
         $this->assertFalse($this->schedule('artifact1')->getAttribute('active'));
     }
 
+    public function testInspectRecordsNoJobWhenItsScheduleCannotBeWritten(): void
+    {
+        $this->dbForPlatform = new UnavailableDatabase();
+        $artifact = $this->stored($this->artifact('aab'));
+
+        try {
+            $this->builds(LocalBuilds::class)->inspect($artifact);
+            $this->fail('An unwritten schedule must surface.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Database unavailable.', $error->getMessage());
+        }
+
+        $stored = $this->dbForProject->getDocument('distributionArtifacts', 'artifact1');
+        $this->assertArrayNotHasKey('job', $stored->getAttribute('metadata'), 'A redelivered inspect must still find no job and submit one.');
+        $this->assertSame('processing', $stored->getAttribute('status'));
+        $this->assertSame([], $this->signingPlane->requests);
+    }
+
+    public function testSignLeavesNoSigningMaterialWhenItsScheduleCannotBeWritten(): void
+    {
+        $inspected = $this->inspecting();
+        $this->dbForPlatform = new UnavailableDatabase();
+
+        try {
+            $this->builds(MemoryBuilds::class)->sign($inspected, $this->target(), new Document(['$id' => 'identity1', 'secret' => self::IDENTITY]));
+            $this->fail('An unwritten schedule must surface.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Database unavailable.', $error->getMessage());
+        }
+
+        $this->assertSame([], MemoryDevice::$objects);
+        $stored = $this->dbForProject->getDocument('distributionArtifacts', 'artifact1');
+        $this->assertSame(Builds::STAGE_INSPECT, $stored->getAttribute('metadata')['job']['stage'], 'A retried callback must still match the recorded stage.');
+        $this->assertCount(1, $this->signingPlane->requests);
+    }
+
     public function testRefusedSignRevokesItsToken(): void
     {
         $this->signingPlane = new Orchestrator(['POST' => 500]);
@@ -644,6 +681,7 @@ final class BuildsTest extends TestCase
             '$collection' => 'distributionArtifacts',
             'appId' => 'app1',
             'type' => $type,
+            'path' => '/storage/distribution/app-project1/artifact1-upload1.' . $type,
             'status' => 'processing',
             'identifier' => 'io.appwrite.example',
             'versionCode' => 57,
