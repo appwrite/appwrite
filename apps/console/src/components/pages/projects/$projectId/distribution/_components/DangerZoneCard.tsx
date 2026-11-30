@@ -1,16 +1,16 @@
 import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { ConfirmNameDialog } from '@/components/global/shared/ConfirmNameDialog'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import { useDeleteDistributionApp } from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 interface DangerZoneCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
   onDelete: () => Promise<unknown>
 }
 

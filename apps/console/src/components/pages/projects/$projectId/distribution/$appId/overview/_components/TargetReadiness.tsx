@@ -7,16 +7,9 @@ import {
   RefreshCw,
   XCircle,
 } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
-import type {
-  DistributionBuild,
-  DistributionCheck,
-  DistributionConnection,
-  DistributionSigningIdentity,
-  DistributionSubmission,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { buildVersion } from '@/lib/distribution/builds'
 import { targetTrack } from '@/lib/distribution/publish'
@@ -45,10 +38,10 @@ import {
 
 type TargetReadinessProps = {
   projectId: string
-  target: DistributionTarget
+  target: Models.DistributionTarget
   showSubmissions: boolean
-  initialConnections?: DistributionConnection[]
-  initialSigningIdentities?: DistributionSigningIdentity[]
+  initialConnections?: Models.DistributionConnection[]
+  initialSigningIdentities?: Models.DistributionSigningIdentity[]
 }
 
 export function TargetReadiness({
@@ -154,9 +147,9 @@ export function TargetReadiness({
 
 function useConnection(
   projectId: string,
-  target: DistributionTarget,
-  initialConnections: DistributionConnection[] | undefined,
-): DistributionConnection | undefined {
+  target: Models.DistributionTarget,
+  initialConnections: Models.DistributionConnection[] | undefined,
+): Models.DistributionConnection | undefined {
   const { connections, isLoading } = useAllDistributionConnections(
     projectId,
     PLATFORM_PROVIDERS[target.platform],
@@ -168,9 +161,9 @@ function useConnection(
 
 function useSigningIdentity(
   projectId: string,
-  target: DistributionTarget,
-  initialSigningIdentities: DistributionSigningIdentity[] | undefined,
-): DistributionSigningIdentity | undefined {
+  target: Models.DistributionTarget,
+  initialSigningIdentities: Models.DistributionSigningIdentity[] | undefined,
+): Models.DistributionSigningIdentity | undefined {
   const { signingIdentities, isLoading } = useAllDistributionSigningIdentities(
     projectId,
     target.platform,
@@ -187,7 +180,7 @@ function Readiness({
   checking,
   error,
 }: {
-  check: DistributionCheck | undefined
+  check: Models.DistributionCheck | undefined
   checking: boolean
   error: Error | null
 }) {
@@ -214,6 +207,7 @@ function Readiness({
       </Summary>
     )
   }
+  const issues = check.issues ?? []
   return (
     <>
       {check.ready ? (
@@ -232,9 +226,9 @@ function Readiness({
           {t('Not ready to submit')}
         </Summary>
       )}
-      {check.issues.length > 0 ? (
+      {issues.length > 0 ? (
         <div className="border-t border-border px-2">
-          <CheckIssues issues={check.issues} />
+          <CheckIssues issues={issues} />
         </div>
       ) : null}
     </>
@@ -310,7 +304,7 @@ function LatestBuild({
   target,
 }: {
   projectId: string
-  target: DistributionTarget
+  target: Models.DistributionTarget
 }) {
   const t = useT()
   const { data: build, isPending } = useDistributionLatestBuild(
@@ -336,7 +330,7 @@ function BuildSummary({
   build,
 }: {
   projectId: string
-  build: DistributionBuild
+  build: Models.DistributionBuild
 }) {
   const t = useT()
   const version = buildVersion(build)
@@ -368,7 +362,7 @@ function LatestSubmission({
   target,
 }: {
   projectId: string
-  target: DistributionTarget
+  target: Models.DistributionTarget
 }) {
   const t = useT()
   const { data: submission, isPending } = useDistributionLatestSubmission(
@@ -394,7 +388,7 @@ function SubmissionSummary({
   submission,
 }: {
   projectId: string
-  submission: DistributionSubmission
+  submission: Models.DistributionSubmission
 }) {
   const t = useT()
   return (

@@ -11,6 +11,9 @@ import {
   Smartphone,
   Trash2,
 } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { DistributionProvider } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,8 +44,8 @@ import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type { DistributionConnection } from '@/lib/appwrite/distribution'
 import { canManageDistributionCredentials } from '@/lib/console-access-checks'
+import type { ConnectionAccount } from '@/lib/distribution/credentials'
 import { useT } from '@/lib/i18n/translate'
 import {
   DEFAULT_PAGE_SIZE,
@@ -69,9 +72,9 @@ import { UpdateConnection } from '../_components/UpdateConnection'
 
 const SEARCH_DEBOUNCE_MS = 300
 
-const PROVIDER_ICON = {
-  apple: Apple,
-  google: Smartphone,
+const PROVIDER_ICON: Record<DistributionProvider, LucideIcon> = {
+  [DistributionProvider.Apple]: Apple,
+  [DistributionProvider.Google]: Smartphone,
 }
 
 const HEAD_CLASS =
@@ -118,9 +121,11 @@ export function View() {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [creating, setCreating] = useState<'apple' | 'google' | null>(null)
-  const [updating, setUpdating] = useState<DistributionConnection | null>(null)
-  const [deleting, setDeleting] = useState<DistributionConnection | null>(null)
+  const [creating, setCreating] = useState<DistributionProvider | null>(null)
+  const [updating, setUpdating] =
+    useState<Models.DistributionConnection | null>(null)
+  const [deleting, setDeleting] =
+    useState<Models.DistributionConnection | null>(null)
 
   useEffect(() => {
     const term = searchInput.trim()
@@ -138,16 +143,16 @@ export function View() {
 
   const createOptions: CredentialCreateOption[] = [
     {
-      id: 'apple',
+      id: DistributionProvider.Apple,
       label: t('App Store Connect'),
       icon: Apple,
-      onSelect: () => setCreating('apple'),
+      onSelect: () => setCreating(DistributionProvider.Apple),
     },
     {
-      id: 'google',
+      id: DistributionProvider.Google,
       label: t('Google Play'),
       icon: Smartphone,
-      onSelect: () => setCreating('google'),
+      onSelect: () => setCreating(DistributionProvider.Google),
     },
   ]
   const createMenu = (layout: 'toolbar' | 'inline') => (
@@ -179,9 +184,9 @@ export function View() {
     })
   }
 
-  const accountFacts = (connection: DistributionConnection): Fact[] => {
-    const { account } = connection
-    if (connection.provider === 'apple') {
+  const accountFacts = (connection: Models.DistributionConnection): Fact[] => {
+    const account = connection.account as ConnectionAccount
+    if (connection.provider === DistributionProvider.Apple) {
       const team =
         account.teamName && account.teamId
           ? `${account.teamName} (${account.teamId})`
@@ -412,13 +417,17 @@ export function View() {
 
       <CreateAppleConnection
         projectId={projectId}
-        open={creating === 'apple'}
-        onOpenChange={(open) => setCreating(open ? 'apple' : null)}
+        open={creating === DistributionProvider.Apple}
+        onOpenChange={(open) =>
+          setCreating(open ? DistributionProvider.Apple : null)
+        }
       />
       <CreateGoogleConnection
         projectId={projectId}
-        open={creating === 'google'}
-        onOpenChange={(open) => setCreating(open ? 'google' : null)}
+        open={creating === DistributionProvider.Google}
+        onOpenChange={(open) =>
+          setCreating(open ? DistributionProvider.Google : null)
+        }
       />
       <UpdateConnection
         projectId={projectId}

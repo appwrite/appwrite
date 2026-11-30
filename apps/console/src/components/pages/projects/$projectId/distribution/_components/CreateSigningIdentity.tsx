@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { toast } from 'sonner'
+import {
+  DistributionPlatform,
+  DistributionProvider,
+} from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import type { DistributionPlatform } from '@/lib/appwrite/distribution'
 import {
   useAllDistributionConnections,
   useCreateDistributionAndroidSigningIdentity,
@@ -32,8 +35,8 @@ import { CredentialField } from './CredentialField'
 import { PLATFORMS, PlatformIcon, platformLabel } from './platform'
 
 const DEFAULT_NAMES: Record<DistributionPlatform, string> = {
-  ios: 'Managed by Appwrite',
-  android: 'Upload key',
+  [DistributionPlatform.Ios]: 'Managed by Appwrite',
+  [DistributionPlatform.Android]: 'Upload key',
 }
 
 interface CreateSigningIdentityProps {
@@ -103,8 +106,10 @@ function Form({
   onDone: () => void
 }) {
   const t = useT()
-  const [platform, setPlatform] = useState<DistributionPlatform>('android')
-  const [name, setName] = useState(DEFAULT_NAMES.android)
+  const [platform, setPlatform] = useState<DistributionPlatform>(
+    DistributionPlatform.Android,
+  )
+  const [name, setName] = useState(DEFAULT_NAMES[DistributionPlatform.Android])
   const [connectionId, setConnectionId] = useState('')
   const [identifiers, setIdentifiers] = useState<string[]>([])
   const [submitted, setSubmitted] = useState(false)
@@ -112,9 +117,9 @@ function Form({
     connections,
     isLoading,
     error: connectionsError,
-  } = useAllDistributionConnections(projectId, 'apple')
+  } = useAllDistributionConnections(projectId, DistributionProvider.Apple)
 
-  const ios = platform === 'ios'
+  const ios = platform === DistributionPlatform.Ios
   const create = ios ? createIos : createAndroid
   const selectedConnection =
     connectionId || (connections.length === 1 ? connections[0].$id : '')

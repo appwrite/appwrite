@@ -1,9 +1,7 @@
+import { DistributionSubmissionTransition } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { toast } from 'sonner'
 import { ConfirmActionDialog } from '@/components/global/shared/ConfirmActionDialog'
-import type {
-  DistributionSubmission,
-  DistributionSubmissionStatusRequest,
-} from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { useUpdateDistributionSubmissionStatus } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
@@ -12,12 +10,12 @@ export type SubmissionControl = 'cancel' | 'halt' | 'resume' | 'publish'
 
 const CONTROL_STATUSES: Record<
   SubmissionControl,
-  DistributionSubmissionStatusRequest
+  DistributionSubmissionTransition
 > = {
-  cancel: 'canceled',
-  halt: 'halted',
-  resume: 'published',
-  publish: 'published',
+  cancel: DistributionSubmissionTransition.Canceled,
+  halt: DistributionSubmissionTransition.Halted,
+  resume: DistributionSubmissionTransition.Published,
+  publish: DistributionSubmissionTransition.Published,
 }
 
 export const CONTROL_LABELS: Record<SubmissionControl, string> = {
@@ -45,7 +43,7 @@ const CONTROL_CONFIRM_LABELS: Record<SubmissionControl, string> = {
 }
 
 export type SubmissionControlRequest = {
-  submission: DistributionSubmission
+  submission: Models.DistributionSubmission
   control: SubmissionControl
 }
 
@@ -53,7 +51,7 @@ type UpdateSubmissionStatusProps = {
   projectId: string
   request: SubmissionControlRequest | null
   onOpenChange: (open: boolean) => void
-  onRequested: (submission: DistributionSubmission) => void
+  onRequested: (submission: Models.DistributionSubmission) => void
 }
 
 export function UpdateSubmissionStatus({

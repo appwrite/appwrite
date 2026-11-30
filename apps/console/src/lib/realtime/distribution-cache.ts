@@ -1,9 +1,9 @@
+import { DistributionArtifactStatus } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import type { QueryClient, QueryKey } from '@tanstack/react-query'
-import type { DistributionLog } from '@/lib/appwrite/distribution'
 import { insertLog, type LogPages } from '@/lib/distribution/logs'
 import {
   DISTRIBUTION_OPEN_RELEASE_STATUSES,
-  DISTRIBUTION_READY_ARTIFACT_STATUS,
   syncDistributionBuildLogs,
 } from '@/lib/react-query/hooks/distribution'
 import { captureExceptionWithContext } from '@/lib/sentry/report-error'
@@ -89,8 +89,7 @@ const FILTERS: Record<DocumentType, Filter[]> = {
       if (typeof document.status !== 'string') return null
       const target = fieldBelongs('targetId')(document, queryKey)
       return (
-        document.status === DISTRIBUTION_READY_ARTIFACT_STATUS &&
-        target !== false
+        document.status === DistributionArtifactStatus.Ready && target !== false
       )
     }),
   ],
@@ -252,7 +251,7 @@ function handleLog(
     stage: text(fields.stage, ''),
     content: text(fields.content, ''),
   }
-  queryClient.setQueryData<LogPages<DistributionLog>>(queryKey, (old) =>
+  queryClient.setQueryData<LogPages<Models.DistributionLog>>(queryKey, (old) =>
     insertLog(old, log),
   )
   if (chunk === 0 && chunks <= 1) return
@@ -344,6 +343,12 @@ export function handleDistributionRealtimeEvents(
   if (segments.length !== 5) return
   if (type === 'targets') {
     refresh(queryClient, ['distribution-targets', projectId, id])
+    refresh(queryClient, ['distribution-check', projectId, id])
+    return
+  }
+  if (type === 'listings') {
+    refresh(queryClient, ['distribution-listings', projectId, id])
+    refresh(queryClient, ['distribution-listing', projectId, id, documentId])
     refresh(queryClient, ['distribution-check', projectId, id])
     return
   }

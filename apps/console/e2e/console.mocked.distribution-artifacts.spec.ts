@@ -1,5 +1,9 @@
 import type { Page, Route } from '@playwright/test'
 import {
+  DistributionArtifactStatus,
+  DistributionPlatform,
+} from '@appwrite.io/console'
+import {
   ARTIFACT_CHUNK_SIZE,
   DISTRIBUTION_IDS,
   PROJECT,
@@ -235,8 +239,8 @@ test.describe('distribution artifacts', () => {
     await expect(uploaded).toContainText('Processing')
 
     mock.change('artifacts', created!.$id, {
-      status: 'ready',
-      platform: 'android',
+      status: DistributionArtifactStatus.Ready,
+      platform: DistributionPlatform.Android,
       targetId: DISTRIBUTION_IDS.targets.shopAndroid,
       identifier: 'com.acme.shop',
       versionName: '1.5.0',
@@ -306,7 +310,10 @@ test.describe('distribution artifacts', () => {
     const cancelled = mock.store.artifacts.find(
       (artifact) => artifact.name === UPLOAD_NAME,
     )
-    expect(cancelled).toMatchObject({ status: 'uploading', chunksUploaded: 1 })
+    expect(cancelled).toMatchObject({
+      status: DistributionArtifactStatus.Uploading,
+      chunksUploaded: 1,
+    })
     expect(
       mock.requests
         .filter(isUpload)
@@ -340,17 +347,33 @@ test.describe('distribution artifacts', () => {
     await expect(card).toHaveAttribute('data-status', 'failed')
     await expect(card).toContainText(message)
     await expect(card.getByRole('button', { name: 'Dismiss' })).toBeVisible()
+    const partial = mock.store.artifacts.find(
+      (artifact) => artifact.name === UPLOAD_NAME,
+    )
+    expect(partial).toMatchObject({
+      status: DistributionArtifactStatus.Uploading,
+    })
     await card.getByRole('button', { name: 'Retry' }).click()
     await expect(card).toHaveAttribute('data-status', 'completed')
     await expect(card).toContainText('100%')
 
-    const created = mock.store.artifacts.filter(
+    const deletion = mock.requests.findIndex(
+      (request) =>
+        request.method === 'DELETE' &&
+        request.path === `${API_PATH}/${partial!.$id}`,
+    )
+    expect(deletion).toBeGreaterThan(-1)
+    const remaining = mock.store.artifacts.filter(
       (artifact) => artifact.name === UPLOAD_NAME,
     )
-    expect(created).toHaveLength(1)
-    const [completed] = created
-    expect(completed).toMatchObject({ status: 'processing', chunksUploaded: 3 })
-    const [start, ...chunks] = mock.requests.filter(isUpload)
+    expect(remaining).toHaveLength(1)
+    const [completed] = remaining
+    expect(completed.$id).not.toBe(partial!.$id)
+    expect(completed).toMatchObject({
+      status: DistributionArtifactStatus.Processing,
+      chunksUploaded: 3,
+    })
+    const [start, ...chunks] = mock.requests.slice(deletion).filter(isUpload)
     expect(start.headers['x-appwrite-id']).toBeUndefined()
     expect(start.headers['content-range']).toBe(
       `bytes 0-5242879/${UPLOAD_SIZE}`,
@@ -361,8 +384,6 @@ test.describe('distribution artifacts', () => {
     expect(
       chunks.map((request) => request.headers['content-range']).sort(),
     ).toEqual([
-      `bytes 0-5242879/${UPLOAD_SIZE}`,
-      `bytes 10485760-11534335/${UPLOAD_SIZE}`,
       `bytes 10485760-11534335/${UPLOAD_SIZE}`,
       `bytes 5242880-10485759/${UPLOAD_SIZE}`,
     ])

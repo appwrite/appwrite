@@ -1,3 +1,14 @@
+import {
+  DistributionArtifactStatus,
+  DistributionBuildStatus,
+  DistributionCheckSeverity,
+  DistributionConnectionStatus,
+  DistributionProvider,
+  DistributionReleaseStatus,
+  DistributionSigningIdentityStatus,
+  DistributionSubmissionStatus,
+} from '@appwrite.io/console'
+
 export type StatusVariant =
   | 'pending'
   | 'processing'
@@ -12,60 +23,156 @@ export type StatusAppearance = {
   variant: StatusVariant
 }
 
-export const BUILD_STATUS: Record<string, StatusAppearance> = {
-  waiting: { label: 'Waiting', variant: 'pending' },
-  processing: { label: 'Processing', variant: 'processing' },
-  building: { label: 'Building', variant: 'processing' },
-  signing: { label: 'Signing', variant: 'processing' },
-  ready: { label: 'Ready', variant: 'success' },
-  failed: { label: 'Failed', variant: 'error' },
-  canceled: { label: 'Canceled', variant: 'inactive' },
+export const BUILD_STATUS: Record<DistributionBuildStatus, StatusAppearance> = {
+  [DistributionBuildStatus.Waiting]: { label: 'Waiting', variant: 'pending' },
+  [DistributionBuildStatus.Processing]: {
+    label: 'Processing',
+    variant: 'processing',
+  },
+  [DistributionBuildStatus.Building]: {
+    label: 'Building',
+    variant: 'processing',
+  },
+  [DistributionBuildStatus.Signing]: {
+    label: 'Signing',
+    variant: 'processing',
+  },
+  [DistributionBuildStatus.Ready]: { label: 'Ready', variant: 'success' },
+  [DistributionBuildStatus.Failed]: { label: 'Failed', variant: 'error' },
+  [DistributionBuildStatus.Canceled]: {
+    label: 'Canceled',
+    variant: 'inactive',
+  },
 }
 
-export const CONNECTION_STATUS: Record<string, StatusAppearance> = {
-  active: { label: 'Active', variant: 'success' },
-  invalid: { label: 'Invalid', variant: 'error' },
+export const CONNECTION_STATUS: Record<
+  DistributionConnectionStatus,
+  StatusAppearance
+> = {
+  [DistributionConnectionStatus.Active]: {
+    label: 'Active',
+    variant: 'success',
+  },
+  [DistributionConnectionStatus.Invalid]: {
+    label: 'Invalid',
+    variant: 'error',
+  },
 }
 
-export const SIGNING_IDENTITY_STATUS: Record<string, StatusAppearance> = {
-  active: { label: 'Active', variant: 'success' },
-  expiring: { label: 'Expiring', variant: 'warning' },
-  expired: { label: 'Expired', variant: 'error' },
-  revoked: { label: 'Revoked', variant: 'inactive' },
+export const SIGNING_IDENTITY_STATUS: Record<
+  DistributionSigningIdentityStatus,
+  StatusAppearance
+> = {
+  [DistributionSigningIdentityStatus.Active]: {
+    label: 'Active',
+    variant: 'success',
+  },
+  [DistributionSigningIdentityStatus.Expiring]: {
+    label: 'Expiring',
+    variant: 'warning',
+  },
+  [DistributionSigningIdentityStatus.Expired]: {
+    label: 'Expired',
+    variant: 'error',
+  },
+  [DistributionSigningIdentityStatus.Revoked]: {
+    label: 'Revoked',
+    variant: 'inactive',
+  },
 }
 
-export const ARTIFACT_STATUS: Record<string, StatusAppearance> = {
-  uploading: { label: 'Uploading', variant: 'processing' },
-  processing: { label: 'Processing', variant: 'processing' },
-  ready: { label: 'Ready', variant: 'success' },
-  invalid: { label: 'Invalid', variant: 'error' },
+export const ARTIFACT_STATUS: Record<
+  DistributionArtifactStatus,
+  StatusAppearance
+> = {
+  [DistributionArtifactStatus.Uploading]: {
+    label: 'Uploading',
+    variant: 'processing',
+  },
+  [DistributionArtifactStatus.Processing]: {
+    label: 'Processing',
+    variant: 'processing',
+  },
+  [DistributionArtifactStatus.Ready]: { label: 'Ready', variant: 'success' },
+  [DistributionArtifactStatus.Invalid]: { label: 'Invalid', variant: 'error' },
 }
 
-export const SUBMISSION_STATUS: Record<string, StatusAppearance> = {
-  waiting: { label: 'Waiting', variant: 'pending' },
-  validating: { label: 'Validating', variant: 'processing' },
-  uploading: { label: 'Uploading', variant: 'processing' },
-  processing: { label: 'Processing', variant: 'processing' },
-  pending: { label: 'Pending', variant: 'warning' },
-  reviewing: { label: 'In review', variant: 'processing' },
-  approved: { label: 'Approved', variant: 'info' },
-  published: { label: 'Published', variant: 'success' },
-  rejected: { label: 'Rejected', variant: 'error' },
-  halted: { label: 'Halted', variant: 'warning' },
-  failed: { label: 'Failed', variant: 'error' },
-  canceled: { label: 'Canceled', variant: 'inactive' },
+export const SUBMISSION_STATUS: Record<
+  DistributionSubmissionStatus,
+  StatusAppearance
+> = {
+  [DistributionSubmissionStatus.Waiting]: {
+    label: 'Waiting',
+    variant: 'pending',
+  },
+  [DistributionSubmissionStatus.Validating]: {
+    label: 'Validating',
+    variant: 'processing',
+  },
+  [DistributionSubmissionStatus.Uploading]: {
+    label: 'Uploading',
+    variant: 'processing',
+  },
+  [DistributionSubmissionStatus.Processing]: {
+    label: 'Processing',
+    variant: 'processing',
+  },
+  [DistributionSubmissionStatus.Pending]: {
+    label: 'Pending',
+    variant: 'warning',
+  },
+  [DistributionSubmissionStatus.Reviewing]: {
+    label: 'In review',
+    variant: 'processing',
+  },
+  [DistributionSubmissionStatus.Approved]: {
+    label: 'Approved',
+    variant: 'info',
+  },
+  [DistributionSubmissionStatus.Published]: {
+    label: 'Published',
+    variant: 'success',
+  },
+  [DistributionSubmissionStatus.Rejected]: {
+    label: 'Rejected',
+    variant: 'error',
+  },
+  [DistributionSubmissionStatus.Halted]: {
+    label: 'Halted',
+    variant: 'warning',
+  },
+  [DistributionSubmissionStatus.Failed]: { label: 'Failed', variant: 'error' },
+  [DistributionSubmissionStatus.Canceled]: {
+    label: 'Canceled',
+    variant: 'inactive',
+  },
 }
 
-export const RELEASE_STATUS: Record<string, StatusAppearance> = {
-  draft: { label: 'Draft', variant: 'inactive' },
-  active: { label: 'Active', variant: 'processing' },
-  published: { label: 'Published', variant: 'success' },
-  attention: { label: 'Needs attention', variant: 'error' },
+export const RELEASE_STATUS: Record<
+  DistributionReleaseStatus,
+  StatusAppearance
+> = {
+  [DistributionReleaseStatus.Draft]: { label: 'Draft', variant: 'inactive' },
+  [DistributionReleaseStatus.Active]: {
+    label: 'Active',
+    variant: 'processing',
+  },
+  [DistributionReleaseStatus.Published]: {
+    label: 'Published',
+    variant: 'success',
+  },
+  [DistributionReleaseStatus.Attention]: {
+    label: 'Needs attention',
+    variant: 'error',
+  },
 }
 
-export const CHECK_SEVERITY: Record<string, StatusAppearance> = {
-  error: { label: 'Blocker', variant: 'error' },
-  warning: { label: 'Warning', variant: 'warning' },
+export const CHECK_SEVERITY: Record<
+  DistributionCheckSeverity,
+  StatusAppearance
+> = {
+  [DistributionCheckSeverity.Error]: { label: 'Blocker', variant: 'error' },
+  [DistributionCheckSeverity.Warning]: { label: 'Warning', variant: 'warning' },
 }
 
 export function statusAppearance(
@@ -80,29 +187,32 @@ export function statusAppearance(
 }
 
 const ACTIVE_BUILD_STATUSES: readonly string[] = [
-  'waiting',
-  'processing',
-  'building',
-  'signing',
+  DistributionBuildStatus.Waiting,
+  DistributionBuildStatus.Processing,
+  DistributionBuildStatus.Building,
+  DistributionBuildStatus.Signing,
 ]
 
-const PENDING_ARTIFACT_STATUSES: readonly string[] = ['uploading', 'processing']
+const PENDING_ARTIFACT_STATUSES: readonly string[] = [
+  DistributionArtifactStatus.Uploading,
+  DistributionArtifactStatus.Processing,
+]
 
 const CANCELABLE_SUBMISSION_STATUSES: readonly string[] = [
-  'waiting',
-  'validating',
-  'uploading',
-  'processing',
-  'pending',
-  'reviewing',
-  'approved',
+  DistributionSubmissionStatus.Waiting,
+  DistributionSubmissionStatus.Validating,
+  DistributionSubmissionStatus.Uploading,
+  DistributionSubmissionStatus.Processing,
+  DistributionSubmissionStatus.Pending,
+  DistributionSubmissionStatus.Reviewing,
+  DistributionSubmissionStatus.Approved,
 ]
 
 const RELEASED_SUBMISSION_STEPS: readonly string[] = ['released', 'settled']
 
 export const ACTIVE_SUBMISSION_STATUSES: readonly string[] = [
   ...CANCELABLE_SUBMISSION_STATUSES,
-  'halted',
+  DistributionSubmissionStatus.Halted,
 ]
 
 export function isBuildActive(status: string): boolean {
@@ -114,7 +224,7 @@ export function isArtifactPending(status: string): boolean {
 }
 
 function isRollingOut(status: string, rollout: number): boolean {
-  return status === 'published' && rollout < 1
+  return status === DistributionSubmissionStatus.Published && rollout < 1
 }
 
 export function isSubmissionActive(status: string, rollout: number): boolean {
@@ -147,16 +257,17 @@ export function submissionActions({
   step = '',
 }: SubmissionState): SubmissionActions {
   const rollingOut = isRollingOut(status, rollout)
-  const halted = status === 'halted'
+  const halted = status === DistributionSubmissionStatus.Halted
   const releasedOnGoogle =
-    provider === 'google' && RELEASED_SUBMISSION_STEPS.includes(step)
+    provider === DistributionProvider.Google &&
+    RELEASED_SUBMISSION_STEPS.includes(step)
   return {
     cancel:
       CANCELABLE_SUBMISSION_STATUSES.includes(status) && !releasedOnGoogle,
     halt: rollingOut,
     resume: halted,
-    publish: status === 'approved' && !automatic,
-    rollout: provider === 'google' && (rollingOut || halted),
+    publish: status === DistributionSubmissionStatus.Approved && !automatic,
+    rollout: provider === DistributionProvider.Google && (rollingOut || halted),
   }
 }
 

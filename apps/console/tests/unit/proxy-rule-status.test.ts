@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import type { ProxyRuleRecordRegion } from '@/lib/appwrite/proxy-rules'
+import type { Models } from '@appwrite.io/console'
 import { canRetryRule, canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import {
   getDomainStatusBadgeConfig,
   getLaggingRegions,
   getRuleStatusBadgeConfig,
   hasWrongDnsRecord,
+  REGION_STATUSES,
+  regionStatus,
+  type RegionStatus,
 } from '@/lib/utils/status-badge'
 
 const ISSUED = 'SSL certificate successfully issued.'
@@ -21,8 +24,8 @@ function expiresIn(ms: number): string {
 
 function region(
   id: string,
-  status: ProxyRuleRecordRegion['status'],
-): ProxyRuleRecordRegion {
+  status: RegionStatus,
+): Models.ProxyRuleRecordRegion {
   return { id, name: id, status, current: [] }
 }
 
@@ -202,6 +205,16 @@ describe('getRuleStatusBadgeConfig', () => {
   })
 })
 
+describe('regionStatus', () => {
+  test.each([...REGION_STATUSES])('reads %s as itself', (status) => {
+    expect(regionStatus(region('fra', status))).toBe(status)
+  })
+
+  test('reads a status a newer server adds as unknown', () => {
+    expect(regionStatus({ status: 'stale' })).toBeNull()
+  })
+})
+
 describe('getLaggingRegions', () => {
   test('returns the regions that do not see a record others already see', () => {
     const missing = region('nyc', 'missing')
@@ -225,6 +238,17 @@ describe('getLaggingRegions', () => {
     expect(
       getLaggingRegions({
         regions: [region('fra', 'missing'), region('nyc', 'mismatch')],
+      }),
+    ).toEqual([])
+  })
+
+  test('does not count a region with a status a newer server adds as behind', () => {
+    expect(
+      getLaggingRegions({
+        regions: [
+          region('fra', 'verified'),
+          { ...region('nyc', 'missing'), status: 'stale' },
+        ],
       }),
     ).toEqual([])
   })

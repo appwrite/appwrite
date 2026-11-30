@@ -1,9 +1,13 @@
 import { useMemo, useSyncExternalStore } from 'react'
-import { Client, ID } from '@appwrite.io/console'
+import { AppwriteException, Client, ID } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 export const ARTIFACT_EXTENSIONS = ['.ipa', '.aab'] as const
+
+const TOO_MANY_REQUESTS = 429
+
+const DISCARD_RETRY_DELAY_MS = 1_000
 
 export type ArtifactUploadStatus = 'uploading' | 'completed' | 'failed'
 
@@ -78,17 +82,49 @@ function serverSnapshot(): readonly ArtifactUpload[] {
   return NO_UPLOADS
 }
 
-function send(upload: ArtifactUpload, file: File, artifactId?: string): void {
+function remove(upload: ArtifactUpload, artifactId: string): Promise<void> {
+  return sdk
+    .forProject(upload.projectId)
+    .distribution.deleteArtifact({ appId: upload.appId, artifactId })
+    .then(() => undefined)
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds))
+}
+
+function discard(upload: ArtifactUpload, artifactId: string): Promise<void> {
+  return remove(upload, artifactId)
+    .catch((error: unknown) => {
+      if (
+        !(error instanceof AppwriteException) ||
+        error.code !== TOO_MANY_REQUESTS
+      ) {
+        throw error
+      }
+      return wait(DISCARD_RETRY_DELAY_MS).then(() => remove(upload, artifactId))
+    })
+    .catch(() => undefined)
+    .then(() => {
+      queueRefresh(upload, artifactId, false)
+      // A new snapshot wakes the subscribers that take the queued refreshes
+      publish([...uploads])
+    })
+}
+
+function send(
+  upload: ArtifactUpload,
+  file: File,
+  partialArtifactId?: string,
+): void {
   const attempt = Symbol(upload.id)
   attempts.set(upload.id, attempt)
   const current = () => attempts.get(upload.id) === attempt
 
-  sdk
-    .forProject(upload.projectId)
-    .distribution.createArtifact({
+  const create = () =>
+    sdk.forProject(upload.projectId).distribution.createArtifact({
       appId: upload.appId,
       file,
-      artifactId,
       onProgress: ({ $id, progress }) => {
         if (!current()) throw new Error('Artifact upload cancelled')
         if ($id && !find(upload.id)?.artifactId) {
@@ -100,8 +136,16 @@ function send(upload: ArtifactUpload, file: File, artifactId?: string): void {
         })
       },
     })
+
+  const created: Promise<{ $id: string } | null> = partialArtifactId
+    ? discard(upload, partialArtifactId).then(() =>
+        current() ? create() : null,
+      )
+    : create()
+
+  created
     .then((artifact) => {
-      if (!current()) return
+      if (!artifact || !current()) return
       attempts.delete(upload.id)
       files.delete(upload.id)
       queueRefresh(upload, artifact.$id, true)
@@ -157,6 +201,7 @@ export function retryArtifactUpload(id: string): void {
     status: 'uploading',
     progress: 0,
     error: undefined,
+    artifactId: undefined,
   })
   send(upload, file, upload.artifactId)
 }

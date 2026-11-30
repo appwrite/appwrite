@@ -1,11 +1,8 @@
+import type { Models } from '@appwrite.io/console'
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type {
-  DistributionArtifact,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import {
   artifactVersion,
   type TargetProgress,
@@ -29,10 +26,10 @@ type PublishReviewProps = {
   release: ReviewRelease
   releaseError: string | null
   branch: string
-  targets: DistributionTarget[]
+  targets: Models.DistributionTarget[]
   tracks: Record<string, string>
   sources: Record<string, TargetSource>
-  artifacts: Record<string, DistributionArtifact>
+  artifacts: Record<string, Models.DistributionArtifact>
   progress: Record<string, TargetProgress>
   running: boolean
   onRetry: (targetId: string) => void

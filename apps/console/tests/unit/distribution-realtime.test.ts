@@ -327,6 +327,43 @@ describe('targets', () => {
   })
 })
 
+describe('listings', () => {
+  test.each(['create', 'update', 'delete'])(
+    'a listing %s refetches the listings, the listing and the checks of its app',
+    async (action) => {
+      const listings = await observe(
+        ['distribution-listings', PROJECT, APP, 0, 25],
+        { total: 0, listings: [] },
+      )
+      const listing = await observe(
+        ['distribution-listing', PROJECT, APP, 'listing1'],
+        { $id: 'listing1' },
+      )
+      const otherListing = await observe(
+        ['distribution-listing', PROJECT, APP, 'listing2'],
+        { $id: 'listing2' },
+      )
+      const check = await observe(
+        ['distribution-check', PROJECT, APP, 'target1', null],
+        { ready: true, issues: [] },
+      )
+      const otherApp = await observe(
+        ['distribution-check', PROJECT, 'app2', 'target9', null],
+        { ready: true, issues: [] },
+      )
+
+      handle(childEvents('listings', 'listing1', action), row('listing1'))
+      await settle()
+
+      expect(listings.fetches()).toBe(2)
+      expect(listing.fetches()).toBe(2)
+      expect(otherListing.fetches()).toBe(1)
+      expect(check.fetches()).toBe(2)
+      expect(otherApp.fetches()).toBe(1)
+    },
+  )
+})
+
 describe('builds', () => {
   test('update merges into the detail, the pages, the latest build and the release builds', async () => {
     const build = row('build1', { status: 'building', targetId: 'target1' })

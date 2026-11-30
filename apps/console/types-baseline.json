@@ -966,9 +966,6 @@
   "src/lib/api-explorer/build-curl-command.ts": {
     "TS2358: The left-hand side of an 'instanceof' expression must be of type 'any', an object type or a type parameter.": 1
   },
-  "src/lib/appwrite/sdk.ts": {
-    "TS2339: Property 'location' does not exist on type 'never'.": 1
-  },
   "src/lib/assistant/speech-synthesis.ts": {
     "TS6133: 'activeUtterance' is declared but its value is never read.": 1
   },

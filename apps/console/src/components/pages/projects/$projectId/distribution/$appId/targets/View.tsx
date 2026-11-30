@@ -1,13 +1,9 @@
 import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
+import { DistributionPlatform } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import type {
-  DistributionConnection,
-  DistributionPlatform,
-  DistributionSigningIdentity,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
 import { canWriteDistributionApp } from '@/lib/console-access-checks'
 import { useT } from '@/lib/i18n/translate'
 import {
@@ -26,9 +22,9 @@ import {
 import { TargetCard } from '../../_components/TargetCard'
 
 export type TargetsInitialData = {
-  targets: DistributionTarget[]
-  connections: DistributionConnection[]
-  signingIdentities: DistributionSigningIdentity[]
+  targets: Models.DistributionTarget[]
+  connections: Models.DistributionConnection[]
+  signingIdentities: Models.DistributionSigningIdentity[]
 }
 
 type ViewProps = {
@@ -36,13 +32,14 @@ type ViewProps = {
 }
 
 const MISSING_TITLES: Record<DistributionPlatform, string> = {
-  ios: 'No iOS target',
-  android: 'No Android target',
+  [DistributionPlatform.Ios]: 'No iOS target',
+  [DistributionPlatform.Android]: 'No Android target',
 }
 
 const MISSING_DESCRIPTIONS: Record<DistributionPlatform, string> = {
-  ios: 'Add an iOS target to build this app and submit it to the App Store.',
-  android:
+  [DistributionPlatform.Ios]:
+    'Add an iOS target to build this app and submit it to the App Store.',
+  [DistributionPlatform.Android]:
     'Add an Android target to build this app and submit it to Google Play.',
 }
 
@@ -67,7 +64,7 @@ export function View({ initialData }: ViewProps = {}) {
 
   const [createOpen, setCreateOpen] = useState(false)
   const [createPlatform, setCreatePlatform] = useState<DistributionPlatform>(
-    missing[0] ?? 'ios',
+    missing[0] ?? DistributionPlatform.Ios,
   )
 
   const openCreate = (platform: DistributionPlatform) => {
