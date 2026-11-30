@@ -298,6 +298,7 @@ class Alerts extends Action
             $publisherForUsage?->enqueue(new UsageMessage(
                 project: $project,
                 metrics: (new UsageContext())
+                    ->setService('alerts')
                     ->setResourceType('monitor')
                     ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
                     ->setResourceInternalId((string) $monitor->getSequence())

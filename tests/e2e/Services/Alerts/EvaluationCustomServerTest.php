@@ -323,12 +323,13 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertEventually(function () use ($usage, $monitorId) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usage, [
                 'metrics' => [METRIC_ALERTS_FIRED, METRIC_ALERTS_RESOLVED],
-                'dimensions' => ['resourceType', 'resourceId'],
+                'dimensions' => ['service', 'resourceType', 'resourceId'],
                 'queries' => [Query::equal('resourceId', [$monitorId])->toString()],
             ]);
             $this->assertSame(200, $response['headers']['status-code']);
             $counts = [];
             foreach ($response['body']['metrics'] as $metric) {
+                $this->assertSame(['alerts'], \array_column($metric['points'], 'service'));
                 $this->assertSame(['monitor'], \array_column($metric['points'], 'resourceType'));
                 $counts[$metric['metric']] = (int) \array_sum(\array_column($metric['points'], 'value'));
             }
