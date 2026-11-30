@@ -185,15 +185,17 @@ function RepositoryRow({
   const installation = installations?.installations.find(
     (candidate) => candidate.$id === row.installationId,
   ) as { organization: string; organizationUrl?: string } | undefined
-  const url = resolved
-    ? getProviderRepositoryUrl({
-        provider: row.provider,
-        organizationUrl: installation?.organizationUrl,
-        installationOrganization: installation?.organization,
-        organization,
-        repositoryName: repositoryName.join('/'),
-      })
-    : null
+  // Until its installation is known, a self-hosted host is not.
+  const url =
+    resolved && installation
+      ? getProviderRepositoryUrl({
+          provider: row.provider,
+          organizationUrl: installation?.organizationUrl,
+          installationOrganization: installation?.organization,
+          organization,
+          repositoryName: repositoryName.join('/'),
+        })
+      : null
   const providerLabel = getKnownVcsProvider(row.provider)?.label ?? ''
   const repositoryId = row.repository?.$id
 
