@@ -127,15 +127,15 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryOrganizationKeys", SubQuery::Keys("teams"), 495, 498),
         sub("subQueryAccountKeys", SubQuery::Keys("users"), 510, 513),
         sub("subQueryRenditions", SubQuery::Renditions, 525, 528),
-        sub("subQueryCaptions", SubQuery::Captions, 547, 550),
+        sub("subQueryCaptions", SubQuery::Captions, 550, 553),
         sub(
             "subQueryRenditionSegments",
             SubQuery::Segments("videosRenditionsSegments", "renditionInternalId"),
-            565,
             568,
+            571,
         ),
-        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 579, 582),
-        sub("subQueryReportInsights", SubQuery::ReportInsights, 593, 596),
+        sub("subQueryCaptionSegments", SubQuery::Segments("videosCaptionsSegments", "captionInternalId"), 582, 585),
+        sub("subQueryReportInsights", SubQuery::ReportInsights, 596, 599),
     ]
 }
 
