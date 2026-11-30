@@ -76,6 +76,8 @@ const config: PlaywrightTestConfig = {
       // Smoke / read-only console specs only (exclude write database suites).
       testMatch:
         /console\.(?!mysql\.|postgres\.|tablesdb\.|documentsdb\.|vectorsdb\.|usage\.|mocked\.).*\.spec\.ts/,
+      // Read-only checks; each worker runs a file's beforeAll discovery itself.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
         storageState,
@@ -96,6 +98,8 @@ const config: PlaywrightTestConfig = {
       name: 'console-usage',
       dependencies: ['setup'],
       testMatch: /console\.usage\.spec\.ts/,
+      // The usage API is mocked; each worker discovers the project itself.
+      fullyParallel: true,
       use: {
         ...desktopChrome,
         storageState,
