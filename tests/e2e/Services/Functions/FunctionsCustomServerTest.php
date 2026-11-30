@@ -3222,14 +3222,14 @@ final class FunctionsCustomServerTest extends Scope
             'entrypoint' => 'index.js',
             'events' => [],
             'schedule' => '',
-            'timeout' => 30,
+            'timeout' => 5,
         ]);
         $this->setupDeployment($functionId, [
             'code' => $this->packageFunction('timeout'),
             'activate' => true,
         ]);
 
-        // The function sleeps for a minute, so the execution stays waiting until the 30 second timeout ends it.
+        // The function sleeps for a minute, so the execution stays waiting until the 5 second timeout ends it.
         $execution = $this->createExecution($functionId, [
             'async' => true,
         ]);
@@ -3270,6 +3270,12 @@ final class FunctionsCustomServerTest extends Scope
         ], $this->getHeaders()));
         $this->assertSame(400, $delete['headers']['status-code']);
         $this->assertSame('execution_in_progress', $delete['body']['type']);
+
+        // Let the run end at its 5 second timeout, so no execution is left running for the next tests.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->getExecution($functionId, $executionId);
+            $this->assertSame('failed', $execution['body']['status']);
+        }, 30_000, 500);
 
         $this->cleanupFunction($functionId);
     }
