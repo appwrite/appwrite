@@ -1,4 +1,8 @@
 import { describe, expect, test } from 'bun:test'
+import {
+  resolveInitDayRevealDate,
+  resolveInitDayUnlockDate,
+} from '@/lib/init/dates'
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { LAUNCH_EVENTS } from '@/lib/init/events'
 import { resolveInitBrowseDisplayCurrentDay } from '@/lib/init/init-event-browse'
@@ -104,6 +108,26 @@ describe('init default day', () => {
     )
     expect(applyInitEventVisibility(init4, { currentDay }).isRecapMode).toBe(
       true,
+    )
+  })
+})
+
+describe('init day reveal time', () => {
+  const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+
+  test("counts down to each day's launch event, not midnight", () => {
+    expect(resolveInitDayRevealDate(init5, 1).toISOString()).toBe(
+      '2026-11-30T17:00:00.000Z',
+    )
+    expect(resolveInitDayRevealDate(init5, 5).toISOString()).toBe(
+      '2026-12-04T17:00:00.000Z',
+    )
+  })
+
+  test('falls back to local midnight for a day without sessions', () => {
+    const noSessions = { startDate: init5.startDate, schedule: [] }
+    expect(resolveInitDayRevealDate(noSessions, 2).getTime()).toBe(
+      resolveInitDayUnlockDate(init5.startDate, 2).getTime(),
     )
   })
 })
