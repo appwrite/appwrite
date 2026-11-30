@@ -10,7 +10,6 @@ The file is read from each pull request's base branch, so a pull request can't c
 
 ```json
 {
-  "$schema": "https://hansi.codes/schema.json",
   "reviews": {
     "profile": "balanced",
     "baseBranches": ["main"],
@@ -26,7 +25,7 @@ The file is read from each pull request's base branch, so a pull request can't c
 }
 ```
 
-The `$schema` line is optional. It gives your editor autocompletion and a description of every setting. [Settings](#settings) lists every setting with its default.
+[Settings](#settings) lists every setting with its default.
 
 # Choose what gets reviewed {% #choose-what-gets-reviewed %}
 
