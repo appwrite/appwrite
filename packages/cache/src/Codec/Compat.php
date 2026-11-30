@@ -20,10 +20,10 @@ final class Compat implements Codec
     /** igbinary's header: a NUL byte and the format version, currently 2. */
     private const string IGBINARY_MAGIC = "\x00\x00\x00\x02";
 
-    private readonly Codec $json;
-    private ?Codec $igbinary;
+    private readonly Json $json;
+    private ?Igbinary $igbinary;
 
-    public function __construct(private readonly Codec $writer = new Json())
+    public function __construct(private readonly Json|Igbinary $writer = new Json())
     {
         $this->json = $writer instanceof Json ? $writer : new Json();
         $this->igbinary = $writer instanceof Igbinary ? $writer : null;
