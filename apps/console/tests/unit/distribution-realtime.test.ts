@@ -1170,6 +1170,49 @@ describe('submissions', () => {
     expect(release.fetches()).toBe(2)
   })
 
+  test('update during a fetch refetches so the older answer cannot overwrite it', async () => {
+    const queryKey = [
+      'distribution-submissions',
+      PROJECT,
+      APP,
+      'release',
+      'release1',
+    ]
+    let stored = [row('submission1', { status: 'reviewing' })]
+    let fetches = 0
+    let answer: (() => void) | undefined
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: async () => {
+        fetches++
+        const rows = stored
+        if (fetches === 2) {
+          await new Promise<void>((resolve) => {
+            answer = resolve
+          })
+        }
+        return rows
+      },
+    })
+    unsubscribes.push(observer.subscribe(() => {}))
+    await settle()
+    void queryClient.invalidateQueries({ queryKey })
+    for (let attempt = 0; attempt < 50 && !answer; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+
+    stored = [row('submission1', { status: 'canceled' })]
+    handle(childEvents('submissions', 'submission1', 'update'), {
+      $id: 'submission1',
+      status: 'canceled',
+    })
+    answer?.()
+    await settle()
+
+    expect(cached(queryKey)).toEqual(stored)
+    expect(fetches).toBe(3)
+  })
+
   test('without a release id every release of the app is refreshed', async () => {
     const release = await observe(
       ['distribution-release', PROJECT, APP, 'release1'],

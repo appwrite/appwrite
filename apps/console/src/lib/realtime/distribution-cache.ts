@@ -193,6 +193,9 @@ function mergeDocument(
     merged = true
     return { ...old, ...document }
   })
+  // A fetch already in flight may have been answered before this change and
+  // would overwrite it, so restart it.
+  void queryClient.invalidateQueries({ queryKey, fetchStatus: 'fetching' })
   return merged
 }
 
