@@ -201,14 +201,10 @@ export function BuyDomainCheckout({
   const { organization } = useOrganizationById(orgId)
   const { paymentMethods: accountPaymentMethods } = usePaymentMethods()
   // Another member may have added the org's cards, so they are not in this account's list.
-  const { paymentMethod: primaryPaymentMethod } = useOrganizationPaymentMethod(
-    orgId,
-    organization?.paymentMethodId,
-  )
-  const { paymentMethod: backupPaymentMethod } = useOrganizationPaymentMethod(
-    orgId,
-    organization?.backupPaymentMethodId,
-  )
+  const { paymentMethod: primaryPaymentMethod, isLoading: primaryLoading } =
+    useOrganizationPaymentMethod(orgId, organization?.paymentMethodId)
+  const { paymentMethod: backupPaymentMethod, isLoading: backupLoading } =
+    useOrganizationPaymentMethod(orgId, organization?.backupPaymentMethodId)
   const paymentMethods = useMemo(() => {
     const orgMethods = [primaryPaymentMethod, backupPaymentMethod].filter(
       (pm): pm is Models.PaymentMethod => !!pm,
@@ -262,6 +258,8 @@ export function BuyDomainCheckout({
 
   // Pick a valid payment method once methods load (org default or first completed).
   useEffect(() => {
+    // Wait for the org's cards so an account card is not picked before the org primary arrives.
+    if (primaryLoading || backupLoading) return
     if (completedPaymentMethods.length === 0) return
     setPaymentMethodId((prev) => {
       if (prev && completedPaymentMethods.some((p) => p.$id === prev))
@@ -273,6 +271,8 @@ export function BuyDomainCheckout({
       return completedPaymentMethods[0].$id
     })
   }, [
+    primaryLoading,
+    backupLoading,
     completedPaymentMethods,
     organization?.paymentMethodId,
     organization?.backupPaymentMethodId,
@@ -331,9 +331,7 @@ export function BuyDomainCheckout({
         organizationId: orgId,
       })
       if (finalized.status !== DomainPurchaseStatus.Succeeded) {
-        throw new Error(
-          t('Purchase could not be completed. Please try again.'),
-        )
+        throw new Error(t('Purchase could not be completed. Please try again.'))
       }
       return { kind: 'done' as const, domainId: finalized.domainId }
     },
@@ -412,7 +410,9 @@ export function BuyDomainCheckout({
             {t('Complete registration')}
           </h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {t('Registrant details must match your domain registry requirements.')}
+            {t(
+              'Registrant details must match your domain registry requirements.',
+            )}
           </p>
           {isDomainLimitReached ? (
             <p className="mt-2 text-[12px] text-amber-600 dark:text-amber-400">
