@@ -4217,6 +4217,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-lock"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "rustix",
+ "thiserror 2.0.21",
+ "utopia-async",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-php-std"
 version = "0.1.0"
 dependencies = [
