@@ -384,6 +384,8 @@ impl Relationships {
                 let chunk_size = self.relation_query_chunk_size(db);
 
                 if !removed.is_empty() {
+                    self.authorize_unlink(db, related_collection, &removed).await?;
+
                     for chunk in removed.chunks(chunk_size) {
                         db.authorization()
                             .skip(db.skip_relationships(db.update_documents(

@@ -10,6 +10,7 @@ use crate::document::{self, Document};
 use crate::error::{Error, Result};
 use crate::permission::PermissionType;
 use crate::query::Query;
+use crate::relationship::RelationshipType;
 use crate::validator::authorization::Input;
 use crate::value::{self, Ext, Value};
 
@@ -129,12 +130,15 @@ impl Relationships {
                     };
                 }
 
+                let mut kept: Vec<String> = Vec::new();
                 for related in related_values(&value)? {
                     match related {
                         Related::Id(id) => {
                             self.authorize_link_by_id(db, &related_collection, &id, &linked, writes, resolve).await?;
+                            kept.push(id);
                         }
                         Related::Document(related) => {
+                            kept.push(related.id().to_owned());
                             self.authorize_related_document(
                                 db,
                                 collection,
@@ -148,6 +152,30 @@ impl Relationships {
                             .await?;
                         }
                     }
+                }
+
+                // Unlinking a one-to-many child writes the child's own key, so it needs what the
+                // write's authorize_unlink() checks
+                let scalar_operator = matches!(
+                    document.get(key),
+                    Some(Value::Ext(Ext::Operator(operator))) if !operator.is_array_operation()
+                );
+                if writes
+                    && !scalar_operator
+                    && matches!(relationship.kind, RelationshipType::OneToMany | RelationshipType::ManyToOne)
+                {
+                    let mut unstaged = Vec::new();
+                    for removed in linked.iter().filter(|id| !kept.contains(id)) {
+                        match resolve.and_then(|resolve| resolve(related_collection.id(), removed)) {
+                            None => unstaged.push(removed.clone()),
+                            Some(staged) if !staged.is_empty() => {
+                                self.authorize_link(db, &related_collection, &staged)?;
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                    // Stored children are read in chunks, as the write reads them
+                    self.authorize_unlink(db, &related_collection, &unstaged).await?;
                 }
             }
             Ok(())
