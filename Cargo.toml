@@ -42,6 +42,7 @@ utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
 utopia-validators = { path = "crates/utopia/validators", version = "0.1.0" }
@@ -184,6 +185,8 @@ tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"
+# Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
+brotli = { version = "9", default-features = false, features = ["std"] }
 
 # utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
 # num-integer, openssl) and passkeys' P-256 signatures (p256).
