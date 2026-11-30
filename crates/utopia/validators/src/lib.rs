@@ -45,6 +45,7 @@
 
 mod compose;
 mod network;
+pub mod object;
 mod scalar;
 mod text;
 mod validator;
