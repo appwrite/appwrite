@@ -10,7 +10,7 @@
 #                           packages/<name>, so PHP runs the Rust implementation.
 [workspace]
 resolver = "3"
-members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+members = ["crates/utopia/*", "crates/tools/*", "crates/extension"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,9 +23,6 @@ publish = true
 
 [workspace.dependencies]
 # The version is what a published crate asks crates.io for; this checkout uses the path.
-# Appwrite's Rust services (crates/appwrite), not published.
-appwrite-core = { path = "crates/appwrite/core" }
-appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
@@ -186,15 +183,10 @@ base64 = "0.22"
 time = "0.3"
 tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
 
-# AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
-# writes with OpenSSL.
-aes-gcm = "0.10"
-# HMAC for appwrite-core's JWTs and utopia-abuse's keys.
+# HMAC for utopia-abuse's keys and utopia-auth's JWTs.
 hmac = "0.12"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
-# Logging for the appwrite-rust server.
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 
 # utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
 # num-integer, openssl) and passkeys' P-256 signatures (p256).
