@@ -4162,7 +4162,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes 0.8.4",
  "getrandom 0.3.4",
@@ -4347,7 +4347,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-emails"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
@@ -4439,7 +4439,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "blake2",
@@ -4478,7 +4478,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-query"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "md-5 0.10.6",
  "thiserror 2.0.21",
@@ -4560,7 +4560,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-validators"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",

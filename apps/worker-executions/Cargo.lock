@@ -2084,7 +2084,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-php-std"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake2",
  "blowfish",
@@ -2112,7 +2112,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-query"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "md-5",
  "thiserror",
@@ -2150,7 +2150,7 @@ dependencies = [
 
 [[package]]
 name = "utopia-validators"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "utopia-php-std",
 ]
