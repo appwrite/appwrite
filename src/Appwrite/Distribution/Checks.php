@@ -16,7 +16,8 @@ use Utopia\Distribution\Issue;
 /**
  * Preflight for a target: whether its track, connection, store app, signing identity
  * and, given an artifact, the artifact and its version would let a build or submission
- * go through. Store errors other than rejections (rate limits, outages, malformed
+ * go through. A store app that another submission or check holds is not called and is
+ * reported as busy. Store errors other than rejections (rate limits, outages, malformed
  * requests) are not issues and propagate to the caller.
  *
  * @phpstan-type CheckIssue array{code: string, severity: string, platform: string, field: string, message: string, remediation: string, manualActionRequired: bool}
@@ -44,7 +45,7 @@ readonly class Checks
     /**
      * @return array{ready: bool, issues: list<CheckIssue>}
      */
-    public function run(Document $app, Document $target, string $track, ?Document $artifact = null, bool $store = true): array
+    public function run(Document $app, Document $target, string $track, ?Document $artifact = null, bool $store = true, bool $contended = false): array
     {
         $platform = (string) $target->getAttribute('platform', '');
         $this->track($platform, $track);
@@ -52,8 +53,10 @@ readonly class Checks
         $connection = $this->connectionOf($target);
         $issues = $this->connection($connection, $platform);
 
-        if ($issues === [] && $store && !Submissions::isContended($this->dbForProject, $connection, (string) $target->getAttribute('identifier', ''))) {
-            $issues = $this->store($connection, $target, $platform, $artifact);
+        if ($issues === [] && $store) {
+            $issues = $contended || Submissions::isContended($this->dbForProject, $connection, (string) $target->getAttribute('identifier', ''))
+                ? [$this->busy($platform)]
+                : $this->store($connection, $target, $platform, $artifact);
         }
 
         if ($artifact !== null) {
@@ -273,6 +276,21 @@ readonly class Checks
             $unauthorized->getMessage(),
             'Grant the key of the connection a role that can manage the app and its releases in the store console.',
             manual: true,
+        );
+    }
+
+    /**
+     * @return CheckIssue
+     */
+    private function busy(string $platform): array
+    {
+        return $this->issue(
+            Code::StoreBusy,
+            $platform,
+            '',
+            'Another submission or check is calling the store app of this connection, so the store was not checked.',
+            'Run the check again once the other submission or check has finished its store call or closed its edit.',
+            severity: Severity::Warning,
         );
     }
 

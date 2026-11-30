@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Distribution;
 
+use Appwrite\ID;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -34,6 +35,17 @@ final class SubmissionsCustomServerTest extends Scope
         $prepared = $this->prepareGoogleRelease(self::PUBLISHED);
         $appId = $prepared['appId'];
         $before = $this->googleUploads($prepared['identifier']);
+        $releaseEvent = "distributionApps.{$appId}.releases.{$prepared['releaseId']}.update";
+
+        $webhook = $this->client->call(Client::METHOD_POST, '/webhooks', $this->headers(), [
+            'webhookId' => ID::unique(),
+            'name' => 'Release updates',
+            'events' => [$releaseEvent],
+            'url' => 'http://request-catcher-webhook:5000/',
+            'tls' => false,
+        ]);
+        $this->assertSame(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
 
         $created = $this->createSubmission($appId, [
             'releaseId' => $prepared['releaseId'],
@@ -67,6 +79,14 @@ final class SubmissionsCustomServerTest extends Scope
         $release = $this->getRelease($appId, $prepared['releaseId']);
         $this->assertSame(200, $release['headers']['status-code']);
         $this->assertSame('active', $release['body']['status'], 'A release published only on an internal track stays active.');
+
+        $delivery = $this->getLastRequestForProject($this->getProject()['$id'], queryParams: [
+            'header_X-Appwrite-Webhook-Id' => $webhookId,
+        ], maxAttempts: 30, probe: function (array $request) use ($releaseEvent): void {
+            $this->assertContains($releaseEvent, \explode(',', $request['headers']['X-Appwrite-Webhook-Events'] ?? ''));
+        });
+        $this->assertSame('active', $delivery['data']['status'], 'Creating the first submission announces the draft release becoming active.');
+        $this->client->call(Client::METHOD_DELETE, '/webhooks/' . $webhookId, $this->headers());
 
         $after = $this->googleUploads($prepared['identifier']);
         $this->assertSame($before['sessions'] + 1, $after['sessions']);

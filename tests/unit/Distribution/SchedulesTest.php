@@ -73,6 +73,18 @@ final class SchedulesTest extends TestCase
         $this->assertCount(4, $this->rows());
     }
 
+    public function testActiveFollowsTheRowOfTheResource(): void
+    {
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $this->artifact(), 1);
+        $this->assertTrue($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'artifact1'));
+
+        $this->schedules->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1');
+        $this->assertFalse($this->schedules->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'artifact1'));
+    }
+
     public function testStopDeactivatesTheRowAndMovesItsMarker(): void
     {
         $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $this->artifact(), 1);
@@ -95,6 +107,55 @@ final class SchedulesTest extends TestCase
 
         $this->assertTrue($this->rows()[0]->getAttribute('active'));
         $this->assertCount(1, $this->rows());
+    }
+
+    public function testEnsureCreatesAMissingRow(): void
+    {
+        $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+
+        $rows = $this->rows();
+        $this->assertCount(1, $rows);
+        $this->assertSame(2, $rows[0]->getAttribute('interval'));
+        $this->assertTrue($rows[0]->getAttribute('active'));
+    }
+
+    public function testEnsureLeavesAnActiveRowAtTheSameIntervalAlone(): void
+    {
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+        $this->stale();
+
+        $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+
+        $rows = $this->rows();
+        $this->assertCount(1, $rows);
+        $this->assertSame(self::STALE, $rows[0]->getAttribute('resourceUpdatedAt'), 'the scheduler is not resynced');
+    }
+
+    public function testEnsureReactivatesAStoppedRow(): void
+    {
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+        $this->schedules->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, 'artifact1');
+        $this->stale();
+
+        $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+
+        $rows = $this->rows();
+        $this->assertCount(1, $rows);
+        $this->assertTrue($rows[0]->getAttribute('active'));
+        $this->assertNotSame(self::STALE, $rows[0]->getAttribute('resourceUpdatedAt'));
+    }
+
+    public function testEnsureMovesARowAtAnotherInterval(): void
+    {
+        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 2);
+        $this->stale();
+
+        $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $this->artifact(), 15);
+
+        $rows = $this->rows();
+        $this->assertCount(1, $rows);
+        $this->assertSame(15, $rows[0]->getAttribute('interval'));
+        $this->assertNotSame(self::STALE, $rows[0]->getAttribute('resourceUpdatedAt'));
     }
 
     private function artifact(): Document

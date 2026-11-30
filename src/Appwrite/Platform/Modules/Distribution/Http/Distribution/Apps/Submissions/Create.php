@@ -129,18 +129,6 @@ class Create extends Action
         $version = $this->getVersion($artifact, $platform);
         $key = $key ?: "{$target->getId()}:{$track}:" . ($version ?: $artifact->getId());
 
-        $existing = $this->getExisting($dbForProject, $app, $key);
-
-        if (!$existing->isEmpty()) {
-            $queueForEvents->reset();
-            $response->dynamic($existing, Response::MODEL_DISTRIBUTION_SUBMISSION);
-            return;
-        }
-
-        if ($version !== '') {
-            $this->assertVersion($dbForProject, $app, $target, $artifact, $platform, $track, $version);
-        }
-
         $submissions = new Submissions(
             $dbForProject,
             $project,
@@ -149,6 +137,19 @@ class Create extends Action
             $deviceForDistribution,
             $publisherForDistributionSubmissions,
         );
+
+        $existing = $this->getExisting($dbForProject, $app, $key);
+
+        if (!$existing->isEmpty()) {
+            $submissions->schedule($existing);
+            $queueForEvents->reset();
+            $response->dynamic($existing, Response::MODEL_DISTRIBUTION_SUBMISSION);
+            return;
+        }
+
+        if ($version !== '') {
+            $this->assertVersion($dbForProject, $app, $target, $artifact, $platform, $track, $version);
+        }
 
         $submission = $submissions->create($app, $release, $target, $artifact, $track, $automatic, $key);
 
