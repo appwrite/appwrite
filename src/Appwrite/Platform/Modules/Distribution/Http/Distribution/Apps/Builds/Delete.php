@@ -119,8 +119,10 @@ class Delete extends Action
                     throw new Exception(Exception::DISTRIBUTION_BUILD_NOT_FOUND);
                 }
 
-                if (!\in_array($build->getAttribute('status', ''), Builds::TERMINAL, true)) {
-                    $build = $distributionBuilds->abort($build);
+                try {
+                    $build = $distributionBuilds->discard($build);
+                } catch (\Throwable) {
+                    throw new Exception(Exception::GENERAL_SERVER_ERROR, 'The build job could not be stopped. Try again.');
                 }
 
                 $settled = $this->settle($dbForProject, $project, $app, $build, $usage, $publisherForUsage);
