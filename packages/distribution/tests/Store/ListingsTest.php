@@ -858,6 +858,55 @@ final class ListingsTest extends TestCase
         $this->assertGoogleImage($requests[5], 'phone-2.png');
     }
 
+    public function testGoogleListingKeepsImagesWithTheSameAttestation(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-attested'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateNotAiGenerated'],
+            $this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'),
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+        $this->assertSame(['POST', 'POST', 'GET', 'POST'], $this->googleMethods($transport->requests()));
+    }
+
+    public function testGoogleListingReuploadsImagesWhoseAttestationChanged(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-attested'),
+            Transport::fixture('Google/images-deleted'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateNotAiGenerated'],
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'), 'aiGeneratedState' => 'aiGeneratedStateAiGeneratedDeveloperAttested'],
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+
+        $phone = self::GOOGLE_LISTING . '/' . self::GOOGLE_PHONE;
+        $upload = self::GOOGLE_UPLOAD . '/' . self::GOOGLE_PHONE . '?uploadType=media';
+        $requests = $transport->requests();
+        $this->assertSame(['POST', 'POST', 'GET', 'DELETE', 'POST', 'POST', 'POST'], $this->googleMethods($requests));
+        $this->assertSame([
+            $phone,
+            $phone,
+            $upload . '&aiGeneratedState=aiGeneratedStateNotAiGenerated',
+            $upload . '&aiGeneratedState=aiGeneratedStateAiGeneratedDeveloperAttested',
+        ], $this->googleUris(\array_slice($requests, 2, 4)));
+    }
+
     public function testGoogleListingCommitInReviewThrowsConflictAndDiscardsEdit(): void
     {
         $transport = new Transport(

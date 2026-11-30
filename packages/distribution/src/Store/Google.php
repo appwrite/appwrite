@@ -127,6 +127,8 @@ class Google extends Store
 
     private const string IMAGE = 'image/*';
 
+    private const string AI_GENERATED_STATE_UNSPECIFIED = 'aiGeneratedStateUnspecified';
+
     private const array LISTING_FIELDS = [
         Listing::FIELD_NAME => 'title',
         Listing::FIELD_SHORT_DESCRIPTION => 'shortDescription',
@@ -1195,12 +1197,22 @@ class Google extends Store
         $current = [];
         foreach ($this->list($this->call($this->factory->createRequest(Method::GET, $uri)), 'images') as $image) {
             $sha256 = \is_array($image) ? ($image['sha256'] ?? null) : null;
-            $current[] = \is_string($sha256) ? strtolower($sha256) : '';
+            $state = \is_array($image) ? ($image['aiGeneratedState'] ?? null) : null;
+            $current[] = [
+                \is_string($sha256) ? strtolower($sha256) : '',
+                \is_string($state) ? $state : self::AI_GENERATED_STATE_UNSPECIFIED,
+            ];
         }
 
-        $digests = array_map(static fn (array $screenshot): string => strtolower($screenshot['digest']), $screenshots);
+        $wanted = [];
+        foreach ($screenshots as $index => $screenshot) {
+            $wanted[] = [
+                strtolower($screenshot['digest']),
+                $screenshot['aiGeneratedState'] ?? $current[$index][1] ?? self::AI_GENERATED_STATE_UNSPECIFIED,
+            ];
+        }
 
-        if ($current === $digests) {
+        if ($current === $wanted) {
             return;
         }
 
