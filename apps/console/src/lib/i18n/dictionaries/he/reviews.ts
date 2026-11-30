@@ -285,26 +285,34 @@ export const heReviewsDictionary: Record<string, string> = {
     'ממצאים מועילים הם החלק מהממצאים שהוכרעו שתוקנו ולא נדחו; ממצאים שעדיין פתוחים אינם נספרים לאף צד.',
 
   // Integration
-  'Use Review from your coding agent': 'שימוש ב-Review מסוכן הקוד שלכם',
-  'Install the Appwrite plugin in your coding agent. Its review skills read the review on a pull request, fix the findings until it grades Tier S, and teach the reviewer rules for later reviews.':
-    'התקינו את התוסף של Appwrite בסוכן הקוד שלכם. ה-Skills של הסקירה קוראים את הסקירה של בקשת משיכה, מתקנים את הממצאים עד שהיא מקבלת דירוג Tier S, ומלמדים את הסוקר כללים לסקירות הבאות.',
-  'In Codex, run /plugins, open the OpenAI Curated marketplace, and install Appwrite. Or install it from the terminal:':
-    'ב-Codex, הריצו ‎/plugins, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite. או התקינו אותו מהטרמינל:',
+  'Coding agents': 'סוכני קוד',
+  'Install the Appwrite plugin to give your coding agent the review skills. It can then read the review on a pull request, fix the findings, and teach the reviewer rules for later reviews.':
+    'התקינו את התוסף של Appwrite כדי לתת לסוכן הקוד שלכם את ה-Skills של הסקירה. כך הוא יכול לקרוא את הסקירה של בקשת משיכה, לתקן את הממצאים וללמד את הסוקר כללים לסקירות הבאות.',
+  'The skills work through GitHub, so the repository needs review turned on in':
+    'ה-Skills עובדים דרך GitHub, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
+  'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
+    'או הריצו ‎/plugins ב-Codex, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite.',
   'Install the Appwrite plugin from the Cursor Marketplace.':
     'התקינו את התוסף של Appwrite מה-Cursor Marketplace.',
   'Open Cursor Marketplace': 'פתיחת Cursor Marketplace',
-  'Any agent that loads skills can use them. Install one skill without a plugin:':
-    'כל סוכן שטוען Skills יכול להשתמש בהם. התקינו Skill אחד בלי תוסף:',
-  'Replace appwrite-review-loop with any skill below. The skills use git and the GitHub CLI; another GitHub client is fine when that is what the environment has.':
-    'החליפו את appwrite-review-loop בכל Skill מהרשימה למטה. ה-Skills משתמשים ב-git וב-GitHub CLI; לקוח GitHub אחר מתאים גם הוא אם זה מה שקיים בסביבה.',
-  'Pass a pull request number to work on that one. Otherwise a skill uses the pull request of the current branch. Each review the loop requests uses this project’s review credits, and it stops after 5 rounds.':
-    'העבירו מספר של בקשת משיכה כדי לעבוד עליה. אחרת ה-Skill משתמש בבקשת המשיכה של הענף הנוכחי. כל סקירה שהלולאה מבקשת משתמשת בקרדיטים לסקירה של הפרויקט הזה, והיא נעצרת אחרי 5 סבבים.',
-  'The repository needs review turned on in':
-    'במאגר צריכה להיות סקירה מופעלת ב-',
+  'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
+    'מתקין Skill אחד בלי תוסף. החליפו את appwrite-review-loop בכל Skill מהרשימה למטה.',
+  'Skills in the docs': 'Skills בתיעוד',
+  'Open your coding agent on a branch with a pull request and ask:':
+    'פתחו את סוכן הקוד בענף שיש לו בקשת משיכה ושאלו:',
+  'What does the review say about my pull request?':
+    'מה הסקירה אומרת על בקשת המשיכה שלי?',
+  'Fix my pull request until the review grades it Tier S.':
+    'תקן את בקשת המשיכה שלי עד שהסקירה תדרג אותה Tier S.',
+  'Tell the reviewer to stop flagging missing comments on private methods.':
+    'תגיד לסוקר להפסיק לסמן הערות חסרות במתודות פרטיות.',
+  'A skill works on the pull request of the current branch, or on the one whose number you pass. Each review it requests uses this project’s review credits.':
+    'Skill עובד על בקשת המשיכה של הענף הנוכחי, או על זו שאת מספרה העברתם. כל סקירה שהוא מבקש משתמשת בקרדיטים לסקירה של הפרויקט הזה.',
+  Skill: 'Skill',
   'Reads the current tier, the open findings, and the comments the review filtered out. It does not start a review.':
     'קורא את הדירוג הנוכחי, את הממצאים הפתוחים ואת ההערות שהסקירה סיננה. הוא לא מתחיל סקירה.',
-  'Fixes the pull request until the review grades it Tier S and no findings are left open.':
-    'מתקן את בקשת המשיכה עד שהסקירה מדרגת אותה Tier S ולא נשארים ממצאים פתוחים.',
+  'Fixes the pull request until the review grades it Tier S and no findings are left open. It stops after 5 rounds.':
+    'מתקן את בקשת המשיכה עד שהסקירה מדרגת אותה Tier S ולא נשארים ממצאים פתוחים. הוא נעצר אחרי 5 סבבים.',
   'Replies on a finding with a lasting rule, so later reviews of the repository follow it.':
     'משיב על ממצא עם כלל קבוע, כך שסקירות הבאות של המאגר פועלות לפיו.',
   'Writes the repository’s review config and opens a pull request onto the base branch.':

@@ -338,12 +338,16 @@ test.describe('reviews', () => {
     })
     await expect(page).toHaveURL(/\/reviews\/integration/)
     await expect(
-      page.getByRole('heading', { name: 'Use Review from your coding agent' }),
+      page.getByRole('heading', { name: 'Coding agents' }),
     ).toBeVisible()
-    for (const tool of ['Claude Code', 'Codex', 'Cursor', 'Others']) {
-      await expect(page.getByRole('heading', { name: tool })).toBeVisible()
-    }
-    await expect(page.getByText('appwrite-review-loop').first()).toBeVisible()
+    await expect(
+      page.getByText('claude plugin install appwrite@claude-plugins-official'),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('cell', { name: 'appwrite-review-loop', exact: true }),
+    ).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Cursor' }).click()
     await expect(
       page.getByRole('link', { name: 'Open Cursor Marketplace' }),
     ).toHaveAttribute('href', 'https://cursor.com/marketplace/appwrite')
