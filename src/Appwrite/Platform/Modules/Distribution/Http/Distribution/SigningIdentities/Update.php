@@ -2,7 +2,6 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\SigningIdentities;
 
-use Appwrite\Distribution\Signing\Mode;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action;
@@ -44,7 +43,7 @@ class Update extends Action
                 group: 'signingIdentities',
                 name: 'updateSigningIdentity',
                 description: <<<EOT
-                Update a signing identity's name. Set rotate to true to replace the certificate of a managed identity; imported identities cannot be rotated.
+                Update a signing identity's name. Certificate rotation is not available yet, so a request with rotate set to true is refused.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -58,7 +57,7 @@ class Update extends Action
             ))
             ->param('signingIdentityId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Signing identity ID.', false, ['dbForProject'])
             ->param('name', null, new Nullable(new Text(128)), 'Signing identity name. Max length: 128 chars.', true)
-            ->param('rotate', false, new Boolean(), 'Replace the certificate of a managed identity.', true)
+            ->param('rotate', false, new Boolean(), 'Replace the certificate of a managed identity. Not available yet.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
@@ -79,8 +78,8 @@ class Update extends Action
             throw new Exception(Exception::DISTRIBUTION_SIGNING_IDENTITY_NOT_FOUND);
         }
 
-        if ($rotate && $signingIdentity->getAttribute('mode') !== Mode::Managed->value) {
-            throw new Exception(Exception::DISTRIBUTION_SIGNING_IDENTITY_INVALID, 'Only managed signing identities can be rotated.');
+        if ($rotate) {
+            throw new Exception(Exception::DISTRIBUTION_SIGNING_IDENTITY_INVALID, 'Signing identities cannot be rotated yet.');
         }
 
         if ($name === null) {

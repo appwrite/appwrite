@@ -156,6 +156,6 @@ class Update extends Action
     private function isReleasedToGoogle(Document $submission): bool
     {
         return $submission->getAttribute('provider') === Provider::Google->value
-            && \in_array($submission->getAttribute('step'), self::RELEASED, true);
+            && (\in_array($submission->getAttribute('step'), self::RELEASED, true) || Submissions::isReleasing($submission));
     }
 }
