@@ -95,6 +95,9 @@ impl Worker {
                 });
                 match open.batch.add(&delivery) {
                     Ok(()) => {
+                        // The batch has what it needs; the parsed payload, many times the
+                        // message's size, would otherwise be held until the write.
+                        delivery.envelope.payload = serde_json::Value::Null;
                         delivery.received = std::time::Instant::now();
                         self.metrics.received(delivery.envelope.timestamp, delivery.size);
                         open.deliveries.push(delivery);
