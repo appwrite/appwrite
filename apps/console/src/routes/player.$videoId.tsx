@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { View } from '@/components/pages/player/View'
-import { setProjectRegion } from '@/lib/appwrite/sdk'
+import { setProjectRegionHint } from '@/lib/appwrite/sdk'
 import {
   videoQueryOptions,
   videoRenditionsQueryOptions,
@@ -47,8 +47,11 @@ export const Route = createFileRoute('/player/$videoId')({
     if (!projectId) return
     // Before the first request. The SDK picks the API host when a call is
     // made, and a manifest's segments are fetched from the host it came from.
+    // A hint, not a registered region: anyone can write this link, so it must
+    // not replace the region of a project this tab has loaded, nor stand in
+    // for loading it.
     const region = parseEmbedPlayerRegion(search.get('region'))
-    if (region) setProjectRegion(projectId, region)
+    if (region) setProjectRegionHint(projectId, region)
     const { videoId } = params
     const { queryClient } = context
     // Start the fetch without blocking first paint. The black player frame
