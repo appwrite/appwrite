@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "708f779a86a29a53ee7c71e5a2c521fc",
+    "content-hash": "12ed1ba3a92a72d3668bf32fcd4d52ff",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.2.5",
+            "version": "10.3.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "84bf247bdc008c891217102cec6875fd092fdeec"
+                "reference": "447270c89408f7d332790805a079f31f7cd139c0"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/84bf247bdc008c891217102cec6875fd092fdeec",
-                "reference": "84bf247bdc008c891217102cec6875fd092fdeec",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/447270c89408f7d332790805a079f31f7cd139c0",
+                "reference": "447270c89408f7d332790805a079f31f7cd139c0",
                 "shasum": ""
             },
             "require": {
@@ -4435,7 +4435,7 @@
                 "utopia-php/console": "^0.1 || ^0.2",
                 "utopia-php/mongo": "^1.5.4",
                 "utopia-php/pools": "^2.0",
-                "utopia-php/query": "^0.7.2",
+                "utopia-php/query": "^0.8.0 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
             },
             "require-dev": {
@@ -4479,9 +4479,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.2.5"
+                "source": "https://github.com/utopia-php/database/tree/10.3.3"
             },
-            "time": "2026-11-24T11:20:21+00:00"
+            "time": "2026-11-30T14:05:24+00:00",
+            "published-time": "2026-11-30T14:12:27+00:00"
         },
         {
             "name": "utopia-php/mongo",
@@ -7779,5 +7780,5 @@
     "platform-dev": {
         "ext-fileinfo": "*"
     },
-    "plugin-api-version": "2.9.0"
+    "plugin-api-version": "2.11.0"
 }

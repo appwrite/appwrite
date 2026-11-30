@@ -78,7 +78,26 @@ fn stub(definition: Document, documents: Vec<Document>) -> Arc<StubAdapter> {
         Call::GetDocument { collection: c, id: doc, .. } if c.id() == id => {
             Some(Reply::Document(documents.iter().find(|d| d.id() == doc).cloned().unwrap_or_default()))
         }
-        Call::Find { .. } => Some(Reply::Documents(documents.clone())),
+        Call::Find { queries, .. } => {
+            // As an adapter does, a `$id` equality only finds the documents it names
+            let ids: Option<Vec<String>> =
+                queries.iter().find(|q| q.method() == utopia_query::Method::Equal && q.attribute() == "$id").map(|q| {
+                    q.values()
+                        .values()
+                        .filter_map(|v| match v {
+                            utopia_query::Value::Str(s) => s.as_str().map(str::to_owned),
+                            _ => None,
+                        })
+                        .collect()
+                });
+            Some(Reply::Documents(
+                documents
+                    .iter()
+                    .filter(|d| ids.as_ref().is_none_or(|ids| ids.iter().any(|id| id == d.id())))
+                    .cloned()
+                    .collect(),
+            ))
+        }
         _ => None,
     });
     adapter
