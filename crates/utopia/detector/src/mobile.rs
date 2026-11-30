@@ -207,6 +207,12 @@ impl Input {
 /// PHP: `Mobile::QUOTES`.
 pub const QUOTES: [&str; 2] = ["'", "\""];
 
+/// What opens a Groovy dollar-slashy string, `$/https://example.com/$`.
+const DOLLAR_SLASHY_OPEN: &[u8] = b"$/";
+
+/// What closes a Groovy dollar-slashy string.
+const DOLLAR_SLASHY_CLOSE: &[u8] = b"/$";
+
 /// The markers that start a Gradle or TOML line comment.
 ///
 /// PHP: `Mobile::LINE_COMMENTS`.
@@ -263,10 +269,12 @@ pub fn statements(script: &[u8]) -> Vec<Vec<u8>> {
 /// The code of `line` outside comments, `commented` saying whether a block
 /// comment is open where the line starts and, after, where it ends. A quote
 /// opens a string that the same quote closes on that line, a backslash
-/// escaping the byte after it; comment markers inside it are text.
+/// escaping the byte after it; a Groovy dollar-slashy string runs from `$/`
+/// to `/$`, a `$` escaping the byte after it. Comment markers inside a string
+/// are text.
 fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
     let mut code = Vec::with_capacity(line.len());
-    let mut quote: Option<u8> = None;
+    let mut string: Option<(&[u8], u8)> = None;
     let mut index = 0;
     while index < line.len() {
         let rest = &line[index..];
@@ -280,13 +288,26 @@ fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
             continue;
         }
         let byte = line[index];
-        if let Some(open) = quote {
-            let length = if byte == b'\\' { 2.min(rest.len()) } else { 1 };
+        if let Some((close, escape)) = string {
+            let closed = rest.starts_with(close);
+            let length = if closed {
+                close.len()
+            } else if byte == escape {
+                2.min(rest.len())
+            } else {
+                1
+            };
             code.extend_from_slice(&rest[..length]);
-            if byte == open {
-                quote = None;
+            if closed {
+                string = None;
             }
             index += length;
+            continue;
+        }
+        if rest.starts_with(DOLLAR_SLASHY_OPEN) {
+            string = Some((DOLLAR_SLASHY_CLOSE, b'$'));
+            code.extend_from_slice(DOLLAR_SLASHY_OPEN);
+            index += DOLLAR_SLASHY_OPEN.len();
             continue;
         }
         if rest.starts_with(b"/*") {
@@ -297,8 +318,8 @@ fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
         if LINE_COMMENTS.iter().any(|marker| rest.starts_with(marker.as_bytes())) {
             break;
         }
-        if QUOTES.iter().any(|quote| quote.as_bytes() == [byte]) {
-            quote = Some(byte);
+        if let Some(quote) = QUOTES.iter().find(|quote| quote.as_bytes() == [byte]) {
+            string = Some((quote.as_bytes(), b'\\'));
         }
         code.push(byte);
         index += 1;
@@ -655,6 +676,13 @@ mod tests {
                 &[],
                 &[],
                 &["maven { url \"https://maven.example.com/*\" }; apply plugin: \"com.android.application\"\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside a dollar-slashy string",
+                &[],
+                &[],
+                &["def url = $/https://example.com/a$/b/$; apply plugin: \"com.android.application\"\n"],
                 Some("android"),
             ),
             (

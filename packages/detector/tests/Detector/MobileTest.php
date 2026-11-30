@@ -314,6 +314,13 @@ class MobileTest extends TestCase
                 'android',
             ],
             [
+                'android plugin after a dollar-slashy string holding a url',
+                ['build.gradle'],
+                [],
+                ['def url = $/https://example.com/a$/b/$; apply plugin: "com.android.application"' . "\n"],
+                'android',
+            ],
+            [
                 'android plugin id inside a longer string',
                 ['build.gradle'],
                 [],
