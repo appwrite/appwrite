@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test'
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { LAUNCH_EVENTS } from '@/lib/init/events'
+import { resolveInitBrowseDisplayCurrentDay } from '@/lib/init/init-event-browse'
+import { getInitMockCurrentDayDefault } from '@/lib/init/mock-current-day'
 import {
   formatInitScheduleTime,
   INIT_EVENT_TIME_ZONE,
@@ -74,17 +76,34 @@ describe('init schedule titles', () => {
 })
 
 describe('init default day', () => {
-  test('opens Init 5 on day 1 with later days locked', () => {
-    const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+  const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+  const init4 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-july-2026')!
+  const DURING_INIT_5 = new Date('2026-11-30T12:00:00Z')
+
+  test('keeps every Init 5 day locked until a day is revealed', () => {
     const display = applyInitEventVisibility(init5)
     expect(display.isRecapMode).toBe(false)
-    expect(display.currentDay).toBe(1)
-    expect(display.days.map((day) => 'isLocked' in day)).toEqual([
-      false,
+    expect(display.currentDay).toBe(0)
+    expect(display.days.every((day) => 'isLocked' in day)).toBe(true)
+  })
+
+  test('does not reveal Init 5 days when its dates arrive', () => {
+    const currentDay = resolveInitBrowseDisplayCurrentDay(
+      init5,
+      getInitMockCurrentDayDefault(),
+      DURING_INIT_5,
+    )
+    expect(currentDay).toBe(0)
+  })
+
+  test('opens a past Init week as a recap from the default day', () => {
+    const currentDay = resolveInitBrowseDisplayCurrentDay(
+      init4,
+      getInitMockCurrentDayDefault(),
+      DURING_INIT_5,
+    )
+    expect(applyInitEventVisibility(init4, { currentDay }).isRecapMode).toBe(
       true,
-      true,
-      true,
-      true,
-    ])
+    )
   })
 })
