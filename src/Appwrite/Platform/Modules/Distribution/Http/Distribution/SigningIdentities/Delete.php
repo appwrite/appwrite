@@ -134,11 +134,7 @@ class Delete extends Action
             $removed = $locks(
                 Provisioning::lock((string) $signingIdentity->getAttribute('teamId', '')),
                 self::LOCK_TTL,
-                function (Distributed $lock) use ($dbForProject, $store, $signingIdentity): bool {
-                    $this->remove($dbForProject, $signingIdentity);
-
-                    return $store !== null && (new Provisioning($dbForProject))->delete($store, $lock, $signingIdentity);
-                },
+                fn (Distributed $lock): bool => (new Provisioning($dbForProject))->delete($store, $lock, $signingIdentity),
                 timeout: self::LOCK_TIMEOUT,
             );
         } catch (Contention) {

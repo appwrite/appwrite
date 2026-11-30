@@ -282,7 +282,15 @@ readonly class Provisioning
             throw $error;
         }
 
-        $renewed = $this->renewed($identity, $certificate, $secret, $now);
+        try {
+            $renewed = $this->renewed($identity, $certificate, $secret, $now);
+        } catch (\Throwable $error) {
+            $held = self::secret($this->dbForProject->getDocument(self::COLLECTION, $identity->getId()))['managed']['profiles'];
+            $this->discard($store, \array_values(\array_diff($created, $held)), []);
+
+            throw $error;
+        }
+
         $this->discard($store, \array_values(\array_filter($replaced)), []);
 
         return $renewed;
@@ -309,11 +317,14 @@ readonly class Provisioning
     }
 
     /**
-     * Writes the status the identity's expiry gives it now, when it changed.
-     * A revoked identity keeps its status.
+     * Writes the status the identity's stored expiry gives it now, when it
+     * changed. The identity is read again, so a rotation or renewal written
+     * since the caller read it keeps its status. A revoked identity keeps its
+     * status.
      */
     public function track(Document $identity, \DateTimeImmutable $now): Document
     {
+        $identity = $this->dbForProject->getDocument(self::COLLECTION, $identity->getId());
         $expiresAt = self::date($identity->getAttribute('expiresAt'));
 
         if ($expiresAt === null || $identity->getAttribute('status') === Status::Revoked->value) {
@@ -402,10 +413,11 @@ readonly class Provisioning
         }
 
         try {
-            $rotated = $this->dbForProject->withTransaction(function () use ($updates): array {
+            $rotated = $this->dbForProject->withTransaction(function () use ($lock, $updates): array {
                 $rotated = [];
 
                 foreach ($updates as $id => $update) {
+                    self::hold($lock);
                     $rotated[] = $this->dbForProject->updateDocument(self::COLLECTION, $id, $update);
                 }
 
@@ -434,18 +446,26 @@ readonly class Provisioning
     }
 
     /**
-     * Removes what a deleted managed iOS identity held at Apple: its profiles
-     * and, unless another managed iOS identity of the team holds it, its
-     * certificate. Best effort, and nothing is removed once the lease is
-     * lost. Returns whether everything is gone.
+     * Deletes the identity and removes what a managed iOS identity held at
+     * Apple: its profiles and, unless another managed iOS identity of the
+     * team holds it, its certificate. The identity is deleted only while the
+     * lease is held, so a lost lease leaves it in place to delete again.
+     * Removal at Apple is best effort, needs the store, and stops once the
+     * lease is lost. Returns whether everything is gone.
      */
-    public function delete(Store\Apple $store, Distributed $lock, Document $identity): bool
+    public function delete(?Store\Apple $store, Distributed $lock, Document $identity): bool
     {
+        self::hold($lock);
+
+        if (!$this->dbForProject->deleteDocument(self::COLLECTION, $identity->getId())) {
+            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove signing identity from DB');
+        }
+
         if (!self::isManagedIos($identity)) {
             return true;
         }
 
-        if (!$lock->refresh()) {
+        if ($store === null || !$lock->refresh()) {
             return false;
         }
 
@@ -723,7 +743,7 @@ readonly class Provisioning
         }
     }
 
-    private static function isManagedIos(Document $identity): bool
+    public static function isManagedIos(Document $identity): bool
     {
         return $identity->getAttribute('platform') === Platform::Ios->value && $identity->getAttribute('mode') === Mode::Managed->value;
     }

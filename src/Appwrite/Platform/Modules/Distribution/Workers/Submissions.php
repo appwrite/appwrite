@@ -413,18 +413,21 @@ class Submissions extends Action
         $provisioning = new Provisioning($dbForProject);
         $identity = $dbForProject->getDocument('distributionSigningIdentities', $signingIdentityId);
         $now = new \DateTimeImmutable();
-        $current = $identity;
+        $current = match (true) {
+            $identity->isEmpty() => $identity,
+            Provisioning::isManagedIos($identity) => $this->provision($provisioning, $identity, $dbForProject, $distributionStores, $locks),
+            default => $provisioning->track($identity, $now),
+        };
 
-        if (!$identity->isEmpty() && Provisioning::interval($identity, $now) === Provisioning::RENEWING_MINUTES) {
-            $current = $this->provision($provisioning, $identity, $dbForProject, $distributionStores, $locks);
+        if ($current === null) {
+            $schedules->write($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $identity, Provisioning::RENEWING_MINUTES);
+            return;
         }
 
         if ($current->isEmpty()) {
             $schedules->stop($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $signingIdentityId);
             return;
         }
-
-        $current = $provisioning->track($current, $now);
 
         if ($current->getAttribute('status') !== $identity->getAttribute('status') || $current->getAttribute('expiresAt') !== $identity->getAttribute('expiresAt')) {
             $this->publish($queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $project, 'distributionSigningIdentities.[signingIdentityId].update', [
@@ -443,37 +446,42 @@ class Submissions extends Action
     }
 
     /**
-     * Renews the identity's expiring profiles under its team's lock, against
-     * the identity as it stands once the lock is held: a rotation may have
-     * replaced its profiles meanwhile.
+     * Renews the identity's expiring profiles when due and tracks its status
+     * under its team's lock, against the identity as it stands once the lock
+     * is held: a rotation may have replaced its certificate and profiles
+     * meanwhile. Null when another signing change of the team holds the lock.
      */
-    private function provision(Provisioning $provisioning, Document $identity, Database $dbForProject, Stores $distributionStores, callable $locks): Document
+    private function provision(Provisioning $provisioning, Document $identity, Database $dbForProject, Stores $distributionStores, callable $locks): ?Document
     {
         try {
             return $locks(Provisioning::lock((string) $identity->getAttribute('teamId', '')), self::LOCK_TTL, function (Distributed $lock) use ($provisioning, $identity, $dbForProject, $distributionStores): Document {
                 $current = $dbForProject->getDocument('distributionSigningIdentities', $identity->getId());
 
-                if ($current->isEmpty() || Provisioning::interval($current, new \DateTimeImmutable()) !== Provisioning::RENEWING_MINUTES) {
+                if ($current->isEmpty()) {
                     return $current;
                 }
 
-                try {
-                    return $provisioning->renew($this->store($current, $dbForProject, $distributionStores), $lock, $current);
-                } catch (Exception $error) {
-                    Span::add('signing_identity.error', $error->getMessage());
+                if (Provisioning::interval($current, new \DateTimeImmutable()) === Provisioning::RENEWING_MINUTES) {
+                    try {
+                        $current = $provisioning->renew($this->store($current, $dbForProject, $distributionStores), $lock, $current);
+                    } catch (Exception $error) {
+                        Span::add('signing_identity.error', $error->getMessage());
 
-                    return $provisioning->fail($lock, $current, $error->getType());
-                } catch (StoreException $error) {
-                    Span::add('signing_identity.error', $error->getMessage());
+                        $current = $provisioning->fail($lock, $current, $error->getType());
+                    } catch (StoreException $error) {
+                        Span::add('signing_identity.error', $error->getMessage());
 
-                    return $provisioning->fail($lock, $current, Provisioning::failure($error)->getType());
+                        $current = $provisioning->fail($lock, $current, Provisioning::failure($error)->getType());
+                    }
                 }
+
+                return $provisioning->track($current, new \DateTimeImmutable());
             }, self::LOCK_TIMEOUT);
         } catch (Contention) {
             Span::add('signing_identity.contended', true);
-        }
 
-        return $dbForProject->getDocument('distributionSigningIdentities', $identity->getId());
+            return null;
+        }
     }
 
     /**

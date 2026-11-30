@@ -139,10 +139,16 @@ class Create extends Action
             ? $this->import($dbForProject, $signingIdentityId, $name, $certificate, $password, $profiles, $identifiers)
             : $this->provision($dbForProject, $distributionStores, $locks, $response, $signingIdentityId, $name, $certificate, $password, $profiles, $connectionId, $identifiers);
 
-        $interval = Provisioning::interval($signingIdentity, new \DateTimeImmutable());
+        try {
+            $interval = Provisioning::interval($signingIdentity, new \DateTimeImmutable());
 
-        if ($interval > 0) {
-            (new Schedules($dbForPlatform))->write($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $signingIdentity, $interval);
+            if ($interval > 0) {
+                (new Schedules($dbForPlatform))->write($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $signingIdentity, $interval);
+            }
+        } catch (\Throwable $error) {
+            $this->withdraw($dbForProject, $distributionStores, $locks, $signingIdentity);
+
+            throw $error;
         }
 
         $queueForEvents->setParam('signingIdentityId', $signingIdentity->getId());
@@ -333,6 +339,29 @@ class Create extends Action
         } catch (Structure $error) {
             throw new Exception(Exception::DISTRIBUTION_SIGNING_IDENTITY_INVALID, $error->getMessage());
         }
+    }
+
+    /**
+     * Deletes an identity whose renewal could not be scheduled, so it can be
+     * created again with the same ID. A managed identity's certificate and
+     * profiles are removed at Apple too, under its team's lock.
+     */
+    private function withdraw(Database $dbForProject, Stores $distributionStores, callable $locks, Document $signingIdentity): void
+    {
+        if (!Provisioning::isManagedIos($signingIdentity)) {
+            $dbForProject->deleteDocument('distributionSigningIdentities', $signingIdentity->getId());
+
+            return;
+        }
+
+        $store = $distributionStores->connection($dbForProject->getDocument('distributionConnections', (string) $signingIdentity->getAttribute('connectionId', '')));
+
+        $locks(
+            Provisioning::lock((string) $signingIdentity->getAttribute('teamId', '')),
+            self::LOCK_TTL,
+            fn (Distributed $lock): bool => (new Provisioning($dbForProject))->delete($store instanceof Store\Apple ? $store : null, $lock, $signingIdentity),
+            timeout: self::LOCK_TIMEOUT,
+        );
     }
 
     private function decode(string $value, string $param): string

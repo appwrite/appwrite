@@ -14,8 +14,9 @@ use Utopia\Query\Method;
 
 /**
  * Signing identities in memory, matching `equal` and `notEqual` queries, with
- * a write that can be made to fail, transactions that roll back, and a commit
- * that can be made to report a failure after it applied.
+ * a write that can be made to fail, before or after it applied, transactions
+ * that roll back, and a commit that can be made to report a failure after it
+ * applied.
  */
 final class ProvisioningDatabase extends Database
 {
@@ -28,6 +29,11 @@ final class ProvisioningDatabase extends Database
      * Fails the updateDocument call with this number, counted from the first call.
      */
     public ?int $failUpdateAfter = null;
+
+    /**
+     * Applies the failing updateDocument call before reporting it failed.
+     */
+    public bool $applyFailedUpdate = false;
 
     public bool $failCommit = false;
 
@@ -72,14 +78,34 @@ final class ProvisioningDatabase extends Database
         $this->updates++;
         ($this->onUpdate)?->__invoke($id);
 
-        if ($this->updates === $this->failUpdateAfter) {
+        $failed = $this->updates === $this->failUpdateAfter;
+
+        if ($failed && !$this->applyFailedUpdate) {
             throw new DatabaseException('Write failed');
         }
 
-        return $this->documents[$collection][$id] = new Document([
+        $updated = $this->documents[$collection][$id] = new Document([
             ...$this->getDocument($collection, $id)->getArrayCopy(),
             ...$document->getArrayCopy(),
         ]);
+
+        if ($failed) {
+            throw new DatabaseException('Write failed');
+        }
+
+        return $updated;
+    }
+
+    #[\Override]
+    public function deleteDocument(string $collection, string $id): bool
+    {
+        if (!isset($this->documents[$collection][$id])) {
+            return false;
+        }
+
+        unset($this->documents[$collection][$id]);
+
+        return true;
     }
 
     #[\Override]
