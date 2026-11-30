@@ -285,6 +285,8 @@ class Apple extends Store
 
     private const string PATH_ASSET_IMAGES = '/v1/appAssetLibraryImages';
 
+    private const string PATH_ASSET_LIBRARIES = '/v1/appAssetLibraries';
+
     private const string PATH_PLACEMENTS = '/v1/appAssetLibraryPlacements';
 
     private const string PATH_PLACEMENT_ORDERING_REQUESTS = '/v1/appAssetLibraryPlacementOrderingRequests';
@@ -314,6 +316,8 @@ class Apple extends Store
     private const string ASSET_STATE_FAILED = 'FAILED';
 
     private const array ASSET_STATES_PENDING = ['AWAITING_UPLOAD', 'UPLOAD_COMPLETE'];
+
+    private const string ASSET_STATE_UPLOADED = 'UPLOAD_COMPLETE';
 
     private const array ASSET_STATES_READY = ['COMPLETE', 'PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'APPROVED'];
 
@@ -2291,13 +2295,51 @@ class Apple extends Store
             $complete = $this->listingReady($image) && $complete;
         }
 
+        $uploaded = $missing === [] ? [] : $this->listingUploaded($libraryId, array_map(strval(...), array_keys($missing)));
+
         foreach ($missing as $digest => $screenshot) {
-            $image = $this->listingUpload($libraryId, $screenshot, $device);
+            $image = $uploaded[$digest] ?? $this->listingUpload($libraryId, $screenshot, $device);
             $assets[(string) $digest] = $this->identify($image);
             $complete = $this->listingReady($image) && $complete;
         }
 
         return ['assets' => $assets, 'complete' => $complete];
+    }
+
+    /**
+     * @param list<string> $digests
+     *
+     * @return array<string, array<mixed>>
+     */
+    private function listingUploaded(string $libraryId, array $digests): array
+    {
+        $images = $this->resources($this->request(Method::GET, self::PATH_ASSET_LIBRARIES . '/' . rawurlencode($libraryId) . '/images', [
+            'filter' => [
+                'referenceName' => implode(',', $digests),
+                'category' => self::ASSET_CATEGORY,
+            ],
+            'limit' => self::LIMIT,
+        ]));
+
+        $uploaded = [];
+
+        foreach ($images as $image) {
+            $digest = $this->attribute($image, 'referenceName');
+            $state = $this->attribute($image, 'state');
+
+            if (
+                $digest === null
+                || isset($uploaded[$digest])
+                || !\in_array($digest, $digests, true)
+                || ($state !== self::ASSET_STATE_UPLOADED && !\in_array($state, self::ASSET_STATES_READY, true))
+            ) {
+                continue;
+            }
+
+            $uploaded[$digest] = $image;
+        }
+
+        return $uploaded;
     }
 
     /**
