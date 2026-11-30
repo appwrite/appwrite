@@ -26,10 +26,10 @@ import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   PUBLIC_PLAYBACK_OUTPUTS,
-  publicHlsPlayback,
-  type PublicHlsPlayback,
+  publicManifestPlayback,
+  type PublicManifestPlayback,
   type PublicPlaybackOutput,
-} from '@/lib/videos/public-hls-playback'
+} from '@/lib/videos/public-manifest-playback'
 import { DEFAULT_STALE_TIME, GRID_DEFAULT_PAGE_SIZE } from './constants'
 import { Dependencies } from './dependencies'
 
@@ -417,10 +417,10 @@ const RENDITION_NOT_FOUND = 'video_rendition_not_found'
  * renditions of the first output that has any, read from its public master
  * manifest. Null when the video is refused too, or nothing is ready.
  */
-export async function fetchPublicHlsPlayback(
+export async function fetchPublicManifestPlayback(
   projectId: string,
   videoId: string,
-): Promise<PublicHlsPlayback | null> {
+): Promise<PublicManifestPlayback | null> {
   const videos = sdk.forProject(projectId).videos
   const manifests: Record<PublicPlaybackOutput, () => string> = {
     [VideoOutput.Hls]: () => videos.getHlsManifest({ videoId }),
@@ -433,7 +433,11 @@ export async function fetchPublicHlsPlayback(
     url.searchParams.delete('mode')
     const response = await fetch(url, { credentials: 'include' })
     if (response.ok) {
-      const playback = publicHlsPlayback(videoId, await response.text(), output)
+      const playback = publicManifestPlayback(
+        videoId,
+        await response.text(),
+        output,
+      )
       if (playback) return playback
       continue
     }
@@ -446,25 +450,25 @@ export async function fetchPublicHlsPlayback(
   return null
 }
 
-export function publicHlsPlaybackQueryOptions(
+export function publicManifestPlaybackQueryOptions(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
 ) {
   return queryOptions({
     queryKey: videoKeys.publicPlayback(projectId, videoId),
-    queryFn: () => fetchPublicHlsPlayback(projectId!, videoId!),
+    queryFn: () => fetchPublicManifestPlayback(projectId!, videoId!),
     enabled: !!projectId && !!videoId,
     retry: false,
     staleTime: DEFAULT_STALE_TIME,
   })
 }
 
-export function usePublicHlsPlayback(
+export function usePublicManifestPlayback(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
   enabled = true,
 ) {
-  const options = publicHlsPlaybackQueryOptions(projectId, videoId)
+  const options = publicManifestPlaybackQueryOptions(projectId, videoId)
   return useQuery({ ...options, enabled: enabled && options.enabled })
 }
 

@@ -15,7 +15,7 @@ import {
  * permission, and it names every ready rendition of its output with its
  * resolution: enough for the player to start a public video.
  */
-export interface PublicHlsPlayback {
+export interface PublicManifestPlayback {
   video: Models.Video
   renditions: Models.VideoRendition[]
 }
@@ -152,11 +152,11 @@ export function parseDashManifestRenditions(
  * `manifest` is the master manifest of `output`: an HLS playlist for HLS and
  * CMAF, an MPD for DASH.
  */
-export function publicHlsPlayback(
+export function publicManifestPlayback(
   videoId: string,
   manifest: string,
   output: PublicPlaybackOutput = VideoOutput.Hls,
-): PublicHlsPlayback | null {
+): PublicManifestPlayback | null {
   const ready =
     output === VideoOutput.Dash
       ? parseDashManifestRenditions(manifest)

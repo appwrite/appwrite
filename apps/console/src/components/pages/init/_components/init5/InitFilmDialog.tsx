@@ -7,7 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { LaunchEventDayFilm } from '@/lib/init/types'
-import { publicHlsPlaybackQueryOptions } from '@/lib/react-query/hooks/videos'
+import { publicManifestPlaybackQueryOptions } from '@/lib/react-query/hooks/videos'
 import { cn } from '@/lib/utils'
 import { Init5Storm } from './Init5Storm'
 
@@ -26,7 +26,7 @@ export function prefetchInitFilms(
   for (const film of films) {
     void queryClient
       .prefetchQuery(
-        publicHlsPlaybackQueryOptions(film.projectId, film.videoId),
+        publicManifestPlaybackQueryOptions(film.projectId, film.videoId),
       )
       .catch(() => {})
   }

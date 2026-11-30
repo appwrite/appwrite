@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { fetchPublicHlsPlayback } from '@/lib/react-query/hooks/videos'
+import { fetchPublicManifestPlayback } from '@/lib/react-query/hooks/videos'
 
 /**
  * A signed-out visitor may play a public video but not read its document, so
@@ -55,11 +55,11 @@ afterEach(() => {
   globalThis.fetch = originalFetch
 })
 
-describe('fetchPublicHlsPlayback', () => {
+describe('fetchPublicManifestPlayback', () => {
   test('starts from HLS when it is ready, with one request', async () => {
     answer({ hls: ready(HLS_MASTER), cmaf: ready(CMAF_MASTER) })
 
-    const playback = await fetchPublicHlsPlayback('p', 'v1')
+    const playback = await fetchPublicManifestPlayback('p', 'v1')
 
     expect(playback?.renditions.map((r) => [r.$id, r.output])).toEqual([
       ['h360', 'hls'],
@@ -70,7 +70,7 @@ describe('fetchPublicHlsPlayback', () => {
   test('plays a video that is encoded only as CMAF', async () => {
     answer({ hls: NO_RENDITION, cmaf: ready(CMAF_MASTER) })
 
-    const playback = await fetchPublicHlsPlayback('p', 'v1')
+    const playback = await fetchPublicManifestPlayback('p', 'v1')
 
     expect(playback?.renditions.map((r) => [r.$id, r.output])).toEqual([
       ['c360', 'cmaf'],
@@ -85,7 +85,7 @@ describe('fetchPublicHlsPlayback', () => {
       dash: ready(DASH_MANIFEST),
     })
 
-    const playback = await fetchPublicHlsPlayback('p', 'v1')
+    const playback = await fetchPublicManifestPlayback('p', 'v1')
 
     expect(playback?.renditions.map((r) => [r.$id, r.output])).toEqual([
       ['d360', 'dash'],
@@ -100,28 +100,28 @@ describe('fetchPublicHlsPlayback', () => {
   test('has nothing to play when no output is ready', async () => {
     answer({ hls: NO_RENDITION, cmaf: NO_RENDITION, dash: NO_RENDITION })
 
-    expect(await fetchPublicHlsPlayback('p', 'v1')).toBeNull()
+    expect(await fetchPublicManifestPlayback('p', 'v1')).toBeNull()
     expect(asked).toHaveLength(3)
   })
 
   test('stops at the first answer for a video the visitor may not play', async () => {
     answer({ hls: NO_VIDEO, cmaf: ready(CMAF_MASTER) })
 
-    expect(await fetchPublicHlsPlayback('p', 'v1')).toBeNull()
+    expect(await fetchPublicManifestPlayback('p', 'v1')).toBeNull()
     expect(askedOutputs()).toEqual(['hls/master.m3u8'])
   })
 
   test('stops when a manifest fails without saying why', async () => {
     answer({ hls: { status: 500, body: 'upstream error' } })
 
-    expect(await fetchPublicHlsPlayback('p', 'v1')).toBeNull()
+    expect(await fetchPublicManifestPlayback('p', 'v1')).toBeNull()
     expect(asked).toHaveLength(1)
   })
 
   test('asks as a visitor, without the admin mode of the Console client', async () => {
     answer({ hls: NO_RENDITION, cmaf: NO_RENDITION, dash: NO_RENDITION })
 
-    await fetchPublicHlsPlayback('p', 'v1')
+    await fetchPublicManifestPlayback('p', 'v1')
 
     expect(asked.map((url) => url.searchParams.get('mode'))).toEqual([
       null,

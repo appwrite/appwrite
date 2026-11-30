@@ -8,7 +8,7 @@ import { VideoInspectorProvider } from '@/components/pages/projects/$projectId/v
 import {
   getVideoEncodingStatus,
   useProjectVideo,
-  usePublicHlsPlayback,
+  usePublicManifestPlayback,
   useVideoRenditions,
 } from '@/lib/react-query/hooks/videos'
 import {
@@ -81,7 +81,7 @@ export function View({ videoId, initialData }: EmbedViewProps) {
   // When those are refused, start from a public master manifest instead.
   const refused = loadError?.kind === 'unauthorized'
   const { data: publicPlayback, isLoading: publicPlaybackLoading } =
-    usePublicHlsPlayback(projectId || null, videoId, refused)
+    usePublicManifestPlayback(projectId || null, videoId, refused)
 
   const video = videoFromHook ?? initialData?.video ?? publicPlayback?.video
   const renditions =

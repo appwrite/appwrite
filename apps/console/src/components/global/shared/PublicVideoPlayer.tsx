@@ -1,7 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { useLongWait } from '@/hooks/use-long-wait'
 import { VideoStreamPlayer } from '@/components/pages/projects/$projectId/videos/_components/player/VideoStreamPlayer'
-import { usePublicHlsPlayback } from '@/lib/react-query/hooks/videos'
+import { usePublicManifestPlayback } from '@/lib/react-query/hooks/videos'
 
 /**
  * A public Appwrite Video in the Appwrite player: streamed from its public
@@ -18,7 +18,7 @@ export default function PublicVideoPlayer({
   videoId: string
   title: string
 }) {
-  const { data, isLoading } = usePublicHlsPlayback(projectId, videoId)
+  const { data, isLoading } = usePublicManifestPlayback(projectId, videoId)
   const loadingLong = useLongWait(isLoading)
 
   if (!data) {

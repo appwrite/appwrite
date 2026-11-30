@@ -8,8 +8,8 @@ import {
   PUBLIC_PLAYBACK_OUTPUTS,
   parseDashManifestRenditions,
   parseHlsMasterRenditions,
-  publicHlsPlayback,
-} from '@/lib/videos/public-hls-playback'
+  publicManifestPlayback,
+} from '@/lib/videos/public-manifest-playback'
 
 const MASTER = `#EXTM3U
 #EXT-X-VERSION:4
@@ -78,9 +78,9 @@ describe('parseHlsMasterRenditions', () => {
   })
 })
 
-describe('publicHlsPlayback', () => {
+describe('publicManifestPlayback', () => {
   test('builds a playable video from the largest rendition', () => {
-    const playback = publicHlsPlayback('v1', MASTER)
+    const playback = publicManifestPlayback('v1', MASTER)
     expect(playback?.video.$id).toBe('v1')
     expect(playback?.video.width).toBe(1280)
     expect(playback?.video.height).toBe(720)
@@ -93,11 +93,11 @@ describe('publicHlsPlayback', () => {
   })
 
   test('returns null when no rendition is ready', () => {
-    expect(publicHlsPlayback('v1', '#EXTM3U\n')).toBeNull()
+    expect(publicManifestPlayback('v1', '#EXTM3U\n')).toBeNull()
   })
 
   test('marks renditions from the CMAF master as CMAF', () => {
-    const playback = publicHlsPlayback('v1', CMAF_MASTER, VideoOutput.Cmaf)
+    const playback = publicManifestPlayback('v1', CMAF_MASTER, VideoOutput.Cmaf)
     expect(playback?.video.width).toBe(1280)
     expect(
       playback?.renditions.map((r) => [r.$id, r.output, r.status]),
@@ -108,7 +108,11 @@ describe('publicHlsPlayback', () => {
   })
 
   test('reads a DASH manifest for the DASH output', () => {
-    const playback = publicHlsPlayback('v1', DASH_MANIFEST, VideoOutput.Dash)
+    const playback = publicManifestPlayback(
+      'v1',
+      DASH_MANIFEST,
+      VideoOutput.Dash,
+    )
     expect(playback?.video.height).toBe(720)
     expect(
       playback?.renditions.map((r) => [r.$id, r.output, r.status]),
@@ -120,7 +124,11 @@ describe('publicHlsPlayback', () => {
 
   test('returns null for a DASH manifest with no representation', () => {
     expect(
-      publicHlsPlayback('v1', '<MPD><Period></Period></MPD>', VideoOutput.Dash),
+      publicManifestPlayback(
+        'v1',
+        '<MPD><Period></Period></MPD>',
+        VideoOutput.Dash,
+      ),
     ).toBeNull()
   })
 })
