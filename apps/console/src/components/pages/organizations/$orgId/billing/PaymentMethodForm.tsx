@@ -110,6 +110,10 @@ const US_STATES = [
   { value: 'WY', label: 'Wyoming' },
 ]
 
+// Held from submit until confirmation, authentication and renewal settle. Module
+// scoped so a closed and reopened form cannot confirm the same intent meanwhile.
+const confirmingPaymentMethodIds = new Set<string>()
+
 interface CardPreview {
   brand: string
   last4: string
@@ -143,12 +147,13 @@ export function PaymentMethodForm({
   // Card form is skipped; cardholder name must be collected on the confirm step.
   const [isRecovery, setIsRecovery] = useState(false)
   // Recovery methods the user abandoned to enter a different card. Skipped by
-  // id so a re-init (theme change) reuses the replacement instead of creating
+  // id so a re-init reuses the replacement instead of creating
   // another payment method.
   const [skippedPaymentMethodIds, setSkippedPaymentMethodIds] = useState<
     string[]
   >([])
   const [isStripeLoading, setIsStripeLoading] = useState(true)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [emailUnverified, setEmailUnverified] = useState(false)
   // Doc whose SetupIntent was replaced after a failed confirm; init mounts it
@@ -192,6 +197,8 @@ export function PaymentMethodForm({
   })
 
   const { theme } = useTheme()
+  const themeRef = useRef(theme)
+  themeRef.current = theme
 
   const stripePublishableKey =
     typeof window !== 'undefined'
@@ -237,6 +244,7 @@ export function PaymentMethodForm({
       try {
         // No setError(null): a re-init after a decline keeps its message.
         setIsStripeLoading(true)
+        setClientSecret(null)
 
         // Read the list once - depending on it in effect deps would re-init the
         // form every time the query invalidates.
@@ -264,7 +272,6 @@ export function PaymentMethodForm({
         if (!mounted) return
 
         setPaymentMethodId(paymentMethod.$id)
-        setClientSecret(secret)
 
         const stripe = await getStripeInstance(stripePublishableKey)
         if (!stripe || !mounted) {
@@ -333,15 +340,15 @@ export function PaymentMethodForm({
           const renewed =
             await updatePaymentMethodSetupMutationRef.current!.mutateAsync({
               paymentMethodId: paymentMethod.$id,
+              clientSecret: secret,
             })
           if (!mounted) return
           secret = renewed.clientSecret
-          setClientSecret(secret)
         }
 
         const elements = stripe.elements({
           clientSecret: secret,
-          appearance: getStripeAppearanceFromTheme(theme),
+          appearance: getStripeAppearanceFromTheme(themeRef.current),
         })
         elementsRef.current = elements
 
@@ -360,7 +367,11 @@ export function PaymentMethodForm({
 
         try {
           paymentElement.mount(container)
-          if (mounted) setIsStripeLoading(false)
+          if (mounted) {
+            // Add stays disabled until Elements is mounted for this secret.
+            setClientSecret(secret)
+            setIsStripeLoading(false)
+          }
         } catch (mountError) {
           if (mounted) {
             setError(t('Failed to mount payment form. Please try again.'))
@@ -405,10 +416,17 @@ export function PaymentMethodForm({
     open,
     hasStripePublicKey,
     stripePublishableKey,
-    theme,
     skippedPaymentMethodIds,
     renewedPaymentMethod,
   ])
+
+  // Re-running init on a theme change would re-read the intent row and could
+  // renew it twice.
+  useEffect(() => {
+    elementsRef.current?.update({
+      appearance: getStripeAppearanceFromTheme(theme),
+    })
+  }, [theme])
 
   // Reset internal state when the enclosing surface closes. Also abort any
   // in-flight submit so its continuation doesn't fire setError / toast /
@@ -454,10 +472,12 @@ export function PaymentMethodForm({
       setError(t('Please select a state'))
       return
     }
-    if (!paymentMethodId) {
+    if (!paymentMethodId || confirmingPaymentMethodIds.has(paymentMethodId)) {
       setError(t('Payment form not ready. Please try again.'))
       return
     }
+    confirmingPaymentMethodIds.add(paymentMethodId)
+    setIsSubmitting(true)
 
     submitAbortRef.current?.abort()
     const controller = new AbortController()
@@ -469,7 +489,7 @@ export function PaymentMethodForm({
     // picker flow, or a post-Stripe backend failure), the setup intent is
     // consumed - skip Stripe entirely and only send the state to our backend.
     let resolvedProviderMethodId = providerMethodId
-    let confirmAttempted = false
+    let renewIntent = false
 
     try {
       setError(null)
@@ -484,9 +504,15 @@ export function PaymentMethodForm({
         // Calling confirmSetup on an already-succeeded intent returns
         // setup_intent_unexpected_state. Check current state first and reuse
         // the PM if Stripe already has it.
-        const { setupIntent: existingIntent } =
+        const { setupIntent: existingIntent, error: retrieveError } =
           await stripeRef.current.retrieveSetupIntent(clientSecret)
         if (aborted()) return
+        if (retrieveError) {
+          throw new Error(
+            retrieveError.message ??
+              t('Payment form not ready. Please try again.'),
+          )
+        }
 
         let finalIntent = existingIntent ?? null
         // Card object captured from the pre-action SetupIntent. handleNextAction
@@ -494,12 +520,17 @@ export function PaymentMethodForm({
         // confirm-step preview.
         let initialPmCard: StripePaymentMethod.Card | null = null
 
-        if (finalIntent?.status !== 'succeeded') {
+        const status = finalIntent?.status
+        if (
+          (status === 'requires_payment_method' &&
+            !finalIntent?.last_setup_error) ||
+          status === 'requires_confirmation'
+        ) {
           const { error: submitError } = await elementsRef.current.submit()
           if (aborted()) return
           if (submitError) throw new Error(submitError.message)
 
-          confirmAttempted = true
+          renewIntent = true
           const { setupIntent, error: stripeError } =
             await stripeRef.current.confirmSetup({
               elements: elementsRef.current,
@@ -543,18 +574,28 @@ export function PaymentMethodForm({
             initialPmCard = setupIntent.payment_method.card ?? null
           }
 
-          // If Stripe couldn't complete the SCA inline it hands control back
-          // with status=requires_action - run handleNextAction explicitly.
           finalIntent = setupIntent
-          if (finalIntent?.status === 'requires_action') {
-            const { setupIntent: next, error: actionError } =
-              await stripeRef.current.handleNextAction({ clientSecret })
-            if (aborted()) return
-            if (actionError) {
-              throw new Error(actionError.message ?? t('Authentication failed'))
-            }
-            finalIntent = next ?? finalIntent
+        } else if (status !== 'succeeded' && status !== 'requires_action') {
+          // A declined or in-flight attempt owns this intent; never confirm
+          // another card on it.
+          renewIntent = status !== 'processing'
+          throw new Error(
+            finalIntent?.last_setup_error?.message ??
+              `${t('Payment setup did not complete')} (status: ${status ?? 'unknown'}).`,
+          )
+        }
+
+        // If Stripe couldn't complete the SCA inline (now or in an earlier
+        // attempt) it hands control back with status=requires_action.
+        if (finalIntent?.status === 'requires_action') {
+          renewIntent = true
+          const { setupIntent: next, error: actionError } =
+            await stripeRef.current.handleNextAction({ clientSecret })
+          if (aborted()) return
+          if (actionError) {
+            throw new Error(actionError.message ?? t('Authentication failed'))
           }
+          finalIntent = next ?? finalIntent
         }
 
         if (!finalIntent || finalIntent.status !== 'succeeded') {
@@ -636,13 +677,14 @@ export function PaymentMethodForm({
     } catch (err) {
       if (aborted()) return
       showError(err, t('Failed to add payment method'))
-      if (confirmAttempted && !resolvedProviderMethodId) {
+      if (renewIntent && !resolvedProviderMethodId && clientSecret) {
         // Drop the failed intent so the next card goes through our API.
         setClientSecret(null)
         setIsStripeLoading(true)
         try {
           const renewed = await updatePaymentMethodSetupMutation.mutateAsync({
             paymentMethodId,
+            clientSecret,
           })
           if (aborted()) return
           setRenewedPaymentMethod(renewed)
@@ -653,6 +695,8 @@ export function PaymentMethodForm({
         }
       }
     } finally {
+      confirmingPaymentMethodIds.delete(paymentMethodId)
+      setIsSubmitting(false)
       if (submitAbortRef.current === controller) {
         submitAbortRef.current = null
       }
@@ -661,6 +705,7 @@ export function PaymentMethodForm({
 
   const isLoading =
     isStripeLoading ||
+    isSubmitting ||
     createPaymentMethodMutation.isPending ||
     updatePaymentMethodSetupMutation.isPending ||
     setPaymentMethodProviderMutation.isPending ||
