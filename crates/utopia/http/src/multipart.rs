@@ -20,11 +20,15 @@ const NO_FILE: i64 = 4;
 /// taken as a path of the client's choosing (swoole/swoole-src#6309, fixed
 /// in Swoole 6.2.5, which Appwrite runs).
 ///
+/// The temporary files are removed when the returned [`Uploads`] is
+/// dropped, as Swoole removes them when the request ends.
+///
 /// PHP: Swoole's parser, then `Swoole\Request::dropSpoofedUploads()`, which
 /// finds nothing to drop on Swoole 6.2.5.
-pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params) {
+pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params, Uploads) {
+    let mut uploads = Uploads::default();
     let Some(boundary) = boundary(content_type) else {
-        return (Params::new(), Params::new());
+        return (Params::new(), Params::new(), uploads);
     };
     let mut post = Array::new();
     let mut files = Array::new();
@@ -33,7 +37,7 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params) {
     delimiter.extend_from_slice(boundary);
 
     let Some(first) = find(body, &delimiter) else {
-        return (Params::new(), Params::new());
+        return (Params::new(), Params::new(), uploads);
     };
     let mut rest = &body[first + delimiter.len()..];
     let mut separator = Vec::with_capacity(delimiter.len() + 2);
@@ -86,7 +90,10 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params) {
                     (Vec::new(), 0, NO_FILE)
                 } else {
                     match store(data) {
-                        Some(path) => (path.into_os_string().into_encoded_bytes(), data.len() as i64, 0),
+                        Some(path) => {
+                            uploads.0.push(path.clone());
+                            (path.into_os_string().into_encoded_bytes(), data.len() as i64, 0)
+                        }
                         None => (Vec::new(), 0, NO_FILE),
                     }
                 };
@@ -94,7 +101,19 @@ pub(crate) fn parse(content_type: &str, body: &[u8]) -> (Params, Params) {
             }
         }
     }
-    (array_to_params(&post), array_to_params(&files))
+    (array_to_params(&post), array_to_params(&files), uploads)
+}
+
+/// The temporary files a request's uploads were written to, removed on drop.
+#[derive(Debug, Default)]
+pub(crate) struct Uploads(Vec<PathBuf>);
+
+impl Drop for Uploads {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn register_file(
@@ -174,4 +193,44 @@ fn trim(s: &[u8]) -> &[u8] {
 
 fn unquote(s: &[u8]) -> &[u8] {
     if s.len() >= 2 && s[0] == b'"' && s[s.len() - 1] == b'"' { &s[1..s.len() - 1] } else { s }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Request;
+
+    fn upload() -> Request {
+        let body = "--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--b--\r\n";
+        Request::new(
+            "POST",
+            "/",
+            [("content-type", "multipart/form-data; boundary=b")],
+            bytes::Bytes::from_static(body.as_bytes()),
+        )
+    }
+
+    fn tmp_name(request: &Request) -> std::path::PathBuf {
+        request.files("f").and_then(|f| f["tmp_name"].as_str()).map(Into::into).expect("an uploaded file")
+    }
+
+    #[test]
+    fn an_upload_is_removed_with_its_request() {
+        let request = upload();
+        let path = tmp_name(&request);
+        assert_eq!(std::fs::read(&path).unwrap(), b"hello");
+        drop(request);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_upload_outlives_the_request_while_a_clone_holds_it() {
+        let request = upload();
+        let path = tmp_name(&request);
+        let copy = request.clone();
+        drop(request);
+        assert_eq!(tmp_name(&copy), path);
+        assert!(path.exists());
+        drop(copy);
+        assert!(!path.exists());
+    }
 }

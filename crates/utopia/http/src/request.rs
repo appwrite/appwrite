@@ -65,6 +65,9 @@ pub struct Request {
     query: OnceLock<Params>,
     payload: OnceLock<Params>,
     post: OnceLock<(Params, Params)>,
+    /// The uploads' temporary files, shared by clones and removed when the
+    /// last of them is dropped.
+    uploads: OnceLock<Arc<multipart::Uploads>>,
     cookies: OnceLock<Params>,
 }
 
@@ -100,6 +103,7 @@ impl Clone for Request {
             query: cell(&self.query),
             payload: cell(&self.payload),
             post,
+            uploads: self.uploads.get().cloned().map(OnceLock::from).unwrap_or_default(),
             cookies: cell(&self.cookies),
         }
     }
@@ -161,6 +165,7 @@ impl Request {
             query: OnceLock::new(),
             payload: OnceLock::new(),
             post: OnceLock::new(),
+            uploads: OnceLock::new(),
             cookies: OnceLock::new(),
         }
     }
@@ -624,7 +629,9 @@ impl Request {
             Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new()),
             Form::Multipart => {
                 let ct = self.headers.first("content-type").unwrap_or("");
-                multipart::parse(ct, &self.body)
+                let (post, files, uploads) = multipart::parse(ct, &self.body);
+                let _ = self.uploads.set(Arc::new(uploads));
+                (post, files)
             }
             Form::None => (Map::new(), Map::new()),
         })
