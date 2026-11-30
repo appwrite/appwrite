@@ -195,7 +195,7 @@ fn cause(error: &dyn Error) -> String {
 }
 
 async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
-    let clickhouse = ClickHouse::from_dsn(&config.database.dsn())?;
+    let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())?;
     let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name).await.map_err(|error| cause(&error))?;
     let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     Ok((clickhouse, worker, terminate))

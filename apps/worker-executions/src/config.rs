@@ -1,7 +1,6 @@
 //! The worker's configuration: what it reads from the environment, as the PHP workers of an
 //! install name it, and from the YAML file it is started with, if any.
 
-use php_std::encoding::rawurlencode;
 use utopia_config::Secret;
 use utopia_validators::{Float, Range, Text};
 
@@ -47,23 +46,14 @@ pub struct Queue {
 /// The ClickHouse the snapshots are written to.
 #[derive(utopia_config::Config, Debug)]
 pub struct Database {
-    #[key(env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"], path = "database.dsn")]
-    dsn: Option<Secret<String>>,
-    #[key(env = "_APP_USAGE_PASS", default = "appwrite")]
-    pass: Secret<String>,
-}
-
-impl Database {
-    /// The ClickHouse DSN, `http://user:password@host:port/database[?secure=true]`. Without
-    /// one, the ClickHouse of a self-hosted install.
-    pub fn dsn(&self) -> String {
-        match &self.dsn {
-            Some(dsn) => dsn.expose().clone(),
-            None => {
-                format!("http://appwrite:{}@clickhouse:8123/appwrite", rawurlencode(self.pass.expose().as_bytes()))
-            }
-        }
-    }
+    /// The ClickHouse DSN, `http://user:password@host:port/database[?secure=true]`: the
+    /// ClickHouse of a self-hosted install.
+    #[key(
+        env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"],
+        path = "database.dsn",
+        default = "http://appwrite:appwrite@clickhouse:8123/appwrite"
+    )]
+    pub dsn: Secret<String>,
 }
 
 #[cfg(test)]
@@ -82,24 +72,22 @@ mod tests {
 
         assert_eq!(config.queue.name, "v1-executions");
         assert_eq!(config.queue.dsn.expose(), "redis://redis:6379");
-        assert_eq!(config.database.dsn(), "http://appwrite:appwrite@clickhouse:8123/appwrite");
+        assert_eq!(config.database.dsn.expose(), "http://appwrite:appwrite@clickhouse:8123/appwrite");
         assert_eq!((config.retention, config.slow), (1_209_600, 15.0));
         assert_eq!((config.metrics, config.hostname, config.region), (None, None, None));
     }
 
     #[test]
-    fn clickhouse_is_reached_with_the_install_password() {
-        let config = Config::load(&[&environment([("_APP_USAGE_PASS", "s3cr:t")])]).unwrap();
-
-        assert_eq!(config.database.dsn(), "http://appwrite:s3cr%3At@clickhouse:8123/appwrite");
-    }
-
-    #[test]
-    fn the_redis_variables_of_an_install_are_not_read() {
-        let config =
-            Config::load(&[&environment([("_APP_REDIS_HOST", "cache"), ("_APP_REDIS_PORT", "6380")])]).unwrap();
+    fn the_server_variables_of_an_install_are_not_read() {
+        let config = Config::load(&[&environment([
+            ("_APP_REDIS_HOST", "cache"),
+            ("_APP_REDIS_PORT", "6380"),
+            ("_APP_USAGE_PASS", "s3cr:t"),
+        ])])
+        .unwrap();
 
         assert_eq!(config.queue.dsn.expose(), "redis://redis:6379");
+        assert_eq!(config.database.dsn.expose(), "http://appwrite:appwrite@clickhouse:8123/appwrite");
     }
 
     #[test]
@@ -110,14 +98,14 @@ mod tests {
         ])])
         .unwrap();
         assert_eq!(config.queue.dsn.expose(), "nats://nats:4222");
-        assert_eq!(config.database.dsn(), "http://usage@clickhouse:8123/usage");
+        assert_eq!(config.database.dsn.expose(), "http://usage@clickhouse:8123/usage");
 
         let config = Config::load(&[&environment([
             ("_APP_CONNECTIONS_DB_EXECUTIONS", "http://executions@clickhouse:8123/executions"),
             ("_APP_CONNECTIONS_DB_USAGE", "http://usage@clickhouse:8123/usage"),
         ])])
         .unwrap();
-        assert_eq!(config.database.dsn(), "http://executions@clickhouse:8123/executions");
+        assert_eq!(config.database.dsn.expose(), "http://executions@clickhouse:8123/executions");
     }
 
     #[test]
@@ -149,7 +137,7 @@ mod tests {
 
         assert_eq!(config.queue.name, "v1-file");
         assert_eq!(config.queue.dsn.expose(), "redis://cache:6380");
-        assert_eq!(config.database.dsn(), "http://file@clickhouse:8123/file");
+        assert_eq!(config.database.dsn.expose(), "http://file@clickhouse:8123/file");
         assert_eq!((config.retention, config.slow), (86_400, 2.5));
         assert_eq!(config.metrics.as_deref(), Some("http://otel:4318/v1/metrics"));
         assert_eq!(config.region.as_deref(), Some("nyc"));
@@ -158,7 +146,6 @@ mod tests {
     #[test]
     fn passwords_are_not_printed() {
         let config = Config::load(&[&environment([
-            ("_APP_USAGE_PASS", "hunter3"),
             ("_APP_CONNECTIONS_QUEUE_EXECUTIONS", "redis://user:hunter4@cache"),
             ("_APP_CONNECTIONS_DB_EXECUTIONS", "http://user:hunter5@clickhouse"),
         ])])
