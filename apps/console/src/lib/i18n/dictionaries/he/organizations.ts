@@ -1185,6 +1185,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Token refresh and authorization flows using this secret will stop working immediately. This cannot be undone.':
     'רענון טוקנים ותהליכי הרשאה שמשתמשים בסוד הזה יפסיקו לעבוד מיד. פעולה זו אינה ניתנת לביטול.',
   Total: 'סה"כ',
+  'Too many attempts to add a card. Please try again later.':
+    'יותר מדי ניסיונות להוספת כרטיס. נסו שוב מאוחר יותר.',
   'Total due': 'סה"כ לתשלום',
   'Total due now': 'סה"כ לתשלום כעת',
   'Total due today': 'סה"כ לתשלום היום',
@@ -1842,5 +1844,7 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'הדומיין הזה מקושר לארגון אחר. הוסיפו את רשומת ה-TXT הזו אצל ספק ה-DNS, ואז אמתו כדי להעביר אותו לארגון הזה. אחר כך אפשר להסיר את הרשומה.',
   'DNS changes can take time to propagate.':
     'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
+  'Verify your email address before adding a payment method.':
+    'אמתו את כתובת האימייל שלכם לפני הוספת אמצעי תשלום.',
   'Verify & claim': 'אימות והעברה',
 }

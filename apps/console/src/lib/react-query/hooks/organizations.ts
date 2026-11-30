@@ -2759,6 +2759,25 @@ export function useSetPaymentMethodProvider() {
 }
 
 /**
+ * Hook to replace a payment method's SetupIntent with a fresh one
+ *
+ * @returns Mutation object with mutate function
+ */
+export function useUpdatePaymentMethodSetup() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { paymentMethodId: string }) =>
+      sdk.forConsole.account.updatePaymentMethodMandateOptions(params),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['payment-methods', 'account'],
+      })
+    },
+  })
+}
+
+/**
  * Hook to set up a mandate on a saved Indian card
  *
  * @returns Mutation object with mutate function
