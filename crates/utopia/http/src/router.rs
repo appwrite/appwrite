@@ -37,6 +37,10 @@ pub const WILDCARD: &str = "*";
 /// The methods a route can be registered under.
 pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
+/// The deepest segment a param can be in (exclusive): one bit of the
+/// matching mask per position.
+pub const MAX_POSITIONS: usize = 63;
+
 /// Path params parsed from a request path, by name.
 pub type PathParams = Vec<(String, String)>;
 
@@ -140,6 +144,15 @@ impl<T> Router<T> {
     ///
     /// PHP: `Router::addRoute($route)`.
     pub fn insert(&mut self, methods: &[&str], path: &str, value: T) -> Result<usize> {
+        // Matching tries every subset of the param positions with a u64 mask.
+        let deepest = path.split('/').filter(|s| !s.is_empty() && *s != "0").enumerate();
+        if let Some((index, _)) = deepest.filter(|(_, part)| part.starts_with(':')).last()
+            && index >= MAX_POSITIONS
+        {
+            return Err(Error::Generic(format!(
+                "Route ({path}) has a param at segment {index}; params must be in the first {MAX_POSITIONS} segments."
+            )));
+        }
         let (template, params) = self.prepare(path);
         let primary = methods.first().copied().unwrap_or("");
         let Some(method) = Self::method(primary) else {
@@ -242,8 +255,8 @@ impl<T> Router<T> {
         };
         let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
         let length = parts.len() as i64 - 1;
-        // A mask bit per position: past 63 positions the rest stay static segments.
-        let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).take(63).collect();
+        // Registration keeps params within MAX_POSITIONS segments, so the mask fits.
+        let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
         let mut template = String::with_capacity(path.len() + 8);
         // Every subset of `positions`, in the order PHP's combinations() yields them.
         let combinations: u64 = 1u64 << positions.len();
@@ -314,6 +327,17 @@ impl<T> Router<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_param_past_the_mask_is_refused() {
+        let mut r = Router::new();
+        let deep = |depth: usize| format!("{}/:last", "/s".repeat(depth));
+        assert!(r.insert(&["GET"], &deep(MAX_POSITIONS - 1), 1).is_ok());
+        let e = r.insert(&["GET"], &deep(MAX_POSITIONS), 2).unwrap_err();
+        assert!(e.to_string().contains("params must be in the first 63 segments"), "{e}");
+        let path = format!("{}/x", "/s".repeat(MAX_POSITIONS - 1));
+        assert!(r.find("GET", &path).is_some());
+    }
 
     #[test]
     fn static_wins() {

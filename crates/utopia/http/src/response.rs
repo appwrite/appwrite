@@ -840,26 +840,6 @@ impl Response {
         Ok(())
     }
 
-    /// Sends `data` as a JSONP script, `parent.<callback>(<json>);`, as
-    /// `text/javascript`.
-    ///
-    /// PHP: `jsonp($callback, $data)`.
-    pub fn jsonp(&mut self, callback: &str, data: &Value) {
-        let json = encode::json(data, false).unwrap_or_default();
-        self.set_content_type(content_type::JAVASCRIPT, CHARSET_UTF8);
-        self.send(format!("parent.{callback}({json});").as_bytes());
-    }
-
-    /// Sends an HTML page whose script calls `window.parent.<callback>` with
-    /// `data` as JSON.
-    ///
-    /// PHP: `iframe($callback, $data)`.
-    pub fn iframe(&mut self, callback: &str, data: &Value) {
-        let json = encode::json(data, false).unwrap_or_default();
-        self.set_content_type(content_type::HTML, CHARSET_UTF8);
-        self.send(format!("<script type=\"text/javascript\">window.parent.{callback}({json});</script>").as_bytes());
-    }
-
     /// Sends an empty `204 No Content` response.
     ///
     /// PHP: `noContent()`.
