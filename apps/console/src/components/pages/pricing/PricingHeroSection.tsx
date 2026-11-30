@@ -9,6 +9,7 @@ import {
   getPricingPlanCardsContainerClassName,
   pricingHeroThreePlansContainerClassName,
 } from './_components/PricingShared'
+import { PricingAiActions } from './_components/PricingAiActions'
 import { PricingSectionHeading } from './_components/PricingSectionHeading'
 import { PricingServicesAvatars } from './_components/PricingServicesAvatars'
 
@@ -36,11 +37,12 @@ export function PricingHeroSection() {
             'Build, deploy, secure, and observe your app from one platform, all under one subscription.',
           )}
         />
+        <PricingAiActions />
       </div>
 
       <div
         className={cn(
-          'relative z-[1] mt-10 sm:mt-12 lg:mt-14',
+          'relative z-[1] mt-8 sm:mt-10 lg:mt-12',
           getPricingPlanCardsContainerClassName(
             ready,
             showStartPlan,

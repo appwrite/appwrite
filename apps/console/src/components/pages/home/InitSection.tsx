@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useDebugOverrides } from '@/lib/debug-overrides'
 import { useT } from '@/lib/i18n/translate'
+import type { InitRevealSource } from '@/lib/init/dates'
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { getActiveLaunchEvent } from '@/lib/init/events'
 import { isInitEventDuring } from '@/lib/init/org-promo-banner'
@@ -23,10 +24,10 @@ import { cn } from '@/lib/utils'
 
 function HomeInitDayCard({
   day,
-  eventStartDate,
+  event,
 }: {
   day: LaunchEventDayView
-  eventStartDate: string
+  event: InitRevealSource
 }) {
   const t = useT()
   if (isLaunchEventDayLocked(day)) {
@@ -52,7 +53,7 @@ function HomeInitDayCard({
           {t('Coming soon')}
         </p>
         <InitDayCountdown
-          eventStartDate={eventStartDate}
+          event={event}
           dayNumber={day.day}
           size="sm"
           className="mt-2"
@@ -174,11 +175,7 @@ export function InitSection() {
 
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {event.days.map((day) => (
-            <HomeInitDayCard
-              key={day.day}
-              day={day}
-              eventStartDate={event.startDate}
-            />
+            <HomeInitDayCard key={day.day} day={day} event={event} />
           ))}
         </div>
       </div>

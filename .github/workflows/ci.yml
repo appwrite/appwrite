@@ -819,6 +819,75 @@ jobs:
         timeout-minutes: 10
         run: docker compose exec -T -e _APP_STORAGE_LIMIT=5368709120 appwrite specs --version=latest --git=no
 
+  database-compat:
+    name: Tests / Database / PHP and Rust (${{ matrix.engine }})
+    needs: [changes, build]
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && format('gcrunner={0}/runner=e2e', github.run_id)
+      || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, mysql]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Install toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+          fi
+          rustup toolchain install
+
+      # The default filters' signatures are PHP closures' file and line numbers, which go into
+      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
+      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
+      # entries.
+      - name: Check the filter signatures against the image's utopia-php/database
+        if: matrix.engine == 'mariadb'
+        run: |
+          docker create --name database-source "${IMAGE}" >/dev/null
+          docker cp database-source:/usr/src/code/vendor/utopia-php/database/src/Database/Database.php \
+            "${RUNNER_TEMP}/Database.php"
+          docker rm database-source >/dev/null
+          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
+            cargo test --locked -p utopia-database --lib default_signatures_match_the_php_source
+
+      - name: Start the database servers
+        timeout-minutes: 10
+        run: |
+          docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
+          tests/compat/database/services.sh up
+
+      - name: Compare PHP and Rust
+        env:
+          COMPAT_SEED: ${{ github.run_number }}
+          ENGINE: ${{ matrix.engine }}
+        run: bin/compat ci "database@${ENGINE}"
+
+      - name: Stop the database servers
+        if: always()
+        run: tests/compat/database/services.sh down || true
+
   e2e_general:
     name: Tests / E2E / General
     runs-on: >-
@@ -996,11 +1065,6 @@ jobs:
             COMPOSE_PROFILES="${COMPOSE_PROFILES},gitea"
           fi
 
-          # OpenLDAP runs alongside Appwrite only where the Project suite signs in against it.
-          if [ "$SERVICE" = "Project" ]; then
-            COMPOSE_PROFILES="${COMPOSE_PROFILES},openldap"
-          fi
-
           # The embedding container is resource-heavy and off by default, so start it and
           # enable the API only for the suites that exercise the embeddings routes.
           if [ "$EMBEDDING" = "true" ]; then
@@ -1028,18 +1092,6 @@ jobs:
           echo "::add-mask::$CLIENT_SECRET"
           echo "_APP_VCS_GITEA_CLIENT_ID=$(echo "$CREDS" | jq -r .client_id)" >> $GITHUB_ENV
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
-
-      # The seeder is a one-shot container, so it runs here explicitly rather
-      # than through COMPOSE_PROFILES, where `up --wait` would treat its exit
-      # as a failure. The certificates come first so the directory serves them.
-      - name: Provision OpenLDAP
-        if: matrix.service.name == 'Project'
-        timeout-minutes: 5
-        run: |
-          ./dev/openldap/certs.sh
-          docker compose up -d --wait openldap
-          # --profile would replace COMPOSE_PROFILES and drop the lane's database service
-          COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}openldap-seed" docker compose run --rm openldap-seed
 
       - name: Load and Start Appwrite
         timeout-minutes: 5
@@ -1498,6 +1550,7 @@ jobs:
       - extension
       - build
       - unit
+      - database-compat
       - e2e_general
       - e2e_security
       - e2e_service

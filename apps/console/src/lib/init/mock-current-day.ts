@@ -8,11 +8,13 @@ export const INIT_ORG_PROMO_BANNER_DAYS_AFTER_EVENT = 7
 
 /**
  * Default Init current day when debug localStorage has no override.
- * Days never unlock from the calendar; change this (or use the debug Day
- * slider) when ready to reveal a day.
+ * Days never unlock from the calendar, even once the event dates arrive.
+ * Bump this (1, 2, 3, 4, 5, then 6 for the recap) when ready to reveal a day:
+ * when that day's launch event starts (Init 5: 8:00 PT), since the
+ * countdowns end then, not at midnight.
  */
 export function getInitMockCurrentDayDefault(): number {
-  return getInitMockDayBannerExpired()
+  return 1
 }
 
 export function getInitMockDayAfter(

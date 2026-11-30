@@ -1,1 +1,1 @@
-Get a video by its unique ID. This endpoint response returns a JSON object with the video metadata.
+Get a video by its unique ID. This endpoint response returns a JSON object with the video metadata, including ready renditions.

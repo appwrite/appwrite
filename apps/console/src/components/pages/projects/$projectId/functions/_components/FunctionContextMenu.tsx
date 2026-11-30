@@ -48,6 +48,7 @@ import {
   closeDialogBeforeOverlayUnmount,
 } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
+import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
 
 export type FunctionContextMenuFunction = {
   $id: string
@@ -143,6 +144,14 @@ export function FunctionContextMenu({
               </ContextMenuItem>
             </>
           )}
+          <CreateMonitorMenuItem
+            fields={{
+              name: `${t('Executions')} · ${func.name || func.$id}`,
+              metric: 'executions',
+              resourceType: 'function',
+              resourceId: func.$id,
+            }}
+          />
           <ContextMenuSeparator />
           <ContextMenuSub>
             <ContextMenuSubTrigger>
