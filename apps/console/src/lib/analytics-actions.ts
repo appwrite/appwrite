@@ -154,6 +154,9 @@ export const ANALYTICS_ACTIONS = {
   'pricing-compare-start-pro': 'Pricing Compare Start Pro Clicked',
   'pricing-compare-contact-enterprise':
     'Pricing Compare Contact Enterprise Clicked',
+  'pricing-ask-chatgpt': 'Pricing Ask ChatGPT Clicked',
+  'pricing-ask-claude': 'Pricing Ask Claude Clicked',
+  'pricing-copy-markdown': 'Pricing Copy Markdown Clicked',
 
   // Docs CTAs
   'docs-get-started': 'Docs Get Started Clicked',

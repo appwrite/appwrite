@@ -1668,6 +1668,69 @@ trait DatabasesBase
         $this->assertEquals('v2', $upsert['body']['title']);
     }
 
+    public function testUpsertThroughCaseVariantIdCannotOverwriteDocument(): void
+    {
+        if ($this->getSide() !== 'client') {
+            $this->markTestSkipped('The permission check only applies to non-privileged (client) callers');
+        }
+        if (!$this->getSupportForAttributes() || getenv('_APP_DB_ADAPTER') === 'mongodb') {
+            $this->markTestSkipped('MongoDB keeps a case variant of an id a separate id, which its unique index rejects');
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Any user may create; the stored document belongs to someone else
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $serverHeaders, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'CaseVariantUpsert',
+            'permissions' => [Permission::create(Role::users())],
+            $this->getSecurityParam() => true,
+        ]);
+        $this->assertEquals(201, $collection['headers']['status-code']);
+        $collectionId = $collection['body']['$id'];
+
+        $attribute = $this->createAttribute($databaseId, $collectionId, 'string', [
+            'key' => 'title',
+            'size' => 64,
+            'required' => false,
+        ]);
+        $this->assertEquals(202, $attribute['headers']['status-code']);
+        $this->waitForAllAttributes($databaseId, $collectionId);
+
+        $ownerId = 'owner' . \uniqid();
+        $documentId = 'case' . \bin2hex(\random_bytes(6));
+        $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $collectionId), $serverHeaders, [
+            $this->getRecordIdParam() => $documentId,
+            'data' => ['title' => 'original'],
+            'permissions' => [
+                Permission::read(Role::user($ownerId)),
+                Permission::update(Role::user($ownerId)),
+            ],
+        ]);
+        $this->assertEquals(201, $created['headers']['status-code']);
+
+        // The database matches ids without regard to case: the upper-case id names the stored document, so the
+        // upsert is an update the caller may not make, not a create that would overwrite it
+        $upsert = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $collectionId, \strtoupper($documentId)), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'data' => ['title' => 'overwritten'],
+        ]);
+        $this->assertEquals(401, $upsert['headers']['status-code']);
+
+        $stored = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, $documentId), $serverHeaders);
+        $this->assertEquals(200, $stored['headers']['status-code']);
+        $this->assertEquals($documentId, $stored['body']['$id']);
+        $this->assertEquals('original', $stored['body']['title']);
+        $this->assertContains(Permission::update(Role::user($ownerId)), $stored['body']['$permissions']);
+    }
+
     public function testCreateAttributes(): void
     {
         if (!$this->getSupportForAttributes()) {

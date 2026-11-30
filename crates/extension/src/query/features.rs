@@ -369,6 +369,8 @@ const TYPES: &[(&str, usize, Declared)] = &[
     ("rollbackToSavepoint", 0, STATEMENT),
     ("bulkInsert", 0, Declared::Class("Utopia\\Query\\Builder\\ClickHouse\\FormattedInsertStatement", 0)),
     ("bulkInsert", 2, Declared::Class("Traversable", engine::MAY_BE_ARRAY | ITERABLE)),
+    ("bulkInsertSparse", 0, Declared::Class("Utopia\\Query\\Builder\\ClickHouse\\FormattedInsertStatement", 0)),
+    ("bulkInsertSparse", 2, Declared::Class("Traversable", engine::MAY_BE_ARRAY | ITERABLE)),
     ("toAst", 0, Declared::Class("Utopia\\Query\\AST\\Statement\\Select", 0)),
     ("fromAst", 0, Declared::Types(engine::MAY_BE_STATIC)),
     ("clone", 0, Declared::Types(engine::MAY_BE_STATIC)),
