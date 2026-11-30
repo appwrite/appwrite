@@ -298,6 +298,48 @@ test.describe('distribution app shell and targets', () => {
     await expect(dialog.getByLabel('Track')).toHaveText('Internal testing')
   })
 
+  test('offers a retry instead of missing targets when targets fail to load', async ({
+    page,
+  }) => {
+    await mockDistributionApi(page)
+    let failing = true
+    await page.route(
+      (url) => url.pathname.endsWith(`/distribution/apps/${SHOP.$id}/targets`),
+      (route) => {
+        const request = route.request()
+        if (!failing || request.method() !== 'GET') return route.fallback()
+        return route.fulfill({
+          status: 500,
+          headers: {
+            'access-control-allow-origin': request.headers()['origin'] ?? '*',
+            'access-control-allow-credentials': 'true',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: 'The distribution service is unavailable.',
+            code: 500,
+            type: 'general_server_error',
+            version: '2.0.0',
+          }),
+        })
+      },
+    )
+    await page.goto(targetsPath(SHOP.$id))
+
+    await expect(page.getByText('Failed to load targets')).toBeVisible()
+    await expect(page.getByTestId('target-ios-missing')).toHaveCount(0)
+    await expect(page.getByTestId('target-android-missing')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Add target' })).toHaveCount(
+      0,
+    )
+
+    failing = false
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByTestId('target-ios-card')).toBeVisible()
+    await expect(page.getByTestId('target-android-card')).toBeVisible()
+    await expect(page.getByText('Failed to load targets')).toHaveCount(0)
+  })
+
   test('shows not found only when the app is missing', async ({ page }) => {
     await mockDistributionApi(page)
 

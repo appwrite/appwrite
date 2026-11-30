@@ -39,6 +39,7 @@ export const jaDistributionDictionary: Record<string, string> = {
     'ビルドにはプロジェクトで設定したビルド番号が使用されます。',
   'Closed testing': 'クローズドテスト',
   'Failed to add target': 'ターゲットの追加に失敗しました',
+  'Failed to load targets': 'ターゲットの読み込みに失敗しました',
   'Failed to remove target': 'ターゲットの削除に失敗しました',
   'Failed to update target': 'ターゲットの更新に失敗しました',
   Flavor: 'フレーバー',
