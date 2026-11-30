@@ -23,6 +23,7 @@ import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import {
   useOrganizationById,
+  useOrganizationPaymentMethod,
   usePaymentMethods,
   useBillingAddresses,
 } from '@/lib/react-query/hooks'
@@ -198,7 +199,27 @@ export function BuyDomainCheckout({
   const queryClient = useQueryClient()
   const { account } = useAuth()
   const { organization } = useOrganizationById(orgId)
-  const { paymentMethods } = usePaymentMethods()
+  const { paymentMethods: accountPaymentMethods } = usePaymentMethods()
+  // Another member may have added the org's cards, so they are not in this account's list.
+  const { paymentMethod: primaryPaymentMethod } = useOrganizationPaymentMethod(
+    orgId,
+    organization?.paymentMethodId,
+  )
+  const { paymentMethod: backupPaymentMethod } = useOrganizationPaymentMethod(
+    orgId,
+    organization?.backupPaymentMethodId,
+  )
+  const paymentMethods = useMemo(() => {
+    const orgMethods = [primaryPaymentMethod, backupPaymentMethod].filter(
+      (pm): pm is Models.PaymentMethod => !!pm,
+    )
+    return [
+      ...orgMethods,
+      ...accountPaymentMethods.filter(
+        (pm) => !orgMethods.some((org) => org.$id === pm.$id),
+      ),
+    ]
+  }, [primaryPaymentMethod, backupPaymentMethod, accountPaymentMethods])
   const { addresses } = useBillingAddresses()
   const { isAtLimit: isDomainLimitReached, limit: domainsLimit } =
     useOrganizationDomainsPlanLimit(orgId)
