@@ -286,7 +286,8 @@ readonly class Provisioning
             $renewed = $this->renewed($identity, $certificate, $secret, $now);
         } catch (\Throwable $error) {
             $held = self::secret($this->dbForProject->getDocument(self::COLLECTION, $identity->getId()))['managed']['profiles'];
-            $this->discard($store, \array_values(\array_diff($created, $held)), []);
+            $orphaned = \array_values(\array_diff($created, $held));
+            $this->discard($store, $orphaned === [] ? \array_values(\array_filter($replaced)) : $orphaned, []);
 
             throw $error;
         }

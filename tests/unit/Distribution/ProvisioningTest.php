@@ -522,6 +522,7 @@ final class ProvisioningTest extends TestCase
     {
         $this->store->profileDays[self::APP] = 10;
         $identity = $this->create('identity', [self::APP]);
+        $replaced = $identity->getAttribute('secret')['managed']['profiles'][self::APP];
         $this->database->failUpdateAfter = $this->database->updates + 1;
         $this->database->applyFailedUpdate = true;
         $this->store->calls = [];
@@ -533,10 +534,11 @@ final class ProvisioningTest extends TestCase
             $this->assertSame('Write failed', $error->getMessage());
         }
 
-        $this->assertSame(['createProfile'], $this->store->calls, 'Nothing the identity holds is removed');
+        $this->assertSame(['createProfile', 'deleteProfile'], $this->store->calls, 'Only the profile the identity replaced is removed');
         $held = $this->database->getDocument(self::COLLECTION, 'identity')->getAttribute('secret')['managed']['profiles'];
         $this->assertNotSame($identity->getAttribute('secret')['managed']['profiles'], $held);
-        $this->assertSame([], \array_diff(\array_values($held), $this->store->activeProfiles()), 'The identity holds profiles Apple honours');
+        $this->assertSame(\array_values($held), $this->store->activeProfiles(), 'The identity holds profiles Apple honours');
+        $this->assertArrayNotHasKey($replaced, $this->store->profiles, 'The replaced profile is not left at Apple');
     }
 
     public function testRenewRefusesABundleOfAnotherTeam(): void
