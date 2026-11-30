@@ -411,9 +411,10 @@ mod tests {
         remove(&js, &queue).await;
     }
 
-    /// The configuration of an install that sets nothing.
+    /// The configuration of an install that sets only the required ClickHouse DSN.
     fn config() -> Config {
-        Config::load(&[&Environment::from_iter([("", ""); 0])]).unwrap()
+        let dsn = "http://appwrite:secret@clickhouse:8123/appwrite";
+        Config::load(&[&Environment::from_iter([("_APP_CONNECTIONS_DB_USAGE", dsn)])]).unwrap()
     }
 
     fn execution(id: &str, status: &str) -> Value {
