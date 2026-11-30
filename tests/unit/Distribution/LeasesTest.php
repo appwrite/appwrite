@@ -676,6 +676,27 @@ final class LeasesTest extends TestCase
         $this->assertFalse(Leases::isExpired(new Document(['status' => Status::Queued->value]), $now));
     }
 
+    public function testIsLostAnchorsItsGraceToTheBuildEnd(): void
+    {
+        $now = \time();
+        $at = fn (int $offset): string => DateTime::format((new \DateTime())->setTimestamp($now + $offset));
+        $expired = new Document(['status' => Status::Leased->value, 'expiresAt' => $at(-3600)]);
+
+        $this->assertTrue(Leases::isLost($expired, new Document(['endedAt' => $at(-60), '$updatedAt' => $at(0)]), 60, $now));
+        $this->assertFalse(Leases::isLost($expired, new Document(['endedAt' => $at(-59), '$updatedAt' => $at(-3600)]), 60, $now));
+        $this->assertFalse(Leases::isLost(new Document(['status' => Status::Leased->value, 'expiresAt' => $at(1)]), new Document(['endedAt' => $at(-3600)]), 60, $now));
+    }
+
+    public function testIsLostWaitsForTheCompleteEventAfterTheExit(): void
+    {
+        $now = \time();
+        $at = fn (int $offset): string => DateTime::format((new \DateTime())->setTimestamp($now + $offset));
+        $expired = new Document(['status' => Status::Leased->value, 'expiresAt' => $at(-3600)]);
+
+        $this->assertFalse(Leases::isLost($expired, new Document(['endedAt' => null, '$updatedAt' => $at(-1)]), 60, $now), 'An exit just handled must wait for its complete event, however long ago the lease expired.');
+        $this->assertTrue(Leases::isLost($expired, new Document(['endedAt' => null, '$updatedAt' => $at(-60)]), 60, $now));
+    }
+
     public function testIsStale(): void
     {
         $now = \time();

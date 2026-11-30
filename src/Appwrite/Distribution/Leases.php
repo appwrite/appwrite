@@ -104,6 +104,18 @@ readonly class Leases
     }
 
     /**
+     * Whether the lease of a build that exited cleanly is lost: expired, and $grace has passed
+     * since the build ended or, before its complete event, since the build was last written,
+     * so a backlog of the build's last events still joins.
+     */
+    public static function isLost(Document $lease, Document $build, int $grace, int $now): bool
+    {
+        $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
+
+        return self::isExpired($lease, $now) && self::timestamp($ended) + $grace <= $now;
+    }
+
+    /**
      * Whether the lease is held for its build's current attempt while the build is active.
      */
     public static function isCurrent(Document $lease, Document $build): bool

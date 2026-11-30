@@ -2560,11 +2560,8 @@ class Builds extends Action
             return;
         }
 
-        $expired = Leases::isExpired($lease, $now);
-
         if ($build->getAttribute('duration') !== null) {
-            $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $lease->getAttribute('expiresAt', '');
-            $lost = $expired && $this->elapsed($ended, self::GRACE);
+            $lost = Leases::isLost($lease, $build, self::GRACE, $now);
 
             try {
                 $build = $this->leased($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
@@ -2583,7 +2580,7 @@ class Builds extends Action
             return;
         }
 
-        if ($expired) {
+        if (Leases::isExpired($lease, $now)) {
             $requeue($build);
 
             return;
