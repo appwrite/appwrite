@@ -64,10 +64,9 @@ pub struct Request {
     trusted: Arc<TrustedHeaders>,
     query: OnceLock<Params>,
     payload: OnceLock<Params>,
-    post: OnceLock<(Params, Params)>,
-    /// The uploads' temporary files, shared by clones and removed when the
-    /// last of them is dropped.
-    uploads: OnceLock<Arc<multipart::Uploads>>,
+    /// The body's fields and files, with the uploads' temporary files,
+    /// shared by clones and removed when the last of them is dropped.
+    post: OnceLock<(Params, Params, Option<Arc<multipart::Uploads>>)>,
     cookies: OnceLock<Params>,
 }
 
@@ -103,7 +102,6 @@ impl Clone for Request {
             query: cell(&self.query),
             payload: cell(&self.payload),
             post,
-            uploads: self.uploads.get().cloned().map(OnceLock::from).unwrap_or_default(),
             cookies: cell(&self.cookies),
         }
     }
@@ -165,7 +163,6 @@ impl Request {
             query: OnceLock::new(),
             payload: OnceLock::new(),
             post: OnceLock::new(),
-            uploads: OnceLock::new(),
             cookies: OnceLock::new(),
         }
     }
@@ -624,16 +621,15 @@ impl Request {
 
     // -- params ------------------------------------------------------------
 
-    fn post(&self) -> &(Params, Params) {
+    fn post(&self) -> &(Params, Params, Option<Arc<multipart::Uploads>>) {
         self.post.get_or_init(|| match self.form {
-            Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new()),
+            Form::Urlencoded => (params::parse_query_bytes(&self.body), Map::new(), None),
             Form::Multipart => {
                 let ct = self.headers.first("content-type").unwrap_or("");
                 let (post, files, uploads) = multipart::parse(ct, &self.body);
-                let _ = self.uploads.set(Arc::new(uploads));
-                (post, files)
+                (post, files, Some(Arc::new(uploads)))
             }
-            Form::None => (Map::new(), Map::new()),
+            Form::None => (Map::new(), Map::new(), None),
         })
     }
 
