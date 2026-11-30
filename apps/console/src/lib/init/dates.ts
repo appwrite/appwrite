@@ -17,7 +17,7 @@ export function resolveInitDayUnlockDate(startDate: string, dayNumber: number): 
 
 /**
  * When a launch day is revealed: the start of its first session (Init 5's
- * Discord launch event, 9:00 PT), or local midnight on its date when it has
+ * Discord launch event, 8:00 PT), or local midnight on its date when it has
  * none. Countdowns aim here, so they end when the launch does.
  */
 export function resolveInitDayRevealDate(
