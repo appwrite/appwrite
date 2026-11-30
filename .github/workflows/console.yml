@@ -233,6 +233,13 @@ jobs:
           echo '::error::Changes did not create a console session'
           exit 1
 
+      # The runner image's installed packages, taken before anything is added.
+      # Chromium's system packages are resolved against them, so a new image
+      # resolves them again.
+      - name: Fingerprint system packages
+        id: packages
+        run: echo "hash=$(sha256sum /var/lib/dpkg/status | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
       - name: Checkout repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -258,13 +265,32 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-playwright-
 
+      # The packages `install-deps` fetched for this image and Playwright
+      # version. Ubuntu's mirror takes anywhere from seconds to over a minute.
+      - name: Cache Playwright system packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/playwright-debs
+          key: ${{ runner.os }}-playwright-debs-${{ steps.packages.outputs.hash }}-${{ hashFiles('apps/console/node_modules/playwright-core/package.json') }}
+
       # Playwright installs in the background while the console builds. System
       # libraries live outside the cached browser directory, and `install`
       # downloads only what the cache did not restore.
       - name: Build, and install Playwright
         run: |
+          debs="$HOME/.cache/playwright-debs"
+          deps() {
+            if compgen -G "$debs/*.deb" > /dev/null; then
+              sudo dpkg -i "$debs"/*.deb
+            else
+              bunx playwright install-deps chromium
+              mkdir -p "$debs"
+              find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$debs" {} +
+              echo "Kept $(find "$debs" -name '*.deb' | wc -l) packages for the cache"
+            fi
+          }
           log="$RUNNER_TEMP/playwright-install.log"
-          { bunx playwright install-deps chromium && bunx playwright install chromium; } > "$log" 2>&1 &
+          { deps && bunx playwright install chromium; } > "$log" 2>&1 &
           install=$!
           bun run e2e:build
           status=0
