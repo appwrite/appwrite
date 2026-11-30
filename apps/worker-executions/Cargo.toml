@@ -29,7 +29,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
 utopia-config = { path = "../../crates/utopia/config" }
-utopia-database = { path = "../../crates/utopia/database" }
+utopia-database = { path = "../../crates/utopia/database", default-features = false }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue" }
