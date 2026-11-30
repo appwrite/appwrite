@@ -1185,6 +1185,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Token refresh and authorization flows using this secret will stop working immediately. This cannot be undone.':
     'רענון טוקנים ותהליכי הרשאה שמשתמשים בסוד הזה יפסיקו לעבוד מיד. פעולה זו אינה ניתנת לביטול.',
   Total: 'סה"כ',
+  'Claim this project to add a payment method':
+    'תבעו בעלות על הפרויקט כדי להוסיף אמצעי תשלום',
   'Too many attempts to add a card. Please try again later.':
     'יותר מדי ניסיונות להוספת כרטיס. נסו שוב מאוחר יותר.',
   'Total due': 'סה"כ לתשלום',

@@ -217,6 +217,9 @@ export function PaymentMethodForm({
     setEmailUnverified(unverified)
     if (unverified) {
       setError(t('Verify your email address before adding a payment method.'))
+    } else if (type === 'zero_resource_not_allowed') {
+      // The Zero banner already carries the claim link.
+      setError(t('Claim this project to add a payment method'))
     } else if (type === 'general_rate_limit_exceeded') {
       setError(t('Too many attempts to add a card. Please try again later.'))
     } else {
