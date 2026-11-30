@@ -36,7 +36,10 @@
       "packages/balancer/",
       "composer.lock",
       "Dockerfile",
-      ".dockerignore"
+      ".dockerignore",
+      "tests/compat/",
+      "bin/compat",
+      "bin/compat-php"
     ],
     "checks": [
       "crates/",
@@ -528,11 +531,7 @@
         "src/Appwrite/Platform/Modules/Project/",
         "src/Appwrite/Platform/Workers/StatsResources.php",
         "src/Appwrite/Platform/Workers/StatsUsage.php",
-        "packages/smtp/",
-        "src/Appwrite/Auth/LDAP/",
-        "src/Appwrite/Platform/Modules/Account/Base.php",
-        "src/Appwrite/Platform/Modules/Account/Http/Account/Sessions/LDAP/",
-        "dev/openldap/"
+        "packages/smtp/"
       ]
     },
     {

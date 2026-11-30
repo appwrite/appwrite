@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { getInitOrgPromoBannerContent } from '@/lib/init/org-promo-banner'
-import { getInitMockDayBannerExpired } from '@/lib/init/mock-current-day'
+import { INIT_MOCK_DAY_BEFORE } from '@/lib/init/mock-current-day'
 
 const INIT_5 = 'init-nov-2026'
 const WEEK_BEFORE_INIT_5 = new Date('2026-11-23T12:00:00Z')
@@ -14,18 +14,18 @@ function init5Banner(currentDay: number) {
 }
 
 describe('Init org promo banner', () => {
-  test('promotes Init 5 as upcoming in production from the default day', () => {
+  test('promotes Init 5 as upcoming in production before day 1', () => {
     const banner = getInitOrgPromoBannerContent({
       now: WEEK_BEFORE_INIT_5,
-      currentDay: getInitMockDayBannerExpired(),
+      currentDay: INIT_MOCK_DAY_BEFORE,
       activeEventId: null,
     })
     expect(banner?.eventId).toBe(INIT_5)
     expect(banner?.phase).toBe('before')
   })
 
-  test('previews Init 5 as upcoming from the default expired day', () => {
-    const banner = init5Banner(getInitMockDayBannerExpired())
+  test('previews Init 5 as upcoming before day 1', () => {
+    const banner = init5Banner(INIT_MOCK_DAY_BEFORE)
     expect(banner?.eventId).toBe(INIT_5)
     expect(banner?.phase).toBe('before')
     expect(banner?.message).toContain('biggest Init ever')
