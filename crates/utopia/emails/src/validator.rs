@@ -5,7 +5,7 @@
 //! PHP: `Utopia\Emails\Validator\*`.
 
 use serde_json::Value;
-use utopia_validators::object::Validator;
+use utopia_validators::object::{Type, Validator};
 
 use crate::Address;
 
@@ -39,6 +39,11 @@ macro_rules! string_only {
 
             fn is_array(&self) -> bool {
                 false
+            }
+
+            /// Expects a string ([`Type::String`]).
+            fn kind(&self) -> Type {
+                Type::String
             }
         }
 
@@ -203,5 +208,7 @@ mod tests {
         assert!(EmailCorporate.is_valid_address("a@company.org"));
         assert!(!EmailNotDisposable.is_valid_address("a@mailinator.com"));
         assert_eq!(EmailNotDisposable.value_type(), "string");
+        assert_eq!(Validator::kind(&EmailNotDisposable), Type::String);
+        assert_eq!(Validator::kind(&EmailValidator::default()), Type::String);
     }
 }
