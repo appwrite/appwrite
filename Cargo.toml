@@ -114,6 +114,8 @@ kamadak-exif = "0.6"
 libz-sys = { version = "1", default-features = false, features = ["libc"] }
 # libheif (a system library): AVIF and HEIC decoding, HEIC encoding. utopia-image's `libheif` feature.
 libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
+# Bounded LRU cache (utopia-geo: in-process IP record cache).
+lru = { version = "0.19", default-features = false }
 # LZ4 1.10.0, built from source and linked statically, as PHP's ext-lz4 links it.
 lz4-sys = "1.11.1"
 lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "encoder", "xz"] }
