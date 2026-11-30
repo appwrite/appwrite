@@ -2,11 +2,19 @@
 
 namespace Tests\E2E\Services\Distribution;
 
+use Appwrite\Event\Event;
+use Appwrite\Event\Message\Delete as DeleteMessage;
+use Appwrite\Event\Publisher\Delete as DeletePublisher;
 use Appwrite\ID;
 use Tests\E2E\Client;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Distribution\Signing\Keystore;
+use Utopia\Queue\Broker\Redis;
+use Utopia\Queue\Connection\Locking;
+use Utopia\Queue\Connection\Redis as Connection;
+use Utopia\Queue\Queue;
+use Utopia\System\System;
 
 trait ArtifactsBase
 {
@@ -480,6 +488,64 @@ trait ArtifactsBase
         $this->assertFalse($unreadable['signed']);
     }
 
+    public function testDeleteArtifactThenReuseId(): void
+    {
+        $app = $this->createApp();
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $artifactId = ID::unique();
+        $root = APP_STORAGE_DISTRIBUTION . '/app-' . $this->getProject()['$id'];
+        $size = 2 * self::CHUNK + 1024 * 1024;
+        $sentinel = $this->uploadArtifact($appId, $this->fixture(), 'sentinel.aab')[0];
+        $this->assertSame(202, $sentinel['headers']['status-code']);
+        if (!\is_dir($root)) {
+            $this->markTestSkipped('Reads upload paths from the local distribution device.');
+        }
+
+        $abandoned = $this->uploadArtifact($appId, \random_bytes($size), 'old.aab', $artifactId, 1);
+        $this->assertSame(202, $abandoned[0]['headers']['status-code']);
+        $this->assertSame('uploading', $abandoned[0]['body']['status']);
+        $pending = \glob($root . '/tmp_' . $artifactId . '*');
+        $this->assertCount(1, $pending);
+        $stale = new Document([
+            '$id' => $artifactId,
+            '$collection' => 'distributionArtifacts',
+            'path' => $root . '/' . \substr(\basename($pending[0]), \strlen('tmp_')),
+            'status' => 'uploading',
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertSame(204, $this->deleteArtifact($appId, $artifactId)['headers']['status-code']);
+        $this->assertEventually(function () use ($root, $artifactId) {
+            $this->assertSame([], \glob($root . '/tmp_' . $artifactId . '*'));
+        }, 30000);
+
+        $content = \random_bytes($size);
+        $chunks = $this->uploadArtifact($appId, $content, 'new.aab', $artifactId);
+        $this->assertCount(3, $chunks);
+        foreach ($chunks as $chunk) {
+            $this->assertSame(202, $chunk['headers']['status-code']);
+            $this->assertSame($artifactId, $chunk['body']['$id']);
+        }
+        $this->assertSame('processing', $chunks[2]['body']['status']);
+
+        $this->publisherForDeletes()->enqueue(new DeleteMessage(
+            project: new Document(['$id' => $this->getProject()['$id']]),
+            type: DELETE_TYPE_DOCUMENT,
+            document: $stale,
+        ));
+        $this->assertSame(204, $this->deleteArtifact($appId, $sentinel['body']['$id'])['headers']['status-code']);
+        $this->assertEventually(function () use ($root, $sentinel) {
+            $this->assertSame([], \glob($root . '/' . $sentinel['body']['$id'] . '*'));
+        }, 30000);
+
+        $download = $this->downloadArtifact($appId, $artifactId);
+        $this->assertSame(200, $download['headers']['status-code']);
+        $this->assertSame(\md5($content), \md5($download['body']));
+    }
+
     protected function fixture(): string
     {
         $bundle = \file_get_contents(self::FIXTURE);
@@ -504,13 +570,12 @@ trait ArtifactsBase
     /**
      * @return list<array<string, mixed>>
      */
-    protected function uploadArtifact(string $appId, string $content, string $name): array
+    protected function uploadArtifact(string $appId, string $content, string $name, string $artifactId = '', int $chunks = PHP_INT_MAX): array
     {
         $size = \strlen($content);
-        $artifactId = '';
         $responses = [];
 
-        for ($start = 0; $start < $size; $start += self::CHUNK) {
+        for ($start = 0; $start < $size && \count($responses) < $chunks; $start += self::CHUNK) {
             $end = \min($start + self::CHUNK, $size) - 1;
             $headers = ['content-range' => 'bytes ' . $start . '-' . $end . '/' . $size];
             if ($artifactId !== '') {
@@ -555,6 +620,21 @@ trait ArtifactsBase
         }
 
         return $this->client->call(Client::METHOD_GET, '/distribution/apps/' . $appId . '/artifacts/' . $artifactId . '/download', $headers);
+    }
+
+    protected function publisherForDeletes(): DeletePublisher
+    {
+        $connection = [
+            System::getEnv('_APP_REDIS_HOST', 'redis'),
+            (int) System::getEnv('_APP_REDIS_PORT', '6379'),
+            System::getEnv('_APP_REDIS_USER', ''),
+            System::getEnv('_APP_REDIS_PASS', ''),
+        ];
+
+        return new DeletePublisher(
+            new Redis(new Connection(...$connection), new Locking(new Connection(...$connection))),
+            new Queue(System::getEnv('_APP_DELETE_QUEUE_NAME', Event::DELETE_QUEUE_NAME)),
+        );
     }
 
     /**
