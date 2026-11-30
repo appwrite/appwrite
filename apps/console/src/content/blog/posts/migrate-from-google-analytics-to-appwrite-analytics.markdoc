@@ -159,15 +159,6 @@ On the day the Google tag comes off, use **Add note** on the Appwrite chart to m
 
 Before that, export the GA4 reports to keep: in GA4, open **Share this report** and select **Download File** to save a PDF, CSV, or Google Sheets copy. BigQuery export only covers dates after it is linked, so it cannot recover past data. Then remove `gtag.js` (or the GA4 tags in Google Tag Manager) and any leftover `gtag()` calls.
 
-# When GA4 still fits
-
-GA4 remains the better fit when a team relies on capabilities outside Appwrite Analytics today.
-
-- Long history: Appwrite keeps 30 days on Free, 90 days on Start and Pro, and up to 180 days on Enterprise.
-- Funnels, goals, and cohorts are not in Appwrite Analytics today.
-- Google Ads integration in GA4 shares conversions for bidding and builds remarketing audiences.
-- Raw data exports go to BigQuery from GA4; Appwrite exports aggregated reports and metrics.
-
 # Conclusion
 
 Running analytics in the same project as Auth, Sites, and Firewall keeps traffic data alongside the rest of the stack with a lighter script. A side-by-side run lets a team switch without losing context. Bring questions about a migration to the [Appwrite Discord](https://appwrite.io/discord).
