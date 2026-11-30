@@ -4303,6 +4303,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-system"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "rustix",
+ "thiserror 2.0.21",
+ "utopia-async",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-telemetry"
 version = "0.1.0"
 dependencies = [
