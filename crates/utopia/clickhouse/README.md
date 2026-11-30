@@ -1,6 +1,6 @@
 # Utopia ClickHouse
 
-Async ClickHouse HTTP client for bulk inserts, built on `utopia-dsn` and `utopia-query`.
+Async ClickHouse HTTP client for bulk inserts, built on `utopia-client`, `utopia-dsn`, and `utopia-query`.
 
 This library is maintained by the [Appwrite team](https://appwrite.io).
 

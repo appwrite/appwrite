@@ -1,26 +1,20 @@
 //! Async IP geolocation HTTP client with bounded LRU caching and typed [`Record`]s.
 //!
-//! Queries `GET {endpoint}/ips/{ip}` over HTTP/1.1 (or TLS via rustls + WebPKI roots) with
-//! optional bearer authentication, caches found records in a bounded LRU cache, and leaves
-//! misses uncached so transient timeouts retry on the next lookup.
+//! Queries `GET {endpoint}/ips/{ip}` through [`utopia_client::Client`] with optional bearer
+//! authentication, caches found records in a bounded LRU cache, and leaves misses uncached so
+//! transient timeouts retry on the next lookup.
 
 #![warn(missing_docs)]
 
 use std::collections::{HashMap, HashSet};
-use std::error::Error as StdError;
 use std::num::NonZeroUsize;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bytes::Bytes;
 use futures_util::{StreamExt, stream};
-use http_body_util::{BodyExt, Full};
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::Client as HyperClient;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::{TokioExecutor, TokioTimer};
 use lru::LruCache;
 use serde_json::{Map, Value};
+use utopia_client::{Client as HttpClient, StatusCode};
 
 /// Default per-lookup HTTP timeout.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_millis(500);
@@ -162,11 +156,9 @@ impl Record {
     }
 }
 
-type Transport = HyperClient<HttpsConnector<HttpConnector>, Full<Bytes>>;
-
 /// An async IP geolocation HTTP client with an in-process LRU cache.
 pub struct Client {
-    http: Transport,
+    http: HttpClient,
     base_url: String,
     token: String,
     timeout: Duration,
@@ -191,11 +183,13 @@ impl Client {
     /// Lookups request `GET {endpoint}/ips/{ip}`.
     pub fn new(endpoint: impl Into<String>) -> Result<Self> {
         let base_url = endpoint.into().trim_end_matches('/').to_string();
-        if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://")) {
-            return Err(Error::InvalidEndpoint(base_url));
-        }
+        let http = HttpClient::new()
+            .with_base_uri(&base_url)
+            .map_err(|_| Error::InvalidEndpoint(base_url.clone()))?
+            .with_timeout(DEFAULT_TIMEOUT)
+            .with_pool_idle_timeout(DEFAULT_IDLE_TIMEOUT);
         Ok(Self {
-            http: build_transport(DEFAULT_IDLE_TIMEOUT)?,
+            http,
             base_url,
             token: String::new(),
             timeout: DEFAULT_TIMEOUT,
@@ -213,6 +207,7 @@ impl Client {
     /// Sets the per-lookup HTTP timeout (default: [`DEFAULT_TIMEOUT`]).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self.http = self.http.with_timeout(timeout);
         self
     }
 
@@ -286,34 +281,20 @@ impl Client {
     }
 
     async fn fetch(&self, ip: &str) -> Option<Record> {
-        let uri = format!("{}/ips/{ip}", self.base_url);
-        let mut builder = hyper::Request::builder().method(hyper::Method::GET).uri(uri);
-        if !self.token.is_empty() {
-            builder = builder.header(hyper::header::AUTHORIZATION, format!("Bearer {}", self.token));
-        }
-        let request = builder.body(Full::new(Bytes::new())).ok()?;
-        let deadline = tokio::time::Instant::now() + self.timeout;
-        let response = tokio::time::timeout_at(deadline, self.http.request(request)).await.ok()?.ok()?;
-        if response.status() != hyper::StatusCode::OK {
-            let _ = tokio::time::timeout_at(deadline, response.into_body().collect()).await;
+        if ip.is_empty() || ip == "." || ip == ".." || ip.contains(['/', '?', '#', '\\']) {
             return None;
         }
-        let bytes = tokio::time::timeout_at(deadline, response.into_body().collect()).await.ok()?.ok()?.to_bytes();
-        let value: Value = serde_json::from_slice(&bytes).ok()?;
+        let mut request = self.http.get(format!("ips/{ip}"));
+        if !self.token.is_empty() {
+            request = request.bearer_auth(&self.token);
+        }
+        let response = request.send().await.ok()?;
+        if response.status() != StatusCode::OK {
+            return None;
+        }
+        let value: Value = serde_json::from_slice(response.body()).ok()?;
         Record::from_json(&value)
     }
-}
-
-fn build_transport(idle: Duration) -> Result<Transport> {
-    let mut http = HttpConnector::new();
-    http.enforce_http(false);
-    let https = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
-        .map_err(|error| Error::Http(cause(&error)))?
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(http);
-    Ok(HyperClient::builder(TokioExecutor::new()).pool_timer(TokioTimer::new()).pool_idle_timeout(idle).build(https))
 }
 
 fn scalar(value: Option<&Value>) -> Option<String> {
@@ -334,16 +315,6 @@ fn degrees(value: Option<&Value>) -> Option<f64> {
         Some(Value::String(text)) => text.trim().parse::<f64>().ok(),
         _ => None,
     }
-}
-
-fn cause(error: &dyn StdError) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(error) = source {
-        text = format!("{text}: {error}");
-        source = error.source();
-    }
-    text
 }
 
 #[cfg(test)]

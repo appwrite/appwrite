@@ -1,6 +1,6 @@
 [package]
 name = "utopia-clickhouse"
-description = "Async ClickHouse HTTP client for bulk inserts, built on utopia-dsn and utopia-query."
+description = "Async ClickHouse HTTP client for bulk inserts, built on utopia-client, utopia-dsn, and utopia-query."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,14 +10,9 @@ publish.workspace = true
 
 [dependencies]
 bytes.workspace = true
-http.workspace = true
-http-body-util.workspace = true
-hyper = { workspace = true, features = ["client", "http1"] }
-hyper-rustls.workspace = true
-hyper-util = { workspace = true, features = ["client-legacy", "http1", "tokio"] }
-rustls.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "time"] }
+utopia-async.workspace = true
+utopia-client.workspace = true
 utopia-dsn.workspace = true
 utopia-query.workspace = true
 

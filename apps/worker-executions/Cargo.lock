@@ -1991,10 +1991,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
+name = "utopia-async"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "http",
+ "hyper",
+ "hyper-util",
+ "pin-project-lite",
+ "socket2",
+ "thiserror",
+ "tokio",
+ "tower-service",
+ "utopia-async-macros",
+]
+
+[[package]]
+name = "utopia-async-macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "utopia-clickhouse"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "thiserror",
+ "utopia-async",
+ "utopia-client",
+ "utopia-dsn",
+ "utopia-query",
+]
+
+[[package]]
+name = "utopia-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.3.4",
  "http",
  "http-body-util",
  "hyper",
@@ -2002,9 +2041,10 @@ dependencies = [
  "hyper-util",
  "rustls",
  "thiserror",
- "tokio",
- "utopia-dsn",
- "utopia-query",
+ "tower-service",
+ "utopia-async",
+ "utopia-span",
+ "webpki-roots",
 ]
 
 [[package]]

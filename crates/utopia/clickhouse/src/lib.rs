@@ -1,21 +1,18 @@
-//! Async ClickHouse HTTP client for bulk inserts, built on [`utopia_dsn`] and [`utopia_query`].
+//! Async ClickHouse HTTP client for bulk inserts, built on [`utopia_client`], [`utopia_dsn`], and
+//! [`utopia_query`].
 //!
 //! Connects from a `clickhouse://`, `http://`, or `https://` DSN (with optional `?secure=true`),
 //! compiles `INSERT ... FORMAT ...` envelopes and bodies through [`utopia_query::builder::ClickHouse`],
-//! and ships them over HTTP/1.1 (or TLS via rustls + WebPKI roots) with configurable timeouts,
-//! keep-alive idle limits, ClickHouse HTTP settings, and deduplicated retries.
+//! and ships them through [`utopia_client::Client`] with configurable timeouts, keep-alive idle
+//! limits, ClickHouse HTTP settings, and deduplicated retries.
 
 #![warn(missing_docs)]
 
-use std::error::Error as StdError;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper_rustls::HttpsConnector;
-use hyper_util::client::legacy::Client as HyperClient;
-use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::rt::{TokioExecutor, TokioTimer};
+use utopia_client::{Client as HttpClient, Error as HttpError};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format, FormattedInsertStatement};
@@ -85,15 +82,12 @@ impl Error {
     }
 }
 
-type Transport = HyperClient<HttpsConnector<HttpConnector>, Full<Bytes>>;
-
 /// An async ClickHouse HTTP client.
 #[derive(Clone)]
 pub struct Client {
-    http: Transport,
+    http: HttpClient,
     base_url: String,
     user: String,
-    password: String,
     database: Option<String>,
     timeout: Duration,
     retries: Vec<Duration>,
@@ -149,16 +143,18 @@ impl Client {
         };
         let password = text(parsed.password());
 
-        Ok(Self {
-            http: build_transport(DEFAULT_IDLE_TIMEOUT)?,
-            base_url: format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" }),
-            user,
-            password,
-            database,
-            timeout: DEFAULT_TIMEOUT,
-            retries: Vec::new(),
-            settings: Vec::new(),
-        })
+        let base_url = format!("{}://{authority_host}:{port}/", if secure { "https" } else { "http" });
+        let http = HttpClient::new()
+            .with_base_uri(&base_url)
+            .map_err(|error| Error::Dsn(error.to_string()))?
+            .with_timeout(DEFAULT_TIMEOUT)
+            .with_pool_idle_timeout(DEFAULT_IDLE_TIMEOUT)
+            .with_header("X-ClickHouse-User", &user)
+            .map_err(|error| Error::Dsn(error.to_string()))?
+            .with_header("X-ClickHouse-Key", &password)
+            .map_err(|error| Error::Dsn(error.to_string()))?;
+
+        Ok(Self { http, base_url, user, database, timeout: DEFAULT_TIMEOUT, retries: Vec::new(), settings: Vec::new() })
     }
 
     /// The resolved ClickHouse database name (defaulting to `"default"`).
@@ -191,12 +187,13 @@ impl Client {
     /// Sets the per-attempt HTTP request timeout (default: [`DEFAULT_TIMEOUT`]).
     pub fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self.http = self.http.with_timeout(timeout);
         self
     }
 
     /// Sets the idle keep-alive timeout for pooled connections (default: [`DEFAULT_IDLE_TIMEOUT`]).
     pub fn with_idle_timeout(mut self, idle: Duration) -> Result<Self> {
-        self.http = build_transport(idle)?;
+        self.http = self.http.with_pool_idle_timeout(idle);
         Ok(self)
     }
 
@@ -264,7 +261,7 @@ impl Client {
     async fn send_with_retries(&self, sql: &str, content_type: &str, body: Bytes) -> Result<()> {
         for wait in &self.retries {
             match self.send_once(sql, content_type, body.clone()).await {
-                Err(error) if !error.is_client_error() => tokio::time::sleep(*wait).await,
+                Err(error) if !error.is_client_error() => utopia_async::sleep(*wait).await,
                 result => return result,
             }
         }
@@ -272,64 +269,53 @@ impl Client {
     }
 
     async fn send_once(&self, sql: &str, content_type: &str, body: Bytes) -> Result<()> {
-        let uri = self.build_uri(sql);
-        let request = hyper::Request::builder()
-            .method(hyper::Method::POST)
-            .uri(uri)
-            .header(hyper::header::CONTENT_TYPE, content_type)
-            .header("X-ClickHouse-Database", self.database())
-            .header("X-ClickHouse-User", &self.user)
-            .header("X-ClickHouse-Key", &self.password)
-            .body(Full::new(body))
-            .map_err(|error| Error::Http(cause(&error)))?;
-
-        let deadline = tokio::time::Instant::now() + self.timeout;
-        let response = tokio::time::timeout_at(deadline, self.http.request(request))
-            .await
-            .map_err(|_| Error::Timeout(self.timeout))?
-            .map_err(|error| Error::Http(cause(&error)))?;
-
-        let status = response.status();
-        if status.is_success() {
-            // Drain best-effort within the attempt deadline so hyper can reuse the connection
-            // without hanging on a stalled body or retrying an already-acknowledged 2xx insert.
-            let _ = tokio::time::timeout_at(deadline, response.into_body().collect()).await;
-            return Ok(());
-        }
-        let body = tokio::time::timeout_at(deadline, response.into_body().collect())
-            .await
-            .ok()
-            .and_then(|collected| collected.ok())
-            .map(|collected| String::from_utf8_lossy(&collected.to_bytes()).into_owned())
-            .unwrap_or_default();
-        Err(Error::Server { status: status.as_u16(), body })
-    }
-
-    fn build_uri(&self, sql: &str) -> String {
-        let mut uri = String::with_capacity(self.base_url.len() + sql.len() * 2 + 32);
-        uri.push_str(&self.base_url);
-        uri.push_str("?query=");
-        percent_encode(sql, &mut uri);
+        let mut params: Vec<(&str, &str)> = Vec::with_capacity(1 + self.settings.len());
+        params.push(("query", sql));
         for (key, value) in &self.settings {
-            uri.push('&');
-            percent_encode(key, &mut uri);
-            uri.push('=');
-            percent_encode(value, &mut uri);
+            params.push((key.as_str(), value.as_str()));
         }
-        uri
-    }
-}
 
-fn build_transport(idle: Duration) -> Result<Transport> {
-    let mut http = HttpConnector::new();
-    http.enforce_http(false);
-    let https = hyper_rustls::HttpsConnectorBuilder::new()
-        .with_provider_and_webpki_roots(rustls::crypto::ring::default_provider())
-        .map_err(|error| Error::Http(cause(&error)))?
-        .https_or_http()
-        .enable_http1()
-        .wrap_connector(http);
-    Ok(HyperClient::builder(TokioExecutor::new()).pool_timer(TokioTimer::new()).pool_idle_timeout(idle).build(https))
+        let status = AtomicU16::new(0);
+        let mut error_body = Vec::new();
+        let outcome = self
+            .http
+            .post("")
+            .query(&params)
+            .header("content-type", content_type)
+            .header("X-ClickHouse-Database", self.database())
+            .body(body)
+            .stream_with(
+                |parts| {
+                    status.store(parts.status.as_u16(), Ordering::Relaxed);
+                    Ok(())
+                },
+                |chunk| {
+                    let code = status.load(Ordering::Relaxed);
+                    if !(200..300).contains(&code) {
+                        error_body.extend_from_slice(&chunk);
+                    }
+                    Ok(())
+                },
+            )
+            .await;
+
+        let code = status.load(Ordering::Relaxed);
+        if code != 0 {
+            if (200..300).contains(&code) {
+                // Once ClickHouse acknowledges the insert with 2xx headers, treat a stalled or
+                // truncated response body as best-effort so callers never retry a committed batch.
+                return Ok(());
+            }
+            let body = String::from_utf8_lossy(&error_body).into_owned();
+            return Err(Error::Server { status: code, body });
+        }
+
+        match outcome {
+            Ok(_) => Ok(()),
+            Err(HttpError::Timeout(_)) => Err(Error::Timeout(self.timeout)),
+            Err(error) => Err(Error::Http(error.to_string())),
+        }
+    }
 }
 
 /// `/^[A-Za-z_][A-Za-z0-9_]*$/`: safe unquoted ClickHouse database identifier.
@@ -337,30 +323,6 @@ fn is_identifier(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with(|first: char| first.is_ascii_digit())
         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-/// RFC 3986 percent-encoding for URL query keys and values.
-fn percent_encode(input: &str, out: &mut String) {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    for &byte in input.as_bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(byte >> 4) as usize] as char);
-            out.push(HEX[(byte & 0x0f) as usize] as char);
-        }
-    }
-}
-
-fn cause(error: &dyn StdError) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(error) = source {
-        text = format!("{text}: {error}");
-        source = error.source();
-    }
-    text
 }
 
 #[cfg(test)]
@@ -432,7 +394,6 @@ mod tests {
             .unwrap();
         assert_eq!(secure.base_url, "https://ch.internal:8443/");
         assert_eq!(secure.user, "u");
-        assert_eq!(secure.password, "p");
         assert_eq!(secure.database(), "analytics");
 
         let preserved = Client::from_dsn("https://u:p@ch.internal:8443/appwrite")
@@ -480,6 +441,10 @@ mod tests {
             request.contains("x-clickhouse-database: analytics\r\n")
                 || request.contains("X-ClickHouse-Database: analytics\r\n")
         );
+        assert!(
+            request.contains("x-clickhouse-user: appwrite\r\n") || request.contains("X-ClickHouse-User: appwrite\r\n")
+        );
+        assert!(request.contains("x-clickhouse-key: secret\r\n") || request.contains("X-ClickHouse-Key: secret\r\n"));
         assert!(request.ends_with("{\"id\":1,\"is_bot\":0}\n{\"id\":2,\"city\":\"Berlin\"}"), "{request}");
     }
 

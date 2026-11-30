@@ -4025,14 +4025,10 @@ name = "utopia-clickhouse"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "http",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "rustls",
  "thiserror 2.0.21",
  "tokio",
+ "utopia-async",
+ "utopia-client",
  "utopia-dsn",
  "utopia-query",
 ]
@@ -4181,18 +4177,12 @@ dependencies = [
 name = "utopia-geo"
 version = "0.1.0"
 dependencies = [
- "bytes",
  "futures-util",
- "http",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
  "lru 0.19.2",
- "rustls",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+ "utopia-client",
 ]
 
 [[package]]
