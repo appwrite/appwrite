@@ -43,7 +43,7 @@ export function isOAuth2AppsCatalogScope(
 
 const DISTRIBUTION_SCOPE_PREFIX = 'distribution.'
 
-function isDistributionScope(scopeId: string): boolean {
+export function isDistributionScope(scopeId: string): boolean {
   return scopeId.toLowerCase().startsWith(DISTRIBUTION_SCOPE_PREFIX)
 }
 

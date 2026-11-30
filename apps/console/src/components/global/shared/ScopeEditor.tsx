@@ -29,6 +29,7 @@ import {
   consoleKeyScopesToEditorRows,
   filterScopeEditorRows,
   getScopeCategoryIcon,
+  isDistributionScope,
   isOAuth2AppsCatalogScope,
   isOAuth2AppsScopeEditorRow,
   isCloudEnvironment,
@@ -94,6 +95,7 @@ export function ScopeEditor({
     const byId = new Map(base.map((r) => [r.scope, r]))
     for (const v of value) {
       if (byId.has(v)) continue
+      if (!distribution && isDistributionScope(v)) continue
       const orphanEntry = scopeById.get(v)
       if (
         catalog !== 'organization' &&

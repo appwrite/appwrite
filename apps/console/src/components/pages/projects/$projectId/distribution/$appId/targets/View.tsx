@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useParams } from '@tanstack/react-router'
+import { AlertCircle } from 'lucide-react'
+import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import type {
@@ -16,6 +18,7 @@ import {
   useOrganizationScopes,
   useProject,
 } from '@/lib/react-query/hooks'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { CreateTarget } from '../../_components/CreateTarget'
 import { DisabledReasonTooltip } from '../../_components/DisabledReasonTooltip'
 import {
@@ -47,6 +50,7 @@ const MISSING_DESCRIPTIONS: Record<DistributionPlatform, string> = {
 }
 
 export function View({ initialData }: ViewProps = {}) {
+  const t = useT()
   const { projectId = '', appId = '' } = useParams({ strict: false })
   const { project } = useProject(projectId)
   const { data: app } = useDistributionApp(projectId, appId)
@@ -54,12 +58,16 @@ export function View({ initialData }: ViewProps = {}) {
   const { access } = useOrganizationScopes(project?.teamId)
   const canEdit = canWriteDistributionApp(access, features)
 
-  const { targets: targetsFromHook, isLoading } = useDistributionTargets(
-    projectId,
-    appId,
-  )
+  const {
+    targets: targetsFromHook,
+    isLoading,
+    isFetching,
+    error,
+    refetch,
+  } = useDistributionTargets(projectId, appId)
   const targets =
     isLoading && initialData ? initialData.targets : targetsFromHook
+  const failed = Boolean(error) && targets.length === 0
   const supported = app ? frameworkPlatforms(app.framework) : []
   const missing = supported.filter(
     (platform) => !targets.some((target) => target.platform === platform),
@@ -73,6 +81,32 @@ export function View({ initialData }: ViewProps = {}) {
   const openCreate = (platform: DistributionPlatform) => {
     setCreatePlatform(platform)
     setCreateOpen(true)
+  }
+
+  if (failed) {
+    return (
+      <div className="mx-auto w-full max-w-7xl flex-1 px-4 py-4 sm:px-6 sm:py-6">
+        <EmptyState
+          icon={AlertCircle}
+          title={t('Failed to load targets')}
+          description={getErrorMessage(
+            error,
+            t('Something went wrong. Please try again.'),
+          )}
+          variant="card"
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isFetching}
+              onClick={() => void refetch()}
+            >
+              {t('Try again')}
+            </Button>
+          }
+        />
+      </div>
+    )
   }
 
   return (
