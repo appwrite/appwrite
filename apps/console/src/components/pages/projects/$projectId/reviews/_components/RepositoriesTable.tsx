@@ -184,11 +184,12 @@ function RepositoryRow({
   const { data: installations } = useVcsInstallations(projectId, 0, 100)
   const installation = installations?.installations.find(
     (candidate) => candidate.$id === row.installationId,
-  ) as { organizationUrl?: string } | undefined
+  ) as { organization: string; organizationUrl?: string } | undefined
   const url = resolved
     ? getProviderRepositoryUrl({
         provider: row.provider,
         organizationUrl: installation?.organizationUrl,
+        installationOrganization: installation?.organization,
         organization,
         repositoryName: repositoryName.join('/'),
       })

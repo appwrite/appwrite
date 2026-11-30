@@ -57,6 +57,7 @@ export function useReviewUrls(
     provider: installation?.provider,
     organizationUrl: (installation as { organizationUrl?: string } | null)
       ?.organizationUrl,
+    installationOrganization: installation?.organization,
     organization: review?.providerRepositoryOwner,
     repositoryName: review?.providerRepositoryName,
     pullRequestId: review?.providerPullRequestId,
@@ -92,7 +93,9 @@ export function useAuthorProfiles(
   const { data } = useVcsInstallations(projectId, 0, 100)
   if (repositoryId) return profilesOf(installation)
 
-  const installations = (data?.installations ?? []).filter((candidate) =>
+  // Past the first page, another provider may be among the rest.
+  if (!data || data.total > data.installations.length) return null
+  const installations = data.installations.filter((candidate) =>
     isReviewVcsProvider(candidate.provider),
   )
   const hosts = new Set(

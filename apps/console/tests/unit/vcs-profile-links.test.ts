@@ -95,3 +95,31 @@ describe('Repository links', () => {
     ).toBeNull()
   })
 })
+
+describe('Self-hosted hosts', () => {
+  test('An empty organizationUrl means no host, not the public one', () => {
+    expect(
+      getProviderProfileUrls({ provider: 'gitlab', organizationUrl: '' }),
+    ).toBeNull()
+    expect(
+      getProviderRepositoryUrl({
+        provider: 'bitbucket',
+        organizationUrl: '',
+        organization: 'acme',
+        repositoryName: 'api',
+      }),
+    ).toBeNull()
+  })
+
+  test('The instance path survives a repository owned by another namespace', () => {
+    expect(
+      getProviderRepositoryUrl({
+        provider: 'gitlab',
+        organizationUrl: 'https://example.com/gitlab/jane',
+        installationOrganization: 'jane',
+        organization: 'acme',
+        repositoryName: 'api',
+      }),
+    ).toBe('https://example.com/gitlab/acme/api')
+  })
+})

@@ -350,6 +350,8 @@ export function getProviderPullRequestUrl(params: {
 export function getProviderRepositoryUrl(params: {
   provider?: string
   organizationUrl?: string
+  /** The installation's organization, which `organizationUrl` ends with. */
+  installationOrganization?: string
   organization?: string
   repositoryName?: string
 }): string | null {
@@ -365,7 +367,7 @@ export function getProviderRepositoryUrl(params: {
     case 'bitbucket': {
       const root = providerWebRoot(
         meta.id,
-        organization,
+        params.installationOrganization ?? organization,
         params.organizationUrl,
       )
       return root ? `${root}/${path}` : null
@@ -385,8 +387,8 @@ const PUBLIC_WEB_ROOTS: Partial<Record<VcsProviderId, string>> = {
  * The web root of a GitLab, Gitea or Bitbucket instance. Read from the
  * installation's `organizationUrl`, which the server builds from its
  * configured host, keeping a path the instance is served under
- * (https://example.com/gitlab) and dropping the organization the URL ends
- * with. Without it, the provider's public host, and null for Gitea, which has
+ * (https://example.com/gitlab) and dropping the installation's organization
+ * the URL ends with. Without it, the provider's public host, and null for Gitea, which has
  * none.
  */
 function providerWebRoot(
@@ -394,7 +396,10 @@ function providerWebRoot(
   organization: string | undefined,
   organizationUrl: string | undefined,
 ): string | null {
-  if (!organizationUrl) return PUBLIC_WEB_ROOTS[provider] ?? null
+  // An older server sends no field; an empty one means the provider is no
+  // longer configured there, so there is no host to link to.
+  if (organizationUrl === undefined) return PUBLIC_WEB_ROOTS[provider] ?? null
+  if (!organizationUrl) return null
   try {
     const url = new URL(organizationUrl)
     let base = url.pathname
@@ -446,6 +451,8 @@ export interface ProviderReviewUrls {
 export function getProviderReviewUrls(params: {
   provider?: string
   organizationUrl?: string
+  /** The installation's organization, which `organizationUrl` ends with. */
+  installationOrganization?: string
   organization?: string
   repositoryName?: string
   pullRequestId?: string
@@ -483,7 +490,7 @@ export function getProviderReviewUrls(params: {
     case 'gitlab': {
       const base = providerWebRoot(
         'gitlab',
-        organization,
+        params.installationOrganization ?? organization,
         params.organizationUrl,
       )
       if (!base) return null
@@ -504,7 +511,7 @@ export function getProviderReviewUrls(params: {
     case 'gitea': {
       const base = providerWebRoot(
         'gitea',
-        organization,
+        params.installationOrganization ?? organization,
         params.organizationUrl,
       )
       if (!base) return null
@@ -525,7 +532,7 @@ export function getProviderReviewUrls(params: {
     case 'bitbucket': {
       const base = providerWebRoot(
         'bitbucket',
-        organization,
+        params.installationOrganization ?? organization,
         params.organizationUrl,
       )
       if (!base) return null
