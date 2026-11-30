@@ -240,7 +240,52 @@ final class LeasesTest extends TestCase
         $this->assertSame([
             'distributionLeases:' . $this->id('lease-a'),
             'distributionLeases:' . $this->id('lease-b'),
+            'distributionRunners:runner1',
         ], $this->dbForPlatform->purged);
+    }
+
+    public function testConcurrentClaimsKeepTheRunnerWithinCapacity(): void
+    {
+        $this->queued('lease-a', '2026-01-01 00:00:00.000');
+        $this->queued('lease-b', '2026-01-01 00:00:01.000');
+        $concurrent = null;
+        $this->dbForPlatform->beforeUpdate = function () use (&$concurrent): void {
+            $this->dbForPlatform->beforeUpdate = null;
+            $concurrent = $this->leases->claim($this->runner, [], Leases::TRIES);
+        };
+
+        $claimed = $this->leases->claim($this->runner, [], Leases::TRIES);
+
+        $this->assertNotNull($concurrent);
+        $this->assertSame($this->id('lease-a'), $concurrent['lease']->getId());
+        $this->assertNull($claimed, 'A claim that raced another for the last slot must not lease.');
+        $this->assertSame(Status::Leased->value, $this->row('lease-a')->getAttribute('status'));
+        $this->assertSame(Status::Queued->value, $this->row('lease-b')->getAttribute('status'));
+        $this->assertNull($this->row('lease-b')->getAttribute('runnerId'));
+        $this->assertNull($this->row('lease-b')->getAttribute('token'));
+        $this->assertSame('2026-01-01 00:00:01.000', $this->row('lease-b')->getAttribute('queuedAt'));
+    }
+
+    public function testClaimGivesTheLeaseBackWhenTheRunnerChanged(): void
+    {
+        $this->queued('lease-a', '2026-01-01 00:00:00.000');
+        $this->dbForPlatform->beforeUpdate = function (): void {
+            $this->dbForPlatform->beforeUpdate = null;
+            $this->dbForPlatform->bump('distributionRunners', 'runner1');
+        };
+
+        $this->assertNull($this->leases->claim($this->runner, [], Leases::TRIES));
+        $this->assertSame(Status::Queued->value, $this->row('lease-a')->getAttribute('status'));
+        $this->assertNotNull($this->leases->claim($this->runner, [], Leases::TRIES));
+    }
+
+    public function testClaimRefusesADeletedRunner(): void
+    {
+        $this->queued('lease-a', '2026-01-01 00:00:00.000');
+        unset($this->dbForPlatform->documents['distributionRunners']['runner1']);
+
+        $this->assertNull($this->leases->claim($this->runner, [], Leases::TRIES));
+        $this->assertSame(Status::Queued->value, $this->row('lease-a')->getAttribute('status'));
     }
 
     public function testClaimStopsAfterItsTries(): void

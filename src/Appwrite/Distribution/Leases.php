@@ -21,7 +21,8 @@ use Utopia\System\System;
  * The queue of iOS builds waiting for a macOS runner. A lease is one attempt of
  * a build: queued at dispatch, leased by the runner that claims it, and released
  * when the build ends. Every state change of a claimed lease is a compare-and-set
- * on its `$updatedAt`, so two runners never hold the same lease.
+ * on its `$updatedAt`, so two runners never hold the same lease, and every claim
+ * is a compare-and-set on its runner's, so a runner never holds more than its capacity.
  */
 readonly class Leases
 {
@@ -258,7 +259,9 @@ readonly class Leases
     /**
      * Leases the oldest queued lease the runner has the labels for, unless the
      * runner is at capacity. A lease another runner claimed first is passed over,
-     * for at most $tries compare-and-sets.
+     * for at most $tries compare-and-sets. The claim then writes the runner as of
+     * before its leases were counted, so of two claims racing for its last slot
+     * one gives its lease back to the queue.
      *
      * @param list<string> $labels
      * @return array{lease: Document, token: string, tries: int}|null
@@ -266,6 +269,11 @@ readonly class Leases
      */
     public function claim(Document $runner, array $labels, int $tries): ?array
     {
+        $runner = $this->dbForPlatform->getDocument('distributionRunners', $runner->getId());
+        if ($runner->isEmpty()) {
+            return null;
+        }
+
         $runnerInternalId = (string) $runner->getSequence();
 
         $held = $this->dbForPlatform->count('distributionLeases', [
@@ -296,7 +304,7 @@ readonly class Leases
 
             $used++;
             $token = Token::issue($candidate->getId(), $runner->getId(), (string) $candidate->getAttribute('projectInternalId', ''), self::secret());
-            $lease = $this->compareAndSet($candidate, new Document([
+            $lease = $this->compareAndSet('distributionLeases', $candidate, new Document([
                 'status' => Status::Leased->value,
                 'runnerId' => $runner->getId(),
                 'runnerInternalId' => $runnerInternalId,
@@ -304,9 +312,23 @@ readonly class Leases
                 'token' => self::hash($token),
             ]));
 
-            if ($lease !== null) {
-                return ['lease' => $lease, 'token' => $token, 'tries' => $used];
+            if ($lease === null) {
+                continue;
             }
+
+            if ($this->compareAndSet('distributionRunners', $runner, new Document(['seenAt' => DateTime::now()])) === null) {
+                $this->compareAndSet('distributionLeases', $lease, new Document([
+                    'status' => Status::Queued->value,
+                    'runnerId' => null,
+                    'runnerInternalId' => null,
+                    'expiresAt' => null,
+                    'token' => null,
+                ]));
+
+                return null;
+            }
+
+            return ['lease' => $lease, 'token' => $token, 'tries' => $used];
         }
 
         return null;
@@ -370,7 +392,7 @@ readonly class Leases
             return false;
         }
 
-        return $this->compareAndSet($lease, new Document([
+        return $this->compareAndSet('distributionLeases', $lease, new Document([
             'expiresAt' => DateTime::now(),
         ])) !== null;
     }
@@ -388,25 +410,25 @@ readonly class Leases
 
     private function extend(Document $lease): Document
     {
-        return $this->compareAndSet($lease, new Document([
+        return $this->compareAndSet('distributionLeases', $lease, new Document([
             'expiresAt' => DateTime::addSeconds(new \DateTime(), self::TTL),
         ])) ?? $this->dbForPlatform->getDocument('distributionLeases', $lease->getId());
     }
 
     /**
-     * Writes $changes unless the lease changed after $lease was read.
+     * Writes $changes unless the document changed after $document was read.
      */
-    private function compareAndSet(Document $lease, Document $changes): ?Document
+    private function compareAndSet(string $collection, Document $document, Document $changes): ?Document
     {
         try {
             return $this->dbForPlatform->withRequestTimestamp(
-                new \DateTime((string) $lease->getUpdatedAt()),
-                fn (): Document => $this->dbForPlatform->updateDocument('distributionLeases', $lease->getId(), $changes),
+                new \DateTime((string) $document->getUpdatedAt()),
+                fn (): Document => $this->dbForPlatform->updateDocument($collection, $document->getId(), $changes),
             );
         } catch (Conflict|NotFound) {
             return null;
         } finally {
-            $this->dbForPlatform->purgeCachedDocument('distributionLeases', $lease->getId());
+            $this->dbForPlatform->purgeCachedDocument($collection, $document->getId());
         }
     }
 }
