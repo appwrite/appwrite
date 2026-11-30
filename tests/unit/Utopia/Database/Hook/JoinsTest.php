@@ -354,8 +354,24 @@ final class JoinsTest extends TestCase
     {
         yield 'explicit alias' => [Query::join('shared', 'customers', [Query::on('$id', 'customerId')])];
         yield 'explicit alias in another case' => [Query::join('shared', 'Customers', [Query::on('$id', 'customerId')])];
-        yield 'self join without an alias' => [Query::parse('{"method":"join","attribute":"customers","values":["$id","=","customerId"]}')];
         yield 'cross join' => [Query::crossJoin('shared', 'customers')];
+    }
+
+    /**
+     * @return Iterator<string, array{Query}>
+     */
+    public static function selfJoinsOfTheReadCollection(): Iterator
+    {
+        yield 'without an alias' => [Query::parse('{"method":"join","attribute":"customers","values":["$id","=","customerId"]}')];
+        yield 'aliased as the collection' => [Query::join('customers', 'customers', [Query::on('$id', 'customerId')])];
+    }
+
+    #[DataProvider('selfJoinsOfTheReadCollection')]
+    public function testSelfJoinNamedAfterTheReadCollectionIsAllowed(Query $join): void
+    {
+        $rewritten = $this->joins(collection: $this->customersDocument())->rewrite(Event::DocumentFind, $this->customers(), [$join]);
+
+        $this->assertSame('database_1_collection_1', $rewritten[0]->getAttribute());
     }
 
     public function testJoinAliasedAsTheReadCollectionNamesTheTableForTablesDB(): void

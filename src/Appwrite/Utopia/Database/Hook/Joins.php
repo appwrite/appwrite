@@ -53,7 +53,7 @@ final class Joins implements Queries
                 continue;
             }
 
-            $this->assertAliasKeepsTheReadCollectionVisible($collection, $query);
+            $this->assertAliasKeepsTheReadCollectionVisible($collection, $joined, $query);
 
             $table = $this->table($joined);
             $resolved = $table === $joined ? $query : (clone $query)->setAttribute($table);
@@ -65,12 +65,17 @@ final class Joins implements Queries
     }
 
     /**
-     * A join under the public ID of the collection being read would take over that name: `customers.status`
-     * would read the joined collection and `customers.name` would not resolve.
+     * A join of another collection under the public ID of the collection being read would take over that name:
+     * `customers.status` would read the joined collection and `customers.name` would not resolve. A self join
+     * keeps the name, since both sides are the same collection.
      */
-    private function assertAliasKeepsTheReadCollectionVisible(Collection $read, Query $join): void
+    private function assertAliasKeepsTheReadCollectionVisible(Collection $read, string $joined, Query $join): void
     {
         if ($this->collection->isEmpty() || $read->getId() !== $this->registry() . '_collection_' . $this->collection->getSequence()) {
+            return;
+        }
+
+        if ($joined === $this->collection->getId()) {
             return;
         }
 
