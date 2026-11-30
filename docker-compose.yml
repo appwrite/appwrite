@@ -1441,6 +1441,7 @@ services:
       - _APP_CONNECTIONS_DB_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
       - _APP_CONNECTIONS_QUEUE_EXECUTIONS
+      - _APP_CONNECTIONS_QUEUE
 
   appwrite-worker-functions:
     profiles:
