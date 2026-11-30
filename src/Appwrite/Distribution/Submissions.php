@@ -260,12 +260,12 @@ readonly class Submissions
         }
 
         $this->schedule($submission);
-        $this->derive($submission, $release);
+        $changed = $this->derive($submission, $release);
         $this->publisher->enqueue(new DistributionSubmissionMessage(
             project: $this->project,
             action: DistributionSubmissionAction::Advance,
             id: $submission->getId(),
-            data: [self::RELEASE_STATUS => (string) $release->getAttribute('status', '')],
+            data: $changed ? [self::RELEASE_STATUS => (string) $release->getAttribute('status', '')] : [],
         ));
 
         return $submission;
@@ -474,8 +474,15 @@ readonly class Submissions
         return $this->observe($submission, $release, $connection);
     }
 
+    /**
+     * Works from the stored submission, so a caller holding the document from before the failed step does not
+     * overwrite what that step wrote, such as the releasing marker set before a store commit.
+     */
     public function fail(Document $submission, \Throwable $error): Document
     {
+        $stored = $this->dbForProject->getDocument('distributionSubmissions', $submission->getId());
+        $submission = $stored->isEmpty() ? $submission : $stored;
+
         if (!$this->isLive($submission)) {
             return $submission;
         }
@@ -858,12 +865,16 @@ readonly class Submissions
         $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $after, $next);
     }
 
-    private function derive(Document $submission, ?Document $release = null): void
+    /**
+     * True only for the one caller whose write moved the release from the status it loaded, so concurrent
+     * callers that derive the same change do not each announce it.
+     */
+    private function derive(Document $submission, ?Document $release = null): bool
     {
         $release ??= $this->releaseOf($submission);
 
         if ($release->isEmpty()) {
-            return;
+            return false;
         }
 
         $status = ReleaseStatus::derive(\array_values($this->dbForProject->find('distributionSubmissions', [
@@ -872,11 +883,24 @@ readonly class Submissions
             Query::limit(APP_LIMIT_SUBQUERY),
         ])));
 
-        if ($status->value !== $release->getAttribute('status')) {
+        if ($status->value === $release->getAttribute('status')) {
+            return false;
+        }
+
+        $changed = $this->dbForProject->updateDocuments('distributionReleases', new Document([
+            'status' => $status->value,
+        ]), [
+            Query::equal('$id', [$release->getId()]),
+            Query::equal('status', [(string) $release->getAttribute('status', '')]),
+        ]) > 0;
+
+        if (!$changed) {
             $this->dbForProject->updateDocument('distributionReleases', $release->getId(), new Document([
                 'status' => $status->value,
             ]));
         }
+
+        return $changed;
     }
 
     private function contended(Document $submission, Document $connection): bool
