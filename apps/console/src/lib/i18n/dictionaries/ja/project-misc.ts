@@ -1658,6 +1658,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'Realtime 使用量を読み込めませんでした',
   "Couldn't load storage usage": 'ストレージ使用量を読み込めませんでした',
   "Couldn't load webhooks usage": 'Webhook 使用量を読み込めませんでした',
+  installs: 'インストール',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load installs": 'インストール数を読み込めませんでした',
+  "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  'OAuth2 apps registered in your project.': 'プロジェクトに登録されている OAuth2 アプリです。',
+  'Installs and registered apps for your OAuth2 server.':
+    'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
   Conversations: '会話',
   'Tool calls': 'ツール呼び出し',

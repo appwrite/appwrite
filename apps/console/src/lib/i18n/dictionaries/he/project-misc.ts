@@ -2178,6 +2178,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'לא ניתן היה לטעון נתוני שימוש של Realtime',
   "Couldn't load storage usage": 'לא ניתן היה לטעון נתוני שימוש של אחסון',
   "Couldn't load webhooks usage": 'לא ניתן היה לטעון נתוני שימוש של webhooks',
+  installs: 'התקנות',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
+  "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
+  'OAuth2 apps registered in your project.':
+    'אפליקציות OAuth2 הרשומות בפרויקט שלך.',
+  'Installs and registered apps for your OAuth2 server.':
+    'התקנות ואפליקציות רשומות בשרת OAuth2 שלך.',
   "Couldn't load agent usage": 'לא ניתן היה לטעון נתוני שימוש של Agent',
   Conversations: 'שיחות',
   'Tool calls': 'קריאות לכלים',
