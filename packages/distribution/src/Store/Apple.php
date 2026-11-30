@@ -401,22 +401,30 @@ class Apple extends Store
     {
         $app = $this->app($identifier);
 
-        $body = $this->request(Method::GET, self::PATH_BUILDS, [
+        $query = [
             'filter' => ['app' => $app->id],
             'sort' => self::SORT_BUILDS,
             'limit' => self::LIMIT,
             'fields' => ['builds' => self::FIELDS_BUILDS],
-        ]);
+        ];
 
         $latest = 0;
+        $cursor = null;
 
-        foreach ($this->resources($body) as $resource) {
-            $version = $this->attribute($resource, 'version');
+        do {
+            $body = $this->request(Method::GET, self::PATH_BUILDS, $cursor === null ? $query : [...$query, 'cursor' => $cursor]);
 
-            if ($version !== null && ctype_digit($version)) {
-                $latest = max($latest, (int) $version);
+            foreach ($this->resources($body) as $resource) {
+                $version = $this->attribute($resource, 'version');
+
+                if ($version !== null && ctype_digit($version)) {
+                    $latest = max($latest, (int) $version);
+                }
             }
-        }
+
+            $previous = $cursor;
+            $cursor = $this->cursor($body);
+        } while ($cursor !== null && $cursor !== $previous);
 
         return $latest;
     }
@@ -1033,6 +1041,23 @@ class Apple extends Store
         }
 
         return null;
+    }
+
+    /**
+     * @param array<mixed> $body
+     */
+    private function cursor(array $body): ?string
+    {
+        $links = $body['links'] ?? null;
+        $next = \is_array($links) ? $this->text($links, 'next') : null;
+
+        if ($next === null) {
+            return null;
+        }
+
+        parse_str((string) parse_url($next, PHP_URL_QUERY), $query);
+
+        return $this->text($query, 'cursor');
     }
 
     /**
