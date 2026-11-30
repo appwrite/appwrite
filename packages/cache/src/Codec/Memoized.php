@@ -15,7 +15,10 @@ use Utopia\Cache\Codec;
  * are copied on write, so a caller changing its copy never changes the kept one; objects and references would
  * be shared, so a value holding either is never kept.
  *
- * A payload is kept the second time it is read, so payloads read once cost only a hash. What is kept is bounded by
+ * A payload is kept once it has been read a given number of times, so payloads read fewer times cost only a hash.
+ * Keeping one checks its value for objects and references: nearly free for JSON, whose payloads show their only
+ * objects as `{}` and have no references, but about as costly as decoding for other codecs, which therefore wait
+ * for more reads. What is kept is bounded by
  * the memory it takes, each payload counted with the memory its decode allocated (about 6 times the payload for
  * JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per worker for a
  * codec built once per worker. Payloads below the minimum size are not kept, as decoding them costs about as much
@@ -25,6 +28,8 @@ final class Memoized implements Codec
 {
     private const int SEEN_LIMIT = 8192;
 
+    private const int NEVER = -1;
+
     /**
      * @var array<string, array{string, mixed, int}> The payload, its decoded value and the memory both take, by hash
      *                                             of the payload
@@ -32,7 +37,8 @@ final class Memoized implements Codec
     private array $kept = [];
 
     /**
-     * @var array<string, bool> Hashes of payloads read once (true) or that cannot be kept (false), oldest first
+     * @var array<string, int> Reads of payloads not kept yet, or NEVER for those that cannot be, by hash, oldest
+     *                         first
      */
     private array $seen = [];
 
@@ -40,12 +46,19 @@ final class Memoized implements Codec
 
     private readonly bool $json;
 
+    private readonly int $keepAfter;
+
+    /**
+     * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for Json, 4 for other codecs by default
+     */
     public function __construct(
         private readonly Codec $codec,
         private readonly int $minimumBytes = 512,
         private readonly int $maximumBytes = 8 * 1024 * 1024,
+        ?int $keepAfter = null,
     ) {
         $this->json = $codec instanceof Json;
+        $this->keepAfter = \max(1, $keepAfter ?? ($this->json ? 2 : 4));
     }
 
     public function encode(mixed $value): string
@@ -67,14 +80,15 @@ final class Memoized implements Codec
         }
 
         if ($kept === null) {
-            $seen = $this->seen[$hash] ?? null;
-            if ($seen !== true) {
-                if ($seen === null) {
-                    if (\count($this->seen) >= self::SEEN_LIMIT) {
-                        unset($this->seen[\array_key_first($this->seen)]);
-                    }
-                    $this->seen[$hash] = true;
+            $reads = $this->seen[$hash] ?? 0;
+            if ($reads === self::NEVER) {
+                return $this->codec->decode($value);
+            }
+            if ($reads + 1 < $this->keepAfter) {
+                if ($reads === 0 && \count($this->seen) >= self::SEEN_LIMIT) {
+                    unset($this->seen[\array_key_first($this->seen)]);
                 }
+                $this->seen[$hash] = $reads + 1;
 
                 return $this->codec->decode($value);
             }
@@ -84,7 +98,7 @@ final class Memoized implements Codec
         $decoded = $this->codec->decode($value);
         $size = $length + \max(0, \memory_get_usage() - $before);
         if (! \is_array($decoded) || ! $this->shareable($value, $decoded) || $size > $this->maximumBytes) {
-            $this->seen[$hash] = false;
+            $this->seen[$hash] = self::NEVER;
 
             return $decoded;
         }
