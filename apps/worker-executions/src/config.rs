@@ -8,9 +8,9 @@ use utopia_validators::{Float, Port, Range, Text};
 /// Everything the worker is configured with. The README's table lists each key.
 #[derive(utopia_config::Config, Debug)]
 pub struct Config {
-    #[config(path = "queue")]
+    #[config]
     pub queue: Queue,
-    #[config(path = "database")]
+    #[config]
     pub database: Database,
     /// Seconds a snapshot is kept: 14 days.
     #[key(
@@ -37,11 +37,11 @@ pub struct Config {
 /// The queue the worker reads.
 #[derive(utopia_config::Config, Debug)]
 pub struct Queue {
-    #[key(env = "_APP_EXECUTIONS_QUEUE_NAME", path = "name", Text::new(256), default = "v1-executions")]
+    #[key(env = "_APP_EXECUTIONS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-executions")]
     pub name: String,
-    #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "dsn")]
+    #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "queue.dsn")]
     dsn: Option<Secret<String>>,
-    #[config(path = "redis")]
+    #[config]
     redis: Redis,
 }
 
@@ -61,11 +61,11 @@ impl Queue {
 /// The Redis server of a self-hosted install.
 #[derive(utopia_config::Config, Debug)]
 struct Redis {
-    #[key(env = "_APP_REDIS_HOST", path = "host", Text::new(253), default = "redis")]
+    #[key(env = "_APP_REDIS_HOST", path = "queue.redis.host", Text::new(253), default = "redis")]
     host: String,
-    #[key(env = "_APP_REDIS_PORT", path = "port", Port, default = 6379)]
+    #[key(env = "_APP_REDIS_PORT", path = "queue.redis.port", Port, default = 6379)]
     port: u16,
-    #[key(env = "_APP_REDIS_USER", path = "user")]
+    #[key(env = "_APP_REDIS_USER", path = "queue.redis.user")]
     user: Option<String>,
     // No path: a password is not written in a file.
     #[key(env = "_APP_REDIS_PASS")]
@@ -75,7 +75,7 @@ struct Redis {
 /// The ClickHouse the snapshots are written to.
 #[derive(utopia_config::Config, Debug)]
 pub struct Database {
-    #[key(env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"], path = "dsn")]
+    #[key(env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"], path = "database.dsn")]
     dsn: Option<Secret<String>>,
     #[key(env = "_APP_USAGE_PASS", default = "appwrite")]
     pass: Secret<String>,

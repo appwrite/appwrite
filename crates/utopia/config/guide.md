@@ -193,7 +193,7 @@ assert_eq!(redis.pass.expose(), "hunter2");
 
 ## Nest configurations
 
-A field marked `#[config]` is a configuration of its own, so several services share one `Redis`. With `#[config(path = "...")]` its paths are read under that key of the file; its environment variables keep their names.
+A field marked `#[config]` is a configuration of its own, so several services share one `Redis`. Its keys are whole, as every key is: a path starts at the root of the file wherever the struct is nested, as an environment variable's name does.
 
 ```
 use utopia_config::{Config, File, Yaml};
@@ -201,7 +201,7 @@ use utopia_validators::Port;
 
 #[derive(Config)]
 struct Redis {
-    #[key(env = "_APP_REDIS_PORT", path = "port", Port, default = 6379)]
+    #[key(env = "_APP_REDIS_PORT", path = "redis.port", Port, default = 6379)]
     port: u16,
 }
 
@@ -209,7 +209,7 @@ struct Redis {
 struct Worker {
     #[key(env = "_APP_QUEUE", path = "queue")]
     queue: String,
-    #[config(path = "redis")]
+    #[config]
     redis: Redis,
 }
 

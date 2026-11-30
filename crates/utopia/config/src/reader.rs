@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use utopia_validators::{Input, Validator};
 
-use crate::{Config, Key, Source, Value};
+use crate::{Key, Source, Value};
 
 /// One thing wrong with the configuration.
 ///
@@ -57,15 +57,13 @@ impl std::error::Error for Errors {}
 /// read every field before giving up, so they are all reported.
 pub struct Reader<'a> {
     sources: &'a [&'a dyn Source],
-    /// The `path` of each nested config being read, outermost first.
-    prefix: Vec<String>,
     errors: Vec<Error>,
 }
 
 impl<'a> Reader<'a> {
     /// A reader over `sources`, the last of which wins.
     pub fn new(sources: &'a [&'a dyn Source]) -> Self {
-        Self { sources, prefix: Vec::new(), errors: sources.iter().filter_map(|source| source.error()).collect() }
+        Self { sources, errors: sources.iter().filter_map(|source| source.error()).collect() }
     }
 
     /// A field that may be left out: `Some(None)` when no source holds it.
@@ -73,8 +71,6 @@ impl<'a> Reader<'a> {
     /// `rule` turns the value into the field's type or says why it cannot: [`check`] with a
     /// validator, [`parse`] without one, either inside [`list`] for a `Vec`.
     pub fn optional<T>(&mut self, key: Key<'_>, rule: impl Fn(&Value) -> Result<T, String>) -> Option<Option<T>> {
-        let path = self.path(key.path);
-        let key = Key { env: key.env, path: path.as_deref() };
         let Some(found) = self.sources.iter().rev().find_map(|source| source.get(&key)) else {
             return Some(None);
         };
@@ -91,22 +87,10 @@ impl<'a> Reader<'a> {
     pub fn required<T>(&mut self, key: Key<'_>, rule: impl Fn(&Value) -> Result<T, String>) -> Option<T> {
         let value = self.optional(key, rule)?;
         if value.is_none() {
-            let path = self.path(key.path);
-            let names: Vec<&str> = key.env.iter().copied().chain(path.as_deref()).collect();
+            let names: Vec<&str> = key.env.iter().copied().chain(key.path).collect();
             self.errors.push(Error { key: names.join(", "), message: "Value is required".to_string() });
         }
         value
-    }
-
-    /// A field that is a config of its own. Its paths are read under `path`, when it has one;
-    /// its environment variables keep their names.
-    pub fn nested<T: Config>(&mut self, path: Option<&str>) -> Option<T> {
-        self.prefix.extend(path.map(str::to_string));
-        let config = T::read(self);
-        if path.is_some() {
-            self.prefix.pop();
-        }
-        config
     }
 
     /// The config that was read, or everything that was wrong.
@@ -115,12 +99,6 @@ impl<'a> Reader<'a> {
             Some(config) if self.errors.is_empty() => Ok(config),
             _ => Err(Errors(self.errors)),
         }
-    }
-
-    /// `path` under the nested configs being read.
-    fn path(&self, path: Option<&str>) -> Option<String> {
-        let path = path?;
-        Some(self.prefix.iter().map(String::as_str).chain([path]).collect::<Vec<_>>().join("."))
     }
 }
 

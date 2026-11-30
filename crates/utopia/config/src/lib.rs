@@ -76,8 +76,8 @@ pub use source::{Environment, File, Found, Key, Parser, Source, Yaml};
 ///   a validator the value's text is parsed with the field's `FromStr`. An `Option` field may be
 ///   left out, a field with a `default` falls back to it, and any other field is required. A
 ///   `Vec` field is a YAML sequence, or text split on commas.
-/// - `#[config]` or `#[config(path = "a")]`: a field that is itself a [`Config`], its paths
-///   read under `path`.
+/// - `#[config]`: a field that is itself a [`Config`]. Its keys are whole, as every key is:
+///   nesting a struct changes neither its variables nor its paths.
 pub use utopia_config_derive::Config;
 
 /// A configuration that can be loaded from sources.

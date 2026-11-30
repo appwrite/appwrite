@@ -21,15 +21,15 @@ struct Worker {
     hosts: Vec<String>,
     #[key(env = "_APP_WEIGHTS", path = "weights")]
     weights: Option<Vec<u8>>,
-    #[config(path = "redis")]
+    #[config]
     redis: Redis,
 }
 
 #[derive(Config, Debug, PartialEq)]
 struct Redis {
-    #[key(env = "_APP_REDIS_HOST", path = "host", Text::new(253), default = "redis")]
+    #[key(env = "_APP_REDIS_HOST", path = "redis.host", Text::new(253), default = "redis")]
     host: String,
-    #[key(env = "_APP_REDIS_PORT", path = "port", Port, default = 6379)]
+    #[key(env = "_APP_REDIS_PORT", path = "redis.port", Port, default = 6379)]
     port: u16,
     // No path: a file cannot set it.
     #[key(env = "_APP_REDIS_PASS")]

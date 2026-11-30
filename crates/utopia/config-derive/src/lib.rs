@@ -58,13 +58,10 @@ fn read(field: &Field, local: &Ident) -> Result<Tokens> {
         return Err(Error::new(field.span(), "a field needs one #[key(...)] or #[config] attribute"));
     };
     if attribute.path().is_ident("config") {
-        let nested: Nested = match &attribute.meta {
-            syn::Meta::Path(_) => Nested { path: None },
-            _ => attribute.parse_args()?,
-        };
-        let path = option(&nested.path);
+        // No arguments: a nested config's keys are whole, as every key is.
+        attribute.meta.require_path_only()?;
         return Ok(quote! {
-            let #local: ::core::option::Option<#ty> = __reader.nested::<#ty>(#path);
+            let #local: ::core::option::Option<#ty> = <#ty as ::utopia_config::Config>::read(__reader);
         });
     }
 
@@ -130,22 +127,6 @@ fn inner<'a>(ty: &'a Type, wrapper: &str) -> Option<&'a Type> {
     match (segment.ident == wrapper, arguments.args.len(), arguments.args.first()?) {
         (true, 1, GenericArgument::Type(inner)) => Some(inner),
         _ => None,
-    }
-}
-
-/// `#[config(path = "a")]`.
-struct Nested {
-    path: Option<LitStr>,
-}
-
-impl Parse for Nested {
-    fn parse(input: ParseStream<'_>) -> Result<Self> {
-        let name: Ident = input.parse()?;
-        if name != "path" {
-            return Err(Error::new(name.span(), "expected `path`"));
-        }
-        input.parse::<Token![=]>()?;
-        Ok(Self { path: Some(input.parse()?) })
     }
 }
 

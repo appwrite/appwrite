@@ -16,7 +16,7 @@ use crate::{Error, Value};
 pub struct Key<'a> {
     /// The environment variables that hold the field. The first one that is set wins.
     pub env: &'a [&'a str],
-    /// The field's place in a file, its keys joined by dots: `redis.host`.
+    /// The field's place in a file, from the file's root, its keys joined by dots: `redis.host`.
     pub path: Option<&'a str>,
 }
 
