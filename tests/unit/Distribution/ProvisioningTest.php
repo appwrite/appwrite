@@ -496,6 +496,51 @@ final class ProvisioningTest extends TestCase
         $this->assertSame($documents, $this->snapshot());
     }
 
+    public function testRenewWriteFailureRemovesTheProfilesItCreated(): void
+    {
+        $this->store->profileDays[self::APP] = 10;
+        $identity = $this->create('identity', [self::APP]);
+        $profiles = \array_keys($this->store->profiles);
+        $documents = $this->snapshot();
+        $this->database->failUpdateAfter = $this->database->updates + 1;
+        $this->store->calls = [];
+
+        try {
+            $this->provisioning->renew($this->store, $this->lock, $identity);
+            $this->fail('A failed write must fail the renewal');
+        } catch (DatabaseException $error) {
+            $this->assertSame('Write failed', $error->getMessage());
+        }
+
+        $this->assertSame(['createProfile', 'deleteProfile'], $this->store->calls, 'The profile the identity does not hold is removed');
+        $this->assertSame($profiles, \array_keys($this->store->profiles));
+        $this->assertSame($profiles, $this->store->activeProfiles());
+        $this->assertSame($documents, $this->snapshot());
+    }
+
+    public function testRenewWriteReportedAsFailedKeepsWhatTheIdentityHolds(): void
+    {
+        $this->store->profileDays[self::APP] = 10;
+        $identity = $this->create('identity', [self::APP]);
+        $replaced = $identity->getAttribute('secret')['managed']['profiles'][self::APP];
+        $this->database->failUpdateAfter = $this->database->updates + 1;
+        $this->database->applyFailedUpdate = true;
+        $this->store->calls = [];
+
+        try {
+            $this->provisioning->renew($this->store, $this->lock, $identity);
+            $this->fail('A write reported as failed must fail the renewal');
+        } catch (DatabaseException $error) {
+            $this->assertSame('Write failed', $error->getMessage());
+        }
+
+        $this->assertSame(['createProfile', 'deleteProfile'], $this->store->calls, 'Only the profile the identity replaced is removed');
+        $held = $this->database->getDocument(self::COLLECTION, 'identity')->getAttribute('secret')['managed']['profiles'];
+        $this->assertNotSame($identity->getAttribute('secret')['managed']['profiles'], $held);
+        $this->assertSame(\array_values($held), $this->store->activeProfiles(), 'The identity holds profiles Apple honours');
+        $this->assertArrayNotHasKey($replaced, $this->store->profiles, 'The replaced profile is not left at Apple');
+    }
+
     public function testRenewRefusesABundleOfAnotherTeam(): void
     {
         $this->store->profileDays[self::APP] = 10;
@@ -566,9 +611,29 @@ final class ProvisioningTest extends TestCase
         $this->assertSame($tracked, $this->provisioning->track($tracked, $now));
         $this->assertSame(1, $this->database->updates);
 
-        $revoked = new Document(['$id' => 'revoked', 'status' => Status::Revoked->value, 'expiresAt' => '2026-11-27 00:00:00.000']);
+        $revoked = $this->database->createDocument(self::COLLECTION, new Document(['$id' => 'revoked', 'status' => Status::Revoked->value, 'expiresAt' => '2026-11-27 00:00:00.000']));
         $this->assertSame($revoked, $this->provisioning->track($revoked, $now));
         $this->assertSame(1, $this->database->updates);
+    }
+
+    public function testTrackKeepsTheStatusOfARotationCommittedSinceTheRead(): void
+    {
+        $this->create('identity', [self::APP]);
+        $this->database->documents[self::COLLECTION]['identity'] = new Document([
+            ...$this->database->getDocument(self::COLLECTION, 'identity')->getArrayCopy(),
+            'expiresAt' => '2020-01-01 00:00:00.000',
+            'status' => Status::Expiring->value,
+        ]);
+        $read = $this->database->getDocument(self::COLLECTION, 'identity');
+        $rotated = $this->provisioning->rotate($this->store, $this->lock, $read)[0];
+        $this->assertSame(Status::Active->value, $rotated->getAttribute('status'));
+        $writes = $this->database->updates;
+
+        $tracked = $this->provisioning->track($read, new \DateTimeImmutable());
+
+        $this->assertSame(Status::Active->value, $tracked->getAttribute('status'));
+        $this->assertSame($rotated->getArrayCopy(), $this->database->getDocument(self::COLLECTION, 'identity')->getArrayCopy());
+        $this->assertSame($writes, $this->database->updates);
     }
 
     public function testRotateReissuesTheCertificateForTheWholeTeam(): void
@@ -761,6 +826,29 @@ final class ProvisioningTest extends TestCase
         $this->assertSame($profiles, $this->store->activeProfiles());
     }
 
+    public function testRotationStopsWhenTheLeaseIsLostWhileWriting(): void
+    {
+        $this->create('first', [self::APP]);
+        $this->create('second', [self::WIDGET]);
+        $documents = $this->snapshot();
+        $certificates = \array_keys($this->store->certificates);
+        $profiles = \array_keys($this->store->profiles);
+        $this->redis->refreshes = $this->redis->calls + 5;
+        $this->store->calls = [];
+
+        try {
+            $this->provisioning->rotate($this->store, $this->lock, $this->database->getDocument(self::COLLECTION, 'first'));
+            $this->fail('A lease lost between writes must stop the rotation');
+        } catch (Contention) {
+            $this->assertSame(['createCertificate', 'createProfile', 'createProfile', 'deleteProfile', 'deleteProfile', 'deleteCertificate'], $this->store->calls, 'What the rotation created is removed');
+        }
+
+        $this->assertSame(1, $this->database->updates, 'The second identity is not written without the lease');
+        $this->assertSame($documents, $this->snapshot(), 'The first write rolls back');
+        $this->assertSame($certificates, \array_keys($this->store->certificates));
+        $this->assertSame($profiles, $this->store->activeProfiles());
+    }
+
     public function testRotationRefusesSigningFilesTooLargeToStore(): void
     {
         $this->create('identity', [self::APP, self::WIDGET]);
@@ -784,10 +872,11 @@ final class ProvisioningTest extends TestCase
 
     public function testDeleteRemovesTheProfilesAndTheLastCertificate(): void
     {
-        $identity = $this->forget($this->create('identity', [self::APP, self::WIDGET]));
+        $identity = $this->create('identity', [self::APP, self::WIDGET]);
 
         $this->assertTrue($this->provisioning->delete($this->store, $this->lock, $identity));
 
+        $this->assertSame([], $this->snapshot());
         $this->assertSame([], $this->store->profiles);
         $this->assertSame([], $this->store->certificates);
     }
@@ -795,37 +884,71 @@ final class ProvisioningTest extends TestCase
     public function testDeleteKeepsTheCertificateAnotherIdentityHolds(): void
     {
         $kept = $this->create('kept', [self::APP]);
-        $identity = $this->forget($this->create('identity', [self::WIDGET]));
+        $identity = $this->create('identity', [self::WIDGET]);
 
         $this->assertTrue($this->provisioning->delete($this->store, $this->lock, $identity));
 
+        $this->assertSame(['kept'], \array_keys($this->snapshot()));
         $this->assertSame([$kept->getAttribute('externalId')], \array_keys($this->store->certificates));
         $this->assertSame(\array_values($kept->getAttribute('secret')['managed']['profiles']), $this->store->activeProfiles());
     }
 
     public function testDeleteIsBestEffort(): void
     {
-        $identity = $this->forget($this->create('identity', [self::APP]));
+        $identity = $this->create('identity', [self::APP]);
         $this->store->failDeletes = true;
 
         $this->assertFalse($this->provisioning->delete($this->store, $this->lock, $identity));
+        $this->assertSame([], $this->snapshot());
         $this->assertSame(['deleteProfile', 'deleteCertificate'], \array_slice($this->store->calls, -2));
     }
 
-    public function testDeleteWithoutTheLeaseRemovesNothing(): void
+    public function testDeleteWithoutTheStoreLeavesWhatAppleHolds(): void
     {
-        $identity = $this->forget($this->create('identity', [self::APP]));
+        $identity = $this->create('identity', [self::APP]);
+        $this->store->calls = [];
+
+        $this->assertFalse($this->provisioning->delete(null, $this->lock, $identity));
+        $this->assertSame([], $this->snapshot());
+        $this->assertSame([], $this->store->calls);
+    }
+
+    public function testDeleteWithoutTheLeaseKeepsTheIdentity(): void
+    {
+        $identity = $this->create('identity', [self::APP]);
+        $documents = $this->snapshot();
         $this->redis->refreshes = $this->redis->calls;
         $this->store->calls = [];
 
+        try {
+            $this->provisioning->delete($this->store, $this->lock, $identity);
+            $this->fail('A lost lease must stop the deletion');
+        } catch (Contention) {
+            $this->assertSame([], $this->store->calls);
+        }
+
+        $this->assertSame($documents, $this->snapshot(), 'The identity stays to delete again');
+        $this->assertCount(1, $this->store->certificates);
+    }
+
+    public function testDeleteRemovesNothingAtAppleOnceTheLeaseIsLost(): void
+    {
+        $identity = $this->create('identity', [self::APP]);
+        $this->redis->refreshes = $this->redis->calls + 1;
+        $this->store->calls = [];
+
         $this->assertFalse($this->provisioning->delete($this->store, $this->lock, $identity));
+        $this->assertSame([], $this->snapshot());
         $this->assertSame([], $this->store->calls);
         $this->assertCount(1, $this->store->certificates);
     }
 
     public function testDeleteLeavesAnImportedIdentityAtApple(): void
     {
-        $this->assertTrue($this->provisioning->delete($this->store, $this->lock, new Document(['$id' => 'imported', 'platform' => 'ios', 'mode' => 'imported', 'externalId' => ''])));
+        $identity = $this->database->createDocument(self::COLLECTION, new Document(['$id' => 'imported', 'platform' => 'ios', 'mode' => 'imported', 'externalId' => '']));
+
+        $this->assertTrue($this->provisioning->delete($this->store, $this->lock, $identity));
+        $this->assertSame([], $this->snapshot());
         $this->assertSame([], $this->store->calls);
     }
 
@@ -835,16 +958,6 @@ final class ProvisioningTest extends TestCase
     private function create(string $signingIdentityId, array $identifiers): Document
     {
         return $this->provisioning->create($this->store, $this->lock, $this->connection, $signingIdentityId, 'Example', $identifiers, ProvisioningApple::TEAM);
-    }
-
-    /**
-     * Removes the identity from the database, as the delete route does before it cleans up at Apple.
-     */
-    private function forget(Document $identity): Document
-    {
-        unset($this->database->documents[self::COLLECTION][$identity->getId()]);
-
-        return $identity;
     }
 
     private function certificate(Document $identity): Certificate

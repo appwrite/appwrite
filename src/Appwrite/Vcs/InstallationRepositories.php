@@ -3,6 +3,7 @@
 namespace Appwrite\Vcs;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Reviews\Provider;
 use Utopia\Database\Document;
 use Utopia\VCS\Adapter\Git;
 use Utopia\VCS\Exception\RepositoryNotFound;
@@ -17,8 +18,14 @@ readonly class InstallationRepositories
     public function resolve(Git $adapter, Document $installation, string $providerRepositoryId): array
     {
         try {
-            $owner = $adapter->getOwnerName($installation->getAttribute('providerInstallationId', ''), (int) $providerRepositoryId);
-            $repositoryName = $adapter->getRepositoryName($providerRepositoryId);
+            $providerInstallationId = (string) $installation->getAttribute('providerInstallationId', '');
+
+            if ($installation->getAttribute('provider') === Provider::Bitbucket->value) {
+                [$owner, $repositoryName] = RepositoryPath::read($adapter, Provider::Bitbucket, $providerInstallationId, $providerRepositoryId);
+            } else {
+                $owner = $adapter->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
+                $repositoryName = $adapter->getRepositoryName($providerRepositoryId);
+            }
 
             // Installation-wide webhooks are matched by repository id, so the repository must belong to this installation
             if (\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $adapter->getSupportedWebhookScopes(), true)) {

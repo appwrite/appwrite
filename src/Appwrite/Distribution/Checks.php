@@ -27,8 +27,8 @@ use Utopia\Distribution\Store\Apple;
  * Preflight for a target: whether its track, connection and store app, plus its signing
  * identity or, given an artifact, the artifact's readiness, identifier, signature, profile and
  * version, plus for production the store listing, would let a build or submission go through. A
- * track issue skips every store call, and a store app another submission holds is not called but
- * reported as busy. Store errors other than rejections (rate limits, outages, malformed requests) are
+ * track issue skips every store call, and a store app another submission or check holds is not called
+ * but reported as busy. Store errors other than rejections (rate limits, outages, malformed requests) are
  * not issues and propagate to the caller, except while reading the Apple screenshot specifications.
  *
  * Given the project, a disabled REST API is reported, because the runner and callback routes refuse
@@ -685,21 +685,6 @@ readonly class Checks
     }
 
     /**
-     * @return CheckIssue
-     */
-    private function busy(string $platform): array
-    {
-        return $this->issue(
-            Code::StoreBusy,
-            $platform,
-            '',
-            'Another submission holds the store app of this connection, so the store was not checked.',
-            'Run the check again once the other submission has finished its store call or closed its edit.',
-            severity: Severity::Warning,
-        );
-    }
-
-    /**
      * @return list<CheckIssue>
      */
     private function api(string $platform): array
@@ -894,6 +879,21 @@ readonly class Checks
             $unauthorized->getMessage(),
             'Grant the key of the connection a role that can manage the app and its releases in the store console.',
             manual: true,
+        );
+    }
+
+    /**
+     * @return CheckIssue
+     */
+    private function busy(string $platform): array
+    {
+        return $this->issue(
+            Code::StoreBusy,
+            $platform,
+            '',
+            'Another submission or check is calling the store app of this connection, so the store was not checked.',
+            'Run the check again once the other submission or check has finished its store call or closed its edit.',
+            severity: Severity::Warning,
         );
     }
 

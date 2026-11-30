@@ -149,7 +149,13 @@ class Create extends Action
         }
 
         if (!empty($signingIdentity->getAttribute('expiresAt'))) {
-            (new Schedules($dbForPlatform))->write($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $signingIdentity, Provisioning::ACTIVE_MINUTES);
+            try {
+                (new Schedules($dbForPlatform))->write($project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SIGNING_IDENTITY, $signingIdentity, Provisioning::ACTIVE_MINUTES);
+            } catch (\Throwable $error) {
+                $dbForProject->deleteDocument('distributionSigningIdentities', $signingIdentity->getId());
+
+                throw $error;
+            }
         }
 
         $queueForEvents->setParam('signingIdentityId', $signingIdentity->getId());

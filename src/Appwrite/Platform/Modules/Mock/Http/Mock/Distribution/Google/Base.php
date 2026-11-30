@@ -16,7 +16,7 @@ abstract class Base extends Action
     protected const string PREFIX = '/v1/mock/distribution/google';
     protected const string SEEDS = self::PREFIX . '/seeds';
     protected const string APPLICATIONS = self::PREFIX . '/androidpublisher/v3/applications';
-    protected const string RESUMABLE = self::PREFIX . '/resumable/upload/androidpublisher/v3/applications';
+    protected const string UPLOAD = self::PREFIX . '/upload/androidpublisher/v3/applications';
     protected const string SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
     protected const string AUDIENCE = 'https://oauth2.googleapis.com/token';
     protected const string GRANT = 'urn:ietf:params:oauth:grant-type:jwt-bearer';

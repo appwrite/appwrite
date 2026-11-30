@@ -1553,7 +1553,7 @@ class Builds extends Action
             return $build;
         }
 
-        $output = DistributionBuilds::output($build->getId());
+        $output = DistributionBuilds::directory($build);
         $artifactId = self::artifact($build);
         $unsigned = $deviceForDistribution->getPath("{$output}/app-unsigned.aab");
         $path = $deviceForDistribution->getPath(DistributionBuilds::path($artifactId, Type::Aab->value));
@@ -1740,15 +1740,13 @@ class Builds extends Action
                 $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
                 $expired = $this->elapsed($ended, DistributionBuilds::BUILD_POST_BUDGET + self::GRACE);
                 try {
-                    $gone = $this->gone($build, $jobsForDistribution);
+                    $gone = !$distributionBuilds->running($build);
                 } catch (\Throwable $error) {
                     Span::add('build.job.error', $error->getMessage());
                     $gone = false;
                 }
 
-                if (!$gone
-                    && ($expired || $build->getAttribute('status') === BuildStatus::Canceled->value)
-                    && $build->getAttribute('stage') === DistributionBuilds::STAGE_BUILD) {
+                if (!$gone && ($expired || $build->getAttribute('status') === BuildStatus::Canceled->value)) {
                     try {
                         $distributionBuilds->cancel($build);
                     } catch (\Throwable) {
@@ -2156,15 +2154,6 @@ class Builds extends Action
         }
     }
 
-    private function gone(Document $build, Jobs $jobsForDistribution): bool
-    {
-        $jobId = (string) $build->getAttribute('jobId', '');
-
-        return $build->getAttribute('runner') === Runner::Pool->value
-            || $jobId === ''
-            || $this->status($jobsForDistribution, $jobId) === null;
-    }
-
     /**
      * Null for a job that does not exist: never created, canceled or expired.
      */
@@ -2562,11 +2551,10 @@ class Builds extends Action
             return;
         }
 
-        $expired = Leases::isExpired($lease, $now);
-
         if ($build->getAttribute('duration') !== null) {
-            $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $lease->getAttribute('expiresAt', '');
-            $lost = $expired && $this->elapsed($ended, self::GRACE);
+            $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
+            $expired = Leases::isExpired($lease, $now);
+            $lost = Leases::isLost($lease, $build, self::GRACE, $now);
 
             if ($expired) {
                 $build = $this->stamp($dbForProject, $build, ['endedAt' => $ended ?: DateTime::now()]);
@@ -2589,7 +2577,7 @@ class Builds extends Action
             return;
         }
 
-        if ($expired) {
+        if (Leases::isExpired($lease, $now)) {
             $requeue($build);
 
             return;

@@ -21,7 +21,9 @@ use Utopia\System\System;
  * The queue of iOS builds waiting for a macOS runner. A lease is one attempt of
  * a build: queued at dispatch, leased by the runner that claims it, and released
  * when the build ends. Every state change of a claimed lease is a compare-and-set
- * on its `$updatedAt`, so two runners never hold the same lease.
+ * on its `$updatedAt`, so two runners never hold the same lease. Every claim and
+ * renewal then reserves its slot with a compare-and-set on its runner's, so a
+ * runner never holds more live leases than its capacity.
  */
 readonly class Leases
 {
@@ -100,6 +102,18 @@ readonly class Leases
     {
         return $lease->getAttribute('status') === Status::Queued->value
             && self::timestamp($lease->getAttribute('queuedAt')) + Runners::SEEN <= $now;
+    }
+
+    /**
+     * Whether the lease of a build that exited cleanly is lost: expired, and $grace has passed
+     * since the build ended or, before its complete event, since the build was last written,
+     * so a backlog of the build's last events still joins.
+     */
+    public static function isLost(Document $lease, Document $build, int $grace, int $now): bool
+    {
+        $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
+
+        return self::isExpired($lease, $now) && self::timestamp($ended) + $grace <= $now;
     }
 
     /**
@@ -262,8 +276,10 @@ readonly class Leases
     /**
      * Leases the oldest queued lease the runner has the labels for, unless the
      * runner is at capacity. A lease another runner claimed first is passed over,
-     * for at most $tries compare-and-sets. A lease claimed while its runner was
-     * revoked is released again, so no lease outlives the runner's delete.
+     * for at most $tries compare-and-sets. A lease claimed while its runner was revoked
+     * is released again, so no lease outlives the runner's delete. A lease whose slot
+     * cannot be reserved, because a concurrent claim or renewal took it, goes back to
+     * the queue.
      *
      * @param list<string> $labels
      * @return array{lease: Document, token: string, tries: int}|null
@@ -273,12 +289,7 @@ readonly class Leases
     {
         $runnerInternalId = (string) $runner->getSequence();
 
-        $held = $this->dbForPlatform->count('distributionLeases', [
-            Query::equal('status', [Status::Leased->value]),
-            Query::equal('runnerInternalId', [$runnerInternalId]),
-            Query::greaterThan('expiresAt', DateTime::now()),
-        ]);
-        if ($held >= (int) $runner->getAttribute('capacity', 1)) {
+        if ($this->live($runner) >= (int) $runner->getAttribute('capacity', 1)) {
             return null;
         }
 
@@ -301,7 +312,7 @@ readonly class Leases
 
             $used++;
             $token = Token::issue($candidate->getId(), $runner->getId(), (string) $candidate->getAttribute('projectInternalId', ''), self::secret());
-            $lease = $this->compareAndSet($candidate, new Document([
+            $lease = $this->compareAndSet('distributionLeases', $candidate, new Document([
                 'status' => Status::Leased->value,
                 'runnerId' => $runner->getId(),
                 'runnerInternalId' => $runnerInternalId,
@@ -315,6 +326,18 @@ readonly class Leases
 
             if ($this->isRevoked($lease)) {
                 $this->release($lease);
+
+                return null;
+            }
+
+            if (!$this->reserve($lease)) {
+                $this->compareAndSet('distributionLeases', $lease, new Document([
+                    'status' => Status::Queued->value,
+                    'runnerId' => null,
+                    'runnerInternalId' => null,
+                    'expiresAt' => null,
+                    'token' => null,
+                ]));
 
                 return null;
             }
@@ -377,8 +400,9 @@ readonly class Leases
     /**
      * Extends the lease of the build's current active attempt to TTL from now. A lease that
      * changed since it was read is read again, so a concurrent extension of the same lease
-     * answers with its expiry instead of stopping the runner. The lease of a revoked runner
-     * is released instead.
+     * answers with its expiry instead of stopping the runner. An extension whose slot a
+     * claim took after the lease expired is undone, so the runner reports the lease lost.
+     * The lease of a revoked runner is released instead.
      *
      * @return Document|null The extended lease, or null when the runner should stop because
      *                       the lease was released, its runner was revoked or it is no longer
@@ -419,7 +443,7 @@ readonly class Leases
             return false;
         }
 
-        return $this->compareAndSet($lease, new Document([
+        return $this->compareAndSet('distributionLeases', $lease, new Document([
             'expiresAt' => DateTime::now(),
         ])) !== null;
     }
@@ -442,25 +466,68 @@ readonly class Leases
 
     private function extend(Document $lease): Document
     {
-        return $this->compareAndSet($lease, new Document([
+        $extended = $this->compareAndSet('distributionLeases', $lease, new Document([
             'expiresAt' => DateTime::addSeconds(new \DateTime(), self::TTL),
+        ]));
+
+        if ($extended === null) {
+            return $this->dbForPlatform->getDocument('distributionLeases', $lease->getId());
+        }
+
+        if ($this->reserve($extended)) {
+            return $extended;
+        }
+
+        return $this->compareAndSet('distributionLeases', $extended, new Document([
+            'expiresAt' => DateTime::now(),
         ])) ?? $this->dbForPlatform->getDocument('distributionLeases', $lease->getId());
     }
 
     /**
-     * Writes $changes unless the lease changed after $lease was read.
+     * Whether the runner of a lease just written is within its capacity, counting that
+     * lease, as of a compare-and-set on the runner from the version read before the count.
+     * Every claim and renewal writes its lease before reserving, so of two racing for one
+     * slot the later count sees both leases, or the later compare-and-set fails and counts again.
      */
-    private function compareAndSet(Document $lease, Document $changes): ?Document
+    private function reserve(Document $lease): bool
+    {
+        for ($try = 0; $try < self::TRIES; $try++) {
+            $runner = $this->dbForPlatform->getDocument('distributionRunners', (string) $lease->getAttribute('runnerId', ''));
+            if ($runner->isEmpty() || $this->live($runner) > (int) $runner->getAttribute('capacity', 1)) {
+                return false;
+            }
+
+            if ($this->compareAndSet('distributionRunners', $runner, new Document(['seenAt' => DateTime::now()])) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function live(Document $runner): int
+    {
+        return $this->dbForPlatform->count('distributionLeases', [
+            Query::equal('status', [Status::Leased->value]),
+            Query::equal('runnerInternalId', [(string) $runner->getSequence()]),
+            Query::greaterThan('expiresAt', DateTime::now()),
+        ]);
+    }
+
+    /**
+     * Writes $changes unless the document changed after $document was read.
+     */
+    private function compareAndSet(string $collection, Document $document, Document $changes): ?Document
     {
         try {
             return $this->dbForPlatform->withRequestTimestamp(
-                new \DateTime((string) $lease->getUpdatedAt()),
-                fn (): Document => $this->dbForPlatform->updateDocument('distributionLeases', $lease->getId(), $changes),
+                new \DateTime((string) $document->getUpdatedAt()),
+                fn (): Document => $this->dbForPlatform->updateDocument($collection, $document->getId(), $changes),
             );
         } catch (Conflict|NotFound) {
             return null;
         } finally {
-            $this->dbForPlatform->purgeCachedDocument('distributionLeases', $lease->getId());
+            $this->dbForPlatform->purgeCachedDocument($collection, $document->getId());
         }
     }
 }

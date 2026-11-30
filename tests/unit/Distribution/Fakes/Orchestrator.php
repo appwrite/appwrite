@@ -13,7 +13,7 @@ use Utopia\Psr7\Stream;
 
 /**
  * A jobs service that answers every request with the status set for its
- * method and records what it was sent.
+ * method and records what it was sent. Every job it is asked about is running.
  */
 final class Orchestrator implements ClientInterface
 {
@@ -49,6 +49,12 @@ final class Orchestrator implements ClientInterface
             $job = \json_decode((string) $request->getBody(), true);
 
             return new Response(202, body: new Stream((string) \json_encode(['id' => $job['id'] ?? '', 'status' => 'accepted'])));
+        }
+
+        if ($request->getMethod() === 'GET') {
+            $path = $request->getUri()->getPath();
+
+            return new Response(200, body: new Stream((string) \json_encode(['id' => \rawurldecode(\substr($path, \strrpos($path, '/') + 1)), 'status' => 'running'])));
         }
 
         return new Response(204);

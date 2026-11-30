@@ -207,6 +207,27 @@ impl Input {
 /// PHP: `Mobile::QUOTES`.
 pub const QUOTES: [&str; 2] = ["'", "\""];
 
+/// A string literal's syntax: what opens and closes it, the byte escaping
+/// the one after it, and whether it can span lines.
+#[derive(Debug, Clone, Copy)]
+struct Literal {
+    open: &'static [u8],
+    close: &'static [u8],
+    escape: u8,
+    multiline: bool,
+}
+
+/// The string literals of Gradle scripts and version catalogs, longest
+/// opening first: Groovy dollar-slashy (`$/https://example.com/$`), triple
+/// quoted, then single and double quoted.
+const LITERALS: [Literal; 5] = [
+    Literal { open: b"$/", close: b"/$", escape: b'$', multiline: true },
+    Literal { open: b"\"\"\"", close: b"\"\"\"", escape: b'\\', multiline: true },
+    Literal { open: b"'''", close: b"'''", escape: b'\\', multiline: true },
+    Literal { open: b"\"", close: b"\"", escape: b'\\', multiline: false },
+    Literal { open: b"'", close: b"'", escape: b'\\', multiline: false },
+];
+
 /// The markers that start a Gradle or TOML line comment.
 ///
 /// PHP: `Mobile::LINE_COMMENTS`.
@@ -241,26 +262,82 @@ pub fn dependencies(manifest: &[u8]) -> Vec<Vec<u8>> {
         .collect()
 }
 
-/// The lines of a Gradle script or version catalog that are not comments,
-/// trimmed. A line starting `/*` opens a block comment that its first line
-/// containing `*/` closes; a line starting `//` or `#` is a comment.
+/// The lines of a Gradle script or version catalog without their comments,
+/// trimmed, skipping lines left empty. A `//` or `#` outside a string
+/// comments out the rest of its line; a `/*` outside a string opens a block
+/// comment that the next `*/` closes, on the same line or a later one. A
+/// single or double quoted string ends with its line; a triple quoted or
+/// dollar-slashy one runs on until it closes.
 ///
 /// PHP: `Mobile::statements()`.
-pub fn statements(script: &[u8]) -> Vec<&[u8]> {
+pub fn statements(script: &[u8]) -> Vec<Vec<u8>> {
     let mut statements = Vec::new();
     let mut commented = false;
+    let mut string: Option<Literal> = None;
     for line in script.split(|&b| b == b'\n') {
-        let line = trim(line, TRIM_CHARACTERS);
-        if commented || line.starts_with(b"/*") {
-            commented = memchr::memmem::find(line, b"*/").is_none();
-            continue;
+        let code = uncommented(line, &mut commented, &mut string);
+        if string.is_some_and(|literal| !literal.multiline) {
+            string = None;
         }
-        if line.is_empty() || LINE_COMMENTS.iter().any(|marker| line.starts_with(marker.as_bytes())) {
-            continue;
+        let statement = trim(&code, TRIM_CHARACTERS);
+        if !statement.is_empty() {
+            statements.push(statement.to_vec());
         }
-        statements.push(line);
     }
     statements
+}
+
+/// The code of `line` outside comments, `commented` and `string` saying
+/// whether a block comment or a string is open where the line starts and,
+/// after, where it ends. Comment markers inside a string are text.
+fn uncommented(line: &[u8], commented: &mut bool, string: &mut Option<Literal>) -> Vec<u8> {
+    let mut code = Vec::with_capacity(line.len());
+    let mut index = 0;
+    while index < line.len() {
+        let rest = &line[index..];
+        if *commented {
+            let Some(end) = memchr::memmem::find(rest, b"*/") else {
+                break;
+            };
+            *commented = false;
+            code.push(b' ');
+            index += end + 2;
+            continue;
+        }
+        if let Some(literal) = *string {
+            let closed = rest.starts_with(literal.close);
+            let length = if closed {
+                literal.close.len()
+            } else if rest[0] == literal.escape {
+                2.min(rest.len())
+            } else {
+                1
+            };
+            code.extend_from_slice(&rest[..length]);
+            if closed {
+                *string = None;
+            }
+            index += length;
+            continue;
+        }
+        if let Some(literal) = LITERALS.iter().find(|literal| rest.starts_with(literal.open)) {
+            *string = Some(*literal);
+            code.extend_from_slice(literal.open);
+            index += literal.open.len();
+            continue;
+        }
+        if rest.starts_with(b"/*") {
+            *commented = true;
+            index += 2;
+            continue;
+        }
+        if LINE_COMMENTS.iter().any(|marker| rest.starts_with(marker.as_bytes())) {
+            break;
+        }
+        code.push(rest[0]);
+        index += 1;
+    }
+    code
 }
 
 /// Whether one of `plugins` appears quoted in one of `statements`: applied
@@ -294,8 +371,9 @@ pub fn intersects<V: AsRef<[u8]>, W: AsRef<[u8]>>(wanted: &[W], values: &[V]) ->
 pub struct Signals {
     /// The last component of each file path (PHP `basename()`).
     pub files: Vec<Vec<u8>>,
-    /// The extension of each file path, empty without one (PHP
-    /// `pathinfo($path, PATHINFO_EXTENSION)`).
+    /// The extension of each component of each file path, empty without one
+    /// (PHP `pathinfo($component, PATHINFO_EXTENSION)`), so a file inside
+    /// `ios/Runner.xcodeproj/` reveals `xcodeproj`.
     pub extensions: Vec<Vec<u8>>,
     /// The runtime dependencies of every manifest ([`dependencies`]).
     pub dependencies: Vec<Vec<u8>>,
@@ -309,14 +387,19 @@ impl Signals {
         match input {
             Input::File => self.add_file(content),
             Input::Packages => self.dependencies.extend(dependencies(content)),
-            Input::Gradle => self.statements.extend(statements(content).into_iter().map(<[u8]>::to_vec)),
+            Input::Gradle => self.statements.extend(statements(content)),
         }
     }
 
-    /// Reads a file path: its name and its extension.
+    /// Reads a file path: its name and the extension of each of its
+    /// components.
     pub fn add_file(&mut self, path: &[u8]) {
         self.files.push(basename(path, b"").to_vec());
-        self.extensions.push(pathinfo_extension(path).to_vec());
+        self.extensions.extend(
+            path.split(|&b| b == b'/')
+                .filter(|component| !component.is_empty())
+                .map(|component| pathinfo_extension(component).to_vec()),
+        );
     }
 
     /// Whether `option` matches: one of its files, extensions or packages
@@ -567,6 +650,83 @@ mod tests {
             ),
             ("one line block comment", &[], &[], &["/* id 'com.android.application' */\n"], None),
             (
+                "inline commented plugin",
+                &[],
+                &[],
+                &["plugins {\n    id(\"com.android.library\") // old id(\"com.android.application\")\n}\n"],
+                None,
+            ),
+            (
+                "inline hash commented plugin",
+                &[],
+                &[],
+                &["[plugins]\nandroid-library = { id = \"com.android.library\" } # was \"com.android.application\"\n"],
+                None,
+            ),
+            (
+                "inline block commented plugin",
+                &[],
+                &[],
+                &["id 'com.android.library' /* was 'com.android.application' */\n"],
+                None,
+            ),
+            (
+                "block comment opened mid-line",
+                &[],
+                &[],
+                &["id 'com.android.library' /* was\n'com.android.application'\n*/\n"],
+                None,
+            ),
+            (
+                "plugin after a block comment closes",
+                &[],
+                &[],
+                &["/*\nold\n*/ id 'com.android.application'\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside strings",
+                &[],
+                &[],
+                &["maven { url \"https://maven.example.com/*\" }; apply plugin: \"com.android.application\"\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside a dollar-slashy string",
+                &[],
+                &[],
+                &["def url = $/https://example.com/a$/b/$; apply plugin: \"com.android.application\"\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside a dollar-slashy string spanning lines",
+                &[],
+                &[],
+                &["def url = $/\nhttps://example.com/$; apply plugin: \"com.android.application\"\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside a triple quoted string spanning lines",
+                &[],
+                &[],
+                &["description = '''\nsee https://example.com'''; id 'com.android.application'\n"],
+                Some("android"),
+            ),
+            (
+                "unclosed single quote ends with its line",
+                &[],
+                &[],
+                &["description = 'it\n// id 'com.android.application'\n"],
+                None,
+            ),
+            (
+                "escaped quote inside a string",
+                &[],
+                &[],
+                &["description = \"say \\\"hi\\\" // not a comment\"; id 'com.android.application'\n"],
+                Some("android"),
+            ),
+            (
                 "plugin id inside a longer string",
                 &[],
                 &[],
@@ -577,6 +737,27 @@ mod tests {
             ("ios workspace", &["MyApp.xcworkspace"], &[], &[], Some("ios")),
             ("cocoapods", &["Podfile"], &[], &[], Some("ios")),
             ("ios project as a directory path", &["./MyApp.xcodeproj/"], &[], &[], Some("ios")),
+            (
+                "ios project in a recursive listing",
+                &["ios/Runner.xcodeproj/project.pbxproj", "ios/Runner/AppDelegate.swift"],
+                &[],
+                &[],
+                Some("ios"),
+            ),
+            (
+                "ios workspace in a recursive listing",
+                &["ios/Runner.xcworkspace/contents.xcworkspacedata"],
+                &[],
+                &[],
+                Some("ios"),
+            ),
+            (
+                "xcodeproj only as a name, never an extension",
+                &["docs/xcodeproj/notes.md", "docs/notes.xcodeproj.md", "xcworkspace"],
+                &[],
+                &[],
+                None,
+            ),
             ("swift package", &["Package.swift", "Sources"], &[], &[], None),
             ("native android and ios", &["ios/MyApp.xcodeproj"], &[], &[ANDROID_KOTLIN], Some("android")),
             ("empty manifest", &["package.json"], &[""], &[], None),
@@ -648,7 +829,17 @@ mod tests {
     #[test]
     fn statements_skip_comments() {
         let script = b"  a\n// b\n# c\n/* d\ne */ f\ng\n/* h */\n\ni\n";
-        assert_eq!(statements(script), [&b"a"[..], b"g", b"i"]);
+        assert_eq!(statements(script), [&b"a"[..], b"f", b"g", b"i"]);
+    }
+
+    #[test]
+    fn statements_strip_inline_comments() {
+        let script =
+            b"a // b\nc # d\ne /* f */ g\nh /* i\nj */ k\n'l // m' # n\n\"o /* p\" /* q */\n\"r \\\" // s\" // t\n";
+        assert_eq!(
+            statements(script),
+            [&b"a"[..], b"c", b"e   g", b"h", b"k", b"'l // m'", b"\"o /* p\"", b"\"r \\\" // s\""]
+        );
     }
 
     #[test]
