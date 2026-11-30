@@ -168,6 +168,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "migrate-from-google-analytics-to-appwrite-analytics",
+    "href": "/blog/post/migrate-from-google-analytics-to-appwrite-analytics",
+    "title": "How to migrate from Google Analytics 4 to Appwrite Analytics",
+    "description": "Map GA4 concepts to Appwrite Analytics, run both tools side by side, port custom events and server-side tracking, understand why numbers differ, and archive GA4 history before cutting over.",
+    "date": "2026-11-30",
+    "lastUpdated": "2026-11-30",
+    "timeToRead": 10,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/migrate-from-google-analytics-to-appwrite-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "track-ai-agent-models-tools-appwrite-analytics",
     "href": "/blog/post/track-ai-agent-models-tools-appwrite-analytics",
     "title": "Track your AI agent's models and tools with Appwrite Analytics",
