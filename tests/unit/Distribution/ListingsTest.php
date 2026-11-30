@@ -349,6 +349,7 @@ final class ListingsTest extends TestCase
             'width' => 1080,
             'height' => 1920,
             'digest' => $screenshot['digest'],
+            'aiGeneratedState' => 'aiGeneratedStateNotAiGenerated',
         ]], $listing->screenshots);
         $this->assertSame($this->device, $listing->device);
         $this->assertSame(self::EDIT, $this->store->listings[0]['external']['editId']);

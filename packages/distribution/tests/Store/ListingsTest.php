@@ -829,6 +829,35 @@ final class ListingsTest extends TestCase
         $this->assertGoogleImage($requests[8], 'tablet-1.png');
     }
 
+    public function testGoogleListingSendsTheAiGeneratedStateOfEachImage(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-stale'),
+            Transport::fixture('Google/images-deleted'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateAiGeneratedDeveloperAttested'],
+            $this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'),
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+
+        $upload = self::GOOGLE_UPLOAD . '/' . self::GOOGLE_PHONE . '?uploadType=media';
+        $requests = $transport->requests();
+        $this->assertSame([
+            $upload . '&aiGeneratedState=aiGeneratedStateAiGeneratedDeveloperAttested',
+            $upload,
+        ], $this->googleUris(\array_slice($requests, 4, 2)));
+        $this->assertGoogleImage($requests[4], 'phone-1.png');
+        $this->assertGoogleImage($requests[5], 'phone-2.png');
+    }
+
     public function testGoogleListingCommitInReviewThrowsConflictAndDiscardsEdit(): void
     {
         $transport = new Transport(

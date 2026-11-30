@@ -427,6 +427,8 @@ readonly class Listings
                 throw new Exception(Exception::DISTRIBUTION_CHECK_FAILED, "Screenshot {$set} of the {$locale} listing is missing from storage. Create a new release to submit the current listing.");
             }
 
+            $aiGeneratedState = $screenshot['aiGeneratedState'] ?? null;
+
             $screenshots[] = [
                 'set' => $set,
                 'path' => $path,
@@ -434,6 +436,7 @@ readonly class Listings
                 'width' => (int) ($screenshot['width'] ?? 0),
                 'height' => (int) ($screenshot['height'] ?? 0),
                 'digest' => (string) ($screenshot['digest'] ?? ''),
+                ...(\is_string($aiGeneratedState) ? ['aiGeneratedState' => $aiGeneratedState] : []),
             ];
         }
 
