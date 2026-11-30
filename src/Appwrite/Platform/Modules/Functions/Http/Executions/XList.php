@@ -122,7 +122,7 @@ class XList extends Base
         }
 
         // Calculate the cutoff datetime before which a waiting/processing execution is considered timed out.
-        $timeout = $function->getAttribute('timeout', 900);
+        $timeout = $function->getAttribute('timeout', 900) + APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE;
         $thresholdDate = new \DateTime("-{$timeout} seconds");
         $threshold = DateTime::format($thresholdDate);
 
