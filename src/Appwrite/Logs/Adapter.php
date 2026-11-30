@@ -47,11 +47,11 @@ abstract class Adapter
     abstract public function histogram(string $projectId, array $queries, int $interval): array;
 
     /**
-     * Count lines per project, resource, region and time bucket across every
+     * Count lines per project, resource, deployment, region and time bucket across every
      * project, for timestamps in [from, to). Buckets without lines are left out.
      *
      * @param int $interval Bucket width in seconds
-     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, region: string, time: string, total: int, stderr: int}>
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
      */
     abstract public function volume(string $from, string $to, int $interval): array;
 }

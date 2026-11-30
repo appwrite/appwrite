@@ -361,8 +361,8 @@ async function mockAppwriteApi(page: Page) {
       })
 
     if (apiPath === '/usage/events') {
-      // logs.lines and logs.lines.stderr per bucket, counted per resource
-      // across deployments, as the interval task records them
+      // logs.lines and logs.lines.stderr per bucket, as the interval task
+      // records them: per resource, and again per function or site deployment
       const types = equalValues(url, 'resourceType')
       const ids = equalValues(url, 'resourceId')
       const interval = url.searchParams.get('interval') ?? '1h'
@@ -372,11 +372,20 @@ async function mockAppwriteApi(page: Page) {
       const endAt = url.searchParams.get('endAt')
       const resourceType = types?.[0] ?? ''
       const resourceId = ids?.[0] ?? ''
-      const rows = (
-        resourceType && resourceId && resourceType !== 'databases'
-          ? logsFor(resourceType, resourceId)
-          : projectLogs()
-      ).filter((row) => {
+      const source =
+        resourceType === 'deployments'
+          ? [
+              ...logsFor('functions', FUNCTION.$id),
+              ...logsFor('sites', SITE.$id),
+            ].map((row) => ({
+              ...row,
+              resourceType: 'deployments',
+              resourceId: row.deploymentId,
+            }))
+          : resourceType && resourceId && resourceType !== 'databases'
+            ? logsFor(resourceType, resourceId)
+            : projectLogs()
+      const rows = source.filter((row) => {
         const time = Date.parse(row.timestamp)
         return (
           (!types || types.includes(row.resourceType)) &&
@@ -696,10 +705,9 @@ test.describe('runtime logs', () => {
     )
 
     const chart = page.getByRole('region', { name: 'Log volume' })
-    // Seven lines in the last hour across every deployment, as the shared
-    // date picker names it; usage has no deployment dimension
-    await expect(chart).toContainText('7 lines', { timeout: 30_000 })
-    await expect(chart).toContainText('All deployments')
+    // Six lines in the last hour from the active deployment, as the shared
+    // date picker names it; the older deployment's line is left out
+    await expect(chart).toContainText('6 lines', { timeout: 30_000 })
     await expect(page.getByRole('log')).toContainText(STDOUT)
     await expect(page.getByRole('button', { name: 'Last hour' })).toBeVisible()
 

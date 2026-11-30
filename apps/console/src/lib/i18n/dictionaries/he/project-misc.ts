@@ -4629,7 +4629,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Open site': 'פתיחת האתר',
   'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
   'Reset zoom': 'איפוס זום',
-  'All deployments': 'כל הפריסות',
   'Search logs': 'חיפוש בלוגים',
   'Search resources': 'חיפוש משאבים',
   'The line names no level, so stderr counts as an error.':

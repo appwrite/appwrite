@@ -428,12 +428,22 @@ function volumeQueries(
   filter: RuntimeLogsFilter,
 ): string[] {
   if (resourceType === null) {
-    if (!filter.resourceType) return []
+    // A function or site deployment's lines are also recorded as their own
+    // resource; leave them out so the project total counts each line once.
+    if (!filter.resourceType) {
+      return [Query.notEqual('resourceType', 'deployments')]
+    }
     return [
       Query.equal('resourceType', [filter.resourceType]),
       ...(filter.resourceId
         ? [Query.equal('resourceId', [filter.resourceId])]
         : []),
+    ]
+  }
+  if (resourceType !== 'databases' && filter.deploymentId) {
+    return [
+      Query.equal('resourceType', ['deployments']),
+      Query.equal('resourceId', [filter.deploymentId]),
     ]
   }
   return [

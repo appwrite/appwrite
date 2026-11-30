@@ -322,8 +322,8 @@ class ClickHouse extends Adapter
             'to' => $this->date($to),
             'interval' => $interval,
         ];
-        $groups = 'projectId, resourceType, resourceId, resourceInternalId, region, bucket';
-        $sql = 'SELECT projectId, resourceType, resourceId, resourceInternalId, region, toStartOfInterval(timestamp, INTERVAL {interval:UInt32} SECOND) AS bucket, count() AS total, countIf(stream = \'stderr\') AS stderr FROM '
+        $groups = 'projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, bucket';
+        $sql = 'SELECT projectId, resourceType, resourceId, resourceInternalId, deploymentId, region, toStartOfInterval(timestamp, INTERVAL {interval:UInt32} SECOND) AS bucket, count() AS total, countIf(stream = \'stderr\') AS stderr FROM '
             . $this->quotedTable()
             . " WHERE timestamp >= {from:String} AND timestamp < {to:String} GROUP BY {$groups} ORDER BY {$groups} FORMAT JSON";
 
@@ -338,6 +338,7 @@ class ClickHouse extends Adapter
                 'resourceType' => (string) ($row['resourceType'] ?? ''),
                 'resourceId' => (string) ($row['resourceId'] ?? ''),
                 'resourceInternalId' => (string) ($row['resourceInternalId'] ?? ''),
+                'deploymentId' => (string) ($row['deploymentId'] ?? ''),
                 'region' => (string) ($row['region'] ?? ''),
                 'time' => $time,
                 'total' => (int) ($row['total'] ?? 0),

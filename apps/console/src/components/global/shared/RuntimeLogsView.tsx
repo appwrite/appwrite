@@ -782,14 +782,6 @@ export function RuntimeLogsView({
             })
           }}
           onResetZoom={() => updateFilters({ window: undefined })}
-          // Log usage is recorded per resource, not per deployment
-          note={
-            resourceType !== null &&
-            resourceType !== 'databases' &&
-            apiFilter.deploymentId
-              ? t('All deployments')
-              : undefined
-          }
           insetClassName={insetClassName}
         />
       )}

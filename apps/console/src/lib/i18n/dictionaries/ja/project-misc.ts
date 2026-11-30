@@ -4723,7 +4723,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Pick a deployment to see its logs.':
     'ログを表示するデプロイを選択してください。',
   'Reset zoom': 'ズームをリセット',
-  'All deployments': 'すべてのデプロイ',
   'Search logs': 'ログを検索',
   'Search resources': 'リソースを検索',
   'The line names no level, so stderr counts as an error.':
