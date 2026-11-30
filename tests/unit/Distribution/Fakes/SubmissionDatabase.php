@@ -113,6 +113,23 @@ final class SubmissionDatabase extends Database
     }
 
     #[\Override]
+    public function updateDocuments(
+        string $collection,
+        Document $updates,
+        array $queries = [],
+        int $batchSize = self::BATCH_SIZE,
+        ?callable $onNext = null,
+    ): int {
+        $matches = $this->find($collection, $queries);
+
+        foreach ($matches as $document) {
+            $this->updateDocument($collection, $document->getId(), $updates);
+        }
+
+        return \count($matches);
+    }
+
+    #[\Override]
     public function find(string $collection, array $queries = [], PermissionType $forPermission = PermissionType::Read): array
     {
         $rows = \array_values($this->collections[$collection] ?? []);
