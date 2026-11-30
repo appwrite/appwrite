@@ -254,6 +254,21 @@ final class SubmissionsTest extends TestCase
         $this->assertSame(['active'], $statuses, 'The release is active before the worker can load it.');
     }
 
+    public function testOnlyTheCreateThatMovesTheReleaseAnnouncesIt(): void
+    {
+        $submissions = $this->submissions();
+        $draft = $this->release;
+
+        $submissions->create($this->app, $draft, $this->target, $this->artifact, 'internal', true, 'key-1');
+        $submissions->create($this->app, $draft, $this->target, $this->artifact, 'alpha', true, 'key-2');
+
+        $events = $this->publisher->getEvents(self::QUEUE);
+        $this->assertCount(2, $events);
+        $this->assertSame([Submissions::RELEASE_STATUS => 'draft'], $events[0]['data']);
+        $this->assertSame([], $events[1]['data'], 'A create that loaded the same draft does not announce the change again.');
+        $this->assertSame('active', $this->stored('distributionReleases', 'release')->getAttribute('status'));
+    }
+
     /**
      * @return \Iterator<string, array{array<string, mixed>, string}>
      */
@@ -998,7 +1013,7 @@ final class SubmissionsTest extends TestCase
     {
         $submission = $this->submission(['status' => 'canceled']);
 
-        $this->assertSame($submission, $this->submissions()->fail($submission, new Invalid('Late')));
+        $this->assertSame('canceled', $this->submissions()->fail($submission, new Invalid('Late'))->getAttribute('status'));
         $this->assertSame([], $this->database->writes('distributionSubmissions'));
     }
 
@@ -1429,6 +1444,29 @@ final class SubmissionsTest extends TestCase
         $this->assertStep('processed', 'processing', $stored);
         $this->assertTrue(Submissions::isReleasing($stored));
         $this->assertFalse(Submissions::isReleasing($submission));
+    }
+
+    public function testFailOfAReleaseKeepsTheReleasingMarker(): void
+    {
+        $this->store->failures['release'] = new Unavailable('Google Play returned 503');
+        $before = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'claim' => ['id' => 'stale', 'expiresAt' => $this->at(-60)]]]);
+        $submissions = $this->submissions();
+
+        try {
+            $submissions->release($before, $this->release, $this->target, $this->artifact, $this->connection);
+            $this->fail('The unavailable store must stop the release.');
+        } catch (Unavailable $error) {
+            $failed = $submissions->fail($before, $error);
+        }
+
+        $this->assertSame(1, $failed->getAttribute('attempt'));
+        $this->assertTrue(Submissions::isReleasing($this->stored('distributionSubmissions', 'submission')), 'The store may have committed the release before it answered.');
+
+        $this->store->calls = [];
+        $controlled = $submissions->control($this->stored('distributionSubmissions', 'submission'), $this->connection, 'canceled');
+
+        $this->assertSame(['state', 'withdraw', 'state'], $this->store->calls, 'A cancel asks the store before canceling locally.');
+        $this->assertNotSame('canceled', $controlled->getAttribute('status'));
     }
 
     public function testReleaseAfterAStoppedReleaseChecksTheStoreFirst(): void
