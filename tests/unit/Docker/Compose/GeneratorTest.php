@@ -217,7 +217,7 @@ final class GeneratorTest extends TestCase
      * @param array<string, mixed> $params
      */
     #[DataProvider('installations')]
-    public function testLimitsOrchestratorToBuildsVolume(array $params): void
+    public function testLimitsOrchestratorToJobVolumes(array $params): void
     {
         $compose = $this->render($params);
 
@@ -226,8 +226,9 @@ final class GeneratorTest extends TestCase
             fn (string $variable): bool => \str_starts_with($variable, 'ALLOWED_VOLUMES='),
         ));
 
-        $this->assertSame(['ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}'], $allowed, 'Job containers may only mount the builds volume');
+        $this->assertSame(['ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds},${_APP_DISTRIBUTION_VOLUME:-appwrite-distribution}'], $allowed, 'Job containers may only mount the builds and distribution volumes');
         $this->assertSame('appwrite-builds', $compose['volumes']['appwrite-builds']['name']);
+        $this->assertSame('appwrite-distribution', $compose['volumes']['appwrite-distribution']['name']);
     }
 
     /**
