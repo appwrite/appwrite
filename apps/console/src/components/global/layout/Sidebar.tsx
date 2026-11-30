@@ -428,6 +428,7 @@ export function ConsoleSidebar({
             return (
               features.reviews &&
               reviewsEnabled &&
+              !projectData?.parentId &&
               canSeeProjectNavItem(access, features, item.id)
             )
           if (item.id === 'distribution')
@@ -453,6 +454,7 @@ export function ConsoleSidebar({
     showProjectAgents,
     reviewsEnabled,
     distributionEnabled,
+    projectData?.parentId,
   ])
 
   const showOverview = canSeeProjects(access, features)

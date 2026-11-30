@@ -4,8 +4,14 @@ import type {
   LaunchEventPrizes,
   LaunchEventScheduleItem,
 } from './types'
-/** Init 5's launch events happen on the Appwrite Discord server. */
-const INIT_DISCORD_HREF = '/discord'
+/** Init 5's launch events happen on the Appwrite Discord server, one event per day. */
+const INIT_DISCORD_EVENT_HREFS = {
+  1: 'https://discord.gg/bRP2nEsyx?event=1575942749016957008',
+  2: 'https://discord.gg/bRP2nEsyx?event=1575942913379274772',
+  3: 'https://discord.gg/bRP2nEsyx?event=1575943040512823467',
+  4: 'https://discord.gg/bRP2nEsyx?event=1575943167709155448',
+  5: 'https://discord.gg/bRP2nEsyx?event=1575943306456596550',
+} as const
 import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
 
 /**
@@ -23,7 +29,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 1,
     dateLabel: 'NOVEMBER 30',
     weekdayLabel: 'MONDAY, NOVEMBER 30',
-    films: [film('6b06b807746b9f1ac5e4', 'Appwrite Analytics')],
+    films: [film('6b0aab0d22ef06964aaa', 'Appwrite Analytics')],
     title: 'Introducing Appwrite Analytics',
     description: 'Privacy-friendly analytics for your websites and apps.',
     longDescription:
@@ -69,7 +75,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 2,
     dateLabel: 'DECEMBER 1',
     weekdayLabel: 'TUESDAY, DECEMBER 1',
-    films: [film('6b06b8ea2b4ba42f96fc', 'Appwrite Videos')],
+    films: [film('6b0ab42d477095ae3bf9', 'Appwrite Videos')],
     launchesFilmPlayer: true,
     title: 'Introducing Appwrite Videos',
     description: 'Transcode, stream, and caption video in your project.',
@@ -108,7 +114,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     day: 3,
     dateLabel: 'DECEMBER 2',
     weekdayLabel: 'WEDNESDAY, DECEMBER 2',
-    films: [film('6b06b92633329b5d1258', 'Appwrite Zero')],
+    films: [film('6b0aac9c50f56469a118', 'Appwrite Zero')],
     title: 'Introducing Appwrite Zero',
     description: 'A working Appwrite project, no signup needed.',
     longDescription:
@@ -155,7 +161,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
           imageAlt:
             'A bandwidth monitor triggered as usage crosses its 80% threshold',
         },
-        films: [film('6b08b6fdd3e2bf05152a', 'Appwrite Monitors')],
+        films: [film('6b0aafc05f68481a3a83', 'Appwrite Monitors')],
         resources: [
           {
             id: 'init5-day4-monitors-announce',
@@ -163,6 +169,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             title: 'Introducing Appwrite Monitors',
             href: '/init',
             actionLabel: 'Coming soon',
+          },
+          {
+            id: 'init5-day4-monitors-product',
+            typeLabel: 'Product',
+            title: 'Appwrite Monitors',
+            href: '/products/monitors',
+            actionLabel: 'View product',
           },
         ],
       },
@@ -176,7 +189,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
           imageAlt:
             'Project updates arriving on a phone as pushes from Appwrite Beep: a triggered monitor, a failed SSL certificate and an Appwrite launch',
         },
-        films: [film('6b0823090857b823a173', 'Appwrite Beep')],
+        films: [film('6b0aadf05c41fa7c2c99', 'Appwrite Beep')],
         resources: [
           {
             id: 'init5-day4-beep-announce',
@@ -185,17 +198,29 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
             href: '/init',
             actionLabel: 'Coming soon',
           },
+          {
+            id: 'init5-day4-beep-product',
+            typeLabel: 'Product',
+            title: 'Appwrite Beep',
+            href: '/products/beep',
+            actionLabel: 'View product',
+          },
         ],
       },
     ],
     sessionCount: 1,
+    headerNavCta: {
+      label: 'Explore Appwrite Monitors',
+      href: '/products/monitors',
+      external: false,
+    },
     resources: [],
   },
   {
     day: 5,
     dateLabel: 'DECEMBER 4',
     weekdayLabel: 'FRIDAY, DECEMBER 4',
-    films: [film('6b08baf395df68853cc6', 'Appwrite Reviews')],
+    films: [film('6b0ab1165d71ef4b60cf', 'Appwrite Reviews')],
     title: 'Introducing Appwrite Reviews',
     description: 'Code review for your Sites, Functions and repositories.',
     longDescription:
@@ -204,9 +229,14 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     visual: {
       mockVisualId: 'reviews',
       imageAlt:
-        'Every pull request, reviewed: Appwrite Reviews on Sites, Functions and repositories on GitHub, GitLab, Bitbucket or Gitea, with a finding posted beside the lines it is about',
+        'Every pull request, reviewed: Appwrite Reviews on Sites, Functions and repositories on GitHub, GitLab or Bitbucket, with a finding posted beside the lines it is about',
     },
     sessionCount: 1,
+    headerNavCta: {
+      label: 'Explore Appwrite Reviews',
+      href: '/products/reviews',
+      external: false,
+    },
     resources: [
       {
         id: 'init5-day5-announce',
@@ -214,6 +244,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Introducing Appwrite Reviews',
         href: '/init',
         actionLabel: 'Coming soon',
+      },
+      {
+        id: 'init5-day5-product',
+        typeLabel: 'Product',
+        title: 'Appwrite Reviews',
+        href: '/products/reviews',
+        actionLabel: 'View product',
       },
       {
         id: 'init5-day5-recap',
@@ -238,7 +275,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Analytics launch event',
     startsAt: '2026-11-30T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[1],
   },
   {
     id: 'sched-nov5-videos',
@@ -247,7 +284,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Videos launch event',
     startsAt: '2026-12-01T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[2],
   },
   {
     id: 'sched-nov5-zero',
@@ -256,7 +293,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Zero launch event',
     startsAt: '2026-12-02T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[3],
   },
   {
     id: 'sched-nov5-monitors',
@@ -265,7 +302,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Monitors & Appwrite Beep launch event',
     startsAt: '2026-12-03T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[4],
   },
   {
     id: 'sched-nov5-finale',
@@ -274,7 +311,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     title: 'Appwrite Reviews launch, plus the finale',
     startsAt: '2026-12-04T09:00:00-08:00',
     isLive: true,
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[5],
   },
   {
     id: 'sched-nov5-ama',
@@ -300,7 +337,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-analytics',
       sessionTitle: 'Appwrite Analytics launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[1],
       prizeDescription: 'Init 5 hoodie and cap',
       presenceActivity: 'Hoodie and cap wishlist',
       // Init has no light theme: both themes show the image on its own dark ground.
@@ -316,7 +353,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-videos',
       sessionTitle: 'Appwrite Videos launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[2],
       prizeDescription: 'Light Appwriter keyboard and desk mat',
       presenceActivity: 'Keyboard and desk mat envy',
       visual: {
@@ -332,7 +369,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-zero',
       sessionTitle: 'Appwrite Zero launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[3],
       prizeDescription: 'Dark Appwriter keyboard, mug and stickers',
       presenceActivity: 'Keyboard, mug and sticker dreams',
       visual: {
@@ -348,7 +385,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
       scheduleItemId: 'sched-nov5-monitors',
       sessionTitle: 'Appwrite Monitors & Appwrite Beep launch event',
       platform: 'discord',
-      href: INIT_DISCORD_HREF,
+      href: INIT_DISCORD_EVENT_HREFS[4],
       prizeDescription: 'Init 5 tee, beanie and poster',
       presenceActivity: 'Tee, beanie and poster wishlist',
       visual: {
@@ -365,7 +402,7 @@ export const INIT_NOV_2026_PRIZES: LaunchEventPrizes = {
     scheduleItemId: 'sched-nov5-finale',
     sessionTitle: 'Appwrite Reviews launch, plus the finale',
     platform: 'discord',
-    href: INIT_DISCORD_HREF,
+    href: INIT_DISCORD_EVENT_HREFS[5],
     title: 'The full Init 5 swag collection',
     presenceActivity: 'Full swag collection dreams',
     description:

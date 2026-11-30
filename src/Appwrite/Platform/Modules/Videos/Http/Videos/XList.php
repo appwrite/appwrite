@@ -88,9 +88,10 @@ class XList extends Base
             }
 
             $videoId = $cursor->getValue();
-            $cursorDocument = ($isAPIKey || $isPrivilegedUser)
+            $read = fn () => ($isAPIKey || $isPrivilegedUser)
                 ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
                 : $dbForProject->getDocument('videos', $videoId);
+            $cursorDocument = $dbForProject->skipFilters($read, APP_VIDEOS_SUBQUERIES);
 
             if ($cursorDocument->isEmpty()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Video '{$videoId}' for the 'cursor' value not found.");
@@ -103,12 +104,18 @@ class XList extends Base
 
         try {
             if ($isAPIKey || $isPrivilegedUser) {
-                $videos = $authorization->skip(fn () => $dbForProject->find('videos', $queries));
+                $videos = $authorization->skip(fn () => $dbForProject->skipFilters(
+                    fn () => $dbForProject->find('videos', $queries),
+                    APP_VIDEOS_SUBQUERIES,
+                ));
                 $total = $includeTotal
                     ? $authorization->skip(fn () => $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT))
                     : 0;
             } else {
-                $videos = $dbForProject->find('videos', $queries);
+                $videos = $dbForProject->skipFilters(
+                    fn () => $dbForProject->find('videos', $queries),
+                    APP_VIDEOS_SUBQUERIES,
+                );
                 $total = $includeTotal
                     ? $dbForProject->count('videos', $filterQueries, APP_LIMIT_COUNT)
                     : 0;
