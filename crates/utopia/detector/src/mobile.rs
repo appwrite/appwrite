@@ -207,11 +207,26 @@ impl Input {
 /// PHP: `Mobile::QUOTES`.
 pub const QUOTES: [&str; 2] = ["'", "\""];
 
-/// What opens a Groovy dollar-slashy string, `$/https://example.com/$`.
-const DOLLAR_SLASHY_OPEN: &[u8] = b"$/";
+/// A string literal's syntax: what opens and closes it, the byte escaping
+/// the one after it, and whether it can span lines.
+#[derive(Debug, Clone, Copy)]
+struct Literal {
+    open: &'static [u8],
+    close: &'static [u8],
+    escape: u8,
+    multiline: bool,
+}
 
-/// What closes a Groovy dollar-slashy string.
-const DOLLAR_SLASHY_CLOSE: &[u8] = b"/$";
+/// The string literals of Gradle scripts and version catalogs, longest
+/// opening first: Groovy dollar-slashy (`$/https://example.com/$`), triple
+/// quoted, then single and double quoted.
+const LITERALS: [Literal; 5] = [
+    Literal { open: b"$/", close: b"/$", escape: b'$', multiline: true },
+    Literal { open: b"\"\"\"", close: b"\"\"\"", escape: b'\\', multiline: true },
+    Literal { open: b"'''", close: b"'''", escape: b'\\', multiline: true },
+    Literal { open: b"\"", close: b"\"", escape: b'\\', multiline: false },
+    Literal { open: b"'", close: b"'", escape: b'\\', multiline: false },
+];
 
 /// The markers that start a Gradle or TOML line comment.
 ///
@@ -248,16 +263,22 @@ pub fn dependencies(manifest: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// The lines of a Gradle script or version catalog without their comments,
-/// trimmed, skipping lines left empty. A `//` or `#` outside a quoted string
-/// comments out the rest of its line; a `/*` outside a quoted string opens a
-/// block comment that the next `*/` closes, on the same line or a later one.
+/// trimmed, skipping lines left empty. A `//` or `#` outside a string
+/// comments out the rest of its line; a `/*` outside a string opens a block
+/// comment that the next `*/` closes, on the same line or a later one. A
+/// single or double quoted string ends with its line; a triple quoted or
+/// dollar-slashy one runs on until it closes.
 ///
 /// PHP: `Mobile::statements()`.
 pub fn statements(script: &[u8]) -> Vec<Vec<u8>> {
     let mut statements = Vec::new();
     let mut commented = false;
+    let mut string: Option<Literal> = None;
     for line in script.split(|&b| b == b'\n') {
-        let code = uncommented(line, &mut commented);
+        let code = uncommented(line, &mut commented, &mut string);
+        if string.is_some_and(|literal| !literal.multiline) {
+            string = None;
+        }
         let statement = trim(&code, TRIM_CHARACTERS);
         if !statement.is_empty() {
             statements.push(statement.to_vec());
@@ -266,15 +287,11 @@ pub fn statements(script: &[u8]) -> Vec<Vec<u8>> {
     statements
 }
 
-/// The code of `line` outside comments, `commented` saying whether a block
-/// comment is open where the line starts and, after, where it ends. A quote
-/// opens a string that the same quote closes on that line, a backslash
-/// escaping the byte after it; a Groovy dollar-slashy string runs from `$/`
-/// to `/$`, a `$` escaping the byte after it. Comment markers inside a string
-/// are text.
-fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
+/// The code of `line` outside comments, `commented` and `string` saying
+/// whether a block comment or a string is open where the line starts and,
+/// after, where it ends. Comment markers inside a string are text.
+fn uncommented(line: &[u8], commented: &mut bool, string: &mut Option<Literal>) -> Vec<u8> {
     let mut code = Vec::with_capacity(line.len());
-    let mut string: Option<(&[u8], u8)> = None;
     let mut index = 0;
     while index < line.len() {
         let rest = &line[index..];
@@ -287,27 +304,26 @@ fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
             index += end + 2;
             continue;
         }
-        let byte = line[index];
-        if let Some((close, escape)) = string {
-            let closed = rest.starts_with(close);
+        if let Some(literal) = *string {
+            let closed = rest.starts_with(literal.close);
             let length = if closed {
-                close.len()
-            } else if byte == escape {
+                literal.close.len()
+            } else if rest[0] == literal.escape {
                 2.min(rest.len())
             } else {
                 1
             };
             code.extend_from_slice(&rest[..length]);
             if closed {
-                string = None;
+                *string = None;
             }
             index += length;
             continue;
         }
-        if rest.starts_with(DOLLAR_SLASHY_OPEN) {
-            string = Some((DOLLAR_SLASHY_CLOSE, b'$'));
-            code.extend_from_slice(DOLLAR_SLASHY_OPEN);
-            index += DOLLAR_SLASHY_OPEN.len();
+        if let Some(literal) = LITERALS.iter().find(|literal| rest.starts_with(literal.open)) {
+            *string = Some(*literal);
+            code.extend_from_slice(literal.open);
+            index += literal.open.len();
             continue;
         }
         if rest.starts_with(b"/*") {
@@ -318,10 +334,7 @@ fn uncommented(line: &[u8], commented: &mut bool) -> Vec<u8> {
         if LINE_COMMENTS.iter().any(|marker| rest.starts_with(marker.as_bytes())) {
             break;
         }
-        if let Some(quote) = QUOTES.iter().find(|quote| quote.as_bytes() == [byte]) {
-            string = Some((quote.as_bytes(), b'\\'));
-        }
-        code.push(byte);
+        code.push(rest[0]);
         index += 1;
     }
     code
@@ -684,6 +697,27 @@ mod tests {
                 &[],
                 &["def url = $/https://example.com/a$/b/$; apply plugin: \"com.android.application\"\n"],
                 Some("android"),
+            ),
+            (
+                "comment markers inside a dollar-slashy string spanning lines",
+                &[],
+                &[],
+                &["def url = $/\nhttps://example.com/$; apply plugin: \"com.android.application\"\n"],
+                Some("android"),
+            ),
+            (
+                "comment markers inside a triple quoted string spanning lines",
+                &[],
+                &[],
+                &["description = '''\nsee https://example.com'''; id 'com.android.application'\n"],
+                Some("android"),
+            ),
+            (
+                "unclosed single quote ends with its line",
+                &[],
+                &[],
+                &["description = 'it\n// id 'com.android.application'\n"],
+                None,
             ),
             (
                 "escaped quote inside a string",
