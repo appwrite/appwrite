@@ -8,7 +8,6 @@ timeToRead: 8
 author: damodar-lohani
 category: announcements
 featured: false
-draft: true
 callToAction: true
 faqs:
   - question: "What is Appwrite Analytics?"
