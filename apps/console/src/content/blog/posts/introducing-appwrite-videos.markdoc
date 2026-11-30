@@ -7,7 +7,7 @@ cover: /images/blog/introducing-appwrite-videos/cover.avif
 timeToRead: 6
 author: shimon-newman
 category: announcements
-featured: false
+featured: true
 draft: false
 faqs:
   - question: "What is Appwrite Videos?"

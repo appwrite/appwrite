@@ -87,7 +87,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 6,
     "author": "shimon-newman",
     "category": "announcements",
-    "featured": false,
+    "featured": true,
     "draft": false,
     "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
     "hasCover": true
@@ -172,7 +172,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 8,
     "author": "damodar-lohani",
     "category": "announcements",
-    "featured": false,
+    "featured": true,
     "cover": "/images/blog/introducing-appwrite-analytics/cover.avif",
     "hasCover": true
   },
