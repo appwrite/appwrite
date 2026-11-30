@@ -3827,12 +3827,17 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertArrayNotHasKey('logs', $responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('errors', $responseUpdate['data']['payload']);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
-        $this->assertSame(204, $response['headers']['status-code']);
+        // The terminal `update` event is emitted as the final snapshot is queued; the
+        // executions worker stores it up to a batch later. Until then the API still
+        // reads the execution as ongoing and refuses the delete.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+            $this->assertSame(204, $response['headers']['status-code']);
+        }, 10_000, 250);
 
         $responseDelete = $this->receiveUntilEvent(
             $client,
