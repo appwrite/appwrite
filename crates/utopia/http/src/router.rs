@@ -130,6 +130,18 @@ impl<T> Router<T> {
         (template, params)
     }
 
+    /// Refuses a path with a param at segment [`MAX_POSITIONS`] or deeper:
+    /// matching tries every subset of the param positions with a `u64` mask.
+    fn check_depth(path: &str) -> Result<()> {
+        let segments = path.split('/').filter(|s| !s.is_empty() && *s != "0").enumerate();
+        match segments.filter(|(_, part)| part.starts_with(':')).last() {
+            Some((index, _)) if index >= MAX_POSITIONS => Err(Error::Generic(format!(
+                "Route ({path}) has a param at segment {index}; params must be in the first {MAX_POSITIONS} segments."
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     /// Registers a value without a path (the wildcard route's storage).
     pub fn push(&mut self, value: T) -> usize {
         self.entries.push(Entry { value, params: IndexMap::new() });
@@ -144,15 +156,7 @@ impl<T> Router<T> {
     ///
     /// PHP: `Router::addRoute($route)`.
     pub fn insert(&mut self, methods: &[&str], path: &str, value: T) -> Result<usize> {
-        // Matching tries every subset of the param positions with a u64 mask.
-        let deepest = path.split('/').filter(|s| !s.is_empty() && *s != "0").enumerate();
-        if let Some((index, _)) = deepest.filter(|(_, part)| part.starts_with(':')).last()
-            && index >= MAX_POSITIONS
-        {
-            return Err(Error::Generic(format!(
-                "Route ({path}) has a param at segment {index}; params must be in the first {MAX_POSITIONS} segments."
-            )));
-        }
+        Self::check_depth(path)?;
         let (template, params) = self.prepare(path);
         let primary = methods.first().copied().unwrap_or("");
         let Some(method) = Self::method(primary) else {
@@ -192,6 +196,7 @@ impl<T> Router<T> {
     ///
     /// PHP: `Router::addRouteAlias($path, $route)`.
     pub fn alias(&mut self, id: usize, methods: &[&str], path: &str) -> Result<()> {
+        Self::check_depth(path)?;
         let (template, params) = self.prepare(path);
         let mut resolved = Vec::with_capacity(methods.len());
         for method in methods {
@@ -259,7 +264,7 @@ impl<T> Router<T> {
         let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
         let mut template = String::with_capacity(path.len() + 8);
         // Every subset of `positions`, in the order PHP's combinations() yields them.
-        let combinations: u64 = 1u64 << positions.len();
+        let combinations: u64 = 1u64.checked_shl(positions.len() as u32).unwrap_or(u64::MAX);
         let mut mask: u64 = 0;
         loop {
             template.clear();
@@ -337,6 +342,9 @@ mod tests {
         assert!(e.to_string().contains("params must be in the first 63 segments"), "{e}");
         let path = format!("{}/x", "/s".repeat(MAX_POSITIONS - 1));
         assert!(r.find("GET", &path).is_some());
+        let id = r.insert(&["GET"], "/alias-target", 3).unwrap();
+        let e = r.alias(id, &["GET"], &deep(MAX_POSITIONS)).unwrap_err();
+        assert!(e.to_string().contains("params must be in the first 63 segments"), "{e}");
     }
 
     #[test]
