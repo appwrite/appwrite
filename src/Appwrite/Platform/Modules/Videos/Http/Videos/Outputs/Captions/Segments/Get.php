@@ -46,7 +46,7 @@ class Get extends Base
                 namespace: 'videos',
                 group: 'playback',
                 name: 'getCaptionSegment',
-                // Hidden until videos is generally available; preview SDK builds show it.
+                // Players follow this URL from the manifest; apps never call it directly. Preview SDK builds show it.
                 hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/get-caption-segment.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
@@ -58,7 +58,7 @@ class Get extends Base
                 ],
                 contentType: ContentType::ANY,
                 type: MethodType::LOCATION,
-                locationAuth: ['Project', 'ImpersonateUserId'],
+                locationAuth: ['Project', 'Environment', 'ImpersonateUserId'],
             ))
             ->param('videoId', '', new UID(), 'Video unique ID.')
             ->param('output', '', new WhiteList(self::OUTPUTS, true), 'Streaming output format.', enum: new Enum(name: 'VideoOutput'))
@@ -89,7 +89,11 @@ class Get extends Base
     ): void {
         $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        // A segment request has no use for the caption's segments list.
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
