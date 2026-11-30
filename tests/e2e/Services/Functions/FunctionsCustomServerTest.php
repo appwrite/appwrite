@@ -3225,15 +3225,16 @@ final class FunctionsCustomServerTest extends Scope
             'timeout' => 1,
         ]);
         $this->setupDeployment($functionId, [
-            'code' => $this->packageFunction('basic'),
+            'code' => $this->packageFunction('sleep'),
             'activate' => true,
         ]);
 
-        // One worker runs these in turn, so the last ones wait in the queue for longer than the 1 second timeout.
+        // Each execution runs for 700 ms, inside the 1 second timeout, so the last ones wait in the queue for longer than the timeout.
         $executionIds = [];
         for ($i = 0; $i < 20; $i++) {
             $execution = $this->createExecution($functionId, [
                 'async' => true,
+                'body' => '700',
             ]);
             $this->assertSame(202, $execution['headers']['status-code']);
             $executionIds[] = $execution['body']['$id'];
@@ -3273,7 +3274,7 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertNotContains('failed', $statuses, "Execution {$executionId} was reported as failed while it waited in the queue: " . \implode(', ', $statuses));
         }
         $this->assertSame([0], \array_values(\array_unique($failedTotals)), 'Listing failed executions returned executions that were still in the queue.');
-        $this->assertNotContains(204, $deleteCodes, 'An execution still in the queue was deleted.');
+        $this->assertSame([400], $deleteCodes, 'An execution still in the queue was deleted, or it left the queue before the test could try.');
 
         $this->cleanupFunction($functionId);
     }
