@@ -446,8 +446,32 @@ final class ChecksTest extends TestCase
         $check = $this->checks->run($this->app, $this->target(['signingIdentityId' => '']), self::TRACK, $this->artifact(['versionCode' => 1, 'signed' => false]));
 
         $this->assertSame([], $this->store->calls, 'Opening an edit would invalidate the edit the other submission holds.');
-        $this->assertSame([Code::SigningMissing->value], \array_column($check['issues'], 'code'), 'Local issues are still reported.');
-        $this->assertSame('artifactId', $check['issues'][0]['field']);
+        $this->assertSame([Code::StoreBusy->value, Code::SigningMissing->value], \array_column($check['issues'], 'code'), 'Local issues are still reported.');
+        $this->assertSame(Severity::Warning->value, $check['issues'][0]['severity']);
+        $this->assertSame('artifactId', $check['issues'][1]['field']);
+    }
+
+    public function testContendedCheckSaysTheStoreWasNotChecked(): void
+    {
+        $check = $this->checks->run($this->app, $this->target(), self::TRACK, contended: true);
+
+        $this->assertSame([], $this->store->calls);
+        $this->assertSame([[Code::StoreBusy->value, Severity::Warning->value]], \array_map(static fn (array $issue): array => [$issue['code'], $issue['severity']], $check['issues']), 'A check that could not reach the store must not look clean.');
+    }
+
+    public function testCheckWithoutStoreAccessIsNotBusy(): void
+    {
+        $check = $this->checks->run($this->app, $this->target(), self::TRACK, store: false);
+
+        $this->assertSame([], $this->store->calls);
+        $this->assertSame([], $check['issues']);
+    }
+
+    public function testContendedCheckWithLocalIssuesIsNotBusy(): void
+    {
+        $check = $this->checks->run($this->app, $this->target(['connectionId' => '']), self::TRACK, contended: true);
+
+        $this->assertSame([Code::ConnectionMissing->value], \array_column($check['issues'], 'code'), 'The store would not be called anyway.');
     }
 
     /**

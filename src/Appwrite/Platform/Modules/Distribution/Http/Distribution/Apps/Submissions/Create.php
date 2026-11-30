@@ -123,6 +123,7 @@ class Create extends Action
         $existing = $submissions->existing($app, $key);
 
         if (!$existing->isEmpty()) {
+            $submissions->schedule($existing);
             $queueForEvents->reset();
             $response->dynamic($existing, Response::MODEL_DISTRIBUTION_SUBMISSION);
             return;

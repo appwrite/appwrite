@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Mock\Services;
 
 use Appwrite\Platform\Modules\Mock\Http\Mock\APIKey\Unprefixed\Create as CreateAPIKeyUnprefixed;
+use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraries\Images\XList as ListDistributionAppleAssetLibraryImages;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryImages\Create as CreateDistributionAppleAssetLibraryImage;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryImages\Delete as DeleteDistributionAppleAssetLibraryImage;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryImages\Get as GetDistributionAppleAssetLibraryImage;
@@ -203,6 +204,7 @@ class Http extends Service
         $this->addAction('createDistributionAppleAppStoreVersionReleaseRequest', CreateDistributionAppleAppStoreVersionReleaseRequest::class);
         $this->addAction('createDistributionAppleSeedReview', CreateDistributionAppleSeedReview::class);
         $this->addAction('getDistributionAppleAssetLibrary', GetDistributionAppleAssetLibrary::class);
+        $this->addAction('listDistributionAppleAssetLibraryImages', ListDistributionAppleAssetLibraryImages::class);
         $this->addAction('createDistributionAppleAssetLibraryImage', CreateDistributionAppleAssetLibraryImage::class);
         $this->addAction('getDistributionAppleAssetLibraryImage', GetDistributionAppleAssetLibraryImage::class);
         $this->addAction('updateDistributionAppleAssetLibraryImage', UpdateDistributionAppleAssetLibraryImage::class);
