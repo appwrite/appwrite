@@ -497,16 +497,16 @@ final class VideosCustomClientTest extends Scope
 
     public function testSessionCanReadCodecs(): void
     {
-        $guest = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->anonymousHeaders());
-        $this->assertEquals(401, $guest['headers']['status-code']);
+        // Guests hold videos.read, so codecs is open to them as well.
+        foreach ([$this->anonymousHeaders(), $this->sessionHeaders()] as $headers) {
+            $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $headers);
 
-        $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->sessionHeaders());
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals(1, $response['body']['total']);
-        $this->assertCount(1, $response['body']['codecs']);
-        $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
-        $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals(1, $response['body']['total']);
+            $this->assertCount(1, $response['body']['codecs']);
+            $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
+            $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+        }
     }
 
     /**
