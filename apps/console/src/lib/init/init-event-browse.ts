@@ -1,3 +1,4 @@
+import { hasInitDayOverride } from '@/lib/debug-overrides'
 import { parseDateOnly } from './dates'
 import { getLaunchEventDerivedStatus, LAUNCH_EVENTS } from './events'
 import { INIT_EVENT_CATALOG } from './init-event-catalog'
@@ -72,7 +73,9 @@ export function resolveInitBrowseDisplayCurrentDay(
   const maxDay = event.days.reduce((max, day) => Math.max(max, day.day), 0)
   if (maxDay === 0) return currentDay
   if (event.featured) return currentDay
-  if (currentDay !== getInitMockCurrentDayDefault()) return currentDay
+  if (hasInitDayOverride() || currentDay !== getInitMockCurrentDayDefault()) {
+    return currentDay
+  }
 
   const status = getLaunchEventDerivedStatus(event, now)
   if (status === 'past') return getInitMockDayAfter(maxDay)
