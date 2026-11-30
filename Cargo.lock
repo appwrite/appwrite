@@ -4170,6 +4170,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
+name = "utopia-abuse"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "redis",
+ "rustls",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "utopia-async",
+ "utopia-auth",
+ "utopia-database",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-async"
 version = "0.1.0"
 dependencies = [
