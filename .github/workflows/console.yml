@@ -221,14 +221,11 @@ jobs:
       VITE_STRIPE_PUBLISHABLE_KEY: ${{ secrets.CONSOLE_VITE_STRIPE_PUBLISHABLE_KEY }}
       # Required to resume paused free-plan projects (baked into the build).
       VITE_CONSOLE_FINGERPRINT_KEY: ${{ secrets.CONSOLE_VITE_CONSOLE_FINGERPRINT_KEY }}
-      E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
-      E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
-      E2E_TEST_SESSION_SECRET: ${{ secrets.CONSOLE_E2E_TEST_SESSION_SECRET }}
-      E2E_ORG_ID: ${{ secrets.CONSOLE_E2E_ORG_ID }}
-      E2E_PROJECT_ID: ${{ secrets.CONSOLE_E2E_PROJECT_ID }}
     steps:
       - name: Check console session
         if: matrix.auth && needs.changes.outputs.session == ''
+        # Before checkout, so the console directory does not exist yet.
+        working-directory: /
         run: |
           echo '::error::Changes did not create a console session'
           exit 1
@@ -285,9 +282,11 @@ jobs:
             if compgen -G "$debs/*.deb" > /dev/null; then
               sudo dpkg -i "$debs"/*.deb
             else
-              bunx playwright install-deps chromium
+              # Called left of &&, so errexit is off here: check each step.
+              bunx playwright install-deps chromium || return
               mkdir -p "$debs"
-              find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$debs" {} +
+              find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t "$debs" {} + \
+                || { rm -rf "$debs"; return 0; }
               echo "Kept $(find "$debs" -name '*.deb' | wc -l) packages for the cache"
             fi
           }
@@ -303,7 +302,14 @@ jobs:
           exit "$status"
 
       - name: E2E tests
+        # The test account's secrets reach this step only, not the install or
+        # the build.
         env:
+          E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
+          E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
+          E2E_TEST_SESSION_SECRET: ${{ secrets.CONSOLE_E2E_TEST_SESSION_SECRET }}
+          E2E_ORG_ID: ${{ secrets.CONSOLE_E2E_ORG_ID }}
+          E2E_PROJECT_ID: ${{ secrets.CONSOLE_E2E_PROJECT_ID }}
           E2E_SKIP_BUILD: '1'
           SESSION: ${{ matrix.auth && needs.changes.outputs.session || '' }}
           ARGS: ${{ matrix.args }}
@@ -320,7 +326,7 @@ jobs:
       # Prints the page snapshot of each failure into the log rather than
       # uploading artifacts.
       - name: Print failure context
-        if: failure()
+        if: failure() && hashFiles('apps/console/package.json') != ''
         run: |
           find test-results -name error-context.md 2>/dev/null | while read -r file; do
             echo "::group::$file"

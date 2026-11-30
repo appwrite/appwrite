@@ -1,8 +1,9 @@
-import { env } from './env'
-
-/** Environment of the console that e2e builds and serves. */
+/**
+ * Environment of the console that e2e builds and serves. Build values only:
+ * the build must not need the test account's secrets.
+ */
 export const SERVER_ENV = {
-  VITE_APPWRITE_ENDPOINT: env.VITE_APPWRITE_ENDPOINT,
+  VITE_APPWRITE_ENDPOINT: process.env.VITE_APPWRITE_ENDPOINT || '',
   PUBLIC_CONSOLE_MODE: process.env.PUBLIC_CONSOLE_MODE || '',
   PUBLIC_APPWRITE_MULTI_REGION: process.env.PUBLIC_APPWRITE_MULTI_REGION || '',
   VITE_STRIPE_PUBLISHABLE_KEY: process.env.VITE_STRIPE_PUBLISHABLE_KEY || '',
