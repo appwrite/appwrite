@@ -2,14 +2,19 @@ import { useLayoutEffect } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { View } from '@/components/pages/player/View'
+import { setProjectRegion } from '@/lib/appwrite/sdk'
 import {
   videoQueryOptions,
   videoRenditionsQueryOptions,
 } from '@/lib/react-query/hooks/videos'
 import { pageTitle } from '@/lib/utils/page-title'
+import { parseEmbedPlayerRegion } from '@/lib/videos/embed-player-url'
 
 const playerSearchSchema = z.object({
   project: z.string().optional(),
+  // The project's region, written into the link by `getVideoEmbedPlayerQuery`
+  // and read by `parseEmbedPlayerRegion`.
+  region: z.unknown().optional(),
   // Player options, read leniently by `parseEmbedPlayerOptions` (`start=1m30s`,
   // `autoplay=true`, a bare `?loop`); a value it cannot read is ignored rather
   // than refused.
@@ -37,10 +42,13 @@ export const Route = createFileRoute('/player/$videoId')({
   }),
   loader: ({ params, context, location }) => {
     if (typeof window === 'undefined') return
-    const projectId = new URLSearchParams(location.searchStr)
-      .get('project')
-      ?.trim()
+    const search = new URLSearchParams(location.searchStr)
+    const projectId = search.get('project')?.trim()
     if (!projectId) return
+    // Before the first request. The SDK picks the API host when a call is
+    // made, and a manifest's segments are fetched from the host it came from.
+    const region = parseEmbedPlayerRegion(search.get('region'))
+    if (region) setProjectRegion(projectId, region)
     const { videoId } = params
     const { queryClient } = context
     // Start the fetch without blocking first paint. The black player frame
