@@ -20,23 +20,29 @@ faqs:
     answer: "Appwrite Analytics is included in Appwrite Cloud plans, with Free covering 50K events a month per organization, 1 property per project, and 30 days of history. Start includes 50K events a month per project and Pro includes 100K events a month per project, both with unlimited properties, 90 days of history, and $3 per additional 100K events."
 ---
 
-Appwrite Analytics does not import historical data from Google Analytics 4, so a safe migration runs both tools side by side for a few weeks. Port tracking and events, compare the numbers during the overlap, export the reports needed from GA4, and then remove the Google tag.
+Most sites default to Google Analytics 4 because it is free. It identifies visitors with first-party cookies lasting up to two years. In the EU and UK, that usually means a consent banner; visitors who decline disappear from reports or become modeled estimates through Google's Consent Mode. Its tag adds about 155 KB of compressed JavaScript per page and hides bot traffic completely, omitting the growing share of AI crawlers and agents reading a site. For Appwrite apps, it is another tool separate from the users and backend it measures.
 
-# How GA4 maps to Appwrite Analytics
+Appwrite Analytics does not import GA4 history and counts visitors differently, so numbers will not line up on day one. The safe path: run both side by side for a few weeks, port tracking and events, understand why counts differ, then remove the Google tag once Appwrite holds enough history.
+
+# How Appwrite Analytics differs from GA4
 
 ![The Appwrite Analytics dashboard showing unique visitors, visits, pageviews, events, bounce rate, and a 30-day comparison chart](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/dashboard.avif)
 
-Most core concepts in Google Analytics 4 have a direct equivalent in Appwrite Analytics, with a few features handled differently or unavailable today.
+Google Analytics 4 and Appwrite Analytics answer the same traffic questions, but they are built on different assumptions about privacy, bots, and where analytics belongs.
 
-| Google Analytics 4 | Appwrite Analytics |
-| --- | --- |
-| Data stream and Measurement ID (`G-...`) | Property and property ID, one per website, mobile app, or AI agent |
-| Google tag (`gtag.js`) | `tracker.js` script, the Web SDK, or the analytics switch on Appwrite Sites |
-| `gtag('event', ...)` | `track()` |
-| Measurement Protocol | `createEvent` with an API key |
-| `user_id` | The **Identify signed-in users** setting |
-| Data API (`runReport`) | `listMetrics` |
-| Explorations, funnels, and cohorts | Not available today |
+| | Google Analytics 4 | Appwrite Analytics |
+| --- | --- | --- |
+| Cookies | First-party cookies that last up to 2 years | No cookies or browser storage |
+| Consent | Consent Mode blocks or models visitors who decline cookies | Built to measure without cookies and honors Do Not Track |
+| Returning visitors | Recognized across days by cookie | Visitor ID resets daily; signed-in users identified through Appwrite Auth |
+| Bots and AI traffic | Known bots hidden from reports | Bots, AI crawlers, and AI assistants labeled and shown, with a separate AI referral channel |
+| Script size | About 155 KB compressed | About 19 KB compressed, added automatically on Appwrite Sites |
+| Where it lives | A separate Google product that links to Google Ads | The same Appwrite project as Auth, Databases, Functions, and Sites |
+| Analysis | Standard reports, Explorations, funnels, cohorts, BigQuery export | One dashboard with filters, comparisons, PDF and CSV export, and an API |
+| History | Long-term standard reports; Explorations keep 2 or 14 months | 30 days on Free, 90 on Start and Pro, up to 180 on Enterprise |
+| Price | Free, with paid Analytics 360 | Included in Appwrite plans, with 50K events a month on Free |
+
+The tracking APIs still map one to one (a property for a data stream, `track()` for `gtag()` events, server events for Measurement Protocol, the **Identify signed-in users** setting for `user_id`, and `listMetrics` for the Data API), and the sections below cover each one.
 
 # Add Appwrite next to the Google tag
 

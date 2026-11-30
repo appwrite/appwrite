@@ -18,7 +18,11 @@ faqs:
     answer: "Return a 302. Browsers cache a 301 and skip the Function on repeat clicks, so those clicks never reach Analytics."
 ---
 
-Link platforms like Bitly and Dub sell per-link analytics: clicks over time, countries, referrers, devices, and how much traffic is link-preview bots. On Appwrite, that takes a table of links, a Function that redirects each short link and records the click, and Appwrite Analytics for the breakdowns. That removes the need for a separate analytics database, GeoIP lookup, or user-agent parser.
+Short links are everywhere: marketing campaigns, referral programs, and links inside SaaS products. Customers of any link product expect per-link analytics covering clicks over time, countries, referrers, and devices; Bitly and Dub sell exactly this. The redirect itself is the easy part.
+
+The analytics behind it is a second system to build and run: storing every click, turning IP addresses into locations, parsing user agents into browsers and devices, and serving per-link stats to each customer fast. Link-preview bots inflate counts when Slack, Discord, and X fetch a link the moment it is posted, before anyone clicks. Storing raw visitor IP addresses also raises privacy questions.
+
+On Appwrite, a table of links, a Function that redirects and records each click, and Appwrite Analytics cover it all without a separate analytics database, GeoIP lookup, or user-agent parser. Appwrite discards the IP address after location lookup and labels preview bots automatically.
 
 # How it works
 
