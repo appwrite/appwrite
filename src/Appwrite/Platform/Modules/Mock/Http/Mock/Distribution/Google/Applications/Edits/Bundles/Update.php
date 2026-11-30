@@ -26,7 +26,7 @@ class Update extends Base
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_PUT)
-            ->setHttpPath(self::RESUMABLE . '/:packageName/edits/:editId/bundles')
+            ->setHttpPath(self::UPLOAD . '/:packageName/edits/:editId/bundles')
             ->desc('Update Google Play resumable bundle upload')
             ->groups(['mock'])
             ->label('scope', 'public')

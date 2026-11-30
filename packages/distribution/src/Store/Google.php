@@ -63,7 +63,7 @@ class Google extends Store
 
     private const string CHANGES_ALREADY_IN_REVIEW = 'CHANGES_ALREADY_IN_REVIEW';
 
-    private const string RESUMABLE = '/resumable/upload';
+    private const string UPLOAD = '/upload';
 
     private const string UPLOAD_TYPE = 'resumable';
 
@@ -665,7 +665,7 @@ class Google extends Store
 
         $response = $this->respond($this->factory->query(
             Method::POST,
-            $this->edits($upload->identifier, $editId, self::RESUMABLE) . '/bundles',
+            $this->edits($upload->identifier, $editId, self::UPLOAD) . '/bundles',
             ['uploadType' => self::UPLOAD_TYPE],
             [
                 self::UPLOAD_CONTENT_TYPE => ContentType::OCTET_STREAM,

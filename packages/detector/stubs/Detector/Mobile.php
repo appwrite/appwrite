@@ -60,7 +60,8 @@ class Mobile extends Detector
     }
 
     /**
-     * Keeps the lines of a Gradle script or version catalog that are not comments.
+     * Keeps the lines of a Gradle script or version catalog without their `//`, `#`
+     * and block comments, ignoring comment markers inside quoted strings.
      *
      * @return array<string>
      */
