@@ -239,7 +239,7 @@ final class BuildsTest extends TestCase
         $this->assertSame(Builds::TIMEOUT, $payload['timeoutSeconds']);
         $this->assertSame([
             'DISTRIBUTION_ARTIFACT_TYPE' => 'ipa',
-            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1.ipa',
+            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1-upload1.ipa',
         ], $payload['environment']);
 
         $this->assertCount(1, $payload['volumes']);
@@ -264,7 +264,7 @@ final class BuildsTest extends TestCase
         $this->assertSame([
             'DISTRIBUTION_IDENTIFIER' => 'io.appwrite.example',
             'DISTRIBUTION_VERSION_CODE' => '57',
-            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1.aab',
+            'DISTRIBUTION_INPUT' => '/mnt/storage/artifact1-upload1.aab',
             'DISTRIBUTION_OUTPUT_DIR' => '/mnt/storage/signed/artifact1',
         ], $payload['environment']);
         $this->assertDirectoryExists(LocalBuilds::root('project1') . '/signed/artifact1');
@@ -289,7 +289,7 @@ final class BuildsTest extends TestCase
 
         [$input, $result] = $payload['artifacts'];
         $this->assertInstanceOf(DownloadArtifact::class, $input);
-        $this->assertSame('s3://distribution/app-project1/artifact1.aab', $input->in);
+        $this->assertSame('s3://distribution/app-project1/artifact1-upload1.aab', $input->in);
         $this->assertSame('input/artifact', $input->out);
         $this->assertSame(Builds::TRANSFER_TIMEOUT, $input->timeoutSeconds);
         $this->assertResult($result);
@@ -312,7 +312,7 @@ final class BuildsTest extends TestCase
         $this->assertSame('signing/bundle.json', $signing['out']);
 
         $this->assertSame('input', $input['id']);
-        $this->assertSame('s3://distribution/app-project1/artifact1.aab', $input['in']);
+        $this->assertSame('s3://distribution/app-project1/artifact1-upload1.aab', $input['in']);
         $this->assertSame('input/app-unsigned.aab', $input['out']);
 
         $this->assertSame('output', $output['id']);
@@ -681,6 +681,7 @@ final class BuildsTest extends TestCase
             '$collection' => 'distributionArtifacts',
             'appId' => 'app1',
             'type' => $type,
+            'path' => '/storage/distribution/app-project1/artifact1-upload1.' . $type,
             'status' => 'processing',
             'identifier' => 'io.appwrite.example',
             'versionCode' => 57,

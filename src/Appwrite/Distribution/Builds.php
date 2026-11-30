@@ -295,7 +295,7 @@ readonly class Builds
     {
         $projectId = $this->project->getId();
         $artifactId = $subject->getId();
-        $file = static::path($artifactId, $subject->getAttribute('type', ''));
+        $file = \basename((string) $subject->getAttribute('path', ''));
         $signed = "signed/{$artifactId}";
         $device = static::device($projectId);
 
