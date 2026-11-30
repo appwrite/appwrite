@@ -15,6 +15,13 @@ final class RecordingBroker implements Synchronous
     /** @var list<array<string, mixed>> */
     public array $messages = [];
 
+    /**
+     * Runs as each message is published, as a worker that picks it up at once would.
+     *
+     * @var (\Closure(array<string, mixed>): void)|null
+     */
+    public ?\Closure $onPublish = null;
+
     public function __construct(private bool $accepts = true)
     {
     }
@@ -22,6 +29,10 @@ final class RecordingBroker implements Synchronous
     public function publish(Queue $queue, array $payload): bool
     {
         $this->messages[] = $payload;
+
+        if ($this->onPublish !== null) {
+            ($this->onPublish)($payload);
+        }
 
         return $this->accepts;
     }

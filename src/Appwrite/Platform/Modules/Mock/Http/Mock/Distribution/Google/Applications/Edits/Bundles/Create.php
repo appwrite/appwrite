@@ -24,7 +24,7 @@ class Create extends Base
     {
         $this
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
-            ->setHttpPath(self::RESUMABLE . '/:packageName/edits/:editId/bundles')
+            ->setHttpPath(self::UPLOAD . '/:packageName/edits/:editId/bundles')
             ->desc('Create Google Play resumable bundle upload')
             ->groups(['mock'])
             ->label('scope', 'public')
@@ -79,7 +79,7 @@ class Create extends Base
         $this->count($lock, $cache, $packageName, Uploads::SESSIONS, 1);
 
         $location = $this->origin($request)
-            . self::RESUMABLE . '/' . \rawurlencode($packageName) . '/edits/' . \rawurlencode($editId) . '/bundles'
+            . self::UPLOAD . '/' . \rawurlencode($packageName) . '/edits/' . \rawurlencode($editId) . '/bundles'
             . '?' . \http_build_query(['uploadType' => 'resumable', 'upload_id' => $session['id']]);
 
         $response

@@ -202,6 +202,33 @@ final class AppleTest extends TestCase
         ], $this->query($requests[1]));
     }
 
+    public function testLatestVersionCodeFollowsNextPage(): void
+    {
+        $transport = new Transport($this->reply('apps'), $this->reply('builds-paged'), $this->reply('builds'));
+
+        $this->assertSame(10, $this->store($transport)->latestVersionCode(self::IDENTIFIER));
+
+        $requests = $transport->requests();
+        $this->assertCount(3, $requests);
+        $this->assertSame(self::ENDPOINT . '/v1/builds', $this->path($requests[2]));
+        $this->assertSame([
+            'filter' => ['app' => self::APP_ID],
+            'sort' => '-uploadedDate',
+            'limit' => '200',
+            'fields' => ['builds' => 'version'],
+            'cursor' => 'AgAAAA.AAAAAB',
+        ], $this->query($requests[2]));
+    }
+
+    public function testLatestVersionCodeStopsOnRepeatedCursor(): void
+    {
+        $transport = new Transport($this->reply('apps'), $this->reply('builds-paged'), $this->reply('builds-paged'));
+
+        $this->assertSame(8, $this->store($transport)->latestVersionCode(self::IDENTIFIER));
+
+        $this->assertCount(3, $transport->requests());
+    }
+
     public function testLatestVersionCodeWithoutBuildsIsZero(): void
     {
         $transport = new Transport($this->reply('apps'), $this->reply('builds-empty'));

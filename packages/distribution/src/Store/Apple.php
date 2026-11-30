@@ -315,6 +315,8 @@ class Apple extends Store
 
     private const string PATH_ASSET_IMAGES = '/v1/appAssetLibraryImages';
 
+    private const string PATH_ASSET_LIBRARIES = '/v1/appAssetLibraries';
+
     private const string PATH_PLACEMENTS = '/v1/appAssetLibraryPlacements';
 
     private const string PATH_PLACEMENT_ORDERING_REQUESTS = '/v1/appAssetLibraryPlacementOrderingRequests';
@@ -344,6 +346,10 @@ class Apple extends Store
     private const string ASSET_STATE_FAILED = 'FAILED';
 
     private const array ASSET_STATES_PENDING = ['AWAITING_UPLOAD', 'UPLOAD_COMPLETE'];
+
+    private const string ASSET_STATE_UPLOADED = 'UPLOAD_COMPLETE';
+
+    private const array ASSET_STATES_ABANDONED = ['AWAITING_UPLOAD', self::ASSET_STATE_FAILED];
 
     private const array ASSET_STATES_READY = ['COMPLETE', 'PREPARE_FOR_SUBMISSION', 'READY_FOR_REVIEW', 'WAITING_FOR_REVIEW', 'IN_REVIEW', 'ACCEPTED', 'APPROVED'];
 
@@ -425,22 +431,30 @@ class Apple extends Store
     {
         $app = $this->app($identifier);
 
-        $body = $this->request(Method::GET, self::PATH_BUILDS, [
+        $query = [
             'filter' => ['app' => $app->id],
             'sort' => self::SORT_BUILDS,
             'limit' => self::LIMIT,
             'fields' => ['builds' => self::FIELDS_BUILDS],
-        ]);
+        ];
 
         $latest = 0;
+        $cursor = null;
 
-        foreach ($this->resources($body) as $resource) {
-            $version = $this->attribute($resource, 'version');
+        do {
+            $body = $this->request(Method::GET, self::PATH_BUILDS, $cursor === null ? $query : [...$query, 'cursor' => $cursor]);
 
-            if ($version !== null && ctype_digit($version)) {
-                $latest = max($latest, (int) $version);
+            foreach ($this->resources($body) as $resource) {
+                $version = $this->attribute($resource, 'version');
+
+                if ($version !== null && ctype_digit($version)) {
+                    $latest = max($latest, (int) $version);
+                }
             }
-        }
+
+            $previous = $cursor;
+            $cursor = $this->cursor($body);
+        } while ($cursor !== null && $cursor !== $previous);
 
         return $latest;
     }
@@ -1337,6 +1351,23 @@ class Apple extends Store
         }
 
         return null;
+    }
+
+    /**
+     * @param array<mixed> $body
+     */
+    private function cursor(array $body): ?string
+    {
+        $links = $body['links'] ?? null;
+        $next = \is_array($links) ? $this->text($links, 'next') : null;
+
+        if ($next === null) {
+            return null;
+        }
+
+        parse_str((string) parse_url($next, PHP_URL_QUERY), $query);
+
+        return $this->text($query, 'cursor');
     }
 
     /**
@@ -2601,13 +2632,61 @@ class Apple extends Store
             $complete = $this->listingReady($image) && $complete;
         }
 
+        $uploaded = $missing === [] ? [] : $this->listingUploaded($libraryId, array_map(strval(...), array_keys($missing)));
+
         foreach ($missing as $digest => $screenshot) {
-            $image = $this->listingUpload($libraryId, $screenshot, $device);
+            $image = $uploaded[$digest] ?? $this->listingUpload($libraryId, $screenshot, $device);
             $assets[(string) $digest] = $this->identify($image);
             $complete = $this->listingReady($image) && $complete;
         }
 
         return ['assets' => $assets, 'complete' => $complete];
+    }
+
+    /**
+     * @param list<string> $digests
+     *
+     * @return array<string, array<mixed>>
+     */
+    private function listingUploaded(string $libraryId, array $digests): array
+    {
+        $images = $this->resources($this->request(Method::GET, self::PATH_ASSET_LIBRARIES . '/' . rawurlencode($libraryId) . '/images', [
+            'filter' => [
+                'referenceName' => implode(',', $digests),
+                'category' => self::ASSET_CATEGORY,
+            ],
+            'limit' => self::LIMIT,
+        ]));
+
+        $uploaded = [];
+        $abandoned = [];
+
+        foreach ($images as $image) {
+            $digest = $this->attribute($image, 'referenceName');
+            $state = $this->attribute($image, 'state');
+
+            if ($digest === null || !\in_array($digest, $digests, true)) {
+                continue;
+            }
+
+            if (\in_array($state, self::ASSET_STATES_ABANDONED, true)) {
+                $abandoned[] = $this->identify($image);
+
+                continue;
+            }
+
+            if (isset($uploaded[$digest]) || ($state !== self::ASSET_STATE_UPLOADED && !\in_array($state, self::ASSET_STATES_READY, true))) {
+                continue;
+            }
+
+            $uploaded[$digest] = $image;
+        }
+
+        foreach ($abandoned as $imageId) {
+            $this->discard(self::PATH_ASSET_IMAGES, $imageId);
+        }
+
+        return $uploaded;
     }
 
     /**
