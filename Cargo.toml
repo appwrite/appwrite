@@ -159,10 +159,6 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 # Safe pin projection for utopia-async's futures (its sleep, timeout and
 # interval wrap the engine's own).
 pin-project-lite = "0.2"
-# utopia-async's macros.
-proc-macro2 = { version = "1", default-features = false, features = ["span-locations"] }
-quote = { version = "1", default-features = false }
-syn = { version = "2", default-features = false, features = ["full", "parsing", "printing"] }
 # SQLite (utopia-database's opt-in SQLite adapter), with the SQLite library built in.
 # `.cargo/config.toml` builds it with the compile options of the dev image's SQLite.
 rusqlite = { version = "0.41", features = ["bundled", "functions"] }

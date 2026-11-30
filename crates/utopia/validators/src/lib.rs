@@ -45,6 +45,7 @@
 
 mod compose;
 mod network;
+#[cfg(feature = "object")]
 pub mod object;
 mod scalar;
 mod text;

@@ -53,6 +53,6 @@ utopia-database = { workspace = true, features = ["memory", "mysql", "pool", "re
 utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-pools.workspace = true
 utopia-circuit-breaker = { workspace = true, features = ["redis"] }
-utopia-validators.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
 http.workspace = true
 utopia-query.workspace = true

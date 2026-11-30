@@ -48,7 +48,7 @@ utopia-async = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 utopia-cache = { workspace = true, optional = true }
 utopia-pools = { workspace = true, optional = true }
-utopia-validators = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
 utopia-query = { workspace = true, optional = true }
 xxhash-rust = { workspace = true, optional = true }
 
