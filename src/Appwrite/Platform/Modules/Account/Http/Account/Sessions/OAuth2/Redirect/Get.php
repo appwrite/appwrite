@@ -451,9 +451,6 @@ class Get extends Base
                         $failureRedirect(Exception::GENERAL_BAD_REQUEST);
                     }
                     $user->setAttributes($userWithEmail->getArrayCopy());
-                    if (!$this->canAdoptByEmail($user, $provider)) {
-                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
-                    }
                     // The provider verified this address, or its canonical form on the same domain
                     if ((new Email($user->getAttribute('email')))->getDomain() === (new Email($providerEmail))->getDomain()) {
                         // Proving an unverified address claims the account, so whoever registered it keeps no other way in.
@@ -486,6 +483,11 @@ class Get extends Base
                                 ->setParam('userId', $user->getId())
                                 ->trigger();
                         }
+                    }
+                    // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                    // revoked, so only an account whose address was already proven is refused here
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
                     }
                 }
             }
