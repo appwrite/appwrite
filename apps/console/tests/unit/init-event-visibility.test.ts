@@ -117,10 +117,10 @@ describe('init day reveal time', () => {
 
   test("counts down to each day's launch event, not midnight", () => {
     expect(resolveInitDayRevealDate(init5, 1).toISOString()).toBe(
-      '2026-11-30T17:00:00.000Z',
+      '2026-11-30T16:00:00.000Z',
     )
     expect(resolveInitDayRevealDate(init5, 5).toISOString()).toBe(
-      '2026-12-04T17:00:00.000Z',
+      '2026-12-04T16:00:00.000Z',
     )
   })
 
