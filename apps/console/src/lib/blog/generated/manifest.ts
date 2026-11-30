@@ -103,7 +103,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/add-appwrite-analytics-to-your-mobile-app/cover.avif",
     "hasCover": true
   },
@@ -118,7 +117,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/add-appwrite-analytics-to-your-website/cover.avif",
     "hasCover": true
   },
@@ -133,7 +131,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "ai, products",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/ai-crawlers-assistants-referrals-appwrite-analytics/cover.avif",
     "hasCover": true
   },
@@ -148,7 +145,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/build-link-analytics-with-appwrite/cover.avif",
     "hasCover": true
   },
@@ -163,7 +159,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "products",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/how-cookieless-analytics-works-in-appwrite/cover.avif",
     "hasCover": true
   },
@@ -178,7 +173,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "damodar-lohani",
     "category": "announcements",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/introducing-appwrite-analytics/cover.avif",
     "hasCover": true
   },
@@ -193,7 +187,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/migrate-from-google-analytics-to-appwrite-analytics/cover.avif",
     "hasCover": true
   },
@@ -208,7 +201,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/track-ai-agent-models-tools-appwrite-analytics/cover.avif",
     "hasCover": true
   },

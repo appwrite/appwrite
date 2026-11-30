@@ -36,7 +36,10 @@
       "packages/balancer/",
       "composer.lock",
       "Dockerfile",
-      ".dockerignore"
+      ".dockerignore",
+      "tests/compat/",
+      "bin/compat",
+      "bin/compat-php"
     ],
     "checks": [
       "crates/",

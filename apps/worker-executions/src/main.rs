@@ -14,19 +14,13 @@
 //! fails, and it is dead-lettered, since a retry cannot change its rows. A message that holds no
 //! execution is dead-lettered at once for the same reason.
 //!
-//! Configuration:
-//! - `_APP_CONNECTIONS_QUEUE_EXECUTIONS`: the queue's `nats://` or `redis://` DSN. Without it, the
-//!   Redis server `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER` and `_APP_REDIS_PASS`
-//!   name, as the PHP workers of a self-hosted install read them.
-//! - `_APP_EXECUTIONS_QUEUE_NAME`: the queue, `v1-executions` by default.
-//! - `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`: the ClickHouse DSN,
-//!   `http://user:password@host:port/database[?secure=true]`.
-//! - `_APP_MAINTENANCE_RETENTION_EXECUTION`: seconds a snapshot is kept, 14 days by default.
-//! - `_APP_TELEMETRY_ENDPOINT_METRICS`: where the queue's metrics are exported, if anywhere.
+//! Configuration is [`config::Config`]: the environment, over the YAML file named as the first
+//! argument, if there is one. A value that is not valid stops the worker at its start.
 //!
 //! Spans go to stdout through utopia-span: one `worker.executions` span per insert, written only
 //! when it failed, was a retry or was slow, as `app/init/span.php` samples the PHP workers'.
 
+mod config;
 mod snapshot;
 
 use std::cell::RefCell;
@@ -40,15 +34,16 @@ use opentelemetry::KeyValue;
 use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
-use php_std::encoding::rawurlencode;
 use reqwest::StatusCode;
 use tokio::signal::unix::{SignalKind, signal};
+use utopia_config::{Config as _, Environment, Errors, File, Yaml};
 use utopia_dsn::Dsn;
 use utopia_query::Value;
 use utopia_query::builder::{ClickHouse as Builder, Format};
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
+use crate::config::Config;
 use crate::snapshot::{Row, Versions};
 
 /// `Store::TABLE`.
@@ -72,12 +67,21 @@ const IDLE: Duration = Duration::from_secs(5);
 const ACTION: &str = "worker.executions";
 
 fn main() -> ExitCode {
-    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(sample))]);
-    let start = span("process.start");
+    let config = match load() {
+        Ok(config) => config,
+        Err(errors) => {
+            Span::set_exporters(vec![Arc::new(Stdout::new())]);
+            Span::new("process.start").finish_with(None, Some(Failure::new("process.start", errors.to_string())));
+            return ExitCode::FAILURE;
+        }
+    };
+    let slow = config.slow;
+    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(move |span| sample(span, slow)))]);
+    let start = span(&config, "process.start");
     // reqwest is built without a provider of its own, for ClickHouse and the metrics exporter.
     let _ = rustls::crypto::ring::default_provider().install_default();
     // Outside the runtime: the exporter's blocking HTTP client runs its own.
-    let meters = match meters() {
+    let meters = match meters(&config) {
         Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(Failure::new("process.start", error)));
@@ -92,7 +96,7 @@ fn main() -> ExitCode {
         }
     };
     let code = runtime.block_on(async {
-        match connect().await {
+        match connect(&config).await {
             Ok((clickhouse, worker, mut terminate)) => {
                 start.finish();
                 // Shared, so a stop that came during a run that failed still stops the next one.
@@ -105,11 +109,11 @@ fn main() -> ExitCode {
                 .shared();
                 // A receive that fails ends a run once its calls are settled. The client
                 // reconnects by itself; the pause only keeps a dead server from spinning.
-                while let Err(error) = run(&clickhouse, &worker, stop.clone()).await {
-                    span(ACTION).finish_with(None, Some(Failure::new("utopia_queue::Error", cause(&error))));
+                while let Err(error) = run(&config, &clickhouse, &worker, stop.clone()).await {
+                    span(&config, ACTION).finish_with(None, Some(Failure::new("utopia_queue::Error", cause(&error))));
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-                span("process.stop").finish();
+                span(&config, "process.stop").finish();
                 ExitCode::SUCCESS
             }
             Err(error) => {
@@ -126,11 +130,20 @@ fn main() -> ExitCode {
     code
 }
 
+/// The configuration: the environment, over the YAML file named as the first argument, if any.
+fn load() -> Result<Config, Errors> {
+    let environment = Environment::new();
+    match std::env::args_os().nth(1) {
+        Some(path) => Config::load(&[&File::new(path, Yaml), &environment]),
+        None => Config::load(&[&environment]),
+    }
+}
+
 /// The meter provider utopia-queue records into, exporting as the PHP workers' telemetry does
 /// (`app/worker.php`): OTLP over HTTP once a minute, as service `executions` in namespace `cloud`.
 /// Without `_APP_TELEMETRY_ENDPOINT_METRICS` nothing is installed and the metrics are no-ops.
-fn meters() -> Result<Option<SdkMeterProvider>, String> {
-    let Ok(endpoint) = env("_APP_TELEMETRY_ENDPOINT_METRICS") else {
+fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, String> {
+    let Some(endpoint) = config.metrics.clone() else {
         return Ok(None);
     };
     let exporter =
@@ -138,7 +151,7 @@ fn meters() -> Result<Option<SdkMeterProvider>, String> {
     let mut resource = Resource::builder_empty()
         .with_service_name("executions")
         .with_attribute(KeyValue::new("service.namespace", "cloud"));
-    if let Ok(host) = std::env::var("HOSTNAME") {
+    if let Some(host) = config.hostname.clone() {
         resource = resource.with_attribute(KeyValue::new("service.instance.id", host));
     }
     let meters = SdkMeterProvider::builder()
@@ -150,23 +163,21 @@ fn meters() -> Result<Option<SdkMeterProvider>, String> {
 }
 
 /// A span with what every span of this worker carries, as `app/worker.php` sets it.
-fn span(action: &str) -> Span {
+fn span(config: &Config, action: &str) -> Span {
     let span = Span::new(action);
-    span.set("queue.name", queue());
-    if let Ok(region) = std::env::var("_APP_REGION") {
-        span.set("region", region);
+    span.set("queue.name", config.queue.name.as_str());
+    if let Some(region) = &config.region {
+        span.set("region", region.as_str());
     }
     span
 }
 
 /// `app/init/span.php`'s sampler: a `worker.*` span is written only when it failed, is not
-/// `info`, is a retry or was slow. Every other span, such as `process.start`, is written.
-fn sample(span: &Span) -> bool {
+/// `info`, is a retry or took `slow` seconds. Every other span, such as `process.start`, is written.
+fn sample(span: &Span, slow: f64) -> bool {
     if span.error().is_some() || !span.action().starts_with("worker.") {
         return true;
     }
-    let slow =
-        std::env::var("_APP_SLOW_REQUEST_THRESHOLD_SECONDS").ok().and_then(|value| value.parse().ok()).unwrap_or(15.0);
     span.get("level").as_str() != Some("info")
         || span.get("message.attempt").to_number() > 1.0
         || span.get("span.duration").to_number() > slow
@@ -183,36 +194,19 @@ fn cause(error: &dyn Error) -> String {
     text
 }
 
-fn queue() -> String {
-    env("_APP_EXECUTIONS_QUEUE_NAME").unwrap_or_else(|_| "v1-executions".to_string())
-}
-
-async fn connect() -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
-    let dsn =
-        env("_APP_CONNECTIONS_DB_EXECUTIONS").or_else(|_| env("_APP_CONNECTIONS_DB_USAGE")).unwrap_or_else(|_| {
-            let password = env("_APP_USAGE_PASS").unwrap_or_else(|_| "appwrite".to_string());
-            format!("http://appwrite:{}@clickhouse:8123/appwrite", rawurlencode(password.as_bytes()))
-        });
-    let clickhouse = ClickHouse::from_dsn(&dsn)?;
-    let queue_dsn = env("_APP_CONNECTIONS_QUEUE_EXECUTIONS").unwrap_or_else(|_| {
-        let encode = |name| rawurlencode(env(name).unwrap_or_default().as_bytes());
-        let host = env("_APP_REDIS_HOST").unwrap_or_else(|_| "redis".to_string());
-        let port = env("_APP_REDIS_PORT").unwrap_or_else(|_| "6379".to_string());
-        format!("redis://{}:{}@{host}:{port}", encode("_APP_REDIS_USER"), encode("_APP_REDIS_PASS"))
-    });
-    let worker = Worker::connect(&queue_dsn, &queue()).await.map_err(|error| cause(&error))?;
+async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
+    let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())?;
+    let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name).await.map_err(|error| cause(&error))?;
     let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     Ok((clickhouse, worker, terminate))
 }
 
 /// Works the queue until `stop`.
-async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::Result<()> {
-    let retention =
-        env("_APP_MAINTENANCE_RETENTION_EXECUTION").ok().and_then(|value| value.parse().ok()).unwrap_or(1_209_600);
+async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::Result<()> {
     let versions = RefCell::new(Versions::default());
     let batch = || Inserts {
+        config,
         clickhouse,
-        retention,
         versions: &versions,
         held: Vec::new(),
         rows: 0,
@@ -225,8 +219,8 @@ async fn run(clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> uto
 
 /// One insert's worth of executions: each message's rows, in the order they were added.
 struct Inserts<'a> {
+    config: &'a Config,
     clickhouse: &'a ClickHouse,
-    retention: i64,
     versions: &'a RefCell<Versions>,
     held: Vec<Vec<Row>>,
     rows: usize,
@@ -241,16 +235,16 @@ struct Inserts<'a> {
 impl Batch for Inserts<'_> {
     /// Takes in a message's rows. One that holds no execution is dead-lettered.
     fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::Failure> {
-        let rows = snapshot::rows(&delivery.envelope.payload, self.retention, &mut self.versions.borrow_mut())
+        let rows = snapshot::rows(&delivery.envelope.payload, self.config.retention, &mut self.versions.borrow_mut())
             .map_err(|error| {
-                let refused = span(ACTION);
-                refused.set("message.id", delivery.envelope.pid.as_str()).set("message.attempt", attempt(delivery));
-                if let Some(project) = delivery.envelope.payload["project"]["$id"].as_str() {
-                    refused.set("project.id", project);
-                }
-                refused.finish_with(None, Some(Failure::new("Exception", error)));
-                utopia_queue::Failure::Permanent
-            })?;
+            let refused = span(self.config, ACTION);
+            refused.set("message.id", delivery.envelope.pid.as_str()).set("message.attempt", attempt(delivery));
+            if let Some(project) = delivery.envelope.payload["project"]["$id"].as_str() {
+                refused.set("project.id", project);
+            }
+            refused.finish_with(None, Some(Failure::new("Exception", error)));
+            utopia_queue::Failure::Permanent
+        })?;
         self.rows += rows.len();
         self.bytes += rows.iter().map(snapshot::size).sum::<usize>();
         self.first |= rows.iter().any(snapshot::is_first);
@@ -266,7 +260,7 @@ impl Batch for Inserts<'_> {
     /// Writes every row in one insert. When ClickHouse refused the rows themselves, writes each
     /// message on its own instead, so only the one holding the bad row fails.
     async fn flush(self) -> Flushed {
-        let insert = span(ACTION);
+        let insert = span(self.config, ACTION);
         insert
             .set("message.count", self.held.len() as i64)
             .set("executions.count", self.rows as i64)
@@ -280,7 +274,7 @@ impl Batch for Inserts<'_> {
             Err(_) => {
                 let mut failed = Vec::new();
                 for (index, rows) in self.held.into_iter().enumerate() {
-                    let alone = span(ACTION);
+                    let alone = span(self.config, ACTION);
                     alone.set("message.count", 1).set("message.attempt", self.attempt);
                     let result = self.clickhouse.insert(rows).await;
                     alone.finish_with(None, result.as_ref().err().map(InsertFailure::span));
@@ -297,10 +291,6 @@ impl Batch for Inserts<'_> {
 /// Which delivery of the message this is, from 1.
 fn attempt(delivery: &Delivery) -> i64 {
     delivery.attempts as i64 + 1
-}
-
-fn env(name: &str) -> Result<String, String> {
-    std::env::var(name).ok().filter(|value| !value.is_empty()).ok_or_else(|| format!("Missing {name}"))
 }
 
 /// Why an insert failed, with its type for the span's `error.type`.
@@ -427,9 +417,10 @@ mod tests {
         publish(&js, &queue, execution("e1", "completed")).await;
         publish(&js, &queue, serde_json::json!({"project": {"$id": "p1"}})).await;
         let (clickhouse, inserts) = clickhouse(&[500, 200]).await;
+        let config = config();
 
         // The retry comes back after the consumer's 1 s backoff.
-        run(&clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await.unwrap();
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await.unwrap();
 
         assert_eq!(left(&js, &queue).await, (0, 1), "the stored execution is acknowledged, the other dead");
         let inserts = inserts.lock().unwrap().clone();
@@ -451,8 +442,9 @@ mod tests {
         publish(&js, &queue, execution("e2", "processing")).await;
         // The batch, then e1 on its own, then e2 on its own.
         let (clickhouse, inserts) = clickhouse(&[400, 200, 400]).await;
+        let config = config();
 
-        run(&clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await.unwrap();
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await.unwrap();
 
         let inserts: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
         assert_eq!(inserts, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
@@ -467,8 +459,9 @@ mod tests {
     async fn messages_received_apart_are_written_together() {
         let (js, queue, worker) = queue("linger", Duration::from_secs(30)).await;
         let (clickhouse, inserts) = clickhouse(&[200]).await;
+        let config = config();
 
-        tokio::join!(run(&clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
+        tokio::join!(run(&config, &clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
             publish(&js, &queue, execution("e1", "processing")).await;
             tokio::time::sleep(LINGER / 2).await;
             publish(&js, &queue, execution("e2", "processing")).await;
@@ -489,9 +482,10 @@ mod tests {
     async fn a_first_snapshot_is_written_at_once() {
         let (js, queue, worker) = queue("first", Duration::from_secs(30)).await;
         let (clickhouse, inserts) = clickhouse(&[200]).await;
+        let config = config();
         let mut written = None;
 
-        tokio::join!(run(&clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
+        tokio::join!(run(&config, &clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
             let published = Instant::now();
             publish(&js, &queue, execution("e1", "waiting")).await;
             until(|| !inserts.lock().unwrap().is_empty()).await;
@@ -503,6 +497,11 @@ mod tests {
         assert!(written.unwrap() < LINGER / 2, "written after {written:?}, not at once");
         assert_eq!(left(&js, &queue).await, (0, 0));
         remove(&js, &queue).await;
+    }
+
+    /// The configuration of an install that sets nothing.
+    fn config() -> Config {
+        Config::load(&[&Environment::from_iter([("", ""); 0])]).unwrap()
     }
 
     fn execution(id: &str, status: &str) -> Value {
