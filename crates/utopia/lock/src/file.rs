@@ -120,9 +120,16 @@ impl Lock for File {
             Mode::Exclusive => FlockOperation::NonBlockingLockExclusive,
             Mode::Shared => FlockOperation::NonBlockingLockShared,
         };
-        let acquired = rustix::fs::flock(file, operation).is_ok();
-        self.held.store(acquired, Ordering::Release);
-        Ok(acquired)
+        // EWOULDBLOCK is another holder; anything else (an unsupported
+        // filesystem, no kernel lock left) is a failure, not contention.
+        match rustix::fs::flock(file, operation) {
+            Ok(()) => {
+                self.held.store(true, Ordering::Release);
+                Ok(true)
+            }
+            Err(rustix::io::Errno::WOULDBLOCK) => Ok(false),
+            Err(e) => Err(Error::Lock(format!("Failed to lock {}: {e}", self.path))),
+        }
     }
 
     /// Unlocks and closes the file; the next acquisition reopens it.

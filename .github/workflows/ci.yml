@@ -619,7 +619,7 @@ jobs:
       # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
       # The published image (extension.yml) and Build keep them.
       # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
-      # utopia-queue's a real Redis server.
+      # utopia-queue's and utopia-lock's a real Redis server.
       - name: Check crates and build the extension
         run: |
           mkdir -p "$RUNNER_TEMP/extension"
@@ -641,6 +641,7 @@ jobs:
             cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
             cargo test --locked --workspace --exclude utopia-extension --all-features &&
             cargo test --locked -p utopia-queue -- --ignored &&
+            cargo test --locked -p utopia-lock --test redis -- --ignored &&
             cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
             cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
             cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
