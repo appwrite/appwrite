@@ -3213,6 +3213,49 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testGetExecutionQueuedLongerThanTimeout(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test queued execution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'events' => [],
+            'schedule' => '',
+            'timeout' => 1,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('basic'),
+            'activate' => true,
+        ]);
+
+        // One worker runs these in turn, so the last ones wait in the queue for longer than the 1 second timeout.
+        $executionIds = [];
+        for ($i = 0; $i < 20; $i++) {
+            $execution = $this->createExecution($functionId, [
+                'async' => true,
+            ]);
+            $this->assertSame(202, $execution['headers']['status-code']);
+            $executionIds[] = $execution['body']['$id'];
+        }
+
+        $seen = [];
+        $this->assertEventually(function () use ($functionId, $executionIds, &$seen) {
+            foreach ($executionIds as $executionId) {
+                $execution = $this->getExecution($functionId, $executionId);
+                $this->assertSame(200, $execution['headers']['status-code']);
+                $seen[$executionId][] = $execution['body']['status'];
+                $this->assertSame('completed', $execution['body']['status']);
+            }
+        }, 120_000, 250);
+
+        foreach ($seen as $executionId => $statuses) {
+            $this->assertNotContains('failed', $statuses, "Execution {$executionId} was reported as failed while it waited in the queue: " . \implode(', ', $statuses));
+        }
+
+        $this->cleanupFunction($functionId);
+    }
+
     public static function provideCustomExecutions(): \Iterator
     {
         // Most disabled to keep tests fast
