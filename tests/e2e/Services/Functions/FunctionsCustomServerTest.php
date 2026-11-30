@@ -3238,20 +3238,42 @@ final class FunctionsCustomServerTest extends Scope
             $this->assertSame(202, $execution['headers']['status-code']);
             $executionIds[] = $execution['body']['$id'];
         }
+        $lastId = \end($executionIds);
+        $lastCreatedAt = \microtime(true);
 
         $seen = [];
-        $this->assertEventually(function () use ($functionId, $executionIds, &$seen) {
+        $failedTotals = [];
+        $deleteCodes = [];
+        $this->assertEventually(function () use ($functionId, $executionIds, $lastId, $lastCreatedAt, &$seen, &$failedTotals, &$deleteCodes) {
+            $failed = $this->listExecutions($functionId, [
+                'queries' => [Query::equal('status', ['failed'])->toString()],
+            ]);
+            $this->assertSame(200, $failed['headers']['status-code']);
+            $failedTotals[] = $failed['body']['total'];
+
             foreach ($executionIds as $executionId) {
                 $execution = $this->getExecution($functionId, $executionId);
                 $this->assertSame(200, $execution['headers']['status-code']);
-                $seen[$executionId][] = $execution['body']['status'];
-                $this->assertSame('completed', $execution['body']['status']);
+                $status = $execution['body']['status'];
+                $seen[$executionId][] = $status;
+
+                if ($executionId === $lastId && $status === 'waiting' && empty($deleteCodes) && \microtime(true) - $lastCreatedAt > 1.5) {
+                    $delete = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, \array_merge([
+                        'content-type' => 'application/json',
+                        'x-appwrite-project' => $this->getProject()['$id'],
+                    ], $this->getHeaders()));
+                    $deleteCodes[] = $delete['headers']['status-code'];
+                }
+
+                $this->assertSame('completed', $status);
             }
         }, 120_000, 250);
 
         foreach ($seen as $executionId => $statuses) {
             $this->assertNotContains('failed', $statuses, "Execution {$executionId} was reported as failed while it waited in the queue: " . \implode(', ', $statuses));
         }
+        $this->assertSame([0], \array_values(\array_unique($failedTotals)), 'Listing failed executions returned executions that were still in the queue.');
+        $this->assertNotContains(204, $deleteCodes, 'An execution still in the queue was deleted.');
 
         $this->cleanupFunction($functionId);
     }
