@@ -128,7 +128,7 @@ GA4 requires setting `user_id` when your users sign in and clearing it when they
 
 Appwrite stores only the ID, never an email or name. Each account in **Auth** gets an **Analytics** tab showing that user's last 30 days of activity.
 
-# Find your GA4 reports
+# Find your GA4 reports in the Appwrite dashboard
 
 ![Filters popover with Channel, equal, and search selected](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/filters.avif)
 
@@ -151,13 +151,13 @@ Totals between GA4 and Appwrite Analytics will differ during the side-by-side ru
 - Attribution in GA4 credits a returning direct visit to the earlier source for up to 90 days. Appwrite uses each visit's own referrer and UTM parameters.
 - Do Not Track is respected by default in the Appwrite Web SDK, which skips your visitors who turn it on.
 
-# Export GA4 history and remove the Google tag
+# Remove the Google tag and mark the switch
 
 ![The Add note dialog in Appwrite Analytics with a date and note text field to mark a release or migration cutover on the chart](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/add-note.avif)
 
-Before removing GA4, export the reports to keep. In GA4, open **Share this report** and select **Download File** to save a PDF, CSV, or Google Sheets copy. BigQuery export only covers dates after it is linked, so it cannot recover past data.
+On the day the Google tag comes off, use **Add note** on the Appwrite chart to mark the switch, so everyone on the team can see where GA4 data ends.
 
-Remove `gtag.js` (or the GA4 tags in Google Tag Manager) and any leftover `gtag()` calls once the exports are saved. Use **Add note** on the Appwrite chart to mark the cutover date.
+Before that, export the GA4 reports to keep: in GA4, open **Share this report** and select **Download File** to save a PDF, CSV, or Google Sheets copy. BigQuery export only covers dates after it is linked, so it cannot recover past data. Then remove `gtag.js` (or the GA4 tags in Google Tag Manager) and any leftover `gtag()` calls.
 
 # When GA4 still fits
 
