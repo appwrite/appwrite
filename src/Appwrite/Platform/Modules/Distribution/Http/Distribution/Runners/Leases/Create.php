@@ -42,7 +42,7 @@ class Create extends Action
             ->setHttpMethod(Action::HTTP_REQUEST_METHOD_POST)
             ->setHttpPath('/v1/distribution/runners/:runnerId/leases')
             ->desc('Create runner lease')
-            ->groups(['api', 'distribution-claims'])
+            ->groups(['api'])
             ->label('scope', 'public')
             ->label('docs', false)
             ->label('abuse', [Limit::failures(['url', 'ip'], 100)])
