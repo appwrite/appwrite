@@ -409,7 +409,7 @@ pub(crate) async fn scan_node(
     use redis::cluster_routing::{RoutingInfo, SingleNodeRoutingInfo};
 
     let routing = RoutingInfo::SingleNode(SingleNodeRoutingInfo::ByAddress { host: node.0.clone(), port: node.1 });
-    let value = reply(conn.route_command(&scan_cmd(cursor, pattern, count), routing).await, true)?;
+    let value = reply(conn.route_command(scan_cmd(cursor, pattern, count), routing).await, true)?;
     Ok(value.map(scan_reply))
 }
 
