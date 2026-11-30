@@ -1,0 +1,38 @@
+{
+    "data": [
+        {
+            "type": "builds",
+            "id": "a1b2c3d4-0000-4000-8000-000000000005",
+            "attributes": {
+                "version": "8",
+                "uploadedDate": "2026-11-22T10:00:00-08:00",
+                "processingState": "VALID"
+            },
+            "links": {
+                "self": "https://api.appstoreconnect.apple.com/v1/builds/a1b2c3d4-0000-4000-8000-000000000005"
+            }
+        },
+        {
+            "type": "builds",
+            "id": "a1b2c3d4-0000-4000-8000-000000000004",
+            "attributes": {
+                "version": "7",
+                "uploadedDate": "2026-11-21T10:00:00-08:00",
+                "processingState": "VALID"
+            },
+            "links": {
+                "self": "https://api.appstoreconnect.apple.com/v1/builds/a1b2c3d4-0000-4000-8000-000000000004"
+            }
+        }
+    ],
+    "links": {
+        "self": "https://api.appstoreconnect.apple.com/v1/builds?filter%5Bapp%5D=6450000001&sort=-uploadedDate&limit=200&fields%5Bbuilds%5D=version",
+        "next": "https://api.appstoreconnect.apple.com/v1/builds?cursor=AgAAAA.AAAAAB&filter%5Bapp%5D=6450000001&sort=-uploadedDate&limit=200&fields%5Bbuilds%5D=version"
+    },
+    "meta": {
+        "paging": {
+            "total": 5,
+            "limit": 200
+        }
+    }
+}
