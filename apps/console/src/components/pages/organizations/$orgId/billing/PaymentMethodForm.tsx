@@ -508,6 +508,11 @@ export function PaymentMethodForm({
           await stripeRef.current.retrieveSetupIntent(clientSecret)
         if (aborted()) return
         if (retrieveError) {
+          // A missing or rejected intent can never be confirmed; a transient
+          // failure (network, 5xx, rate limit) only blocks this submit.
+          renewIntent =
+            retrieveError.code === 'resource_missing' ||
+            retrieveError.type === 'invalid_request_error'
           throw new Error(
             retrieveError.message ??
               t('Payment form not ready. Please try again.'),
