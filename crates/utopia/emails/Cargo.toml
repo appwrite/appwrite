@@ -1,7 +1,7 @@
 [package]
 name = "utopia-emails"
 description = "Email addresses split, checked and made canonical per provider, and their domains classified as free or disposable."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
