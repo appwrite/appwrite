@@ -119,6 +119,8 @@ readonly class Builds
             return $artifact;
         }
 
+        (new Schedules($this->dbForPlatform))->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $artifact, 1);
+
         $attempt = 1;
         $payload = static::inspection($this->project, $artifact, $this->platform, $this->storage($artifact, self::STAGE_INSPECT));
         $artifact = $this->record($artifact, [
@@ -145,6 +147,8 @@ readonly class Builds
         if ($artifact->isEmpty() || $artifact->getAttribute('status') !== ArtifactStatus::Processing->value) {
             return $artifact;
         }
+
+        (new Schedules($this->dbForPlatform))->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $artifact, 1);
 
         $attempt = 1;
         $device = static::device($this->project->getId());
@@ -492,7 +496,6 @@ readonly class Builds
     private function submit(Jobs $jobs, Document $artifact, array $payload, callable $revoke): void
     {
         $schedules = new Schedules($this->dbForPlatform);
-        $schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $artifact, 1);
 
         try {
             $jobs->create(...$payload);

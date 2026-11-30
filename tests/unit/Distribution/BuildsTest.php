@@ -24,6 +24,7 @@ use Tests\Unit\Distribution\Fakes\MemoryDevice;
 use Tests\Unit\Distribution\Fakes\Orchestrator;
 use Tests\Unit\Distribution\Fakes\RemoteBuilds;
 use Tests\Unit\Distribution\Fakes\SilentBroker;
+use Tests\Unit\Distribution\Fakes\UnavailableDatabase;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
@@ -72,7 +73,7 @@ final class BuildsTest extends TestCase
 
     private MemoryDatabase $dbForProject;
 
-    private MemoryDatabase $dbForPlatform;
+    private MemoryDatabase|UnavailableDatabase $dbForPlatform;
 
     private Cache $cache;
 
@@ -499,6 +500,42 @@ final class BuildsTest extends TestCase
         $this->assertSame('invalid', $stored->getAttribute('status'));
         $this->assertSame(Builds::ERROR_JOB_FAILED, $stored->getAttribute('errorCode'));
         $this->assertFalse($this->schedule('artifact1')->getAttribute('active'));
+    }
+
+    public function testInspectRecordsNoJobWhenItsScheduleCannotBeWritten(): void
+    {
+        $this->dbForPlatform = new UnavailableDatabase();
+        $artifact = $this->stored($this->artifact('aab'));
+
+        try {
+            $this->builds(LocalBuilds::class)->inspect($artifact);
+            $this->fail('An unwritten schedule must surface.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Database unavailable.', $error->getMessage());
+        }
+
+        $stored = $this->dbForProject->getDocument('distributionArtifacts', 'artifact1');
+        $this->assertArrayNotHasKey('job', $stored->getAttribute('metadata'), 'A redelivered inspect must still find no job and submit one.');
+        $this->assertSame('processing', $stored->getAttribute('status'));
+        $this->assertSame([], $this->signingPlane->requests);
+    }
+
+    public function testSignLeavesNoSigningMaterialWhenItsScheduleCannotBeWritten(): void
+    {
+        $inspected = $this->inspecting();
+        $this->dbForPlatform = new UnavailableDatabase();
+
+        try {
+            $this->builds(MemoryBuilds::class)->sign($inspected, $this->target(), new Document(['$id' => 'identity1', 'secret' => self::IDENTITY]));
+            $this->fail('An unwritten schedule must surface.');
+        } catch (\RuntimeException $error) {
+            $this->assertSame('Database unavailable.', $error->getMessage());
+        }
+
+        $this->assertSame([], MemoryDevice::$objects);
+        $stored = $this->dbForProject->getDocument('distributionArtifacts', 'artifact1');
+        $this->assertSame(Builds::STAGE_INSPECT, $stored->getAttribute('metadata')['job']['stage'], 'A retried callback must still match the recorded stage.');
+        $this->assertCount(1, $this->signingPlane->requests);
     }
 
     public function testRefusedSignRevokesItsToken(): void
