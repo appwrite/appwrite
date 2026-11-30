@@ -372,12 +372,11 @@ async function mockAppwriteApi(page: Page) {
       const endAt = url.searchParams.get('endAt')
       const resourceType = types?.[0] ?? ''
       const resourceId = ids?.[0] ?? ''
+      // The function and site fixtures share deployment IDs, so only the
+      // function's lines stand in for a deployment
       const source =
         resourceType === 'deployments'
-          ? [
-              ...logsFor('functions', FUNCTION.$id),
-              ...logsFor('sites', SITE.$id),
-            ].map((row) => ({
+          ? logsFor('functions', FUNCTION.$id).map((row) => ({
               ...row,
               resourceType: 'deployments',
               resourceId: row.deploymentId,
