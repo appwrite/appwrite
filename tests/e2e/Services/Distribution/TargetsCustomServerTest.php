@@ -193,6 +193,57 @@ final class TargetsCustomServerTest extends Scope
         $this->assertSame(201, $created['headers']['status-code']);
     }
 
+    public function testApprovedAppTriggersNeedTheSubmissionsScope(): void
+    {
+        $app = $this->createApp(['framework' => 'android']);
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $target = $this->createTarget($appId, ['track' => 'production', 'automatic' => true]);
+        $this->assertSame(201, $target['headers']['status-code']);
+        $path = '/distribution/apps/' . $appId;
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['distribution.read', 'distribution.write']),
+        ];
+
+        /**
+         * Test for SUCCESS
+         */
+        $paused = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['enabled' => false, 'providerDeployments' => false]);
+        $this->assertSame(200, $paused['headers']['status-code'], \json_encode($paused['body']));
+        $this->assertFalse($paused['body']['enabled']);
+        $this->assertFalse($paused['body']['providerDeployments']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ([['providerDeployments' => true], ['enabled' => true], ['providerPaths' => ['lib/**']]] as $params) {
+            $refused = $this->client->call(Client::METHOD_PATCH, $path, $headers, $params);
+            $this->assertSame(401, $refused['headers']['status-code'], \json_encode($params));
+            $this->assertSame('general_unauthorized_scope', $refused['body']['type']);
+        }
+
+        $current = $this->client->call(Client::METHOD_GET, $path, $this->headers())['body'];
+        $this->assertFalse($current['enabled']);
+        $this->assertFalse($current['providerDeployments']);
+        $this->assertSame([], $current['providerPaths']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $headers['x-appwrite-key'] = $this->getNewKey(['distribution.read', 'distribution.write', 'distribution.submissions.write']);
+        $resumed = $this->client->call(Client::METHOD_PATCH, $path, $headers, [
+            'enabled' => true,
+            'providerDeployments' => true,
+            'providerPaths' => ['lib/**'],
+        ]);
+        $this->assertSame(200, $resumed['headers']['status-code'], \json_encode($resumed['body']));
+        $this->assertTrue($resumed['body']['enabled']);
+        $this->assertTrue($resumed['body']['providerDeployments']);
+        $this->assertSame(['lib/**'], $resumed['body']['providerPaths']);
+    }
+
     /**
      * Creates a target in this project and an app with the same ID in another project.
      *
