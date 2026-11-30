@@ -85,7 +85,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "date": "2026-12-01",
     "lastUpdated": "2026-12-01",
     "timeToRead": 6,
-    "author": "aditya-oberai",
+    "author": "shimon-newman",
     "category": "announcements",
     "featured": false,
     "draft": false,
