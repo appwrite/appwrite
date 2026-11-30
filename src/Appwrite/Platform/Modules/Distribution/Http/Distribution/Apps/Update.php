@@ -61,7 +61,7 @@ class Update extends Action
                 group: 'apps',
                 name: 'updateApp',
                 description: <<<EOT
-                Update an app by its unique ID. Only the parameters you pass are changed. The framework can only change to one that supports every platform the app already has a target for. Pass `installationId`, `providerRepositoryId` and `providerBranch` to connect or replace the repository, or an empty `providerRepositoryId` to disconnect it. While the app has a target that submits to the production track automatically, changing its framework, repository, branches, paths, tags or root directory, enabling it or turning automatic builds on needs the `distribution.submissions.write` scope.
+                Update an app by its unique ID. Only the parameters you pass are changed. The framework can only change to one that supports every platform the app already has a target for. Pass `installationId`, `providerRepositoryId` and `providerBranch` to connect or replace the repository, or an empty `providerRepositoryId` to disconnect it. While the app has a target that submits to the production track automatically, changing its framework, repository, branches, paths, tags or root directory, or turning `enabled` or `providerDeployments` on, needs the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [

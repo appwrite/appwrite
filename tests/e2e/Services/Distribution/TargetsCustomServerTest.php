@@ -167,6 +167,10 @@ final class TargetsCustomServerTest extends Scope
         $this->assertSame(401, $source['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $source['body']['type']);
 
+        $paths = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['providerPaths' => ['lib/**']]);
+        $this->assertSame(401, $paths['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $paths['body']['type']);
+
         $created = $this->client->call(Client::METHOD_POST, $path . '/variables', $headers, $variable);
         $this->assertSame(401, $created['headers']['status-code']);
         $this->assertSame('general_unauthorized_scope', $created['body']['type']);
@@ -177,6 +181,43 @@ final class TargetsCustomServerTest extends Scope
          */
         $renamed = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['name' => 'Renamed']);
         $this->assertSame(200, $renamed['headers']['status-code']);
+
+        $manual = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['providerDeployments' => false]);
+        $this->assertSame(200, $manual['headers']['status-code'], \json_encode($manual['body']));
+        $this->assertFalse($manual['body']['providerDeployments']);
+
+        $disabled = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['enabled' => false]);
+        $this->assertSame(200, $disabled['headers']['status-code'], \json_encode($disabled['body']));
+        $this->assertFalse($disabled['body']['enabled']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ([['providerDeployments' => true], ['enabled' => true]] as $params) {
+            $resumed = $this->client->call(Client::METHOD_PATCH, $path, $headers, $params);
+            $this->assertSame(401, $resumed['headers']['status-code'], \json_encode($params));
+            $this->assertSame('general_unauthorized_scope', $resumed['body']['type']);
+        }
+
+        $stored = $this->client->call(Client::METHOD_GET, $path, $this->headers())['body'];
+        $this->assertFalse($stored['providerDeployments']);
+        $this->assertFalse($stored['enabled']);
+        $this->assertSame([], $stored['providerPaths']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $approver = $headers;
+        $approver['x-appwrite-key'] = $this->getNewKey(['distribution.read', 'distribution.write', 'distribution.submissions.write']);
+        $resumed = $this->client->call(Client::METHOD_PATCH, $path, $approver, [
+            'enabled' => true,
+            'providerDeployments' => true,
+            'providerPaths' => ['lib/**'],
+        ]);
+        $this->assertSame(200, $resumed['headers']['status-code'], \json_encode($resumed['body']));
+        $this->assertTrue($resumed['body']['enabled']);
+        $this->assertTrue($resumed['body']['providerDeployments']);
+        $this->assertSame(['lib/**'], $resumed['body']['providerPaths']);
 
         $paused = $this->client->call(Client::METHOD_PATCH, $path . '/targets/' . $targetId, $headers, ['automatic' => false]);
         $this->assertSame(200, $paused['headers']['status-code']);
@@ -191,57 +232,6 @@ final class TargetsCustomServerTest extends Scope
 
         $created = $this->client->call(Client::METHOD_POST, $path . '/variables', $headers, $variable);
         $this->assertSame(201, $created['headers']['status-code']);
-    }
-
-    public function testApprovedAppTriggersNeedTheSubmissionsScope(): void
-    {
-        $app = $this->createApp(['framework' => 'android']);
-        $this->assertSame(201, $app['headers']['status-code']);
-        $appId = $app['body']['$id'];
-        $target = $this->createTarget($appId, ['track' => 'production', 'automatic' => true]);
-        $this->assertSame(201, $target['headers']['status-code']);
-        $path = '/distribution/apps/' . $appId;
-        $headers = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getNewKey(['distribution.read', 'distribution.write']),
-        ];
-
-        /**
-         * Test for SUCCESS
-         */
-        $paused = $this->client->call(Client::METHOD_PATCH, $path, $headers, ['enabled' => false, 'providerDeployments' => false]);
-        $this->assertSame(200, $paused['headers']['status-code'], \json_encode($paused['body']));
-        $this->assertFalse($paused['body']['enabled']);
-        $this->assertFalse($paused['body']['providerDeployments']);
-
-        /**
-         * Test for FAILURE
-         */
-        foreach ([['providerDeployments' => true], ['enabled' => true], ['providerPaths' => ['lib/**']]] as $params) {
-            $refused = $this->client->call(Client::METHOD_PATCH, $path, $headers, $params);
-            $this->assertSame(401, $refused['headers']['status-code'], \json_encode($params));
-            $this->assertSame('general_unauthorized_scope', $refused['body']['type']);
-        }
-
-        $current = $this->client->call(Client::METHOD_GET, $path, $this->headers())['body'];
-        $this->assertFalse($current['enabled']);
-        $this->assertFalse($current['providerDeployments']);
-        $this->assertSame([], $current['providerPaths']);
-
-        /**
-         * Test for SUCCESS
-         */
-        $headers['x-appwrite-key'] = $this->getNewKey(['distribution.read', 'distribution.write', 'distribution.submissions.write']);
-        $resumed = $this->client->call(Client::METHOD_PATCH, $path, $headers, [
-            'enabled' => true,
-            'providerDeployments' => true,
-            'providerPaths' => ['lib/**'],
-        ]);
-        $this->assertSame(200, $resumed['headers']['status-code'], \json_encode($resumed['body']));
-        $this->assertTrue($resumed['body']['enabled']);
-        $this->assertTrue($resumed['body']['providerDeployments']);
-        $this->assertSame(['lib/**'], $resumed['body']['providerPaths']);
     }
 
     /**
