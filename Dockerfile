@@ -55,7 +55,7 @@ RUN apk add --no-cache \
     && cp "$(php-config --extension-dir)/swoole.so" /ext/swoole.so \
     && rm -rf /tmp/swoole
 
-FROM composer:2@sha256:50ea4d33fdcde1adb0f045547295faa1548b33872e5f789dae5b02ce2fb5de93 AS vendor
+FROM composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 AS vendor
 
 ARG TESTING=false
 
