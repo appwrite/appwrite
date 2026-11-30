@@ -1485,13 +1485,18 @@ final class RealtimeCustomClientTest extends Scope
             $this->assertEquals('connected', $response['type']);
             $this->assertEquals($account['body']['$id'], $response['data']['user']['$id']);
 
-            return [$account['body']['$id'], $email, $client];
+            return [$account['body']['$id'], $email, $client, $session['body']['$id']];
         };
 
         // Closed before the claim's own event, which describes the claimant, reaches it.
-        $assertClosed = function (WebSocketClient $client): void {
+        // The registrant's own sign-in is published after its response, so it may reach the connection opened after it.
+        $assertClosed = function (WebSocketClient $client, string $userId, string $sessionId): void {
+            $signIn = "users.{$userId}.sessions.{$sessionId}.create";
             $frames = $this->receiveUntilClosed($client);
             foreach ($frames as $frame) {
+                if (\in_array($signIn, $frame['data']['events'] ?? [], true) && ($frame['data']['payload']['$id'] ?? null) === $sessionId) {
+                    continue;
+                }
                 $this->assertEmpty($frame['data']['payload'] ?? [], 'The registrant received the claimant\'s data: ' . \json_encode($frame));
             }
             $last = \end($frames);
@@ -1502,7 +1507,7 @@ final class RealtimeCustomClientTest extends Scope
         /**
          * Test for SUCCESS - the address's owner signs in with a magic URL
          */
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $sessionId] = $register();
 
         $token = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', $headers, [
             'userId' => $userId,
@@ -1517,12 +1522,12 @@ final class RealtimeCustomClientTest extends Scope
             'secret' => $secret,
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $userId, $sessionId);
 
         /**
          * Test for SUCCESS - the address's owner accepts a team invitation signed out
          */
-        [, $email, $client] = $register();
+        [$userId, $email, $client, $sessionId] = $register();
 
         // Invited by a member, as an API key adds members without an invitation
         $team = $this->client->call(Client::METHOD_POST, '/teams', \array_merge($headers, $this->getHeaders()), [
@@ -1544,12 +1549,12 @@ final class RealtimeCustomClientTest extends Scope
             'secret' => $invite['secret'],
         ]);
         $this->assertEquals(200, $confirmation['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $userId, $sessionId);
 
         /**
          * Test for SUCCESS - the address's owner resets the password
          */
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $sessionId] = $register();
 
         $recovery = $this->client->call(Client::METHOD_POST, '/account/recovery', $headers, [
             'email' => $email,
@@ -1567,7 +1572,7 @@ final class RealtimeCustomClientTest extends Scope
             'password' => 'claimant-password',
         ]);
         $this->assertEquals(200, $recovery['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $userId, $sessionId);
 
         /**
          * Test for SUCCESS - the address's owner signs in with an ID token
@@ -1593,7 +1598,7 @@ final class RealtimeCustomClientTest extends Scope
         ]);
         $this->assertEquals(204, $provider['headers']['status-code']);
 
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $sessionId] = $register();
 
         $idToken = $this->client->call(Client::METHOD_GET, '/mock/tests/general/oauth2/id-token', $headers, [
             'claims' => \json_encode([
@@ -1615,7 +1620,7 @@ final class RealtimeCustomClientTest extends Scope
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
         $this->assertEquals($userId, $session['body']['userId']);
-        $assertClosed($client);
+        $assertClosed($client, $userId, $sessionId);
 
         /**
          * Test for SUCCESS - the address's owner signs in with OAuth
@@ -1667,7 +1672,7 @@ final class RealtimeCustomClientTest extends Scope
             $this->assertEquals(301, $response['headers']['status-code']);
         }
         $this->assertArrayHasKey($cookieKey, $response['cookies']);
-        $assertClosed($client);
+        $assertClosed($client, $account['body']['$id'], $session['body']['$id']);
     }
 
     public function testConnectionEndsWithImpersonatorSession(): void
