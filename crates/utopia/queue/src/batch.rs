@@ -98,7 +98,6 @@ impl Worker {
                         // The batch has what it needs; the parsed payload, many times the
                         // message's size, would otherwise be held until the write.
                         delivery.envelope.payload = serde_json::Value::Null;
-                        delivery.received = std::time::Instant::now();
                         self.metrics.received(delivery.envelope.timestamp, delivery.size);
                         open.deliveries.push(delivery);
                     }
@@ -163,7 +162,13 @@ impl Worker {
 
     /// Writes one batch, holding its messages throughout, and settles each by its result. A
     /// settlement that fails leaves the message to come back after the ack wait.
-    async fn write<B: Batch>(&self, batch: B, deliveries: Vec<Delivery>) {
+    async fn write<B: Batch>(&self, batch: B, mut deliveries: Vec<Delivery>) {
+        // A message's processing is the write it waits on, as a PHP job's is its callback: the
+        // linger before it is batching, not work.
+        let started = std::time::Instant::now();
+        for delivery in &mut deliveries {
+            delivery.received = started;
+        }
         let flushed = self.hold(&deliveries.iter().collect::<Vec<_>>(), batch.flush()).await;
         join_all(deliveries.into_iter().enumerate().map(|(index, delivery)| {
             let failure = match &flushed {
