@@ -3213,68 +3213,76 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
-    public function testGetExecutionQueuedLongerThanTimeout(): void
+    public function testGetExecutionWaitingLongerThanTimeout(): void
     {
         $functionId = $this->setupFunction([
             'functionId' => Id::unique(),
-            'name' => 'Test queued execution',
+            'name' => 'Test waiting execution',
             'runtime' => 'node-22',
             'entrypoint' => 'index.js',
             'events' => [],
             'schedule' => '',
-            'timeout' => 1,
+            'timeout' => 2,
         ]);
         $this->setupDeployment($functionId, [
             'code' => $this->packageFunction('sleep'),
             'activate' => true,
         ]);
 
-        // Each execution runs for 700 ms, inside the 1 second timeout, so the last ones wait in the queue for longer than the timeout.
-        $executionIds = [];
-        for ($i = 0; $i < 20; $i++) {
+        // The worker stores no processing snapshot, so an execution stays waiting until it ends. Each one runs for
+        // 1.7 s, inside the 2 s timeout, and the time in the queue and the worker pushes it past the timeout.
+        $createdAt = [];
+        for ($i = 0; $i < 10; $i++) {
             $execution = $this->createExecution($functionId, [
                 'async' => true,
-                'body' => '700',
+                'body' => '1700',
             ]);
             $this->assertSame(202, $execution['headers']['status-code']);
-            $executionIds[] = $execution['body']['$id'];
+            $createdAt[$execution['body']['$id']] = \microtime(true);
         }
-        $lastId = \end($executionIds);
-        $lastCreatedAt = \microtime(true);
 
-        $seen = [];
+        $statuses = [];
+        $waitingPastTimeout = 0;
         $failedTotals = [];
         $deleteCodes = [];
-        $this->assertEventually(function () use ($functionId, $executionIds, $lastId, $lastCreatedAt, &$seen, &$failedTotals, &$deleteCodes) {
+        $this->assertEventually(function () use ($functionId, $createdAt, &$statuses, &$waitingPastTimeout, &$failedTotals, &$deleteCodes) {
             $failed = $this->listExecutions($functionId, [
                 'queries' => [Query::equal('status', ['failed'])->toString()],
             ]);
             $this->assertSame(200, $failed['headers']['status-code']);
             $failedTotals[] = $failed['body']['total'];
 
-            foreach ($executionIds as $executionId) {
+            $completed = 0;
+            foreach ($createdAt as $executionId => $created) {
                 $execution = $this->getExecution($functionId, $executionId);
                 $this->assertSame(200, $execution['headers']['status-code']);
                 $status = $execution['body']['status'];
-                $seen[$executionId][] = $status;
+                $statuses[$executionId][] = $status;
 
-                if ($executionId === $lastId && $status === 'waiting' && empty($deleteCodes) && \microtime(true) - $lastCreatedAt > 1.5) {
-                    $delete = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, \array_merge([
-                        'content-type' => 'application/json',
-                        'x-appwrite-project' => $this->getProject()['$id'],
-                    ], $this->getHeaders()));
-                    $deleteCodes[] = $delete['headers']['status-code'];
+                if ($status === 'waiting' && \microtime(true) - $created > 2.2) {
+                    $waitingPastTimeout++;
+                    if (empty($deleteCodes)) {
+                        $delete = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, \array_merge([
+                            'content-type' => 'application/json',
+                            'x-appwrite-project' => $this->getProject()['$id'],
+                        ], $this->getHeaders()));
+                        $deleteCodes[] = $delete['headers']['status-code'];
+                    }
                 }
-
-                $this->assertSame('completed', $status);
+                if ($status === 'completed') {
+                    $completed++;
+                }
             }
-        }, 120_000, 250);
 
-        foreach ($seen as $executionId => $statuses) {
-            $this->assertNotContains('failed', $statuses, "Execution {$executionId} was reported as failed while it waited in the queue: " . \implode(', ', $statuses));
+            $this->assertSame(\count($createdAt), $completed);
+        }, 120_000, 100);
+
+        $this->assertGreaterThan(0, $waitingPastTimeout, 'No execution was still waiting after its timeout, so the test did not reach the timeout override.');
+        foreach ($statuses as $executionId => $seen) {
+            $this->assertNotContains('failed', $seen, "Execution {$executionId} was reported as failed before it ended: " . \implode(', ', $seen));
         }
-        $this->assertSame([0], \array_values(\array_unique($failedTotals)), 'Listing failed executions returned executions that were still in the queue.');
-        $this->assertSame([400], $deleteCodes, 'An execution still in the queue was deleted, or it left the queue before the test could try.');
+        $this->assertSame([0], \array_values(\array_unique($failedTotals)), 'Listing failed executions returned executions that had not ended.');
+        $this->assertSame([400], $deleteCodes, 'An execution that had not ended was deleted.');
 
         $this->cleanupFunction($functionId);
     }
