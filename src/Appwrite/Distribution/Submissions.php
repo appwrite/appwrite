@@ -56,6 +56,12 @@ readonly class Submissions
 
     public const string COMPLIANCE_MISSING = 'The build is missing export compliance information. Answer it in App Store Connect, or set configuration.usesNonExemptEncryption to false on the target when the app uses no non-exempt encryption. The submission is sent for review once the build has an answer.';
 
+    /**
+     * The release status an Advance message saw before its submission was created, so the worker announces the
+     * change creating the submission made even when it loads the release after that change.
+     */
+    public const string RELEASE_STATUS = 'releaseStatus';
+
     private const array BACKOFF = [60, 300, 900, 3600];
 
     private const int BACKOFF_LIMIT = 86400;
@@ -208,6 +214,17 @@ readonly class Submissions
         return \is_array($external) ? (string) ($external['claim']['id'] ?? '') : '';
     }
 
+    /**
+     * Set before the store call that commits a release, so a worker that stops before recording the released step
+     * leaves a submission the store may already show, not one that can still be canceled locally.
+     */
+    public static function isReleasing(Document $submission): bool
+    {
+        $external = $submission->getAttribute('external', []);
+
+        return \is_array($external) && ($external['releasing'] ?? false) === true;
+    }
+
     public static function isAt(Document $submission, ?Step $step): bool
     {
         return Step::tryFrom((string) $submission->getAttribute('step', '')) === $step;
@@ -242,15 +259,25 @@ readonly class Submissions
             return null;
         }
 
-        $this->schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, self::interval(Status::Waiting->value, 1.0));
+        $this->schedule($submission);
+        $this->derive($submission, $release);
         $this->publisher->enqueue(new DistributionSubmissionMessage(
             project: $this->project,
             action: DistributionSubmissionAction::Advance,
             id: $submission->getId(),
+            data: [self::RELEASE_STATUS => (string) $release->getAttribute('status', '')],
         ));
-        $this->derive($submission, $release);
 
         return $submission;
+    }
+
+    public function schedule(Document $submission): void
+    {
+        $minutes = self::interval((string) $submission->getAttribute('status', ''), (float) $submission->getAttribute('rollout', 1.0));
+
+        if ($minutes > 0) {
+            $this->schedules->ensure($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_SUBMISSION, $submission, $minutes);
+        }
     }
 
     public function validate(Document $submission, Document $target, Document $artifact): Document
@@ -377,6 +404,7 @@ readonly class Submissions
             return $this->committed($submission);
         }
 
+        $submission = $this->update($submission, ['external' => [...$external, 'releasing' => true]]);
         $external = $store->release($this->stores->release($submission, $release, $target, $artifact), $external);
 
         return $this->advance($submission, Step::Released, [
@@ -395,7 +423,23 @@ readonly class Submissions
     public function control(Document $submission, Document $connection, string $status): Document
     {
         if (!\in_array($submission->getAttribute('step'), self::RELEASED, true)) {
-            return Status::tryFrom($status) === Status::Canceled ? $this->cancel($submission) : $submission;
+            if (Status::tryFrom($status) !== Status::Canceled) {
+                return $submission;
+            }
+
+            if (!self::isReleasing($submission)) {
+                return $this->cancel($submission);
+            }
+
+            if ($this->contended($submission, $connection)) {
+                return $this->defer($submission, $status, $this->attemptOf($submission, $status));
+            }
+
+            if (!$this->isShown($this->stores->connection($connection)->state($this->external($submission), (string) $submission->getAttribute('track', '')))) {
+                return $this->cancel($submission);
+            }
+
+            $submission = $this->committed($submission);
         }
 
         if ($this->contended($submission, $connection)) {
@@ -622,7 +666,7 @@ readonly class Submissions
 
     private function isRetried(Document $submission): bool
     {
-        return (int) $submission->getAttribute('attempt', 0) > 0 || ($this->external($submission)['committed'] ?? false) === true;
+        return (int) $submission->getAttribute('attempt', 0) > 0 || ($this->external($submission)['committed'] ?? false) === true || self::isReleasing($submission);
     }
 
     private function isShown(State $state): bool
@@ -648,7 +692,7 @@ readonly class Submissions
     private function reupload(Document $submission, \Throwable $error): Document
     {
         $external = $this->external($submission);
-        unset($external['editId'], $external['expiryTimeSeconds'], $external['checkpoint'], $external['committed']);
+        unset($external['editId'], $external['expiryTimeSeconds'], $external['checkpoint'], $external['committed'], $external['releasing']);
 
         return $this->retry($submission, $error, [
             'step' => Step::Located->value,

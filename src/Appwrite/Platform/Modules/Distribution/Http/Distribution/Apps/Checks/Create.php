@@ -53,7 +53,7 @@ class Create extends Action
                 group: 'checks',
                 name: 'createCheck',
                 description: <<<EOT
-                Run preflight checks for a target and a store track: the store connection, the app in the store and the signing identity. The check runs synchronously and is not saved. `ready` is false while any issue has the `error` severity.
+                Run preflight checks for a target and a store track: the store connection, the app in the store and the signing identity. The check runs synchronously and is not saved. `ready` is false while any issue has the `error` severity. While another submission or check holds the store app of the connection, the store is not called and a `store_busy` warning says so.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -129,7 +129,7 @@ class Create extends Action
                 self::LOCK_TIMEOUT,
             );
         } catch (Contention) {
-            return $checks->run($app, $target, $track, store: false);
+            return $checks->run($app, $target, $track, contended: true);
         }
     }
 }
