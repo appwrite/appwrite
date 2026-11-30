@@ -3826,6 +3826,20 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertNotEmpty($responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('logs', $responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('errors', $responseUpdate['data']['payload']);
+        $this->assertContains($responseUpdate['data']['payload']['status'] ?? null, ['completed', 'failed']);
+
+        // The worker publishes the update event before the executions queue
+        // persists the terminal status, and delete rejects in-progress executions.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+
+            $this->assertSame(200, $execution['headers']['status-code']);
+            $this->assertContains($execution['body']['status'], ['completed', 'failed'], \json_encode($execution['body']));
+        }, 60_000, 500);
 
         $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
             'content-type' => 'application/json',
