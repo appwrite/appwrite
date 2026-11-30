@@ -68,7 +68,6 @@ mod router;
 mod server;
 pub mod telemetry;
 mod trusted_headers;
-mod view;
 
 pub use compression::{Algorithm, Compression};
 pub use error::{Error, Result};
@@ -89,7 +88,6 @@ pub use route::Route;
 pub use router::{METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
 pub use server::{App, Handler, Mode, ServerOptions, Settings, serve, serve_listener};
 pub use trusted_headers::TrustedHeaders;
-pub use view::{FILTER_ESCAPE, FILTER_NL2P, Filter, Template, View, minify_html};
 
 pub use ::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 pub use bytes::Bytes;

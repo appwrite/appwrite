@@ -517,7 +517,10 @@ impl Http {
             .active_requests
             .add(1, &[("http.request.method", method.clone()), ("url.scheme", scheme.clone())]);
         let start = std::time::Instant::now();
-        self.run_internal(request, response, context).await?;
+        if let Err(e) = self.run_internal(request, response, context).await {
+            self.instruments.active_requests.add(-1, &[("http.request.method", method), ("url.scheme", scheme)]);
+            return Err(e);
+        }
         let duration = start.elapsed().as_secs_f64();
         let route = match self.find(request) {
             Some(m) if !m.route.path().is_empty() => Attribute::Str(m.route.path().to_owned()),

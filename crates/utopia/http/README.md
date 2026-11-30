@@ -22,6 +22,8 @@ Utopia HTTP is a small web framework: you declare routes with typed, validated p
 
 Register a route for a method and a path, and give it an action that writes the response. The action reads a request header, adds response headers and a cookie, and sends a JSON payload. `run` dispatches a request through the application.
 
+The examples here are the body of an `async fn` returning a `Result`; [guide.md](guide.md) has them as complete programs, compiled and run as tests.
+
 ```rust
 use serde_json::json;
 use utopia_http::{Bytes, Cookie, Http, Request, Response};

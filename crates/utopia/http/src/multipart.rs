@@ -169,13 +169,34 @@ fn boundary(content_type: &str) -> Option<&[u8]> {
     Some(boundary)
 }
 
-/// Writes an upload to a temporary file (`/tmp/swoole.upfile.*` in PHP).
+/// Writes an upload to a new temporary file (`/tmp/swoole.upfile.*` in PHP),
+/// readable by the owner only. The name is random and the file is created
+/// exclusively, so an existing file or symlink at that path is never written
+/// through.
 fn store(data: &[u8]) -> Option<PathBuf> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+
     static NEXT: AtomicU64 = AtomicU64::new(0);
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("utopia.upfile.{}.{n}", std::process::id()));
-    std::fs::write(&path, data).ok()?;
-    Some(path)
+    for _ in 0..8 {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        // RandomState is seeded randomly per process and per instance.
+        let random = std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), n);
+        let path = std::env::temp_dir().join(format!("utopia.upfile.{}.{n}.{random:016x}", std::process::id()));
+        let file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path);
+        match file {
+            Ok(mut file) => {
+                if file.write_all(data).is_err() {
+                    let _ = std::fs::remove_file(&path);
+                    return None;
+                }
+                return Some(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -211,6 +232,15 @@ mod tests {
 
     fn tmp_name(request: &Request) -> std::path::PathBuf {
         request.files("f").and_then(|f| f["tmp_name"].as_str()).map(Into::into).expect("an uploaded file")
+    }
+
+    #[test]
+    fn an_upload_is_owner_only_under_a_fresh_name() {
+        use std::os::unix::fs::PermissionsExt;
+        let (a, b) = (upload(), upload());
+        let (pa, pb) = (tmp_name(&a), tmp_name(&b));
+        assert_ne!(pa, pb);
+        assert_eq!(std::fs::metadata(&pa).unwrap().permissions().mode() & 0o777, 0o600);
     }
 
     #[test]

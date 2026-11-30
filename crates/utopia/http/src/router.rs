@@ -242,10 +242,11 @@ impl<T> Router<T> {
         };
         let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
         let length = parts.len() as i64 - 1;
-        let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
+        // A mask bit per position: past 63 positions the rest stay static segments.
+        let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).take(63).collect();
         let mut template = String::with_capacity(path.len() + 8);
         // Every subset of `positions`, in the order PHP's combinations() yields them.
-        let combinations: u64 = if positions.len() >= 63 { u64::MAX } else { 1u64 << positions.len() };
+        let combinations: u64 = 1u64 << positions.len();
         let mut mask: u64 = 0;
         loop {
             template.clear();
