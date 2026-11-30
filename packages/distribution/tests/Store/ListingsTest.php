@@ -15,6 +15,7 @@ use Utopia\Distribution\Credential;
 use Utopia\Distribution\Exception;
 use Utopia\Distribution\Exception\Conflict;
 use Utopia\Distribution\Exception\Invalid;
+use Utopia\Distribution\Exception\NotFound;
 use Utopia\Distribution\Exception\Unavailable;
 use Utopia\Distribution\Issue;
 use Utopia\Distribution\Listing;
@@ -105,7 +106,7 @@ final class ListingsTest extends TestCase
     private const array GOOGLE_UPLOADED = [
         'packageName' => self::GOOGLE_PACKAGE,
         'editId' => self::GOOGLE_EDIT_ID,
-        'expiryTimeSeconds' => 1_795_000_000,
+        'expiryTimeSeconds' => self::GOOGLE_NOW + 3600,
         'versionCode' => 88,
         'sha256' => '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
     ];
@@ -914,6 +915,53 @@ final class ListingsTest extends TestCase
         }
 
         $this->assertSame(['POST', 'PATCH'], $this->googleMethods($transport->requests()));
+    }
+
+    public function testGoogleListingIntoExpiredUploadEditThrowsNotFoundWithoutWriting(): void
+    {
+        $transport = new Transport();
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [Listing::FIELD_NAME => 'Example Pro']);
+
+        try {
+            $this->googleStore($transport)->listing($listing, [...self::GOOGLE_UPLOADED, 'expiryTimeSeconds' => self::GOOGLE_NOW]);
+            $this->fail('An expired upload edit must throw NotFound');
+        } catch (NotFound $notFound) {
+            $this->assertSame(Store\Google::EDIT_EXPIRED, $notFound->getIssues()[0]->code);
+        }
+
+        $this->assertSame([], $transport->requests());
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function googleClosedEdits(): array
+    {
+        return [
+            'deleted edit' => ['Google/error-edit-not-found', 404],
+            'expired edit' => ['Google/error-edit-expired', 400],
+        ];
+    }
+
+    #[DataProvider('googleClosedEdits')]
+    public function testGoogleListingIntoClosedUploadEditThrowsNotFoundWithoutOwnEdit(string $fixture, int $status): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture($fixture, $status),
+            Transport::fixture($fixture, $status),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [Listing::FIELD_NAME => 'Example Pro']);
+
+        try {
+            $this->googleStore($transport)->listing($listing, self::GOOGLE_UPLOADED);
+            $this->fail('A closed upload edit must throw NotFound');
+        } catch (NotFound) {
+        }
+
+        $this->assertSame([self::GOOGLE_TOKEN, self::GOOGLE_LISTING, self::GOOGLE_LISTING], $this->googleUris($transport->requests()));
     }
 
     public function testGoogleListingWithoutOpenUploadEditCommitsOwnEdit(): void
