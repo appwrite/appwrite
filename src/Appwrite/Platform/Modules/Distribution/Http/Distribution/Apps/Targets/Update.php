@@ -14,6 +14,7 @@ use Appwrite\Platform\Action;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -56,7 +57,7 @@ class Update extends Action
                 group: 'targets',
                 name: 'updateTarget',
                 description: <<<EOT
-                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change. Turning on automatic submissions to the production track needs both `automatic` and `track` in the same request, so a change to one of them never starts production releases by itself.
+                Update a target by its unique ID. Only the parameters you pass are changed. Pass an empty connection or signing identity ID to detach it. The platform cannot change. Turning on automatic submissions to the production track needs both `automatic` and `track` in the same request, so a change to one of them never starts production releases by itself, and the `distribution.submissions.write` scope.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -82,6 +83,7 @@ class Update extends Action
             ->param('configuration', null, new Nullable(new JSON()), 'Platform build settings as an object of strings. Replaces the current settings. Allowed keys: ' . \implode(', ', Create::CONFIGURATION_KEYS) . '.', true)
             ->param('specification', null, new Nullable(new WhiteList(['', ...\array_keys(Config::getParam('distribution')['specifications'])], true)), 'Build specification key. Pass an empty string to use the instance default.', true)
             ->param('timeout', null, new Nullable(new Range(0, (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', '3600'))), 'Build timeout in seconds. Use 0 for the instance default. Cannot exceed the instance limit.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
@@ -107,6 +109,7 @@ class Update extends Action
         array|string|null $configuration,
         ?string $specification,
         ?int $timeout,
+        Request $request,
         Response $response,
         Database $dbForProject,
         Event $queueForEvents,
@@ -141,6 +144,10 @@ class Update extends Action
         }
 
         $this->assertApproval($automatic, $track, $target);
+
+        if (!\is_null($automatic) || !\is_null($track)) {
+            $this->assertRelease($automatic ?? (bool) $target->getAttribute('automatic', false), $track ?? (string) $target->getAttribute('track', ''), $request);
+        }
 
         if (!\is_null($timeout)) {
             $this->assertTimeout($timeout, $distributionBuilds);
@@ -222,6 +229,15 @@ class Update extends Action
         }
 
         return $signingIdentity;
+    }
+
+    private function assertRelease(bool $automatic, string $track, Request $request): void
+    {
+        if (!$automatic || $track !== Release::TRACK_PRODUCTION || \in_array(Create::SCOPE_SUBMISSIONS, $request->getScopes(), true)) {
+            return;
+        }
+
+        throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Automatic submissions to the production track need the ' . Create::SCOPE_SUBMISSIONS . ' scope.');
     }
 
     private function assertApproval(?bool $automatic, ?string $track, Document $target): void
