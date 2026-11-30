@@ -154,7 +154,12 @@ class Webhooks extends Action
         $rawUrl = $webhook->getAttribute('url');
 
         $signatureKey = $webhook->getAttribute('signatureKey');
+        // Deprecated: kept so existing receivers keep verifying. Use the SHA-256 signature below.
         $signature = base64_encode(hash_hmac('sha1', $rawUrl . $payload, $signatureKey, true));
+        // The timestamp is signed, so a receiver can reject a stale or replayed delivery.
+        // It is created per attempt, so a retry gets a fresh timestamp and signature.
+        $timestamp = (string) \time();
+        $signature256 = 'sha256=' . \hash_hmac('sha256', $timestamp . '.' . $payload, $signatureKey);
         $httpUser = $webhook->getAttribute('httpUser');
         $httpPass = $webhook->getAttribute('httpPass');
 
@@ -181,7 +186,9 @@ class Webhooks extends Action
                     'X-' . APP_NAME . '-Webhook-Name' => $this->stripControlCharacters((string) $webhook->getAttribute('name', '')),
                     'X-' . APP_NAME . '-Webhook-User-Id' => $user->getId(),
                     'X-' . APP_NAME . '-Webhook-Project-Id' => $project->getId(),
+                    'X-' . APP_NAME . '-Webhook-Timestamp' => $timestamp,
                     'X-' . APP_NAME . '-Webhook-Signature' => $signature,
+                    'X-' . APP_NAME . '-Webhook-Signature-256' => $signature256,
                 ],
             );
 
