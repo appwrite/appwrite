@@ -34,5 +34,7 @@ utopia-emails.workspace = true
 utopia-image = { workspace = true, features = ["libwebp", "libheif"] }
 utopia-locale.workspace = true
 utopia-query.workspace = true
+# Without `async`: the extension waits through PHP's `sleep()`, so it needs no Tokio.
+utopia-system = { workspace = true, default-features = false }
 utopia-user-agent.workspace = true
 utopia-validators.workspace = true

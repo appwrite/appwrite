@@ -8,12 +8,19 @@ license.workspace = true
 repository = "https://github.com/utopia-rs/system"
 publish.workspace = true
 
+[features]
+default = ["async"]
+# `Machine` waits between two samples on utopia-async's timer (Tokio). Without it,
+# `Machine` blocks the thread instead, and a caller with its own way to wait (the
+# PHP extension, through PHP's `sleep()`) plugs in a `Host` that does.
+async = ["dep:utopia-async"]
+
 [dependencies]
 indexmap.workspace = true
 php-std.workspace = true
 rustix.workspace = true
 thiserror.workspace = true
-utopia-async.workspace = true
+utopia-async = { workspace = true, optional = true }
 
 [package.metadata.utopia]
 category = "platform"
