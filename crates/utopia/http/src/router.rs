@@ -107,7 +107,7 @@ impl<T> Router<T> {
     ///
     /// PHP: `preparePath($path)`. Positions are recorded even when
     /// registration then fails, as PHP does.
-    pub fn prepare(&mut self, path: &str) -> (String, IndexMap<String, usize>) {
+    fn prepare(&mut self, path: &str) -> (String, IndexMap<String, usize>) {
         let mut template = String::with_capacity(path.len());
         let mut params = IndexMap::new();
         // array_filter drops '' and '0' segments.
@@ -260,11 +260,15 @@ impl<T> Router<T> {
         };
         let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
         let length = parts.len() as i64 - 1;
-        // Registration keeps params within MAX_POSITIONS segments, so the mask fits.
-        let positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
+        // Registration keeps params within MAX_POSITIONS segments, so the mask fits; should
+        // that ever not hold, only the static template is tried rather than ~2^64 of them.
+        let mut positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
+        if positions.len() > MAX_POSITIONS {
+            positions.clear();
+        }
         let mut template = String::with_capacity(path.len() + 8);
         // Every subset of `positions`, in the order PHP's combinations() yields them.
-        let combinations: u64 = 1u64.checked_shl(positions.len() as u32).unwrap_or(u64::MAX);
+        let combinations: u64 = 1u64 << positions.len();
         let mut mask: u64 = 0;
         loop {
             template.clear();
