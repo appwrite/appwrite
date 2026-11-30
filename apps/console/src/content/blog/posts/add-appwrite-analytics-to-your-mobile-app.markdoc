@@ -8,7 +8,6 @@ timeToRead: 8
 author: atharva
 category: tutorials
 featured: false
-draft: true
 faqs:
   - question: "How do I add analytics to a mobile app with Appwrite?"
     answer: "Register your app's package name or bundle ID under Apps in your Appwrite project, create an analytics property with the Mobile type, and install the Appwrite SDK for your platform. Then create a Tracking instance with your property ID, call start() when the app launches, and send a screen view each time a screen opens."

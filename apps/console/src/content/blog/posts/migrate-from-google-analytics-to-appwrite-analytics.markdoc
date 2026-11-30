@@ -8,7 +8,6 @@ timeToRead: 6
 author: atharva
 category: tutorials
 featured: false
-draft: true
 faqs:
   - question: "Can Appwrite Analytics import historical data from Google Analytics 4?"
     answer: "No, Appwrite Analytics cannot import historical data from Google Analytics 4 today. Run both tools side by side for a few weeks and export key GA4 reports as PDF, CSV, or Google Sheets before removing the Google tag."

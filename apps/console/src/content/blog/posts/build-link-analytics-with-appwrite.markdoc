@@ -8,7 +8,6 @@ timeToRead: 5
 author: atharva
 category: tutorials
 featured: false
-draft: true
 faqs:
   - question: "How does the redirect Function get the visitor's IP address and user agent?"
     answer: "Appwrite sets the x-appwrite-client-ip header to the visitor's IP and replaces any value the client sent. The user-agent and referer headers arrive on req.headers, and the Function forwards all three to createEvent."

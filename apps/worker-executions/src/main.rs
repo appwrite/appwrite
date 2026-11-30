@@ -34,12 +34,10 @@ use opentelemetry::KeyValue;
 use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
-use reqwest::StatusCode;
 use tokio::signal::unix::{SignalKind, signal};
+use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
-use utopia_dsn::Dsn;
 use utopia_query::Value;
-use utopia_query::builder::{ClickHouse as Builder, Format};
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
@@ -58,11 +56,6 @@ const MOST_MESSAGES: usize = 2_500;
 const MOST_ROWS: usize = 2_500;
 /// Nor one with this many bytes of documents, which carry an execution's logs and errors.
 const MOST_BYTES: usize = 16 << 20;
-/// The PHP store's HTTP timeout is 3 s per connection; a batch gets longer.
-const INSERT_TIMEOUT: Duration = Duration::from_secs(30);
-/// How long an idle ClickHouse connection is kept for reuse. Under the server's keep-alive
-/// timeout, so an insert is never sent on a connection ClickHouse has just closed.
-const IDLE: Duration = Duration::from_secs(5);
 /// The span of an insert, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.executions";
 
@@ -195,7 +188,10 @@ fn cause(error: &dyn Error) -> String {
 }
 
 async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
-    let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())?;
+    let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())
+        .map_err(|error| error.to_string())?
+        // Written at once rather than through ClickHouse's insert buffer: the batch already is the buffer.
+        .with_setting("async_insert", "0");
     let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name).await.map_err(|error| cause(&error))?;
     let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
     Ok((clickhouse, worker, terminate))
@@ -260,26 +256,28 @@ impl Batch for Inserts<'_> {
     /// Writes every row in one insert. When ClickHouse refused the rows themselves, writes each
     /// message on its own instead, so only the one holding the bad row fails.
     async fn flush(self) -> Flushed {
+        let table = format!("{}.{TABLE}", self.clickhouse.database());
         let insert = span(self.config, ACTION);
         insert
             .set("message.count", self.held.len() as i64)
             .set("executions.count", self.rows as i64)
             .set("message.attempt", self.attempt);
-        let result = self.clickhouse.insert(self.held.iter().flatten().cloned()).await;
-        insert.finish_with(None, result.as_ref().err().map(InsertFailure::span));
+        let result =
+            self.clickhouse.insert(&table, self.held.iter().flatten().cloned().map(Value::Array), Vec::new()).await;
+        insert.finish_with(None, result.as_ref().err().map(span_failure));
         match result {
             Ok(()) => Ok(Vec::new()),
             // A batch of one already is its message on its own.
-            Err(failure) if !failure.refused || self.held.len() == 1 => Err(failure.outcome()),
+            Err(error) if !refused(&error) || self.held.len() == 1 => Err(outcome(&error)),
             Err(_) => {
                 let mut failed = Vec::new();
                 for (index, rows) in self.held.into_iter().enumerate() {
                     let alone = span(self.config, ACTION);
                     alone.set("message.count", 1).set("message.attempt", self.attempt);
-                    let result = self.clickhouse.insert(rows).await;
-                    alone.finish_with(None, result.as_ref().err().map(InsertFailure::span));
-                    if let Err(failure) = result {
-                        failed.push((index, failure.outcome()));
+                    let result = self.clickhouse.insert(&table, rows.into_iter().map(Value::Array), Vec::new()).await;
+                    alone.finish_with(None, result.as_ref().err().map(span_failure));
+                    if let Err(error) = result {
+                        failed.push((index, outcome(&error)));
                     }
                 }
                 Ok(failed)
@@ -293,105 +291,19 @@ fn attempt(delivery: &Delivery) -> i64 {
     delivery.attempts as i64 + 1
 }
 
-/// Why an insert failed, with its type for the span's `error.type`.
-struct InsertFailure {
-    kind: &'static str,
-    message: String,
-    /// ClickHouse refused the rows themselves (HTTP 400): the same rows fail however often
-    /// they are sent.
-    refused: bool,
+/// ClickHouse refused the rows themselves (HTTP 400 or a query build failure): the same rows fail
+/// however often they are sent.
+fn refused(error: &ClickHouseError) -> bool {
+    error.is_bad_request() || matches!(error, ClickHouseError::Query(_))
 }
 
-impl InsertFailure {
-    fn new(kind: &'static str, message: String) -> Self {
-        Self { kind, message, refused: false }
-    }
-
-    fn span(&self) -> Failure {
-        Failure::new(self.kind, self.message.clone())
-    }
-
-    /// Refused rows are dead-lettered, since no retry changes them. Anything else is retried.
-    fn outcome(&self) -> utopia_queue::Failure {
-        if self.refused { utopia_queue::Failure::Permanent } else { utopia_queue::Failure::Retry }
-    }
+fn span_failure(error: &ClickHouseError) -> Failure {
+    Failure::new(error.kind(), error.to_string())
 }
 
-struct ClickHouse {
-    http: reqwest::Client,
-    url: String,
-    user: String,
-    password: String,
-    database: String,
-}
-
-impl ClickHouse {
-    /// What `Store::connect()` reads from the same DSN: the scheme is ignored, and `secure=true`
-    /// means https.
-    fn from_dsn(dsn: &str) -> Result<Self, String> {
-        let dsn = Dsn::parse(dsn).map_err(|error| format!("Invalid execution ClickHouse DSN: {error}"))?;
-        let text = |value: Option<&[u8]>| String::from_utf8_lossy(value.unwrap_or_default()).into_owned();
-        let secure = dsn.param("secure").ok().flatten().is_some_and(|value| value.eq_ignore_ascii_case(b"true"));
-        let database = match text(Some(dsn.path())).trim_start_matches('/') {
-            "" => "default".to_string(),
-            database => database.to_string(),
-        };
-        // `Store::identifier()`: /^[A-Za-z_][A-Za-z0-9_]*$/.
-        if database.starts_with(|first: char| first.is_ascii_digit())
-            || !database.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-        {
-            return Err(format!("Invalid ClickHouse identifier: {database}"));
-        }
-        // ClickHouse over https: reqwest is built without a provider of its own.
-        let _ = rustls::crypto::ring::default_provider().install_default();
-
-        Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(INSERT_TIMEOUT)
-                .pool_idle_timeout(IDLE)
-                .build()
-                .map_err(|error| cause(&error))?,
-            url: format!("{}://{}:{}/", if secure { "https" } else { "http" }, dsn.host(), dsn.port().unwrap_or(8123)),
-            user: match text(dsn.user()) {
-                user if user.is_empty() => "default".to_string(),
-                user => user,
-            },
-            password: text(dsn.password()),
-            database,
-        })
-    }
-
-    /// One `INSERT … FORMAT JSONEachRow` of every row, its columns the rows' keys, written at
-    /// once rather than through ClickHouse's insert buffer: the batch already is the buffer.
-    async fn insert(&self, rows: impl IntoIterator<Item = Row>) -> Result<(), InsertFailure> {
-        let insert = Builder::new()
-            .from(format!("{}.{TABLE}", self.database), "")
-            .bulk_insert(Format::JSONEachRow, rows.into_iter().map(Value::Array), Vec::new())
-            .map_err(|error| InsertFailure {
-                refused: true,
-                ..InsertFailure::new("utopia_query::Error", error.to_string())
-            })?;
-        let response = self
-            .http
-            .post(&self.url)
-            .query(&[("query", insert.query.as_str()), ("async_insert", "0")])
-            .header("Content-Type", "application/x-ndjson")
-            .header("X-ClickHouse-Database", &self.database)
-            .header("X-ClickHouse-User", &self.user)
-            .header("X-ClickHouse-Key", &self.password)
-            .body(insert.body.unwrap_or_default())
-            .send()
-            .await
-            .map_err(|error| InsertFailure::new("reqwest::Error", cause(&error)))?;
-        let status = response.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        Err(InsertFailure {
-            refused: status == StatusCode::BAD_REQUEST,
-            ..InsertFailure::new("ClickHouse", format!("HTTP {status}: {}", response.text().await.unwrap_or_default()))
-        })
-    }
+/// Refused rows are dead-lettered, since no retry changes them. Anything else is retried.
+fn outcome(error: &ClickHouseError) -> utopia_queue::Failure {
+    if refused(error) { utopia_queue::Failure::Permanent } else { utopia_queue::Failure::Retry }
 }
 
 #[cfg(test)]

@@ -54,6 +54,8 @@ interface CreateAlertProps {
   initial?: Partial<RuleForm>
   /** What the new monitor checks when the form opens; usage by default. */
   initialType?: 'usage' | ProbeType
+  /** Fields a shortcut fills in when the form opens on a synthetic check. */
+  initialProbe?: Partial<ProbeForm>
 }
 
 export function CreateMonitor({
@@ -62,6 +64,7 @@ export function CreateMonitor({
   projectId,
   initial,
   initialType = 'usage',
+  initialProbe,
 }: CreateAlertProps) {
   const t = useT()
   const { isCloud } = useConsoleProfile()
@@ -95,10 +98,14 @@ export function CreateMonitor({
         : initialType
     setType(start)
     setForm({ ...emptyRuleForm(), ...initial })
-    setProbe(emptyProbeForm(start === 'usage' ? 'http' : start))
+    setProbe(
+      start === 'usage'
+        ? emptyProbeForm('http')
+        : { ...emptyProbeForm(start), ...initialProbe },
+    )
     // Only when the form opens; the cap may load later without resetting typed fields.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initial, initialType])
+  }, [open, initial, initialType, initialProbe])
 
   useEffect(() => {
     // A plan that loads after the form opened can still take synthetic checks away.
