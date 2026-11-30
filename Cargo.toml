@@ -10,7 +10,7 @@
 #                           packages/<name>, so PHP runs the Rust implementation.
 [workspace]
 resolver = "3"
-members = ["crates/utopia/*", "crates/tools/*", "crates/extension"]
+members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,8 +23,12 @@ publish = true
 
 [workspace.dependencies]
 # The version is what a published crate asks crates.io for; this checkout uses the path.
+# Appwrite's Rust services (crates/appwrite), not published.
+appwrite-core = { path = "crates/appwrite/core" }
+appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
+utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.1.0" }
@@ -36,11 +40,14 @@ utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
 utopia-emails = { path = "crates/utopia/emails", version = "0.1.0" }
 utopia-dsn = { path = "crates/utopia/dsn", version = "0.1.0" }
+utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
 utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
+utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
 utopia-validators = { path = "crates/utopia/validators", version = "0.1.0" }
@@ -178,6 +185,24 @@ webpki-roots = "1"
 base64 = "0.22"
 time = "0.3"
 tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
+
+# AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
+# writes with OpenSSL.
+aes-gcm = "0.10"
+# HMAC for appwrite-core's JWTs and utopia-abuse's keys.
+hmac = "0.12"
+# Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
+brotli = { version = "9", default-features = false, features = ["std"] }
+# Logging for the appwrite-rust server.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+
+# utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
+# num-integer, openssl) and passkeys' P-256 signatures (p256).
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+num-integer = { version = "0.1", default-features = false, features = ["std"] }
+openssl = "0.10"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 
 # No `panic = "abort"`: ext-php-rs catches a panic in a method and throws it
 # as a PHP `Error`; aborting would take the Swoole worker down instead.
