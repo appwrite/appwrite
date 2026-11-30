@@ -281,6 +281,17 @@ trait SigningBase
         $this->assertSame(400, $rotated['headers']['status-code']);
         $this->assertSame('distribution_signing_identity_invalid', $rotated['body']['type']);
 
+        $renamedAndRotated = $this->client->call(Client::METHOD_PATCH, $path, $this->headers(), [
+            'name' => 'Rotated keystore',
+            'rotate' => true,
+        ]);
+
+        $this->assertSame(400, $renamedAndRotated['headers']['status-code']);
+        $this->assertSame('distribution_signing_identity_invalid', $renamedAndRotated['body']['type']);
+
+        $unchanged = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertSame('Renamed keystore', $unchanged['body']['name']);
+
         $empty = $this->client->call(Client::METHOD_PATCH, $path, $this->headers());
 
         $this->assertSame(400, $empty['headers']['status-code']);
