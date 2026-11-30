@@ -844,7 +844,7 @@ jobs:
 
       - name: Pull images
         timeout-minutes: 10
-        uses: ./.github/actions/images
+        uses: $/.github/actions/images
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
           token: ${{ secrets.DOCKERHUB_TOKEN }}
