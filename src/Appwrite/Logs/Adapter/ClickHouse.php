@@ -309,7 +309,7 @@ class ClickHouse extends Adapter
     }
 
     /**
-     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, region: string, time: string, total: int, stderr: int}>
+     * @return list<array{projectId: string, resourceType: string, resourceId: string, resourceInternalId: string, deploymentId: string, region: string, time: string, total: int, stderr: int}>
      */
     public function volume(string $from, string $to, int $interval): array
     {
