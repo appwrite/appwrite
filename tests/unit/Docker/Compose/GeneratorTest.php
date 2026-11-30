@@ -186,17 +186,15 @@ final class GeneratorTest extends TestCase
     }
 
     /**
-     * @return array<string, array{0: array<string, mixed>}>
+     * @return \Iterator<string, array{array<string, mixed>}>
      */
-    public static function installations(): array
+    public static function installations(): \Iterator
     {
-        return [
-            'postgresql combined' => [['database' => 'postgresql', 'topology' => 'combined']],
-            'mariadb combined' => [['database' => 'mariadb', 'topology' => 'combined']],
-            'mongodb combined' => [['database' => 'mongodb', 'topology' => 'combined']],
-            'postgresql separate' => [['database' => 'postgresql', 'topology' => 'separate']],
-            'local' => [['version' => 'local', 'hostPath' => '/tmp/appwrite']],
-        ];
+        yield 'postgresql combined' => [['database' => 'postgresql', 'topology' => 'combined']];
+        yield 'mariadb combined' => [['database' => 'mariadb', 'topology' => 'combined']];
+        yield 'mongodb combined' => [['database' => 'mongodb', 'topology' => 'combined']];
+        yield 'postgresql separate' => [['database' => 'postgresql', 'topology' => 'separate']];
+        yield 'local' => [['version' => 'local', 'hostPath' => '/tmp/appwrite']];
     }
 
     /**
