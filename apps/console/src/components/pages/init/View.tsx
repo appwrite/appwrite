@@ -253,7 +253,7 @@ function InitPageContent({
                   const card = isLaunchEventDayLocked(day) ? (
                     <LockedDayDetailCard
                       day={day}
-                      eventStartDate={event.startDate}
+                      event={event}
                       currentDay={event.currentDay}
                     />
                   ) : (

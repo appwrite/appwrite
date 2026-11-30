@@ -77,6 +77,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "introducing-appwrite-videos",
+    "href": "/blog/post/introducing-appwrite-videos",
+    "title": "Introducing Appwrite Videos: adaptive video streaming",
+    "description": "Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with encoding profiles, captions, thumbnails, and an embeddable player.",
+    "date": "2026-12-01",
+    "lastUpdated": "2026-12-01",
+    "timeToRead": 6,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "add-appwrite-analytics-to-your-mobile-app",
     "href": "/blog/post/add-appwrite-analytics-to-your-mobile-app",
     "title": "How to add Appwrite Analytics to your mobile app",
@@ -87,7 +102,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/add-appwrite-analytics-to-your-mobile-app/cover.avif",
     "hasCover": true
   },
@@ -102,7 +116,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/add-appwrite-analytics-to-your-website/cover.avif",
     "hasCover": true
   },
@@ -117,8 +130,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "ai, products",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/ai-crawlers-assistants-referrals-appwrite-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "build-link-analytics-with-appwrite",
+    "href": "/blog/post/build-link-analytics-with-appwrite",
+    "title": "Build link analytics like Bitly or Dub with Appwrite",
+    "description": "Build per-link click analytics like Bitly or Dub with Appwrite. Track every click, see where it came from, and show each customer the stats for their own links.",
+    "date": "2026-11-30",
+    "lastUpdated": "2026-11-30",
+    "timeToRead": 5,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/build-link-analytics-with-appwrite/cover.avif",
     "hasCover": true
   },
   {
@@ -132,7 +158,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "products",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/how-cookieless-analytics-works-in-appwrite/cover.avif",
     "hasCover": true
   },
@@ -147,8 +172,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "damodar-lohani",
     "category": "announcements",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/introducing-appwrite-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "migrate-from-google-analytics-to-appwrite-analytics",
+    "href": "/blog/post/migrate-from-google-analytics-to-appwrite-analytics",
+    "title": "How to migrate from Google Analytics 4 to Appwrite Analytics",
+    "description": "Move from Google Analytics 4 to Appwrite Analytics, step by step. Keep your custom events and campaign links, and get cookieless tracking with bot and AI traffic labeled on one dashboard.",
+    "date": "2026-11-30",
+    "lastUpdated": "2026-11-30",
+    "timeToRead": 6,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/migrate-from-google-analytics-to-appwrite-analytics/cover.avif",
     "hasCover": true
   },
   {
@@ -162,7 +200,6 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "atharva",
     "category": "tutorials",
     "featured": false,
-    "draft": true,
     "cover": "/images/blog/track-ai-agent-models-tools-appwrite-analytics/cover.avif",
     "hasCover": true
   },

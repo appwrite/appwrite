@@ -11,7 +11,8 @@ use async_nats::jetstream::stream::{self, ConsumerErrorKind, DiscardPolicy, Rete
 use async_nats::jetstream::{Context, ErrorCode};
 use utopia_dsn::Dsn;
 
-use crate::{CONSUMER, Error, Result, SPARE_DELIVERY, nats, token};
+use crate::nats::{CONSUMER, SPARE_DELIVERY, nats, token};
+use crate::{Error, Result};
 
 /// Stream metadata naming the queue that owns a stream (`Broker\Nats::METADATA_IDENTITY`).
 const IDENTITY: &str = "utopia_queue_identity";

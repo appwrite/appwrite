@@ -16,60 +16,91 @@ use Utopia\Psr7\Stream;
 
 final class StoreTest extends TestCase
 {
-    public function testCreatesExecutionSnapshot(): void
+    public function testDeleteWritesATombstoneThatOutlivesTheExecution(): void
     {
         $client = new CapturingClient();
         $store = $this->store($client);
 
-        $store->create('project', new Document([
+        $store->delete('project', new Document([
             '$id' => 'execution',
             '$sequence' => 42,
-            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
-            '$updatedAt' => '2026-08-25T10:00:00.000+00:00',
+            '$createdAt' => '2020-08-25T10:00:00.000+00:00',
+            '$updatedAt' => '2020-08-25T10:00:01.000+00:00',
             '$permissions' => ['read("user:abc")'],
             'resourceInternalId' => '10',
             'resourceId' => 'function',
             'resourceType' => 'functions',
-            'status' => 'waiting',
+            'status' => 'completed',
+            'logs' => 'done',
         ]));
 
         $request = $client->requests[0];
         $this->assertStringContainsString('INSERT+INTO+%60appwrite%60.%60executions%60', (string) $request->getUri());
+        \parse_str($request->getUri()->getQuery(), $parameters);
+        $this->assertSame('0', $parameters['async_insert'] ?? null);
         $row = \json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('project', $row['projectId']);
         $this->assertSame('execution', $row['id']);
         $this->assertSame(['user:abc'], $row['readRoles']);
-        $this->assertSame('waiting', $row['status']);
-        $this->assertSame(0, $row['deleted']);
+        $this->assertSame(1, $row['deleted']);
         $this->assertSame(42, $row['sequence']);
-        $this->assertGreaterThan(0, $row['version']);
-        $this->assertSame('2026-09-08 10:00:00.000', $row['expiresAt']);
+        $this->assertStringContainsString('"logs":"done"', (string) $row['document']);
+        // Kept for the retention from now, not from its creation, so it outlives every snapshot.
+        $this->assertGreaterThan(\date('Y-m-d H:i:s', \time() + 1_209_600 - 60), $row['expiresAt']);
     }
 
-    public function testUpdatesAndDeletesWithNewSnapshots(): void
+
+
+    public function testUpsertManyWritesEveryExecutionInOneInsert(): void
+    {
+        $client = new CapturingClient();
+        $store = $this->store($client);
+
+        $store->upsertMany('project', [
+            new Document(['$id' => 'first', '$createdAt' => '2026-08-25T10:00:00.000+00:00', 'resourceInternalId' => '11', 'resourceType' => 'functions', 'status' => 'completed']),
+            new Document(['$id' => 'second', '$createdAt' => '2026-08-25T10:00:00.000+00:00', 'resourceInternalId' => '11', 'resourceType' => 'functions', 'status' => 'failed']),
+        ]);
+        $store->upsertMany('project', []);
+
+        $this->assertCount(1, $client->requests);
+        \parse_str($client->requests[0]->getUri()->getQuery(), $parameters);
+        $this->assertSame('0', $parameters['async_insert'] ?? null);
+        $rows = \array_map(
+            fn (string $line) => \json_decode($line, true, flags: JSON_THROW_ON_ERROR),
+            \array_values(\array_filter(\explode("\n", (string) $client->requests[0]->getBody())))
+        );
+        $this->assertSame(['first', 'second'], \array_column($rows, 'id'));
+        $this->assertSame(['11', '11'], \array_column($rows, 'resourceInternalId'));
+        $this->assertSame([0, 0], \array_column($rows, 'deleted'));
+        // A live snapshot is kept for the retention from its creation.
+        $this->assertSame(['2026-09-08 10:00:00.000', '2026-09-08 10:00:00.000'], \array_column($rows, 'expiresAt'));
+    }
+
+    public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
     {
         $client = new CapturingClient();
         $store = $this->store($client);
         $execution = new Document([
             '$id' => 'execution',
-            '$createdAt' => '2020-08-25T10:00:00.000+00:00',
-            '$updatedAt' => '2020-08-25T10:00:01.000+00:00',
-            'resourceInternalId' => '10',
-            'resourceType' => 'sites',
-            'status' => 'completed',
-            'logs' => 'done',
+            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
+            'status' => 'waiting',
         ]);
 
-        $store->update('project', $execution);
+        $store->upsertMany('project', [$execution]);
+        $execution->setAttribute('status', 'completed');
+        $store->upsertMany('project', [$execution]);
+        $execution->setAttribute('status', 'waiting');
+        $store->upsertMany('project', [$execution]);
         $store->delete('project', $execution);
 
-        $updated = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $deleted = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $this->assertSame(0, $updated['deleted']);
-        $this->assertSame(1, $deleted['deleted']);
-        $this->assertGreaterThan($updated['version'], $deleted['version']);
-        $this->assertGreaterThan($updated['expiresAt'], $deleted['expiresAt']);
-        $this->assertStringContainsString('"logs":"done"', (string) $updated['document']);
+        [$waiting, $completed, $lateWaiting, $deleted] = \array_map(
+            fn ($request) => \json_decode((string) $request->getBody(), true, flags: JSON_THROW_ON_ERROR),
+            $client->requests
+        );
+
+        $this->assertGreaterThan($waiting['version'], $completed['version']);
+        $this->assertGreaterThan($lateWaiting['version'], $completed['version']);
+        $this->assertGreaterThan($completed['version'], $deleted['version']);
     }
 
     public function testGetsLatestAuthorizedExecution(): void
@@ -126,11 +157,18 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('ORDER BY createdAt DESC, sequence DESC, id DESC', $find);
         $this->assertStringContainsString('LIMIT {param0:Int64}', $find);
         $this->assertStringContainsString('name="param_param0"', $find);
-        $this->assertStringContainsString('least(count()', (string) $client->requests[1]->getBody());
-        $this->assertStringNotContainsString('source.id IN (SELECT id', $find);
+        $count = (string) $client->requests[1]->getBody();
+        $this->assertStringContainsString('least(count()', $count);
+        foreach ([$find, $count] as $body) {
+            // Lists and counts read the latest snapshots with FINAL instead of
+            // grouping every version of every execution, document included.
+            $this->assertStringContainsString('FROM `appwrite`.`executions` FINAL WHERE (projectId = {projectId:String} AND deleted = 0', $body);
+            $this->assertStringNotContainsString('argMax(', $body);
+            $this->assertStringNotContainsString('GROUP BY', $body);
+        }
     }
 
-    public function testCreatedAtWindowNarrowsAggregationToMatchingExecutions(): void
+    public function testListFiltersApplyToTheLatestSnapshot(): void
     {
         $client = new CapturingClient([
             $this->jsonResponse([]),
@@ -150,17 +188,34 @@ final class StoreTest extends TestCase
 
         foreach ($client->requests as $request) {
             $body = (string) $request->getBody();
-            $this->assertStringContainsString('source.id IN (SELECT id FROM `appwrite`.`executions` WHERE projectId = {projectId:String}', $body);
-            // The window only picks candidate executions; versions are not
-            // filtered by it.
-            $this->assertStringNotContainsString('source.createdAt >=', $body);
-            $this->assertStringNotContainsString('source.createdAt <', $body);
+            // An execution finished by the functions worker carries a later
+            // createdAt on its later versions. With FINAL the window decides on
+            // the latest version, so no candidate subquery is needed.
+            $this->assertStringContainsString('FINAL WHERE (projectId = {projectId:String}', $body);
+            $this->assertStringContainsString('resourceInternalId IN', $body);
+            $this->assertStringContainsString('createdAt >=', $body);
+            $this->assertStringContainsString('createdAt <', $body);
+            $this->assertStringNotContainsString('SELECT id FROM', $body);
+            $this->assertStringNotContainsString('source.', $body);
         }
+    }
+
+    public function testGetStillResolvesTheLatestSnapshotPerId(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([])]);
+
+        $this->store($client)->get('project', 'execution');
+
+        // A single execution is looked up by id across resources, so it keeps
+        // argMax per id rather than FINAL per sorting key.
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('GROUP BY source.projectId, source.id', $body);
+        $this->assertStringNotContainsString('FINAL', $body);
     }
 
     public function testBulkDeleteUsesLatestSnapshots(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
+        $client = new CapturingClient([$this->jsonResponse([['id' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteByResource('project', '10', 'functions', '2026-08-01T00:00:00.000+00:00');
@@ -177,7 +232,7 @@ final class StoreTest extends TestCase
 
     public function testRetentionDeleteResolvesSnapshotsOnlyForLiveExecutions(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 2, 'last' => 'b']])]);
+        $client = new CapturingClient([$this->jsonResponse([['id' => 'b']])]);
         $store = $this->store($client);
 
         $store->deleteBefore('project', '2026-08-01T00:00:00.000+00:00');
@@ -197,35 +252,35 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('WHERE deleted = 0', $body);
     }
 
-    public function testBulkDeleteTombstonesInBatchesAfterTheLastId(): void
+    public function testBulkDeleteTombstonesEachRangeBetweenBoundaries(): void
     {
         $client = new CapturingClient([
-            $this->jsonResponse([['executions' => 1000, 'last' => 'e0999']]),
-            new Response(200),
-            $this->jsonResponse([['executions' => 3, 'last' => 'e1002']]),
+            $this->jsonResponse([['id' => 'e0999'], ['id' => 'e1999'], ['id' => 'e2002']]),
         ]);
         $store = $this->store($client);
 
         $store->deleteByResource('project', '10', 'functions');
 
-        // A full batch asks for the next one; a short batch is the last.
+        // One boundary lookup, then one insert per range.
         $this->assertCount(4, $client->requests);
-        $first = (string) $client->requests[0]->getBody();
-        $this->assertStringContainsString('SELECT count() AS executions, max(id) AS last', $first);
-        $this->assertStringContainsString('ORDER BY source.id LIMIT 1000', $first);
-        $this->assertStringNotContainsString('document', $first);
-        $this->assertStringNotContainsString('INSERT', $first);
+        $lookup = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('row_number() OVER (ORDER BY id) AS position', $lookup);
+        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = executions', $lookup);
+        $this->assertStringNotContainsString('document', $lookup);
+        $this->assertStringNotContainsString('INSERT', $lookup);
 
-        $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', (string) $client->requests[1]->getBody());
-        $this->assertSame('e0999', $this->param($client->requests[1], 'last'));
-        $this->assertSame('e0999', $this->param($client->requests[2], 'after'));
-        $this->assertSame('e1002', $this->param($client->requests[3], 'last'));
-        $this->assertSame('e0999', $this->param($client->requests[3], 'after'));
+        $ranges = [['', 'e0999'], ['e0999', 'e1999'], ['e1999', 'e2002']];
+        foreach ($ranges as $index => [$after, $last]) {
+            $insert = $client->requests[$index + 1];
+            $this->assertStringContainsString('INSERT INTO `appwrite`.`executions`', (string) $insert->getBody());
+            $this->assertSame($after, $this->param($insert, 'after'));
+            $this->assertSame($last, $this->param($insert, 'last'));
+        }
     }
 
     public function testBulkDeleteWritesNothingWhenNoExecutionIsLive(): void
     {
-        $client = new CapturingClient([$this->jsonResponse([['executions' => 0, 'last' => '']])]);
+        $client = new CapturingClient([$this->jsonResponse([])]);
 
         $this->store($client)->deleteProject('project');
 
@@ -260,32 +315,6 @@ final class StoreTest extends TestCase
         $this->assertNull($store->retentionCutoff('project', '42', 'functions', 100));
     }
 
-    public function testTerminalAndDeleteVersionsWinOverLatePendingWrites(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
-        $execution = new Document([
-            '$id' => 'execution',
-            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
-            'status' => 'waiting',
-        ]);
-
-        $store->upsert('project', $execution);
-        $execution->setAttribute('status', 'completed');
-        $store->upsert('project', $execution);
-        $execution->setAttribute('status', 'waiting');
-        $store->upsert('project', $execution);
-        $store->delete('project', $execution);
-
-        $waiting = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $completed = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $lateWaiting = \json_decode((string) $client->requests[2]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $deleted = \json_decode((string) $client->requests[3]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertGreaterThan($waiting['version'], $completed['version']);
-        $this->assertGreaterThan($lateWaiting['version'], $completed['version']);
-        $this->assertGreaterThan($completed['version'], $deleted['version']);
-    }
 
     public function testCursorUsesEveryOrderAndReversesCursorBeforeOrdering(): void
     {
@@ -382,58 +411,14 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('resourceInternalId', (string) $client->requests[1]->getBody());
     }
 
-    public function testAssignsSequenceFromCreatedAtWhenMissing(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
-        $createdAt = '2026-08-25T10:00:00.123456+00:00';
 
-        $store->create('project', new Document([
-            '$id' => 'execution-a',
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-b',
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-c',
-            '$createdAt' => '2026-08-25T10:00:01.000000+00:00',
-            '$updatedAt' => '2026-08-25T10:00:01.000000+00:00',
-            'status' => 'waiting',
-        ]));
-        $store->create('project', new Document([
-            '$id' => 'execution-d',
-            '$sequence' => 42,
-            '$createdAt' => $createdAt,
-            '$updatedAt' => $createdAt,
-            'status' => 'waiting',
-        ]));
-
-        $first = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $sameCreatedAt = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $later = \json_decode((string) $client->requests[2]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $preserved = \json_decode((string) $client->requests[3]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $document = \json_decode((string) $first['document'], true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertGreaterThan(0, $first['sequence']);
-        $this->assertSame($first['sequence'], $document['$sequence']);
-        $this->assertSame($first['sequence'], $sameCreatedAt['sequence']);
-        $this->assertNotSame($first['sequence'], $later['sequence']);
-        $this->assertSame(42, $preserved['sequence']);
-    }
-
-    public function testPersistsPublicIso8601Timestamps(): void
+    public function testTombstonesKeepPublicIso8601Timestamps(): void
     {
         $client = new CapturingClient();
         $store = $this->store($client);
         $stored = '2026-09-14 21:27:33.884';
 
-        $store->create('project', new Document([
+        $store->delete('project', new Document([
             '$id' => 'execution',
             '$createdAt' => $stored,
             '$updatedAt' => $stored,
@@ -452,21 +437,6 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-09-14 21:27:33.884', $row['updatedAt']);
     }
 
-    public function testFillsMissingTimestampsAsIso8601(): void
-    {
-        $client = new CapturingClient();
-        $this->store($client)->create('project', new Document([
-            '$id' => 'execution',
-            'resourceType' => 'functions',
-            'status' => 'completed',
-        ]));
-
-        $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
-        $document = \json_decode((string) $row['document'], true, flags: JSON_THROW_ON_ERROR);
-
-        $this->assertRfc3339($document['$createdAt']);
-        $this->assertRfc3339($document['$updatedAt']);
-    }
 
     public function testReadsStoredDbTimestampsAsIso8601(): void
     {
@@ -489,74 +459,8 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-09-14T21:27:33.884+00:00', $execution->getAttribute('scheduledAt'));
     }
 
-    public function testWritesBypassAsyncInsertBuffer(): void
-    {
-        $client = new CapturingClient();
-        $store = $this->store($client);
 
-        $store->upsertMany('project', [
-            new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'waiting']),
-            new Document(['$id' => 'second', 'resourceType' => 'functions', 'status' => 'completed']),
-        ]);
-        $store->delete('project', new Document(['$id' => 'first', 'resourceType' => 'functions']));
 
-        $this->assertCount(2, $client->requests);
-        foreach ($client->requests as $request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            $this->assertSame('0', $parameters['async_insert'] ?? null);
-        }
-    }
-
-    public function testInsertBufferWritesThroughAsyncInsert(): void
-    {
-        $client = new CapturingClient();
-        $store = new Store(
-            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
-            client: $client,
-            insertBuffer: 1500,
-        );
-
-        $store->upsert('project', new Document(['$id' => 'first', 'resourceType' => 'functions', 'status' => 'completed']));
-        $store->delete('project', new Document(['$id' => 'first', 'resourceType' => 'functions']));
-
-        $this->assertCount(2, $client->requests);
-        foreach ($client->requests as $request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            $this->assertSame('1', $parameters['async_insert'] ?? null);
-            // The write must not return before its rows are stored.
-            $this->assertSame('1', $parameters['wait_for_async_insert'] ?? null);
-            $this->assertSame('0', $parameters['async_insert_use_adaptive_busy_timeout'] ?? null);
-            $this->assertSame('1500', $parameters['async_insert_busy_timeout_max_ms'] ?? null);
-        }
-    }
-
-    public function testFirstSnapshotBypassesInsertBuffer(): void
-    {
-        $client = new CapturingClient();
-        $store = new Store(
-            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
-            client: $client,
-            insertBuffer: 500,
-        );
-
-        $store->upsert('project', new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']));
-        $store->upsert('project', new Document(['$id' => 'later', 'resourceType' => 'functions', 'status' => 'scheduled']));
-        $store->upsertMany('project', [
-            new Document(['$id' => 'queued', 'resourceType' => 'functions', 'status' => 'waiting']),
-            new Document(['$id' => 'done', 'resourceType' => 'functions', 'status' => 'completed']),
-        ]);
-
-        $this->assertCount(4, $client->requests);
-        $modes = \array_map(function ($request) {
-            \parse_str($request->getUri()->getQuery(), $parameters);
-            return $parameters['async_insert'] ?? null;
-        }, $client->requests);
-        // A mixed batch writes its first snapshots unbuffered and the rest buffered.
-        $this->assertSame(['0', '0', '0', '1'], $modes);
-        $this->assertStringContainsString('"queued"', (string) $client->requests[2]->getBody());
-        $this->assertStringNotContainsString('"done"', (string) $client->requests[2]->getBody());
-        $this->assertStringContainsString('"done"', (string) $client->requests[3]->getBody());
-    }
 
     public function testWriteFailuresPropagate(): void
     {
@@ -571,7 +475,7 @@ final class StoreTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('ClickHouse execution insert failed');
 
-        $store->create('project', $execution);
+        $store->delete('project', $execution);
     }
 
     public function testDeleteFailuresPropagate(): void
@@ -596,13 +500,6 @@ final class StoreTest extends TestCase
             dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
             client: $client,
         );
-    }
-
-    private function assertRfc3339(string $value): void
-    {
-        $parsed = \DateTimeImmutable::createFromFormat(\DateTimeInterface::RFC3339_EXTENDED, $value);
-        $this->assertInstanceOf(\DateTimeImmutable::class, $parsed, $value);
-        $this->assertSame($parsed->format(\DateTimeInterface::RFC3339_EXTENDED), $value);
     }
 
     private function param(RequestInterface $request, string $name): ?string

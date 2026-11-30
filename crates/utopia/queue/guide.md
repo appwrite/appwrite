@@ -1,8 +1,8 @@
-A worker in Rust takes messages from the same NATS JetStream queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` does. A queue can move to Rust one replica at a time. This guide covers the common tasks.
+A worker in Rust takes messages from the same NATS JetStream or Redis queue as the `utopia-php/queue` workers, at the same time, and settles them the way `Broker\Nats` or `Broker\Redis` does. A queue can move to Rust one replica at a time. This guide covers the common tasks.
 
 ## Consume a queue
 
-Connect with the queue's `nats://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
+Connect with the queue's `nats://` or `redis://` DSN, name the queue, and give `consume` a handler. Each call gets one message: `Ok` commits it, and an `Err` rejects it, to come back on the queue's backoff. Up to `concurrency` calls run at once, and a message is held from when it arrives until it is settled, so it does not go back to another worker meanwhile. Once `stop` completes, `consume` lets the running calls finish, settles their messages and returns.
 
 ```
 use utopia_queue::{Consume, Delivery, Worker};

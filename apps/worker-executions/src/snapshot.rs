@@ -1,9 +1,9 @@
-//! The rows `Appwrite\Execution\Store` writes for a message on the executions queue.
+//! The rows a message on the executions queue writes, as `Appwrite\Execution\Store` reads them.
 //!
-//! Each function names the PHP it ports. Casts, date parsing and JSON encoding go through php-std,
-//! so a row written here reads back through `Store::get()` and `Store::find()` as one the PHP
-//! worker wrote: `createdAt` and `updatedAt` are compared as strings, and `document` is what the
-//! API returns.
+//! Casts, date parsing and JSON encoding go through php-std, so a row written here reads back
+//! through `Store::get()` and `Store::find()` as the API expects: `createdAt` and `updatedAt` are
+//! compared as strings, and `document` is what the API returns. `Store::delete()` writes its
+//! tombstones the same way.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,8 +23,8 @@ const VERSION_SHIFT: u32 = 60;
 /// `Store::VERSION_DELETE_RANK`: a delete outranks every status.
 const DELETE_RANK: usize = 7;
 
-/// `Store::VERSION_STATUS_RANKS`, and 2 for a status it does not name: a later status outranks an
-/// earlier one whichever is written last.
+/// 2 for a status it does not name: a later status outranks an earlier one whichever is written
+/// last.
 fn rank(status: &str) -> usize {
     match status {
         "scheduled" | "waiting" => 1,
@@ -50,7 +50,6 @@ impl Versions {
 
 /// The rows a message writes, or why it can write none: retrying will not change that.
 ///
-/// PHP: `Workers\Executions::action()`, then `Store::upsertMany()` or `Store::delete()`.
 pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<Vec<Row>, String> {
     // As the PHP worker has it, from `json_decode($body, true)`: an empty object is an empty array.
     let body = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
@@ -85,8 +84,7 @@ pub fn rows(payload: &Json, retention: i64, versions: &mut Versions) -> Result<V
     executions.into_iter().map(|execution| snapshot(&project, execution, deleted, retention, versions)).collect()
 }
 
-/// Whether the row is an execution's first snapshot (`Store::FIRST_STATUSES`), which the API
-/// answers the create before: the PHP store writes it past the insert buffer.
+/// Whether the row is an execution's first snapshot, which the API answers the create before.
 pub fn is_first(row: &Row) -> bool {
     let column = |name| row.get(&ArrayKey::from(name));
     matches!(column("status"), Some(utopia_query::Value::Str(status)) if [&b"waiting"[..], b"scheduled"].contains(&status.as_bytes()))
@@ -131,7 +129,7 @@ fn document(value: Option<&Value>) -> Result<Array, String> {
     Ok(document)
 }
 
-/// The row of one execution. PHP: `Store::snapshot()`.
+/// The row of one execution. PHP: `Store::tombstone()`, for a delete.
 fn snapshot(
     project: &str,
     mut execution: Array,

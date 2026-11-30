@@ -9,9 +9,12 @@ import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   fillRuntimeLogVolume,
+  RUNTIME_LOG_METRICS,
   runtimeLogUsageInterval,
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
+import { resolveUsageListOrder } from '@/lib/usage/breakdown-limits'
+import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { isServerlessDatabaseSpecId } from '@/lib/database-specs'
 import {
   hasDedicatedDatabaseCompute,
@@ -248,33 +251,24 @@ export function runtimeLogsUsageQueryOptions(
       const span = from ? end.getTime() - from.getTime() : null
       const interval = runtimeLogUsageInterval(span)
       const scope = requestScope(resourceType, resourceId, filter)
-      const queries = [
-        ...filterQueries(scope.resourceType, filter),
-        ...rangeQuery(filter),
-      ]
-      const usage = await getRuntimeLogUsage(
+      const buckets = await listRuntimeLogVolume(
         projectId!,
-        scope.resourceType,
-        scope.resourceId,
-        queries,
+        volumeQueries(scope.resourceType, scope.resourceId, filter),
+        filter.stream,
         interval,
+        from,
+        to,
       )
       return {
         interval,
-        total: usage.linesTotal,
-        points: fillRuntimeLogVolume(usage.buckets, from, end, interval),
+        total: buckets.reduce((sum, bucket) => sum + bucket.total, 0),
+        points: fillRuntimeLogVolume(buckets, from, end, interval),
       }
     },
     enabled: canListRuntimeLogs(projectId, resourceType, resourceId, filter),
     retry: false,
     refetchOnWindowFocus: false,
   })
-}
-
-interface RuntimeLogUsage {
-  interval: string
-  linesTotal: number
-  buckets: RuntimeLogUsageBucket[]
 }
 
 /** The resource that wrote a line on a project-wide list, by name. */
@@ -421,26 +415,77 @@ export function runtimeLogSourcesQueryOptions(
   })
 }
 
-/** Like the list, a project-wide count leaves out the resource. */
-async function getRuntimeLogUsage(
-  projectId: string,
+/**
+ * The usage endpoint has no path resource, so the resource the list names in
+ * its path becomes a filter. A database is still named by its own ID; the API
+ * resolves the compute it files its lines under. Usage has no deployment or
+ * stream dimension, so the chart counts the whole resource and splits streams
+ * from the stderr metric.
+ */
+function volumeQueries(
   resourceType: RuntimeLogScope,
   resourceId: string | null | undefined,
-  queries: string[],
-  interval: string,
-): Promise<RuntimeLogUsage> {
-  const response: Partial<RuntimeLogUsage> = await sdk
-    .forProject(projectId)
-    .logs.getUsage({
-      ...(resourceType !== null
-        ? { resourceType, resourceId: resourceId! }
-        : {}),
-      queries,
-      interval,
-    })
-  return {
-    interval: response.interval ?? interval,
-    linesTotal: response.linesTotal ?? 0,
-    buckets: response.buckets ?? [],
+  filter: RuntimeLogsFilter,
+): string[] {
+  if (resourceType === null) {
+    // A function or site deployment's lines are also recorded as their own
+    // resource; leave them out so the project total counts each line once.
+    if (!filter.resourceType) {
+      return [Query.notEqual('resourceType', 'deployments')]
+    }
+    return [
+      Query.equal('resourceType', [filter.resourceType]),
+      ...(filter.resourceId
+        ? [Query.equal('resourceId', [filter.resourceId])]
+        : []),
+    ]
   }
+  if (resourceType !== 'databases' && filter.deploymentId) {
+    return [
+      Query.equal('resourceType', ['deployments']),
+      Query.equal('resourceId', [filter.deploymentId]),
+    ]
+  }
+  return [
+    Query.equal('resourceType', [resourceType]),
+    Query.equal('resourceId', [resourceId!]),
+  ]
+}
+
+/** Log lines, and the stderr share of them, per bucket from the usage endpoint. */
+async function listRuntimeLogVolume(
+  projectId: string,
+  queries: string[],
+  stream: RuntimeLogsFilter['stream'],
+  interval: UsageChartInterval,
+  from: Date | null,
+  to: Date | null,
+): Promise<RuntimeLogUsageBucket[]> {
+  const response = await sdk.forProject(projectId).usage.listEvents({
+    metrics: [RUNTIME_LOG_METRICS.lines, RUNTIME_LOG_METRICS.stderr],
+    interval,
+    queries,
+    startAt: from?.toISOString(),
+    endAt: to?.toISOString(),
+    // Every bucket, oldest first, as the other usage charts ask for them.
+    ...resolveUsageListOrder({ interval, hasDimensions: false }),
+  })
+  const series = (metric: string) =>
+    response.metrics?.find((entry) => entry.metric === metric)?.points ?? []
+  const stderr = new Map(
+    series(RUNTIME_LOG_METRICS.stderr).map((point) => [
+      point.time ?? '',
+      point.value,
+    ]),
+  )
+  return series(RUNTIME_LOG_METRICS.lines).map((point) => {
+    const errors = stderr.get(point.time ?? '') ?? 0
+    if (stream === 'stderr') {
+      return { date: point.time ?? '', total: errors, stderr: errors }
+    }
+    if (stream === 'stdout') {
+      return { date: point.time ?? '', total: point.value - errors, stderr: 0 }
+    }
+    return { date: point.time ?? '', total: point.value, stderr: errors }
+  })
 }

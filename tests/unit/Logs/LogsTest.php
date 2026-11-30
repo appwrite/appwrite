@@ -119,6 +119,11 @@ final class MemoryAdapter extends Adapter
         return [];
     }
 
+    public function volume(string $from, string $to, int $interval): array
+    {
+        return [];
+    }
+
     /** @return list<string> */
     public function ids(string $projectId): array
     {

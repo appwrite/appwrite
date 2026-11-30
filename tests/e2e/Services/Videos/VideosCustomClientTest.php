@@ -13,6 +13,7 @@ use Utopia\Console\Command;
 use Utopia\Console\Console;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use WebSocket\ConnectionException;
 use WebSocket\TimeoutException;
@@ -187,8 +188,8 @@ final class VideosCustomClientTest extends Scope
 
     /**
      * DASH master, both CMAF masters, caption manifests, and the first HLS
-     * caption segment. These are the play URLs a guest can fetch without
-     * videos.read.
+     * caption segment. Guests with videos.read can fetch these when the video
+     * ACL grants them read.
      *
      * @return list<string>
      */
@@ -252,26 +253,24 @@ final class VideosCustomClientTest extends Scope
     }
 
     /**
-     * Guests hold `videos.play` only. Metadata routes still require
-     * `videos.read` / `videos.write` and must fail at the scope guard.
-     * Play URLs (timeline, manifests) are not in this list — they pass
-     * the scope check and then 404 on an unknown id.
+     * Guests hold `videos.read`. Catalog routes succeed; unknown ids 404 on
+     * the video ACL check rather than failing at the scope guard.
      */
-    public function testGuestsCannotReachVideos(): void
+    public function testGuestReadUnknownVideoNotFound(): void
     {
-        $paths = [
-            '/videos',
-            '/videos/codecs',
+        foreach (['/videos', '/videos/codecs'] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
+            $this->assertEquals(200, $response['headers']['status-code'], $path);
+        }
+
+        foreach ([
             '/videos/someVideoId',
             '/videos/someVideoId/captions',
             '/videos/someVideoId/renditions',
-        ];
-
-        foreach ($paths as $path) {
+        ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
-
-            $this->assertEquals(401, $response['headers']['status-code'], $path . ' is reachable by guests');
-            $this->assertEquals('general_unauthorized_scope', $response['body']['type'], $path);
+            $this->assertEquals(404, $response['headers']['status-code'], $path);
+            $this->assertEquals('video_not_found', $response['body']['type'], $path);
         }
     }
 
@@ -498,16 +497,16 @@ final class VideosCustomClientTest extends Scope
 
     public function testSessionCanReadCodecs(): void
     {
-        $guest = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->anonymousHeaders());
-        $this->assertEquals(401, $guest['headers']['status-code']);
+        // Guests hold videos.read, so codecs is open to them as well.
+        foreach ([$this->anonymousHeaders(), $this->sessionHeaders()] as $headers) {
+            $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $headers);
 
-        $response = $this->client->call(Client::METHOD_GET, '/videos/codecs', $this->sessionHeaders());
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEquals(1, $response['body']['total']);
-        $this->assertCount(1, $response['body']['codecs']);
-        $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
-        $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals(1, $response['body']['total']);
+            $this->assertCount(1, $response['body']['codecs']);
+            $this->assertEquals('h264', $response['body']['codecs'][0]['$id']);
+            $this->assertEqualsCanonicalizing(['hls', 'dash', 'cmaf'], $response['body']['codecs'][0]['outputs']);
+        }
     }
 
     /**
@@ -767,8 +766,8 @@ final class VideosCustomClientTest extends Scope
     }
 
     /**
-     * Guests with videos.play can stream a video that grants read("any").
-     * Guests still lack videos.read, so manage metadata stays closed.
+     * Guests hold videos.read; a video that grants read("any") is streamable.
+     * Guests still lack videos.write, so manage mutations stay closed.
      */
     public function testGuestCanPlayPublicVideo(): void
     {
@@ -882,7 +881,7 @@ final class VideosCustomClientTest extends Scope
     /**
      * A session creates a member-owned video. Guests cannot play it until an
      * API key publishes read("any") — sessions cannot assign Role::any()
-     * themselves. After that, a guest with videos.play can stream it.
+     * themselves. After that, a guest with videos.read can stream it.
      */
     public function testGuestCanPlayMemberCreatedVideo(): void
     {
@@ -991,20 +990,81 @@ final class VideosCustomClientTest extends Scope
         $this->assertEquals($videoId, $owner['body']['$id']);
     }
 
-    public function testGuestCannotReadPublicVideoMetadata(): void
+    /**
+     * Guests hold videos.read; a video that grants read("any") is readable,
+     * including ready renditions nested on the video document.
+     */
+    public function testGuestCanReadPublicVideo(): void
     {
         $videoId = $this->createPublicVideo();
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
+
+        $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->anonymousHeaders());
+        $this->assertEquals(200, $get['headers']['status-code']);
+        $this->assertEquals($videoId, $get['body']['$id']);
+        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
+        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
 
         foreach ([
-            '/videos',
-            '/videos/' . $videoId,
             '/videos/' . $videoId . '/captions',
             '/videos/' . $videoId . '/renditions',
         ] as $path) {
             $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
-            $this->assertEquals(401, $response['headers']['status-code'], $path);
-            $this->assertEquals('general_unauthorized_scope', $response['body']['type'], $path);
+            $this->assertEquals(200, $response['headers']['status-code'], $path);
         }
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertContains($videoId, \array_column($list['body']['videos'], '$id'));
+        $listed = $list['body']['videos'][0] ?? [];
+        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+    }
+
+    /**
+     * Guests hold videos.read but see only what the video ACL grants.
+     */
+    public function testGuestCannotReadRestrictedVideo(): void
+    {
+        $videoId = $this->createRestrictedVideo();
+
+        foreach ([
+            '/videos/' . $videoId,
+            '/videos/' . $videoId . '/captions',
+            '/videos/' . $videoId . '/renditions',
+            '/videos/' . $videoId . '/timeline',
+            '/videos/' . $videoId . '/outputs/hls/master.m3u8',
+        ] as $path) {
+            $response = $this->client->call(Client::METHOD_GET, $path, $this->anonymousHeaders());
+            $this->assertEquals(404, $response['headers']['status-code'], $path);
+            $this->assertEquals('video_not_found', $response['body']['type'], $path);
+        }
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $this->assertNotContains($videoId, \array_column($list['body']['videos'], '$id'));
+        $this->assertSame(0, $list['body']['total']);
+    }
+
+    /**
+     * Guest list is filtered by video-document read ACL.
+     */
+    public function testGuestListShowsOnlyReadableVideos(): void
+    {
+        $publicId = $this->createPublicVideo();
+        $restrictedId = $this->createRestrictedVideo();
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->anonymousHeaders(), [
+            'queries' => [Query::equal('$id', [$publicId, $restrictedId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $ids = \array_column($list['body']['videos'], '$id');
+        $this->assertContains($publicId, $ids);
+        $this->assertNotContains($restrictedId, $ids);
+        $this->assertSame(1, $list['body']['total']);
     }
 
     /**
@@ -1408,6 +1468,9 @@ final class VideosCustomClientTest extends Scope
         );
         $this->assertEquals(200, $updateCaption['headers']['status-code']);
         $this->assertEquals('Owned Renamed', $updateCaption['body']['name']);
+
+        // A caption the worker is packaging at this instant answers 409, so let it settle first.
+        $this->waitForCaptionTerminalState($videoId, $captionId);
 
         $deleteCaption = $this->client->call(
             Client::METHOD_DELETE,
