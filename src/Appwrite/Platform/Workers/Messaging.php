@@ -1233,11 +1233,9 @@ class Messaging extends Action
                             ]);
 
                             if (!$target->isEmpty()) {
-                                $dbForProject->updateDocument(
-                                    'targets',
-                                    $target->getId(),
-                                    $target->setAttribute('expired', true)
-                                );
+                                $dbForProject->updateDocument('targets', $target->getId(), new Document(['expired' => true]));
+                                // The user's targets are read through the cached user document.
+                                $dbForProject->purgeCachedDocument('users', $target->getAttribute('userId'));
                             }
                         } catch (\Throwable) {
                             // Best-effort; must not affect accounting.
