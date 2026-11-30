@@ -48,6 +48,7 @@ export const heDistributionDictionary: Record<string, string> = {
     'ה-Builds משתמשים במספר ה-Build שמוגדר בפרויקט שלכם.',
   'Closed testing': 'בדיקה סגורה',
   'Failed to add target': 'הוספת היעד נכשלה',
+  'Failed to load targets': 'טעינת היעדים נכשלה',
   'Failed to remove target': 'הסרת היעד נכשלה',
   'Failed to update target': 'עדכון היעד נכשל',
   Flavor: 'Flavor',
