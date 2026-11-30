@@ -31,6 +31,7 @@ utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
 utopia-emails = { path = "crates/utopia/emails", version = "0.1.0" }
+utopia-geo = { path = "crates/utopia/geo", version = "0.1.0" }
 utopia-dsn = { path = "crates/utopia/dsn", version = "0.1.0" }
 utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
@@ -68,6 +69,8 @@ gost94 = "0.10"
 hex = "0.4"
 hashbrown = { version = "0.17", default-features = false }
 indexmap = "2"
+# MaxMind DB (MMDB) reader for utopia-geo, memory-mapped so a large database is paged in on demand.
+maxminddb = { version = "0.33", features = ["mmap"] }
 md-5 = "0.10"
 md2 = "0.10"
 # Byte search (utopia-user-agent: case-insensitive token scans); pure Rust.
