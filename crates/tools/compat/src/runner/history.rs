@@ -7,7 +7,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use chrono::{DateTime, SecondsFormat, Utc};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 pub struct History<'a> {
     root: &'a Path,
@@ -53,7 +54,13 @@ impl<'a> History<'a> {
 
 /// Now, in UTC (`2026-10-13T09:30:00Z`).
 pub fn now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
+    rfc3339(OffsetDateTime::now_utc())
+}
+
+/// An instant in UTC, to the second (`2026-10-13T09:30:00Z`).
+pub fn rfc3339(t: OffsetDateTime) -> String {
+    let t = t.to_offset(time::UtcOffset::UTC).replace_nanosecond(0).unwrap_or(t);
+    t.format(&Rfc3339).unwrap_or_default()
 }
 
 /// The latest of ISO 8601 dates, whatever their offsets; unparsable ones are skipped.
@@ -61,7 +68,7 @@ pub fn latest<'d>(dates: impl IntoIterator<Item = Option<&'d str>>) -> Option<St
     dates
         .into_iter()
         .flatten()
-        .filter_map(|d| DateTime::parse_from_rfc3339(d).ok().map(|t| (t, d)))
+        .filter_map(|d| OffsetDateTime::parse(d, &Rfc3339).ok().map(|t| (t, d)))
         .max_by_key(|(t, _)| *t)
         .map(|(_, d)| d.to_owned())
 }
@@ -86,7 +93,7 @@ mod tests {
     #[test]
     fn now_is_utc() {
         let t = now();
-        assert!(t.ends_with('Z') && DateTime::parse_from_rfc3339(&t).is_ok());
+        assert!(t.ends_with('Z') && OffsetDateTime::parse(&t, &Rfc3339).is_ok());
     }
 
     #[test]

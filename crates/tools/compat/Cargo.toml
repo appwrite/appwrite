@@ -24,7 +24,7 @@ futures-util.workspace = true
 # The challenge cases' hex digests (abuse adapter).
 hex.workspace = true
 indexmap.workspace = true
-chrono.workspace = true
+time = { workspace = true, features = ["formatting", "macros", "parsing"] }
 mimalloc.workspace = true
 # The migration cases verify the Firebase source's signed JWT.
 libc.workspace = true

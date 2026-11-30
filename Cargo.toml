@@ -176,11 +176,11 @@ tracing = "0.1"
 # Mozilla's root certificates (utopia-telemetry's OTLP transport).
 webpki-roots = "1"
 
-# The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures,
-# timestamps in its reports, and the PostgreSQL client it snapshots schemas with.
+# The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures, the
+# dates it reads and writes, and the PostgreSQL client it snapshots schemas with.
 base64 = "0.22"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
-tokio-postgres = { version = "0.7.12", features = ["with-chrono-0_4", "with-serde_json-1"] }
+time = "0.3"
+tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
 
 # No `panic = "abort"`: ext-php-rs catches a panic in a method and throws it
 # as a PHP `Error`; aborting would take the Swoole worker down instead.

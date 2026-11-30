@@ -20,9 +20,9 @@
 //! Only comparison and recording see scrubbed values: bound step results
 //! (`bind`) keep the raw ones, so later steps use the real ids.
 
-use chrono::{DateTime, Datelike, NaiveDateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
+use time::{Duration, OffsetDateTime, PrimitiveDateTime};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -62,7 +62,7 @@ pub struct Scrubber {
     long: bool,
     /// A fixed clock (tests); `None` reads the runner's clock at each use,
     /// so long runs keep comparing with the present.
-    clock: Option<DateTime<Utc>>,
+    clock: Option<OffsetDateTime>,
 }
 
 impl Scrubber {
@@ -77,7 +77,7 @@ impl Scrubber {
         }
     }
 
-    pub fn at(scrubs: &[Scrub], clock: DateTime<Utc>) -> Self {
+    pub fn at(scrubs: &[Scrub], clock: OffsetDateTime) -> Self {
         Self { clock: Some(clock), ..Self::new(scrubs) }
     }
 
@@ -96,7 +96,7 @@ impl Scrubber {
             return false;
         }
         let digits: String = s[..13].iter().filter(|b| **b != b'-').map(|b| *b as char).collect();
-        i64::from_str_radix(&digits, 16).is_ok_and(|ms| (ms / 1000 - self.clock().timestamp()).abs() <= 86_400)
+        i64::from_str_radix(&digits, 16).is_ok_and(|ms| (ms / 1000 - self.clock().unix_timestamp()).abs() <= 86_400)
     }
 
     /// Replaces every UUIDv7 in `s`.
@@ -128,7 +128,7 @@ impl Scrubber {
         if self.is_empty() {
             return;
         }
-        let live = Self { clock: Some(self.clock.unwrap_or_else(Utc::now)), ..self.clone() };
+        let live = Self { clock: Some(self.clock.unwrap_or_else(OffsetDateTime::now_utc)), ..self.clone() };
         live.walk(value);
     }
 
@@ -190,8 +190,8 @@ impl Scrubber {
         })
     }
 
-    fn clock(&self) -> DateTime<Utc> {
-        self.clock.unwrap_or_else(Utc::now)
+    fn clock(&self) -> OffsetDateTime {
+        self.clock.unwrap_or_else(OffsetDateTime::now_utc)
     }
 
     fn is_now(&self, s: &str) -> bool {
@@ -200,8 +200,8 @@ impl Scrubber {
         let Some(t) = parse_datetime(s) else { return false };
         // Under the clock's year, and the years either side for a window across New Year.
         let years: &[i32] = if self.any_year { &[-1, 0, 1] } else { &[] };
-        let near = |t: DateTime<Utc>| (t - clock).num_seconds().abs() <= window;
-        near(t) || years.iter().any(|d| t.with_year(clock.year() + d).is_some_and(near))
+        let near = |t: OffsetDateTime| (t - clock).whole_seconds().abs() <= window;
+        near(t) || years.iter().any(|d| t.replace_year(clock.year() + d).ok().is_some_and(near))
     }
 
     fn is_uniqid(&self, token: &str) -> bool {
@@ -209,7 +209,7 @@ impl Scrubber {
             return false;
         }
         let Ok(secs) = i64::from_str_radix(&token[..8], 16) else { return false };
-        (secs - self.clock().timestamp()).abs() <= 86_400
+        (secs - self.clock().unix_timestamp()).abs() <= 86_400
     }
 
     /// Replaces every uniqid token of `s` (its ASCII alphanumeric runs).
@@ -287,9 +287,14 @@ fn datetime_end(b: &[u8]) -> Option<usize> {
     Some(end)
 }
 
+/// `Y-m-d H:i:s`, with any fraction of a second.
+const DATETIME: &[time::format_description::BorrowedFormatItem<'static>] = time::macros::format_description!(
+    "[year]-[month]-[day] [hour]:[minute]:[second][optional [.[subsecond digits:1+]]]"
+);
+
 /// `Y-m-d\TH:i:s.vP`, `Y-m-d H:i:s.v` or `Y-m-d H:i:s`, any fraction, with an
 /// optional zone (`Z`, `+hh:mm`, `+hhmm`, `+hh`); no zone is UTC.
-fn parse_datetime(s: &str) -> Option<DateTime<Utc>> {
+fn parse_datetime(s: &str) -> Option<OffsetDateTime> {
     let b = s.as_bytes();
     if b.len() < 19 || b.len() > 40 || b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b' ') {
         return None;
@@ -298,7 +303,7 @@ fn parse_datetime(s: &str) -> Option<DateTime<Utc>> {
         Some(at) => s.split_at(19 + at),
         None => (s, ""),
     };
-    let naive = NaiveDateTime::parse_from_str(&body.replacen('T', " ", 1), "%Y-%m-%d %H:%M:%S%.f").ok()?;
+    let naive = PrimitiveDateTime::parse(&body.replacen('T', " ", 1), DATETIME).ok()?;
     let offset = match zone {
         "" | "Z" => 0,
         z => {
@@ -312,17 +317,26 @@ fn parse_datetime(s: &str) -> Option<DateTime<Utc>> {
             sign * (h * 3600 + m * 60)
         }
     };
-    Some(naive.and_utc() - chrono::Duration::seconds(offset))
+    Some(naive.assume_utc() - Duration::seconds(offset))
+}
+
+/// A UTC instant, for the tests' clocks.
+#[cfg(test)]
+fn utc(year: i32, month: u8, day: u8, hour: u8, minute: u8, second: u8) -> OffsetDateTime {
+    let month = time::Month::try_from(month).expect("a month");
+    time::Date::from_calendar_date(year, month, day)
+        .and_then(|date| date.with_hms(hour, minute, second))
+        .expect("a valid date")
+        .assume_utc()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::TimeZone;
     use serde_json::json;
 
     fn scrubber() -> Scrubber {
-        let clock = Utc.with_ymd_and_hms(2026, 10, 12, 10, 0, 0).unwrap();
+        let clock = utc(2026, 10, 12, 10, 0, 0);
         Scrubber::at(
             &[
                 Scrub { kind: Kind::Now, reason: "t".into(), seconds: None, any_year: false },
@@ -359,7 +373,7 @@ mod tests {
 
     #[test]
     fn uuid7s_near_the_clock() {
-        let clock = Utc.with_ymd_and_hms(2026, 10, 12, 10, 0, 0).unwrap();
+        let clock = utc(2026, 10, 12, 10, 0, 0);
         let s = Scrubber::at(&[Scrub { kind: Kind::Uuid7, reason: "t".into(), seconds: None, any_year: false }], clock);
         assert_eq!(s.string("01a12f8e-0900-7abc-8def-0123456789ab").as_deref(), Some("<uuid7>"));
         assert_eq!(
@@ -377,7 +391,7 @@ mod tests {
     #[test]
     fn uniqids_near_the_clock() {
         let s = scrubber();
-        let t = format!("{:08x}", Utc.with_ymd_and_hms(2026, 10, 12, 3, 0, 0).unwrap().timestamp());
+        let t = format!("{:08x}", utc(2026, 10, 12, 3, 0, 0).unix_timestamp());
         let id = format!("{t}a1b2c3d4e5f6"); // 13 + 7
         assert_eq!(id.len(), 20);
         assert!(s.is_uniqid(&id));
@@ -401,7 +415,7 @@ mod tests {
 
     #[test]
     fn any_year_reads_the_clock_under_another_year() {
-        let clock = Utc.with_ymd_and_hms(2026, 10, 19, 22, 36, 0).unwrap();
+        let clock = utc(2026, 10, 19, 22, 36, 0);
         let s = Scrubber::at(
             &[Scrub { kind: Kind::Now, reason: "t".into(), seconds: Some(604_800), any_year: true }],
             clock,
@@ -417,7 +431,7 @@ mod tests {
         // New Year: a date late in the clock's previous year is near too.
         let s = Scrubber::at(
             &[Scrub { kind: Kind::Now, reason: "t".into(), seconds: Some(604_800), any_year: true }],
-            Utc.with_ymd_and_hms(2027, 1, 2, 0, 0, 0).unwrap(),
+            utc(2027, 1, 2, 0, 0, 0),
         );
         let mut v = json!("1999-12-30 00:00:00");
         s.apply(&mut v);
@@ -453,11 +467,10 @@ mod tests {
 #[cfg(test)]
 mod more_tests {
     use super::*;
-    use chrono::TimeZone;
 
     #[test]
     fn windows_and_long_strings() {
-        let clock = Utc.with_ymd_and_hms(2026, 10, 12, 10, 0, 0).unwrap();
+        let clock = utc(2026, 10, 12, 10, 0, 0);
         let wide = Scrubber::at(
             &[Scrub { kind: Kind::Now, reason: "t".into(), seconds: Some(180_000), any_year: false }],
             clock,

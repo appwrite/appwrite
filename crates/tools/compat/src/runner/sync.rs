@@ -179,7 +179,7 @@ fn upstream(root: &Path, slug: &str) -> Option<Value> {
 fn fetched(root: &Path) -> Option<String> {
     let common = git(root, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
     let time = std::fs::metadata(Path::new(&common).join("FETCH_HEAD")).ok()?.modified().ok()?;
-    Some(chrono::DateTime::<chrono::Utc>::from(time).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    Some(super::history::rfc3339(time::OffsetDateTime::from(time)))
 }
 
 /// Whether a commit changes something a port must follow: the library's
