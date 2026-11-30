@@ -126,7 +126,7 @@ Appwrite stores only the ID, never an email or name. Each account in **Auth** ge
 
 ![Filters popover with Channel, equal, and search selected](/images/blog/migrate-from-google-analytics-to-appwrite-analytics/filters.avif)
 
-GA4's reports and Explorations become one dashboard in Appwrite Analytics.
+GA4's standard reports become one dashboard in Appwrite Analytics. Explorations such as funnels and cohorts have no equivalent yet.
 
 - Filters apply across the whole dashboard by selecting any row or opening **Filters** for rules such as contains or starts with. Active filters live in the URL, so a link shares the exact view.
 - Saved views store a filter for personal use or for the whole team.
@@ -141,7 +141,7 @@ Totals between GA4 and Appwrite Analytics will differ during the side-by-side ru
 
 - Visitors are counted differently across days: GA4 recognizes returning visitors with a cookie that lasts up to 2 years, while Appwrite sets no cookies and uses a [visitor ID](/blog/post/how-cookieless-analytics-works-in-appwrite) that resets daily at 00:00 UTC. One person visiting on three days counts three times over that range.
 - Bots are hidden in GA4, whereas Appwrite labels bots and AI agents and shows them. Web property totals include them until filtered to **Humans**.
-- Bounces clear in GA4 only on key events, while Appwrite clears a bounce on any interactive event.
+- Bounces: both tools count a visit as engaged after two views or 10 seconds. GA4 also counts a key event, while Appwrite counts any interactive event.
 - Attribution in GA4 credits a returning direct visit to the earlier source for up to 90 days. Appwrite uses each visit's own referrer and UTM parameters.
 - Do Not Track is respected by default in the Appwrite Web SDK, which skips your visitors who turn it on.
 
