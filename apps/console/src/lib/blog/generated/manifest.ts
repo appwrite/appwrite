@@ -138,6 +138,21 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "build-link-analytics-with-appwrite",
+    "href": "/blog/post/build-link-analytics-with-appwrite",
+    "title": "Build link analytics like Bitly or Dub with Appwrite",
+    "description": "Build a link shortener with per-link click analytics using Appwrite Databases, Functions, and Analytics. Record server-side clicks without cookies, filter link-preview bots, and query per-link breakdowns through listMetrics.",
+    "date": "2026-11-30",
+    "lastUpdated": "2026-11-30",
+    "timeToRead": 9,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "draft": true,
+    "cover": "/images/blog/build-link-analytics-with-appwrite/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "how-cookieless-analytics-works-in-appwrite",
     "href": "/blog/post/how-cookieless-analytics-works-in-appwrite",
     "title": "How cookieless analytics works in Appwrite Analytics",
