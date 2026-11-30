@@ -383,6 +383,7 @@ final class AppleProvisioningTest extends TestCase
     {
         yield 'not base64' => ['%%%'];
         yield 'missing' => [null];
+        yield 'not a signed envelope' => [base64_encode('not a provisioning profile')];
     }
 
     #[DataProvider('malformedProfiles')]
@@ -397,6 +398,36 @@ final class AppleProvisioningTest extends TestCase
         $this->expectException(Unavailable::class);
 
         $this->store(new Transport($this->reply(['data' => $resource], 201)))->createProfile('Name', Profile::TYPE_IOS_APP_STORE, self::BUNDLE_ID, [self::CERTIFICATE_ID]);
+    }
+
+    public function testCreateProfileWithMalformedPropertyListThrowsUnavailable(): void
+    {
+        $plist = <<<XML
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+            	<key>Name</key><string>Appwrite io.example.app App Store</string>
+            </dict>
+            </plist>
+
+            XML;
+
+        $resource = $this->profileResource();
+        $resource['attributes']['profileContent'] = base64_encode(self::envelope($plist, self::$identity, self::$key));
+
+        $this->expectException(Unavailable::class);
+
+        $this->store(new Transport($this->reply(['data' => $resource], 201)))->createProfile('Name', Profile::TYPE_IOS_APP_STORE, self::BUNDLE_ID, [self::CERTIFICATE_ID]);
+    }
+
+    public function testListProfilesWithMalformedContentThrowsUnavailable(): void
+    {
+        $resource = $this->profileResource();
+        $resource['attributes']['profileContent'] = base64_encode('not a provisioning profile');
+
+        $this->expectException(Unavailable::class);
+
+        $this->store(new Transport($this->reply(['data' => [$resource]])))->listProfiles(self::BUNDLE_ID);
     }
 
     public function testCreateProfileWithMalformedExpirationThrowsUnavailable(): void

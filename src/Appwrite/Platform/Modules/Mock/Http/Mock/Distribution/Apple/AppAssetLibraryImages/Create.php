@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\AppAssetLibraryImages;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Lock;
 use Appwrite\Platform\Action;
 use Appwrite\Platform\Modules\Mock\Http\Mock\Distribution\Apple\Base;
 use Appwrite\Utopia\Request;
@@ -38,13 +39,14 @@ class Create extends Base
             ->inject('request')
             ->inject('response')
             ->inject('cache')
+            ->inject('lock')
             ->callback($this->action(...));
     }
 
     /**
      * @param array<string, mixed> $data
      */
-    public function action(array $data, Request $request, Response $response, Cache $cache): void
+    public function action(array $data, Request $request, Response $response, Cache $cache, Lock $lock): void
     {
         $isDevelopment = System::getEnv('_APP_ENV', 'production') === 'development';
 
@@ -132,6 +134,7 @@ class Create extends Base
         ];
 
         $this->saveImage($cache, $image);
+        $this->saveLibraryImage($cache, $lock, $libraryId, $imageId);
 
         $this->respond($response, [
             'data' => $this->imageResource($image),

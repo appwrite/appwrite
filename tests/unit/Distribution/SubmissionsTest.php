@@ -14,6 +14,7 @@ use Appwrite\Event\Publisher\DistributionSubmission as DistributionSubmissionPub
 use Appwrite\Extend\Exception;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Distribution\Fakes\ObservedPublisher;
 use Tests\Unit\Distribution\Fakes\RecordingApple;
 use Tests\Unit\Distribution\Fakes\RecordingSchedules;
 use Tests\Unit\Distribution\Fakes\ScriptedStore;
@@ -256,6 +257,61 @@ final class SubmissionsTest extends TestCase
         $this->assertCount(1, $this->database->writes('distributionSubmissions'));
         $this->assertCount(1, $this->publisher->getEvents(self::QUEUE));
         $this->assertCount(1, $this->schedules->calls);
+    }
+
+    public function testCreateIsScheduledAgainAfterTheScheduleWriteFails(): void
+    {
+        $submissions = $this->submissions();
+        $this->schedules->crash();
+
+        try {
+            $submissions->create($this->app, $this->release, $this->target, $this->artifact, 'internal', true, 'key-1');
+            $this->fail('The failed schedule write must stop create.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The worker stopped before the schedule write.', $exception->getMessage());
+        }
+
+        $writes = $this->database->writes('distributionSubmissions');
+        $this->assertCount(1, $writes);
+        $this->assertSame([], $this->schedules->calls->getArrayCopy());
+
+        $submissions->schedule($this->stored('distributionSubmissions', $writes[0]['id']));
+
+        $this->assertSame([['write', $writes[0]['id'], 2]], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testScheduleLeavesAnActiveScheduleAlone(): void
+    {
+        $submissions = $this->submissions();
+        $submission = $submissions->create($this->app, $this->release, $this->target, $this->artifact, 'internal', true, 'key-1');
+        $this->assertInstanceOf(Document::class, $submission);
+
+        $submissions->schedule($submission);
+
+        $this->assertSame([['write', $submission->getId(), 2]], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testScheduleSkipsAFinishedSubmission(): void
+    {
+        $this->submissions()->schedule($this->submission(['status' => 'published', 'step' => 'settled']));
+
+        $this->assertSame([], $this->schedules->calls->getArrayCopy());
+    }
+
+    public function testCreateAnnouncesTheReleaseStatusItReplaced(): void
+    {
+        $statuses = [];
+        $publisher = new ObservedPublisher(function () use (&$statuses): void {
+            $statuses[] = $this->stored('distributionReleases', 'release')->getAttribute('status');
+        });
+        $this->publisher = $publisher;
+
+        $this->submissions()->create($this->app, $this->release, $this->target, $this->artifact, 'internal', true, 'key-1');
+
+        $events = $publisher->getEvents(self::QUEUE);
+        $this->assertCount(1, $events);
+        $this->assertSame([Submissions::RELEASE_STATUS => 'draft'], $events[0]['data'], 'The worker compares the release with its status before the submission.');
+        $this->assertSame(['active'], $statuses, 'The release is active before the worker can load it.');
     }
 
     /**
@@ -938,7 +994,7 @@ final class SubmissionsTest extends TestCase
         yield 'version code conflict' => [new Unauthorized('Used', [new Issue('apkUpgradeVersionConflict', 'Version code used')]), [], [...$failed, 'errorCode' => Exception::DISTRIBUTION_VERSION_INVALID]];
         yield 'application not found' => [new NotFound('Missing', [new Issue('applicationNotFound', 'Package not found')]), [], [...$failed, 'errorCode' => 'store_app_missing']];
         yield 'other not found' => [new NotFound('Gone'), [], [...$failed, 'errorCode' => Submissions::ERROR_REJECTED]];
-        yield 'edit expired' => [new NotFound('Expired', [new Issue('editExpired', 'This Edit has expired.')]), ['step' => 'processed', ...$editing], [...$retry, 'external' => ['packageName' => self::PACKAGE]]];
+        yield 'edit expired' => [new NotFound('Expired', [new Issue('editExpired', 'This Edit has expired.')]), ['step' => 'processed', 'external' => [...$editing['external'], 'releasing' => true]], [...$retry, 'external' => ['packageName' => self::PACKAGE]]];
         yield 'edit not found' => [new NotFound('Gone', [new Issue('editNotFound', 'Edit not found')]), $editing, [...$retry, 'external' => ['packageName' => self::PACKAGE]]];
         yield 'upload session ended' => [new NotFound('Ended', [new Issue('uploadSessionEnded', 'Ended')]), $editing, [...$retry, 'external' => ['packageName' => self::PACKAGE]]];
         yield 'edit committed while uploading' => [new NotFound('Committed', [new Issue('editAlreadyCommitted', 'Committed')]), $editing, [...$retry, 'external' => ['packageName' => self::PACKAGE]]];
@@ -1547,6 +1603,70 @@ final class SubmissionsTest extends TestCase
         $this->assertStep('released', 'processing', $observed);
         $this->assertSame(['appId' => 'store-app', 'buildId' => 'build-1', 'track' => 'production'], $observed->getAttribute('external'));
         $this->assertEmpty($observed->getAttribute('errorCode'));
+    }
+
+    public function testReleaseIsMarkedBeforeTheStoreCommitsIt(): void
+    {
+        $this->store->failures['release'] = new \RuntimeException('The worker stopped after the store committed the release.');
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded]]);
+
+        try {
+            $this->submissions()->release($submission, $this->release, $this->target, $this->artifact, $this->connection);
+            $this->fail('The stopped release must not be recorded.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('The worker stopped after the store committed the release.', $exception->getMessage());
+        }
+
+        $stored = $this->stored('distributionSubmissions', 'submission');
+        $this->assertStep('processed', 'processing', $stored);
+        $this->assertTrue(Submissions::isReleasing($stored));
+        $this->assertFalse(Submissions::isReleasing($submission));
+    }
+
+    public function testReleaseAfterAStoppedReleaseChecksTheStoreFirst(): void
+    {
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'releasing' => true]]);
+
+        $released = $this->submissions()->release($submission, $this->release, $this->target, $this->artifact, $this->connection);
+
+        $this->assertSame(['state'], $this->store->calls);
+        $this->assertStep('released', 'processing', $released);
+        $this->assertTrue($released->getAttribute('external')['committed']);
+    }
+
+    public function testCancelOfAStoppedReleaseTheStoreShowsGoesToTheStore(): void
+    {
+        $this->store->failures['withdraw'] = new Invalid('withdraw is not supported by google');
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'releasing' => true]]);
+
+        $controlled = $this->submissions()->control($submission, $this->connection, 'canceled');
+
+        $this->assertSame(['state', 'withdraw'], $this->store->calls);
+        $this->assertStep('released', 'processing', $controlled);
+        $this->assertSame(Exception::DISTRIBUTION_SUBMISSION_TRANSITION_INVALID, $controlled->getAttribute('errorCode'));
+    }
+
+    public function testCancelOfAStoppedReleaseTheStoreDoesNotShowIsLocal(): void
+    {
+        $this->store->state = new State(State::STATUS_PENDING, 'NOT_FOUND');
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'releasing' => true]]);
+
+        $controlled = $this->submissions()->control($submission, $this->connection, 'canceled');
+
+        $this->assertSame(['state'], $this->store->calls);
+        $this->assertStep('processed', 'canceled', $controlled);
+    }
+
+    public function testContendedCancelOfAStoppedReleaseIsDeferred(): void
+    {
+        $this->sibling(['editId' => self::EDIT]);
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'releasing' => true]]);
+
+        $deferred = $this->submissions()->control($submission, $this->connection, 'canceled');
+
+        $this->assertSame([], $this->store->calls);
+        $this->assertStep('processed', 'processing', $deferred);
+        $this->assertSame(['status' => 'canceled', 'rollout' => null, 'attempt' => 0], $deferred->getAttribute('external')['control']);
     }
 
     public function testUploadOfACanceledSubmissionIsNotRecorded(): void

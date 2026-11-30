@@ -69,6 +69,19 @@ final class InstallationRepositoriesTest extends TestCase
         $this->assertRepositoryNotFound($adapter);
     }
 
+    public function testResolvesBitbucketOwnerFromTheRepositoryWorkspace(): void
+    {
+        $adapter = $this->createMock(Git::class);
+        $adapter->expects($this->never())->method('getOwnerName');
+        $adapter->method('getRepositoryName')->with('other-workspace%2Frepo')->willReturn('repo');
+        $adapter->method('getSupportedWebhookScopes')->willReturn([Git::WEBHOOK_SCOPE_REPOSITORY]);
+        $installation = new Document(['provider' => 'bitbucket', 'providerInstallationId' => 'installation-1']);
+
+        $resolved = (new InstallationRepositories())->resolve($adapter, $installation, 'other-workspace%2Frepo');
+
+        $this->assertSame(['other-workspace', 'repo'], $resolved);
+    }
+
     /**
      * @param array<string> $scopes
      */

@@ -183,6 +183,7 @@ abstract class Base extends Action
 
     protected const string CACHE_IMAGE_LIBRARY = 'mock:distribution:apple:image:library:';
     protected const string CACHE_IMAGE_LIBRARY_APP = 'mock:distribution:apple:image:library-app:';
+    protected const string CACHE_IMAGE_LIBRARY_IMAGES = 'mock:distribution:apple:image:library-images:';
     protected const string CACHE_IMAGE_IMAGE = 'mock:distribution:apple:image:image:';
     protected const string CACHE_IMAGE_SEEDS = 'mock:distribution:apple:image:seeds:';
     protected const string CACHE_IMAGE_PLACEMENTS = 'mock:distribution:apple:image:placements:';
@@ -1793,6 +1794,23 @@ abstract class Base extends Action
     protected function saveImage(Cache $cache, array $image): void
     {
         $cache->save(self::CACHE_IMAGE_IMAGE . $image['id'], $image, '', self::TTL);
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function libraryImages(Cache $cache, string $libraryId): array
+    {
+        $imageIds = $cache->load(self::CACHE_IMAGE_LIBRARY_IMAGES . $libraryId, self::TTL);
+
+        return \is_array($imageIds) ? \array_values(\array_filter($imageIds, \is_string(...))) : [];
+    }
+
+    protected function saveLibraryImage(Cache $cache, Lock $lock, string $libraryId, string $imageId): void
+    {
+        $this->locked($lock, self::CACHE_IMAGE_LIBRARY_IMAGES . $libraryId, function () use ($cache, $libraryId, $imageId): void {
+            $cache->save(self::CACHE_IMAGE_LIBRARY_IMAGES . $libraryId, [...$this->libraryImages($cache, $libraryId), $imageId], '', self::TTL);
+        });
     }
 
     /**

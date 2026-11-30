@@ -167,13 +167,15 @@ class Update extends Action
         }
 
         $isConnected = !empty($app->getAttribute('providerRepositoryId', ''));
+        $linked = new Document();
+        $replaced = false;
 
         if ($providerBranch === '' && $isConnected && $providerRepositoryId !== '') {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'A connected app needs a production branch. Provide a branch name in "providerBranch", or pass an empty "providerRepositoryId" to disconnect the repository.');
         }
 
         if ($providerRepositoryId === '' && $isConnected) {
-            $this->unlink($dbForPlatform, $project, $app);
+            $replaced = true;
 
             foreach ([
                 'installationId' => '',
@@ -218,10 +220,8 @@ class Update extends Action
                 }
             } else {
                 $repository = $this->link($dbForPlatform, $project, $app, $installation, $vcs, $repositoryWebhooks, $providerRepositoryId, $owner, $repositoryName);
-
-                if ($isConnected) {
-                    $this->unlink($dbForPlatform, $project, $app, $repository->getId());
-                }
+                $linked = $repository;
+                $replaced = $isConnected;
             }
 
             $updates
@@ -242,7 +242,19 @@ class Update extends Action
                 ->setAttribute('installationInternalId', $installation->getSequence() ?? '');
         }
 
-        $app = $dbForProject->updateDocument('distributionApps', $app->getId(), $updates);
+        try {
+            $app = $dbForProject->updateDocument('distributionApps', $app->getId(), $updates);
+        } catch (\Throwable $error) {
+            if (!$linked->isEmpty()) {
+                $dbForPlatform->deleteDocument('repositories', $linked->getId());
+            }
+
+            throw $error;
+        }
+
+        if ($replaced) {
+            $this->unlink($dbForPlatform, $project, $app, $linked->getId());
+        }
 
         $queueForEvents->setParam('appId', $app->getId());
 
