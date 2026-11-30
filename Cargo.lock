@@ -4038,6 +4038,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.3.4",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tower-service",
+ "utopia-async",
+ "utopia-span",
+ "webpki-roots",
+]
+
+[[package]]
 name = "utopia-compression"
 version = "0.1.0"
 dependencies = [
