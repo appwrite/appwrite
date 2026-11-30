@@ -130,6 +130,10 @@ import {
   fetchProjectMessagingTopicsOverview,
 } from '@/lib/usage/messaging-usage'
 import {
+  fetchProjectAppsCountOverview,
+  fetchProjectAppsInstallsOverview,
+} from '@/lib/usage/apps-usage'
+import {
   fetchProjectWebhooksCountOverview,
   fetchProjectWebhooksEventsFailedOverview,
   fetchProjectWebhooksEventsSentOverview,
@@ -4333,6 +4337,110 @@ export function refetchProjectWebhooksUsageQueries(
         query.queryKey[1] === 'webhooks') ||
         (query.queryKey[0] === 'usage-gauges' &&
           query.queryKey[1] === 'webhooks')),
+  })
+}
+
+function appsChartQueryOptions(
+  chart: 'installs' | 'count',
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+  appId?: string,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-gauges',
+        'apps',
+        chart,
+        'chart',
+        'project',
+        projectId,
+        appId ?? null,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () => {
+      const options = mergeUsageFetchOptions(
+        undefined,
+        filterQueries,
+        logRetentionHours,
+      )
+      return chart === 'installs'
+        ? fetchProjectAppsInstallsOverview(
+            projectId!,
+            getBounds(),
+            interval,
+            options,
+            appId,
+          )
+        : fetchProjectAppsCountOverview(
+            projectId!,
+            getBounds(),
+            interval,
+            options,
+          )
+    },
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useProjectAppsChart(
+  chart: 'installs' | 'count',
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  appId?: string,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries('gauges')
+
+  return useQuery({
+    ...appsChartQueryOptions(
+      chart,
+      projectId,
+      dateRange,
+      interval,
+      filterQueries,
+      logRetentionHours,
+      dateRangePresetId,
+      appId,
+    ),
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Refetch apps usage charts for a project. */
+export function refetchProjectAppsUsageQueries(
+  queryClient: QueryClient,
+  projectId: string,
+) {
+  return queryClient.refetchQueries({
+    predicate: (query) =>
+      Array.isArray(query.queryKey) &&
+      query.queryKey.includes('project') &&
+      query.queryKey.includes(projectId) &&
+      query.queryKey[0] === 'usage-gauges' &&
+      query.queryKey[1] === 'apps',
   })
 }
 
