@@ -165,7 +165,8 @@ where
 }
 
 /// The rule of a `Vec` field: `rule` for each item of a YAML sequence, or of text split on
-/// commas, which is how an environment variable holds a list.
+/// commas, which is how an environment variable holds a list. Any other scalar is a list of
+/// that one item, so a YAML `5` reads as an environment's `"5"` does.
 pub fn list<T>(rule: impl Fn(&Value) -> Result<T, String>) -> impl Fn(&Value) -> Result<Vec<T>, String> {
     move |value| {
         let item =
