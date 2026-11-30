@@ -169,13 +169,12 @@ class Create extends Action
         }
 
         $fileSize ??= $deviceForLocal->getFileSize($fileTmpName);
-        $path = $deviceForDistribution->getPath($artifactId . '.' . $type->value);
         $lockKey = 'distribution:artifact:' . $project->getId() . ':' . $app->getId() . ':' . $artifactId;
         $metadata = ['content_type' => $deviceForLocal->getFileMimeType($fileTmpName)];
         $completed = false;
 
         try {
-            $locks($lockKey, 600, function () use ($app, $artifactId, &$chunks, &$completed, $dbForProject, $deviceForDistribution, $fileName, $fileSize, &$metadata, $path, $response, $type): void {
+            $locks($lockKey, 600, function () use ($app, $artifactId, &$chunks, &$completed, $dbForProject, $deviceForDistribution, $fileName, $fileSize, &$metadata, $response, $type): void {
                 $artifact = $this->getArtifact($dbForProject, $app, $artifactId);
 
                 if (!$artifact->isEmpty()) {
@@ -194,6 +193,9 @@ class Create extends Action
 
                     return;
                 }
+
+                // A fresh path per upload keeps a pending delete of an earlier artifact with this ID off this one's file.
+                $path = $deviceForDistribution->getPath($artifactId . '-' . Id::unique() . '.' . $type->value);
 
                 $deviceForDistribution->prepare($path, $metadata['content_type'] ?? '', $chunks, $metadata);
 
@@ -226,7 +228,7 @@ class Create extends Action
         }
 
         try {
-            $locks($lockKey, 600, function () use ($app, $artifactId, $chunk, &$chunks, $dbForProject, $deviceForDistribution, $deviceForLocal, $fileSize, $fileTmpName, &$metadata, $path, $project, $publisherForDistributionBuilds, $queueForEvents, $response, $type): void {
+            $locks($lockKey, 600, function () use ($app, $artifactId, $chunk, &$chunks, $dbForProject, $deviceForDistribution, $deviceForLocal, $fileSize, $fileTmpName, &$metadata, $project, $publisherForDistributionBuilds, $queueForEvents, $response, $type): void {
                 $artifact = $this->getArtifact($dbForProject, $app, $artifactId);
 
                 if ($artifact->isEmpty()) {
@@ -235,6 +237,7 @@ class Create extends Action
 
                 $this->assertUpload($artifact, $type, $fileSize);
 
+                $path = $artifact->getAttribute('path', '');
                 $chunks = $artifact->getAttribute('chunksTotal', 1);
                 $uploaded = $artifact->getAttribute('chunksUploaded', 0);
                 $metadata = $this->mergeMetadata($artifact->getAttribute('metadata', []), $metadata);
