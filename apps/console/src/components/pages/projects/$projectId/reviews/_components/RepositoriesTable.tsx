@@ -22,6 +22,7 @@ import type {
   ReviewRepositorySummary,
 } from '@/lib/appwrite/reviews'
 import { useT } from '@/lib/i18n/translate'
+import { useVcsInstallations } from '@/lib/react-query/hooks'
 import { mapToQueryParam } from '@/lib/table-filters'
 import { cn } from '@/lib/utils'
 import { copyToClipboard, openInNewTab } from '@/lib/utils/context-menu'
@@ -179,9 +180,15 @@ function RepositoryRow({
   const navigate = useNavigate()
   const resolved = row.name !== row.providerRepositoryId
   const [organization, ...repositoryName] = row.name.split('/')
+  // A self-hosted GitLab, Gitea or Bitbucket is named by its installation.
+  const { data: installations } = useVcsInstallations(projectId, 0, 100)
+  const installation = installations?.installations.find(
+    (candidate) => candidate.$id === row.installationId,
+  ) as { organizationUrl?: string } | undefined
   const url = resolved
     ? getProviderRepositoryUrl({
         provider: row.provider,
+        organizationUrl: installation?.organizationUrl,
         organization,
         repositoryName: repositoryName.join('/'),
       })

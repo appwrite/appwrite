@@ -342,22 +342,70 @@ export function getProviderPullRequestUrl(params: {
 
 /**
  * Build a provider web URL for a repository. Returns null when the provider is
- * unknown, its host is not known here (self-hosted Gitea), or a path piece is
- * missing, so callers leave the link out instead of inventing a GitHub URL.
+ * unknown, its host is not known here (Gitea without `organizationUrl`), or a
+ * path piece is missing, so callers leave the link out instead of inventing a
+ * GitHub URL. A self-hosted GitLab, Gitea or Bitbucket is reached through the
+ * installation's `organizationUrl`.
  */
 export function getProviderRepositoryUrl(params: {
   provider?: string
+  organizationUrl?: string
   organization?: string
   repositoryName?: string
 }): string | null {
   const meta = getKnownVcsProvider(params.provider)
   const organization = params.organization?.trim()
   const repositoryName = params.repositoryName?.trim()
-  if (!meta || !organization || !repositoryName || meta.id === 'gitea') {
+  if (!meta || !organization || !repositoryName) return null
+
+  const path = `${encodeVcsPath(organization)}/${encodeVcsPath(repositoryName)}`
+  switch (meta.id) {
+    case 'gitlab':
+    case 'gitea':
+    case 'bitbucket': {
+      const root = providerWebRoot(
+        meta.id,
+        organization,
+        params.organizationUrl,
+      )
+      return root ? `${root}/${path}` : null
+    }
+    default:
+      return `${meta.baseUrl(encodeVcsPath(organization))}/${encodeVcsPath(repositoryName)}`
+  }
+}
+
+/** Public hosts of the providers that can also be self-hosted. */
+const PUBLIC_WEB_ROOTS: Partial<Record<VcsProviderId, string>> = {
+  gitlab: 'https://gitlab.com',
+  bitbucket: 'https://bitbucket.org',
+}
+
+/**
+ * The web root of a GitLab, Gitea or Bitbucket instance. Read from the
+ * installation's `organizationUrl`, which the server builds from its
+ * configured host, keeping a path the instance is served under
+ * (https://example.com/gitlab) and dropping the organization the URL ends
+ * with. Without it, the provider's public host, and null for Gitea, which has
+ * none.
+ */
+function providerWebRoot(
+  provider: VcsProviderId,
+  organization: string | undefined,
+  organizationUrl: string | undefined,
+): string | null {
+  if (!organizationUrl) return PUBLIC_WEB_ROOTS[provider] ?? null
+  try {
+    const url = new URL(organizationUrl)
+    let base = url.pathname
+    while (base.endsWith('/')) base = base.slice(0, -1)
+    const tail = organization ? `/${encodeVcsPath(organization)}` : ''
+    return tail && base.toLowerCase().endsWith(tail.toLowerCase())
+      ? url.origin + base.slice(0, -tail.length)
+      : url.origin
+  } catch {
     return null
   }
-
-  return `${meta.baseUrl(encodeVcsPath(organization))}/${encodeVcsPath(repositoryName)}`
 }
 
 /** The providers code review runs on (`Appwrite\Reviews\Provider`). */
@@ -412,24 +460,6 @@ export function getProviderReviewUrls(params: {
   const path = `${encodeVcsPath(organization)}/${encodeVcsPath(repositoryName)}`
   const id = encodeURIComponent(pullRequestId)
   const reviewId = params.reviewId ? encodeURIComponent(params.reviewId) : ''
-  const host = (fallback: string | null) => {
-    if (params.organizationUrl) {
-      try {
-        // Keep the path an instance is served under (https://example.com/gitlab),
-        // dropping only the organization the URL ends with.
-        const url = new URL(params.organizationUrl)
-        let base = url.pathname
-        while (base.endsWith('/')) base = base.slice(0, -1)
-        const tail = `/${encodeVcsPath(organization)}`
-        return base.toLowerCase().endsWith(tail.toLowerCase())
-          ? url.origin + base.slice(0, -tail.length)
-          : url.origin
-      } catch {
-        return null
-      }
-    }
-    return fallback
-  }
   const filePath = (value: string) => encodeVcsPath(value)
 
   switch (meta.id) {
@@ -451,7 +481,11 @@ export function getProviderReviewUrls(params: {
       }
     }
     case 'gitlab': {
-      const base = host('https://gitlab.com')
+      const base = providerWebRoot(
+        'gitlab',
+        organization,
+        params.organizationUrl,
+      )
       if (!base) return null
       const repository = `${base}/${path}`
       const pullRequest = `${repository}/-/merge_requests/${id}`
@@ -468,7 +502,11 @@ export function getProviderReviewUrls(params: {
       }
     }
     case 'gitea': {
-      const base = host(null)
+      const base = providerWebRoot(
+        'gitea',
+        organization,
+        params.organizationUrl,
+      )
       if (!base) return null
       const repository = `${base}/${path}`
       const pullRequest = `${repository}/pulls/${id}`
@@ -485,7 +523,11 @@ export function getProviderReviewUrls(params: {
       }
     }
     case 'bitbucket': {
-      const base = host('https://bitbucket.org')
+      const base = providerWebRoot(
+        'bitbucket',
+        organization,
+        params.organizationUrl,
+      )
       if (!base) return null
       const repository = `${base}/${path}`
       const pullRequest = `${repository}/pull-requests/${id}`
@@ -514,6 +556,83 @@ export function getProviderReviewUrls(params: {
         comment: () => null,
       }
     }
+    default:
+      return null
+  }
+}
+
+/** Where a pull request author's profile and avatar live on the provider. */
+export interface ProviderProfileUrls {
+  /** The provider's name, for "Open profile on" labels. */
+  label: string
+  /** A user's or app's profile, or null where the provider has no page for a login. */
+  profile: (login: string) => string | null
+  /** A user's avatar, or null where the provider serves none by login. */
+  avatar: (login: string) => string | null
+}
+
+/** GitHub suffixes an app's login, such as `renovate[bot]`. */
+export const GITHUB_BOT_SUFFIX = '[bot]'
+
+/**
+ * Build the profile links of a review provider's users, or null where the
+ * provider is unknown or its host is not known here. Bitbucket and Origin
+ * name an author by a nickname or ID that no profile page is addressed by, so
+ * their authors are shown without links.
+ */
+export function getProviderProfileUrls(params: {
+  provider?: string
+  organizationUrl?: string
+  organization?: string
+}): ProviderProfileUrls | null {
+  const meta = getKnownVcsProvider(params.provider)
+  if (!meta) return null
+  const none = () => null
+
+  switch (meta.id) {
+    case 'github':
+      return {
+        label: meta.label,
+        profile: (login) =>
+          login.endsWith(GITHUB_BOT_SUFFIX)
+            ? `https://github.com/apps/${encodeURIComponent(login.slice(0, -GITHUB_BOT_SUFFIX.length))}`
+            : `https://github.com/${encodeURIComponent(login)}`,
+        avatar: (login) =>
+          login.endsWith(GITHUB_BOT_SUFFIX)
+            ? null
+            : `https://github.com/${encodeURIComponent(login)}.png?size=48`,
+      }
+    case 'gitlab': {
+      const root = providerWebRoot(
+        'gitlab',
+        params.organization,
+        params.organizationUrl,
+      )
+      if (!root) return null
+      return {
+        label: meta.label,
+        profile: (login) => `${root}/${encodeURIComponent(login)}`,
+        // GitLab serves avatars by user ID only
+        avatar: none,
+      }
+    }
+    case 'gitea': {
+      const root = providerWebRoot(
+        'gitea',
+        params.organization,
+        params.organizationUrl,
+      )
+      if (!root) return null
+      return {
+        label: meta.label,
+        profile: (login) => `${root}/${encodeURIComponent(login)}`,
+        avatar: (login) =>
+          `${root}/user/avatar/${encodeURIComponent(login)}/48`,
+      }
+    }
+    case 'bitbucket':
+    case 'origin':
+      return { label: meta.label, profile: none, avatar: none }
     default:
       return null
   }

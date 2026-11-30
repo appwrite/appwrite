@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import type { ReactNode } from 'react'
 import {
   Copy,
@@ -10,13 +11,21 @@ import {
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { RowActionsDropdown, RowContextMenu, type RowAction } from './RowMenus'
 import type { Review } from '@/lib/appwrite/reviews'
-import { fetchReview, useReviewInstallation } from '@/lib/react-query/hooks'
+import {
+  fetchReview,
+  useReviewInstallation,
+  useVcsInstallations,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import {
   getKnownVcsProvider,
+  getProviderProfileUrls,
   getProviderReviewUrls,
+  isReviewVcsProvider,
+  type ProviderProfileUrls,
   type ProviderReviewUrls,
 } from '@/lib/vcs/providers'
+import { ReviewAuthorLink } from './ReviewBadges'
 import {
   buildConsoleUrl,
   copyResourceAsJson,
@@ -54,6 +63,66 @@ export function useReviewUrls(
     reviewId: review?.providerReviewId,
   })
   return urls && meta ? { urls, label: meta.label } : null
+}
+
+/** Older servers and the SDK types don't have `organizationUrl` yet. */
+function profilesOf(
+  installation: Models.Installation | null | undefined,
+): ProviderProfileUrls | null {
+  if (!installation) return null
+  return getProviderProfileUrls({
+    provider: installation.provider,
+    organizationUrl: (installation as { organizationUrl?: string })
+      .organizationUrl,
+    organization: installation.organization,
+  })
+}
+
+/**
+ * Where the authors of a repository's pull requests have their profiles, read
+ * from the installation the repository is connected through. With no
+ * repository, the project's: known while every review installation is on one
+ * provider and host, since an author's login names no provider.
+ */
+export function useAuthorProfiles(
+  projectId: string,
+  repositoryId: string | null | undefined,
+): ProviderProfileUrls | null {
+  const installation = useReviewInstallation(projectId, repositoryId)
+  const { data } = useVcsInstallations(projectId, 0, 100)
+  if (repositoryId) return profilesOf(installation)
+
+  const installations = (data?.installations ?? []).filter((candidate) =>
+    isReviewVcsProvider(candidate.provider),
+  )
+  const hosts = new Set(
+    installations.map((candidate) => {
+      const url = (candidate as { organizationUrl?: string }).organizationUrl
+      let origin = ''
+      try {
+        origin = url ? new URL(url).origin : ''
+      } catch {
+        // An unparsable URL is told apart by the URL itself
+        origin = url ?? ''
+      }
+      return `${candidate.provider} ${origin}`
+    }),
+  )
+  return hosts.size === 1 ? profilesOf(installations[0]) : null
+}
+
+/** A pull request author, linking to their profile on the repository's provider. */
+export function RepositoryAuthorLink({
+  projectId,
+  repositoryId,
+  author,
+}: {
+  projectId: string
+  repositoryId: string
+  author: string
+}) {
+  const profiles = useAuthorProfiles(projectId, repositoryId)
+  return <ReviewAuthorLink author={author} profiles={profiles} />
 }
 
 /**

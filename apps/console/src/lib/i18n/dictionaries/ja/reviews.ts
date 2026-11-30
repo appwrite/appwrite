@@ -395,7 +395,7 @@ export const jaReviewsDictionary: Record<string, string> = {
   // Row menus
   'Copy text': 'テキストをコピー',
   'Copy title': 'タイトルをコピー',
-  'Open profile on GitHub': 'GitHub でプロフィールを開く',
+  'Open profile on {provider}': '{provider} でプロフィールを開く',
   'Open file': 'ファイルを開く',
   'Open comment': 'コメントを開く',
 
