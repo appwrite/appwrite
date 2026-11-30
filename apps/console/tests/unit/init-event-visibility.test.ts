@@ -72,3 +72,19 @@ describe('init schedule titles', () => {
     expect(titleOf(3, 'sched-nov5-ama')).toBe('Init 5 AMA')
   })
 })
+
+describe('init default day', () => {
+  test('opens Init 5 on day 1 with later days locked', () => {
+    const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+    const display = applyInitEventVisibility(init5)
+    expect(display.isRecapMode).toBe(false)
+    expect(display.currentDay).toBe(1)
+    expect(display.days.map((day) => 'isLocked' in day)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+    ])
+  })
+})
