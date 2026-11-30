@@ -36,4 +36,5 @@ return [
     'roomsranked.com',
     'euploading.com',
     'marchslurp.com',
+    'cloudbytz.io',
 ];
