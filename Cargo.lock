@@ -4441,6 +4441,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-feed"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "redis",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-geo"
 version = "0.1.0"
 dependencies = [
