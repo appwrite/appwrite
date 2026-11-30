@@ -292,12 +292,13 @@ impl Client {
             builder = builder.header(hyper::header::AUTHORIZATION, format!("Bearer {}", self.token));
         }
         let request = builder.body(Full::new(Bytes::new())).ok()?;
-        let response = tokio::time::timeout(self.timeout, self.http.request(request)).await.ok()?.ok()?;
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let response = tokio::time::timeout_at(deadline, self.http.request(request)).await.ok()?.ok()?;
         if response.status() != hyper::StatusCode::OK {
-            let _ = response.into_body().collect().await;
+            let _ = tokio::time::timeout_at(deadline, response.into_body().collect()).await;
             return None;
         }
-        let bytes = tokio::time::timeout(self.timeout, response.into_body().collect()).await.ok()?.ok()?.to_bytes();
+        let bytes = tokio::time::timeout_at(deadline, response.into_body().collect()).await.ok()?.ok()?.to_bytes();
         let value: Value = serde_json::from_slice(&bytes).ok()?;
         Record::from_json(&value)
     }
@@ -444,5 +445,24 @@ mod tests {
         let mut paths: Vec<&str> = entries.iter().map(|(path, _)| path.as_str()).collect();
         paths.sort();
         assert_eq!(paths, ["/v1/ips/1.1.1.1", "/v1/ips/10.0.0.1", "/v1/ips/10.0.0.1"]);
+    }
+
+    #[tokio::test]
+    async fn stalled_non_ok_body_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buffer = [0; 4096];
+            let _ = socket.read(&mut buffer).await;
+            socket.write_all(b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 10\r\n\r\n").await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let client =
+            Client::new(format!("http://127.0.0.1:{port}/v1")).unwrap().with_timeout(Duration::from_millis(50));
+
+        let result = tokio::time::timeout(Duration::from_secs(1), client.lookup("1.1.1.1")).await;
+        assert_eq!(result, Ok(None));
     }
 }

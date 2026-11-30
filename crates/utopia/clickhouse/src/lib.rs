@@ -283,18 +283,23 @@ impl Client {
             .body(Full::new(body))
             .map_err(|error| Error::Http(cause(&error)))?;
 
-        let response = tokio::time::timeout(self.timeout, self.http.request(request))
+        let deadline = tokio::time::Instant::now() + self.timeout;
+        let response = tokio::time::timeout_at(deadline, self.http.request(request))
             .await
             .map_err(|_| Error::Timeout(self.timeout))?
             .map_err(|error| Error::Http(cause(&error)))?;
 
         let status = response.status();
         if status.is_success() {
-            // Drain the body so hyper can return the connection to the keep-alive pool.
-            let _ = response.into_body().collect().await;
+            // Drain the body within the attempt timeout so hyper can reuse the connection
+            // without hanging indefinitely if the server stalls the response body.
+            tokio::time::timeout_at(deadline, response.into_body().collect())
+                .await
+                .map_err(|_| Error::Timeout(self.timeout))?
+                .map_err(|error| Error::Http(cause(&error)))?;
             return Ok(());
         }
-        let body = tokio::time::timeout(self.timeout, response.into_body().collect())
+        let body = tokio::time::timeout_at(deadline, response.into_body().collect())
             .await
             .ok()
             .and_then(|collected| collected.ok())
@@ -544,6 +549,25 @@ mod tests {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
             let (_socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        });
+
+        let client = Client::from_dsn(&format!("clickhouse://default:secret@127.0.0.1:{port}/appwrite"))
+            .unwrap()
+            .with_timeout(Duration::from_millis(50));
+
+        let error = client.insert_json_each_row("t", "{}\n").await.unwrap_err();
+        assert!(matches!(error, Error::Timeout(_)));
+    }
+
+    #[tokio::test]
+    async fn stalled_success_body_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let _ = read_request(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n").await.unwrap();
             tokio::time::sleep(Duration::from_secs(5)).await;
         });
 
