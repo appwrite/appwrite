@@ -116,7 +116,7 @@ Two mentions do more than answer. `@appwrite review` reviews the whole pull requ
 
 The preference becomes a [learning](/docs/products/reviews/learnings), and later reviews and answers in that repository follow it. The reviewer only acts on comments from people with access to the repository, so people outside your team can't request reviews or add learnings. On GitLab and Gitea, mention the account that connected the provider instead; [Mention the reviewer](/docs/products/reviews/mentions) lists the handle for each provider.
 
-For rules your team has agreed on, add instructions to a configuration file in the repository instead. They go through a pull request like any other code, and they can target paths, such as a rule that migrations must be reversible. The same file limits reviews to some branches or files and sets how picky the reviewer is. See [Configure a repository](/docs/products/reviews/configuration).
+For rules your team has agreed on, add instructions to an `appwrite.review.json` file in the root of the repository instead. They go through a pull request like any other code, and they can target paths, such as a rule that migrations must be reversible. The same file limits reviews to some branches or files and sets how picky the reviewer is. See [Configure a repository](/docs/products/reviews/configuration).
 
 # Code review for your functions and sites
 
