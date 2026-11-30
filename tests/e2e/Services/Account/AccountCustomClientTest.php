@@ -8935,22 +8935,21 @@ final class AccountCustomClientTest extends Scope
         if ($totp->expiresIn() <= 10) {
             $this->getNextTOTP($totp, $totp->now());
         }
+        $otp = $totp->now();
 
         $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
         $this->assertSame(201, $challenge['headers']['status-code']);
 
         $refused = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
             'challengeId' => $challenge['body']['$id'],
-            'otp' => $totp->now(),
+            'otp' => $otp,
         ]);
         $this->assertSame(401, $refused['headers']['status-code']);
         $this->assertSame('user_invalid_token', $refused['body']['type']);
 
-        // Enrolment still verifies with a code from the pending authenticator, after which it answers challenges
-        $enrollmentOtp = $totp->now();
-
+        // The refused code was valid: enrolment accepts that same code, after which the authenticator answers challenges
         $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
-            'otp' => $enrollmentOtp,
+            'otp' => $otp,
         ]);
         $this->assertSame(200, $verification['headers']['status-code']);
 
@@ -8959,7 +8958,7 @@ final class AccountCustomClientTest extends Scope
 
         $completed = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
             'challengeId' => $challenge['body']['$id'],
-            'otp' => $this->getNextTOTP($totp, $enrollmentOtp),
+            'otp' => $this->getNextTOTP($totp, $otp),
         ]);
         $this->assertSame(200, $completed['headers']['status-code']);
         $this->assertContains('totp', $completed['body']['factors']);
