@@ -58,7 +58,7 @@ export const plausibleAlternativeContent: AlternativeContent = {
       rows: [
         {
           label: 'Free plan',
-          appwrite: { value: true, note: '50,000 events a month, one property' },
+          appwrite: { value: true, note: '50,000 events a month, one property per project' },
           competitor: { value: false, note: '30-day trial, then from $9/mo' },
         },
         {
@@ -146,7 +146,7 @@ export const plausibleAlternativeContent: AlternativeContent = {
     {
       question: 'Does Appwrite Analytics have a free plan?',
       answer:
-        'Yes. The Free plan includes one property per project and 50,000 events a month with 30 days of history. Start includes 50,000 events a month per project and Pro includes 100,000, then $3 per additional 100,000. Plausible starts with a 30-day trial and paid plans from $9 a month.',
+        'Yes. The Free plan includes 50,000 events a month across the organization, one property per project, and 30 days of history. Start includes 50,000 events a month per project and Pro includes 100,000, then $3 per additional 100,000. Plausible starts with a 30-day trial and paid plans from $9 a month.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

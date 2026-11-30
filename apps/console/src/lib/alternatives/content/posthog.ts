@@ -162,7 +162,7 @@ export const posthogAlternativeContent: AlternativeContent = {
     {
       question: 'How does pricing compare?',
       answer:
-        'PostHog includes 1 million analytics events a month for free, then bills per event. Appwrite Analytics is part of your Appwrite plan: Free includes 50,000 events a month and one property per project. Start includes 50,000 events a month per project and Pro includes 100,000, both with unlimited properties, then $3 per additional 100,000 events.',
+        'PostHog includes 1 million analytics events a month for free, then bills per event. Appwrite Analytics is part of your Appwrite plan: Free includes 50,000 events a month across the organization and one property per project. Start includes 50,000 events a month per project and Pro includes 100,000, both with unlimited properties, then $3 per additional 100,000 events.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

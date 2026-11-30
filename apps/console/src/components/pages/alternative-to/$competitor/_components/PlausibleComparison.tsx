@@ -203,7 +203,7 @@ function PlansVisual() {
           </p>
           <ul className="mt-5 space-y-1.5 text-[12.5px] text-muted-foreground">
             <li>{t('50K events a month')}</li>
-            <li>{t('One property, no trial clock')}</li>
+            <li>{t('One property per project, no trial clock')}</li>
             <li>{t('Custom properties included')}</li>
           </ul>
         </div>
