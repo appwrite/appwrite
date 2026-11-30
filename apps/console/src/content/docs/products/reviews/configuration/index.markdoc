@@ -4,7 +4,7 @@ title: Configure a repository
 description: Configure Appwrite Reviews for a repository with a file in its root. Choose which branches and files get reviewed, add instructions for the reviewer, set up the sandbox, and see every setting with its default.
 ---
 
-Every setting is optional. To change one, add a `.hansi.json` file to the root of the repository.
+Every setting is optional. To change one, add an `appwrite.review.json` file to the root of the repository.
 
 The file is read from each pull request's base branch, so a pull request can't change how it's reviewed. Edits to the file apply once they're merged. If the file has invalid JSON or an invalid setting, the review uses the defaults and says why.
 
