@@ -140,7 +140,7 @@ export const plausibleAlternativeContent: AlternativeContent = {
     {
       question: 'Is Appwrite Analytics as private as Plausible?',
       answer:
-        'Both follow the same model: no cookies or browser storage, IP addresses used for location and then discarded, and visitor identifiers hashed with a salt that rotates every 24 hours. Appwrite also strips query strings from stored URLs and honors Do Not Track and Global Privacy Control. Plausible keeps all data in the EU; Appwrite stores it in your project’s region.',
+        'Both follow the same model: no cookies or browser storage, IP addresses used for location and then discarded, and visitor identifiers hashed with a salt that rotates every 24 hours. Appwrite also strips query strings from stored URLs and honors Do Not Track. Plausible keeps all data in the EU; Appwrite stores it in your project’s region.',
       links: [{ label: 'Privacy and data', href: '/docs/products/analytics/privacy' }],
     },
     {
