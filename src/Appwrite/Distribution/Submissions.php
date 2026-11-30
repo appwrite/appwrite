@@ -701,7 +701,7 @@ readonly class Submissions
             }
 
             if ($this->contended($submission, $connection)) {
-                return $this->defer($submission, $status, $this->attemptOf($submission, $status));
+                return $this->defer($submission, $status, null, $this->attemptOf($submission, $status, null));
             }
 
             if (!$this->isShown($this->stores->connection($connection)->state($this->external($submission), (string) $submission->getAttribute('track', '')))) {

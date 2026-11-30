@@ -35,7 +35,6 @@ use Tests\Unit\Distribution\Fakes\RecordingBroker;
 use Tests\Unit\Distribution\Fakes\RecordingGit;
 use Tests\Unit\Distribution\Fakes\RemoteBuilds;
 use Tests\Unit\Distribution\Fakes\ScriptedChecks;
-use Tests\Unit\Distribution\Fakes\SilentBroker;
 use Tests\Unit\Distribution\Fakes\UnavailableDatabase;
 use Utopia\Cache\Cache;
 use Utopia\Config\Config;

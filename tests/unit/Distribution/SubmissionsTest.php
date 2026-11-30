@@ -1657,6 +1657,18 @@ final class SubmissionsTest extends TestCase
         $this->assertStep('processed', 'canceled', $controlled);
     }
 
+    public function testContendedCancelOfAStoppedReleaseIsDeferred(): void
+    {
+        $this->sibling(['editId' => self::EDIT]);
+        $submission = $this->submission(['status' => 'processing', 'step' => 'processed', 'external' => [...$this->store->uploaded, 'releasing' => true]]);
+
+        $deferred = $this->submissions()->control($submission, $this->connection, 'canceled');
+
+        $this->assertSame([], $this->store->calls);
+        $this->assertStep('processed', 'processing', $deferred);
+        $this->assertSame(['status' => 'canceled', 'rollout' => null, 'attempt' => 0], $deferred->getAttribute('external')['control']);
+    }
+
     public function testUploadOfACanceledSubmissionIsNotRecorded(): void
     {
         $submission = $this->claimed($this->submission(['status' => 'validating', 'step' => 'located']));
