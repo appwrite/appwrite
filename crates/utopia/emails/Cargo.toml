@@ -8,7 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Address parsing and the email validators as Rust values, for Appwrite's Rust services.
+service = ["dep:utopia-domains", "dep:utopia-validators"]
+
 [dependencies]
+utopia-domains = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
 php-std.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
