@@ -29,9 +29,11 @@ use Appwrite\Platform\Modules\Alerts\Workers\Alerts;
 use Appwrite\Platform\Workers\Notifications;
 use Appwrite\Platform\Workers\StatsResources;
 use Appwrite\Platform\Workers\StatsUsage;
+use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Concurrency;
 use Appwrite\Usage\Connection;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Coroutine;
@@ -2082,6 +2084,22 @@ final class EvaluationCustomServerTest extends Scope
             ), $publisher, new UsageContext());
         }
 
+        // A two-second build each for the function and the site, on the default specification.
+        foreach ([[$function, 'functions'], [$site, 'sites']] as [$resource, $type]) {
+            BuildUsage::publish(new UsageContext(), (clone $resource)->setAttribute('buildSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT), new Document([
+                'resourceType' => $type,
+                'status' => 'ready',
+                'buildDuration' => 2,
+                'buildStartedAt' => DateTime::now(),
+                'buildSize' => 1024,
+            ]), $project, $publisher);
+        }
+
+        // The videos worker settles one rendition and fails another, three seconds of encoding each.
+        foreach (['ready', 'failed'] as $status) {
+            VideoUsage::publish(new UsageContext(), new Document(['$sequence' => '1']), new Document(['status' => $status]), $project, $publisher, 2048, 3000, ['memory' => 1024, 'cpus' => 1]);
+        }
+
         // Document and row routes meter operations on their database, under its engine's name.
         foreach ([['tablesdb', '', 5, 2], ['documentsdb', DATABASE_TYPE_DOCUMENTSDB . '.', 3, 1]] as [$kind, $prefix, $reads, $writes]) {
             $database = $dbForProject->getDocument('databases', $resources[$kind]);
@@ -2111,6 +2129,12 @@ final class EvaluationCustomServerTest extends Scope
         foreach ([[METRIC_AUTH_METHOD_PHONE, 1], [METRIC_AVATARS_SCREENSHOTS_GENERATED, 2]] as [$metric, $value]) {
             $publish((new UsageContext())->addMetric($metric, $value)->fillMissingResource('project', $project->getId(), (string) $project->getSequence()));
         }
+
+        // Realtime messages and their bytes, as triggerStats publishes them.
+        $publish((new UsageContext())
+            ->addMetric(METRIC_REALTIME_CONNECTIONS_MESSAGES_SENT, 4)
+            ->addMetric(METRIC_REALTIME_INBOUND, 120)
+            ->addMetric(METRIC_REALTIME_OUTBOUND, 480));
 
         // Realtime opens and closes, as triggerStats publishes them, inside the
         // last bucket the concurrency sampler has closed.
@@ -2230,20 +2254,35 @@ final class EvaluationCustomServerTest extends Scope
         $taggedProject = static fn (array $scope): array => ['resourceType' => 'project'] + $scope;
         $oneEngine = static fn (array $scope): array => ['engines' => false] + $scope;
         $databaseStorage = $sum($gauge(METRIC_DATABASES_STORAGE, 'project'), $gauge(METRIC_DATABASES_STORAGE_DOCUMENTSDB, 'project'), $gauge(METRIC_DATABASES_STORAGE_VECTORSDB, 'project'));
+        $collections = $sum($gauge(METRIC_COLLECTIONS, 'project'), $gauge(METRIC_COLLECTIONS_DOCUMENTSDB, 'project'), $gauge(METRIC_COLLECTIONS_VECTORSDB, 'project'));
+        $documents = $sum($gauge(METRIC_DOCUMENTS, 'project'), $gauge(METRIC_DOCUMENTS_DOCUMENTSDB, 'project'), $gauge(METRIC_DOCUMENTS_VECTORSDB, 'project'));
+        // A two-second build on the default specification, and the encoding of two renditions.
+        $specification = Config::getParam('specifications')[APP_COMPUTE_SPECIFICATION_DEFAULT];
+        $build = (int) ($specification['memory'] * 2 * (int) $specification['cpus']);
+        $encoding = 1024 * 3 * 2;
 
         $cases = [
             [METRIC_NETWORK_REQUESTS, 'project', '', 2, $taggedProject],
             [METRIC_NETWORK_INBOUND, 'project', '', 300, $taggedProject],
             [METRIC_NETWORK_OUTBOUND, 'project', '', 3000, $taggedProject],
+            ['network.bandwidth', 'project', '', 300 + 3000],
             [METRIC_EXECUTIONS, 'project', '', 3],
             [METRIC_EXECUTIONS, 'function', $resources['function'], 2, $plural],
             [METRIC_EXECUTIONS, 'site', $resources['site'], 1, $plural],
-            [METRIC_EXECUTIONS_MB_SECONDS, 'project', '', 768 * 2 + 1024],
+            [METRIC_EXECUTIONS_MB_SECONDS, 'project', '', 768 * 2 + 1024 + $encoding],
             [METRIC_EXECUTIONS_MB_SECONDS, 'function', $resources['function'], 768 * 2],
             [METRIC_EXECUTIONS_MB_SECONDS, 'site', $resources['site'], 1024],
+            [\str_replace('{resourceType}', 'functions', METRIC_RESOURCE_TYPE_EXECUTIONS), 'project', '', 2],
+            [\str_replace('{resourceType}', 'sites', METRIC_RESOURCE_TYPE_EXECUTIONS), 'project', '', 1],
+            ['compute.mbSeconds', 'project', '', 768 * 2 + 1024 + $encoding + $build * 2],
+            ['functions.mbSeconds', 'project', '', 768 * 2 + $build],
+            ['sites.mbSeconds', 'project', '', 1024 + $build],
             [METRIC_REALTIME_CONNECTIONS, 'project', '', 2, $taggedProject],
+            [METRIC_REALTIME_CONNECTIONS_MESSAGES_SENT, 'project', '', 4],
+            ['realtime.bandwidth', 'project', '', 120 + 480],
             [METRIC_WEBHOOKS_SENT, 'project', '', 3],
             [METRIC_WEBHOOKS_FAILED, 'project', '', 1],
+            [METRIC_WEBHOOKS, 'project', '', $gauge(METRIC_WEBHOOKS), $taggedProject],
             [METRIC_MAU, 'project', '', $gauge(METRIC_MAU), $taggedProject],
             [METRIC_AUTH_METHOD_PHONE, 'project', '', 1],
             // The isolated tenant has no earlier users reading, so every user counts as signed up in the window.
@@ -2253,6 +2292,10 @@ final class EvaluationCustomServerTest extends Scope
             [METRIC_DATABASES_OPERATIONS_READS, 'database', $resources['documentsdb'], 3, $oneEngine],
             [METRIC_DATABASES_OPERATIONS_WRITES, 'project', '', 3, $oneEngine],
             [METRIC_DATABASES_OPERATIONS_WRITES, 'database', $resources['tablesdb'], 2, $plural],
+            [METRIC_COLLECTIONS, 'project', '', $collections],
+            [METRIC_COLLECTIONS, 'database', $resources['tablesdb'], $gauge(METRIC_COLLECTIONS, 'database', $resources['tablesdb']), $byInternalId],
+            [METRIC_DOCUMENTS, 'project', '', $documents],
+            [METRIC_DOCUMENTS, 'database', $resources['tablesdb'], $gauge(METRIC_DOCUMENTS, 'database', $resources['tablesdb']), $byInternalId],
             [METRIC_DATABASES_STORAGE, 'project', '', $databaseStorage],
             [METRIC_DATABASES_STORAGE, 'database', $resources['tablesdb'], $gauge(METRIC_DATABASES_STORAGE, 'database', $resources['tablesdb']), $byInternalId],
             [METRIC_STORAGE, 'project', '', $sum($gauge(METRIC_FILES_STORAGE, 'project', $project), $databaseStorage, $gauge(METRIC_DEPLOYMENTS_STORAGE, 'deployment', $project), $gauge(METRIC_BUILDS_STORAGE, 'build', $project))],
@@ -2264,7 +2307,13 @@ final class EvaluationCustomServerTest extends Scope
             [METRIC_MESSAGES_SENT, 'project', '', 5],
             [$sms, 'project', '', 5],
             [METRIC_MESSAGES_FAILED, 'project', '', 2],
+            [METRIC_TOPICS, 'project', '', $gauge(METRIC_TOPICS), $taggedProject],
             [METRIC_AVATARS_SCREENSHOTS_GENERATED, 'project', '', 2],
+            [METRIC_RENDITIONS_SUCCESS, 'project', '', 1],
+            [METRIC_RENDITIONS_FAILED, 'project', '', 1],
+            ['videos.mbSeconds', 'project', '', $encoding, $taggedProject],
+            [METRIC_VIDEOS, 'project', '', $gauge(METRIC_VIDEOS), $taggedProject],
+            [METRIC_VIDEOS_STORAGE, 'project', '', $gauge(METRIC_VIDEOS_STORAGE, 'project', $project)],
         ];
 
         $expectations = [];
