@@ -49,6 +49,8 @@ class Google extends Store
 
     public const string UPLOAD_SESSION_ENDED = 'uploadSessionEnded';
 
+    public const string EDIT_EXPIRED = 'editExpired';
+
     public const int CHUNK = 8388608;
 
     public const int NOTES_LIMIT = 500;
@@ -67,7 +69,7 @@ class Google extends Store
 
     private const string CHANGES_ALREADY_IN_REVIEW = 'CHANGES_ALREADY_IN_REVIEW';
 
-    private const string RESUMABLE = '/resumable/upload';
+    private const string UPLOAD = '/upload';
 
     private const string UPLOAD_TYPE = 'resumable';
 
@@ -85,7 +87,7 @@ class Google extends Store
 
     private const array SESSION_ENDED = [404, 410];
 
-    private const array EDIT_INVALID = ['editNotFound', 'editExpired', 'editAlreadyCommitted'];
+    private const array EDIT_INVALID = ['editNotFound', self::EDIT_EXPIRED, 'editAlreadyCommitted'];
 
     private const string QA = 'qa';
 
@@ -120,8 +122,6 @@ class Google extends Store
     private const string LIFECYCLE_NOT_FOUND = 'NOT_FOUND';
 
     private const string DRAFT_APP = 'DRAFT_APP';
-
-    private const string UPLOAD = '/upload';
 
     private const string MEDIA = 'media';
 
@@ -386,6 +386,14 @@ class Google extends Store
             && \is_string($editId) && $editId !== ''
             && ($external['committed'] ?? false) !== true
         ) {
+            $expiry = $this->expiry($external);
+
+            if ($expiry !== null && $expiry <= $this->now()) {
+                $message = "Google Play edit {$editId} expired before the listing was written";
+
+                throw new NotFound($message, [new Issue(self::EDIT_EXPIRED, $message)]);
+            }
+
             $this->write($packageName, $editId, $listing, $sets);
 
             return [...$external, 'committed' => false];
@@ -727,7 +735,7 @@ class Google extends Store
 
         $response = $this->respond($this->factory->query(
             Method::POST,
-            $this->edits($upload->identifier, $editId, self::RESUMABLE) . '/bundles',
+            $this->edits($upload->identifier, $editId, self::UPLOAD) . '/bundles',
             ['uploadType' => self::UPLOAD_TYPE],
             [
                 self::UPLOAD_CONTENT_TYPE => ContentType::OCTET_STREAM,
