@@ -15,6 +15,7 @@ use Utopia\Distribution\Credential;
 use Utopia\Distribution\Exception;
 use Utopia\Distribution\Exception\Conflict;
 use Utopia\Distribution\Exception\Invalid;
+use Utopia\Distribution\Exception\NotFound;
 use Utopia\Distribution\Exception\Unavailable;
 use Utopia\Distribution\Issue;
 use Utopia\Distribution\Listing;
@@ -51,6 +52,10 @@ final class ListingsTest extends TestCase
     private const string APPLE_SECOND_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000002';
 
     private const string APPLE_LOST_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000009';
+
+    private const string APPLE_ABANDONED_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000007';
+
+    private const string APPLE_FAILED_IMAGE_ID = '2b3c4d5e-9999-4999-8999-000000000006';
 
     private const string APPLE_STALE_PLACEMENT_ID = '3c4d5e6f-aaaa-4aaa-8aaa-000000000001';
 
@@ -105,7 +110,7 @@ final class ListingsTest extends TestCase
     private const array GOOGLE_UPLOADED = [
         'packageName' => self::GOOGLE_PACKAGE,
         'editId' => self::GOOGLE_EDIT_ID,
-        'expiryTimeSeconds' => 1_795_000_000,
+        'expiryTimeSeconds' => self::GOOGLE_NOW + 3600,
         'versionCode' => 88,
         'sha256' => '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
     ];
@@ -190,6 +195,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('app-store-version-localization'),
             $this->appleReply('asset-library'),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image', 201),
             $this->applePage(200, ''),
             $this->appleReply('asset-image-ready'),
@@ -232,6 +238,7 @@ final class ListingsTest extends TestCase
             'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
             'PATCH /v1/appStoreVersionLocalizations/' . self::APPLE_LOCALIZATION_ID,
             'GET /v1/apps/' . self::APPLE_APP_ID . '/assetLibrary',
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
             'POST /v1/appAssetLibraryImages',
             'PUT https://storage.test/apple/asset/' . self::APPLE_FIRST_IMAGE_ID . '/1',
             'PATCH /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
@@ -262,6 +269,13 @@ final class ListingsTest extends TestCase
             ],
         ], $this->appleBody($requests[5]));
         $this->assertSame([
+            'filter' => [
+                'referenceName' => $this->appleDigest(self::APPLE_FIRST_SCREENSHOT) . ',' . $this->appleDigest(self::APPLE_SECOND_SCREENSHOT),
+                'category' => 'APP_SCREENSHOTS_AND_PREVIEWS',
+            ],
+            'limit' => '200',
+        ], $this->appleQuery($requests[7]));
+        $this->assertSame([
             'data' => [
                 'type' => 'appAssetLibraryImages',
                 'attributes' => [
@@ -274,23 +288,23 @@ final class ListingsTest extends TestCase
                     'assetLibrary' => ['data' => ['type' => 'appAssetLibraries', 'id' => self::APPLE_LIBRARY_ID]],
                 ],
             ],
-        ], $this->appleBody($requests[7]));
-        $this->assertFalse($requests[8]->hasHeader('Authorization'));
-        $this->assertSame('application/octet-stream', $requests[8]->getHeaderLine('Content-Type'));
-        $this->assertSame(self::APPLE_FIRST_SCREENSHOT, (string) $requests[8]->getBody());
+        ], $this->appleBody($requests[8]));
+        $this->assertFalse($requests[9]->hasHeader('Authorization'));
+        $this->assertSame('application/octet-stream', $requests[9]->getHeaderLine('Content-Type'));
+        $this->assertSame(self::APPLE_FIRST_SCREENSHOT, (string) $requests[9]->getBody());
         $this->assertSame([
             'data' => [
                 'type' => 'appAssetLibraryImages',
                 'id' => self::APPLE_FIRST_IMAGE_ID,
                 'attributes' => ['uploaded' => true],
             ],
-        ], $this->appleBody($requests[9]));
-        $this->assertSame(self::APPLE_SECOND_SCREENSHOT, (string) $requests[11]->getBody());
+        ], $this->appleBody($requests[10]));
+        $this->assertSame(self::APPLE_SECOND_SCREENSHOT, (string) $requests[12]->getBody());
         $this->assertSame([
             'include' => 'image',
             'sort' => 'placementGroupPosition',
             'limit' => '200',
-        ], $this->appleQuery($requests[13]));
+        ], $this->appleQuery($requests[14]));
         $this->assertSame([
             'data' => [
                 'type' => 'appAssetLibraryPlacements',
@@ -300,7 +314,7 @@ final class ListingsTest extends TestCase
                     'appStoreVersionLocalization' => ['data' => ['type' => 'appStoreVersionLocalizations', 'id' => self::APPLE_LOCALIZATION_ID]],
                 ],
             ],
-        ], $this->appleBody($requests[15]));
+        ], $this->appleBody($requests[16]));
         $this->assertSame([
             'data' => [
                 'type' => 'appAssetLibraryPlacementOrderingRequests',
@@ -313,7 +327,7 @@ final class ListingsTest extends TestCase
                     'appStoreVersionLocalization' => ['data' => ['type' => 'appStoreVersionLocalizations', 'id' => self::APPLE_LOCALIZATION_ID]],
                 ],
             ],
-        ], $this->appleBody($requests[17]));
+        ], $this->appleBody($requests[18]));
     }
 
     public function testAppleListingResyncWithoutChangesOnlyReads(): void
@@ -433,6 +447,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('asset-library'),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image', 201),
             $this->applePage(200, ''),
             $this->appleReply('asset-image-processing'),
@@ -449,7 +464,7 @@ final class ListingsTest extends TestCase
             'assets' => [$this->appleDigest(self::APPLE_FIRST_SCREENSHOT) => self::APPLE_FIRST_IMAGE_ID],
             'complete' => false,
         ], $external);
-        $this->assertCount(6, $transport->requests());
+        $this->assertCount(7, $transport->requests());
     }
 
     public function testAppleListingReuploadsAnImageTheLibraryLost(): void
@@ -459,6 +474,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('error-not-found', 404),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image', 201),
             $this->applePage(200, ''),
             $this->appleReply('asset-image-ready'),
@@ -476,11 +492,86 @@ final class ListingsTest extends TestCase
             'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
             'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
             'GET /v1/appAssetLibraryImages/' . self::APPLE_LOST_IMAGE_ID,
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
             'POST /v1/appAssetLibraryImages',
             'PUT https://storage.test/apple/asset/' . self::APPLE_FIRST_IMAGE_ID . '/1',
             'PATCH /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
             'GET /v1/appStoreVersionLocalizations/' . self::APPLE_LOCALIZATION_ID . '/placements',
             'DELETE /v1/appAssetLibraryPlacements/' . self::APPLE_SECOND_PLACEMENT_ID,
+        ], $this->appleCalls($transport));
+    }
+
+    public function testAppleListingRetryReusesAnImageUploadedBeforeAFailure(): void
+    {
+        $transport = new Transport(
+            $this->appleReply('app-store-versions'),
+            $this->appleReply('app-store-version-localizations'),
+            $this->appleReply('asset-library-images'),
+            $this->applePage(204, ''),
+            $this->appleReply('asset-image-second', 201),
+            $this->applePage(200, ''),
+            $this->appleReply('asset-image-second-ready'),
+            $this->appleReply('asset-placements'),
+            $this->applePage(204, ''),
+            $this->appleReply('asset-placement', 201),
+            $this->appleReply('asset-placement-second', 201),
+            $this->appleReply('asset-placement-ordering-request', 201),
+        );
+
+        $external = $this->appleStore($transport)->listing($this->appleListing([]), [...self::APPLE_EXTERNAL, 'libraryId' => self::APPLE_LIBRARY_ID]);
+
+        $this->assertSame([
+            $this->appleDigest(self::APPLE_FIRST_SCREENSHOT) => self::APPLE_FIRST_IMAGE_ID,
+            $this->appleDigest(self::APPLE_SECOND_SCREENSHOT) => self::APPLE_SECOND_IMAGE_ID,
+        ], $external['assets']);
+        $this->assertTrue($external['complete']);
+        $this->assertSame([
+            'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
+            'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_ABANDONED_IMAGE_ID,
+            'POST /v1/appAssetLibraryImages',
+            'PUT https://storage.test/apple/asset/' . self::APPLE_SECOND_IMAGE_ID . '/1',
+            'PATCH /v1/appAssetLibraryImages/' . self::APPLE_SECOND_IMAGE_ID,
+            'GET /v1/appStoreVersionLocalizations/' . self::APPLE_LOCALIZATION_ID . '/placements',
+            'DELETE /v1/appAssetLibraryPlacements/' . self::APPLE_STALE_PLACEMENT_ID,
+            'POST /v1/appAssetLibraryPlacements',
+            'POST /v1/appAssetLibraryPlacements',
+            'POST /v1/appAssetLibraryPlacementOrderingRequests',
+        ], $this->appleCalls($transport));
+        $this->assertStringContainsString('"referenceName":"' . $this->appleDigest(self::APPLE_SECOND_SCREENSHOT) . '"', (string) $transport->requests()[4]->getBody());
+    }
+
+    public function testAppleListingDiscardsAbandonedImagesBeforeUploadingAgain(): void
+    {
+        $digest = $this->appleDigest(self::APPLE_FIRST_SCREENSHOT);
+        $transport = new Transport(
+            $this->appleReply('app-store-versions'),
+            $this->appleReply('app-store-version-localizations'),
+            $this->appleReply('asset-library-images-abandoned'),
+            $this->applePage(204, ''),
+            $this->applePage(204, ''),
+            $this->appleReply('asset-image', 201),
+            $this->applePage(200, ''),
+            $this->appleReply('asset-image-processing'),
+        );
+
+        $external = $this->appleStore($transport)->listing(
+            $this->appleListing([], [$this->appleScreenshot('first.png', self::APPLE_FIRST_SCREENSHOT)]),
+            [...self::APPLE_EXTERNAL, 'libraryId' => self::APPLE_LIBRARY_ID],
+        );
+
+        $this->assertSame([$digest => self::APPLE_FIRST_IMAGE_ID], $external['assets']);
+        $this->assertFalse($external['complete']);
+        $this->assertSame([
+            'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
+            'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_ABANDONED_IMAGE_ID,
+            'DELETE /v1/appAssetLibraryImages/' . self::APPLE_FAILED_IMAGE_ID,
+            'POST /v1/appAssetLibraryImages',
+            'PUT https://storage.test/apple/asset/' . self::APPLE_FIRST_IMAGE_ID . '/1',
+            'PATCH /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
         ], $this->appleCalls($transport));
     }
 
@@ -490,6 +581,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('asset-library'),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image-oversized', 201),
             $this->applePage(204, ''),
         );
@@ -500,8 +592,8 @@ final class ListingsTest extends TestCase
         ));
 
         $this->assertInstanceOf(Unavailable::class, $exception);
-        $this->assertSame('DELETE /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID, $this->appleCalls($transport)[4]);
-        $this->assertCount(5, $transport->requests());
+        $this->assertSame('DELETE /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID, $this->appleCalls($transport)[5]);
+        $this->assertCount(6, $transport->requests());
     }
 
     public function testAppleListingFailedPartUploadDiscardsTheImage(): void
@@ -510,6 +602,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('asset-library'),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image', 201),
             $this->applePage(500, ''),
             $this->applePage(204, ''),
@@ -526,6 +619,7 @@ final class ListingsTest extends TestCase
             'GET /v1/apps/' . self::APPLE_APP_ID . '/appStoreVersions',
             'GET /v1/appStoreVersions/' . self::APPLE_VERSION_ID . '/appStoreVersionLocalizations',
             'GET /v1/apps/' . self::APPLE_APP_ID . '/assetLibrary',
+            'GET /v1/appAssetLibraries/' . self::APPLE_LIBRARY_ID . '/images',
             'POST /v1/appAssetLibraryImages',
             'PUT https://storage.test/apple/asset/' . self::APPLE_FIRST_IMAGE_ID . '/1',
             'DELETE /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
@@ -538,6 +632,7 @@ final class ListingsTest extends TestCase
             $this->appleReply('app-store-versions'),
             $this->appleReply('app-store-version-localizations'),
             $this->appleReply('asset-library'),
+            $this->appleReply('asset-library-images-none'),
             $this->appleReply('asset-image', 201),
             $this->applePage(200, ''),
             $this->appleReply('error-state', 409),
@@ -553,7 +648,7 @@ final class ListingsTest extends TestCase
         $this->assertSame([
             'PATCH /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
             'DELETE /v1/appAssetLibraryImages/' . self::APPLE_FIRST_IMAGE_ID,
-        ], \array_slice($this->appleCalls($transport), 5));
+        ], \array_slice($this->appleCalls($transport), 6));
     }
 
     #[DataProvider('appleReadyStates')]
@@ -829,6 +924,84 @@ final class ListingsTest extends TestCase
         $this->assertGoogleImage($requests[8], 'tablet-1.png');
     }
 
+    public function testGoogleListingSendsTheAiGeneratedStateOfEachImage(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-stale'),
+            Transport::fixture('Google/images-deleted'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateAiGeneratedDeveloperAttested'],
+            $this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'),
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+
+        $upload = self::GOOGLE_UPLOAD . '/' . self::GOOGLE_PHONE . '?uploadType=media';
+        $requests = $transport->requests();
+        $this->assertSame([
+            $upload . '&aiGeneratedState=aiGeneratedStateAiGeneratedDeveloperAttested',
+            $upload,
+        ], $this->googleUris(\array_slice($requests, 4, 2)));
+        $this->assertGoogleImage($requests[4], 'phone-1.png');
+        $this->assertGoogleImage($requests[5], 'phone-2.png');
+    }
+
+    public function testGoogleListingKeepsImagesWithTheSameAttestation(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-attested'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateNotAiGenerated'],
+            $this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'),
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+        $this->assertSame(['POST', 'POST', 'GET', 'POST'], $this->googleMethods($transport->requests()));
+    }
+
+    public function testGoogleListingReuploadsImagesWhoseAttestationChanged(): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture('Google/edit'),
+            Transport::fixture('Google/images-attested'),
+            Transport::fixture('Google/images-deleted'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/images-uploaded'),
+            Transport::fixture('Google/commit'),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [], [
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-1.png'), 'aiGeneratedState' => 'aiGeneratedStateNotAiGenerated'],
+            [...$this->googleScreenshot(self::GOOGLE_PHONE, 'phone-2.png'), 'aiGeneratedState' => 'aiGeneratedStateAiGeneratedDeveloperAttested'],
+        ], $this->googleDevice());
+
+        $this->assertSame(self::GOOGLE_COMMITTED, $this->googleStore($transport)->listing($listing, []));
+
+        $phone = self::GOOGLE_LISTING . '/' . self::GOOGLE_PHONE;
+        $upload = self::GOOGLE_UPLOAD . '/' . self::GOOGLE_PHONE . '?uploadType=media';
+        $requests = $transport->requests();
+        $this->assertSame(['POST', 'POST', 'GET', 'DELETE', 'POST', 'POST', 'POST'], $this->googleMethods($requests));
+        $this->assertSame([
+            $phone,
+            $phone,
+            $upload . '&aiGeneratedState=aiGeneratedStateNotAiGenerated',
+            $upload . '&aiGeneratedState=aiGeneratedStateAiGeneratedDeveloperAttested',
+        ], $this->googleUris(\array_slice($requests, 2, 4)));
+    }
+
     public function testGoogleListingCommitInReviewThrowsConflictAndDiscardsEdit(): void
     {
         $transport = new Transport(
@@ -914,6 +1087,53 @@ final class ListingsTest extends TestCase
         }
 
         $this->assertSame(['POST', 'PATCH'], $this->googleMethods($transport->requests()));
+    }
+
+    public function testGoogleListingIntoExpiredUploadEditThrowsNotFoundWithoutWriting(): void
+    {
+        $transport = new Transport();
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [Listing::FIELD_NAME => 'Example Pro']);
+
+        try {
+            $this->googleStore($transport)->listing($listing, [...self::GOOGLE_UPLOADED, 'expiryTimeSeconds' => self::GOOGLE_NOW]);
+            $this->fail('An expired upload edit must throw NotFound');
+        } catch (NotFound $notFound) {
+            $this->assertSame(Store\Google::EDIT_EXPIRED, $notFound->getIssues()[0]->code);
+        }
+
+        $this->assertSame([], $transport->requests());
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function googleClosedEdits(): array
+    {
+        return [
+            'deleted edit' => ['Google/error-edit-not-found', 404],
+            'expired edit' => ['Google/error-edit-expired', 400],
+        ];
+    }
+
+    #[DataProvider('googleClosedEdits')]
+    public function testGoogleListingIntoClosedUploadEditThrowsNotFoundWithoutOwnEdit(string $fixture, int $status): void
+    {
+        $transport = new Transport(
+            Transport::fixture('Google/token'),
+            Transport::fixture($fixture, $status),
+            Transport::fixture($fixture, $status),
+        );
+
+        $listing = new Listing(self::GOOGLE_PACKAGE, 'en-US', [Listing::FIELD_NAME => 'Example Pro']);
+
+        try {
+            $this->googleStore($transport)->listing($listing, self::GOOGLE_UPLOADED);
+            $this->fail('A closed upload edit must throw NotFound');
+        } catch (NotFound) {
+        }
+
+        $this->assertSame([self::GOOGLE_TOKEN, self::GOOGLE_LISTING, self::GOOGLE_LISTING], $this->googleUris($transport->requests()));
     }
 
     public function testGoogleListingWithoutOpenUploadEditCommitsOwnEdit(): void

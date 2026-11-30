@@ -46,6 +46,8 @@ class Create extends Action
 
     private const float LOCK_TIMEOUT = 5.0;
 
+    private const int PAGE = 100;
+
     public static function getName()
     {
         return 'createVCSBitbucketEvent';
@@ -216,21 +218,22 @@ class Create extends Action
 
         $repositories = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
             Query::equal('providerRepositoryId', [$providerRepositoryId]),
+            Query::notEqual('resourceType', RESOURCE_TYPE_DISTRIBUTION_APPS),
             Query::limit(100),
         ]));
 
         $providerAffectedFiles = $parsedPayload['affectedFiles'] ?? [];
 
-        $apps = \array_filter($repositories, fn (Document $repository): bool => $repository->getAttribute('resourceType', '') === RESOURCE_TYPE_DISTRIBUTION_APPS);
-
         $errors = [];
 
         // Read per delivery. Before the deployments, because a failed deployment throws out of their loop and must not cost the builds.
-        if (System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled' && $apps !== []) {
+        $apps = System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled' ? $this->findApps((string) $providerRepositoryId, $dbForPlatform, $authorization) : [];
+
+        if ($apps !== []) {
             $this->handleDistributionPush($apps, $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks, $errors);
         }
 
-        foreach (\array_diff_key($repositories, $apps) as $repository) {
+        foreach ($repositories as $repository) {
             $adapter = $this->resolveAdapterForRepository($repository, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $errors);
 
             if ($adapter === null) {
@@ -387,6 +390,31 @@ class Create extends Action
                 $errors[] = $error->getMessage();
             }
         }
+    }
+
+    /**
+     * Every repository row linking this provider repository to a Distribution app, paged, so none is dropped.
+     *
+     * @return array<Document>
+     */
+    private function findApps(string $providerRepositoryId, Database $dbForPlatform, Authorization $authorization): array
+    {
+        $apps = [];
+        $cursor = null;
+
+        do {
+            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
+                Query::equal('providerRepositoryId', [$providerRepositoryId]),
+                Query::equal('resourceType', [RESOURCE_TYPE_DISTRIBUTION_APPS]),
+                Query::limit(self::PAGE),
+                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
+            ]));
+
+            \array_push($apps, ...$page);
+            $cursor = \count($page) === self::PAGE ? $page[\array_key_last($page)] : null;
+        } while ($cursor !== null);
+
+        return $apps;
     }
 
     /**
