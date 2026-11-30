@@ -2,7 +2,7 @@
 
 The `v1-executions` queue's worker. It writes function and site execution snapshots to ClickHouse, the rows `Appwrite\Execution\Store` reads. The image installs it as `worker-executions`.
 
-It reads the queue through `utopia-queue`, from NATS JetStream or Redis, whichever `_APP_CONNECTIONS_QUEUE_EXECUTIONS` names. Without that variable it reads the Redis server the other workers of a self-hosted install use.
+It reads the queue through `utopia-queue`, from NATS JetStream or Redis, whichever `_APP_CONNECTIONS_QUEUE_EXECUTIONS` names. Without that variable it reads `redis://redis:6379`, the Redis of a self-hosted install. It does not read `_APP_REDIS_*`: an install whose Redis has another address or a password sets the DSN.
 
 It collects messages into batches with utopia-queue's `consume_batch`, and writes each batch in one insert, at most 500 ms after its first message, then acknowledges each message once ClickHouse has stored it. A pod so makes about two inserts a second, and scaling the worker out adds inserts. A batch is written at once when it holds 2,500 messages, 2,500 rows, 16 MiB of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API answers the create before the snapshot exists. Up to 5,000 messages are held at once.
 
@@ -14,9 +14,7 @@ The worker reads the environment, as the PHP workers of an install name it. Star
 
 | Variable | File | Default | |
 | --- | --- | --- | --- |
-| `_APP_CONNECTIONS_QUEUE_EXECUTIONS` | `queue.dsn` | `redis://` from `_APP_REDIS_*` | The queue's `nats://` or `redis://` DSN |
-| `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER` | `queue.redis.host`, `.port`, `.user` | `redis`, `6379` | The Redis server, without a queue DSN |
-| `_APP_REDIS_PASS` | | | Its password, from the environment only |
+| `_APP_CONNECTIONS_QUEUE_EXECUTIONS` | `queue.dsn` | `redis://redis:6379` | The queue's `nats://` or `redis://` DSN, `redis://user:password@host:port` |
 | `_APP_EXECUTIONS_QUEUE_NAME` | `queue.name` | `v1-executions` | |
 | `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE` | `database.dsn` | `clickhouse:8123` as `appwrite` | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
 | `_APP_USAGE_PASS` | | `appwrite` | The ClickHouse password, without a DSN; from the environment only |

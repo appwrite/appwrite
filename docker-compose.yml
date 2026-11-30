@@ -1441,10 +1441,7 @@ services:
       - _APP_CONNECTIONS_DB_USAGE
       - _APP_CONNECTIONS_DB_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
-      - _APP_REDIS_HOST
-      - _APP_REDIS_PORT
-      - _APP_REDIS_USER
-      - _APP_REDIS_PASS
+      - _APP_CONNECTIONS_QUEUE_EXECUTIONS
 
   appwrite-worker-functions:
     profiles:
