@@ -3826,13 +3826,32 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertNotEmpty($responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('logs', $responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('errors', $responseUpdate['data']['payload']);
+        $this->assertContains($responseUpdate['data']['payload']['status'] ?? null, ['completed', 'failed']);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
-        $this->assertSame(204, $response['headers']['status-code']);
+        // The worker publishes the update event before the executions queue
+        // persists the terminal status, and delete rejects in-progress executions.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+
+            $this->assertSame(200, $execution['headers']['status-code']);
+            $this->assertContains($execution['body']['status'], ['completed', 'failed'], \json_encode($execution['body']));
+        }, 60_000, 500);
+
+        // The terminal `update` event is emitted as the final snapshot is queued; the
+        // executions worker stores it up to a batch later. Until then the API still
+        // reads the execution as ongoing and refuses the delete.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+            $this->assertSame(204, $response['headers']['status-code']);
+        }, 10_000, 250);
 
         $responseDelete = $this->receiveUntilEvent(
             $client,

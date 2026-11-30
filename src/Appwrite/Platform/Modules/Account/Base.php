@@ -358,12 +358,12 @@ abstract class Base extends Action
      * already linked to it, proves control of that mailbox and nothing more. The session it creates carries the oauth2
      * factor, which stands in for a second factor, and the identity it links keeps signing in the same way, so an
      * account that requires a second factor is not adopted like this. Its owner signs in with that factor and connects
-     * the provider from the signed-in session. LDAP sessions carry only the password factor and go through the MFA
-     * challenge as usual, so a directory sign-in may still adopt the account.
+     * the provider from the signed-in session. An edition whose sign-in issues only a first factor, and so still goes
+     * through the MFA challenge, can override this to allow adoption for that provider.
      */
     protected function canAdoptByEmail(User $user, string $provider): bool
     {
-        return $provider === SESSION_PROVIDER_LDAP || $user->getMinimumFactors() < 2;
+        return $user->getMinimumFactors() < 2;
     }
 
 

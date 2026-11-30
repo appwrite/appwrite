@@ -35,7 +35,6 @@ $platformCollections = [
             Attribute::string(key: 'services', size: 16384, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'apis', size: 16384, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'smtp', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
-            Attribute::string(key: 'ldap', size: 16384, default: [], filters: [Filter::Json, 'encrypt']),
             // TODO make sure size fits
             Attribute::string(key: 'templates', size: 1_000_000, default: [], filters: [Filter::Json]),
             Attribute::string(key: 'auths', size: 16384, default: [], filters: [Filter::Json]),
@@ -444,6 +443,8 @@ $platformCollections = [
             Attribute::string(key: 'expected', required: true),
             // Values DNS returned, at most 10
             Attribute::string(key: 'current', array: true, default: []),
+            // What each region saw, when the record was checked from several: id, name, status and values
+            Attribute::string(key: 'regions', size: 65535, default: [], filters: [Filter::Json]),
             // 'verified', 'missing', 'mismatch', 'misplaced' or 'failed'
             Attribute::string(key: 'status', size: 16, required: true),
             Attribute::string(key: 'message', size: 1000, default: ''),

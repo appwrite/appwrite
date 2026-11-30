@@ -78,6 +78,25 @@ final class UploaderTest extends TestCase
     }
 
     #[RunInSeparateProcess]
+    public function testASlowUploadStillReportsItsSpeed(): void
+    {
+        run(function (): void {
+            $store = new Store($this->root, delay: 0.05);
+            $uploader = new Uploader($store, $this->path);
+            $uploader->start();
+
+            foreach ($this->segments(3) as $written) {
+                $uploader->take($written);
+            }
+            $uploader->close();
+            $uploader->finish();
+
+            $this->assertGreaterThan(0.0, $uploader->speed());
+            $this->assertLessThan(600 / 0.15 / 1_000_000, $uploader->speed());
+        });
+    }
+
+    #[RunInSeparateProcess]
     public function testHandingOverNeverWaitsForASlowStore(): void
     {
         run(function (): void {

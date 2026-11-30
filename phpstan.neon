@@ -22,6 +22,7 @@ parameters:
     - packages/query/stubs
     - packages/detector/stubs
     - packages/compression/stubs
+    - packages/balancer/stubs
   excludePaths:
     - tests/resources
   ignoreErrors:

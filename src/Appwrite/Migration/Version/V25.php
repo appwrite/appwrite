@@ -87,12 +87,6 @@ class V25 extends Migration
                         }
 
                         try {
-                            $this->createAttributeFromCollection($this->dbForProject, $id, 'ldap');
-                        } catch (Throwable $th) {
-                            Console::warning("Failed to create attribute \"ldap\" in collection {$id}: {$th->getMessage()}");
-                        }
-
-                        try {
                             $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
                         } catch (Throwable $th) {
                             Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
@@ -694,6 +688,13 @@ class V25 extends Migration
                 case 'ruleRecords':
                     // New with the DNS record checks. A platform collection, so only the console project visits it.
                     $this->createCollection($id);
+                    // What each region saw, added after the collection. An existing attribute is skipped;
+                    // any other failure propagates, since without it no check can be stored.
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'regions');
+                    } catch (Duplicate) {
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
                     break;
 
                 case 'pushLedger':

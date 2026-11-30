@@ -70,8 +70,10 @@ utopia.libraries = "validators,dsn,domains"
 | Name          | Classes                                                                          |
 |---------------|----------------------------------------------------------------------------------|
 | `auth`        | `Utopia\Auth\Hash`, `Utopia\Auth\Hashes\*`                                       |
+| `balancer`    | `Utopia\Balancer\*`                                                              |
 | `compression` | `Utopia\Compression\*`                                                           |
 | `database`    | `Utopia\Database\Id`, `Role`, `Permission`, `DateTime`                           |
+| `database-validators` | `Utopia\Database\Validator\Key`, `Label`, `UID`, and `validators` with them |
 | `detector`    | `Utopia\Detector\*`                                                              |
 | `domains`     | `Utopia\Domains\Domain`                                                          |
 | `dsn`         | `Utopia\DSN\DSN`                                                                 |
@@ -92,7 +94,8 @@ utopia.libraries = "validators,dsn,domains"
   `validators-scalar`, `validators-text`, `validators-network` and `validators-compose` each mean
   `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
-  `Utopia\Domains\Domain`. No other library uses another's classes.
+  `Utopia\Domains\Domain`, and `database-validators` brings `validators`, whose
+  `Utopia\Validator\Validator` its classes extend. No other library uses another's classes.
 - **Unknown names** are skipped with a startup warning that names them
   (`PHP Startup: utopia.libraries: unknown library "…" ignored; …`); the rest of the
   list still applies.
@@ -107,13 +110,14 @@ utopia.libraries = "validators,dsn,domains"
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
 `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email`, the validators
 of `packages/validators`, the password hashes of `packages/auth`, every class of
-`packages/detector` and `packages/compression` and the 104 classes of
+`packages/detector`, `packages/compression` and `packages/balancer` and the 104 classes of
 `packages/query` listed under [Utopia\Query](#utopiaquery-the-classifiers-the-tokenizers-query-the-ast-and-the-schemas) are registered unless
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
-`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/` and `packages/compression/stubs/` for PHPStan, which runs without the
+`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
 extension. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today that is `balancer`.
+`_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
+(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
 `vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
@@ -270,9 +274,10 @@ response falls back to gzip).
 
 ## Utopia\Balancer
 
-Over `crates/utopia/balancer`, registered when `_APP_EXTENSION_LIBRARIES` names `balancer`: every
-class of `packages/balancer` (`Option`, the abstract `Algorithm`, `First`, `Last`, `Random`,
-`RoundRobin`, `Balancer` and `Group`), so none of the package's PHP classes loads. Off by default.
+Over `crates/utopia/balancer`, always registered: every class of `packages/balancer` (`Option`,
+the abstract `Algorithm`, `First`, `Last`, `Random`, `RoundRobin`, `Balancer` and `Group`). The
+PHP sources were removed once it ran in every Cloud region (2026-11-26); their signatures are in
+`packages/balancer/stubs/`, for PHPStan and editors.
 
 Built by hand like the detector, in `src/balancer.rs`: the same names, inheritance, signatures and
 typed properties (`Option`'s private `$state`, `Balancer`'s `$algo`, `$filters` and `$options`,
@@ -300,8 +305,9 @@ straight from the options list with nothing copied but the option returned; a ru
 makes the same calls as `array_filter()` and builds one list where PHP built two. `Group` looks up
 its telemetry classes and `createHistogram()` once per request.
 
-`packages/balancer/tests` run on the extension (and `packages/cdn/tests` pass on it), and
-`tests/balancer.php` (885 cases) is identical on both: reflection of every class; 34 keys against
+`packages/balancer/tests` run on the extension (and `packages/cdn/tests` pass on it), and so does
+`tests/balancer.php` (885 cases), diffed against `tests/balancer.expected.jsonl`: what it printed
+on the PHP classes before they were removed (it was identical on both). It covers reflection of every class; 34 keys against
 7 states for every `Option` method, argument coercion in weak and strict mode, references and
 typed references in state, destructor order, uninitialized options; every algorithm over 14 kinds
 of arrays (empty, keyed, sparse, holes, references, non-options), `Random` under 6 seeds and the
@@ -382,6 +388,38 @@ Known differences from the PHP classes:
   characters (the padding still differs).
 - A closure cannot be bound to the scope of an internal class: `Closure::bind()` into one warns
   and returns `null`, where PHP's classes allowed it.
+
+## Utopia\Database\Validator: Key, Label and UID
+
+Over `crates/utopia/database`'s `validator` module, registered only when `database-validators` is
+switched on (`_APP_EXTENSION_LIBRARIES=database-validators`, or named in `utopia.libraries`): the
+`Key`, `Label` and `UID` validators of utopia-php/database 10.2. They are kept apart from `database`
+(whose classes are the default) so they can be canaried and rolled back alone; Composer loads
+the PHP classes from `vendor/` whenever the switch is off. `database-validators` brings `validators`,
+since the classes extend `Utopia\Validator\Validator`. Structure, the query validators and
+`IndexDefinition` stay PHP: they read PHP `Document`, `Attribute`, `Profile` and `Query` objects and
+call PHP validators, closures and subclasses throughout (appwrite-labs/cloud#7823).
+
+Built by hand like the validators of `packages/validators`, in `src/database_validators.rs`: the same
+names, signatures and parameter defaults (`Database::MAX_UID_DEFAULT_LENGTH`), and `Key`'s
+`protected string $message` and its promoted `protected readonly bool $allowInternal` and
+`int $maxLength`, read and written when PHP reads and writes them. Appwrite's `CustomId` (a `Key`) and
+`KeywordId` (a `UID`), a subclass that sets the message or the readonly properties itself, objects
+made without a constructor, a second `__construct()`, `var_dump()`, `serialize()`, `clone` and
+reflection all behave as on the PHP classes.
+
+The package's own `KeyTest`, `LabelTest`, `UIDTest`, `RolesTest` and `PermissionsTest` run on the
+extension. `tests/database-validators.php` is identical on both (`run.sh`, the switchable
+libraries). It covers reflection of the three classes; 17 validators over 120 strings, 13 values that
+are not strings and 3,000 seeded random strings; constructor coercion and errors in weak and strict
+mode, named arguments and extra arguments; uninitialized, unset and reflection-written properties;
+seven PHP subclasses; and the package's `Permissions`, `Roles` and `Query\Cursor`, which build the
+classes.
+
+Known differences from the PHP classes:
+
+- The methods have no `#[\Override]` attribute, and the class has no file.
+- A closure cannot be bound to the scope of these classes (it can be bound to a subclass's).
 
 ## Utopia\DSN\DSN
 

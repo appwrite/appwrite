@@ -1,0 +1,596 @@
+//! The executions queue's worker: writes function and site execution snapshots to ClickHouse.
+//!
+//! It reads the queue from NATS JetStream or Redis, wherever the API publishes it.
+//!
+//! Each message is an execution, a batch of them, or a cancelled execution's delete. Messages are
+//! collected into batches, each written in one insert at most LINGER after its first message, so
+//! a pod makes about two inserts a second. A batch is written at once when it holds MOST_MESSAGES messages, MOST_ROWS rows,
+//! MOST_BYTES of documents, or an execution's first snapshot (`waiting` or `scheduled`): the API
+//! answers the create before it is written. A message is acknowledged once ClickHouse has stored it, so a killed worker loses
+//! nothing.
+//!
+//! An insert that fails is retried on the queue's backoff, unless ClickHouse refused the rows
+//! themselves: then each message is written on its own, so only the one that holds the bad row
+//! fails, and it is dead-lettered, since a retry cannot change its rows. A message that holds no
+//! execution is dead-lettered at once for the same reason.
+//!
+//! Configuration is [`config::Config`]: the environment, over the YAML file named as the first
+//! argument, if there is one. A value that is not valid stops the worker at its start.
+//!
+//! Spans go to stdout through utopia-span: one `worker.executions` span per insert, written only
+//! when it failed, was a retry or was slow, as `app/init/span.php` samples the PHP workers'.
+
+mod config;
+mod snapshot;
+
+use std::cell::RefCell;
+use std::error::Error;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::FutureExt;
+use opentelemetry::KeyValue;
+use opentelemetry_otlp::{MetricExporter, WithExportConfig};
+use opentelemetry_sdk::Resource;
+use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
+use reqwest::StatusCode;
+use tokio::signal::unix::{SignalKind, signal};
+use utopia_config::{Config as _, Environment, Errors, File, Yaml};
+use utopia_dsn::Dsn;
+use utopia_query::Value;
+use utopia_query::builder::{ClickHouse as Builder, Format};
+use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
+use utopia_span::{Failure, Span, Stdout};
+
+use crate::config::Config;
+use crate::snapshot::{Row, Versions};
+
+/// `Store::TABLE`.
+const TABLE: &str = "executions";
+/// How long a batch waits for more messages after its first.
+const LINGER: Duration = Duration::from_millis(500);
+/// A batch of this many messages is written without waiting out its linger. A pod holds at most
+/// twice as many, one batch being written and the next filling; the consumer's maxAckPending caps
+/// them further.
+const MOST_MESSAGES: usize = 2_500;
+/// Nor one with this many rows: a message can hold several executions.
+const MOST_ROWS: usize = 2_500;
+/// Nor one with this many bytes of documents, which carry an execution's logs and errors.
+const MOST_BYTES: usize = 16 << 20;
+/// The PHP store's HTTP timeout is 3 s per connection; a batch gets longer.
+const INSERT_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long an idle ClickHouse connection is kept for reuse. Under the server's keep-alive
+/// timeout, so an insert is never sent on a connection ClickHouse has just closed.
+const IDLE: Duration = Duration::from_secs(5);
+/// The span of an insert, as `app/worker.php` names the PHP worker's.
+const ACTION: &str = "worker.executions";
+
+fn main() -> ExitCode {
+    let config = match load() {
+        Ok(config) => config,
+        Err(errors) => {
+            Span::set_exporters(vec![Arc::new(Stdout::new())]);
+            Span::new("process.start").finish_with(None, Some(Failure::new("process.start", errors.to_string())));
+            return ExitCode::FAILURE;
+        }
+    };
+    let slow = config.slow;
+    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(move |span| sample(span, slow)))]);
+    let start = span(&config, "process.start");
+    // reqwest is built without a provider of its own, for ClickHouse and the metrics exporter.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    // Outside the runtime: the exporter's blocking HTTP client runs its own.
+    let meters = match meters(&config) {
+        Ok(meters) => meters,
+        Err(error) => {
+            start.finish_with(None, Some(Failure::new("process.start", error)));
+            return ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            start.finish_with(None, Some(Failure::new("process.start", error.to_string())));
+            return ExitCode::FAILURE;
+        }
+    };
+    let code = runtime.block_on(async {
+        match connect(&config).await {
+            Ok((clickhouse, worker, mut terminate)) => {
+                start.finish();
+                // Shared, so a stop that came during a run that failed still stops the next one.
+                let stop = async move {
+                    tokio::select! {
+                        _ = terminate.recv() => {}
+                        _ = tokio::signal::ctrl_c() => {}
+                    }
+                }
+                .shared();
+                // A receive that fails ends a run once its calls are settled. The client
+                // reconnects by itself; the pause only keeps a dead server from spinning.
+                while let Err(error) = run(&config, &clickhouse, &worker, stop.clone()).await {
+                    span(&config, ACTION).finish_with(None, Some(Failure::new("utopia_queue::Error", cause(&error))));
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+                span(&config, "process.stop").finish();
+                ExitCode::SUCCESS
+            }
+            Err(error) => {
+                start.finish_with(None, Some(Failure::new("process.start", error)));
+                ExitCode::FAILURE
+            }
+        }
+    });
+    drop(runtime);
+    // Exports what was recorded since the last minute's export.
+    if let Some(meters) = meters {
+        let _ = meters.shutdown();
+    }
+    code
+}
+
+/// The configuration: the environment, over the YAML file named as the first argument, if any.
+fn load() -> Result<Config, Errors> {
+    let environment = Environment::new();
+    match std::env::args_os().nth(1) {
+        Some(path) => Config::load(&[&File::new(path, Yaml), &environment]),
+        None => Config::load(&[&environment]),
+    }
+}
+
+/// The meter provider utopia-queue records into, exporting as the PHP workers' telemetry does
+/// (`app/worker.php`): OTLP over HTTP once a minute, as service `executions` in namespace `cloud`.
+/// Without `_APP_TELEMETRY_ENDPOINT_METRICS` nothing is installed and the metrics are no-ops.
+fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, String> {
+    let Some(endpoint) = config.metrics.clone() else {
+        return Ok(None);
+    };
+    let exporter =
+        MetricExporter::builder().with_http().with_endpoint(endpoint).build().map_err(|error| cause(&error))?;
+    let mut resource = Resource::builder_empty()
+        .with_service_name("executions")
+        .with_attribute(KeyValue::new("service.namespace", "cloud"));
+    if let Some(host) = config.hostname.clone() {
+        resource = resource.with_attribute(KeyValue::new("service.instance.id", host));
+    }
+    let meters = SdkMeterProvider::builder()
+        .with_resource(resource.build())
+        .with_reader(PeriodicReader::builder(exporter).with_interval(Duration::from_secs(60)).build())
+        .build();
+    opentelemetry::global::set_meter_provider(meters.clone());
+    Ok(Some(meters))
+}
+
+/// A span with what every span of this worker carries, as `app/worker.php` sets it.
+fn span(config: &Config, action: &str) -> Span {
+    let span = Span::new(action);
+    span.set("queue.name", config.queue.name.as_str());
+    if let Some(region) = &config.region {
+        span.set("region", region.as_str());
+    }
+    span
+}
+
+/// `app/init/span.php`'s sampler: a `worker.*` span is written only when it failed, is not
+/// `info`, is a retry or took `slow` seconds. Every other span, such as `process.start`, is written.
+fn sample(span: &Span, slow: f64) -> bool {
+    if span.error().is_some() || !span.action().starts_with("worker.") {
+        return true;
+    }
+    span.get("level").as_str() != Some("info")
+        || span.get("message.attempt").to_number() > 1.0
+        || span.get("span.duration").to_number() > slow
+}
+
+/// An error and every error that caused it: reqwest's own message never says why a request failed.
+fn cause(error: &dyn Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(error) = source {
+        text = format!("{text}: {error}");
+        source = error.source();
+    }
+    text
+}
+
+async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
+    let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())?;
+    let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name).await.map_err(|error| cause(&error))?;
+    let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
+    Ok((clickhouse, worker, terminate))
+}
+
+/// Works the queue until `stop`.
+async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::Result<()> {
+    let versions = RefCell::new(Versions::default());
+    let batch = || Inserts {
+        config,
+        clickhouse,
+        versions: &versions,
+        held: Vec::new(),
+        rows: 0,
+        bytes: 0,
+        first: false,
+        attempt: 1,
+    };
+    worker.consume_batch(Batches { linger: LINGER, size: MOST_MESSAGES }, stop, batch).await
+}
+
+/// One insert's worth of executions: each message's rows, in the order they were added.
+struct Inserts<'a> {
+    config: &'a Config,
+    clickhouse: &'a ClickHouse,
+    versions: &'a RefCell<Versions>,
+    held: Vec<Vec<Row>>,
+    rows: usize,
+    bytes: usize,
+    /// It holds an execution's first snapshot.
+    first: bool,
+    /// The latest delivery among its messages: the insert is a retry if any of them is, and the
+    /// sampler writes retries.
+    attempt: i64,
+}
+
+impl Batch for Inserts<'_> {
+    /// Takes in a message's rows. One that holds no execution is dead-lettered.
+    fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::Failure> {
+        let rows = snapshot::rows(&delivery.envelope.payload, self.config.retention, &mut self.versions.borrow_mut())
+            .map_err(|error| {
+            let refused = span(self.config, ACTION);
+            refused.set("message.id", delivery.envelope.pid.as_str()).set("message.attempt", attempt(delivery));
+            if let Some(project) = delivery.envelope.payload["project"]["$id"].as_str() {
+                refused.set("project.id", project);
+            }
+            refused.finish_with(None, Some(Failure::new("Exception", error)));
+            utopia_queue::Failure::Permanent
+        })?;
+        self.rows += rows.len();
+        self.bytes += rows.iter().map(snapshot::size).sum::<usize>();
+        self.first |= rows.iter().any(snapshot::is_first);
+        self.attempt = self.attempt.max(attempt(delivery));
+        self.held.push(rows);
+        Ok(())
+    }
+
+    fn full(&self) -> bool {
+        self.first || self.rows >= MOST_ROWS || self.bytes >= MOST_BYTES
+    }
+
+    /// Writes every row in one insert. When ClickHouse refused the rows themselves, writes each
+    /// message on its own instead, so only the one holding the bad row fails.
+    async fn flush(self) -> Flushed {
+        let insert = span(self.config, ACTION);
+        insert
+            .set("message.count", self.held.len() as i64)
+            .set("executions.count", self.rows as i64)
+            .set("message.attempt", self.attempt);
+        let result = self.clickhouse.insert(self.held.iter().flatten().cloned()).await;
+        insert.finish_with(None, result.as_ref().err().map(InsertFailure::span));
+        match result {
+            Ok(()) => Ok(Vec::new()),
+            // A batch of one already is its message on its own.
+            Err(failure) if !failure.refused || self.held.len() == 1 => Err(failure.outcome()),
+            Err(_) => {
+                let mut failed = Vec::new();
+                for (index, rows) in self.held.into_iter().enumerate() {
+                    let alone = span(self.config, ACTION);
+                    alone.set("message.count", 1).set("message.attempt", self.attempt);
+                    let result = self.clickhouse.insert(rows).await;
+                    alone.finish_with(None, result.as_ref().err().map(InsertFailure::span));
+                    if let Err(failure) = result {
+                        failed.push((index, failure.outcome()));
+                    }
+                }
+                Ok(failed)
+            }
+        }
+    }
+}
+
+/// Which delivery of the message this is, from 1.
+fn attempt(delivery: &Delivery) -> i64 {
+    delivery.attempts as i64 + 1
+}
+
+/// Why an insert failed, with its type for the span's `error.type`.
+struct InsertFailure {
+    kind: &'static str,
+    message: String,
+    /// ClickHouse refused the rows themselves (HTTP 400): the same rows fail however often
+    /// they are sent.
+    refused: bool,
+}
+
+impl InsertFailure {
+    fn new(kind: &'static str, message: String) -> Self {
+        Self { kind, message, refused: false }
+    }
+
+    fn span(&self) -> Failure {
+        Failure::new(self.kind, self.message.clone())
+    }
+
+    /// Refused rows are dead-lettered, since no retry changes them. Anything else is retried.
+    fn outcome(&self) -> utopia_queue::Failure {
+        if self.refused { utopia_queue::Failure::Permanent } else { utopia_queue::Failure::Retry }
+    }
+}
+
+struct ClickHouse {
+    http: reqwest::Client,
+    url: String,
+    user: String,
+    password: String,
+    database: String,
+}
+
+impl ClickHouse {
+    /// What `Store::connect()` reads from the same DSN: the scheme is ignored, and `secure=true`
+    /// means https.
+    fn from_dsn(dsn: &str) -> Result<Self, String> {
+        let dsn = Dsn::parse(dsn).map_err(|error| format!("Invalid execution ClickHouse DSN: {error}"))?;
+        let text = |value: Option<&[u8]>| String::from_utf8_lossy(value.unwrap_or_default()).into_owned();
+        let secure = dsn.param("secure").ok().flatten().is_some_and(|value| value.eq_ignore_ascii_case(b"true"));
+        let database = match text(Some(dsn.path())).trim_start_matches('/') {
+            "" => "default".to_string(),
+            database => database.to_string(),
+        };
+        // `Store::identifier()`: /^[A-Za-z_][A-Za-z0-9_]*$/.
+        if database.starts_with(|first: char| first.is_ascii_digit())
+            || !database.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            return Err(format!("Invalid ClickHouse identifier: {database}"));
+        }
+        // ClickHouse over https: reqwest is built without a provider of its own.
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        Ok(Self {
+            http: reqwest::Client::builder()
+                .timeout(INSERT_TIMEOUT)
+                .pool_idle_timeout(IDLE)
+                .build()
+                .map_err(|error| cause(&error))?,
+            url: format!("{}://{}:{}/", if secure { "https" } else { "http" }, dsn.host(), dsn.port().unwrap_or(8123)),
+            user: match text(dsn.user()) {
+                user if user.is_empty() => "default".to_string(),
+                user => user,
+            },
+            password: text(dsn.password()),
+            database,
+        })
+    }
+
+    /// One `INSERT … FORMAT JSONEachRow` of every row, its columns the rows' keys, written at
+    /// once rather than through ClickHouse's insert buffer: the batch already is the buffer.
+    async fn insert(&self, rows: impl IntoIterator<Item = Row>) -> Result<(), InsertFailure> {
+        let insert = Builder::new()
+            .from(format!("{}.{TABLE}", self.database), "")
+            .bulk_insert(Format::JSONEachRow, rows.into_iter().map(Value::Array), Vec::new())
+            .map_err(|error| InsertFailure {
+                refused: true,
+                ..InsertFailure::new("utopia_query::Error", error.to_string())
+            })?;
+        let response = self
+            .http
+            .post(&self.url)
+            .query(&[("query", insert.query.as_str()), ("async_insert", "0")])
+            .header("Content-Type", "application/x-ndjson")
+            .header("X-ClickHouse-Database", &self.database)
+            .header("X-ClickHouse-User", &self.user)
+            .header("X-ClickHouse-Key", &self.password)
+            .body(insert.body.unwrap_or_default())
+            .send()
+            .await
+            .map_err(|error| InsertFailure::new("reqwest::Error", cause(&error)))?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        Err(InsertFailure {
+            refused: status == StatusCode::BAD_REQUEST,
+            ..InsertFailure::new("ClickHouse", format!("HTTP {status}: {}", response.text().await.unwrap_or_default()))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    use async_nats::jetstream::{self, Context, consumer};
+    use serde_json::Value;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+    use utopia_queue::Provision;
+
+    use super::*;
+
+    /// An insert ClickHouse refuses leaves the execution on the queue, the retry it stores
+    /// acknowledges it, and a message without an execution is dead-lettered without an insert.
+    /// Against a JetStream server: `NATS_URL=nats://localhost:4222 cargo test -- --include-ignored`.
+    #[tokio::test]
+    #[ignore = "needs a JetStream server at NATS_URL"]
+    async fn a_refused_insert_is_retried_not_acknowledged() {
+        let (js, queue, worker) = queue("refused", Duration::from_secs(1)).await;
+        publish(&js, &queue, execution("e1", "completed")).await;
+        publish(&js, &queue, serde_json::json!({"project": {"$id": "p1"}})).await;
+        let (clickhouse, inserts) = clickhouse(&[500, 200]).await;
+        let config = config();
+
+        // The retry comes back after the consumer's 1 s backoff.
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await.unwrap();
+
+        assert_eq!(left(&js, &queue).await, (0, 1), "the stored execution is acknowledged, the other dead");
+        let inserts = inserts.lock().unwrap().clone();
+        assert_eq!(inserts.len(), 2, "the refused insert and its retry");
+        for (_, body) in &inserts {
+            let row: Value = serde_json::from_str(body.trim_end()).unwrap();
+            assert_eq!((&row["projectId"], &row["id"]), (&"p1".into(), &"e1".into()));
+        }
+        remove(&js, &queue).await;
+    }
+
+    /// When ClickHouse refuses a batch's rows, each message is written on its own: the one that
+    /// holds the bad row is dead-lettered, and the others are stored and acknowledged.
+    #[tokio::test]
+    #[ignore = "needs a JetStream server at NATS_URL"]
+    async fn a_refused_row_fails_only_its_message() {
+        let (js, queue, worker) = queue("split", Duration::from_secs(30)).await;
+        publish(&js, &queue, execution("e1", "processing")).await;
+        publish(&js, &queue, execution("e2", "processing")).await;
+        // The batch, then e1 on its own, then e2 on its own.
+        let (clickhouse, inserts) = clickhouse(&[400, 200, 400]).await;
+        let config = config();
+
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await.unwrap();
+
+        let inserts: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
+        assert_eq!(inserts, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
+        assert_eq!(left(&js, &queue).await, (0, 1), "only e2 is dead-lettered");
+        remove(&js, &queue).await;
+    }
+
+    /// Messages that arrive apart, in separate receives, are written in one insert when they fall
+    /// in one linger: a pod's inserts a second do not depend on how messages arrive.
+    #[tokio::test]
+    #[ignore = "needs a JetStream server at NATS_URL"]
+    async fn messages_received_apart_are_written_together() {
+        let (js, queue, worker) = queue("linger", Duration::from_secs(30)).await;
+        let (clickhouse, inserts) = clickhouse(&[200]).await;
+        let config = config();
+
+        tokio::join!(run(&config, &clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
+            publish(&js, &queue, execution("e1", "processing")).await;
+            tokio::time::sleep(LINGER / 2).await;
+            publish(&js, &queue, execution("e2", "processing")).await;
+        })
+        .0
+        .unwrap();
+
+        let inserts = inserts.lock().unwrap().clone();
+        assert_eq!(inserts.iter().map(|(_, body)| ids(body)).collect::<Vec<_>>(), [vec!["e1", "e2"]]);
+        assert_eq!(left(&js, &queue).await, (0, 0));
+        remove(&js, &queue).await;
+    }
+
+    /// An execution's first snapshot is written without waiting out the linger: the API has
+    /// answered the create already, and the execution is not readable until it is stored.
+    #[tokio::test]
+    #[ignore = "needs a JetStream server at NATS_URL"]
+    async fn a_first_snapshot_is_written_at_once() {
+        let (js, queue, worker) = queue("first", Duration::from_secs(30)).await;
+        let (clickhouse, inserts) = clickhouse(&[200]).await;
+        let config = config();
+        let mut written = None;
+
+        tokio::join!(run(&config, &clickhouse, &worker, until(|| !inserts.lock().unwrap().is_empty())), async {
+            let published = Instant::now();
+            publish(&js, &queue, execution("e1", "waiting")).await;
+            until(|| !inserts.lock().unwrap().is_empty()).await;
+            written = Some(published.elapsed());
+        })
+        .0
+        .unwrap();
+
+        assert!(written.unwrap() < LINGER / 2, "written after {written:?}, not at once");
+        assert_eq!(left(&js, &queue).await, (0, 0));
+        remove(&js, &queue).await;
+    }
+
+    /// The configuration of an install that sets nothing.
+    fn config() -> Config {
+        Config::load(&[&Environment::from_iter([("", ""); 0])]).unwrap()
+    }
+
+    fn execution(id: &str, status: &str) -> Value {
+        serde_json::json!({"project": {"$id": "p1"}, "execution": {"$id": id, "status": status}})
+    }
+
+    fn ids(body: &str) -> Vec<Value> {
+        body.lines().map(|line| serde_json::from_str::<Value>(line).unwrap()["id"].clone()).collect()
+    }
+
+    /// Until `done` holds, checking every 20 ms, for at most 10 s.
+    async fn until(done: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Messages still to deliver or awaiting an acknowledgement, and those dead-lettered.
+    async fn left(js: &Context, queue: &str) -> (u64, u64) {
+        let stream = format!("Q_{}", queue.to_uppercase());
+        let mut worker: consumer::PullConsumer = js.get_consumer_from_stream("worker", &stream).await.unwrap();
+        let info = worker.info().await.unwrap();
+        let dead = js.get_stream(format!("{stream}_DEAD")).await.unwrap().cached_info().state.messages;
+        (info.num_pending + info.num_ack_pending as u64, dead)
+    }
+
+    /// A fresh queue, provisioned by its worker, whose retries come back after `ack_wait`.
+    async fn queue(name: &str, ack_wait: Duration) -> (Context, String, Worker) {
+        let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").unwrap()).await.unwrap());
+        let queue = format!("test-executions-{name}-{}", std::process::id());
+        let stream = format!("Q_{}", queue.to_uppercase());
+        let _ = js.delete_stream(&stream).await;
+        let _ = js.delete_stream(format!("{stream}_DEAD")).await;
+        let provision = Provision { ack_wait, max_deliver: 3, backoff: Some(vec![ack_wait]), ..Default::default() };
+        let worker = Worker::join(js.clone(), &queue, &provision).await.unwrap();
+        (js, queue, worker)
+    }
+
+    /// Deletes the queue's streams.
+    async fn remove(js: &Context, queue: &str) {
+        let stream = format!("Q_{}", queue.to_uppercase());
+        js.delete_stream(&stream).await.unwrap();
+        js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
+    }
+
+    /// Publishes `payload` in the envelope `Broker\Nats` writes.
+    async fn publish(js: &Context, queue: &str, payload: Value) {
+        let message = serde_json::json!({"pid": "1", "queue": queue, "timestamp": 0, "payload": payload});
+        js.publish(format!("q.{queue}.normal"), message.to_string().into()).await.unwrap().await.unwrap();
+    }
+
+    /// A ClickHouse that answers each insert with the next of `statuses`. Each insert is recorded
+    /// as its request target and body.
+    async fn clickhouse(statuses: &[u16]) -> (ClickHouse, Arc<Mutex<Vec<(String, String)>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let inserts = Arc::new(Mutex::new(Vec::new()));
+        let (statuses, seen) = (statuses.to_vec(), inserts.clone());
+        tokio::spawn(async move {
+            for status in statuses {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 4096];
+                let body = loop {
+                    let read = socket.read(&mut buffer).await.unwrap();
+                    request.extend_from_slice(&buffer[..read]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    let Some(end) = text.find("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length: usize = text[..end]
+                        .lines()
+                        .find_map(|line| {
+                            let line = line.to_ascii_lowercase();
+                            line.strip_prefix("content-length:").map(|value| value.trim().parse().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if text.len() >= end + 4 + length {
+                        let target = text.split(' ').nth(1).unwrap_or_default().to_string();
+                        break (target, text[end + 4..end + 4 + length].to_string());
+                    }
+                };
+                seen.lock().unwrap().push(body);
+                let response = format!("HTTP/1.1 {status} X\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        });
+        let dsn = format!("http://appwrite:secret@127.0.0.1:{port}/appwrite");
+        (ClickHouse::from_dsn(&dsn).unwrap(), inserts)
+    }
+}
