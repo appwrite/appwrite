@@ -2103,6 +2103,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
+name = "utopia-config"
+version = "0.1.0"
+dependencies = [
+ "utopia-config-derive",
+ "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "utopia-config-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "utopia-database"
 version = "0.1.0"
 dependencies = [
@@ -2182,6 +2200,13 @@ dependencies = [
  "getrandom 0.3.4",
  "thiserror",
  "tokio",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-validators"
+version = "0.1.0"
+dependencies = [
  "utopia-php-std",
 ]
 
@@ -2424,12 +2449,14 @@ dependencies = [
  "rustls",
  "serde_json",
  "tokio",
+ "utopia-config",
  "utopia-database",
  "utopia-dsn",
  "utopia-php-std",
  "utopia-query",
  "utopia-queue",
  "utopia-span",
+ "utopia-validators",
 ]
 
 [[package]]

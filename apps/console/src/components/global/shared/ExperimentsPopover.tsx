@@ -18,7 +18,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import {
   countUnseenExperiments,
   EXPERIMENTS,
@@ -32,7 +31,6 @@ import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 
 const EXPERIMENT_ICONS = {
   alerts: Gauge,
-  analytics: ANALYTICS_PRODUCT_ICON,
   reviews: GitPullRequest,
   videos: VIDEOS_PRODUCT_ICON,
 } as const satisfies Record<Experiment['flag'], LucideIcon>

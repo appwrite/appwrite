@@ -48,6 +48,8 @@ abstract class Base extends Action
     // Cached state outlives MULTIPART_TTL until purged, so expired staging can still be found and aborted.
     protected const int MULTIPART_RETENTION = 100 * 365 * 86400;
     protected const int MULTIPART_MAX_PARTS = 10000;
+    // Page size when findObject() scans the case and accent variants of a key for the exact one.
+    protected const int FIND_OBJECT_PAGE = 100;
 
     public function __construct(string $method)
     {
@@ -928,13 +930,31 @@ abstract class Base extends Action
         $collection = 'bucket_' . $bucket->getSequence();
         $object = $this->objectPath($key);
         // Storage allows duplicate names; like listings, a key resolves to its oldest file.
-        $file = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->findOne($collection, [
-            Query::equal('folder', [$object['folder']]),
-            Query::equal('name', [$object['name']]),
-            Query::orderAsc('$sequence'),
-        ]));
+        // The database compares folder and name without case or accents, so `a/X.txt` also matches `a/x.txt`.
+        // S3 keys are exact, so keep only a file whose key is byte-for-byte the requested one.
+        $cursor = null;
+        do {
+            $queries = [
+                Query::equal('folder', [$object['folder']]),
+                Query::equal('name', [$object['name']]),
+                Query::orderAsc('$sequence'),
+                Query::limit(self::FIND_OBJECT_PAGE),
+            ];
+            if ($cursor !== null) {
+                $queries[] = Query::cursorAfter($cursor);
+            }
 
-        return $file->isEmpty() ? null : $file;
+            $files = $dbForProject->getAuthorization()->skip(fn () => $dbForProject->find($collection, $queries));
+            foreach ($files as $file) {
+                if ($file->getAttribute('folder', '') === $object['folder'] && $file->getAttribute('name') === $object['name']) {
+                    return $file;
+                }
+            }
+
+            $cursor = \end($files) ?: null;
+        } while (\count($files) === self::FIND_OBJECT_PAGE);
+
+        return null;
     }
 
     /**
