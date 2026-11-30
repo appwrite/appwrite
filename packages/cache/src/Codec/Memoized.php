@@ -17,13 +17,18 @@ use Utopia\Cache\Codec;
  *
  * A payload is kept once it has been read a given number of times, so payloads read fewer times cost only a hash.
  * Keeping one checks its value for objects and references: a fraction of a decode for JSON, which has no
- * references, but about as costly as decoding for other codecs, which therefore wait for more reads. What is kept is bounded by
- * the memory it takes, each payload counted with the memory its decode allocated (about 6 times the payload for
- * JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per worker for a
- * codec built once per worker. Payloads below the minimum size are never kept. For JSON that is 512 bytes, below
- * which decoding costs about as much as hashing. Other codecs decode small payloads so cheaply that keeping them
- * pays off only when they are read many times, so they default to 1.5 KB: about the size of a collection definition
- * with 20 attributes in igbinary, and above a typical document.
+ * references, but about as costly as decoding for other formats, which therefore wait for more reads. What is kept
+ * is bounded by the memory it takes, each payload counted with the memory its decode allocated (about 6 times the
+ * payload for JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per
+ * worker for a codec built once per worker. Payloads below the minimum size are never kept. For JSON that is 512
+ * bytes, below which decoding costs about as much as hashing. Other formats decode small payloads so cheaply that
+ * keeping them pays off only when they are read many times, so they default to 1.5 KB: about the size of a
+ * collection definition with 20 attributes in igbinary, and above a typical document.
+ *
+ * The format is told from each payload rather than from the wrapped codec, so a codec reading several formats (such
+ * as Compat) gets the JSON defaults for its JSON payloads. A payload is JSON when it starts with `{` or `[`, as every
+ * cache envelope does: igbinary payloads start with a NUL byte and PHP serialize() payloads with a type letter, so
+ * neither, nor any other payload, is taken for JSON and spared the reference check.
  */
 final class Memoized implements Codec
 {
@@ -45,25 +50,16 @@ final class Memoized implements Codec
 
     private int $bytes = 0;
 
-    private readonly bool $json;
-
-    private readonly int $minimumBytes;
-
-    private readonly int $keepAfter;
-
     /**
-     * @param  int|null  $minimumBytes  smallest payload kept: 512 bytes for Json, 1.5 KB for other codecs by default
-     * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for Json, 4 for other codecs by default
+     * @param  int|null  $minimumBytes  smallest payload kept: 512 bytes for JSON, 1.5 KB for other formats by default
+     * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for JSON, 4 for other formats by default
      */
     public function __construct(
         private readonly Codec $codec,
-        ?int $minimumBytes = null,
+        private readonly ?int $minimumBytes = null,
         private readonly int $maximumBytes = 8 * 1024 * 1024,
-        ?int $keepAfter = null,
+        private readonly ?int $keepAfter = null,
     ) {
-        $this->json = $codec instanceof Json;
-        $this->minimumBytes = $minimumBytes ?? ($this->json ? 512 : 1536);
-        $this->keepAfter = \max(1, $keepAfter ?? ($this->json ? 2 : 4));
     }
 
     public function encode(mixed $value): string
@@ -74,7 +70,8 @@ final class Memoized implements Codec
     public function decode(string $value): mixed
     {
         $length = \strlen($value);
-        if ($length < $this->minimumBytes || $length > $this->maximumBytes) {
+        $json = $length > 0 && ($value[0] === '{' || $value[0] === '[');
+        if ($length < ($this->minimumBytes ?? ($json ? 512 : 1536)) || $length > $this->maximumBytes) {
             return $this->codec->decode($value);
         }
 
@@ -89,7 +86,7 @@ final class Memoized implements Codec
             if ($reads === self::NEVER) {
                 return $this->codec->decode($value);
             }
-            if ($reads + 1 < $this->keepAfter) {
+            if ($reads + 1 < \max(1, $this->keepAfter ?? ($json ? 2 : 4))) {
                 $this->remember($hash, $reads + 1);
 
                 return $this->codec->decode($value);
@@ -99,7 +96,7 @@ final class Memoized implements Codec
         $before = \memory_get_usage();
         $decoded = $this->codec->decode($value);
         $size = $length + \max(0, \memory_get_usage() - $before);
-        if (! \is_array($decoded) || ! $this->shareable($decoded) || $size > $this->maximumBytes) {
+        if (! \is_array($decoded) || ! $this->shareable($decoded, $json) || $size > $this->maximumBytes) {
             $this->remember($hash, self::NEVER);
 
             return $decoded;
@@ -134,13 +131,13 @@ final class Memoized implements Codec
      *
      * @param  array<mixed>  $value
      */
-    private function shareable(array $value): bool
+    private function shareable(array $value, bool $json): bool
     {
         foreach ($value as $key => $item) {
-            if (\is_object($item) || (! $this->json && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
+            if (\is_object($item) || (! $json && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
                 return false;
             }
-            if (\is_array($item) && ! $this->shareable($item)) {
+            if (\is_array($item) && ! $this->shareable($item, $json)) {
                 return false;
             }
         }

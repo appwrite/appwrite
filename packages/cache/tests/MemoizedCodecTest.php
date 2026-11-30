@@ -247,6 +247,84 @@ final class MemoizedCodecTest extends TestCase
         }
     }
 
+    /**
+     * @return iterable<string, array{Codec, int}>
+     */
+    public static function formats(): iterable
+    {
+        yield 'json' => [new Json(), 2];
+        yield 'igbinary' => [new Igbinary(), 4];
+    }
+
+    #[DataProvider('formats')]
+    public function testTellsTheFormatFromThePayloadNotTheCodec(Codec $codec, int $reads): void
+    {
+        // A wrapper hides which codec it wraps, as Compat does; the defaults follow the payload.
+        $inner = new CountingCodec($codec);
+        $memoized = new Memoized($inner);
+        $value = self::value();
+        $value['padding'] = \str_repeat('x', 2048);
+        $payload = $codec->encode($value);
+
+        for ($i = 0; $i < 6; $i++) {
+            $memoized->decode($payload);
+        }
+
+        $this->assertSame($reads, $inner->decodes);
+    }
+
+    public function testKeepsEachFormatOfACodecReadingSeveralByItsOwnDefaults(): void
+    {
+        $json = new Json();
+        $igbinary = new Igbinary();
+        $inner = new CountingCodec(new readonly class ($json, $igbinary) implements Codec {
+            public function __construct(private Json $json, private Igbinary $igbinary)
+            {
+            }
+
+            public function encode(mixed $value): string
+            {
+                return $this->json->encode($value);
+            }
+
+            public function decode(string $value): mixed
+            {
+                return \str_starts_with($value, "\x00") ? $this->igbinary->decode($value) : $this->json->decode($value);
+            }
+        });
+        $memoized = new Memoized($inner);
+        $value = self::value();
+        $value['padding'] = \str_repeat('x', 2048);
+
+        for ($i = 0; $i < 6; $i++) {
+            $memoized->decode($json->encode($value));
+            $memoized->decode($igbinary->encode($value));
+        }
+
+        $this->assertSame(2 + 4, $inner->decodes);
+    }
+
+    public function testChecksTextPayloadsThatAreNotJsonForReferences(): void
+    {
+        $codec = new SerializeCodec();
+        $inner = new CountingCodec($codec);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
+        $value = self::value();
+        $shared = 'shared';
+        $value['left'] = &$shared;
+        $value['right'] = &$shared;
+        $payload = $codec->encode($value);
+
+        $memoized->decode($payload);
+        $second = $memoized->decode($payload);
+        $this->assertIsArray($second);
+        $second['left'] = 'changed';
+        $third = $memoized->decode($payload);
+
+        $this->assertSame(3, $inner->decodes);
+        $this->assertSame('shared', $this->at($third, 'right'));
+    }
+
     #[DataProvider('codecs')]
     public function testDoesNotKeepPayloadsBelowTheMinimumSize(Codec $codec): void
     {
