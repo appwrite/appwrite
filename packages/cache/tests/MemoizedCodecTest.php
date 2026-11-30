@@ -200,8 +200,12 @@ final class MemoizedCodecTest extends TestCase
     {
         $inner = new CountingCodec($codec);
         $payloads = \array_map(static fn (string $tag): string => $codec->encode(self::value($tag)), ['a', 'b', 'c']);
-        // Room for two payloads, not three.
-        $memoized = new Memoized($inner, maximumBytes: \strlen($payloads[0]) * 2 + 1);
+        $before = \memory_get_usage();
+        $decoded = $codec->decode($payloads[0]);
+        $size = \strlen($payloads[0]) + \memory_get_usage() - $before;
+        unset($decoded);
+        // Room for two payloads with their decoded values, not three.
+        $memoized = new Memoized($inner, maximumBytes: (int) ($size * 2.5));
 
         foreach ($payloads as $payload) {
             $memoized->decode($payload);
@@ -215,6 +219,21 @@ final class MemoizedCodecTest extends TestCase
 
         $this->assertSame('a', $this->at($memoized->decode($payloads[0]), 'data', 'tag'));
         $this->assertSame(1, $inner->decodes);
+    }
+
+    #[DataProvider('codecs')]
+    public function testDoesNotKeepAValueLargerThanTheBound(Codec $codec): void
+    {
+        $inner = new CountingCodec($codec);
+        $payload = $codec->encode(self::value());
+        // Room for the payload, not for what it decodes to.
+        $memoized = new Memoized($inner, maximumBytes: \strlen($payload) + 1);
+
+        for ($i = 0; $i < 3; $i++) {
+            $memoized->decode($payload);
+        }
+
+        $this->assertSame(3, $inner->decodes);
     }
 
     #[DataProvider('codecs')]

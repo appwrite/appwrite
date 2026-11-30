@@ -15,16 +15,19 @@ use Utopia\Cache\Codec;
  * are copied on write, so a caller changing its copy never changes the kept one; objects and references would
  * be shared, so a value holding either is never kept.
  *
- * A payload is kept the second time it is read, so payloads read once cost only a hash. Kept payloads are bounded
- * by their total size in bytes, and the decoded values they map to take several times that; the oldest are
- * dropped first. Payloads below the minimum size are not kept, as decoding them costs about as much as hashing.
+ * A payload is kept the second time it is read, so payloads read once cost only a hash. What is kept is bounded by
+ * the memory it takes, each payload counted with the memory its decode allocated (about 6 times the payload for
+ * JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per worker for a
+ * codec built once per worker. Payloads below the minimum size are not kept, as decoding them costs about as much
+ * as hashing.
  */
 final class Memoized implements Codec
 {
     private const int SEEN_LIMIT = 8192;
 
     /**
-     * @var array<string, array{string, mixed}> The payload and its decoded value, by hash of the payload
+     * @var array<string, array{string, mixed, int}> The payload, its decoded value and the memory both take, by hash
+     *                                             of the payload
      */
     private array $kept = [];
 
@@ -40,7 +43,7 @@ final class Memoized implements Codec
     public function __construct(
         private readonly Codec $codec,
         private readonly int $minimumBytes = 512,
-        private readonly int $maximumBytes = 4 * 1024 * 1024,
+        private readonly int $maximumBytes = 8 * 1024 * 1024,
     ) {
         $this->json = $codec instanceof Json;
     }
@@ -77,8 +80,10 @@ final class Memoized implements Codec
             }
         }
 
+        $before = \memory_get_usage();
         $decoded = $this->codec->decode($value);
-        if (! \is_array($decoded) || ! $this->shareable($value, $decoded)) {
+        $size = $length + \max(0, \memory_get_usage() - $before);
+        if (! \is_array($decoded) || ! $this->shareable($value, $decoded) || $size > $this->maximumBytes) {
             $this->seen[$hash] = false;
 
             return $decoded;
@@ -87,15 +92,15 @@ final class Memoized implements Codec
         unset($this->seen[$hash]);
         if ($kept !== null) {
             unset($this->kept[$hash]);
-            $this->bytes -= \strlen($kept[0]);
+            $this->bytes -= $kept[2];
         }
-        while ($this->bytes + $length > $this->maximumBytes && $this->kept !== []) {
+        while ($this->bytes + $size > $this->maximumBytes && $this->kept !== []) {
             $oldest = \array_key_first($this->kept);
-            $this->bytes -= \strlen($this->kept[$oldest][0]);
+            $this->bytes -= $this->kept[$oldest][2];
             unset($this->kept[$oldest]);
         }
-        $this->kept[$hash] = [$value, $decoded];
-        $this->bytes += $length;
+        $this->kept[$hash] = [$value, $decoded, $size];
+        $this->bytes += $size;
 
         return $decoded;
     }
