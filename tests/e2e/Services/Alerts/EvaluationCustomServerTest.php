@@ -313,6 +313,27 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame($notification['subjectId'], $bell[0]['subjectId']);
             $this->assertFalse($bell[0]['read']);
         }, 60_000, 1_000);
+
+        // The firing and the resolution are each counted once as the monitor's usage, for the console to chart.
+        $usage = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['usage.read']),
+        ];
+        $this->assertEventually(function () use ($usage, $monitorId) {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usage, [
+                'metrics' => [METRIC_ALERTS_FIRED, METRIC_ALERTS_RESOLVED],
+                'dimensions' => ['resourceType', 'resourceId'],
+                'queries' => [Query::equal('resourceId', [$monitorId])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $counts = [];
+            foreach ($response['body']['metrics'] as $metric) {
+                $this->assertSame(['monitor'], \array_column($metric['points'], 'resourceType'));
+                $counts[$metric['metric']] = (int) \array_sum(\array_column($metric['points'], 'value'));
+            }
+            $this->assertSame([METRIC_ALERTS_FIRED => 1, METRIC_ALERTS_RESOLVED => 1], $counts);
+        }, 60_000, 1_000);
     }
 
     public function testPushesReachEveryDeviceAsTheirOwnersPrefsSay(): void
