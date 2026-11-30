@@ -1911,6 +1911,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lru"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
+
+[[package]]
 name = "lz4-sys"
 version = "1.11.1+lz4-1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2059,7 +2065,7 @@ dependencies = [
  "futures-sink",
  "futures-util",
  "keyed_priority_queue",
- "lru",
+ "lru 0.18.5",
  "mysql_common",
  "percent-encoding",
  "rand 0.10.4",
@@ -4015,6 +4021,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-clickhouse"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-async",
+ "utopia-client",
+ "utopia-dsn",
+ "utopia-query",
+]
+
+[[package]]
 name = "utopia-client"
 version = "0.1.0"
 dependencies = [
@@ -4152,6 +4171,18 @@ dependencies = [
  "utopia-query",
  "utopia-user-agent",
  "utopia-validators",
+]
+
+[[package]]
+name = "utopia-geo"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "lru 0.19.2",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-client",
 ]
 
 [[package]]
