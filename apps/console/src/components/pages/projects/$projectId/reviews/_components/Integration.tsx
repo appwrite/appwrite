@@ -145,8 +145,13 @@ export function Integration({ projectId }: { projectId: string }) {
     ) : undefined,
   }))
 
-  const copyPrompt = (prompt: string) => {
-    void navigator.clipboard.writeText(prompt)
+  const copyPrompt = async (prompt: string) => {
+    try {
+      await navigator.clipboard.writeText(prompt)
+    } catch {
+      toast.error(t('Failed to copy to clipboard'))
+      return
+    }
     setCopiedPrompt(prompt)
     toast.success(t('Copied to clipboard'))
     window.setTimeout(() => setCopiedPrompt(null), 2000)
@@ -174,7 +179,7 @@ export function Integration({ projectId }: { projectId: string }) {
               </p>
               <p>
                 {t(
-                  'The skills work through GitHub, so the repository needs review turned on in',
+                  'The skills use git and the GitHub CLI, or another GitHub client, so the repository needs review turned on in',
                 )}{' '}
                 <Link
                   to="/projects/$projectId/reviews/repositories"
@@ -252,7 +257,7 @@ export function Integration({ projectId }: { projectId: string }) {
                         <button
                           type="button"
                           className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-start transition-colors hover:bg-muted/35"
-                          onClick={() => copyPrompt(prompt)}
+                          onClick={() => void copyPrompt(prompt)}
                           aria-label={`${t('Copy')}: ${prompt}`}
                         >
                           <span className="min-w-0 flex-1 text-[13px] font-medium text-foreground">

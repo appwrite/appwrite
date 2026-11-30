@@ -288,8 +288,8 @@ export const heReviewsDictionary: Record<string, string> = {
   'Coding agents': 'סוכני קוד',
   'Install the Appwrite plugin to give your coding agent the review skills. It can then read the review on a pull request, fix the findings, and teach the reviewer rules for later reviews.':
     'התקינו את התוסף של Appwrite כדי לתת לסוכן הקוד שלכם את ה-Skills של הסקירה. כך הוא יכול לקרוא את הסקירה של בקשת משיכה, לתקן את הממצאים וללמד את הסוקר כללים לסקירות הבאות.',
-  'The skills work through GitHub, so the repository needs review turned on in':
-    'ה-Skills עובדים דרך GitHub, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
+  'The skills use git and the GitHub CLI, or another GitHub client, so the repository needs review turned on in':
+    'ה-Skills משתמשים ב-git וב-GitHub CLI, או בלקוח GitHub אחר, ולכן במאגר צריכה להיות סקירה מופעלת ב-',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'או הריצו ‎/plugins ב-Codex, פתחו את המרקטפלייס OpenAI Curated והתקינו את Appwrite.',
   'Install the Appwrite plugin from the Cursor Marketplace.':

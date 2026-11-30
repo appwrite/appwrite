@@ -292,8 +292,8 @@ export const jaReviewsDictionary: Record<string, string> = {
   'Coding agents': 'コーディングエージェント',
   'Install the Appwrite plugin to give your coding agent the review skills. It can then read the review on a pull request, fix the findings, and teach the reviewer rules for later reviews.':
     'Appwrite プラグインをインストールすると、コーディングエージェントにレビュー用のスキルが加わります。プルリクエストのレビューを読み、指摘事項を修正し、今後のレビューで守るルールをレビュアーに教えられます。',
-  'The skills work through GitHub, so the repository needs review turned on in':
-    'スキルは GitHub 経由で動作するため、リポジトリでレビューをオンにしておく必要があります:',
+  'The skills use git and the GitHub CLI, or another GitHub client, so the repository needs review turned on in':
+    'スキルは git と GitHub CLI(または別の GitHub クライアント)を使うため、リポジトリでレビューをオンにしておく必要があります:',
   'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
     'または Codex で /plugins を実行し、OpenAI Curated マーケットプレイスを開いて Appwrite をインストールします。',
   'Install the Appwrite plugin from the Cursor Marketplace.':
