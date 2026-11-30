@@ -80,7 +80,7 @@ Name a path segment with `:` and declare it as a param. Query string values are 
 ```
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 # #[utopia_async::main]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -146,7 +146,7 @@ Every param has a validator. A value that fails it, or a missing required param,
 ```
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::{Range, WhiteList};
+use utopia_validators::object::{Range, WhiteList};
 
 # #[utopia_async::main]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -231,7 +231,7 @@ For `POST`, `PUT`, `PATCH` and `DELETE`, params come from the body: a JSON objec
 ```
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::{Range, Text};
+use utopia_validators::object::{Range, Text};
 
 # #[utopia_async::main]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -506,7 +506,7 @@ Register services such as a database or a mailer once, and inject them by name i
 use std::sync::Arc;
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 struct Greeter {
     greeting: String,
@@ -584,7 +584,7 @@ echo $body, "\n"; // Hello, Ada! (en)
 ```
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 # #[utopia_async::main]
 # async fn main() -> Result<(), Box<dyn std::error::Error>> {

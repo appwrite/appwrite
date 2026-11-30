@@ -60,7 +60,7 @@ Name a path segment with `:` and declare it as a param. Query string values are 
 ```rust
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 let mut http = Http::new("UTC");
 http.get("/users/:userId")?
@@ -92,7 +92,7 @@ Every param has a validator. A value that fails it, or a missing required param,
 ```rust
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::{Range, WhiteList};
+use utopia_validators::object::{Range, WhiteList};
 
 let mut http = Http::new("UTC");
 http.get("/files")?
@@ -134,7 +134,7 @@ For `POST`, `PUT`, `PATCH` and `DELETE`, params come from the body: a JSON objec
 ```rust
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::{Range, Text};
+use utopia_validators::object::{Range, Text};
 
 let mut http = Http::new("UTC");
 http.post("/users")?
@@ -259,7 +259,7 @@ Register services such as a database or a mailer once, and inject them by name i
 use std::sync::Arc;
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 struct Greeter {
     greeting: String,
@@ -297,7 +297,7 @@ assert_eq!(response.wire().body, b"Hello, Ada! (en)");
 ```rust
 use serde_json::{Value, json};
 use utopia_http::{Bytes, Http, Param, Request, Response};
-use utopia_validators::Text;
+use utopia_validators::object::Text;
 
 let mut http = Http::new("UTC");
 let mut route = http
