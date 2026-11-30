@@ -651,7 +651,9 @@ extern "C" fn mobile_statements(ex: &mut ExecuteData, retval: &mut Zval) {
             return;
         }
         let Some(arg) = engine::arg(ex, 0) else { return };
-        if let Some(statements) = with_str(ex, 1, arg, |script| list(mobile::statements(script))) {
+        if let Some(statements) =
+            with_str(ex, 1, arg, |script| list(mobile::statements(script).iter().map(Vec::as_slice)))
+        {
             *retval = statements;
         }
     });
