@@ -440,6 +440,39 @@ impl Relationships {
         Ok(())
     }
 
+    /// Unlinking a related document changes it as much as linking it does, so
+    /// it needs the same update permission on each one still stored
+    /// (`authorizeUnlink()`). The unlink itself then writes with authorization
+    /// skipped.
+    ///
+    /// Fails ([`crate::Kind::Authorization`]).
+    async fn authorize_unlink(&self, database: &Database, collection: &Collection, ids: &[String]) -> Result<()> {
+        let mut unique: Vec<String> = Vec::with_capacity(ids.len());
+        for id in ids {
+            if !unique.contains(id) {
+                unique.push(id.clone());
+            }
+        }
+        for chunk in unique.chunks(self.relation_query_chunk_size(database)) {
+            let authorization = database.authorization();
+            let stored = authorization
+                .skip(database.skip_relationships(database.skip_query_hooks(database.find(
+                    collection.id(),
+                    vec![
+                        Query::select([document::ID, document::PERMISSIONS]),
+                        Query::equal(document::ID, chunk.to_vec()),
+                        Query::limit(chunk.len() as i64),
+                    ],
+                    PermissionType::Read,
+                ))))
+                .await?;
+            for related in &stored {
+                self.authorize_link(database, collection, related)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Refuses a related document the caller's read came back empty for
     /// although it is stored (`refuseUnreadable()`): a nested write never
     /// links, changes or creates over a document the caller cannot read. The

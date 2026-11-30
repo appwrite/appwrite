@@ -722,6 +722,58 @@ fn authorize_judges_staged_related_documents() {
 }
 
 #[test]
+fn authorize_refuses_unlinking_a_one_to_many_document_the_caller_cannot_update() {
+    block_on(async {
+        let mut collections = nested_collections();
+        // The caller may read items but update none of them.
+        collections[1]
+            .document_mut()
+            .put(document::PERMISSIONS, list([string(Permission::read(&Role::any()).as_str())]));
+        let parents = collections[0].clone();
+        let readonly = || {
+            doc(vec![("$id", string("i1")), ("$permissions", list([string(Permission::read(&Role::any()).as_str())]))])
+        };
+        let old = doc(vec![("$id", string("p1")), ("items", list([string("i1")]))]);
+        let unlinking = doc(vec![("$id", string("p1")), ("items", list([]))]);
+
+        // A staged child the caller cannot update stays linked.
+        let (_db, hook) = attached(stub(collections.clone()));
+        let staged: Resolve = Arc::new(move |_, _| Some(readonly()));
+        let error = hook.authorize(&parents, &unlinking, Some(&old), Some(staged)).await.unwrap_err();
+        assert_eq!(error.kind(), Kind::Authorization);
+
+        // So does a stored one, read through find() as the write reads it.
+        let adapter = StubAdapter::new();
+        let defined = definitions(collections.clone());
+        adapter.on(move |call| match call {
+            Call::Find { collection, .. } if collection.id() == "items" => Some(Reply::Documents(vec![readonly()])),
+            other => defined(other),
+        });
+        let (_db, hook) = attached(adapter);
+        let error = hook.authorize(&parents, &unlinking, Some(&old), None).await.unwrap_err();
+        assert_eq!(error.kind(), Kind::Authorization);
+
+        // With update on the child, the unlink is allowed.
+        let updatable: Resolve = Arc::new(|_, _| {
+            Some(doc(vec![
+                ("$id", string("i1")),
+                (
+                    "$permissions",
+                    list([
+                        string(Permission::read(&Role::any()).as_str()),
+                        string(Permission::update(&Role::any()).as_str()),
+                    ]),
+                ),
+            ]))
+        });
+        let mut documents = collections.clone();
+        documents[1].document_mut().put(crate::collection::DOCUMENT_SECURITY, Value::Bool(true));
+        let (_db, hook) = attached(stub(documents.clone()));
+        hook.authorize(&documents[0], &unlinking, Some(&old), Some(updatable)).await.unwrap();
+    });
+}
+
+#[test]
 fn authorize_refuses_an_invalid_relationship_value() {
     block_on(async {
         let collections = nested_collections();
