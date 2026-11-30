@@ -39,11 +39,7 @@ pub struct Queue {
     #[key(env = "_APP_EXECUTIONS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-executions")]
     pub name: String,
     /// The queue's `nats://` or `redis://` DSN: the Redis of a self-hosted install.
-    #[key(
-        env = ["_APP_CONNECTIONS_QUEUE_EXECUTIONS", "_APP_CONNECTIONS_QUEUE"],
-        path = "queue.dsn",
-        default = "redis://redis:6379"
-    )]
+    #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "queue.dsn", default = "redis://redis:6379")]
     pub dsn: Secret<String>,
 }
 
@@ -97,22 +93,22 @@ mod tests {
     #[test]
     fn a_dsn_replaces_the_install_servers() {
         let config = Config::load(&[&environment([
-            ("_APP_CONNECTIONS_QUEUE", "nats://nats:4222"),
+            ("_APP_CONNECTIONS_QUEUE_EXECUTIONS", "nats://nats:4222"),
             ("_APP_CONNECTIONS_DB_USAGE", "http://usage@clickhouse:8123/usage"),
         ])])
         .unwrap();
         assert_eq!(config.queue.dsn.expose(), "nats://nats:4222");
         assert_eq!(config.database.dsn.expose(), "http://usage@clickhouse:8123/usage");
 
-        // The worker's own variable comes before the one every queue or database shares.
+        // The executions DSN comes before the usage one. _APP_CONNECTIONS_QUEUE is not read: on
+        // Cloud it is a list of named connections, not a DSN.
         let config = Config::load(&[&environment([
-            ("_APP_CONNECTIONS_QUEUE_EXECUTIONS", "nats://executions:4222"),
-            ("_APP_CONNECTIONS_QUEUE", "nats://nats:4222"),
+            ("_APP_CONNECTIONS_QUEUE", "queue=redis://queue-dragonfly:6379"),
             ("_APP_CONNECTIONS_DB_EXECUTIONS", "http://executions@clickhouse:8123/executions"),
             ("_APP_CONNECTIONS_DB_USAGE", "http://usage@clickhouse:8123/usage"),
         ])])
         .unwrap();
-        assert_eq!(config.queue.dsn.expose(), "nats://executions:4222");
+        assert_eq!(config.queue.dsn.expose(), "redis://redis:6379");
         assert_eq!(config.database.dsn.expose(), "http://executions@clickhouse:8123/executions");
     }
 
