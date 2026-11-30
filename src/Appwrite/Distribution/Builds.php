@@ -261,13 +261,13 @@ readonly class Builds
             'latestBuildCreatedAt' => $build->getCreatedAt() ?: DateTime::now(),
         ]));
 
+        $this->report($app, $build, $vcs);
+
         if ($this->publisher->enqueue(new DistributionBuildMessage($this->project, DistributionBuildAction::Dispatch, $build->getId())) === false) {
-            $this->fail($build, self::ERROR_BUILD_FAILED);
+            $this->report($app, $this->fail($build, self::ERROR_BUILD_FAILED), $vcs);
 
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'The build could not be queued. Try again.');
         }
-
-        $this->report($app, $build, $vcs);
 
         return $this->dbForProject->getDocument('distributionBuilds', $build->getId());
     }
@@ -426,6 +426,47 @@ readonly class Builds
     }
 
     /**
+     * Cancels a build about to be deleted. Throws while a job it started may still run,
+     * because once its row is gone nothing cancels that job again.
+     */
+    public function discard(Document $build): Document
+    {
+        if (!\in_array($build->getAttribute('status'), self::TERMINAL, true)) {
+            $build = $this->abort($build);
+        }
+
+        if ((new Schedules($this->dbForPlatform))->active($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $build->getId())) {
+            $this->cancel($build);
+        }
+
+        return $build;
+    }
+
+    /**
+     * Whether a job of the build may still run: its build job, or once it signs, its artifact's signing job.
+     */
+    public function running(Document $build): bool
+    {
+        $jobId = (string) $build->getAttribute('jobId', '');
+        if ($build->getAttribute('runner') === Runner::Pool->value || $jobId === '') {
+            return false;
+        }
+
+        if ($this->exists($this->jobs, $jobId)) {
+            return true;
+        }
+
+        $artifact = $this->signer($build);
+        if ($artifact->isEmpty()) {
+            return false;
+        }
+
+        [$stage, $signingJobId] = $this->current($artifact);
+
+        return $stage !== '' && $this->exists($this->signingJobs, $signingJobId);
+    }
+
+    /**
      * The commit check of a build. False only when the provider refused the report.
      */
     public function report(Document $app, Document $build, Git $vcs): bool
@@ -547,6 +588,11 @@ readonly class Builds
                     Query::equal('buildId', [$subject->getId()]),
                     Query::notEqual('status', LeaseStatus::Released->value),
                 ]));
+            } elseif ($subject->getCollection() === 'distributionBuilds' && $stage === self::STAGE_SIGN) {
+                $artifact = $this->signer($subject);
+                if (!$artifact->isEmpty()) {
+                    $this->cancel($artifact);
+                }
             } elseif ($stage !== '') {
                 try {
                     ($stage === self::STAGE_BUILD ? $this->jobs : $this->signingJobs)->delete($jobId);
@@ -582,6 +628,14 @@ readonly class Builds
     public static function output(string $buildId): string
     {
         return "builds/{$buildId}";
+    }
+
+    /**
+     * The output of the build's current attempt, apart from the attempt it replaced, whose uploads may still be running.
+     */
+    public static function directory(Document $build): string
+    {
+        return static::output($build->getId()) . '/' . (int) $build->getAttribute('attempt', 1);
     }
 
     public static function cache(Document $project, string $targetId, string $image): string
@@ -1061,7 +1115,7 @@ readonly class Builds
     private function outputs(Document $build): array
     {
         $projectId = $this->project->getId();
-        $output = static::output($build->getId());
+        $output = static::directory($build);
         $cache = $this->caches($build) ? static::cache($this->project, (string) $build->getAttribute('targetId', ''), self::image()) : '';
         $device = static::device($projectId);
 
@@ -1243,10 +1297,35 @@ readonly class Builds
         ]);
         (new Schedules($this->dbForPlatform))->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $artifactId);
 
-        $artifact = $this->dbForProject->getDocument('distributionArtifacts', $artifactId);
-        if (!$artifact->isEmpty()) {
-            $this->cancel($artifact);
+        $this->cancel($build);
+    }
+
+    /**
+     * The artifact a build in the sign stage is signing, or an empty document.
+     */
+    private function signer(Document $build): Document
+    {
+        $artifactId = (string) $build->getAttribute('artifactId', '');
+        if ($build->getAttribute('stage') !== self::STAGE_SIGN || $artifactId === '') {
+            return new Document();
         }
+
+        return $this->dbForProject->getDocument('distributionArtifacts', $artifactId);
+    }
+
+    private function exists(Jobs $jobs, string $jobId): bool
+    {
+        try {
+            $jobs->get($jobId);
+        } catch (ApiException $error) {
+            if ($error->statusCode !== 404) {
+                throw $error;
+            }
+
+            return false;
+        }
+
+        return true;
     }
 
     private static function state(string $status): string

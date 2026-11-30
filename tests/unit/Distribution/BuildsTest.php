@@ -729,6 +729,8 @@ final class BuildsTest extends TestCase
         $cache = Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.0');
 
         $this->assertSame('builds/build1', Builds::output('build1'));
+        $this->assertSame('builds/build1/1', Builds::directory($this->build()));
+        $this->assertSame('builds/build1/2', Builds::directory(new Document([...$this->build()->getArrayCopy(), 'attempt' => 2])));
         $this->assertSame($cache, Builds::cache($this->project, 'target1', 'appwrite/distribution-android:1.0.0'));
         $this->assertStringStartsWith('cache/', $cache);
         $this->assertStringEndsWith('/cache.sqfs', $cache);
@@ -936,7 +938,7 @@ final class BuildsTest extends TestCase
         $this->assertInstanceOf(Volume::class, $output);
         $this->assertSame('appwrite-distribution', $output->source);
         $this->assertSame('/mnt/output', $output->path);
-        $this->assertSame('app-project1/builds/build1', $output->subPath);
+        $this->assertSame('app-project1/builds/build1/1', $output->subPath);
         $this->assertFalse($output->readonly);
         $this->assertInstanceOf(Volume::class, $cache);
         $this->assertSame('/mnt/cache', $cache->path);
@@ -951,7 +953,7 @@ final class BuildsTest extends TestCase
             $this->assertStringStartsNotWith('/mnt/code', $volume->path);
         }
 
-        $this->assertDirectoryExists(LocalBuilds::root('project1') . '/builds/build1');
+        $this->assertDirectoryExists(LocalBuilds::root('project1') . '/builds/build1/1');
         $this->assertDirectoryExists(LocalBuilds::root('project1') . "/{$key}");
         $this->assertSame(['source', 'extract', 'result'], $this->ids($payload));
     }
@@ -969,9 +971,9 @@ final class BuildsTest extends TestCase
 
         $uploads = $this->artifacts($cold, UploadArtifact::class);
         $this->assertSame([
-            'output' => ['output/app-unsigned.aab', 's3://distribution/app-project1/builds/build1/app-unsigned.aab', Builds::TRANSFER_TIMEOUT],
-            'resultCopy' => ['output/result.json', 's3://distribution/app-project1/builds/build1/result.json', Builds::SIGNING_TIMEOUT],
-            'mapping' => ['output/mapping.txt', 's3://distribution/app-project1/builds/build1/mapping.txt', Builds::SIGNING_TIMEOUT],
+            'output' => ['output/app-unsigned.aab', 's3://distribution/app-project1/builds/build1/1/app-unsigned.aab', Builds::TRANSFER_TIMEOUT],
+            'resultCopy' => ['output/result.json', 's3://distribution/app-project1/builds/build1/1/result.json', Builds::SIGNING_TIMEOUT],
+            'mapping' => ['output/mapping.txt', 's3://distribution/app-project1/builds/build1/1/mapping.txt', Builds::SIGNING_TIMEOUT],
             'cache' => [$cache, "s3://distribution/app-project1/{$cache}", Builds::TRANSFER_TIMEOUT],
         ], \array_map(fn (UploadArtifact $upload): array => [$upload->in, $upload->out, $upload->timeoutSeconds], $uploads));
         foreach ($uploads as $upload) {
@@ -1009,6 +1011,36 @@ final class BuildsTest extends TestCase
         $this->assertSame(Builds::id($this->project, $this->build(), Builds::STAGE_BUILD, 2), $second['id']);
         $this->assertNotSame($first['id'], $second['id']);
         $this->assertSame('2', $second['meta']['attempt']);
+    }
+
+    public function testRetryUploadsToItsOwnOutput(): void
+    {
+        $builds = $this->builds(MemoryBuilds::class);
+        $first = $builds->buildPayload($this->app(), $this->buildTarget(), $this->build());
+        $second = $builds->buildPayload($this->app(), $this->buildTarget(), new Document([...$this->build()->getArrayCopy(), 'attempt' => 2]));
+
+        $outputs = fn (array $payload): array => \array_values(\array_map(
+            fn (UploadArtifact $upload): string => $upload->out,
+            \array_filter($this->artifacts($payload, UploadArtifact::class), fn (UploadArtifact $upload): bool => $upload->id !== 'cache'),
+        ));
+
+        $this->assertSame([
+            's3://distribution/app-project1/builds/build1/2/app-unsigned.aab',
+            's3://distribution/app-project1/builds/build1/2/result.json',
+            's3://distribution/app-project1/builds/build1/2/mapping.txt',
+        ], $outputs($second));
+        $this->assertSame([], \array_intersect($outputs($first), $outputs($second)), 'a late upload of the replaced attempt never overwrites the retry');
+    }
+
+    public function testLocalRetryMountsItsOwnOutput(): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+        $first = $builds->buildPayload($this->app(), $this->buildTarget(), $this->build());
+        $second = $builds->buildPayload($this->app(), $this->buildTarget(), new Document([...$this->build()->getArrayCopy(), 'attempt' => 2]));
+
+        $this->assertSame('app-project1/builds/build1/1', $first['volumes'][0]->subPath);
+        $this->assertSame('app-project1/builds/build1/2', $second['volumes'][0]->subPath);
+        $this->assertDirectoryExists(LocalBuilds::root('project1') . '/builds/build1/2');
     }
 
     public function testDispatchRecordsJobScheduleAndProcessing(): void
@@ -1332,6 +1364,36 @@ final class BuildsTest extends TestCase
         $this->assertSame('queued', $git->checks[0]['state']);
         $this->assertTrue($this->schedule('build1')->getAttribute('active'));
         $this->assertSame([], $this->buildPlane->requests);
+    }
+
+    public function testCreateReportsQueuedBeforeAWorkerCanReportProgress(): void
+    {
+        $app = $this->storedApp();
+        $git = new RecordingGit();
+        $builds = $this->builds(LocalBuilds::class);
+        $this->broker->onPublish = function (array $message) use ($builds, $app, $git): void {
+            $build = $this->dbForProject->updateDocument('distributionBuilds', $message['id'], new Document(['status' => 'building']));
+            $builds->report($app, $build, $git);
+        };
+
+        $builds->create($app, $this->storedTarget(), $this->request(), $git, 'appwrite', 'mobile-app');
+
+        $this->assertSame(['queued', 'pending'], \array_column($git->checks, 'state'));
+    }
+
+    public function testCreateReportsABuildThatCannotBeQueuedAsFailed(): void
+    {
+        $this->broker = new RecordingBroker(accepts: false);
+        $git = new RecordingGit();
+
+        try {
+            $this->builds(LocalBuilds::class)->create($this->storedApp(), $this->storedTarget(), $this->request(), $git, 'appwrite', 'mobile-app');
+            $this->fail('A build that cannot be queued must surface.');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::GENERAL_SERVER_ERROR, $error->getType());
+        }
+
+        $this->assertSame(['queued', 'failure'], \array_column($git->checks, 'state'));
     }
 
     public function testCreateAllocatesTheNextVersionCode(): void
@@ -1676,6 +1738,108 @@ final class BuildsTest extends TestCase
         $this->assertSame(1, $this->schedule('build1')->getAttribute('interval'));
     }
 
+    public function testCancelOfASigningBuildDeletesTheSigningJobOfItsArtifact(): void
+    {
+        $this->signingArtifact();
+        $build = $this->storedBuild(['status' => 'canceled', 'stage' => 'sign', 'jobId' => 'dist-build-job', 'artifactId' => 'artifact1']);
+
+        $this->builds(LocalBuilds::class)->cancel($build);
+
+        $this->assertSame([], $this->buildPlane->requests);
+        $this->assertSame([['DELETE', '/v1/jobs/dist-sign-job']], $this->requests($this->signingPlane));
+    }
+
+    public function testCancelOfASigningBuildSurfacesASigningJobThatCannotBeDeleted(): void
+    {
+        $this->signingArtifact();
+        $build = $this->storedBuild(['status' => 'canceled', 'stage' => 'sign', 'jobId' => 'dist-build-job', 'artifactId' => 'artifact1']);
+        $this->signingPlane = new Orchestrator(['DELETE' => 500]);
+
+        $this->expectException(ApiException::class);
+
+        $this->builds(LocalBuilds::class)->cancel($build);
+    }
+
+    public function testRunningSeesTheSigningJobOfASigningBuild(): void
+    {
+        $this->signingArtifact();
+        $build = $this->storedBuild(['status' => 'canceled', 'stage' => 'sign', 'jobId' => 'dist-build-job', 'artifactId' => 'artifact1']);
+        $this->buildPlane = new Orchestrator(['GET' => 404]);
+
+        $this->assertTrue($this->builds(LocalBuilds::class)->running($build), 'a signing job still running keeps the build from being settled');
+        $this->assertSame([['GET', '/v1/jobs/dist-sign-job']], $this->requests($this->signingPlane));
+    }
+
+    public function testRunningSeesTheBuildJob(): void
+    {
+        $build = $this->storedBuild(['status' => 'failed', 'stage' => 'build', 'jobId' => 'dist-build-job']);
+
+        $this->assertTrue($this->builds(LocalBuilds::class)->running($build));
+        $this->assertSame([], $this->signingPlane->requests);
+    }
+
+    public function testRunningIsFalseOnceEveryJobIsGone(): void
+    {
+        $this->signingArtifact();
+        $build = $this->storedBuild(['status' => 'canceled', 'stage' => 'sign', 'jobId' => 'dist-build-job', 'artifactId' => 'artifact1']);
+        $this->buildPlane = new Orchestrator(['GET' => 404]);
+        $this->signingPlane = new Orchestrator(['GET' => 404]);
+
+        $this->assertFalse($this->builds(LocalBuilds::class)->running($build));
+    }
+
+    public function testRunningIsFalseForAPoolBuildOrOneNeverDispatched(): void
+    {
+        $builds = $this->builds(LocalBuilds::class);
+
+        $this->assertFalse($builds->running($this->storedBuild(['status' => 'canceled', 'stage' => 'build', 'jobId' => 'lease1', 'runner' => 'pool'])));
+        $this->assertFalse($builds->running($this->build()));
+        $this->assertSame([], $this->buildPlane->requests);
+    }
+
+    public function testDiscardRefusesWhileTheJobOfACanceledBuildCannotBeStopped(): void
+    {
+        $build = $this->storedBuild(['status' => 'building', 'stage' => 'build', 'jobId' => 'dist-build-job']);
+        (new Schedules($this->dbForPlatform))->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $build, 1);
+        $this->buildPlane = new Orchestrator(['DELETE' => 500]);
+
+        try {
+            $this->builds(LocalBuilds::class)->discard($build);
+            $this->fail('A build whose job may still run must not be deleted.');
+        } catch (ApiException $error) {
+            $this->assertSame(500, $error->statusCode);
+        }
+
+        $this->assertSame('canceled', $this->dbForProject->getDocument('distributionBuilds', 'build1')->getAttribute('status'));
+        $this->assertTrue($this->schedule('build1')->getAttribute('active'), 'reconcile keeps canceling the job');
+    }
+
+    public function testDiscardStopsTheJobOfABuildCanceledEarlier(): void
+    {
+        $build = $this->storedBuild(['status' => 'canceled', 'stage' => 'build', 'jobId' => 'dist-build-job']);
+        (new Schedules($this->dbForPlatform))->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $build, 1);
+        $this->buildPlane = new Orchestrator(['DELETE' => 404]);
+
+        $discarded = $this->builds(LocalBuilds::class)->discard($build);
+
+        $this->assertSame('canceled', $discarded->getAttribute('status'));
+        $this->assertSame([['DELETE', '/v1/jobs/dist-build-job']], $this->requests($this->buildPlane));
+    }
+
+    public function testDiscardLeavesTheJobsOfASettledBuild(): void
+    {
+        $build = $this->storedBuild(['status' => 'ready', 'stage' => 'build', 'jobId' => 'dist-build-job']);
+        $schedules = new Schedules($this->dbForPlatform);
+        $schedules->write($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, $build, 1);
+        $schedules->stop($this->project, SCHEDULE_RESOURCE_TYPE_DISTRIBUTION_BUILD, 'build1');
+        $this->buildPlane = new Orchestrator(['DELETE' => 500]);
+
+        $discarded = $this->builds(LocalBuilds::class)->discard($build);
+
+        $this->assertSame('ready', $discarded->getAttribute('status'));
+        $this->assertSame([], $this->buildPlane->requests);
+    }
+
     public function testAbortLeavesATerminalBuild(): void
     {
         $build = $this->storedBuild(['status' => 'ready', 'stage' => 'sign', 'jobId' => 'dist-build-job', 'artifactId' => 'artifact1']);
@@ -1788,6 +1952,24 @@ final class BuildsTest extends TestCase
     private function inspecting(): Document
     {
         return $this->builds(LocalBuilds::class)->inspect($this->stored($this->artifact('aab')));
+    }
+
+    /**
+     * @return list<array{string, string}> Method and path of each request
+     */
+    private function requests(Orchestrator $plane): array
+    {
+        return \array_map(fn ($request): array => [$request->getMethod(), $request->getUri()->getPath()], $plane->requests);
+    }
+
+    private function signingArtifact(): Document
+    {
+        return $this->stored(new Document([
+            ...$this->artifact('aab')->getArrayCopy(),
+            'source' => 'build',
+            'buildId' => 'build1',
+            'metadata' => ['job' => ['stage' => Builds::STAGE_SIGN, 'id' => 'dist-sign-job', 'attempt' => 1]],
+        ]));
     }
 
     private function schedule(string $resourceId): Document

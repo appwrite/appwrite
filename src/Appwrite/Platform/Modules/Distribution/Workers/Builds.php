@@ -1469,7 +1469,7 @@ class Builds extends Action
             return $build;
         }
 
-        $output = DistributionBuilds::output($build->getId());
+        $output = DistributionBuilds::directory($build);
         $artifactId = self::artifact($build);
         $unsigned = $deviceForDistribution->getPath("{$output}/app-unsigned.aab");
         $path = $deviceForDistribution->getPath(DistributionBuilds::path($artifactId, Type::Aab->value));
@@ -1654,15 +1654,13 @@ class Builds extends Action
                 $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
                 $expired = $this->elapsed($ended, DistributionBuilds::BUILD_POST_BUDGET + self::GRACE);
                 try {
-                    $gone = $this->gone($build, $jobsForDistribution);
+                    $gone = !$distributionBuilds->running($build);
                 } catch (\Throwable $error) {
                     Span::add('build.job.error', $error->getMessage());
                     $gone = false;
                 }
 
-                if (!$gone
-                    && ($expired || $build->getAttribute('status') === BuildStatus::Canceled->value)
-                    && $build->getAttribute('stage') === DistributionBuilds::STAGE_BUILD) {
+                if (!$gone && ($expired || $build->getAttribute('status') === BuildStatus::Canceled->value)) {
                     try {
                         $distributionBuilds->cancel($build);
                     } catch (\Throwable) {
@@ -2053,15 +2051,6 @@ class Builds extends Action
         if ($vcs !== null) {
             $distributionBuilds->report($app, $build, $vcs);
         }
-    }
-
-    private function gone(Document $build, Jobs $jobsForDistribution): bool
-    {
-        $jobId = (string) $build->getAttribute('jobId', '');
-
-        return $build->getAttribute('runner') === Runner::Pool->value
-            || $jobId === ''
-            || $this->status($jobsForDistribution, $jobId) === null;
     }
 
     /**

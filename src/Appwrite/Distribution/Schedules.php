@@ -45,6 +45,11 @@ readonly class Schedules
             : $this->dbForPlatform->updateDocument('schedules', $schedule->getId(), new Document($changes)));
     }
 
+    public function active(Document $project, string $type, string $resourceId): bool
+    {
+        return $this->find($project, $type, $resourceId)->getAttribute('active') === true;
+    }
+
     public function stop(Document $project, string $type, string $resourceId): void
     {
         $schedule = $this->find($project, $type, $resourceId);
