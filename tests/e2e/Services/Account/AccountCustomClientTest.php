@@ -8915,6 +8915,55 @@ final class AccountCustomClientTest extends Scope
         $this->assertSame(200, $account['headers']['status-code']);
     }
 
+    public function testMFAUnverifiedAuthenticatorCannotBeChallenged(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ];
+
+        // A pending enrolment is not a factor the account has, so its codes cannot answer a challenge
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertSame(200, $authenticator['headers']['status-code']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+        if ($totp->expiresIn() <= 10) {
+            $this->getNextTOTP($totp, $totp->now());
+        }
+        $otp = $totp->now();
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $otp,
+        ]);
+        $this->assertSame(401, $refused['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $refused['body']['type']);
+
+        // The refused code was valid: enrolment accepts that same code, after which the authenticator answers challenges
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
+            'otp' => $otp,
+        ]);
+        $this->assertSame(200, $verification['headers']['status-code']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $completed = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $this->getNextTOTP($totp, $otp),
+        ]);
+        $this->assertSame(200, $completed['headers']['status-code']);
+        $this->assertContains('totp', $completed['body']['factors']);
+    }
+
     protected function createJWTHeaders(string $session): array
     {
         $projectId = $this->getProject()['$id'];
