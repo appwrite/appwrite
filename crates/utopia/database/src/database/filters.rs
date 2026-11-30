@@ -934,7 +934,7 @@ mod tests {
     #[test]
     fn default_signatures_match_the_php_source() {
         let Ok(path) = std::env::var("UTOPIA_DATABASE_PHP") else { return };
-        let Ok(source) = std::fs::read_to_string(&path) else { return };
+        let source = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("UTOPIA_DATABASE_PHP={path}: {e}"));
         let lines: Vec<&str> = source.lines().collect();
         let start = lines.iter().position(|l| l.contains("function registerDefaultFilters(")).expect("the defaults");
         let mut closures: Vec<(u32, u32)> = Vec::new();

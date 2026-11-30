@@ -858,6 +858,20 @@ jobs:
           fi
           rustup toolchain install
 
+      # The default filters' signatures are PHP closures' file and line numbers, which go into
+      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
+      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
+      # entries.
+      - name: Check the filter signatures against the image's utopia-php/database
+        if: matrix.engine == 'mariadb'
+        run: |
+          docker create --name database-source "${IMAGE}" >/dev/null
+          docker cp database-source:/usr/src/code/vendor/utopia-php/database/src/Database/Database.php \
+            "${RUNNER_TEMP}/Database.php"
+          docker rm database-source >/dev/null
+          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
+            cargo test --locked -p utopia-database --lib default_signatures_match_the_php_source
+
       - name: Start the database servers
         timeout-minutes: 10
         run: |
