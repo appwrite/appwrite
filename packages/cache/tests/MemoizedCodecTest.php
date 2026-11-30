@@ -325,6 +325,26 @@ final class MemoizedCodecTest extends TestCase
         $this->assertSame('shared', $this->at($third, 'right'));
     }
 
+    public function testChecksJsonPayloadsOfOtherCodecsForReferences(): void
+    {
+        $codec = new ReferencingJsonCodec();
+        $inner = new CountingCodec($codec);
+        $memoized = new Memoized($inner, minimumBytes: 512, keepAfter: 2);
+        $value = self::value();
+        $value['left'] = 'shared';
+        $payload = $codec->encode($value);
+        $this->assertStringStartsWith('{', $payload);
+
+        $memoized->decode($payload);
+        $second = $memoized->decode($payload);
+        $this->assertIsArray($second);
+        $second['left'] = 'changed';
+        $third = $memoized->decode($payload);
+
+        $this->assertSame(3, $inner->decodes);
+        $this->assertSame('shared', $this->at($third, 'right'));
+    }
+
     #[DataProvider('codecs')]
     public function testDoesNotKeepPayloadsBelowTheMinimumSize(Codec $codec): void
     {

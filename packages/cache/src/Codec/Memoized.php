@@ -25,10 +25,11 @@ use Utopia\Cache\Codec;
  * keeping them pays off only when they are read many times, so they default to 1.5 KB: about the size of a
  * collection definition with 20 attributes in igbinary, and above a typical document.
  *
- * The format is told from each payload rather than from the wrapped codec, so a codec reading several formats (such
- * as Compat) gets the JSON defaults for its JSON payloads. A payload is JSON when it starts with `{` or `[`, as every
- * cache envelope does: igbinary payloads start with a NUL byte and PHP serialize() payloads with a type letter, so
- * neither, nor any other payload, is taken for JSON and spared the reference check.
+ * The defaults are told from each payload rather than from the wrapped codec, so a codec reading several formats
+ * (such as Compat) gets the JSON defaults for its JSON payloads: a payload is taken for JSON when it starts with `{`
+ * or `[`, as every cache envelope does. The reference check is skipped only when the wrapped codec is also known to
+ * decode such payloads as JSON, since another codec could write payloads starting the same way that do restore
+ * references.
  */
 final class Memoized implements Codec
 {
@@ -54,12 +55,15 @@ final class Memoized implements Codec
      * @param  int|null  $minimumBytes  smallest payload kept: 512 bytes for JSON, 1.5 KB for other formats by default
      * @param  int|null  $keepAfter  reads of a payload before it is kept: 2 for JSON, 4 for other formats by default
      */
+    private readonly bool $decodesJson;
+
     public function __construct(
         private readonly Codec $codec,
         private readonly ?int $minimumBytes = null,
         private readonly int $maximumBytes = 8 * 1024 * 1024,
         private readonly ?int $keepAfter = null,
     ) {
+        $this->decodesJson = $codec instanceof Json;
     }
 
     public function encode(mixed $value): string
@@ -96,7 +100,7 @@ final class Memoized implements Codec
         $before = \memory_get_usage();
         $decoded = $this->codec->decode($value);
         $size = $length + \max(0, \memory_get_usage() - $before);
-        if (! \is_array($decoded) || ! $this->shareable($decoded, $json) || $size > $this->maximumBytes) {
+        if (! \is_array($decoded) || ! $this->shareable($decoded, $json && $this->decodesJson) || $size > $this->maximumBytes) {
             $this->remember($hash, self::NEVER);
 
             return $decoded;
@@ -127,17 +131,18 @@ final class Memoized implements Codec
     }
 
     /**
-     * Whether the value holds neither objects nor references. JSON has no references, so its values skip that check.
+     * Whether the value holds neither objects nor references. A value decoded from JSON has no references, so it
+     * skips that check.
      *
      * @param  array<mixed>  $value
      */
-    private function shareable(array $value, bool $json): bool
+    private function shareable(array $value, bool $fromJson): bool
     {
         foreach ($value as $key => $item) {
-            if (\is_object($item) || (! $json && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
+            if (\is_object($item) || (! $fromJson && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
                 return false;
             }
-            if (\is_array($item) && ! $this->shareable($item, $json)) {
+            if (\is_array($item) && ! $this->shareable($item, $fromJson)) {
                 return false;
             }
         }
