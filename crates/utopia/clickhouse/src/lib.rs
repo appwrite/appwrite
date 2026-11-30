@@ -291,12 +291,9 @@ impl Client {
 
         let status = response.status();
         if status.is_success() {
-            // Drain the body within the attempt timeout so hyper can reuse the connection
-            // without hanging indefinitely if the server stalls the response body.
-            tokio::time::timeout_at(deadline, response.into_body().collect())
-                .await
-                .map_err(|_| Error::Timeout(self.timeout))?
-                .map_err(|error| Error::Http(cause(&error)))?;
+            // Drain best-effort within the attempt deadline so hyper can reuse the connection
+            // without hanging on a stalled body or retrying an already-acknowledged 2xx insert.
+            let _ = tokio::time::timeout_at(deadline, response.into_body().collect()).await;
             return Ok(());
         }
         let body = tokio::time::timeout_at(deadline, response.into_body().collect())
@@ -561,21 +558,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stalled_success_body_times_out() {
+    async fn stalled_success_body_does_not_hang_or_retry() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(0usize));
+        let seen = requests.clone();
         tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let _ = read_request(&mut socket).await;
-            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n").await.unwrap();
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let seen = seen.clone();
+                tokio::spawn(async move {
+                    let _ = read_request(&mut socket).await;
+                    *seen.lock().unwrap() += 1;
+                    socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n").await.unwrap();
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                });
+            }
         });
 
         let client = Client::from_dsn(&format!("clickhouse://default:secret@127.0.0.1:{port}/appwrite"))
             .unwrap()
-            .with_timeout(Duration::from_millis(50));
+            .with_timeout(Duration::from_millis(50))
+            .with_retries([Duration::from_millis(10)]);
 
-        let error = client.insert_json_each_row("t", "{}\n").await.unwrap_err();
-        assert!(matches!(error, Error::Timeout(_)));
+        let result = tokio::time::timeout(Duration::from_secs(1), client.insert_json_each_row("t", "{}\n")).await;
+        assert!(matches!(result, Ok(Ok(()))));
+        assert_eq!(*requests.lock().unwrap(), 1);
     }
 }
