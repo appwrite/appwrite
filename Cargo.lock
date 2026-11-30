@@ -4144,7 +4144,9 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "thiserror 2.0.21",
+ "utopia-domains",
  "utopia-php-std",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -4297,6 +4299,17 @@ dependencies = [
  "rustls",
  "thiserror 2.0.21",
  "tokio",
+ "utopia-php-std",
+]
+
+[[package]]
+name = "utopia-system"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "rustix",
+ "thiserror 2.0.21",
+ "utopia-async",
  "utopia-php-std",
 ]
 
