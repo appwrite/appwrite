@@ -16,9 +16,8 @@ use Utopia\Cache\Codec;
  * be shared, so a value holding either is never kept.
  *
  * A payload is kept once it has been read a given number of times, so payloads read fewer times cost only a hash.
- * Keeping one checks its value for objects and references: nearly free for JSON, whose payloads show their only
- * objects as `{}` and have no references, but about as costly as decoding for other codecs, which therefore wait
- * for more reads. What is kept is bounded by
+ * Keeping one checks its value for objects and references: a fraction of a decode for JSON, which has no
+ * references, but about as costly as decoding for other codecs, which therefore wait for more reads. What is kept is bounded by
  * the memory it takes, each payload counted with the memory its decode allocated (about 6 times the payload for
  * JSON and 11 times for igbinary); the oldest are dropped first. The bound holds per instance, so per worker for a
  * codec built once per worker. Payloads below the minimum size are never kept. For JSON that is 512 bytes, below
@@ -91,10 +90,7 @@ final class Memoized implements Codec
                 return $this->codec->decode($value);
             }
             if ($reads + 1 < $this->keepAfter) {
-                if ($reads === 0 && \count($this->seen) >= self::SEEN_LIMIT) {
-                    unset($this->seen[\array_key_first($this->seen)]);
-                }
-                $this->seen[$hash] = $reads + 1;
+                $this->remember($hash, $reads + 1);
 
                 return $this->codec->decode($value);
             }
@@ -103,8 +99,8 @@ final class Memoized implements Codec
         $before = \memory_get_usage();
         $decoded = $this->codec->decode($value);
         $size = $length + \max(0, \memory_get_usage() - $before);
-        if (! \is_array($decoded) || ! $this->shareable($value, $decoded) || $size > $this->maximumBytes) {
-            $this->seen[$hash] = self::NEVER;
+        if (! \is_array($decoded) || ! $this->shareable($decoded) || $size > $this->maximumBytes) {
+            $this->remember($hash, self::NEVER);
 
             return $decoded;
         }
@@ -125,29 +121,26 @@ final class Memoized implements Codec
         return $decoded;
     }
 
-    /**
-     * @param  array<mixed>  $decoded
-     */
-    private function shareable(string $payload, array $decoded): bool
+    private function remember(string $hash, int $reads): void
     {
-        // Json decodes every object but an empty one to an array, and has no references.
-        if ($this->json) {
-            return \preg_match('/\{\s*\}/', $payload) === 0;
+        if (! isset($this->seen[$hash]) && \count($this->seen) >= self::SEEN_LIMIT) {
+            unset($this->seen[\array_key_first($this->seen)]);
         }
-
-        return self::plain($decoded);
+        $this->seen[$hash] = $reads;
     }
 
     /**
+     * Whether the value holds neither objects nor references. JSON has no references, so its values skip that check.
+     *
      * @param  array<mixed>  $value
      */
-    private static function plain(array $value): bool
+    private function shareable(array $value): bool
     {
         foreach ($value as $key => $item) {
-            if (\is_object($item) || ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference) {
+            if (\is_object($item) || (! $this->json && ReflectionReference::fromArrayElement($value, $key) instanceof ReflectionReference)) {
                 return false;
             }
-            if (\is_array($item) && ! self::plain($item)) {
+            if (\is_array($item) && ! $this->shareable($item)) {
                 return false;
             }
         }

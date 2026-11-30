@@ -14,6 +14,11 @@ use Utopia\Cache\Codec\Memoized;
 final class MemoizedCodecTest extends TestCase
 {
     /**
+     * @var list<mixed> Values read through decodes(), held so that freeing one never offsets a measurement
+     */
+    private array $held = [];
+
+    /**
      * @return iterable<string, array{Codec}>
      */
     public static function codecs(): iterable
@@ -50,6 +55,20 @@ final class MemoizedCodecTest extends TestCase
         }
 
         return $value;
+    }
+
+    /**
+     * Whether reading the payload decoded it, rather than returning a kept value: a decode allocates the value it
+     * returns, a kept value is returned without allocating.
+     */
+    private function decodes(Memoized $memoized, string $payload): bool
+    {
+        $this->held[] = null;
+        $slot = \array_key_last($this->held);
+        $before = \memory_get_usage();
+        $this->held[$slot] = $memoized->decode($payload);
+
+        return \memory_get_usage() - $before > \strlen($payload) / 2;
     }
 
     private function emptyObjectAt(mixed $value, string ...$path): \stdClass
@@ -101,17 +120,12 @@ final class MemoizedCodecTest extends TestCase
     public function testKeepsJsonPayloadsSoonerThanOthersByDefault(Codec $codec, int $reads): void
     {
         $memoized = new Memoized($codec, minimumBytes: 512);
-        $kept = new \ReflectionProperty(Memoized::class, 'kept');
         $payload = $codec->encode(self::value());
 
-        for ($i = 1; $i < $reads; $i++) {
-            $memoized->decode($payload);
+        for ($i = 1; $i <= $reads; $i++) {
+            $this->assertTrue($this->decodes($memoized, $payload), "read {$i} decodes");
         }
-        $this->assertSame([], $kept->getValue($memoized));
-
-        $memoized->decode($payload);
-        $this->assertIsArray($kept->getValue($memoized));
-        $this->assertCount(1, $kept->getValue($memoized));
+        $this->assertFalse($this->decodes($memoized, $payload), 'the read after the payload was kept decodes');
     }
 
     #[DataProvider('codecs')]
@@ -222,17 +236,14 @@ final class MemoizedCodecTest extends TestCase
     #[DataProvider('defaultMinimumBytes')]
     public function testKeepsOnlyPayloadsOfTheDefaultMinimumSize(Codec $codec, int $minimumBytes): void
     {
-        $kept = new \ReflectionProperty(Memoized::class, 'kept');
-        foreach ([$minimumBytes - 1 => 0, $minimumBytes => 1] as $length => $expected) {
+        $overhead = \strlen($codec->encode(['time' => 1, 'data' => \str_repeat('x', 1000)])) - 1000;
+        foreach ([$minimumBytes - 1 => true, $minimumBytes => false] as $length => $decodesAgain) {
             $memoized = new Memoized($codec, keepAfter: 1);
-            $overhead = \strlen($codec->encode(['time' => 1, 'data' => \str_repeat('x', 1000)])) - 1000;
-            $value = ['time' => 1, 'data' => \str_repeat('x', $length - $overhead)];
-            $payload = $codec->encode($value);
+            $payload = $codec->encode(['time' => 1, 'data' => \str_repeat('x', $length - $overhead)]);
             $this->assertSame($length, \strlen($payload));
 
-            $memoized->decode($payload);
-            $this->assertIsArray($kept->getValue($memoized));
-            $this->assertCount($expected, $kept->getValue($memoized));
+            $this->assertTrue($this->decodes($memoized, $payload));
+            $this->assertSame($decodesAgain, $this->decodes($memoized, $payload), "{$length} bytes");
         }
     }
 
