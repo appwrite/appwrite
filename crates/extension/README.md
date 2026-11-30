@@ -81,6 +81,7 @@ utopia.libraries = "validators,dsn,domains"
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | `Utopia\Query\*`                                                                 |
+| `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
 
@@ -117,7 +118,8 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
 extension. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
-(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`).
+(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`) and `system`
+(`Utopia\System\System`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
 `vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
@@ -420,6 +422,54 @@ Known differences from the PHP classes:
 
 - The methods have no `#[\Override]` attribute, and the class has no file.
 - A closure cannot be bound to the scope of these classes (it can be bound to a subclass's).
+
+## Utopia\System\System
+
+Over `crates/utopia/system`, registered only when `system` is switched on
+(`_APP_EXTENSION_LIBRARIES=system`, or named in `utopia.libraries`); Composer loads
+`packages/system/src/System.php` whenever the switch is off. Built by hand in `src/system.rs`: every
+public static method with `System.php`'s name, parameters, defaults and return type, the public
+constants (`X86`, `PPC`, `ARM64`, `ARMV7`, `ARMV8`) and the private ones (reflection lists them),
+and the same exceptions (`Exception`, `DivisionByZeroError`, `TypeError`) with the same messages. The
+package has no other class.
+
+- `getEnv()`, which Appwrite and Cloud call about 790 times, reads the variable as PHP's `getenv()`
+  does: the SAPI's own variable first (none under the CLI and Swoole), then the C library's
+  `getenv()` on the name's bytes as they are, so `putenv()` in the same process shows at once. An
+  empty or `"0"` value gives `$default`, which comes back as it was passed. Nothing is allocated but
+  the string returned.
+- `getCPUUsage()`, `getIOUsage()` and `getNetworkUsage()` wait between their two samples by calling
+  PHP's own `sleep($duration)`, as `System.php` does. Under Swoole's runtime hooks the wait is a
+  coroutine yield, as it is for the PHP class, and a negative duration is `sleep()`'s `ValueError`.
+  The crate is built without its `async` feature, so the extension has no Tokio: its measurements
+  complete on their first poll, since PHP has already waited.
+- Reads of `/proc` and `/sys` warn as `file_get_contents()` does where `System.php` does not silence
+  them with `@`; `getDiskTotal()` and `getDiskFree()` call PHP's `disk_total_space()` and
+  `disk_free_space()`, with their warnings and errors. Their default directory is the package's
+  `src/`, where `__DIR__` points in `System.php`, found through the Composer autoloader (the current
+  directory when no Composer autoloader knows the class).
+
+`packages/system/tests/SystemTest.php` runs on the extension. `tests/system.php` is identical on both
+(`run.sh`, the switchable libraries): reflection of the class, its constants and methods; every method
+on the same host, exactly where a second call gives the same answer (OS, architecture, hostname,
+CPUs, total memory and disk, the `is*()` checks, `getEnv()`) and by type, keys and range otherwise
+(free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
+binary variables, `putenv()` between calls, every kind of default, coercion and errors in weak and
+strict mode, named and extra arguments; the error cases; and, under Swoole, the waits yielding to
+other coroutines.
+
+Known differences from the PHP class:
+
+- `CgroupMemoryTest` does not run on the extension: it replaces `php_uname()`, `is_readable()` and
+  `file_get_contents()` with functions of the `Utopia\System` namespace, which only PHP code in that
+  namespace calls.
+- The private helper methods (`getProcStatData()`, `countCpuList()`, ...) are not registered.
+- `getDiskTotal()`'s and `getDiskFree()`'s `$directory` is optional with no default value in
+  reflection: an internal method's default is PHP source evaluated with no file, where `__DIR__`
+  crashes. Called without it, they use the package's directory as PHP does.
+- An exception names the caller's file and line, and its trace has no frame inside the class; the
+  class has no file.
+- Files are read without consulting `open_basedir`.
 
 ## Utopia\DSN\DSN
 
