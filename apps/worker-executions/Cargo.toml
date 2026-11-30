@@ -28,12 +28,14 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # key order PHP's json_decode gives it.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
+utopia-config = { path = "../../crates/utopia/config" }
 utopia-database = { path = "../../crates/utopia/database" }
 utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue" }
 # Without its Sentry transport: the worker writes its spans to stdout.
 utopia-span = { path = "../../crates/utopia/span", default-features = false }
+utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]
 async-nats = "0.53"

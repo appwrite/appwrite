@@ -10,15 +10,22 @@ An insert that fails is retried on the queue's backoff. When ClickHouse refuses 
 
 ## Configuration
 
-| Variable | Default | |
-| --- | --- | --- |
-| `_APP_CONNECTIONS_QUEUE_EXECUTIONS` | `redis://` from `_APP_REDIS_*` | The queue's `nats://` or `redis://` DSN |
-| `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER`, `_APP_REDIS_PASS` | `redis`, `6379` | The Redis server, without `_APP_CONNECTIONS_QUEUE_EXECUTIONS` |
-| `_APP_EXECUTIONS_QUEUE_NAME` | `v1-executions` | |
-| `_APP_CONNECTIONS_DB_EXECUTIONS` | `_APP_CONNECTIONS_DB_USAGE` | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
-| `_APP_MAINTENANCE_RETENTION_EXECUTION` | `1209600` | Seconds a snapshot is kept |
-| `_APP_TELEMETRY_ENDPOINT_METRICS` | none | Where utopia-queue's metrics are exported, OTLP over HTTP as service `executions` |
-| `_APP_REGION`, `_APP_SLOW_REQUEST_THRESHOLD_SECONDS` | | Span attributes and sampling, as the PHP workers' |
+The worker reads the environment, as the PHP workers of an install name it. Started with a YAML file as its first argument (`worker-executions /etc/appwrite/executions.yaml`), it reads that file too, and a variable that is set overrides the file. A value that is not valid, or a file that cannot be read, stops the worker at its start with every problem in the `process.start` span.
+
+| Variable | File | Default | |
+| --- | --- | --- | --- |
+| `_APP_CONNECTIONS_QUEUE_EXECUTIONS` | `queue.dsn` | `redis://` from `_APP_REDIS_*` | The queue's `nats://` or `redis://` DSN |
+| `_APP_REDIS_HOST`, `_APP_REDIS_PORT`, `_APP_REDIS_USER` | `queue.redis.host`, `.port`, `.user` | `redis`, `6379` | The Redis server, without a queue DSN |
+| `_APP_REDIS_PASS` | | | Its password, from the environment only |
+| `_APP_EXECUTIONS_QUEUE_NAME` | `queue.name` | `v1-executions` | |
+| `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE` | `database.dsn` | `clickhouse:8123` as `appwrite` | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
+| `_APP_USAGE_PASS` | | `appwrite` | The ClickHouse password, without a DSN; from the environment only |
+| `_APP_MAINTENANCE_RETENTION_EXECUTION` | `retention` | `1209600` | Seconds a snapshot is kept |
+| `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | none | Where utopia-queue's metrics are exported, OTLP over HTTP as service `executions` |
+| `_APP_REGION` | `region` | | The spans' `region`, as the PHP workers' |
+| `_APP_SLOW_REQUEST_THRESHOLD_SECONDS` | `slow` | `15` | Seconds from which an insert's span is written |
+
+The schema is [`src/config.rs`](src/config.rs), loaded with [`utopia-config`](../../crates/utopia/config).
 
 ## Development
 

@@ -3483,6 +3483,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-config"
+version = "0.1.0"
+dependencies = [
+ "utopia-config-derive",
+ "utopia-php-std",
+ "utopia-validators",
+]
+
+[[package]]
+name = "utopia-config-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "utopia-database"
 version = "0.1.0"
 dependencies = [

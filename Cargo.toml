@@ -27,6 +27,7 @@ php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version 
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
+utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
@@ -119,6 +120,10 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["local_dy
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
 png = "0.18"
+# #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
