@@ -2,6 +2,8 @@ import type { Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 
 export const ADDON_KEY_PREMIUM_GEO_DB = 'premiumGeoDB'
+/** Premium Geo DB for every project in an organization, an organization add-on. */
+export const ADDON_KEY_PREMIUM_GEO_DB_ORG = 'premiumGeoDBOrg'
 export const ADDON_KEY_BAA = 'baa'
 /** Single sign-on for the teams in a project, a project add-on. */
 export const ADDON_KEY_SSO = 'sso'

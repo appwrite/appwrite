@@ -30,6 +30,7 @@ import {
 import { sdk, getApiEndpoint } from '@/lib/appwrite/sdk'
 import { fetchProjectById } from '@/lib/project-settings'
 import { registerProjectRegionsFromProjects } from '@/lib/project-region'
+import { registerProjectStatuses } from '@/lib/usage/paused-projects'
 import {
   getActiveProfileFeatures,
   isCloudProfile,
@@ -303,6 +304,7 @@ export async function fetchActiveProjects(
 
   const projects = response.projects || []
   registerProjectRegionsFromProjects(projects)
+  registerProjectStatuses(projects)
 
   return {
     projects,
@@ -353,6 +355,7 @@ export async function fetchProjectsByIds(
   registerProjectRegionsFromProjects(
     projects as Array<{ $id?: string; region?: string }>,
   )
+  registerProjectStatuses(projects as Array<{ $id?: string; status?: string }>)
   return { projects }
 }
 

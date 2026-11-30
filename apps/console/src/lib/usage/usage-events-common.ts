@@ -37,6 +37,7 @@ import {
 } from '@/lib/usage/breakdown-limits'
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 
 export type { UsageChartInterval } from '@/lib/usage/chart-interval'
 export {
@@ -1272,6 +1273,7 @@ async function listUsageEventGroupsByMetric(
   if (params.metrics.length === 0) {
     return new Map()
   }
+  assertProjectUsageReadable(projectId)
 
   const projectSdk = sdk.forProject(projectId)
   const queries = buildUsageResourceFilterQueries({

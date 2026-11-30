@@ -26,6 +26,7 @@ import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retenti
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 
 export type {
   UsageTopEndpoint,
@@ -83,6 +84,7 @@ async function listUsageGaugeGroupsByMetric(
   if (params.metrics.length === 0) {
     return new Map()
   }
+  assertProjectUsageReadable(projectId)
 
   const projectSdk = sdk.forProject(projectId)
   // Prefer Utopia queries for filters - top-level resourceId is not in the SDK.

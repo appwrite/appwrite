@@ -55,6 +55,10 @@ import {
   USAGE_BREAKDOWN_DRAWER_LIMIT,
 } from '@/lib/usage/breakdown-limits'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
+import {
+  PremiumGeoRequiredError,
+  type PremiumGeoState,
+} from '@/lib/usage/premium-geo'
 import { partitionUsageBreakdownResourceIds } from '@/lib/usage/usage-resources-breakdown'
 import {
   fetchProjectImageTransformationsUsageOverview,
@@ -2322,12 +2326,35 @@ export type RequestsBreakdownQueryEntry = {
 /** Re-exported for firewall/usage breakdown gating (self-hosted vs premium geo). */
 export { PREMIUM_GEO_REQUEST_DIMENSIONS }
 
+/**
+ * A premium geo breakdown is sent only when the project has the add-on
+ * (`premiumGeo` on). Off, it is reported as the API's `addon_not_found` without
+ * the request, so the card shows the Premium Geo DB curtain; pending, it waits.
+ */
+function isPremiumGeoSectionHeld(
+  dimension: string,
+  premiumGeo: PremiumGeoState,
+): boolean {
+  return PREMIUM_GEO_REQUEST_DIMENSIONS.has(dimension) && premiumGeo !== 'on'
+}
+
+function premiumGeoRequiredEntry<TSection>(section: TSection) {
+  return {
+    section,
+    isLoading: false,
+    isError: true,
+    error: new PremiumGeoRequiredError(),
+    items: [] as UsageBreakdownItem[],
+  }
+}
+
 /** Fetches all request breakdown dimensions in parallel. */
 export function useProjectRequestsBreakdowns(
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
   enabled = true,
   allowCity = true,
+  premiumGeo: PremiumGeoState = 'on',
 ): RequestsBreakdownQueryEntry[] {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
   const sections = useMemo(
@@ -2349,13 +2376,22 @@ export function useProjectRequestsBreakdowns(
         logRetentionHours,
       dateRangePresetId,
       ),
-      enabled: enabled && !!projectId,
+      enabled:
+        enabled &&
+        !!projectId &&
+        !isPremiumGeoSectionHeld(section.dimension, premiumGeo),
     })),
   })
 
   return useMemo(
     () =>
       sections.map((section, index) => {
+        if (
+          premiumGeo === 'off' &&
+          PREMIUM_GEO_REQUEST_DIMENSIONS.has(section.dimension)
+        ) {
+          return premiumGeoRequiredEntry(section)
+        }
         const query = queries[index]
         return {
           section,
@@ -2365,7 +2401,7 @@ export function useProjectRequestsBreakdowns(
           items: query.data ?? [],
         }
       }),
-    [queries, sections],
+    [queries, sections, premiumGeo],
   )
 }
 
@@ -2548,6 +2584,7 @@ export function useProjectBandwidthBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
   allowCity = true,
+  premiumGeo: PremiumGeoState = 'on',
 ): BandwidthBreakdownQueryEntry[] {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
   const sections = useMemo(
@@ -2569,13 +2606,23 @@ export function useProjectBandwidthBreakdowns(
         logRetentionHours,
         dateRangePresetId,
       ),
-      enabled: enabled && !!projectId && usageLogRetentionReady,
+      enabled:
+        enabled &&
+        !!projectId &&
+        usageLogRetentionReady &&
+        !isPremiumGeoSectionHeld(section.dimension, premiumGeo),
     })),
   })
 
   return useMemo(
     () =>
       sections.map((section, index) => {
+        if (
+          premiumGeo === 'off' &&
+          PREMIUM_GEO_REQUEST_DIMENSIONS.has(section.dimension)
+        ) {
+          return premiumGeoRequiredEntry(section)
+        }
         const query = queries[index]
         return {
           section,
@@ -2585,7 +2632,7 @@ export function useProjectBandwidthBreakdowns(
           items: query.data ?? [],
         }
       }),
-    [queries, sections],
+    [queries, sections, premiumGeo],
   )
 }
 

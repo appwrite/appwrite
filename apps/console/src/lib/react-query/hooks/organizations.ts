@@ -1,4 +1,5 @@
 import { registerProjectRegionsFromProjects } from '@/lib/project-region'
+import { registerProjectStatuses } from '@/lib/usage/paused-projects'
 /**
  * React Query hooks for Organizations
  *
@@ -893,6 +894,7 @@ export async function fetchOrganizationProjects(
     // Project-scoped SDK calls resolve their endpoint from this map; without
     // it every list and delete for a non-default region hits the wrong host.
     registerProjectRegionsFromProjects(response.projects ?? [])
+    registerProjectStatuses(response.projects)
     return {
       projects: response.projects || [],
       total: response.total || 0,
