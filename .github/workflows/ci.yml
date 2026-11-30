@@ -134,6 +134,7 @@ jobs:
 
   checks:
     name: Checks
+    timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: >-
@@ -314,6 +315,7 @@ jobs:
 
   packages:
     name: Packages / Changed
+    timeout-minutes: 10
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -469,6 +471,7 @@ jobs:
 
   package:
     name: Packages / ${{ matrix.package }}
+    timeout-minutes: 30
     needs: [packages, package-extension]
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'

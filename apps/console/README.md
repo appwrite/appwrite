@@ -55,6 +55,7 @@ Run with `bun run <command>`. `package.json` has the full list. Generators live 
 | `test:unit` | `bun test tests/unit` |
 | `test` / `e2e` | Playwright smoke suite |
 | `test:ui` / `e2e:ui` | Playwright UI |
+| `e2e:build` | The build e2e runs against. Then `E2E_SKIP_BUILD=1 bun run e2e` skips rebuilding |
 | `install-browsers` | Chromium for Playwright |
 | `e2e:databases` | MySQL, Postgres, TablesDB, DocumentsDB, and VectorsDB projects |
 | `generate:routes` | TanStack Router route tree |
