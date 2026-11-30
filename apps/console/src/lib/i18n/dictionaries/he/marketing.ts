@@ -1665,8 +1665,10 @@ export const heMarketingDictionary: Record<string, string> = {
   Pick: 'בחירה',
   'Auth, databases, storage, functions, and hosting from one agent':
     'אימות, מסדי נתונים, אחסון, פונקציות ואירוח מסוכן אחד',
-  'Postgres as the source of truth, SQL, and pgvector in-process':
-    'Postgres כמקור האמת, SQL ו-pgvector באותו תהליך',
+  'A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting':
+    'מסד נתונים Postgres מנוהל עם SQL ישיר ו-pgvector, לצד אימות, אחסון ואירוח',
+  'Auth and storage modeled inside Postgres, secured with Row Level Security policies':
+    'אימות ואחסון שממודלים בתוך Postgres ומאובטחים במדיניות Row Level Security',
   'Google Cloud managed stack and Gemini-in-console assistance':
     'ערימה מנוהלת של Google Cloud וסיוע Gemini בקונסול',
   'Per-IDE setup': 'הגדרה לפי IDE',

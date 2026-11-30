@@ -1509,8 +1509,10 @@ export const jaMarketingDictionary: Record<string, string> = {
   Pick: '選ぶ',
   'Auth, databases, storage, functions, and hosting from one agent':
     '1つのエージェントから認証、データベース、ストレージ、Functions、ホスティング',
-  'Postgres as the source of truth, SQL, and pgvector in-process':
-    'Postgres を正とし、SQL と pgvector を同一プロセスで使う',
+  'A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting':
+    '直接 SQL と pgvector を使えるマネージド Postgres を、認証・ストレージ・ホスティングと同じ場所で',
+  'Auth and storage modeled inside Postgres, secured with Row Level Security policies':
+    '認証とストレージを Postgres 内でモデル化し、Row Level Security ポリシーで保護する',
   'Google Cloud managed stack and Gemini-in-console assistance':
     'Google Cloud のマネージド構成とコンソール内 Gemini 支援',
   'Per-IDE setup': 'IDE ごとのセットアップ',
