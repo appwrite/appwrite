@@ -598,6 +598,8 @@ readonly class Builds
         [$stage, $jobId, $attempt] = $this->current($subject);
 
         try {
+            $signer = $subject->getCollection() === 'distributionBuilds' && $stage === self::STAGE_SIGN ? $this->signer($subject) : new Document();
+
             if ($subject->getCollection() === 'distributionBuilds' && $subject->getAttribute('runner') === Runner::Pool->value) {
                 $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('distributionLeases', new Document([
                     'status' => LeaseStatus::Released->value,
@@ -614,11 +616,8 @@ readonly class Builds
                     Query::equal('$id', [Leases::artifact($jobId)]),
                     Query::equal('status', [ArtifactStatus::Uploading->value, ArtifactStatus::Processing->value]),
                 ]);
-            } elseif ($subject->getCollection() === 'distributionBuilds' && $stage === self::STAGE_SIGN) {
-                $artifact = $this->signer($subject);
-                if (!$artifact->isEmpty()) {
-                    $this->cancel($artifact);
-                }
+            } elseif (!$signer->isEmpty()) {
+                $this->cancel($signer);
             } elseif ($stage !== '') {
                 try {
                     ($stage === self::STAGE_BUILD ? $this->jobs : $this->signingJobs)->delete($jobId);
