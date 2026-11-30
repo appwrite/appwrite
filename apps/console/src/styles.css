@@ -2049,6 +2049,11 @@ html[data-init-ticket-video-capturing] [data-init-ticket-export-control] * {
   animation-play-state: running !important;
 }
 
+/* Radix unmounts drawers and popovers on animationend, so a paused exit never closes them */
+html[data-init-ticket-video-capturing] [data-state] {
+  animation-play-state: running !important;
+}
+
 /* Campaign landing pages (/secret/*): brand stamps, and redaction bars that lift on scroll. */
 @keyframes secret-stamp {
   0% {
