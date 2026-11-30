@@ -4,8 +4,8 @@ import { VideoStreamPlayer } from '@/components/pages/projects/$projectId/videos
 import { usePublicHlsPlayback } from '@/lib/react-query/hooks/videos'
 
 /**
- * A public Appwrite Video in the Appwrite player: streamed from its public HLS
- * playlist as any visitor would, and playing as soon as it can. Loaded on
+ * A public Appwrite Video in the Appwrite player: streamed from its public
+ * master manifest as any visitor would, and playing as soon as it can. Loaded on
  * demand (the Init films, videos in blog posts and docs), so pages carry none
  * of the player until asked.
  */

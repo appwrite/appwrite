@@ -78,7 +78,7 @@ export function View({ videoId, initialData }: EmbedViewProps) {
   }, [projectId, videoError, renditionsError])
 
   // Guests may play a public video but not read its document or renditions.
-  // When those are refused, start from the public HLS playlist instead.
+  // When those are refused, start from a public master manifest instead.
   const refused = loadError?.kind === 'unauthorized'
   const { data: publicPlayback, isLoading: publicPlaybackLoading } =
     usePublicHlsPlayback(projectId || null, videoId, refused)

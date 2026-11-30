@@ -25,8 +25,10 @@ import {
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
+  PUBLIC_PLAYBACK_OUTPUTS,
   publicHlsPlayback,
   type PublicHlsPlayback,
+  type PublicPlaybackOutput,
 } from '@/lib/videos/public-hls-playback'
 import { DEFAULT_STALE_TIME, GRID_DEFAULT_PAGE_SIZE } from './constants'
 import { Dependencies } from './dependencies'
@@ -407,21 +409,41 @@ export function videoRenditionsQueryOptions(
   })
 }
 
+/** How a master manifest answers when its output has no ready rendition. */
+const RENDITION_NOT_FOUND = 'video_rendition_not_found'
+
 /**
- * A visitor's playback when the video document is refused: the ready HLS
- * renditions from the public master playlist, or null when that is refused too.
+ * A visitor's playback when the video document is refused: the ready
+ * renditions of the first output that has any, read from its public master
+ * manifest. Null when the video is refused too, or nothing is ready.
  */
 export async function fetchPublicHlsPlayback(
   projectId: string,
   videoId: string,
 ): Promise<PublicHlsPlayback | null> {
-  const url = new URL(
-    sdk.forProject(projectId).videos.getHlsManifest({ videoId }),
-  )
-  url.searchParams.delete('mode')
-  const response = await fetch(url, { credentials: 'include' })
-  if (!response.ok) return null
-  return publicHlsPlayback(videoId, await response.text())
+  const videos = sdk.forProject(projectId).videos
+  const manifests: Record<PublicPlaybackOutput, () => string> = {
+    [VideoOutput.Hls]: () => videos.getHlsManifest({ videoId }),
+    [VideoOutput.Cmaf]: () => videos.getCmafHlsManifest({ videoId }),
+    [VideoOutput.Dash]: () => videos.getDashManifest({ videoId }),
+  }
+
+  for (const output of PUBLIC_PLAYBACK_OUTPUTS) {
+    const url = new URL(manifests[output]())
+    url.searchParams.delete('mode')
+    const response = await fetch(url, { credentials: 'include' })
+    if (response.ok) {
+      const playback = publicHlsPlayback(videoId, await response.text(), output)
+      if (playback) return playback
+      continue
+    }
+    // Only an output with no ready rendition is worth asking the next one. A
+    // video the visitor may not play answers the same for every output.
+    const error = await response.json().catch(() => null)
+    if (error?.type !== RENDITION_NOT_FOUND) return null
+  }
+
+  return null
 }
 
 export function publicHlsPlaybackQueryOptions(
