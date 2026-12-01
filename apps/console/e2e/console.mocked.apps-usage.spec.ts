@@ -98,15 +98,20 @@ type AppInstalls = { id: string; users: number; installations: number }
 
 type GaugeRequest = {
   metrics: string[]
-  startAt: string
+  endAt: string
   resourceIds: string[]
 }
 
 /**
- * Answers listGauges the way the API does: one row per app and bucket,
- * oldest first, at most `limit` rows across every requested metric.
+ * Answers listGauges the way the API does: one row per app and bucket, in
+ * `orderDir` time order, at most `limit` rows across every requested metric.
+ * `newestFactor` scales the current bucket, so a stale chart shows.
  */
-function gaugeRows(url: URL, apps: readonly AppInstalls[]) {
+function gaugeRows(
+  url: URL,
+  apps: readonly AppInstalls[],
+  newestFactor: number,
+) {
   const param = (name: string) =>
     [...url.searchParams.entries()]
       .filter(([key]) => key === name || key.startsWith(`${name}[`))
@@ -115,6 +120,7 @@ function gaugeRows(url: URL, apps: readonly AppInstalls[]) {
   const interval = param('interval')[0] ?? '1h'
   const step = interval === '1d' ? DAY : HOUR
   const limit = Number(param('limit')[0] ?? 5000)
+  const newest = Math.floor(Date.now() / step) * step
   const resourceIds = param('queries')
     .map(
       (query) => JSON.parse(query) as { attribute: string; values: string[] },
@@ -127,8 +133,13 @@ function gaugeRows(url: URL, apps: readonly AppInstalls[]) {
 
   const first = Math.floor(Date.parse(param('startAt')[0]!) / step) * step
   const last = Math.floor(Date.parse(param('endAt')[0]!) / step) * step
+  const times: number[] = []
+  for (let time = first; time <= last; time += step) times.push(time)
+  if (param('orderDir')[0] === 'desc') times.reverse()
+
   const rows: { metric: string; point: Record<string, unknown> }[] = []
-  for (let time = first; time <= last; time += step) {
+  for (const time of times) {
+    const factor = time === newest ? newestFactor : 1
     for (const metric of metrics) {
       const iso = new Date(time).toISOString()
       if (metric === 'apps') {
@@ -140,7 +151,9 @@ function gaugeRows(url: URL, apps: readonly AppInstalls[]) {
           metric,
           point: {
             time: iso,
-            value: metric === 'apps.users' ? app.users : app.installations,
+            value:
+              (metric === 'apps.users' ? app.users : app.installations) *
+              factor,
             resourceType: 'app',
             resourceId: app.id,
           },
@@ -153,7 +166,7 @@ function gaugeRows(url: URL, apps: readonly AppInstalls[]) {
   return {
     request: {
       metrics,
-      startAt: param('startAt')[0]!,
+      endAt: param('endAt')[0]!,
       resourceIds,
     } satisfies GaugeRequest,
     body: {
@@ -182,7 +195,11 @@ function corsHeaders(route: Route): Record<string, string> {
 }
 
 /** Every `/v1` call, on any region host, is answered here; the app itself is served live. */
-async function mockAppwriteApi(page: Page, apps: readonly AppInstalls[]) {
+async function mockAppwriteApi(
+  page: Page,
+  apps: readonly AppInstalls[],
+  newestFactor = 1,
+) {
   const gaugeRequests: GaugeRequest[] = []
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
@@ -204,7 +221,7 @@ async function mockAppwriteApi(page: Page, apps: readonly AppInstalls[]) {
       })
 
     if (apiPath === '/usage/gauges') {
-      const gauges = gaugeRows(url, apps)
+      const gauges = gaugeRows(url, apps, newestFactor)
       gaugeRequests.push(gauges.request)
       return json(200, gauges.body)
     }
@@ -339,10 +356,23 @@ test.describe('apps usage (mocked API)', () => {
     await expect(cardHeader(page, 'Installs')).toContainText(/^Installs630\D/, {
       timeout: 30_000,
     })
-    const startAts = gaugeRequests
+    const endAts = gaugeRequests
       .filter((request) => request.metrics.includes('apps.users'))
-      .map((request) => Date.parse(request.startAt))
-    expect(new Set(startAts).size).toBeGreaterThan(1)
+      .map((request) => Date.parse(request.endAt))
+    expect(new Set(endAts).size).toBeGreaterThan(1)
+  })
+
+  test('keeps the current hour right past the page cap', async ({ page }) => {
+    // 2,000 apps fit two hourly buckets per page, so a day needs more pages
+    // than the cap. The newest hour doubles, so a stale value would read 6K.
+    await mockAppwriteApi(page, apps(2000), 2)
+    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(cardHeader(page, 'Installs')).toContainText(/^Installs12K\D/, {
+      timeout: 30_000,
+    })
   })
 
   test("shows only its own app's installs in the app drawer", async ({
