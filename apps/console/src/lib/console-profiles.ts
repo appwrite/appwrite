@@ -59,7 +59,11 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Videos product (transcoding, renditions, subtitles, HLS/DASH playback) via the `videos` SDK service. */
+  /**
+   * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
+   * via the `videos` SDK service. Generally available on Cloud; off on
+   * self-hosted.
+   */
   videos: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
@@ -218,7 +222,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: false,
+      videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
       reviews: false,
