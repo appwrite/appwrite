@@ -299,9 +299,10 @@ $container->set('usageConnection', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
 
     $connection = System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection);
     if ($connection === '') {
@@ -325,9 +326,10 @@ $container->set('executionStore', function (): ExecutionStore {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)
@@ -352,9 +354,10 @@ $container->set('logs', function () {
         timeout: 3.0,
     ));
 
-    $defaultConnection = 'http://appwrite:'
-        . rawurlencode(System::getEnv('_APP_USAGE_PASS', 'appwrite'))
-        . '@clickhouse:8123/appwrite';
+    $password = System::getEnv('_APP_USAGE_PASS', '');
+    $defaultConnection = $password === ''
+        ? ''
+        : 'http://appwrite:' . rawurlencode($password) . '@clickhouse:8123/appwrite';
     $connection = System::getEnv(
         '_APP_CONNECTIONS_DB_EXECUTIONS',
         System::getEnv('_APP_CONNECTIONS_DB_USAGE', $defaultConnection)

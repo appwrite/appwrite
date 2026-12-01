@@ -114,7 +114,10 @@ export type ConsoleProfileFeatures = {
    * instead of 404ing. Preview-only: keep off for public deployments.
    */
   blogDrafts: boolean
-  /** Product analytics: tracked properties, visitor stats, and per-event metrics */
+  /**
+   * Product analytics: tracked properties, visitor stats, and per-event
+   * metrics. Generally available on Cloud; off on self-hosted.
+   */
   analytics: boolean
   /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
   appwritePush: boolean
@@ -236,8 +239,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       affiliates: true,
       cookieBanner: true,
       blogDrafts: false,
-      // Off until launch; enable from Debug → Feature flags.
-      analytics: false,
+      analytics: true,
       appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
