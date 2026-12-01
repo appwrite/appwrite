@@ -291,16 +291,19 @@ Database::addFilter(
     },
     function (mixed $value, Document $document, Database $database) {
         $resourceType = match ($document->getCollection()) {
-            'functions' => ['function'],
-            'sites' => ['site'],
-            default => ['function', 'site']
+            'functions' => 'function',
+            'sites' => 'site',
+            default => null,
         };
+
+        if ($resourceType === null) {
+            return [];
+        }
 
         return $database->getAuthorization()->skip(fn () => $database
             ->find('variables', [
                 Query::equal('resourceInternalId', [$document->getSequence()]),
-                Query::equal('resourceType', $resourceType),
-                Query::orderAsc('resourceType'),
+                Query::equal('resourceType', [$resourceType]),
                 Query::orderAsc(),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]));
