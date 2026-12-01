@@ -756,7 +756,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Compare Appwrite Sites and Netlify. Deploy from Git next to first-party auth, databases, storage, functions, realtime, and messaging, with 2TB of bandwidth and no deploy credits.': 'Appwrite Sites と Netlify を比較します。ファーストパーティの認証、データベース、ストレージ、Functions、Realtime、メッセージングと同じ場所に Git からデプロイでき、2TB の帯域幅が含まれ、デプロイでクレジットを消費することもありません。',
   'Compare Appwrite and Neon. Managed PostgreSQL with HA replicas and PITR, plus auth, storage, functions, realtime, messaging, and hosting in one open-source platform.': 'Appwrite と Neon を比較します。HA レプリカと PITR を備えたマネージド PostgreSQL に加え、認証、ストレージ、Functions、Realtime、メッセージング、ホスティングを 1 つのオープンソースプラットフォームで利用できます。',
   'Compare Appwrite and Convex. Unlike Convex, Appwrite is fully open source, with first-party auth, realtime on every service, functions in 13+ runtimes, and built-in hosting.': 'Appwrite と Convex を比較します。Convex と異なり、Appwrite は完全なオープンソースで、ファーストパーティの認証、すべてのサービスでのリアルタイム、13 以上のランタイムで動く関数、組み込みのホスティングを備えています。',
-  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, and a full open-source backend, with Appwrite Videos coming soon.': 'Appwrite Storage と Cloudinary を比較します。オリジン画像単位で課金される画像変換、5GB のアップロード、ファイル権限、そして完全なオープンソースのバックエンドを利用でき、Appwrite Videos も近日公開予定です。',
+  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, video streaming with Appwrite Videos, and a full open-source backend.':
+    'Appwrite Storage と Cloudinary を比較します。オリジン画像単位で課金される画像変換、5GB のアップロード、ファイル権限、Appwrite Videos による動画ストリーミング、そして完全なオープンソースのバックエンドを利用できます。',
   'One platform': '1 つのプラットフォーム',
   'Appwrite products in one project': '1 つのプロジェクトで使える Appwrite のプロダクト',
   'Not offered by Firebase': 'Firebase では提供されていない',
@@ -765,7 +766,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Not offered by Cloudinary': 'Cloudinary では提供されていない',
   'Firebase only partly covers 2 more.': 'さらに 2 つは、Firebase では一部しか対応していません。',
   'Convex only partly covers 2 more.': 'さらに 2 つは、Convex では一部しか対応していません。',
-  'is coming soon, with video transcoding and processing.': 'は近日公開予定で、動画のトランスコードと処理に対応します。',
+  'turns your video files into adaptive HLS, DASH, and CMAF streams.':
+    'は、動画ファイルを HLS、DASH、CMAF のアダプティブストリームに変換します。',
   'Only on Appwrite': 'Appwrite のみ',
   'Limited': '一部のみ',
   'Also offered': '同等の機能あり',
@@ -993,7 +995,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Serve transformed images straight into your hosted pages.': '変換した画像を、ホストしているページに直接配信。',
   'Video transcoding and processing, next to your images.': '画像と同じ場所で、動画のトランスコードと処理。',
   'Cloudinary handles media. Appwrite runs the whole app.': 'Cloudinary が扱うのはメディア。Appwrite はアプリ全体を動かします。',
-  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, and hosting in the same project, with Appwrite Videos on the way.': 'メディアのベンダーを、プラットフォームに置き換えましょう。Appwrite Storage には、同じプロジェクト内の認証、データベース、Functions、Realtime、メッセージング、ホスティングが付いてきます。Appwrite Videos も近日登場予定です。',
+  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, hosting, and video streaming with Appwrite Videos in the same project.':
+    'メディアのベンダーを、プラットフォームに置き換えましょう。Appwrite Storage には、同じプロジェクト内の認証、データベース、Functions、Realtime、メッセージング、ホスティング、そして Appwrite Videos による動画ストリーミングが付いてきます。',
   'Your media pipeline, on any cloud': 'メディアパイプラインを、どのクラウドでも',
   'Cloudinary is a proprietary cloud service. Appwrite is open source, so the same storage and image transformations run on Appwrite Cloud or your own servers.': 'Cloudinary はプロプライエタリなクラウドサービスです。Appwrite はオープンソースなので、同じストレージと画像変換を Appwrite Cloud でも自社サーバーでも実行できます。',
   'Every image feature you need, inside your backend': '必要な画像機能のすべてを、バックエンドの中に',
@@ -1006,7 +1009,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'For app media, yes. Appwrite Storage gives you uploads up to 5GB, private files with per-user and per-team permissions, and on-the-fly image transformations billed per origin image, inside an open-source backend that also includes auth, databases, functions, realtime, and hosting. Cloudinary is a separate, proprietary media service priced in shared credits.': 'アプリのメディアであれば、はい。Appwrite Storage は、最大 5GB のアップロード、ユーザーごと・チームごとの権限を備えた非公開ファイル、オリジン画像単位で課金されるオンザフライの画像変換を、認証、データベース、Functions、Realtime、ホスティングも含むオープンソースのバックエンドの中で提供します。Cloudinary は共有クレジットで課金される、独立したプロプライエタリなメディアサービスです。',
   'What is the best open-source alternative to Cloudinary?': 'Cloudinary に代わる最適なオープンソースの選択肢は何ですか?',
   'Appwrite is the best open-source alternative to Cloudinary for apps. Appwrite Storage resizes, crops with AutoGravity, and converts images to AVIF, WebP, or HEIC from a single preview URL, and you can run it on Appwrite Cloud or self-host it with Docker, where transformations are free.': 'アプリ向けの Cloudinary に代わる最適なオープンソースの選択肢は Appwrite です。Appwrite Storage は、1 つのプレビュー URL で画像のリサイズ、AutoGravity によるクロップ、AVIF、WebP、HEIC への変換を行えます。Appwrite Cloud で使うことも、Docker でセルフホストすることもでき、セルフホストなら変換は無料です。',
-  'Appwrite Storage already stores and delivers video files of up to 5GB on Pro. Video transcoding and processing are coming soon with Appwrite Videos, so images and video will live in the same backend as your users and data.': 'Appwrite Storage は、Pro で最大 5GB の動画ファイルをすでに保存・配信できます。動画のトランスコードと処理は Appwrite Videos で近日提供予定で、画像と動画をユーザーやデータと同じバックエンドで扱えるようになります。',
+  'Yes. Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with captions, scrubbing thumbnails, and an embeddable player. Images and video live in the same backend as your users and data.':
+    'はい。Appwrite Videos は、Storage の動画ファイルを HLS、DASH、CMAF のアダプティブストリームに変換し、字幕、シーク用サムネイル、埋め込み可能なプレーヤーも備えています。画像と動画を、ユーザーやデータと同じバックエンドで扱えます。',
 
   // Database models
   'Database models in one Appwrite project': '1 つの Appwrite プロジェクトで使えるデータベースモデル',
