@@ -56,6 +56,13 @@ const categories = [
     metric: 'users.mau',
   },
   {
+    id: 'apps',
+    label: 'Apps',
+    cardTitle: 'Installs',
+    endpoint: 'gauges',
+    metric: 'apps.users',
+  },
+  {
     id: 'databases',
     label: 'Databases',
     cardTitle: 'Database reads',
@@ -174,6 +181,20 @@ test.describe('project usage contract (mocked)', () => {
           request.params.metrics?.includes('realtime.connections'),
         )
         expect(connectionRequest?.params.aggregate).toEqual(['max'])
+      }
+
+      // Installs are stored per app, so both gauges must come back per app
+      // for the console to sum them.
+      if (category.id === 'apps') {
+        for (const metric of ['apps.users', 'apps.installations']) {
+          const installsRequest = requests.find((request) =>
+            request.params.metrics?.includes(metric),
+          )
+          expect(installsRequest?.params.dimensions).toEqual([
+            'resourceType',
+            'resourceId',
+          ])
+        }
       }
 
       await attachUsageEvidence(
