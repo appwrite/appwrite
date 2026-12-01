@@ -9,8 +9,11 @@ use crate::platform::context::{Context, Mode};
 
 /// Updates project and user `accessedAt` (once per 24h), without the
 /// sub-queries (`updateDocument` returns the document decoded, and nothing
-/// reads it).
+/// reads it). Not in shadow mode: neither the updates nor their locks.
 pub(super) async fn track_access(ctx: &mut Context) {
+    if ctx.state.is_shadow() {
+        return;
+    }
     let now = datetime::now();
     let threshold = datetime::add_seconds(now, -86_400);
     let state = ctx.state.clone();

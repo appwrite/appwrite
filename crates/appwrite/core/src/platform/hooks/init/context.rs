@@ -54,7 +54,8 @@ const PREVIEW: &str = "/v1/storage/buckets/:bucketId/files/:fileId/preview";
 /// (which the shutdown reads from the route): resolves the resource token,
 /// and for routes labelled `cache` serves a stored response (`hit`, after
 /// the bucket, file and token checks) or marks a `miss` for the action to
-/// fill.
+/// fill. Shadow mode neither reads nor writes the response cache: a hit
+/// refreshes the entry and a stale one is deleted.
 pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
     let token = resource_token(ctx).await?;
     // Why the caller made this request, shown next to it in Activity. Always
@@ -74,7 +75,7 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
     // Download, view and preview read the token after this hook. A cache
     // miss returns before the action, so keep it on the context either way.
     ctx.resource_token = token.clone();
-    if !ctx.route.labels.cache {
+    if !ctx.route.labels.cache || ctx.state.is_shadow() {
         return Ok(());
     }
     let roles = ctx.roles.clone();
