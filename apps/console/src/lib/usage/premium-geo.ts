@@ -3,6 +3,7 @@ import {
   ADDON_KEY_PREMIUM_GEO_DB,
   ADDON_KEY_PREMIUM_GEO_DB_ORG,
   planSupportsAddon,
+  SELF_HOSTED_PLAN_ID,
   type SupportedAddonKey,
 } from '@/lib/billing/addons'
 import { USAGE_ADDON_NOT_FOUND_TYPE } from '@/lib/usage/usage-history-errors'
@@ -47,7 +48,8 @@ function addonState(
 /**
  * Mirrors Cloud's `usePremiumGeoResolver`: on when the plan sells the
  * project's add-on and the project has it on, or the plan sells the
- * organization's add-on and the organization has it on.
+ * organization's add-on and the organization has it on. For Cloud projects
+ * only: there, the self-hosted plan stands for one that could not be read.
  */
 export function premiumGeoState(
   plan: unknown,
@@ -55,6 +57,8 @@ export function premiumGeoState(
   organizationAddons: AddonsRead,
 ): PremiumGeoState {
   if (!plan) return 'pending'
+  // Unreadable counts as on, as for the add-ons: the API refuses the rest.
+  if ((plan as { $id?: unknown }).$id === SELF_HOSTED_PLAN_ID) return 'on'
   const states = [
     addonState(plan, projectAddons, ADDON_KEY_PREMIUM_GEO_DB),
     addonState(plan, organizationAddons, ADDON_KEY_PREMIUM_GEO_DB_ORG),

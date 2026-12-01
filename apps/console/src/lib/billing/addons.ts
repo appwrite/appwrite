@@ -22,6 +22,13 @@ export type SupportedAddonKey =
   | typeof ADDON_KEY_SSO
   | typeof ADDON_KEY_SSO_ORG
 
+/**
+ * `$id` of the plan of a self-hosted installation. `fetchOrganizationPlan` also
+ * answers with that plan when Cloud's could not be read, so on Cloud it means
+ * the plan is unknown, not that it sells no add-ons.
+ */
+export const SELF_HOSTED_PLAN_ID = 'self-hosted'
+
 /** Whether `plan` sells the add-on `key`, as its `supportedAddons` says. */
 export function planSupportsAddon(
   plan: unknown,

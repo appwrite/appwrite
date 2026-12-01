@@ -13,7 +13,10 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { createElement } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { fetchProjectById } from '@/lib/project-settings'
-import { fetchOrganizationProjects } from '@/lib/react-query/hooks/organizations'
+import {
+  fetchOrganizationPlan,
+  fetchOrganizationProjects,
+} from '@/lib/react-query/hooks/organizations'
 import { runtimeLogsUsageQueryOptions } from '@/lib/react-query/hooks/runtime-logs'
 import {
   useProjectRequestsBreakdowns,
@@ -313,5 +316,19 @@ describe('premiumGeoState', () => {
 
   test('is on when an add-on list cannot be read, as before the check', () => {
     expect(premiumGeoState(SELLS_BOTH, [], null)).toBe('on')
+  })
+
+  test('is on when the plan cannot be read, as before the check', async () => {
+    let planRequests = 0
+    globalThis.fetch = (async () => {
+      planRequests++
+      return new Response('{}', { status: 503 })
+    }) as unknown as typeof fetch
+
+    // What a failed read answers, not a plan written for the test
+    const plan = await fetchOrganizationPlan('org')
+
+    expect(planRequests).toBe(1)
+    expect(premiumGeoState(plan, undefined, undefined)).toBe('on')
   })
 })
