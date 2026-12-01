@@ -37,6 +37,11 @@ export type UsageFiltersContextValue = {
   onClearAllFilters: () => void
   onApplySavedFilterQuery: (queryParam: string | undefined) => void
   onAddBreakdownFilter: (filters: UsageBreakdownFilterEntry[]) => void
+  /**
+   * Opens Create firewall rule with `query` as its conditions. Absent where the
+   * viewer cannot create firewall rules.
+   */
+  onCreateFirewallRule?: (query: string) => void
 }
 
 const UsageFiltersContext = createContext<UsageFiltersContextValue | null>(null)

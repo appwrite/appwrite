@@ -3213,6 +3213,73 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testGetExecutionWaitingLongerThanTimeout(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test waiting execution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'events' => [],
+            'schedule' => '',
+            'timeout' => 5,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('timeout'),
+            'activate' => true,
+        ]);
+
+        // The function sleeps for a minute, so the execution stays waiting until the 5 second timeout ends it.
+        $execution = $this->createExecution($functionId, [
+            'async' => true,
+        ]);
+        $this->assertSame(202, $execution['headers']['status-code']);
+        $executionId = $execution['body']['$id'];
+        $createdAt = \strtotime($execution['body']['$createdAt']);
+
+        // A 1 second timeout makes the execution older than its timeout while it is still waiting, as a long
+        // wait in the queue does.
+        $function = $this->updateFunction($functionId, [
+            'name' => 'Test waiting execution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 1,
+        ]);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertEventually(function () use ($createdAt) {
+            $this->assertGreaterThan(1, \time() - $createdAt);
+        }, 5_000, 250);
+
+        $execution = $this->getExecution($functionId, $executionId);
+        $this->assertSame(200, $execution['headers']['status-code']);
+        $this->assertSame('waiting', $execution['body']['status']);
+
+        $failed = $this->listExecutions($functionId, [
+            'queries' => [Query::equal('status', ['failed'])->toString()],
+        ]);
+        $this->assertSame(200, $failed['headers']['status-code']);
+        $this->assertSame(0, $failed['body']['total']);
+
+        $executions = $this->listExecutions($functionId);
+        $this->assertSame(200, $executions['headers']['status-code']);
+        $this->assertSame('waiting', $executions['body']['executions'][0]['status']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(400, $delete['headers']['status-code']);
+        $this->assertSame('execution_in_progress', $delete['body']['type']);
+
+        // Let the run end at its 5 second timeout, so no execution is left running for the next tests.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->getExecution($functionId, $executionId);
+            $this->assertSame('failed', $execution['body']['status']);
+        }, 30_000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
     public static function provideCustomExecutions(): \Iterator
     {
         // Most disabled to keep tests fast
