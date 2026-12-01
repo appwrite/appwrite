@@ -208,7 +208,17 @@ class Messaging extends Action
         UsagePublisher $publisherForUsage,
         string $attachmentsPath
     ): void {
-        $status = $message->getAttribute('status');
+        $status = $dbForProject->withTransaction(function () use ($dbForProject, $message): string {
+            $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
+            $status = (string) $current->getAttribute('status', '');
+
+            if ($status === MessageStatus::SCHEDULED) {
+                $dbForProject->updateDocument('messages', $message->getId(), new Document(['status' => MessageStatus::PROCESSING]));
+                $message->setAttribute('status', MessageStatus::PROCESSING);
+            }
+
+            return $status;
+        });
 
         // Idempotency guard: queue redelivery can hand us a message that already finished.
         if (\in_array($status, [MessageStatus::SENT, MessageStatus::FAILED], true)) {
@@ -216,8 +226,8 @@ class Messaging extends Action
             return;
         }
 
-        if ($status === MessageStatus::DRAFT) {
-            Span::add('message.skipped', 'draft');
+        if (!\in_array($status, [MessageStatus::SCHEDULED, MessageStatus::PROCESSING], true)) {
+            Span::add('message.skipped', $status === MessageStatus::DRAFT ? 'draft' : 'unclaimable');
             return;
         }
 
