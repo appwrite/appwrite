@@ -160,6 +160,9 @@ impl Having {
     fn is_valid_logical_condition(&self, state: &State, condition: &utopia_query::Query, filter: &Filter) -> bool {
         let method = ucfirst(condition.method().as_str());
         let children = condition.values();
+        if !children.is_list() {
+            return self.fail(format!("{method} query values must be a list"));
+        }
         for child in children.values() {
             let Some(child) = nested(child) else {
                 return self.fail(format!("{method} queries can only contain filter queries"));

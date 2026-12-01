@@ -144,6 +144,24 @@ fn double_values_are_finite() {
     assert_eq!(having.description(), "Query value is invalid for aggregate alias \"total\"");
 }
 
+/// Having.php: an and() or or() in a having query takes its conditions as a
+/// list, as a filter does.
+#[test]
+fn having_logical_values_given_as_an_object_are_refused() {
+    let having = Having::default();
+    having.set_filter(Some(std::sync::Arc::new(validator(true))));
+    let total = Query::sum("price", "total");
+    having.set_aggregations(&[&total]);
+    for (method, expected) in [("or", "Or query values must be a list"), ("and", "And query values must be a list")] {
+        let json = format!(
+            r#"{{"method":"{method}","values":{{"high":{{"method":"greaterThan","attribute":"total","values":[10]}},"low":{{"method":"lessThan","attribute":"total","values":[1]}}}}}}"#
+        );
+        let group = Query::parse(&json, false).unwrap();
+        assert!(!having.check(&Query::having([group])), "{json}");
+        assert_eq!(having.description(), expected);
+    }
+}
+
 fn list_of(value: utopia_query::Value) -> utopia_query::Array {
     let mut array = utopia_query::Array::new();
     array.push(value).unwrap();
