@@ -1,0 +1,25 @@
+[package]
+name = "utopia-smtp"
+description = "An async RFC 5321/5322 SMTP client and MIME message builder with TLS peer-name verification, AUTH PLAIN/LOGIN, and structured refusal classification."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+getrandom.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+time = { workspace = true, features = ["formatting"] }
+tokio = { workspace = true, features = ["io-util", "net", "time"] }
+tokio-rustls.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+[package.metadata.utopia]
+category = "transport"
