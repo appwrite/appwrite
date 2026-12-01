@@ -75,7 +75,7 @@ use Utopia\Cache\Codec\Igbinary;
 $cache = new Cache(new RedisAdapter($redis, new Igbinary()));
 ```
 
-Adapters treat a payload they cannot decode as a miss, so switching the codec on a live cache re-populates it instead of failing. The Memcached adapter serializes through the extension's own `OPT_SERIALIZER` option, and Filesystem and Memory store values as given, so none of them take a codec.
+Adapters treat a payload they cannot decode as a miss, so switching the codec on a live cache re-populates it instead of failing. To switch without that wave of misses, wrap the writer in `Codec\Compat`: it writes with the codec it wraps (`Json` by default) and reads both JSON and igbinary payloads, so entries written before the switch are still served until they expire. A `Compat` writing JSON does not need the `igbinary` extension until it meets an igbinary payload. The Memcached adapter serializes through the extension's own `OPT_SERIALIZER` option, and Filesystem and Memory store values as given, so none of them take a codec.
 
 ## System requirements
 

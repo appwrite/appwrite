@@ -134,6 +134,7 @@ jobs:
 
   checks:
     name: Checks
+    timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: >-
@@ -314,6 +315,7 @@ jobs:
 
   packages:
     name: Packages / Changed
+    timeout-minutes: 10
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -469,6 +471,7 @@ jobs:
 
   package:
     name: Packages / ${{ matrix.package }}
+    timeout-minutes: 30
     needs: [packages, package-extension]
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'
@@ -552,7 +555,13 @@ jobs:
     name: Extension
     needs: changes
     if: needs.changes.outputs.extension == 'true'
-    runs-on: ubuntu-24.04
+    # On gcrunner the image builds read the Build job's layer cache, so ffmpeg and the toolchain are
+    # not compiled again. Fork pull requests run on GitHub's runners without it, as Build does.
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && format('gcrunner={0}-extension/runner=build', github.run_id)
+      || 'ubuntu-24.04' }}
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -560,14 +569,37 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Login to Docker Hub
+        if: ${{ env.DOCKERHUB_AUTH_AVAILABLE == 'true' }}
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
       - name: Build the toolchain image
-        run: docker build --target extension-build --tag utopia-extension-build .
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          load: true
+          tags: utopia-extension-toolchain
+          target: extension-toolchain
+          cache-from: ${{ env.GCRUNNER_REGISTRY && format('type=registry,ref={0}/appwrite:buildcache', env.GCRUNNER_REGISTRY) || '' }}
 
       # kache (https://github.com/kunobi-ninja/kache) caches each crate's compiled output, so
       # clippy and the tests rebuild only the crates a change touches instead of all 340. Its
-      # store is restored from main's and saved only by pushes to main, under a new key each week
-      # (a saved key cannot be updated), so pull requests read it and never write it. Line tables instead of full
-      # debug info keep the store small enough for the repository's Actions cache.
+      # store is restored from main's latest and saved only by pushes to main. A saved key cannot be
+      # updated, so each push saves under its run and Extension cache deletes the older ones: the
+      # repository keeps one store, and pull requests read it and never write it. kache's own GC (5% of the disk)
+      # bounds its size, and line tables instead of full debug info keep it small. The path is ~ rather
+      # than the runner's temp directory because actions/cache versions an entry by the path as written,
+      # and gcrunner's temp directory is not GitHub's.
       - name: Install kache
         env:
           KACHE_VERSION: v2.3.1
@@ -576,54 +608,97 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/kache.tar.gz" \
             "https://github.com/kunobi-ninja/kache/releases/download/${KACHE_VERSION}/kache-x86_64-unknown-linux-musl.tar.gz"
           echo "${KACHE_SHA256}  $RUNNER_TEMP/kache.tar.gz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/kache-bin" "$RUNNER_TEMP/kache"
+          mkdir -p "$RUNNER_TEMP/kache-bin" ~/.kache
           tar -xzf "$RUNNER_TEMP/kache.tar.gz" -C "$RUNNER_TEMP/kache-bin" kache kache-engine
-          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
-        id: kache
 
       - name: Restore the kache store
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/kache
-          key: kache-extension-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ steps.kache.outputs.week }}
-          restore-keys: |
-            kache-extension-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-
-            kache-extension-
+          path: ~/.kache
+          key: kache-extension-${{ github.run_id }}
+          restore-keys: kache-extension-
 
-      - name: Check crates
+      # The extension is built here, under kache, rather than by the Dockerfile: the release profile's
+      # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
+      # The published image (extension.yml) and Build keep them.
+      # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
+      # utopia-queue's, utopia-lock's and utopia-abuse's a real Redis server.
+      - name: Check crates and build the extension
         run: |
+          mkdir -p "$RUNNER_TEMP/extension"
+          docker network create crates
+          docker run -d --name crates-nats --network crates nats:2.12-alpine --jetstream
+          docker run -d --name crates-redis --network crates redis:7-alpine
           docker run --rm --volume "$PWD:/usr/local/src" --env CARGO_TARGET_DIR=/tmp/target \
+            --network crates --env NATS_URL=nats://crates-nats:4222 \
+            --env REDIS_URL=redis://crates-redis:6379 \
+            --volume "$RUNNER_TEMP/extension:/extension" \
             --env RUSTDOCFLAGS="-C target-feature=-crt-static" \
-            --volume "$RUNNER_TEMP/kache-bin:/opt/kache:ro" --volume "$RUNNER_TEMP/kache:/kache" \
+            --volume "$RUNNER_TEMP/kache-bin:/opt/kache:ro" --volume "$HOME/.kache:/kache" \
             --env RUSTC_WRAPPER=/opt/kache/kache --env KACHE_CACHE_DIR=/kache --env KACHE_LOCAL_ONLY=true \
             --env KACHE_DEFERRED_DURABILITY=0 --env CARGO_PROFILE_DEV_DEBUG=line-tables-only \
-            --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-build sh -c '
+            --env CARGO_PROFILE_TEST_DEBUG=line-tables-only utopia-extension-toolchain sh -c '
             . "$HOME/.cargo/env" &&
             rustup component add clippy rustfmt &&
             cargo fmt --all --check &&
             cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
-            cargo test --locked --workspace --exclude utopia-extension --all-features
+            cargo test --locked --workspace --exclude utopia-extension --all-features &&
+            cargo test --locked -p utopia-queue -- --ignored &&
+            cargo test --locked -p utopia-lock --test redis -- --ignored &&
+            cargo test --locked -p utopia-abuse --test redis -- --ignored &&
+            cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
+            cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
+            cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
+            ZSTD_SYS_USE_PKG_CONFIG=1 CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+              cargo build --release --locked -p utopia-extension &&
+            cp /tmp/target/release/libutopia.so /extension/utopia.so
             status=$?
             /opt/kache/kache stats || true
             /opt/kache/kache daemon stop || true
             exit $status'
-          sudo chown -R "$(id -u):$(id -g)" "$RUNNER_TEMP/kache"
-          du -sh "$RUNNER_TEMP/kache"
+          sudo chown -R "$(id -u):$(id -g)" ~/.kache
+          du -sh ~/.kache
 
       - name: Save the kache store
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/kache
-          key: kache-extension-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}-${{ steps.kache.outputs.week }}
+          path: ~/.kache
+          key: kache-extension-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Build the image
-        run: docker build --target development --tag appwrite-utopia --build-arg TESTING=true .
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          load: true
+          tags: appwrite-utopia
+          target: development
+          build-args: TESTING=true
+          build-contexts: extension=${{ runner.temp }}/extension
+          cache-from: ${{ env.GCRUNNER_REGISTRY && format('type=registry,ref={0}/appwrite:buildcache', env.GCRUNNER_REGISTRY) || '' }}
 
       - name: Test the extension
         run: |
           docker run --rm --volume "$PWD/packages:/usr/src/code/packages" \
             --volume "$PWD/crates:/usr/src/code/crates" appwrite-utopia crates/extension/tests/run.sh
+
+  # Keeps main's newest kache store and deletes the rest, in its own job so that only a main push, and
+  # not a pull request's code, holds actions: write. Serialised, so concurrent pushes never race a delete.
+  extension-cache:
+    name: Extension cache
+    needs: extension
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.extension.result == 'success'
+    runs-on: ubuntu-24.04
+    concurrency: extension-cache
+    permissions:
+      actions: write
+    steps:
+      - name: Delete older kache stores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh cache list -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key kache-extension- --sort created_at \
+            --order desc --limit 100 --json id -q '.[1:][].id' | xargs -r -n1 gh cache delete -R "$GITHUB_REPOSITORY"
 
   build:
     name: Build
@@ -748,6 +823,75 @@ jobs:
       - name: Generate specs
         timeout-minutes: 10
         run: docker compose exec -T -e _APP_STORAGE_LIMIT=5368709120 appwrite specs --version=latest --git=no
+
+  database-compat:
+    name: Tests / Database / PHP and Rust (${{ matrix.engine }})
+    needs: [changes, build]
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && format('gcrunner={0}/runner=e2e', github.run_id)
+      || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, mysql]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Install toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+          fi
+          rustup toolchain install
+
+      # The default filters' signatures are PHP closures' file and line numbers, which go into
+      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
+      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
+      # entries.
+      - name: Check the filter signatures against the image's utopia-php/database
+        if: matrix.engine == 'mariadb'
+        run: |
+          docker create --name database-source "${IMAGE}" >/dev/null
+          docker cp database-source:/usr/src/code/vendor/utopia-php/database/src/Database/Database.php \
+            "${RUNNER_TEMP}/Database.php"
+          docker rm database-source >/dev/null
+          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
+            cargo test --locked -p utopia-database --lib default_signatures_match_the_php_source
+
+      - name: Start the database servers
+        timeout-minutes: 10
+        run: |
+          docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
+          tests/compat/database/services.sh up
+
+      - name: Compare PHP and Rust
+        env:
+          COMPAT_SEED: ${{ github.run_number }}
+          ENGINE: ${{ matrix.engine }}
+        run: bin/compat ci "database@${ENGINE}"
+
+      - name: Stop the database servers
+        if: always()
+        run: tests/compat/database/services.sh down || true
 
   e2e_general:
     name: Tests / E2E / General
@@ -926,11 +1070,6 @@ jobs:
             COMPOSE_PROFILES="${COMPOSE_PROFILES},gitea"
           fi
 
-          # OpenLDAP runs alongside Appwrite only where the Project suite signs in against it.
-          if [ "$SERVICE" = "Project" ]; then
-            COMPOSE_PROFILES="${COMPOSE_PROFILES},openldap"
-          fi
-
           # The embedding container is resource-heavy and off by default, so start it and
           # enable the API only for the suites that exercise the embeddings routes.
           if [ "$EMBEDDING" = "true" ]; then
@@ -958,18 +1097,6 @@ jobs:
           echo "::add-mask::$CLIENT_SECRET"
           echo "_APP_VCS_GITEA_CLIENT_ID=$(echo "$CREDS" | jq -r .client_id)" >> $GITHUB_ENV
           echo "_APP_VCS_GITEA_CLIENT_SECRET=$CLIENT_SECRET" >> $GITHUB_ENV
-
-      # The seeder is a one-shot container, so it runs here explicitly rather
-      # than through COMPOSE_PROFILES, where `up --wait` would treat its exit
-      # as a failure. The certificates come first so the directory serves them.
-      - name: Provision OpenLDAP
-        if: matrix.service.name == 'Project'
-        timeout-minutes: 5
-        run: |
-          ./dev/openldap/certs.sh
-          docker compose up -d --wait openldap
-          # --profile would replace COMPOSE_PROFILES and drop the lane's database service
-          COMPOSE_PROFILES="${COMPOSE_PROFILES:+$COMPOSE_PROFILES,}openldap-seed" docker compose run --rm openldap-seed
 
       - name: Build Distribution runner images
         if: matrix.service.name == 'Distribution'
@@ -1444,6 +1571,7 @@ jobs:
       - extension
       - build
       - unit
+      - database-compat
       - e2e_general
       - e2e_security
       - e2e_service

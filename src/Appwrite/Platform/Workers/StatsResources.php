@@ -318,18 +318,20 @@ class StatsResources extends Action
             return [];
         }
 
-        $this->foreachDocument($dbForProject, 'videos', [], function (Document $video) use ($dbForProject, &$gauges): void {
-            try {
-                $storage = $this->videoStorage($dbForProject, [
-                    Query::equal('videoInternalId', [$video->getSequence()]),
-                ]);
-            } catch (\Throwable $th) {
-                Console::warning("Failed to measure video {$video->getId()}: " . $th->getMessage());
-                return;
-            }
+        $dbForProject->skipFilters(function () use ($dbForProject, &$gauges): void {
+            $this->foreachDocument($dbForProject, 'videos', [], function (Document $video) use ($dbForProject, &$gauges): void {
+                try {
+                    $storage = $this->videoStorage($dbForProject, [
+                        Query::equal('videoInternalId', [$video->getSequence()]),
+                    ]);
+                } catch (\Throwable $th) {
+                    Console::warning("Failed to measure video {$video->getId()}: " . $th->getMessage());
+                    return;
+                }
 
-            $gauges[] = ['metric' => METRIC_VIDEOS_STORAGE, 'value' => $storage, 'service' => 'videos', 'resourceType' => 'video', 'resourceId' => $video->getId(), 'resourceInternalId' => (string) $video->getSequence()];
-        });
+                $gauges[] = ['metric' => METRIC_VIDEOS_STORAGE, 'value' => $storage, 'service' => 'videos', 'resourceType' => 'video', 'resourceId' => $video->getId(), 'resourceInternalId' => (string) $video->getSequence()];
+            });
+        }, APP_VIDEOS_SUBQUERIES);
 
         return $gauges;
     }

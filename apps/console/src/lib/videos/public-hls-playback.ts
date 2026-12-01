@@ -7,13 +7,12 @@ import {
 } from '@appwrite.io/console'
 
 /**
- * Playback for a visitor who may not read the video document.
+ * Playback for a visitor who may not call the Videos SDK.
  *
- * Guests have the `videos.play` scope but not `videos.read`, so the embed
- * player cannot load the video or list its renditions for them. The HLS master
- * playlist is a playback route, authorized by the video's own read
- * permission, and it names every ready HLS rendition with its resolution:
- * enough for the player to start a public video.
+ * Guests hold `videos.read` and can load a video that grants them read, but
+ * the embed player still starts from the HLS master playlist. That route is
+ * authorized by the video's own read permission and names every ready HLS
+ * rendition with its resolution: enough for the player to start a public video.
  */
 export interface PublicHlsPlayback {
   video: Models.Video
