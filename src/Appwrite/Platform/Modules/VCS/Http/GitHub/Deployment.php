@@ -7,6 +7,7 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
+use Appwrite\Vcs\DeliveredCommit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -55,6 +56,7 @@ trait Deployment
     ) {
         $errors = [];
         $heads = [];
+        $deliveredCommit = new DeliveredCommit($vcs);
         $provider = $vcs->getName();
         foreach ($repositories as $repository) {
             $logBase = "vcs.{$provider}.event.repo.unknown";
@@ -125,7 +127,7 @@ trait Deployment
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, 'the commit message asks to skip deployments');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -134,7 +136,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, "branch '{$providerBranch}' does not match the deployment branches");
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -152,7 +154,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
-                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, 'no changed file matches the deployment paths');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -734,12 +736,10 @@ trait Deployment
      * branch or path outside the triggers cannot turn its failed build into a
      * passing check. On providers whose deliveries are signed with the one
      * instance-wide secret it is also only written once the provider reports
-     * the commit as the head of the branch or pull request, so a forged
-     * delivery cannot mark an arbitrary commit as passing.
-     *
-     * @param array<string, string|null> $heads branch heads already looked up for this delivery
+     * the commit as the head of the branch or pull request (DeliveredCommit),
+     * so a forged delivery cannot mark an arbitrary commit as passing.
      */
-    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, array &$heads, string $reason): void
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $reason): void
     {
         if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
             return;
@@ -759,29 +759,8 @@ trait Deployment
             $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
             $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
 
-            if (!\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $vcs->getSupportedWebhookScopes(), true)) {
-                // A forged delivery can name any pull request too, so a pull
-                // request event needs the provider to report the commit as its head
-                if (!empty($providerPullRequestId)) {
-                    $pullRequest = $vcs->getPullRequest($owner, $repositoryName, (int) $providerPullRequestId);
-                    $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
-                    if (($head['sha'] ?? '') !== $providerCommitHash) {
-                        return;
-                    }
-                } else {
-                    $key = "{$owner}/{$repositoryName}/{$providerBranch}";
-                    if (!\array_key_exists($key, $heads)) {
-                        try {
-                            $heads[$key] = $vcs->getLatestCommit($owner, $repositoryName, $providerBranch)['commitHash'] ?? '';
-                        } catch (RepositoryNotFound) {
-                            $heads[$key] = null;
-                        }
-                    }
-
-                    if ($heads[$key] !== $providerCommitHash) {
-                        return;
-                    }
-                }
+            if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
+                return;
             }
 
             $vcs->updateCheck(
