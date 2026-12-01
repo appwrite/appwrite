@@ -390,7 +390,7 @@ export const heReviewsDictionary: Record<string, string> = {
   // Row menus
   'Copy text': 'העתקת הטקסט',
   'Copy title': 'העתקת הכותרת',
-  'Open profile on GitHub': 'פתיחת הפרופיל ב-GitHub',
+  'Open profile on {provider}': 'פתיחת הפרופיל ב-{provider}',
   'Open file': 'פתיחת הקובץ',
   'Open comment': 'פתיחת התגובה',
 

@@ -38,7 +38,7 @@ import {
   openDialogAfterOverlayCloses,
 } from '@/lib/utils/overlay-lock'
 import { VcsIcon } from '@/lib/vcs/providers'
-import { ReviewAuthorLink } from './ReviewBadges'
+import { RepositoryAuthorLink } from './ReviewActions'
 import { useRepositoryOptions } from './RepositorySelect'
 import { RowActionsDropdown, RowContextMenu, type RowActions } from './RowMenus'
 
@@ -215,6 +215,10 @@ export function Learnings({
               const name =
                 (repository?.named ? repository.name : null) ??
                 repositoryName(learning)
+              // A learning named by its GitHub comment is on GitHub.
+              const provider =
+                repository?.provider ||
+                (repositoryName(learning) ? 'github' : '')
               const actions: RowActions = {
                 copy: [
                   {
@@ -284,9 +288,9 @@ export function Learnings({
                         }
                         className="group flex min-w-0 max-w-full items-center gap-2 text-start disabled:cursor-default"
                       >
-                        {repository?.provider ? (
+                        {provider ? (
                           <VcsIcon
-                            type={repository.provider}
+                            type={provider}
                             className="h-4 w-4 shrink-0 text-muted-foreground"
                           />
                         ) : (
@@ -305,7 +309,11 @@ export function Learnings({
                       </button>
                     </TableCell>
                     <TableCell className="px-4 py-3">
-                      <ReviewAuthorLink author={learning.author} />
+                      <RepositoryAuthorLink
+                        projectId={projectId}
+                        repositoryId={learning.repositoryId}
+                        author={learning.author}
+                      />
                     </TableCell>
                     <TableCell className="px-4 py-3 text-end">
                       <DateTooltip
