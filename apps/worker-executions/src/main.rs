@@ -24,7 +24,6 @@ mod config;
 mod snapshot;
 
 use std::cell::RefCell;
-use std::error::Error;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -77,14 +76,14 @@ fn main() -> ExitCode {
     let meters = match meters(&config) {
         Ok(meters) => meters,
         Err(error) => {
-            start.finish_with(None, Some(Failure::new("process.start", error)));
+            start.finish_with(None, Some(error));
             return ExitCode::FAILURE;
         }
     };
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {
-            start.finish_with(None, Some(Failure::new("process.start", error.to_string())));
+            start.finish_with(None, Some(Failure::from_error(&error)));
             return ExitCode::FAILURE;
         }
     };
@@ -103,14 +102,14 @@ fn main() -> ExitCode {
                 // A receive that fails ends a run once its calls are settled. The client
                 // reconnects by itself; the pause only keeps a dead server from spinning.
                 while let Err(error) = run(&config, &clickhouse, &worker, stop.clone()).await {
-                    span(&config, ACTION).finish_with(None, Some(Failure::new("utopia_queue::Error", cause(&error))));
+                    span(&config, ACTION).finish_with(None, Some(Failure::from_error(&error)));
                     tokio::time::sleep(Duration::from_secs(1)).await;
                 }
                 span(&config, "process.stop").finish();
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                start.finish_with(None, Some(Failure::new("process.start", error)));
+                start.finish_with(None, Some(error));
                 ExitCode::FAILURE
             }
         }
@@ -135,12 +134,15 @@ fn load() -> Result<Config, Errors> {
 /// The meter provider utopia-queue records into, exporting as the PHP workers' telemetry does
 /// (`app/worker.php`): OTLP over HTTP once a minute, as service `executions` in namespace `cloud`.
 /// Without `_APP_TELEMETRY_ENDPOINT_METRICS` nothing is installed and the metrics are no-ops.
-fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, String> {
+fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
     let Some(endpoint) = config.metrics.clone() else {
         return Ok(None);
     };
-    let exporter =
-        MetricExporter::builder().with_http().with_endpoint(endpoint).build().map_err(|error| cause(&error))?;
+    let exporter = MetricExporter::builder()
+        .with_http()
+        .with_endpoint(endpoint)
+        .build()
+        .map_err(|error| Failure::from_error(&error))?;
     let mut resource = Resource::builder_empty()
         .with_service_name("executions")
         .with_attribute(KeyValue::new("service.namespace", "cloud"));
@@ -176,24 +178,15 @@ fn sample(span: &Span, slow: f64) -> bool {
         || span.get("span.duration").to_number() > slow
 }
 
-/// An error and every error that caused it: reqwest's own message never says why a request failed.
-fn cause(error: &dyn Error) -> String {
-    let mut text = error.to_string();
-    let mut source = error.source();
-    while let Some(error) = source {
-        text = format!("{text}: {error}");
-        source = error.source();
-    }
-    text
-}
-
-async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), String> {
+async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), Failure> {
     let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Failure::from_error(&error))?
         // Written at once rather than through ClickHouse's insert buffer: the batch already is the buffer.
         .with_setting("async_insert", "0");
-    let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name).await.map_err(|error| cause(&error))?;
-    let terminate = signal(SignalKind::terminate()).map_err(|error| error.to_string())?;
+    let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name)
+        .await
+        .map_err(|error| Failure::from_error(&error))?;
+    let terminate = signal(SignalKind::terminate()).map_err(|error| Failure::from_error(&error))?;
     Ok((clickhouse, worker, terminate))
 }
 

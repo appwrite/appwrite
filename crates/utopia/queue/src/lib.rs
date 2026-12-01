@@ -44,17 +44,55 @@ pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("invalid queue DSN: {0}")]
     Dsn(String),
-    #[error("NATS: {0}")]
     Nats(async_nats::Error),
-    #[error("Redis: {0}")]
-    Redis(#[from] ::redis::RedisError),
+    Redis(::redis::RedisError),
     /// The delivery is no longer this worker's: its claim was recovered while it ran.
-    #[error("the queue delivery is no longer owned by this worker")]
     Lost,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
+            Error::Nats(error) => write!(f, "NATS: {error}"),
+            Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            // Display already prints the wrapped error, so skip its immediate message and any
+            // source that repeats it (e.g. redis::RedisError's IO wrapper), returning the first
+            // deeper cause that adds new context.
+            Error::Nats(error) => distinct_source(&**error),
+            Error::Redis(error) => distinct_source(error),
+            Error::Dsn(_) | Error::Lost => None,
+        }
+    }
+}
+
+fn distinct_source<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a (dyn std::error::Error + 'static)> {
+    let message = error.to_string();
+    let mut source = error.source();
+    while let Some(inner) = source {
+        if inner.to_string() != message {
+            return Some(inner);
+        }
+        source = inner.source();
+    }
+    None
+}
+
+impl From<::redis::RedisError> for Error {
+    fn from(error: ::redis::RedisError) -> Self {
+        Error::Redis(error)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -243,3 +281,63 @@ impl Worker {
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::fmt;
+
+    use super::Error;
+
+    #[derive(Debug)]
+    struct Wrapped {
+        message: &'static str,
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    }
+
+    impl fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn nats_error_exposes_underlying_source_without_duplicating_outer_message() {
+        let root = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
+        let outer = Wrapped { message: "failed to connect", source: Some(Box::new(root)) };
+        let error = Error::Nats(Box::new(outer));
+
+        assert_eq!(error.to_string(), "NATS: failed to connect");
+        let source = error.source().expect("inner source should be exposed");
+        assert_eq!(source.to_string(), "connection refused");
+        assert!(source.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_does_not_repeat_its_message_as_source() {
+        let root = std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out");
+        let error = Error::from(::redis::RedisError::from(root));
+
+        assert_eq!(error.to_string(), "Redis: timed out");
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_preserves_deeper_distinct_source() {
+        let leaf = Wrapped { message: "cert expired", source: None };
+        let outer = Wrapped { message: "tls failed", source: Some(Box::new(leaf)) };
+        let io = std::io::Error::other(outer);
+        let error = Error::from(::redis::RedisError::from(io));
+
+        assert_eq!(error.to_string(), "Redis: tls failed");
+        let source = error.source().expect("deeper distinct cause should be exposed");
+        assert_eq!(source.to_string(), "cert expired");
+        assert!(source.source().is_none());
+    }
+}
