@@ -125,7 +125,7 @@ trait Deployment
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'the commit message asks to skip deployments');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -134,7 +134,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, "branch '{$providerBranch}' does not match the deployment branches");
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -152,7 +152,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
-                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'no changed file matches the deployment paths');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $providerCommitHash, $providerBranch, $providerPullRequestId, $heads, 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -727,18 +727,56 @@ trait Deployment
     /**
      * Reports a push the resource's triggers skipped as a neutral check, keyed
      * like the build's, so the commit says why nothing was deployed.
+     *
+     * The skip check shares the build's name and key, so it would replace
+     * whatever the build reported. It is only written for a commit the
+     * resource has never deployed, so a push of an already built commit to a
+     * branch or path outside the triggers cannot turn its failed build into a
+     * passing check. On providers whose deliveries are signed with the one
+     * instance-wide secret it is also only written once the provider reports
+     * the commit as the branch head, the same proof a build needs, so a forged
+     * delivery cannot mark an arbitrary commit as passing.
+     *
+     * @param array<string, string|null> $heads branch heads already looked up for this delivery
      */
-    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, string $providerCommitHash, string $reason): void
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, array &$heads, string $reason): void
     {
         if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
             return;
         }
 
         try {
+            $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::equal('resourceType', [$resource->getCollection()]),
+                Query::equal('providerCommitHash', [$providerCommitHash]),
+            ]));
+            if (!$deployed->isEmpty()) {
+                return;
+            }
+
             $providerRepositoryId = $repository->getAttribute('providerRepositoryId');
+            $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
+            $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
+
+            if (empty($providerPullRequestId) && !\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $vcs->getSupportedWebhookScopes(), true)) {
+                $key = "{$owner}/{$repositoryName}/{$providerBranch}";
+                if (!\array_key_exists($key, $heads)) {
+                    try {
+                        $heads[$key] = $vcs->getLatestCommit($owner, $repositoryName, $providerBranch)['commitHash'] ?? '';
+                    } catch (RepositoryNotFound) {
+                        $heads[$key] = null;
+                    }
+                }
+
+                if ($heads[$key] !== $providerCommitHash) {
+                    return;
+                }
+            }
+
             $vcs->updateCheck(
-                $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId),
-                $vcs->getRepositoryName($providerRepositoryId),
+                $owner,
+                $repositoryName,
                 $providerCommitHash,
                 'neutral',
                 $resource->getAttribute('name'),
