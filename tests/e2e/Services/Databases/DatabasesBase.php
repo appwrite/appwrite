@@ -6110,6 +6110,30 @@ trait DatabasesBase
             array_column($list['body'][$resource], '$id'),
             array_column($large['body'][$resource], '$id'),
         );
+
+        $values = $documentIds;
+        while (\count($values) < APP_DATABASE_QUERY_MAX_VALUES) {
+            $values[] = Id::unique();
+        }
+        $longQuery = Query::equal('$id', $values)->toString();
+        $this->assertGreaterThan(APP_LIMIT_ARRAY_ELEMENT_SIZE, \strlen($longQuery), 'The query is longer than a listed query may be');
+
+        $long = $this->client->call(Client::METHOD_POST, $url . '/query', $headers, [
+            'queries' => [$longQuery, Query::limit(10)->toString()],
+        ]);
+
+        $this->assertSame(200, $long['headers']['status-code'], 'A posted query has no length cap');
+        $this->assertSame($list['body']['total'], $long['body']['total']);
+        $this->assertSame(
+            array_column($list['body'][$resource], '$id'),
+            array_column($long['body'][$resource], '$id'),
+        );
+
+        $longList = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [$longQuery],
+        ]);
+
+        $this->assertSame(400, $longList['headers']['status-code'], 'A listed query keeps its length cap');
     }
 
     public function testListDocumentsTotalAcceptsBooleanStrings(): void
