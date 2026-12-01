@@ -22,7 +22,7 @@ use indexmap::IndexMap;
 use crate::error::{Error, Result};
 
 use entry::Entry;
-pub use r#match::Match;
+pub use r#match::{Located, Match};
 
 /// The segment that stands for a param in a stored template.
 ///
@@ -37,8 +37,10 @@ pub const WILDCARD: &str = "*";
 /// The methods a route can be registered under.
 pub const METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
-/// The deepest segment a param can be in (exclusive): one bit of the
-/// matching mask per position.
+/// How many distinct segment positions the params of all templates may take:
+/// matching tries every subset of them, one bit of a `u64` mask per position.
+/// PHP has no limit, but past it a deep enough path would make matching try
+/// 2^64 templates or more.
 pub const MAX_POSITIONS: usize = 63;
 
 /// Path params parsed from a request path, by name.
@@ -101,44 +103,77 @@ impl<T> Router<T> {
         METHODS.iter().find(|m| **m == method).copied()
     }
 
-    /// The template of a path and its params by segment index: `/users/:id`
-    /// gives `users/:::` and `{id: 1}`. Records the param positions for
-    /// matching.
-    ///
-    /// PHP: `preparePath($path)`. Positions are recorded even when
-    /// registration then fails, as PHP does.
-    fn prepare(&mut self, path: &str) -> (String, IndexMap<String, usize>) {
+    /// The template of a path, its params by segment index and the positions of
+    /// its placeholders: `/users/:id` gives `users/:::`, `{id: 1}` and `[1]`.
+    /// A name used twice keeps its first place with the last index, as PHP's
+    /// array does, while each placeholder's position counts.
+    fn parse(path: &str) -> (String, IndexMap<String, usize>, Vec<usize>) {
         let mut template = String::with_capacity(path.len());
         let mut params = IndexMap::new();
+        let mut positions = Vec::new();
         // array_filter drops '' and '0' segments.
         for (key, part) in path.split('/').filter(|s| !s.is_empty() && *s != "0").enumerate() {
             if key != 0 {
                 template.push('/');
             }
-            if let Some(name) = part.strip_prefix(':') {
+            if part.starts_with(':') {
                 template.push_str(PLACEHOLDER);
                 params.insert(part.trim_start_matches(':').to_owned(), key);
-                let _ = name;
-                if !self.positions.contains(&key) {
-                    self.positions.push(key);
-                    self.positions.sort_unstable_by(|a, b| b.cmp(a));
-                }
+                positions.push(key);
             } else {
                 template.push_str(part);
             }
         }
+        (template, params, positions)
+    }
+
+    /// The template of a path and its params by segment index, without
+    /// recording anything: `/users/:id` gives `users/:::` and `{id: 1}`.
+    pub fn template(path: &str) -> (String, IndexMap<String, usize>) {
+        let (template, params, _) = Self::parse(path);
         (template, params)
     }
 
-    /// Refuses a path with a param at segment [`MAX_POSITIONS`] or deeper:
-    /// matching tries every subset of the param positions with a `u64` mask.
-    fn check_depth(path: &str) -> Result<()> {
-        let segments = path.split('/').filter(|s| !s.is_empty() && *s != "0").enumerate();
-        match segments.filter(|(_, part)| part.starts_with(':')).last() {
-            Some((index, _)) if index >= MAX_POSITIONS => Err(Error::Generic(format!(
-                "Route ({path}) has a param at segment {index}; params must be in the first {MAX_POSITIONS} segments."
-            ))),
-            _ => Ok(()),
+    /// The template of a path and its params by segment index, recording the
+    /// param positions for matching.
+    ///
+    /// PHP: `preparePath($path)`. Positions are recorded even when
+    /// registration then fails, as PHP does. Fails, recording nothing, only
+    /// when the path would take the router past [`MAX_POSITIONS`] distinct
+    /// positions.
+    pub fn prepare(&mut self, path: &str) -> Result<(String, IndexMap<String, usize>)> {
+        let (template, params, mut positions) = Self::parse(path);
+        positions.retain(|position| !self.positions.contains(position));
+        positions.sort_unstable();
+        positions.dedup();
+        let total = self.positions.len() + positions.len();
+        if total > MAX_POSITIONS {
+            return Err(Error::Generic(format!(
+                "Route ({path}) would put params at {total} segment positions; at most {MAX_POSITIONS} are supported."
+            )));
+        }
+        if !positions.is_empty() {
+            self.positions.extend(positions);
+            self.positions.sort_unstable_by(|a, b| b.cmp(a));
+        }
+        Ok((template, params))
+    }
+
+    /// The segment positions of params in any template, deepest first (PHP:
+    /// `Router::$params`).
+    pub fn positions(&self) -> &[usize] {
+        &self.positions
+    }
+
+    /// Adds `params` to what route `id` reads for `template`: names already
+    /// there keep their place and take the new index, as PHP's
+    /// `Route::setPathParam()` merges them.
+    fn merge(&mut self, id: usize, template: &str, params: IndexMap<String, usize>) {
+        if params.is_empty() {
+            return;
+        }
+        if let Some(entry) = self.entries.get_mut(id) {
+            entry.params.entry(template.to_owned()).or_default().extend(params);
         }
     }
 
@@ -156,8 +191,7 @@ impl<T> Router<T> {
     ///
     /// PHP: `Router::addRoute($route)`.
     pub fn insert(&mut self, methods: &[&str], path: &str, value: T) -> Result<usize> {
-        Self::check_depth(path)?;
-        let (template, params) = self.prepare(path);
+        let (template, params) = self.prepare(path)?;
         let primary = methods.first().copied().unwrap_or("");
         let Some(method) = Self::method(primary) else {
             return Err(Error::Generic(format!("Method ({primary}) not supported.")));
@@ -181,9 +215,7 @@ impl<T> Router<T> {
             additional.push(m);
         }
         let id = self.push(value);
-        if !params.is_empty() {
-            self.entries[id].params.insert(template.clone(), params);
-        }
+        self.merge(id, &template, params);
         self.routes.get_mut(method).map(|r| r.insert(template.clone(), id));
         for m in additional {
             self.routes.get_mut(m).map(|r| r.insert(template.clone(), id));
@@ -192,12 +224,14 @@ impl<T> Router<T> {
     }
 
     /// Also registers route `id` for `path` under `methods`, with the same
-    /// errors as [`Router::insert`].
+    /// errors as [`Router::insert`] (and one for an `id` no route has).
     ///
     /// PHP: `Router::addRouteAlias($path, $route)`.
     pub fn alias(&mut self, id: usize, methods: &[&str], path: &str) -> Result<()> {
-        Self::check_depth(path)?;
-        let (template, params) = self.prepare(path);
+        if id >= self.entries.len() {
+            return Err(Error::Generic(format!("No route has the id {id}.")));
+        }
+        let (template, params) = self.prepare(path)?;
         let mut resolved = Vec::with_capacity(methods.len());
         for method in methods {
             let Some(m) = Self::method(method) else {
@@ -208,9 +242,7 @@ impl<T> Router<T> {
             }
             resolved.push(m);
         }
-        if !params.is_empty() {
-            self.entries[id].params.insert(template.clone(), params);
-        }
+        self.merge(id, &template, params);
         for m in resolved {
             self.routes.get_mut(m).map(|r| r.insert(template.clone(), id));
         }
@@ -255,51 +287,69 @@ impl<T> Router<T> {
     ///
     /// PHP: `Router::match($method, $path)`.
     pub fn find(&self, method: &str, path: &str) -> Option<Match<'_, T>> {
+        Some(match self.locate(method, path)? {
+            Located::Template { id, template } => self.found(id, self.resolve(id, path, template)),
+            Located::Wildcard { id, .. } | Located::Fallback { id } => self.found(id, Vec::new()),
+        })
+    }
+
+    /// Where [`Router::find`] lands for `method` and `path`, and the
+    /// template it stores the route under, without reading the params: for a
+    /// caller that keeps the routes (and reads their params) itself.
+    pub fn locate(&self, method: &str, path: &str) -> Option<Located<'_>> {
+        let fallback = || self.wildcard.map(|id| Located::Fallback { id });
         let Some(table) = Self::method(method).and_then(|m| self.routes.get(m)) else {
-            return self.wildcard.map(|id| self.found(id, Vec::new()));
+            return fallback();
         };
         let parts: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
-        let length = parts.len() as i64 - 1;
-        // Registration keeps params within MAX_POSITIONS segments, so the mask fits; should
-        // that ever not hold, only the static template is tried rather than ~2^64 of them.
-        let mut positions: Vec<usize> = self.positions.iter().copied().filter(|&i| (i as i64) <= length).collect();
-        if positions.len() > MAX_POSITIONS {
-            positions.clear();
+        // The mask bit of each segment that a param position falls on: the positions within
+        // the path, deepest first, take bits 0, 1, ... as they are the elements of PHP's
+        // combinations(). Registration keeps them within MAX_POSITIONS, so the mask fits;
+        // should that ever not hold, only the static template is tried rather than ~2^64.
+        let mut bits = vec![0u64; parts.len()];
+        let within = self.positions.iter().filter(|&&position| position < parts.len());
+        let mut count = 0;
+        if within.clone().count() <= MAX_POSITIONS {
+            for &position in within {
+                bits[position] = 1 << count;
+                count += 1;
+            }
         }
         let mut template = String::with_capacity(path.len() + 8);
-        // Every subset of `positions`, in the order PHP's combinations() yields them.
-        let combinations: u64 = 1u64 << positions.len();
+        // Every subset of the positions, in the order PHP's combinations() yields them.
+        let combinations: u64 = 1u64 << count;
         let mut mask: u64 = 0;
         loop {
             template.clear();
-            for (i, part) in parts.iter().enumerate() {
+            for (i, (part, bit)) in parts.iter().zip(&bits).enumerate() {
                 if i > 0 {
                     template.push('/');
                 }
-                let placeholder = positions.iter().enumerate().any(|(bit, &pos)| pos == i && mask & (1 << bit) != 0);
-                template.push_str(if placeholder { PLACEHOLDER } else { part });
+                template.push_str(if bit & mask != 0 { PLACEHOLDER } else { part });
             }
-            if let Some(&id) = table.get(&template) {
-                return Some(self.found(id, self.resolve(id, path, &template)));
+            if let Some((stored, &id)) = table.get_key_value(template.as_str()) {
+                return Some(Located::Template { id, template: stored });
             }
             mask += 1;
             if mask >= combinations {
                 break;
             }
         }
-        if let Some(&id) = table.get(WILDCARD) {
-            return Some(self.found(id, Vec::new()));
+        if let Some((stored, &id)) = table.get_key_value(WILDCARD) {
+            return Some(Located::Wildcard { id, template: stored });
         }
-        let mut current = String::new();
+        let mut current = String::with_capacity(path.len() + WILDCARD.len() + 1);
         for part in &parts {
             current.push_str(part);
             current.push('/');
-            let candidate = format!("{current}{WILDCARD}");
-            if let Some(&id) = table.get(&candidate) {
-                return Some(self.found(id, Vec::new()));
+            let prefix = current.len();
+            current.push_str(WILDCARD);
+            if let Some((stored, &id)) = table.get_key_value(current.as_str()) {
+                return Some(Located::Wildcard { id, template: stored });
             }
+            current.truncate(prefix);
         }
-        self.wildcard.map(|id| self.found(id, Vec::new()))
+        fallback()
     }
 
     /// The path params of route `id` in `url`, read at the segment positions
@@ -338,17 +388,78 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_param_past_the_mask_is_refused() {
+    fn deep_params_match_as_in_php() {
+        // PHP has no depth limit: a param at segment 100 registers and matches.
         let mut r = Router::new();
-        let deep = |depth: usize| format!("{}/:last", "/s".repeat(depth));
-        assert!(r.insert(&["GET"], &deep(MAX_POSITIONS - 1), 1).is_ok());
-        let e = r.insert(&["GET"], &deep(MAX_POSITIONS), 2).unwrap_err();
-        assert!(e.to_string().contains("params must be in the first 63 segments"), "{e}");
-        let path = format!("{}/x", "/s".repeat(MAX_POSITIONS - 1));
-        assert!(r.find("GET", &path).is_some());
-        let id = r.insert(&["GET"], "/alias-target", 3).unwrap();
-        let e = r.alias(id, &["GET"], &deep(MAX_POSITIONS)).unwrap_err();
-        assert!(e.to_string().contains("params must be in the first 63 segments"), "{e}");
+        let deep = format!("{}/:last", "/s".repeat(100));
+        r.insert(&["GET"], &deep, "deep").unwrap();
+        let m = r.find("GET", &format!("{}/x", "/s".repeat(100))).unwrap();
+        assert_eq!(*m.route, "deep");
+        assert_eq!(m.params, vec![("last".to_owned(), "x".to_owned())]);
+        assert_eq!(r.positions(), &[100]);
+    }
+
+    #[test]
+    fn too_many_positions_are_refused_without_recording() {
+        let mut r = Router::new();
+        for depth in 0..MAX_POSITIONS {
+            r.insert(&["GET"], &format!("{}/:p", "/s".repeat(depth)), depth).unwrap();
+        }
+        assert_eq!(r.positions().len(), MAX_POSITIONS);
+        let path = format!("{}/:p", "/s".repeat(MAX_POSITIONS));
+        let e = r.insert(&["GET"], &path, 0).unwrap_err();
+        assert!(e.to_string().contains("at most 63 are supported"), "{e}");
+        assert_eq!(r.positions().len(), MAX_POSITIONS);
+        let e = r.alias(0, &["POST"], &path).unwrap_err();
+        assert!(e.to_string().contains("at most 63 are supported"), "{e}");
+        // A position already taken is no new one.
+        r.insert(&["POST"], &format!("{}/:q", "/s".repeat(MAX_POSITIONS - 1)), 1).unwrap();
+        let m = r.find("GET", &format!("{}/x", "/s".repeat(MAX_POSITIONS - 1))).unwrap();
+        assert_eq!(*m.route, MAX_POSITIONS - 1);
+    }
+
+    #[test]
+    fn positions_are_recorded_when_registration_fails() {
+        let mut r = Router::new();
+        r.insert(&["GET"], "/a/:x", 1).unwrap();
+        assert!(r.insert(&["GET"], "/a/:y", 2).is_err());
+        assert!(r.insert(&["HEAD"], "/b/c/:z", 3).is_err());
+        assert_eq!(r.positions(), &[2, 1]);
+        let (template, params) = r.prepare("/0/:id//x/:id/:other").unwrap();
+        assert_eq!(template, ":::/x/:::/:::");
+        assert_eq!(params.into_iter().collect::<Vec<_>>(), vec![("id".to_owned(), 2), ("other".to_owned(), 3)]);
+        assert_eq!(r.positions(), &[3, 2, 1, 0]);
+    }
+
+    #[test]
+    fn alias_params_merge_as_php_route_does() {
+        // Route::setPathParam() adds to what the route holds for a template, so an alias with
+        // the same template under another name resolves both names.
+        let mut r = Router::new();
+        let id = r.insert(&["GET"], "/a/:x", "a").unwrap();
+        r.set_allow_override(true);
+        r.alias(id, &["GET"], "/a/:y").unwrap();
+        let m = r.find("GET", "/a/1").unwrap();
+        assert_eq!(m.params, vec![("x".to_owned(), "1".to_owned()), ("y".to_owned(), "1".to_owned())]);
+        assert!(r.alias(9, &["GET"], "/b").is_err());
+    }
+
+    #[test]
+    fn locate_names_the_stored_template() {
+        let mut r = Router::new();
+        let users = r.insert(&["GET"], "/v1/users/:userId", "get").unwrap();
+        let assets = r.insert(&["GET"], "/assets/*", "assets").unwrap();
+        let root = r.insert(&["POST"], "*", "root").unwrap();
+        let fallback = r.push("fallback");
+        assert_eq!(r.locate("GET", "/v1/users/abc"), Some(Located::Template { id: users, template: "v1/users/:::" }));
+        assert_eq!(r.locate("GET", "/assets/a/b"), Some(Located::Wildcard { id: assets, template: "assets/*" }));
+        assert_eq!(r.locate("POST", "/anything"), Some(Located::Wildcard { id: root, template: "*" }));
+        assert_eq!(r.locate("GET", "/nothing"), None);
+        r.set_wildcard(Some(fallback));
+        assert_eq!(r.locate("GET", "/nothing"), Some(Located::Fallback { id: fallback }));
+        assert_eq!(r.locate("HEAD", "/v1/users/abc").map(|l| l.id()), Some(fallback));
+        // A request for `*` itself is a template match, as in PHP.
+        assert_eq!(r.locate("POST", "/*"), Some(Located::Template { id: root, template: "*" }));
     }
 
     #[test]

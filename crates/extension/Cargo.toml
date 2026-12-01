@@ -32,6 +32,8 @@ utopia-domains.workspace = true
 utopia-dsn.workspace = true
 # `service`: the email validators (`emails-validators`).
 utopia-emails = { workspace = true, features = ["service"] }
+# Without `server`: the routing table alone (`http-router`), no hyper or Tokio.
+utopia-http = { workspace = true, default-features = false }
 utopia-image = { workspace = true, features = ["libwebp", "libheif"] }
 utopia-locale.workspace = true
 utopia-query.workspace = true

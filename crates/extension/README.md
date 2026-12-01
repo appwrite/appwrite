@@ -76,6 +76,7 @@ utopia.libraries = "validators,dsn,domains"
 | `database-validators` | `Utopia\Database\Validator\Key`, `Label`, `UID`, and `validators` with them |
 | `detector`    | `Utopia\Detector\*`                                                              |
 | `domains`     | `Utopia\Domains\Domain`                                                          |
+| `http-router` | `Utopia\Http\Router`                                                             |
 | `dsn`         | `Utopia\DSN\DSN`                                                                 |
 | `emails`      | `Utopia\Emails\Email`, and `domains` with it                                     |
 | `emails-validators` | `Utopia\Emails\Validator\*`, and `validators` with them                         |
@@ -120,7 +121,8 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 extension. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
 (utopia-php/database's `Key`, `Label` and `UID`, apart from `database`), `emails-validators`
-(`packages/emails`' validators, apart from `emails`) and `system` (`Utopia\System\System`).
+(`packages/emails`' validators, apart from `emails`), `system` (`Utopia\System\System`) and
+`http-router` (`Utopia\Http\Router`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
 `vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
@@ -471,6 +473,74 @@ Known differences from the PHP class:
 - An exception names the caller's file and line, and its trace has no frame inside the class; the
   class has no file.
 - Files are read without consulting `open_basedir`.
+
+## Utopia\Http\Router
+
+Over `crates/utopia/http`'s `Router` (the crate without its `server` feature: the routing table
+alone, no hyper or Tokio), registered only when `http-router` is switched on
+(`_APP_EXTENSION_LIBRARIES=http-router`, or named in `utopia.libraries`); Composer loads
+`packages/http/src/Router.php` whenever the switch is off. `Router::match()` runs on every API
+request. Built by hand in `src/http_router.rs`: every public static method with `Router.php`'s name,
+parameters, return type and exceptions (`\Exception` with the same messages, and the
+`TypeError`s and `ArgumentCountError`s of a userland method), the typed constants
+`PLACEHOLDER_TOKEN` and `WILDCARD_TOKEN`, and the four protected static properties with their types
+and defaults.
+
+- **The crate matches, PHP keeps the routes.** The crate stores each method's templates and the
+  param positions, and finds the template a path lands on: static segments preferred over params,
+  then the method's `*` and `prefix/*` templates, then the wildcard route. The `Route` objects stay
+  in `Router::$routes`, the array PHP keeps for the class, so `getRoutes()` returns the array
+  `Router.php` would, copy on write included, and PHP frees it when the request ends.
+- **The Route's own methods are called as `Router.php` calls them:** `getPath()`, `getMethods()` and
+  `setPathParam()` when a route or alias is added (the param names as `Router.php`'s array keys
+  them, integers for decimal names), and `$route->resolveParams($path, $template)` for the params
+  of a match, which comes back as `new RouteMatch($route, $params)`. A subclass's overrides run.
+- **Bytes:** paths and methods reach the crate one char per byte, so templates compare as PHP
+  compares them whatever the encoding (invalid UTF-8 and NUL bytes included), and messages carry
+  PHP's bytes.
+- **Per process:** the table is in the process's memory, built when the routes are registered.
+  Swoole forks its workers after Appwrite and Cloud register their routes, and each worker goes on
+  with its own copy, as with `Router.php`'s static arrays. It is cleared when the request ends,
+  with the static properties. Nothing blocks or yields, and a call into the router from a route's
+  own method (`resolveParams()` calling `match()`) works.
+
+`packages/http/tests`' `RouterTest`, `RouteTest` and `HttpTest` run on the extension.
+`tests/http-router.php` is identical on both (`run.sh`, the switchable libraries): reflection of the
+class, its constants, methods and static properties; argument coercion and errors (missing, extra and
+named arguments, callables); a generated table (placeholder precedence, overlapping templates, root,
+prefix and param wildcards, aliases on added and unadded routes, overrides on and off, every refused
+registration and its message, unicode, percent-encoded, invalid UTF-8 and NUL paths, `0` segments,
+numeric templates, repeated and empty param names, 100-segment and 13-position paths) matched with 12
+methods over 102 paths; the wildcard route; `preparePath()`; `getRoutes()` copies; Route subclasses
+that log, throw from and re-enter the router; `reset()`; and Appwrite's route table
+(`tests/fixtures/http-router/appwrite.json`, recorded call by call by
+`tests/fixtures/http-router/record.php`: 853 routes, 74 aliases, 929 templates) replayed and matched
+with 28,784 requests (every path with generated params, with a trailing or leading slash, a query
+string, an extra or a missing segment, upper case, with its methods, `HEAD` and `OPTIONS`).
+`HTTP_ROUTER_TABLES` adds other recorded tables, such as Cloud's.
+
+`bench/http-router.php` (release build, OPcache on, Appwrite's table): `match()` takes 0.16 to 0.39
+of PHP's time, the more params a path's segments could be the less (a document path 11.0 µs → 1.9
+µs); `preparePath()` 0.49. A method with no routes (`OPTIONS`, matched to the wildcard route,
+~110 ns) and `getRoutes()` (~23 ns) cost a few nanoseconds more, the guard every handler that calls
+PHP code runs under; `addRoute()` costs 1.2× PHP's (~1.0 µs a call, ~0.2 ms more for Appwrite's
+928 calls, once per process), calling the Route's methods from Rust and keeping the crate's index
+next to PHP's array.
+
+Known differences from the PHP class:
+
+- `Router.php` calls `$route->getPath()` once more for each additional method of a route; the
+  extension calls it once.
+- `addRoute()` stores the route before it calls `setPathParam()`, `Router.php` after: a
+  `setPathParam()` that throws leaves the route registered.
+- The protected `combinations()` generator is not registered (only `match()` calls it), and the
+  static properties are written as `Router.php` writes them but only `$routes` and `$wildcard` are
+  read back: a subclass that changes `$params` or `$allowOverride` itself is not followed.
+- Params may sit at no more than 63 distinct segment positions across all routes (`Router.php` has
+  no limit, but a path that deep would make it try 2^64 templates); a route past it is refused with
+  an `\Exception` and changes nothing.
+- An exception names the caller's file and line, and its trace has no frame inside the class; the
+  class has no file.
 
 ## Utopia\Emails\Validator: Email, EmailCorporate, EmailDomain, EmailLocal and EmailNotDisposable
 
