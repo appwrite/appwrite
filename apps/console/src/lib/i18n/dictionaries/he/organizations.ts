@@ -1843,4 +1843,70 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
   'Verify & claim': 'אימות והעברה',
+  'Review what is deleted before you continue.':
+    'בדקו מה יימחק לפני שתמשיכו.',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
+  'Confirm deletion':
+    'אישור מחיקה',
+  'Step {current} of {total}':
+    'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?':
+    'למה אתם מוחקים את הארגון הזה?',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
+  'Downgrade instead?':
+    'רוצים לשנמך במקום זאת?',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
+  '+{count} more':
+    '+{count} נוספים',
+  'All {count} members, including you, lose access.':
+    'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
+  'You lose access to this organization.':
+    'תאבדו את הגישה לארגון הזה.',
+  'The {plan} plan ends and billing for this organization stops.':
+    'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
+  'Reason for leaving':
+    'סיבת העזיבה',
+  'Tell us more':
+    'ספרו לנו עוד',
+  'What could we have done better?':
+    'מה יכולנו לעשות טוב יותר?',
+  'Write a few more words so we can act on it.':
+    'כתבו עוד כמה מילים כדי שנוכל לפעול בעקבותיהן.',
+  'Your feedback goes straight to the Appwrite team.':
+    'המשוב שלכם מגיע ישירות לצוות Appwrite.',
+  'I\'m moving to another service':
+    'מעבר לשירות אחר',
+  'It\'s missing features I need':
+    'חסרות יכולות שנחוצות לי',
+  'It\'s too expensive':
+    'המחיר גבוה מדי',
+  'It\'s hard to use':
+    'קשה לשימוש',
+  'Performance or reliability problems':
+    'בעיות ביצועים או אמינות',
+  'I don\'t need it anymore':
+    'כבר לא נחוץ לי',
+  'Something else':
+    'סיבה אחרת',
+  'Which service are you moving to, and why?':
+    'לאיזה שירות אתם עוברים, ולמה?',
+  'Which features do you need?':
+    'אילו יכולות אתם צריכים?',
+  'What would a fair price look like for you?':
+    'מה היה נראה לכם מחיר הוגן?',
+  'What was hard to use?':
+    'מה היה קשה לשימוש?',
+  'What problems did you run into?':
+    'באילו בעיות נתקלתם?',
+  'What did you use Appwrite for?':
+    'לאיזו מטרה השתמשתם ב-Appwrite?',
+  'Tell us what happened.':
+    'ספרו לנו מה קרה.',
 }

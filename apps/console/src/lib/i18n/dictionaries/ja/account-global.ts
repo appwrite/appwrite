@@ -1500,4 +1500,30 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     'ID プロバイダーから返されたメールアドレスは、組織が検証したドメインのものではありません。勤務先のメールアカウントでサインインしてください。',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ID プロバイダーからメールアドレスが共有されませんでした。メールアドレスを Appwrite に提供するよう管理者に依頼してください。',
+  'Why are you deleting your account?':
+    'アカウントを削除する理由は何ですか？',
+  'This permanently deletes your account. It cannot be undone.':
+    'アカウントが完全に削除されます。この操作は元に戻せません。',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'プロフィール、セッション、サインイン方法が削除されます。',
+  'You lose access to your organization.':
+    '組織にアクセスできなくなります。',
+  'You lose access to {count} organizations.':
+    '{count} 件の組織にアクセスできなくなります。',
+  'Deleted accounts cannot be recovered.':
+    '削除したアカウントは復元できません。',
+  'Checking your organizations...':
+    '組織を確認しています...',
+  'Organizations you\'re the only owner of':
+    'あなたが唯一のオーナーである組織',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'アカウントを削除しても、これらの組織は削除されません。オーナー不在のまま残り、組織や請求を誰も管理できなくなります。先に組織を削除するか、別のメンバーをオーナーにしてください。',
+  'Keeps billing after your account is deleted.':
+    'アカウント削除後も請求が続きます。',
+  'Downgrade':
+    'ダウングレード',
+  'Downgrade or delete paid organizations first':
+    '先に有料の組織をダウングレードまたは削除してください',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
 }

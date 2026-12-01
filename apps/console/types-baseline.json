@@ -161,13 +161,12 @@
   },
   "src/components/pages/account/Overview.tsx": {
     "TS2322: Type 'MfaFactors | { totp: false; email: false; phone: false; recoveryCode: false; }' is not assignable to type 'MfaFactors'.": 3,
-    "TS2322: Type 'unknown' is not assignable to type 'ReactNode'.": 1,
     "TS2322: Type 'unknown' is not assignable to type 'User<{ [key: string]: any; [__default]: true; }> | undefined'.": 2,
-    "TS2339: Property '$id' does not exist on type '{}'.": 6,
-    "TS2339: Property 'email' does not exist on type '{}'.": 9,
+    "TS2339: Property '$id' does not exist on type '{}'.": 5,
+    "TS2339: Property 'email' does not exist on type '{}'.": 6,
     "TS2339: Property 'emailVerification' does not exist on type '{}'.": 2,
     "TS2339: Property 'mfa' does not exist on type '{}'.": 3,
-    "TS2339: Property 'name' does not exist on type '{}'.": 7,
+    "TS2339: Property 'name' does not exist on type '{}'.": 5,
     "TS7006: Parameter 'prev' implicitly has an 'any' type.": 1
   },
   "src/components/pages/account/View.tsx": {
