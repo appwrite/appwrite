@@ -2255,6 +2255,76 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נושאי הודעות בפרויקט. נושאים מקבצים מנויים לצורך שידור והתראות ממוקדות.',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     'הודעות SMS שנשלחו במהלך התקופה שנבחרה. כל מקטע SMS שנמסר ליעד טלפון נספר כהודעה אחת.', // pragma: allowlist secret
+  '24h': '24 שעות',
+  'Delivery rate': 'שיעור מסירה',
+  'Deliveries': 'מסירות',
+  'No messages sent yet': 'עדיין לא נשלחו הודעות',
+  "Couldn't load sent messages": 'לא ניתן היה לטעון הודעות שנשלחו',
+  'No failed deliveries': 'אין מסירות שנכשלו',
+  "Couldn't load failed deliveries": 'לא ניתן היה לטעון מסירות שנכשלו',
+  "Couldn't load deliveries": 'לא ניתן היה לטעון מסירות',
+  'View providers': 'צפייה בספקים',
+  'No provider sent anything in the last 24 hours':
+    'אף ספק לא שלח הודעות ב-24 השעות האחרונות',
+  'Recent messages': 'הודעות אחרונות',
+  'Last 24 hours, all {service} providers':
+    '24 השעות האחרונות, כל ספקי {service}',
+  'Failed messages': 'הודעות שנכשלו',
+  'Top messages': 'ההודעות המובילות',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    'מסירות שלא הגיעו ליעדן במהלך התקופה שנבחרה, למשל בגלל שגיאת ספק, כתובת לא תקינה או טוקן push שפג תוקפו.',
+  'Sending': 'בשליחה',
+  'so far': 'עד כה',
+  'Scheduled delivery': 'שליחה מתוזמנת',
+  'This message goes out on {date}.': 'ההודעה תישלח ב-{date}.',
+  'This message is scheduled.': 'ההודעה מתוזמנת.',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    'אפשר לתזמן אותה מחדש, או לבטל את התזמון כדי להחזיר אותה לטיוטה.',
+  'What the providers returned for the deliveries that failed.':
+    'השגיאות שהספקים החזירו עבור המסירות שנכשלו.',
+  'Waiting for the first deliveries': 'ממתינים למסירות הראשונות',
+  'No deliveries recorded for this message': 'לא נרשמו מסירות עבור ההודעה הזו',
+  'Past usage retention': 'מעבר לתקופת שמירת נתוני השימוש',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'ההודעה נשלחה לפני יותר מ-{days} ימים, מעבר לתקופה שבה התוכנית שלכם שומרת נתוני שימוש.',
+  '{from} to {to}': '{from} עד {to}',
+  'Per minute': 'לפי דקה',
+  'Per 15 minutes': 'לפי 15 דקות',
+  'Per hour': 'לפי שעה',
+  'Per day': 'לפי יום',
+  'Push notification': 'התראת push',
+  'No subject': 'ללא נושא',
+  'No title': 'ללא כותרת',
+  'CC': 'עותק',
+  'BCC': 'עותק מוסתר',
+  'HTML': 'HTML',
+  'Plain text': 'טקסט פשוט',
+  'Custom data': 'נתונים מותאמים אישית',
+  'Content available': 'Content available',
+  '1 character': 'תו אחד',
+  '{count} characters': '{count} תווים',
+  'No recipients': 'אין נמענים',
+  'This message has no topics, users or targets.':
+    'להודעה הזו אין נושאים, משתמשים או יעדים.',
+  '1 topic': 'נושא אחד',
+  '{count} topics': '{count} נושאים',
+  '1 user': 'משתמש אחד',
+  '{count} users': '{count} משתמשים',
+  '1 target': 'יעד אחד',
+  '{count} targets': '{count} יעדים',
+  '1 subscriber': 'מנוי אחד',
+  '{count} subscribers': '{count} מנויים',
+  'No provider data': 'אין נתוני ספקים',
+  'Push device': 'מכשיר push',
+  'Subscribed': 'מועד ההרשמה',
+    'Messages that reached the most targets during the selected period.':
+    'ההודעות שהגיעו למספר הגדול ביותר של יעדים במהלך התקופה שנבחרה.',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    'מסירות לפי ערוץ במהלך התקופה שנבחרה, כולל השיעור שהגיע ליעדו.',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    'מסירות לפי שירות ספק במהלך התקופה שנבחרה. ספקים של אותו שירות נספרים יחד.',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'כתובות אימייל, מספרי טלפון ומכשירי push שהמשתמשים שלכם רשמו כיעדי הודעות.',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     'אירועי webhook שנמסרו בהצלחה במהלך התקופה שנבחרה. כל בקשת HTTP שנשלחה לנקודת הקצה שלכם נספרת כאירוע אחד.',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
