@@ -1,10 +1,10 @@
 ---
 layout: article
 title: Image transformations
-description: Optimize image storage and processing with Appwrite. Explore image resizing, transformations, and manipulation to deliver rich media experiences in your apps.
+description: Resize, crop, and convert uploaded images to WebP or AVIF on the fly with Appwrite Storage. Upload once, request any size and format, and pay per origin image.
 ---
 
-Appwrite provides utilities to manipulate images for previewing images in your apps.
+Appwrite Storage resizes, crops, and converts images on request. Upload the original once, then ask the preview endpoint for the width, height, crop, quality, and format you need, including WebP and AVIF. Appwrite caches each result, and you pay per origin image, not per variant.
 
 Appwrite Storage's [preview endpoint](/docs/references/cloud/client-web/storage#getFilePreview) let you manipulate resolution, add borders and the border-radius, add background-color, set the opacity for the image, and get the image in the appropriate output format.
 
@@ -15,6 +15,12 @@ The Appwrite Storage also allows you to change the format and compression of you
 When manipulating images in Appwrite, the resulting images are cached by Appwrite and your browser.
 When you repeatedly use the same transformed images, the performance impact will be minimal.
 {% /info %}
+
+## Plans and pricing {% #pricing %}
+
+Image transformations are available on paid plans. Pro includes 100 origin images a month, then $5 per 1,000. The Start plan, where it's offered, includes 35. The Free plan doesn't include image transformations.
+
+An origin image counts once however many variants you serve from it: one upload delivered in ten sizes and formats is one origin image. See [image transformation billing](/docs/advanced/billing/image-transformations).
 
 ## Options {% #options %}
 

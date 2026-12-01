@@ -1,14 +1,20 @@
 [package]
 name = "utopia-emails"
 description = "Email addresses split, checked and made canonical per provider, and their domains classified as free or disposable."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Address parsing and the email validators as Rust values, for Appwrite's Rust services.
+service = ["dep:utopia-domains", "dep:utopia-validators"]
+
 [dependencies]
+utopia-domains = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
 php-std.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

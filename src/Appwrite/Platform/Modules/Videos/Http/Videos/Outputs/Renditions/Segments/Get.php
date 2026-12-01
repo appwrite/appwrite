@@ -40,7 +40,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/outputs/:output/renditions/:renditionId/segments/:segmentId')
             ->desc('Get segment')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(
@@ -93,7 +93,12 @@ class Get extends Base
         // id in the project was readable by anyone.
         $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
 
-        $rendition = $authorization->skip(fn () => $dbForProject->getDocument('videosRenditions', $renditionId));
+        // A segment request has no use for the rendition's segments list, which
+        // would otherwise be loaded with every segment a player fetches.
+        $rendition = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosRenditions', $renditionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         // Same gate as the media playlist: segment rows are written before the
         // rendition reaches `ready`, and those bytes must stay unpublished.
