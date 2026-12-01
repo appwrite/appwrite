@@ -48,7 +48,7 @@ The script reads its settings from the `data-` attributes of its own tag.
 | `data-track-downloads` | Optional. `true` turns on [download tracking](#downloads). |
 | `data-respect-dnt` | Optional. `false` also tracks visitors who have [Do Not Track](#do-not-track) turned on. |
 
-If your site sets a Content Security Policy, allow `https://sdk.appwrite.io` in `script-src` and your Appwrite endpoint in `connect-src`.
+If your site sets a Content Security Policy, allow `https://sdk.appwrite.io` in `script-src` and your Appwrite endpoint in `connect-src`. Sites hosted on Appwrite Sites with Analytics turned on don't need this: Appwrite updates the site's policy to allow the tracker. A policy that uses `'strict-dynamic'` still blocks the tracker.
 
 Open your site. Within a few seconds, the install page shows **Event received**, and the visit appears on the property's dashboard.
 
