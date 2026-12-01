@@ -1,11 +1,10 @@
-//! The descriptions PDO gives SQLSTATEs in its exception messages
-//! (`SQLSTATE[23000]: Integrity constraint violation: ...`), the same for
-//! every PDO driver.
-//!
-//! PHP: `ext/pdo/pdo_sqlstate.c`.
+//! The descriptions driver error messages give SQLSTATEs
+//! (`SQLSTATE[23000]: Integrity constraint violation: ...`): the wording of
+//! PHP's `ext/pdo/pdo_sqlstate.c`, so a server error reads as PHP's adapters
+//! report it.
 
-/// The description PDO gives a SQLSTATE (`pdo_sqlstate_state_to_description`).
-pub fn describe(sqlstate: &str) -> &'static str {
+/// The description of a SQLSTATE (`<<Unknown error>>` for one not listed).
+pub(crate) fn describe(sqlstate: &str) -> &'static str {
     SQLSTATES.iter().find(|(c, _)| *c == sqlstate).map_or("<<Unknown error>>", |(_, d)| d)
 }
 

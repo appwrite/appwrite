@@ -7,8 +7,8 @@
 use utopia_query::builder::Statement;
 use utopia_query::schema::feature::Databases;
 
+use super::exec::ParamType;
 use super::exec::Prepared;
-use super::pdo::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, SqlSchema};
 use crate::error::{Error, Kind, Result};
@@ -43,8 +43,7 @@ impl Sql {
     async fn returns_rows(&self, mut prepared: Prepared) -> Result<bool> {
         let rows = async {
             self.execute(&mut prepared).await?;
-            let rows = prepared.statement.fetch_all_assoc();
-            prepared.statement.close_cursor();
+            let rows = prepared.all();
             Ok::<_, Error>(rows)
         }
         .await;
@@ -79,7 +78,7 @@ impl Sql {
                 let sql = pg.create_extension(extension).map_err(query_error)?.query;
                 // The extension may already exist through a concurrent worker.
                 if let Err(e) = self.execute_statement(&sql, Event::DatabaseCreate).await
-                    && e.kind() != Kind::Pdo
+                    && e.kind() != Kind::Driver
                 {
                     return Err(e);
                 }
@@ -89,7 +88,7 @@ impl Sql {
                 .map_err(query_error)?
                 .query;
             if let Err(e) = self.execute_statement(&collation, Event::DatabaseCreate).await
-                && e.kind() != Kind::Pdo
+                && e.kind() != Kind::Driver
             {
                 return Err(e);
             }
@@ -160,8 +159,7 @@ impl Sql {
         let mut prepared = self.execute_result(&result, Some(Event::DatabaseList), "").await?;
         let rows = async {
             self.execute(&mut prepared).await?;
-            let rows = prepared.statement.fetch_all_assoc();
-            prepared.statement.close_cursor();
+            let rows = prepared.all();
             Ok::<_, Error>(rows)
         }
         .await
@@ -223,8 +221,7 @@ impl Sql {
                 let mut prepared = self.prepare_statement(sql, Some(Event::CollectionRead)).await?;
                 prepared.bind_value(":table", string(name.as_str()), ParamType::Str)?;
                 self.execute(&mut prepared).await?;
-                let rows = prepared.statement.fetch_all_assoc();
-                prepared.statement.close_cursor();
+                let rows = prepared.all();
                 Ok(match rows.first().and_then(|row| row.get(&"name".into())) {
                     Some(Value::Str(s)) => s.as_bytes() == name.as_bytes(),
                     _ => false,
@@ -263,8 +260,7 @@ impl Sql {
         builder.from_none().select_raw("1", Vec::new());
         let result = builder.build().map_err(query_error)?;
         let mut prepared = self.prepare_statement(&result.query, None).await?;
-        let mut pdo = self.connection.lock().await;
-        prepared.statement.execute(&mut pdo).await
+        self.run(&mut prepared).await
     }
 
     /// `reconnect()`: a new connection; the transaction depth is reset.
@@ -293,20 +289,15 @@ impl Sql {
         builder.from_none().select_raw(function, Vec::new());
         let result = builder.build().map_err(query_error)?;
         let mut prepared = self.prepare_statement(&result.query, None).await?;
-        let mut pdo = self.connection.lock().await;
-        if !prepared.statement.execute(&mut pdo).await? {
-            return Ok(String::new());
-        }
-        drop(pdo);
-        Ok(match prepared.statement.fetch_column(0)? {
+        self.run(&mut prepared).await?;
+        Ok(match prepared.scalar(0)? {
             Some(Value::Null) | None => String::new(),
             Some(value) => crate::value::to_text(&value),
         })
     }
 
-    /// `hostname()`: the DSN's host, else the hostname set; `''` when
-    /// neither is known.
+    /// `hostname()`: the server's host name; `''` for SQLite.
     pub(crate) async fn hostname(&self) -> String {
-        self.connection.lock().await.hostname().unwrap_or_default()
+        self.connection.lock().await.config().reported_host().to_owned()
     }
 }
