@@ -258,6 +258,48 @@ impl Client {
         self.send_with_retries(&statement.query, "application/x-ndjson", body.into()).await
     }
 
+    /// Sends one statement once and returns its response body. It is never retried, whatever
+    /// [`Self::with_retries`] says: an insert that failed may still have been stored.
+    ///
+    /// `rows` is the data of an insert that ends in `FORMAT ...`. Without it, `sql` is sent in the
+    /// body, so its length is not limited by the URL. `settings` are sent with this request only,
+    /// after the client's own: query settings, `param_<name>` values, or `session_id` and
+    /// `session_check`, which refuse a request that reaches another server than the session's.
+    ///
+    /// The response is held until the statement ends (`wait_end_of_query=1`), so one that fails
+    /// part-way is an error and not a short result. So is a response that is cut off.
+    pub async fn execute(&self, sql: &str, rows: Option<Bytes>, settings: &[(&str, &str)]) -> Result<Bytes> {
+        let mut params: Vec<(&str, &str)> = vec![("wait_end_of_query", "1")];
+        params.extend(self.settings.iter().map(|(key, value)| (key.as_str(), value.as_str())));
+        params.extend(settings);
+        let body = match rows {
+            Some(rows) => {
+                params.push(("query", sql));
+                rows
+            }
+            None => Bytes::copy_from_slice(sql.as_bytes()),
+        };
+
+        let response = self
+            .http
+            .post("")
+            .query(&params)
+            .header("X-ClickHouse-Database", self.database())
+            .body(body)
+            .send()
+            .await
+            .map_err(|error| match error {
+                HttpError::Timeout(_) => Error::Timeout(self.timeout),
+                error => Error::Http(error.to_string()),
+            })?;
+        let status = response.status().as_u16();
+        let body = response.into_body();
+        if !(200..300).contains(&status) {
+            return Err(Error::Server { status, body: String::from_utf8_lossy(&body).into_owned() });
+        }
+        Ok(body)
+    }
+
     async fn send_with_retries(&self, sql: &str, content_type: &str, body: Bytes) -> Result<()> {
         for wait in &self.retries {
             match self.send_once(sql, content_type, body.clone()).await {
@@ -535,6 +577,43 @@ mod tests {
             assert!(request.contains("deduplicate_blocks_in_dependent_materialized_views=1"), "{request}");
             assert!(request.ends_with("{\"a\":1}\n"), "{request}");
         }
+    }
+
+    #[tokio::test]
+    async fn execute_sends_once_even_with_retries() {
+        let (port, requests) = server(&[503, 200]).await;
+        let client = Client::from_dsn(&format!("clickhouse://default:secret@127.0.0.1:{port}/appwrite"))
+            .unwrap()
+            .with_retries([Duration::from_millis(10)]);
+
+        let rows = Bytes::from_static(b"{\"a\":1}\n");
+        let error = client
+            .execute("INSERT INTO t FORMAT JSONEachRow", Some(rows), &[("session_id", "s1"), ("session_check", "1")])
+            .await
+            .unwrap_err();
+        assert_eq!(error.status(), Some(503));
+        // Long enough for a retry to have arrived.
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 1, "a failed insert was sent again");
+        assert!(requests[0].contains("session_id=s1&session_check=1"), "{}", requests[0]);
+        assert!(requests[0].ends_with("{\"a\":1}\n"), "{}", requests[0]);
+    }
+
+    #[tokio::test]
+    async fn execute_refuses_a_response_that_is_cut_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            read_request(&mut socket).await;
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nm1\n").await.unwrap();
+        });
+        let client = Client::from_dsn(&format!("clickhouse://127.0.0.1:{port}")).unwrap();
+
+        let result = client.execute("SELECT id FROM t", None, &[]).await;
+        assert!(matches!(result, Err(Error::Http(_))), "a short result was returned: {result:?}");
     }
 
     #[tokio::test]
