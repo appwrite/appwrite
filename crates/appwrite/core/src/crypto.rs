@@ -146,9 +146,10 @@ pub fn decrypt_env(stored: &str) -> Option<String> {
 }
 
 /// `EncryptionKey::version()`: the key version new data is encrypted with
-/// (`_APP_OPENSSL_KEY_CURRENT`, 1 by default).
+/// (`_APP_OPENSSL_KEY_CURRENT`, 1 when unset, empty or `0`, as
+/// `System::getEnv()` reads it and as the config resolves it).
 pub fn key_version() -> String {
-    std::env::var("_APP_OPENSSL_KEY_CURRENT").unwrap_or_else(|_| "1".to_owned())
+    utopia_system::env_or("_APP_OPENSSL_KEY_CURRENT", "1").into_owned()
 }
 
 /// Encrypts with the current key, `_APP_OPENSSL_KEY_V<current>`. A key that
