@@ -127,7 +127,7 @@ trait Deployment
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'the commit message asks to skip deployments');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'message', 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -136,7 +136,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, "branch '{$providerBranch}' does not match the deployment branches");
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'branch', "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -154,7 +154,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
-                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'no changed file matches the deployment paths');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'path', 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -736,10 +736,13 @@ trait Deployment
      * branch or path outside the triggers cannot turn its failed build into a
      * passing check. On providers whose deliveries are signed with the one
      * instance-wide secret it is also only written once the provider reports
-     * the commit as the head of the branch or pull request (DeliveredCommit),
-     * so a forged delivery cannot mark an arbitrary commit as passing.
+     * the commit as the head of the branch or pull request (DeliveredCommit)
+     * and confirms the cause, so a forged delivery cannot mark an arbitrary
+     * commit as passing.
+     *
+     * @param string $cause what skipped the push: 'message', 'branch' or 'path'
      */
-    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $reason): void
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $cause, string $reason): void
     {
         if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
             return;
@@ -761,6 +764,20 @@ trait Deployment
 
             if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
                 return;
+            }
+
+            // Past the commit and branch, the delivery body is the sender's word, so only a
+            // cause the provider confirms is reported: the branch is the one the commit heads,
+            // the message is the commit's own, and changed files are not looked up.
+            if (!$deliveredCommit->isInstallationScoped()) {
+                $confirmed = match ($cause) {
+                    'branch' => true,
+                    'message' => (new Contains(VCS_DEPLOYMENT_SKIP_PATTERNS))->isValid($deliveredCommit->message($owner, $repositoryName, $providerCommitHash)),
+                    default => false,
+                };
+                if (!$confirmed) {
+                    return;
+                }
             }
 
             $vcs->updateCheck(

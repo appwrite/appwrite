@@ -12,7 +12,8 @@ use Utopia\VCS\Exception\RepositoryNotFound;
  * the one instance-wide secret Appwrite registers on each connected
  * repository, so anyone holding it can name any repository, branch, pull
  * request and commit. Such a commit is only trusted once the provider itself
- * reports it as the head of the pull request, or of the branch for a push.
+ * reports it as the head of the named pull request and its branch, or of the
+ * branch for a push.
  * Deliveries from a provider with installation-scoped webhooks, signed per
  * installation like a GitHub App's, are trusted as they come.
  */
@@ -26,9 +27,17 @@ class DeliveredCommit
     ) {
     }
 
+    /**
+     * Whether deliveries are signed per installation, so their body can be taken as it comes.
+     */
+    public function isInstallationScoped(): bool
+    {
+        return \in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $this->vcs->getSupportedWebhookScopes(), true);
+    }
+
     public function isTrusted(string $owner, string $repositoryName, string $branch, string $pullRequestId, string $commitHash): bool
     {
-        if (\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $this->vcs->getSupportedWebhookScopes(), true)) {
+        if ($this->isInstallationScoped()) {
             return true;
         }
 
@@ -40,7 +49,7 @@ class DeliveredCommit
             $pullRequest = $this->vcs->getPullRequest($owner, $repositoryName, (int) $pullRequestId);
             $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
 
-            return ($head['sha'] ?? '') === $commitHash;
+            return ($head['sha'] ?? '') === $commitHash && ($head['ref'] ?? '') === $branch;
         }
 
         $key = "{$owner}/{$repositoryName}/{$branch}";
@@ -53,5 +62,15 @@ class DeliveredCommit
         }
 
         return $this->heads[$key] === $commitHash;
+    }
+
+    /**
+     * The commit's message as the provider stores it, not as a delivery quotes it.
+     */
+    public function message(string $owner, string $repositoryName, string $commitHash): string
+    {
+        $message = $this->vcs->getCommit($owner, $repositoryName, $commitHash)['commitMessage'] ?? '';
+
+        return \is_string($message) ? $message : '';
     }
 }
