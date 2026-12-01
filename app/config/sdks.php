@@ -452,7 +452,7 @@ $platforms = [
             [
                 'key' => 'dotnet',
                 'name' => '.NET',
-                'version' => '11.7.0',
+                'version' => '11.8.0',
                 'url' => 'https://github.com/appwrite/sdk-for-dotnet',
                 'package' => 'https://www.nuget.org/packages/Appwrite',
                 'enabled' => true,
