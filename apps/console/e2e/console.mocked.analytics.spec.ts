@@ -1381,7 +1381,7 @@ test.describe('analytics property (mocked API)', () => {
     await expect(toggle).not.toBeChecked({ timeout: 30_000 })
     await expect(siteCard).toContainText('billed as analytics usage')
     await toggle.click()
-    await expect(siteCard).toContainText('script-src https://sdk.appwrite.io')
+    await expect(siteCard).not.toContainText('script-src')
     await update.click()
 
     await expect(
