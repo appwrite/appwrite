@@ -10,7 +10,7 @@ import {
 export const QUALITY_ACCOUNT_LABEL = 'quality'
 
 export type Experiment = {
-  flag: 'alerts' | 'analytics' | 'videos'
+  flag: 'alerts' | 'reviews' | 'videos'
   name: string
   description: string
   /** Day the experiment reached the popover, as `YYYY-MM-DD`. */
@@ -23,12 +23,6 @@ export type Experiment = {
  */
 export const EXPERIMENTS: readonly Experiment[] = [
   {
-    flag: 'analytics',
-    name: 'Appwrite Analytics',
-    description: 'Visitor, page, and campaign tracking.',
-    introducedAt: '2026-10-23',
-  },
-  {
     flag: 'alerts',
     name: 'Monitors and alerts',
     description: 'Get alerted when project usage crosses a threshold.',
@@ -39,6 +33,12 @@ export const EXPERIMENTS: readonly Experiment[] = [
     name: 'Appwrite Videos',
     description: 'Transcode, stream, and caption videos.',
     introducedAt: '2026-11-19',
+  },
+  {
+    flag: 'reviews',
+    name: 'Appwrite Reviews',
+    description: 'Review pull requests with AI.',
+    introducedAt: '2026-11-27',
   },
 ]
 

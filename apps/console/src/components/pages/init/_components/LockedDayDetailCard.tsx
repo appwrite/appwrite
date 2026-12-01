@@ -1,3 +1,4 @@
+import type { InitRevealSource } from '@/lib/init/dates'
 import type { LaunchEventDayLocked } from '@/lib/init/types'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
@@ -12,13 +13,13 @@ const CARD_SHELL =
 
 interface LockedDayDetailCardProps {
   day: LaunchEventDayLocked
-  eventStartDate: string
+  event: InitRevealSource
   currentDay: number
 }
 
 export function LockedDayDetailCard({
   day,
-  eventStartDate,
+  event,
   currentDay,
 }: LockedDayDetailCardProps) {
   const { setTransientActivity } = useInitPresenceActivity()
@@ -47,7 +48,7 @@ export function LockedDayDetailCard({
         </span>
         <p className="mt-4 text-[15px] font-semibold text-foreground">Coming soon</p>
         <InitDayCountdown
-          eventStartDate={eventStartDate}
+          event={event}
           dayNumber={day.day}
           className="mt-3"
         />
