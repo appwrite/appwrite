@@ -6,6 +6,7 @@ namespace Utopia\Migration\Tests\Destinations;
 
 use Utopia\Cache\Adapter\Memory as MemoryCache;
 use Utopia\Cache\Cache;
+use Utopia\Database\Adapter;
 use Utopia\Database\Adapter\Memory as MemoryAdapter;
 use Utopia\Database\Attribute as UtopiaAttribute;
 use Utopia\Database\Collection;
@@ -161,6 +162,7 @@ trait TransfersColumns
                     $this->attributeArray('databaseInternalId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
                     $this->attributeArray('databaseId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
                     $this->attributeArray('name', ColumnType::String, size: 256),
+                    $this->attributeArray('description', ColumnType::String, size: 1024),
                     $this->attributeArray('enabled', ColumnType::Boolean, default: true),
                     $this->attributeArray('documentSecurity', ColumnType::Boolean, default: false),
                     $this->attributeArray('search', ColumnType::String, size: 16384),
@@ -175,10 +177,10 @@ trait TransfersColumns
         );
     }
 
-    private function projectDatabase(): UtopiaDatabase
+    private function projectDatabase(?Adapter $adapter = null): UtopiaDatabase
     {
         $database = new UtopiaDatabase(
-            new MemoryAdapter(),
+            $adapter ?? new MemoryAdapter(),
             new Cache(new MemoryCache()),
         );
         $database
@@ -190,6 +192,7 @@ trait TransfersColumns
             id: 'databases',
             attributes: [
                 $this->attribute('name', ColumnType::String, required: true, size: 256),
+                $this->attribute('description', ColumnType::String, size: 1024),
                 $this->attribute('enabled', ColumnType::Boolean, default: true),
                 $this->attribute('search', ColumnType::String, size: 16384),
                 $this->attribute('originalId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
@@ -202,6 +205,7 @@ trait TransfersColumns
             id: 'attributes',
             attributes: [
                 $this->attribute('key', ColumnType::String, size: 256),
+                $this->attribute('description', ColumnType::String, size: 1024),
                 $this->attribute('databaseInternalId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
                 $this->attribute('databaseId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
                 $this->attribute('collectionInternalId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
@@ -225,6 +229,7 @@ trait TransfersColumns
             id: 'indexes',
             attributes: [
                 $this->attribute('key', ColumnType::String, size: 256),
+                $this->attribute('description', ColumnType::String, size: 1024),
                 $this->attribute('status', ColumnType::String, size: 64),
                 $this->attribute('databaseInternalId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),
                 $this->attribute('databaseId', ColumnType::String, size: UtopiaDatabase::LENGTH_KEY),

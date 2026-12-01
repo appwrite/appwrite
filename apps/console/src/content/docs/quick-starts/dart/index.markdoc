@@ -16,6 +16,8 @@ Head to the [Appwrite Console](https://cloud.appwrite.io/console).
 
 If this is your first time using Appwrite, create an account and create your first project.
 
+{% partial file="zero-no-account.md" /%}
+
 
 Then, under **Integrate with your server**, add an **API Key** with the following scopes.
 
@@ -53,7 +55,7 @@ After entering the project directory, remove the `lib/` and `test/` directories.
 Install the Dart Appwrite SDK.
 
 ```sh
-dart pub add dart_appwrite:16.0.0
+dart pub add dart_appwrite:30.0.0
 ```
 {% /section %}
 {% section #step-4 step=4 title="Import Appwrite" %}

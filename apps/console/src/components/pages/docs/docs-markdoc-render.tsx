@@ -2,6 +2,7 @@
 
 import Markdoc from '@markdoc/markdoc'
 import React from 'react'
+import { ArrowRight } from 'lucide-react'
 import { docsMarkdocConfig } from '@/lib/docs/markdoc-config'
 import { useDocsPrompt } from '@/components/pages/docs/DocsPromptContext'
 import { Cards, CardsItem } from './markdoc/Cards'
@@ -10,6 +11,7 @@ import { FeatureGate } from './markdoc/FeatureGate'
 import { Fence } from './markdoc/Fence'
 import { MarkdocIcon, MarkdocIconImage } from './markdoc/Icon'
 import { Info } from './markdoc/Info'
+import { Video } from './markdoc/Video'
 import { MultiCode } from './markdoc/MultiCode'
 import { DocsImage } from './markdoc/DocsImage'
 import { IndexLookupAnimation } from './markdoc/IndexLookupAnimation'
@@ -60,8 +62,21 @@ const baseMarkdocComponents = {
   MarkdocTableHead,
   MarkdocTableCell,
   Section: () => null,
-  ArrowLink: ({ href, title }: { href?: string; title?: string }) => (
-    <DocsLink href={href}>{title}</DocsLink>
+  ArrowLink: ({
+    href,
+    title,
+    children,
+  }: {
+    href?: string
+    title?: string
+    children?: React.ReactNode
+  }) => (
+    <div className="my-4 [&_p]:m-0 [&_p]:inline">
+      <DocsLink href={href}>
+        {title ?? children}
+        <ArrowRight className="ms-1 inline size-3.5 align-[-2px]" aria-hidden />
+      </DocsLink>
+    </div>
   ),
   CallToAction: ({ href, title }: { href?: string; title?: string }) => (
     <div className="not-prose my-6">
@@ -76,11 +91,7 @@ const baseMarkdocComponents = {
   PromptContent: PromptContentMarkdoc,
   IndexLookupAnimation,
   RateLimitStrategyAnimation,
-  Video: ({ src, title }: { src?: string; title?: string }) => (
-    <div className="not-prose my-6 overflow-hidden rounded-xl border border-border">
-      <video src={src} controls className="w-full" title={title} />
-    </div>
-  ),
+  Video,
   Youtube: MarkdocYoutube,
 }
 

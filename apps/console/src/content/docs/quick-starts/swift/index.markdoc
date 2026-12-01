@@ -26,6 +26,8 @@ If this is your first time using Appwrite, create an account and create your fir
 ![Create project screen](/images/docs/quick-starts/create-project.avif)
 {% /only_light %}
 
+{% partial file="zero-no-account.md" /%}
+
 Then, under **Integrate with your server**, add an **API Key** with the following scopes.
 
 {% only_dark %}
@@ -63,7 +65,7 @@ Follow the wizard and open your new project.
 
 Install the Swift Appwrite SDK by going to **File** > **Add Packages...** and search for the repo url 
 `https://github.com/appwrite/sdk-for-swift` and select `sdk-for-swift`.
-Specify version as `10.0.0` with rule **Up to Next Major Version**.
+Specify version as `23.0.0` with rule **Up to Next Major Version**.
 
 {% /section %}
 {% section #step-4 step=4 title="Import Appwrite" %}

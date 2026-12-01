@@ -72,7 +72,7 @@ function resolveHref(href: string): {
     resolved.startsWith('mailto:') ||
     resolved.startsWith('tel:')
 
-  if (resolved.startsWith('/') && !resolved.startsWith('/docs') && !resolved.startsWith('/blog') && !resolved.startsWith('/changelog') && !resolved.startsWith('/home') && !resolved.startsWith('/pricing') && !resolved.startsWith('/company') && !resolved.startsWith('/community') && !resolved.startsWith('/startups') && !resolved.startsWith('/education') && !resolved.startsWith('/partners') && !resolved.startsWith('/integrations') && !resolved.startsWith('/threads') && !resolved.startsWith('/terms') && !resolved.startsWith('/privacy') && !resolved.startsWith('/cookies') && !resolved.startsWith('/assets')) {
+  if (resolved.startsWith('/') && !resolved.startsWith('/docs') && !resolved.startsWith('/blog') && !resolved.startsWith('/changelog') && !resolved.startsWith('/home') && !resolved.startsWith('/pricing') && !resolved.startsWith('/company') && !resolved.startsWith('/community') && !resolved.startsWith('/startups') && !resolved.startsWith('/agencies') && !resolved.startsWith('/innovation-teams') && !resolved.startsWith('/education') && !resolved.startsWith('/partners') && !resolved.startsWith('/integrations') && !resolved.startsWith('/threads') && !resolved.startsWith('/terms') && !resolved.startsWith('/privacy') && !resolved.startsWith('/cookies') && !resolved.startsWith('/assets')) {
     return {
       href: `${MARKETING_SITE_ORIGIN}${resolved}`,
       external: true,
@@ -270,6 +270,24 @@ function renderArrowLink(tag: MarkdocTag): string {
   )}</div>`
 }
 
+const PLAY_BADGE = `<span class="pointer-events-none absolute start-1/2 top-1/2 flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-white/10 shadow-sm backdrop-blur-md transition-transform duration-150 group-hover:scale-105 group-active:scale-95" aria-hidden="true"><svg viewBox="0 0 24 24" class="ms-0.5 size-4 fill-white/70 transition-colors duration-150 group-hover:fill-white"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.14-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" /></svg></span>`
+
+/**
+ * A click-to-play card: the poster (or a plain frame) with a play badge.
+ * `BlogMarkdownBody` opens the player named by `dataAttrs` on click.
+ */
+function renderPlayCard(
+  dataAttrs: string,
+  title: string,
+  thumbnail: string,
+): string {
+  return `<div class="not-prose my-8"><button type="button" class="group relative block w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-muted/25 text-start"${dataAttrs} aria-label="${escapeHtml(`Play ${title}`)}">${
+    thumbnail
+      ? `<span class="relative aspect-video block w-full"><img src="${escapeHtml(thumbnail)}" alt="" loading="lazy" class="size-full object-cover" />${PLAY_BADGE}</span>`
+      : `<span class="relative aspect-video block w-full bg-muted">${PLAY_BADGE}</span>`
+  }</button></div>`
+}
+
 function renderYoutube(tag: MarkdocTag): string {
   const id = String(tag.attributes.id ?? '').trim()
   const src = String(tag.attributes.src ?? '').trim()
@@ -281,13 +299,26 @@ function renderYoutube(tag: MarkdocTag): string {
     String(tag.attributes.thumbnail ?? '').trim() ||
     (id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '')
 
-  const playBadge = `<span class="pointer-events-none absolute start-1/2 top-1/2 flex size-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-white/10 shadow-sm backdrop-blur-md transition-transform duration-150 group-hover:scale-105 group-active:scale-95" aria-hidden="true"><svg viewBox="0 0 24 24" class="ms-0.5 size-4 fill-white/70 transition-colors duration-150 group-hover:fill-white"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.14-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z" /></svg></span>`
+  return renderPlayCard(
+    `${attr('data-blog-youtube', embed)}${attr('data-blog-youtube-title', title)}`,
+    title,
+    thumbnail,
+  )
+}
 
-  return `<div class="not-prose my-8"><button type="button" class="group relative block w-full cursor-pointer overflow-hidden rounded-xl border border-border bg-muted/25 text-start" data-blog-youtube="${escapeHtml(embed)}" data-blog-youtube-title="${escapeHtml(title)}" aria-label="${escapeHtml(`Play ${title}`)}">${
-    thumbnail
-      ? `<span class="relative aspect-video block w-full"><img src="${escapeHtml(thumbnail)}" alt="" loading="lazy" class="size-full object-cover" />${playBadge}</span>`
-      : `<span class="relative aspect-video block w-full bg-muted">${playBadge}</span>`
-  }</button></div>`
+/**
+ * An Appwrite Video (`project` and `id`): a card that opens it in the
+ * Appwrite player, streamed from its public HLS playlist.
+ */
+function renderAppwriteVideo(tag: MarkdocTag): string {
+  const project = String(tag.attributes.project ?? '').trim()
+  const id = String(tag.attributes.id ?? '').trim()
+  const title = String(tag.attributes.title ?? 'Video')
+  return renderPlayCard(
+    `${attr('data-blog-video-project', project)}${attr('data-blog-video-id', id)}${attr('data-blog-video-title', title)}`,
+    title,
+    String(tag.attributes.thumbnail ?? '').trim(),
+  )
 }
 
 function renderTag(tag: MarkdocTag): string {
@@ -314,9 +345,19 @@ function renderTag(tag: MarkdocTag): string {
     case 'Youtube':
       return renderYoutube(tag)
     case 'Video': {
+      if (tag.attributes.project && tag.attributes.id) {
+        return renderAppwriteVideo(tag)
+      }
       const src = String(tag.attributes.src ?? '')
       if (!src) return ''
-      return `<div class="not-prose my-6 overflow-hidden rounded-xl border border-border"><video src="${escapeHtml(src)}" controls class="w-full"${attr('title', tag.attributes.title as string | undefined)}></video></div>`
+      const title = tag.attributes.title as string | undefined
+      // With `autoplay`, the clip plays muted on a loop like an animated image.
+      // BlogMarkdownBody plays it only while it is visible, so the hidden copy
+      // inside `only_dark` or `only_light` never plays.
+      const playback = tag.attributes.autoplay
+        ? ` data-blog-autoplay preload="metadata" loop muted playsinline${attr('aria-label', title)}`
+        : ' controls'
+      return `<div class="not-prose my-6 overflow-hidden rounded-xl border border-border"><video src="${escapeHtml(src)}"${playback} class="w-full"${attr('title', title)}></video></div>`
     }
     case 'Blockquote':
       return `<blockquote class="my-5 border-s-2 border-[var(--brand-cta)] ps-4 italic">${children}</blockquote>`

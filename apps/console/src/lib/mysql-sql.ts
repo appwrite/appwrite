@@ -1,5 +1,4 @@
 import type { Models } from '@appwrite.io/console' // pragma: allowlist secret
-import { format } from 'sql-formatter'
 import { quoteMysqlIdentifier } from '@/lib/mysql-database-routes'
 
 const MYSQL_SYSTEM_SCHEMAS = `('mysql', 'information_schema', 'performance_schema', 'sys')`
@@ -10,8 +9,9 @@ const MYSQL_TABLES_SYSTEM_SCHEMA_FILTER = `
 
 export const MYSQL_SIDEBAR_LIST_PAGE_SIZE = 50
 
+/** MySQL treats backslash as an escape inside string literals unless NO_BACKSLASH_ESCAPES is set, so double it first. */
 export function quoteMysqlStringLiteral(value: string): string {
-  return `'${value.replace(/'/g, "''")}'`
+  return `'${value.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`
 }
 
 /** Strip leading line and block comments for statement classification. */
@@ -806,12 +806,17 @@ export function buildMysqlCountSql(schema: string, table: string): string {
   )
 }
 
-/** Pretty-print SQL for the MySQL SQL editor. Returns the original string on parse errors. */
-export function formatMysqlSql(sql: string): string {
+/**
+ * Pretty-print SQL for the MySQL SQL editor. Returns the original string on parse errors.
+ * The formatter loads on first use: it is large, and only the editor's Format
+ * action needs it.
+ */
+export async function formatMysqlSql(sql: string): Promise<string> {
   const trimmed = sql.trim()
   if (!trimmed) return sql
 
   try {
+    const { format } = await import('sql-formatter')
     return format(trimmed, {
       language: 'mysql',
       tabWidth: 2,

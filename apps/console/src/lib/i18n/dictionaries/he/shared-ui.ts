@@ -54,7 +54,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   then: 'ואז',
   'already exists': 'כבר קיים',
   'is longer than 8192 allowed characters': 'ארוך מ-8192 התווים המותרים',
-  'contact sales': 'צרו קשר עם מכירות',
   'to include more repos.': 'כדי לכלול repos נוספים.',
   'to unlock additional specifications.': 'כדי לפתוח מפרטים נוספים.',
 
@@ -142,6 +141,11 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Connect existing repository': 'חיבור repo קיים',
   'Connect to GitHub': 'התחברות ל-GitHub',
   'Connect to GitLab': 'התחברות ל-GitLab',
+  'Connect Entire': 'חיבור Entire',
+  'Add Entire account': 'הוספת חשבון Entire',
+  'Add Origin account': 'הוספת חשבון Origin',
+  'Add Bitbucket account': 'הוספת חשבון Bitbucket',
+  'Add Gitea account': 'הוספת חשבון Gitea',
   'Console user': 'משתמש קונסולה',
   'Contact Support': 'פנייה לתמיכה',
   'Contact sales': 'פנייה למכירות',
@@ -262,6 +266,8 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Filter name': 'שם הסינון',
   Filters: 'סינונים',
   'Filtered by': 'מסונן לפי',
+  'Change operator': 'שינוי אופרטור',
+  'Change value': 'שינוי ערך',
   'Find a branch...': 'חיפוש ענף...',
   'Fix payment': 'הסדרת התשלום',
   'Authorize payment': 'אישור תשלום',
@@ -298,6 +304,16 @@ export const heSharedUiDictionary: Record<string, string> = {
   Integer: 'מספר שלם',
   'Invalid JSON format': 'פורמט JSON לא תקין',
   'Invalid format': 'פורמט לא תקין',
+
+  // Custom ID field (IdInput)
+  'Invalid ID format': 'פורמט מזהה לא תקין',
+  'ID is too long': 'המזהה ארוך מדי',
+  'Allowed characters: letters and numbers only':
+    'תווים מותרים: אותיות וספרות בלבד',
+  'Allowed characters: lowercase letters, numbers, non-leading hyphen':
+    'תווים מותרים: אותיות קטנות, ספרות ומקף שאינו בתחילת המזהה',
+  'Allowed characters: alphanumeric, non-leading hyphen, underscore, period':
+    'תווים מותרים: אותיות וספרות, מקף שאינו בתחילת המזהה, קו תחתון ונקודה',
   'Join 24k+ developers': 'הצטרפו ליותר מ-24 אלף מפתחים',
   'Skip for now': 'דילוג לעכשיו',
   'Help other Appwriters on Discord and grow with the community.':
@@ -386,6 +402,8 @@ export const heSharedUiDictionary: Record<string, string> = {
   'My filters': 'הסינונים שלי',
   'Name, email, phone, or user ID…': 'שם, אימייל, טלפון או מזהה משתמש…',
   'Need more resources?': 'צריכים משאבים נוספים?',
+  'Higher CPU and memory are available on Enterprise.':
+    'משאבי CPU וזיכרון גבוהים יותר זמינים בתוכנית Enterprise.',
   'Next image': 'התמונה הבאה',
 
   // Empty states
@@ -541,6 +559,10 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Search videos by name or ID...': 'חיפוש סרטונים לפי שם או מזהה…',
   'Search rows by ID...': 'חיפוש שורות לפי מזהה…',
   'Search sites...': 'חיפוש אתרים…',
+  'Create a function to protect it with Firewall rules.':
+    'צרו פונקציה כדי להגן עליה בכללי חומת אש.',
+  'Create a site to protect it with Firewall rules.':
+    'צרו אתר כדי להגן עליו בכללי חומת אש.',
   'Search sites by name or ID...': 'חיפוש אתרים לפי שם או מזהה…',
   'Search tables by name or ID...': 'חיפוש טבלאות לפי שם או מזהה…',
   'Search teams...': 'חיפוש צוותים…',
@@ -568,6 +590,7 @@ export const heSharedUiDictionary: Record<string, string> = {
 
   Secret: 'סודי',
   'Select a bucket to browse files': 'בחרו באקט כדי לעיין בקבצים',
+  'This file type is not supported.': 'סוג קובץ זה אינו נתמך.',
   'Select a timezone': 'בחירת אזור זמן',
   'Select a service to build': 'בחרו שירות לבנייה',
   'Select all': 'בחירת הכול',
@@ -848,7 +871,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   Theme: 'ערכת נושא',
   'Light theme': 'ערכת נושא בהירה',
   'Dark theme': 'ערכת נושא כהה',
-  'System theme': 'ערכת נושא לפי המערכת',
 
   // Refresh toasts (default label)
   'data refreshed successfully': 'הנתונים רועננו בהצלחה',
@@ -867,7 +889,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Focus search': 'מעבר לשדה החיפוש',
   'Set theme to light': 'החלפה לערכת נושא בהירה',
   'Set theme to dark': 'החלפה לערכת נושא כהה',
-  'Set theme to system': 'החלפה לערכת נושא לפי המערכת',
 
   // Keyboard shortcuts reference: terminal shortcut descriptions
   'Toggle terminal': 'פתיחה או סגירה של הטרמינל',
@@ -1001,9 +1022,8 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Connect platforms (web, iOS, Android, Flutter, server)':
     'חיבור פלטפורמות (ווב, iOS, Android, Flutter, שרת)',
   'Server API keys and tokens': 'מפתחות API וטוקנים לשרת',
-  // pragma: allowlist secret
-  'Browse and test Appwrite REST API endpoints':
-    'עיון ובדיקה של נקודות הקצה של Appwrite REST API', // pragma: allowlist secret
+  'Test REST API endpoints and Realtime subscriptions':
+    'בדיקת נקודות קצה של REST API ומינויי Realtime',
   'Users, teams, sessions and authentication providers':
     'משתמשים, צוותים, סשנים וספקי אימות',
   'Manage databases, tables and collections':
@@ -1016,7 +1036,6 @@ export const heSharedUiDictionary: Record<string, string> = {
   'Adaptive video streaming, renditions and subtitles':
     'סטרימינג וידאו אדפטיבי, גרסאות קידוד וכתוביות',
   'Audit log of project events': 'יומן ביקורת של אירועי הפרויקט',
-  'Realtime channels and live messages': 'ערוצי זמן אמת והודעות חיות', // pragma: allowlist secret
   'Usage statistics and quotas': 'נתוני שימוש ומכסות',
   'Website analytics and traffic insights': 'אנליטיקת אתרים ותובנות תעבורה',
   'Project settings, custom domains, variables, webhooks':
@@ -1095,6 +1114,21 @@ export const heSharedUiDictionary: Record<string, string> = {
   Advisor: 'יועץ',
   Firewall: 'חומת אש',
   'Security · Firewall rules': 'אבטחה · כללי חומת אש',
+  // Function and site overview cards, filter chips
+  '1 rule': 'כלל אחד',
+  '{count} rules': '{count} כללים',
+  'vs previous 24 hours': 'לעומת 24 השעות הקודמות',
+  'No blocked traffic yet': 'עדיין אין תעבורה חסומה',
+  'Denied requests will show up here.': 'בקשות שנדחו יופיעו כאן.',
+  '24 hours ago': 'לפני 24 שעות',
+  'No requests yet': 'עדיין אין בקשות',
+  'No bandwidth yet': 'עדיין אין תעבורת נתונים',
+  Humans: 'בני אדם',
+  Bots: 'בוטים',
+  only: 'בלבד',
+  On: 'פעיל',
+  SSR: 'SSR',
+  Static: 'סטטי',
   'IP allow/block lists and request rules':
     'רשימות היתר/חסימה של IP וכללי בקשות',
 
@@ -1343,6 +1377,11 @@ export const heSharedUiDictionary: Record<string, string> = {
     'Appwrite 2.0 מושק היום ב-Product Hunt',
   'Appwrite 2.0 on Product Hunt': 'Appwrite 2.0 ב-Product Hunt',
   'Share your take': 'שתפו את דעתכם',
+  'Just launched': 'הושק עכשיו',
+  'MCP1 by Appwrite: one URL for every MCP server':
+    'MCP1 מבית Appwrite: כתובת URL אחת לכל שרתי ה-MCP',
+  'MCP1 by Appwrite is live': 'MCP1 מבית Appwrite הושק',
+  'Try MCP1': 'נסו את MCP1',
   'Created by': 'נוצר על ידי',
   'Authorized resources': 'משאבים מורשים',
   'No scopes granted': 'לא הוענקו הרשאות גישה',
@@ -1381,4 +1420,55 @@ export const heSharedUiDictionary: Record<string, string> = {
   'App key copied': 'מפתח האפליקציה הועתק',
   'Load more': 'טעינת עוד',
   'Loading more failed. Try again.': 'טעינת פריטים נוספים נכשלה. נסו שוב.',
+  'Browse Init events': 'עיון באירועי Init',
+  'Switch between past and upcoming Init launch weeks.':
+    'מעבר בין שבועות השקה קודמים ועתידיים של Init.',
+  Past: 'עבר',
+  Upcoming: 'בקרוב',
+  'AUGUST 31 - SEPTEMBER 4': '31 באוגוסט - 4 בספטמבר',
+  'NOVEMBER 30 - DECEMBER 4': '30 בנובמבר - 4 בדצמבר',
+  'Starts in': 'מתחיל בעוד',
+  'Join us on our biggest Init ever. 5 days, 5 new product launches. It will be electric.':
+    'הצטרפו ל-Init הגדול ביותר שלנו אי פעם. 5 ימים, 5 השקות מוצר חדשות. זה הולך להיות מחשמל.',
+  "Init 5 is live. Catch today's reveal and join the launch event on Discord.":
+    'Init 5 באוויר. אל תפספסו את החשיפה של היום והצטרפו לאירוע ההשקה ב-Discord.',
+  'Init 5 is a wrap. Explore every launch from the week.':
+    'Init 5 הסתיים. גלו את כל ההשקות של השבוע.',
+  'Init 5 launch event': 'אירוע ההשקה של Init 5',
+  'Introducing Appwrite Analytics': 'מציגים את Appwrite Analytics',
+  'Introducing Appwrite Videos': 'מציגים את Appwrite Videos',
+  'Introducing Appwrite Zero': 'מציגים את Appwrite Zero',
+  'Introducing Appwrite Monitors & Appwrite Beep':
+    'מציגים את Appwrite Monitors ואת Appwrite Beep',
+  'Introducing Appwrite Reviews': 'מציגים את Appwrite Reviews',
+  'Ask us anything': 'שאלו אותנו הכול',
+  'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
+    'הביאו את השאלות שלכם על כל השקה של Init 5. הצוות עונה בשידור חי ב-r/appwrite.',
+  'The team answered your questions about every Init 5 launch on r/appwrite.':
+    'הצוות ענה על השאלות שלכם על כל השקה של Init 5 ב-r/appwrite.',
+  Previews: 'תצוגות מקדימות',
+  'Early access. Saved in this browser.': 'גישה מוקדמת. נשמר בדפדפן הזה.',
+  'Appwrite Analytics': 'Appwrite Analytics',
+  'Visitor, page, and campaign tracking.':
+    'מעקב אחרי מבקרים, עמודים וקמפיינים.',
+  'Appwrite Videos': 'Appwrite Videos',
+  'Transcode, stream, and caption videos.': 'קידוד, הזרמה וכתוביות לסרטונים.',
+  'Appwrite Reviews': 'Appwrite Reviews',
+  'Review pull requests with AI.': 'סקירת Pull requests עם AI.',
+  'Repository not available': 'ה-repo לא זמין',
+  "This Git installation can no longer reach the repository. If it was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved, connect it again.":
+    'התקנת ה-Git הזו כבר לא מגיעה ל-repo. אם הוא הוסר מהרשאות הגישה ל-repos של ההתקנה, הוסיפו אותו חזרה דרך עדכון הגישה ל-repos. אם הוא נמחק או הועבר, חברו אותו מחדש.',
+  'Update repository access': 'עדכון הגישה ל-repos',
+  // Halloween caution tape
+  Caution: 'זהירות',
+  'Spooky zone': 'אזור מפחיד',
+  // GitHub star wizard
+  'Enjoying Appwrite?': 'נהנים מ-Appwrite?',
+  'Appwrite is open source and built in the open. A star helps more developers discover it.':
+    'Appwrite הוא קוד פתוח שנבנה בשקיפות מלאה. כוכב עוזר ליותר מפתחים לגלות אותו.',
+  'No thanks': 'לא תודה',
+  'One-time ask, promise. May your builds be ever green.':
+    'מבקשים רק פעם אחת, מבטיחים. שה-builds שלכם יהיו תמיד ירוקים.',
+  'Settings · Identity servers': 'הגדרות · שרתי זהויות',
+  'LDAP directory sign-in': 'התחברות דרך ספריית LDAP',
 }

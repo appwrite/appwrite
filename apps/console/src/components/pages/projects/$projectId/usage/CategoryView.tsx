@@ -8,10 +8,12 @@ import { AuthSection } from './AuthSection'
 import { AvatarsSection } from './AvatarsSection'
 import { MessagingSection } from './MessagingSection'
 import { WebhooksSection } from './WebhooksSection'
+import { AppsSection } from './AppsSection'
 import { ComputeSection } from './ComputeSection'
 import { FunctionsSection } from './FunctionsSection'
 import { SitesSection } from './SitesSection'
 import { StorageSection } from './StorageSection'
+import { VideosSection } from './VideosSection'
 import { findUsageCategory, getUsageCategories } from './usage-nav'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 
@@ -136,6 +138,16 @@ export function UsageCategoryView({
     )
   }
 
+  if (categoryId === 'apps') {
+    return (
+      <AppsSection
+        projectId={projectId}
+        dateRange={dateRange}
+        chartInterval={chartInterval}
+      />
+    )
+  }
+
   if (categoryId === 'webhooks') {
     return (
       <WebhooksSection
@@ -149,6 +161,16 @@ export function UsageCategoryView({
   if (categoryId === 'storage') {
     return (
       <StorageSection
+        projectId={projectId}
+        dateRange={dateRange}
+        chartInterval={chartInterval}
+      />
+    )
+  }
+
+  if (categoryId === 'videos') {
+    return (
+      <VideosSection
         projectId={projectId}
         dateRange={dateRange}
         chartInterval={chartInterval}

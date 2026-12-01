@@ -875,7 +875,7 @@ class ClickHouse extends SQL
         }
 
         foreach (self::EVENT_PROJECTIONS as $projection) {
-            if ($dims !== [] && $dims !== $projection['dims']) {
+            if (array_diff($dims, $projection['dims']) !== []) {
                 continue;
             }
             if (array_diff($filtered, array_merge(['tenant', 'metric', 'time'], $projection['dims'])) === []) {
@@ -1123,6 +1123,9 @@ class ClickHouse extends SQL
      * rows on a 100M-row fixture against 1.15M + 2.55M for the two alone.
      * ip, hostname, city and resourceId are left off as too high-cardinality.
      *
+     * `resourceType` carries `teamInternalId` so a read scoped to one team
+     * still routes. A tenant's team rarely changes, so it adds few keys.
+     *
      * `path` is the outlier already here: it holds resource ids rather than
      * route templates, so its key count tracks a customer's resource count and
      * can approach the base table (48% of the rows at 30k paths per tenant),
@@ -1132,6 +1135,7 @@ class ClickHouse extends SQL
      * @var array<array{name: string, dims: array<int, string>}>
      */
     private const EVENT_PROJECTIONS = [
+        ['name' => 'p_by_resourceType_teamInternalId', 'dims' => ['resourceType', 'teamInternalId']],
         ['name' => 'p_by_path', 'dims' => ['path']],
         ['name' => 'p_by_country', 'dims' => ['country']],
         ['name' => 'p_by_service', 'dims' => ['service']],
@@ -1254,6 +1258,256 @@ class ClickHouse extends SQL
                 includeTimeKey: false,
             );
         }
+    }
+
+    /**
+     * Read-only counterpart of migrate(): what it would add or realign, the
+     * parts a projection has not been built for, and mutations still running.
+     * Retention and a projection's definition are not compared.
+     *
+     * Kinds: table.missing, column.missing, column.drifted, index.missing,
+     * index.drifted, index.duplicate, projection.missing,
+     * projection.unmaterialized, mutation.unfinished, mutation.failing.
+     *
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     * @throws Exception
+     */
+    public function inspect(): array
+    {
+        $this->setOperationContext('inspect()');
+
+        $events = $this->getEventsTableName();
+        $gauges = $this->getGaugesTableName();
+        $daily = $this->getEventsDailyTableName();
+        $dailyMv = $this->getTableName() . '_events_daily_mv';
+        $samples = $this->getSamplesTableName();
+
+        $live = $this->getLiveTables([$events, $gauges, $daily, $dailyMv, $samples]);
+
+        $findings = [];
+        foreach ([$events, $gauges, $daily, $dailyMv, $samples] as $table) {
+            if (!in_array($table, $live, true)) {
+                $findings[] = ['table' => $table, 'kind' => 'table.missing', 'name' => $table, 'detail' => 'migrate() creates it'];
+            }
+        }
+
+        $eventProjections = array_column(self::EVENT_PROJECTIONS, 'name');
+        $gaugeProjections = array_column([...self::GAUGE_PROJECTIONS, ...self::GAUGE_LATEST_PROJECTIONS], 'name');
+        if (in_array($events, $live, true)) {
+            array_push(
+                $findings,
+                ...$this->inspectDimColumns($events, Metric::EVENT_COLUMNS, 'event'),
+                ...$this->inspectIndexes($events, $this->getEventIndexes()),
+                ...$this->inspectProjections($events, $eventProjections),
+            );
+        }
+        if (in_array($gauges, $live, true)) {
+            array_push(
+                $findings,
+                ...$this->inspectDimColumns($gauges, Metric::GAUGE_COLUMNS, 'gauge'),
+                ...$this->inspectIndexes($gauges, $this->getGaugeIndexes()),
+                ...$this->inspectProjections($gauges, $gaugeProjections),
+            );
+        }
+        if (in_array($samples, $live, true) && !isset($this->getColumnShapes($samples)['ingestId'])) {
+            $findings[] = ['table' => $samples, 'kind' => 'column.missing', 'name' => 'ingestId', 'detail' => "expected String DEFAULT '' CODEC(ZSTD(3))"];
+        }
+
+        foreach (array_intersect([$events, $gauges, $daily, $samples], $live) as $table) {
+            array_push($findings, ...$this->inspectMutations($table));
+        }
+
+        return $findings;
+    }
+
+    /**
+     * @param list<string> $tables
+     * @return list<string>
+     */
+    private function getLiveTables(array $tables): array
+    {
+        $params = ['database' => $this->database];
+        $placeholders = [];
+        foreach ($tables as $position => $table) {
+            $params["table{$position}"] = $table;
+            $placeholders[] = "{table{$position}:String}";
+        }
+
+        $rows = $this->decodeRows($this->query(
+            'SELECT name FROM system.tables WHERE database = {database:String} '
+            . 'AND name IN (' . implode(', ', $placeholders) . ') FORMAT JSON',
+            $params,
+        ));
+
+        return array_values(array_filter(array_column($rows, 'name'), is_string(...)));
+    }
+
+    /**
+     * @param array<int, string> $columns
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectDimColumns(string $tableName, array $columns, string $type): array
+    {
+        $existing = $this->getColumnShapes($tableName);
+
+        $findings = [];
+        foreach ($columns as $column) {
+            if (in_array($column, self::BASE_KEY_COLUMNS, true)) {
+                continue;
+            }
+
+            $expected = trim($this->getColumnType($column, $type) . ' ' . $this->getColumnCodec($column));
+            if (!isset($existing[$column])) {
+                $findings[] = ['table' => $tableName, 'kind' => 'column.missing', 'name' => $column, 'detail' => "expected {$expected}"];
+            } elseif (!$this->hasColumnShape($existing[$column], $column, $type)) {
+                $found = trim($existing[$column]['type'] . ' ' . $existing[$column]['codec']);
+                $findings[] = ['table' => $tableName, 'kind' => 'column.drifted', 'name' => $column, 'detail' => "is {$found}, expected {$expected}"];
+            }
+        }
+
+        return $findings;
+    }
+
+    /**
+     * @param array<array<string, mixed>> $indexes
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectIndexes(string $tableName, array $indexes): array
+    {
+        $live = $this->getSkipIndexes($tableName);
+
+        $findings = [];
+        $defined = [];
+        foreach ($indexes as $index) {
+            /** @var string $indexName */
+            $indexName = $index['$id'];
+            /** @var list<string> $attributes */
+            $attributes = $index['attributes'];
+            $indexType = is_string($index['indexType'] ?? null) ? $index['indexType'] : 'bloom_filter';
+            $defined[$indexName] = ['attributes' => $attributes, 'type' => $indexType];
+            $expected = '(' . implode(', ', $attributes) . ") TYPE {$indexType}";
+
+            if (!isset($live[$indexName])) {
+                $findings[] = ['table' => $tableName, 'kind' => 'index.missing', 'name' => $indexName, 'detail' => "expected {$expected}"];
+            } elseif (!$this->hasIndexShape($live[$indexName], $attributes, $indexType)) {
+                $found = '(' . implode(', ', $this->getIdentifiers($live[$indexName]['expression'])) . ") TYPE {$live[$indexName]['type']}";
+                $findings[] = ['table' => $tableName, 'kind' => 'index.drifted', 'name' => $indexName, 'detail' => "is {$found}, expected {$expected}"];
+            }
+        }
+
+        foreach ($live as $liveName => $liveIndex) {
+            if (isset($defined[$liveName])) {
+                continue;
+            }
+            foreach ($defined as $definedName => $definition) {
+                if ($this->hasIndexShape($liveIndex, $definition['attributes'], $definition['type'])) {
+                    $findings[] = ['table' => $tableName, 'kind' => 'index.duplicate', 'name' => $liveName, 'detail' => "duplicates {$definedName}"];
+                    break;
+                }
+            }
+        }
+
+        return $findings;
+    }
+
+    /**
+     * A projection added to a table exists only in parts written afterwards
+     * until it is materialized, and reads fall back to the base table for the
+     * rest. Parts are listed before their projections, and merged-away
+     * projection parts are kept, so a merge between the two reads is not
+     * reported.
+     *
+     * @param list<string> $projections
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectProjections(string $tableName, array $projections): array
+    {
+        $params = ['database' => $this->database, 'table' => $tableName];
+
+        $defined = array_column($this->decodeRows($this->query(
+            'SELECT name FROM system.projections WHERE database = {database:String} AND table = {table:String} FORMAT JSON',
+            $params,
+        )), 'name');
+
+        $parts = $this->decodeRows($this->query(
+            'SELECT name, partition FROM system.parts WHERE database = {database:String} AND table = {table:String} '
+            . 'AND active AND rows > 0 FORMAT JSON',
+            $params,
+        ));
+
+        $built = [];
+        foreach ($this->decodeRows($this->query(
+            'SELECT parent_name, name FROM system.projection_parts WHERE database = {database:String} AND table = {table:String} FORMAT JSON',
+            $params,
+        )) as $row) {
+            if (is_string($row['parent_name'] ?? null) && is_string($row['name'] ?? null)) {
+                $built[$row['name']][$row['parent_name']] = true;
+            }
+        }
+
+        $findings = [];
+        foreach ($projections as $projection) {
+            if (!in_array($projection, $defined, true)) {
+                $findings[] = ['table' => $tableName, 'kind' => 'projection.missing', 'name' => $projection, 'detail' => 'migrate() adds it; existing parts then need MATERIALIZE PROJECTION'];
+                continue;
+            }
+
+            $lacking = [];
+            foreach ($parts as $part) {
+                if (!is_string($part['name'] ?? null) || !is_string($part['partition'] ?? null)) {
+                    continue;
+                }
+                if (!isset($built[$projection][$part['name']])) {
+                    $lacking[$part['partition']] = ($lacking[$part['partition']] ?? 0) + 1;
+                }
+            }
+            if ($lacking === []) {
+                continue;
+            }
+
+            ksort($lacking);
+            $partitions = [];
+            foreach ($lacking as $partition => $count) {
+                $partitions[] = "{$partition} ({$count})";
+            }
+            $findings[] = [
+                'table' => $tableName,
+                'kind' => 'projection.unmaterialized',
+                'name' => $projection,
+                'detail' => 'parts without it, by partition: ' . implode(', ', $partitions),
+            ];
+        }
+
+        return $findings;
+    }
+
+    /**
+     * @return list<array{table: string, kind: string, name: string, detail: string}>
+     */
+    private function inspectMutations(string $tableName): array
+    {
+        $rows = $this->decodeRows($this->query(
+            'SELECT mutation_id, command, toString(create_time) AS created, parts_to_do, latest_fail_reason '
+            . 'FROM system.mutations WHERE database = {database:String} AND table = {table:String} AND NOT is_done '
+            . 'ORDER BY create_time FORMAT JSON',
+            ['database' => $this->database, 'table' => $tableName],
+        ));
+
+        $findings = [];
+        foreach ($rows as $row) {
+            $id = is_string($row['mutation_id'] ?? null) ? $row['mutation_id'] : '';
+            $command = is_string($row['command'] ?? null) ? $row['command'] : '';
+            $created = is_string($row['created'] ?? null) ? $row['created'] : '';
+            $reason = is_string($row['latest_fail_reason'] ?? null) ? $row['latest_fail_reason'] : '';
+            $partsToDo = self::toInt($row['parts_to_do'] ?? 0);
+
+            $detail = "{$command}, created {$created}, {$partsToDo} parts to do";
+            $findings[] = $reason === ''
+                ? ['table' => $tableName, 'kind' => 'mutation.unfinished', 'name' => $id, 'detail' => $detail]
+                : ['table' => $tableName, 'kind' => 'mutation.failing', 'name' => $id, 'detail' => "{$detail}: {$reason}"];
+        }
+
+        return $findings;
     }
 
     /**
@@ -1397,33 +1651,87 @@ class ClickHouse extends SQL
     }
 
     /**
-     * Adds the skip indexes a table created before them lacks, such as the
-     * events ordinal index. Parts written before stay unindexed until merged.
+     * Adds the skip indexes a table lacks, and realigns a defined name whose
+     * expression or type differs, or another name duplicating a defined index:
+     * the index is dropped and the defined one materialized. Parts written
+     * before an added index stay unindexed until merged, which is also where
+     * an interrupted realignment leaves them.
      *
      * @param array<array<string, mixed>> $indexes
      */
     private function ensureIndexes(string $tableName, array $indexes): void
     {
-        $escapedTable = $this->escapeIdentifier($this->database)
-            . '.' . $this->escapeIdentifier($tableName);
-
-        $adds = [];
-        foreach ($indexes as $index) {
-            /** @var string $indexName */
-            $indexName = $index['$id'];
-            /** @var array<string> $attributes */
-            $attributes = $index['attributes'];
-            $indexType = is_string($index['indexType'] ?? null) ? $index['indexType'] : 'bloom_filter';
-            $adds[] = 'ADD INDEX IF NOT EXISTS ' . $this->escapeIdentifier($indexName)
-                . ' (' . implode(', ', array_map($this->escapeIdentifier(...), $attributes)) . ')'
-                . " TYPE {$indexType} GRANULARITY 1";
-        }
-
-        if ($adds === []) {
+        if ($indexes === []) {
             return;
         }
 
+        $escapedTable = $this->escapeIdentifier($this->database)
+            . '.' . $this->escapeIdentifier($tableName);
+        $live = $this->getSkipIndexes($tableName);
+
+        $defined = [];
+        $adds = [];
+        $drops = [];
+        $materializes = [];
+        foreach ($indexes as $index) {
+            /** @var string $indexName */
+            $indexName = $index['$id'];
+            /** @var list<string> $attributes */
+            $attributes = $index['attributes'];
+            $indexType = is_string($index['indexType'] ?? null) ? $index['indexType'] : 'bloom_filter';
+            $defined[$indexName] = ['attributes' => $attributes, 'type' => $indexType];
+            $adds[] = 'ADD INDEX IF NOT EXISTS ' . $this->escapeIdentifier($indexName)
+                . ' (' . implode(', ', array_map($this->escapeIdentifier(...), $attributes)) . ')'
+                . " TYPE {$indexType} GRANULARITY 1";
+
+            if (isset($live[$indexName]) && !$this->hasIndexShape($live[$indexName], $attributes, $indexType)) {
+                $drops[] = $indexName;
+                $materializes[] = $indexName;
+            }
+        }
+
+        foreach ($live as $liveName => $liveIndex) {
+            if (isset($defined[$liveName])) {
+                continue;
+            }
+            foreach ($defined as $definedName => $definition) {
+                if ($this->hasIndexShape($liveIndex, $definition['attributes'], $definition['type'])) {
+                    $drops[] = $liveName;
+                    $materializes[] = $definedName;
+                    break;
+                }
+            }
+        }
+
+        if ($drops !== []) {
+            $this->query("ALTER TABLE {$escapedTable} " . implode(', ', array_map(
+                fn (string $name): string => 'DROP INDEX IF EXISTS ' . $this->escapeIdentifier($name),
+                $drops,
+            )));
+        }
+
         $this->query("ALTER TABLE {$escapedTable} " . implode(', ', $adds));
+
+        if ($materializes === []) {
+            return;
+        }
+
+        $this->query("ALTER TABLE {$escapedTable} " . implode(', ', array_map(
+            fn (string $name): string => 'MATERIALIZE INDEX ' . $this->escapeIdentifier($name),
+            array_values(array_unique($materializes)),
+        )));
+    }
+
+    /**
+     * Compares identifiers so the quoting and spacing ClickHouse stores are not drift.
+     *
+     * @param array{name: string, expression: string, type: string, granularity: int} $index
+     * @param list<string> $attributes
+     */
+    private function hasIndexShape(array $index, array $attributes, string $type): bool
+    {
+        return $this->getIdentifiers($index['expression']) === $attributes
+            && \str_replace(' ', '', $index['type']) === \str_replace(' ', '', $type);
     }
 
     /**
@@ -1514,6 +1822,17 @@ class ClickHouse extends SQL
      */
     private function getSkipIndexesCovering(string $tableName, array $columns): array
     {
+        return array_values(array_filter(
+            $this->getSkipIndexes($tableName),
+            fn (array $index): bool => array_intersect($columns, $this->getIdentifiers($index['expression'])) !== [],
+        ));
+    }
+
+    /**
+     * @return array<string, array{name: string, expression: string, type: string, granularity: int}>
+     */
+    private function getSkipIndexes(string $tableName): array
+    {
         $rows = $this->decodeRows($this->query(
             'SELECT name, expr, type_full, granularity FROM system.data_skipping_indices '
             . 'WHERE database = {database:String} AND table = {table:String} FORMAT JSON',
@@ -1526,11 +1845,7 @@ class ClickHouse extends SQL
                 continue;
             }
 
-            if (array_intersect($columns, $this->getIdentifiers($row['expr'])) === []) {
-                continue;
-            }
-
-            $indexes[] = [
+            $indexes[$row['name']] = [
                 'name' => $row['name'],
                 'expression' => $row['expr'],
                 'type' => $row['type_full'],

@@ -20,6 +20,8 @@ Head to the [Appwrite Console](https://cloud.appwrite.io/console).
 
 If this is your first time using Appwrite, create an account and create your first project.
 
+{% partial file="zero-no-account.md" /%}
+
 Then, under **Add a platform**, add a **Web app**.
 The **Hostname** should be `localhost` or the domain on which you're hosting your web app.
 
@@ -44,7 +46,7 @@ npm install appwrite
 You can also add the Appwrite Web SDK using CDN by adding a script tag to your HTML file. The SDK will be available globally through the `Appwrite` namespace.
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/appwrite@28.3.0"></script>
+<script src="https://cdn.jsdelivr.net/npm/appwrite@29.0.0"></script>
 ```
 {% /section %}
 {% section #step-3 step=3 title="Initialize Appwrite" %}

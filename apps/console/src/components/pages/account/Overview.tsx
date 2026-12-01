@@ -44,6 +44,7 @@ import {
   AlertTriangle,
   Download,
   ShieldAlert,
+  KeyRound,
 } from 'lucide-react'
 import { PUBLIC_ICON_MUTED_CLASSES } from '@/lib/public-icon-classes'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
@@ -66,6 +67,8 @@ import {
   verifyMfaReauth,
 } from '@/components/global/auth/MfaReauthForm'
 import { useT } from '@/lib/i18n/translate'
+import { useIsZeroAccount } from '@/hooks/use-zero-account'
+import { ClaimToUnlock } from '@/components/global/shared/ClaimToUnlock'
 
 // Dependencies for query invalidation
 const Dependencies = {
@@ -318,6 +321,7 @@ export function UpdateNameSection() {
 
 export function UpdateEmailSection() {
   const { account } = useAuth()
+  const zeroLocked = useIsZeroAccount()
   const queryClient = useQueryClient()
   const t = useT()
   const [email, setEmail] = useState('')
@@ -400,7 +404,7 @@ export function UpdateEmailSection() {
                 placeholder={t('Enter email')}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                disabled={updateEmailMutation.isPending}
+                disabled={updateEmailMutation.isPending || zeroLocked}
                 className="h-9 max-w-sm border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                 required
               />
@@ -414,7 +418,7 @@ export function UpdateEmailSection() {
                   placeholder={t('Enter password')}
                   value={emailPassword}
                   onChange={(e) => setEmailPassword(e.target.value)}
-                  disabled={updateEmailMutation.isPending}
+                  disabled={updateEmailMutation.isPending || zeroLocked}
                   className="h-9 max-w-sm border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                   required
                 />
@@ -423,14 +427,20 @@ export function UpdateEmailSection() {
           </div>
         </div>
         <div className="px-6 py-4 border-t border-border bg-muted/30">
-          <Button
-            type="submit"
-            size="sm"
-            className="h-9 text-[13px]"
-            disabled={isDisabled}
+          <ClaimToUnlock
+            locked={zeroLocked}
+            reason={t('Claim this project to set an email')}
+            className="inline-block"
           >
-            {t('Update')}
-          </Button>
+            <Button
+              type="submit"
+              size="sm"
+              className="h-9 text-[13px]"
+              disabled={isDisabled || zeroLocked}
+            >
+              {t('Update')}
+            </Button>
+          </ClaimToUnlock>
         </div>
       </form>
     </div>
@@ -444,6 +454,7 @@ export function UpdateEmailSection() {
 export function UpdatePasswordSection() {
   const t = useT()
   const { account } = useAuth()
+  const zeroLocked = useIsZeroAccount()
   // Result of the last breached-password check on the console account.
   // Undefined or null means the password has never been checked.
   const passwordPwned = (account as Models.User | undefined)?.passwordPwned
@@ -536,7 +547,7 @@ export function UpdatePasswordSection() {
                 placeholder={t('Enter password')}
                 value={oldPassword}
                 onChange={(e) => setOldPassword(e.target.value)}
-                disabled={updatePasswordMutation.isPending}
+                disabled={updatePasswordMutation.isPending || zeroLocked}
                 className="h-9 max-w-sm border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                 required
               />
@@ -551,7 +562,7 @@ export function UpdatePasswordSection() {
                 placeholder={t('Enter password')}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                disabled={updatePasswordMutation.isPending}
+                disabled={updatePasswordMutation.isPending || zeroLocked}
                 className="h-9 max-w-sm border-border bg-background text-[13px] text-foreground placeholder:text-muted-foreground focus:border-border focus:ring-0"
                 required
               />
@@ -567,14 +578,20 @@ export function UpdatePasswordSection() {
           </div>
         </div>
         <div className="px-6 py-4 border-t border-border bg-muted/30">
-          <Button
-            type="submit"
-            size="sm"
-            className="h-9 text-[13px]"
-            disabled={isDisabled}
+          <ClaimToUnlock
+            locked={zeroLocked}
+            reason={t('Claim this project to set a password')}
+            className="inline-block"
           >
-            {t('Update')}
-          </Button>
+            <Button
+              type="submit"
+              size="sm"
+              className="h-9 text-[13px]"
+              disabled={isDisabled || zeroLocked}
+            >
+              {t('Update')}
+            </Button>
+          </ClaimToUnlock>
         </div>
       </form>
     </div>
@@ -630,6 +647,7 @@ export function IdentitiesSection({
       gitlab: 'gitlab.svg',
       bitbucket: 'bitbucket.svg',
       resend: 'resend.svg',
+      bird: 'bird.svg',
     }
     return providerMap[provider.toLowerCase()] || 'empty.svg'
   }
@@ -644,6 +662,8 @@ export function IdentitiesSection({
       gitlab: 'GitLab',
       bitbucket: 'Bitbucket',
       resend: 'Resend',
+      bird: 'Bird',
+      sso: t('Single sign-on'),
     }
     return nameMap[provider.toLowerCase()] || provider
   }
@@ -712,14 +732,18 @@ export function IdentitiesSection({
                   variant="info"
                   className="text-[10px] shrink-0 gap-1.5 font-medium"
                 >
-                  <img
-                    src={`/icons/${getProviderIcon(identity.provider)}`}
-                    alt={identity.provider}
-                    className={`h-3.5 w-3.5 ${PUBLIC_ICON_MUTED_CLASSES}`}
-                    onError={(e) => {
-                      e.currentTarget.src = '/icons/empty.svg'
-                    }}
-                  />
+                  {identity.provider === 'sso' ? (
+                    <KeyRound className="h-3.5 w-3.5 opacity-70" />
+                  ) : (
+                    <img
+                      src={`/icons/${getProviderIcon(identity.provider)}`}
+                      alt={identity.provider}
+                      className={`h-3.5 w-3.5 ${PUBLIC_ICON_MUTED_CLASSES}`}
+                      onError={(e) => {
+                        e.currentTarget.src = '/icons/empty.svg'
+                      }}
+                    />
+                  )}
                   {getProviderName(identity.provider)}
                 </Badge>
               </TableCell>
@@ -770,14 +794,18 @@ export function IdentitiesSection({
             {t('This action cannot be undone.')}
             {identityToDelete ? (
               <span className="mt-3 flex items-center gap-2 text-foreground">
-                <img
-                  src={`/icons/${getProviderIcon(identityToDelete.provider)}`}
-                  alt=""
-                  className={`h-4 w-4 ${PUBLIC_ICON_MUTED_CLASSES}`}
-                  onError={(e) => {
-                    e.currentTarget.src = '/icons/empty.svg'
-                  }}
-                />
+                {identityToDelete.provider === 'sso' ? (
+                  <KeyRound className="h-4 w-4 opacity-70" />
+                ) : (
+                  <img
+                    src={`/icons/${getProviderIcon(identityToDelete.provider)}`}
+                    alt=""
+                    className={`h-4 w-4 ${PUBLIC_ICON_MUTED_CLASSES}`}
+                    onError={(e) => {
+                      e.currentTarget.src = '/icons/empty.svg'
+                    }}
+                  />
+                )}
                 <span className="font-medium">
                   {getProviderName(identityToDelete.provider)}
                 </span>

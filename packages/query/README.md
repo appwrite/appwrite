@@ -11,6 +11,12 @@ A PHP library for building type-safe, dialect-aware queries and DDL statements. 
 composer require utopia-php/query
 ```
 
+The classifiers, tokenizers, builders, schemas and `Query` are classes of the
+[utopia PHP extension](https://github.com/appwrite/appwrite/tree/main/crates/extension), which
+this package requires as `ext-utopia`. Their signatures are in `stubs/`. Version 0.8 is the last
+that runs on PHP alone.
+
+
 **Requires PHP 8.4+**
 
 ## Table of Contents
@@ -180,7 +186,7 @@ The bundled builders page on a `_cursor` column, so they bind the cursor row's `
 
 ### Join Queries
 
-Every join names the joined collection and an alias, which is required. Conditioned joins take an ON list of `on()` column comparisons and the filters `Method::isJoinCondition()` accepts (comparisons, `between`, null checks, `contains*`, `startsWith`/`endsWith` and their negations, and `and`/`or` of those); anything else in the list (`limit()`, `select()`, `orderAsc()`, an aggregate, another join, `search()`, …) throws `ValidationException`.
+Every join names the joined collection and the alias it is read under. An empty alias reads the join under the collection's own name, and `isAliasDefaulted()` reports it, so a consumer can tell the caller why that name cannot serve as an alias. The flag is derived when the query is built (the alias equals the collection), so a `toArray()`/`parse()` round trip re-derives it, and a later `setAttribute()` on the built query keeps it. A join serialized after `setAttribute()` renamed its collection keeps its alias, which `parse()` then reads as an explicit one. A join with neither a collection nor an alias throws `ValidationException`. Conditioned joins take an ON list of `on()` column comparisons and the filters `Method::isJoinCondition()` accepts (comparisons, `between`, null checks, `contains*`, `startsWith`/`endsWith` and their negations, and `and`/`or` of those); anything else in the list (`limit()`, `select()`, `orderAsc()`, an aggregate, another join, `search()`, …) throws `ValidationException`.
 
 ```php
 Query::join('orders', 'o', [Query::on('users.id', 'o.user_id')]);
@@ -192,8 +198,10 @@ Query::rightJoin('orders', 'o', [Query::on('users.id', 'o.user_id', '!=')]);
 Query::fullOuterJoin('orders', 'o', [Query::on('users.id', 'o.user_id')]);
 Query::crossJoin('colors', 'c');
 Query::naturalJoin('profiles', 'p');
+Query::join('orders', '', [Query::on('users.id', 'orders.user_id')]); // read as `orders`
 
 $join->getAlias();          // 'o'
+$join->isAliasDefaulted();  // false; true for a join given no alias
 $join->getJoinOnQueries();  // the ON list
 ```
 
@@ -262,6 +270,8 @@ Most builder clauses have a `Query` factory equivalent, so a whole statement can
 ```php
 Query::raw('score > ? AND score < ?', [10, 100]);
 ```
+
+The SQL builders compile it in parentheses, `(score > ? AND score < ?)`, so an `OR` inside a raw condition cannot escape the conditions it is ANDed with.
 
 ### Serialization
 
@@ -396,8 +406,10 @@ $result = (new Builder())
     ->whereRaw('LENGTH(`bio`) > ?', [100])
     ->build();
 
-// SELECT * FROM `users` WHERE LENGTH(`bio`) > ?
+// SELECT * FROM `users` WHERE (LENGTH(`bio`) > ?)
 ```
+
+The fragment is enclosed in parentheses, as are `havingRaw()` and a join's `whereRaw()` and `onRaw()`, so an `OR` inside it cannot escape the other conditions, including the ones filter hooks add.
 
 **`whereColumn()`** — typed column-to-column predicate with quoting. The operator is validated against `['=', '!=', '<>', '<', '>', '<=', '>=']`:
 
@@ -963,7 +975,7 @@ $result = (new Builder())
 
 ### Debugging
 
-`toRawSql()` inlines bindings for inspection (not for execution):
+`toRawSql()` inlines bindings for inspection (not for execution). Strings are quoted as the schema builder quotes them (see [String literals](#schema-builder)).
 
 ```php
 $sql = (new Builder())
@@ -1055,6 +1067,8 @@ class SoftDeleteHook implements Filter
     }
 }
 ```
+
+A hook's condition is ANDed with the statement's other conditions exactly as returned, so a hook that returns an `OR` encloses it: `new Condition('(deleted_at IS NULL OR restored = 1)')`.
 
 **Join filter hooks** inject per-join conditions with placement control (ON vs WHERE):
 
@@ -1389,6 +1403,8 @@ $result = (new Builder())
     ->delete();
 ```
 
+Both conditions are enclosed in parentheses and ANDed after the WHERE clause, like `whereRaw()`.
+
 **Sequences** — native sequence support via `nextVal()` / `currVal()` (see [Sequences](#sequences)).
 
 **Recursive CTEs** — both `withRecursive()` and `withRecursiveSeedStep()` compile to standard `WITH RECURSIVE` syntax.
@@ -1650,6 +1666,20 @@ Ship the result over the HTTP interface by passing `$statement->query` as the `?
 $statement = (new Builder())
     ->into('events')
     ->bulkInsert(Format::JSONEachRow, $rows, ['id', 'event', 'time']);
+```
+
+When rows in the same batch carry different subsets of columns — or omit keys so ClickHouse applies column `DEFAULT` expressions rather than explicit `null` — use `bulkInsertSparse()`. It emits a columnless `INSERT INTO <table> FORMAT JSONEachRow` envelope and serializes each row independently (positional formats like `Format::TabSeparated` are rejected):
+
+```php
+$statement = (new Builder())
+    ->into('events')
+    ->bulkInsertSparse(Format::JSONEachRow, [
+        ['id' => 1, 'is_bot' => 0],
+        ['id' => 2, 'city' => 'Berlin'],
+    ]);
+// INSERT INTO `events` FORMAT JSONEachRow
+// {"id":1,"is_bot":0}
+// {"id":2,"city":"Berlin"}
 ```
 
 The `Format` enum currently supports `Format::JSONEachRow` and `Format::TabSeparated`. JSONEachRow rows are encoded with `JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE` (slashes and non-ASCII are preserved verbatim); TabSeparated escapes `\\`, `\t`, `\n`, `\r` and emits `\N` for `null`. An empty row iterable produces an empty body, which ClickHouse accepts as a zero-row ingest. The iterable is consumed eagerly — pass a generator if you want to defer row construction, but the serialized body is materialized in full before the statement is returned.
@@ -1984,6 +2014,8 @@ use Utopia\Query\Schema\MySQL as Schema;
 use Utopia\Query\Schema\Table;
 // or: PostgreSQL, ClickHouse, SQLite, MongoDB
 ```
+
+> **String literals.** DDL takes no bound parameters, so comments, defaults, enum values and the schema builder's other string literals are inlined, as are the AST serializer's and `toRawSql()`'s, quoted for the dialect. All double `'`. MySQL and MariaDB also escape `\`; PostgreSQL uses the `E''` form, escaping `\`, when a value contains one, and a plain literal otherwise; SQLite never escapes `\`; ClickHouse escapes `\`. Under GBK, BIG5, SJIS/CP932 or GB18030 a byte of `0x80` or above can begin a character that absorbs the escaping backslash, so MySQL, MariaDB and PostgreSQL refuse a value with a backslash right after such a byte, throwing `ValidationException`. PostgreSQL and SQLite refuse a NUL byte. The MySQL and MariaDB literals assume the server's default `sql_mode`: under `NO_BACKSLASH_ESCAPES` a backslash is an ordinary character, so a comment or default `C:\x` is stored as `C:\\x`. Doubled quotes hold in both modes, so a value still cannot close its literal.
 
 ### Creating Tables
 
@@ -2695,7 +2727,7 @@ $tokens[0]->value;  // 'SELECT'
 
 `TokenType` covers `Keyword`, `Identifier`, `QuotedIdentifier`, `Integer`, `Float`, `String`, `Boolean`, `Null`, `Operator`, `LeftParen`, `RightParen`, `Comma`, `Semicolon`, `Dot`, `Star`, `Placeholder`, `NamedPlaceholder`, `NumberedPlaceholder`, `LineComment`, `BlockComment`, `Whitespace`, and `Eof`.
 
-Dialect subclasses handle dialect-specific quoting and operators — `Tokenizer\MySQL`, `Tokenizer\MariaDB`, `Tokenizer\PostgreSQL`, `Tokenizer\SQLite`, and `Tokenizer\ClickHouse`.
+Dialect subclasses handle dialect-specific quoting and operators — `Tokenizer\MySQL`, `Tokenizer\MariaDB`, `Tokenizer\PostgreSQL`, `Tokenizer\SQLite`, and `Tokenizer\ClickHouse`. Each reads string literals as its dialect does: MySQL, MariaDB and ClickHouse treat `\` as an escape, SQLite never does, and PostgreSQL only inside `E''` literals. A tokenizer or parser constructed with a `StringLiteral` case follows that case instead.
 
 ### Parsing to an AST
 
@@ -2710,6 +2742,8 @@ $ast->where;             // AST\Expression\Binary
 ```
 
 The node hierarchy is made of readonly value objects. Expressions implement the `AST\Expression` marker interface: `Literal`, `Raw`, `Star`, `Placeholder`, `Reference\Column`, `Call\Func`, and `Expression\{Aliased, Between, Binary, CaseWhen, Cast, Conditional, Exists, In, Subquery, Unary, Window}`. Structural nodes include `Reference\Table`, `JoinClause`, `OrderByItem`, `SubquerySource`, `Definition\Cte`, `Definition\Window`, and `Specification\Window`.
+
+`Parser` decodes string literals by the `StringLiteral` it is given (`StringLiteral::Backslash` by default), so pass the dialect's case, e.g. `new Parser(StringLiteral::Extended)` with `Tokenizer\PostgreSQL`, to read `E'a\\b'` as `a\b`.
 
 `Statement\Select` is immutable; use its `with()` helper to derive a modified copy.
 
@@ -2778,6 +2812,8 @@ $ast = $builder->toAst();               // AST\Statement\Select
 $rebuilt = Builder::fromAst($ast);      // static
 $rebuilt->build()->query;               // SELECT `id`, `name` FROM `users` WHERE `status` IN (?)
 ```
+
+The AST holds the query as written. Filter and join-filter hooks are applied when a builder compiles, so they are not in it: `Builder::fromAst()` returns a builder without them, and an AST serialized directly is unscoped. Add the hooks to the rebuilt builder, or AND the scope in with `FilterInjector`.
 
 ## Wire Protocol Classifiers
 

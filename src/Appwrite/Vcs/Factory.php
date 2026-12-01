@@ -65,6 +65,12 @@ class Factory
             $adapter->setEndpoint(\rtrim($endpoint, '/'));
         }
 
+        // The identity a provider registered for this server (Entire's plugin issuer)
+        $issuer = $this->registry[$key]['issuer'] ?? $this->getEnv($key, 'issuer');
+        if (!empty($issuer) && \method_exists($adapter, 'setIssuer')) {
+            $adapter->setIssuer($issuer);
+        }
+
         return $adapter;
     }
 
@@ -95,6 +101,13 @@ class Factory
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Missing VCS provider for installation: ' . $installation->getId());
         }
 
+        // Reuse once copied personal installations into other projects under this ID, without the owner's tokens.
+        // Personal installations are not shared between projects, so those copies are not usable.
+        $copyId = \substr(\hash('sha256', $installation->getAttribute('projectInternalId', '') . ':' . $installation->getAttribute('providerInstallationId', '')), 0, 32);
+        if ($installation->getAttribute('personal', false) && empty($installation->getAttribute('personalRefreshToken')) && $installation->getId() === $copyId) {
+            throw new Exception(Exception::INSTALLATION_NOT_FOUND);
+        }
+
         $adapter = $this->fromProvider($provider);
 
         $adapter->initializeVariables(
@@ -106,6 +119,17 @@ class Factory
         );
 
         return $adapter;
+    }
+
+    /**
+     * The provider's base URL as this server reaches it, without a trailing slash: the configured
+     * host of a self-hosted GitLab or Gitea. Empty for a provider with none configured.
+     */
+    public function getEndpoint(string $key): string
+    {
+        $endpoint = $this->registry[$key]['endpoint'] ?? $this->getEnv($key, 'endpoint');
+
+        return \rtrim(\is_string($endpoint) ? $endpoint : '', '/');
     }
 
     public function getWebhookSecret(string $key): string

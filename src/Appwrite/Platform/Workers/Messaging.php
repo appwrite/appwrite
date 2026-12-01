@@ -8,8 +8,9 @@ use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Messaging\Adapter\Push\Appwrite as AppwritePush;
 use Appwrite\Messaging\Provider;
 use Appwrite\Messaging\Status as MessageStatus;
-use Appwrite\OpenSSL\OpenSSL;
+use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\PubSub\Adapter\Pool as PubSubPool;
+use Appwrite\Storage\Encryption;
 use Appwrite\Usage\Context as UsageContext;
 use Utopia\Compression\Algorithms\GZIP;
 use Utopia\Compression\Algorithms\Zstd;
@@ -28,9 +29,9 @@ use Utopia\Messaging\Adapter\Email\SMTP;
 use Utopia\Messaging\Adapter\Push\APNS;
 use Utopia\Messaging\Adapter\Push as PushAdapter;
 use Utopia\Messaging\Adapter\Push\FCM;
+use Utopia\Messaging\Adapter\Push\Mock;
 use Utopia\Messaging\Adapter\SMS as SMSAdapter;
 use Utopia\Messaging\Adapter\SMS\GEOSMS\CallingCode;
-use Utopia\Messaging\Adapter\SMS\Mock;
 use Utopia\Messaging\Adapter\SMS\Msg91\MetadataParameter;
 use Utopia\Messaging\Exception\InvalidArgumentException;
 use Utopia\Messaging\Messages\Email;
@@ -88,6 +89,7 @@ class Messaging extends Action
             ->inject('telemetry')
             ->inject('pools')
             ->inject('adapterForSMS')
+            ->inject('publicHostname')
             ->callback($this->action(...));
     }
 
@@ -98,8 +100,9 @@ class Messaging extends Action
      * @param Device $deviceForFiles
      * @param UsagePublisher $publisherForUsage
      * @param Telemetry $telemetry
-     * @param SMSAdapter|null $adapterForSMS
      * @param Group $pools
+     * @param SMSAdapter|null $adapterForSMS
+     * @param PublicHostname $publicHostname
      * @return void
      * @throws \Exception
      */
@@ -111,11 +114,12 @@ class Messaging extends Action
         UsagePublisher $publisherForUsage,
         Telemetry $telemetry,
         Group $pools,
-        ?SMSAdapter $adapterForSMS
+        ?SMSAdapter $adapterForSMS,
+        PublicHostname $publicHostname
     ): void {
         $this->telemetry = $telemetry;
         $this->pools = $pools;
-        $this->provider = new Provider($telemetry);
+        $this->provider = new Provider($telemetry, $publicHostname);
         $payload = $message->getPayload();
 
         if (empty($payload)) {
@@ -134,6 +138,12 @@ class Messaging extends Action
                 $this->sendInternalSMSMessage($message, $project, $recipients, $adapterForSMS);
                 break;
             case MESSAGE_SEND_TYPE_EXTERNAL:
+                // The project was deleted after the job was queued; dbForProject would be the platform database.
+                if ($project->isEmpty()) {
+                    Span::add('message.skipped', 'deleted');
+                    break;
+                }
+
                 $messageId = $payload['messageId'];
                 $message = $dbForProject->getDocument('messages', $messageId);
 
@@ -198,11 +208,26 @@ class Messaging extends Action
         UsagePublisher $publisherForUsage,
         string $attachmentsPath
     ): void {
-        $status = $message->getAttribute('status');
+        $status = $dbForProject->withTransaction(function () use ($dbForProject, $message): string {
+            $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
+            $status = (string) $current->getAttribute('status', '');
+
+            if ($status === MessageStatus::SCHEDULED) {
+                $dbForProject->updateDocument('messages', $message->getId(), new Document(['status' => MessageStatus::PROCESSING]));
+                $message->setAttribute('status', MessageStatus::PROCESSING);
+            }
+
+            return $status;
+        });
 
         // Idempotency guard: queue redelivery can hand us a message that already finished.
         if (\in_array($status, [MessageStatus::SENT, MessageStatus::FAILED], true)) {
             Span::add('message.skipped', 'already_processed');
+            return;
+        }
+
+        if (!\in_array($status, [MessageStatus::SCHEDULED, MessageStatus::PROCESSING], true)) {
+            Span::add('message.skipped', $status === MessageStatus::DRAFT ? 'draft' : 'unclaimable');
             return;
         }
 
@@ -248,12 +273,26 @@ class Messaging extends Action
 
         $deliveredTotal = 0;
         $failedTotal = 0;
+        $expiredTotal = 0;
         $wakeSignals = 0;
         $deliveryErrors = [];
         $hasRecipients = false;
 
-        $isWakeupSignalEnabled = $providerType === MESSAGE_TYPE_PUSH
-            && $this->checkAppwritePushEnabled($dbForProject, $default);
+        // Providers a batch actually ran through, for the message search; $providers is only a lookup cache.
+        $used = [];
+
+        // Topics already published over Appwrite push, so a topic is sent once per message, not once per page.
+        $appwriteTopics = [];
+
+        // The enabled Appwrite push provider, whichever provider is the default; empty when there is none.
+        $appwrite = $providerType === MESSAGE_TYPE_PUSH
+            ? $this->getAppwritePushProvider($dbForProject, $default)
+            : new Document();
+        if (!$appwrite->isEmpty()) {
+            $providers[$appwrite->getId()] = $appwrite;
+        }
+
+        $isWakeupSignalEnabled = !$appwrite->isEmpty();
 
         $mqttUsers = [];
         $topicInternalIds = [];
@@ -273,7 +312,9 @@ class Messaging extends Action
             }
         }
 
-        foreach ($this->streamRecipients($dbForProject, $topicIds, $userIds, $targetIds, $emails, $providerType, $default) as [$page, $perUser]) {
+        foreach ($this->streamRecipients($dbForProject, $topicIds, $userIds, $targetIds, $emails, $providerType, $default, $appwrite) as [$page, $topicId]) {
+            $perUser = $topicId === null;
+
             /**
              * @var array<callable> $tasks
              */
@@ -290,12 +331,22 @@ class Messaging extends Action
                 $provider = $this->resolveProvider($dbForProject, $providerId, $providers, $default);
                 $resolvedProviderType = $provider->getAttribute('type');
 
-                $adapter = match ($resolvedProviderType) {
-                    MESSAGE_TYPE_SMS => $this->provider->sms($provider),
-                    MESSAGE_TYPE_PUSH => $this->getPushAdapter($provider, $dbForProject, $project, $message),
-                    MESSAGE_TYPE_EMAIL => $this->provider->email($provider),
-                    default => throw new \Exception('Provider with the requested ID is of the incorrect type')
-                };
+                try {
+                    $adapter = match ($resolvedProviderType) {
+                        MESSAGE_TYPE_SMS => $this->provider->sms($provider),
+                        MESSAGE_TYPE_PUSH => $this->getPushAdapter($provider, $dbForProject, $project, $message),
+                        MESSAGE_TYPE_EMAIL => $this->provider->email($provider),
+                        default => throw new \Exception('Provider with the requested ID is of the incorrect type')
+                    };
+                } catch (\InvalidArgumentException $error) {
+                    // An SMTP host that is refused or does not resolve fails this provider's recipients, not the whole message.
+                    $hasRecipients = true;
+                    $used[$provider->getId()] = $provider;
+                    $failedTotal += \count($identifiers);
+                    $this->recordError($deliveryErrors, 'Failed sending to targets with error: ' . $error->getMessage());
+
+                    continue;
+                }
 
                 $isWakeProvider = $resolvedProviderType === MESSAGE_TYPE_PUSH
                     && \in_array($provider->getAttribute('provider'), self::APPWRITE_PUSH_WAKEUP_SIGNAL_PROVIDERS, true);
@@ -310,6 +361,11 @@ class Messaging extends Action
                         }
                     }
                     $recipients = \array_keys($userTopics);
+                } elseif (!$perUser && $resolvedProviderType === MESSAGE_TYPE_PUSH && $provider->getAttribute('provider') === self::APPWRITE_PUSH_PROVIDER) {
+                    // Appwrite push delivers a topic campaign on the topic's own id; the targets only
+                    // mark that it has MQTT subscribers, so their identifiers are not wire topics.
+                    $recipients = isset($appwriteTopics[$topicId]) ? [] : [$topicId];
+                    $appwriteTopics[$topicId] = true;
                 } elseif ($isWakeProvider && \count($mqttReached) > 0) {
                     $recipients = [];
                     $wakeRecipients = [];
@@ -373,11 +429,13 @@ class Messaging extends Action
             $hasRecipients = true;
 
             /**
-             * @var array<array{delivered: int, recipients: int, errors: array<string>, wake: bool}> $results
+             * @var array<array{delivered: int, expired: int, recipients: int, errors: array<string>, wake: bool, provider: Document}> $results
              */
             $results = batch($tasks);
 
             foreach ($results as $result) {
+                $used[$result['provider']->getId()] = $result['provider'];
+
                 // Wake-up signals are billed, but they don't count toward the message's delivered/failed
                 // totals — a dead token here shouldn't fail a message that was already delivered over MQTT.
                 if ($result['wake']) {
@@ -386,7 +444,8 @@ class Messaging extends Action
                 }
 
                 $deliveredTotal += $result['delivered'];
-                $failedTotal += $result['recipients'] - $result['delivered'];
+                $expiredTotal += $result['expired'];
+                $failedTotal += $result['recipients'] - $result['delivered'] - $result['expired'];
 
                 foreach ($result['errors'] as $error) {
                     if (\count($deliveryErrors) >= MESSAGE_DELIVERY_ERRORS_LIMIT) {
@@ -412,12 +471,14 @@ class Messaging extends Action
         // not named in the send still gets woken. Topic sends already woke their devices per page above.
         if (\count($mqttUsers) > 0) {
             foreach (batch($this->buildWakeTasks($mqttUsers, $providers, $default, $dbForProject, $project, $message, $publisherForUsage, $semaphore)) as $result) {
+                $used[$result['provider']->getId()] = $result['provider'];
                 $wakeSignals += $result['delivered'];
             }
         }
 
         if (empty($deliveryErrors) && $deliveredTotal === 0) {
-            $deliveryErrors[] = 'Unknown error';
+            // Every recipient was a dead token: nobody was left to deliver to, which is not an unknown failure.
+            $deliveryErrors[] = $expiredTotal > 0 ? 'No valid recipients found.' : 'Unknown error';
         }
 
         $hasFailures = $failedTotal > 0 || \count($deliveryErrors) > 0;
@@ -426,17 +487,18 @@ class Messaging extends Action
 
         Span::add('message.delivered_total', $deliveredTotal);
         Span::add('message.errors_total', $failedTotal);
+        Span::add('message.expired_total', $expiredTotal);
         Span::add('message.wake_signals', $wakeSignals);
 
         $message->removeAttribute('to');
 
-        foreach ($providers as $provider) {
+        foreach ($used as $provider) {
             $message->setAttribute('search', "{$message->getAttribute('search')} {$provider->getAttribute('name')} {$provider->getAttribute('provider')} {$provider->getAttribute('type')}");
         }
 
         Span::add('message.providers', \implode(',', \array_unique(\array_map(
             fn (Document $provider) => $provider->getAttribute('provider'),
-            \array_values($providers)
+            \array_values($used)
         ))));
 
         $message->setAttribute('deliveredTotal', $deliveredTotal);
@@ -464,7 +526,7 @@ class Messaging extends Action
      * @param array<string> $userIds
      * @param array<string> $targetIds
      * @param array<string> $emails Raw email addresses not backed by an Appwrite user, target, or topic.
-     * @return \Generator<array{0: array<string, array<string, string>>, 1: bool}>
+     * @return \Generator<array{0: array<string, array<string, string>>, 1: ?string}> each page with its topic id, or null when user-addressed
      * @throws \Exception
      */
     private function streamRecipients(
@@ -474,12 +536,13 @@ class Messaging extends Action
         array $targetIds,
         array $emails,
         string $providerType,
-        Document $default
+        Document $default,
+        Document $appwrite
     ): \Generator {
         if (\count($topicIds) > 0) {
             $topics = $dbForProject->skipFilters(
                 fn () => $dbForProject->find('topics', [
-                    Query::select(['$sequence']),
+                    Query::select(['$id', '$sequence']),
                     Query::equal('$id', $topicIds),
                     Query::limit(\count($topicIds)),
                 ]),
@@ -536,7 +599,7 @@ class Messaging extends Action
                     unset($targetInternalIds, $targets);
 
                     // Topic campaign: deliver on the topic's own channel, not a per-user topic.
-                    yield [$page, false];
+                    yield [$page, $topic->getId()];
                 } while ($count === MESSAGE_RECIPIENTS_PAGE_SIZE);
             }
         }
@@ -594,12 +657,13 @@ class Messaging extends Action
                 unset($targets);
 
                 // User-addressed: deliver on the reserved per-user topic (Appwrite push).
-                yield [$page, true];
+                yield [$page, null];
             } while ($count === MESSAGE_RECIPIENTS_PAGE_SIZE);
 
             // Appwrite push needs no device target: reach existing users with no registered target on
             // their reserved MQTT topic (users/<userId>), which they subscribe to with their session.
-            if ($default->getAttribute('provider') === self::APPWRITE_PUSH_PROVIDER) {
+            // Uses the enabled Appwrite provider even when another push provider is the default.
+            if (!$appwrite->isEmpty()) {
                 $targetless = \array_values(\array_filter(
                     $existingUserIds,
                     fn (string $userId) => !isset($reachedViaTarget[$userId]),
@@ -611,7 +675,7 @@ class Messaging extends Action
                         $identifiers[$userId] = $userId;
                     }
 
-                    yield [[$default->getId() => $identifiers], true];
+                    yield [[$appwrite->getId() => $identifiers], null];
                 }
             }
         }
@@ -645,13 +709,13 @@ class Messaging extends Action
                 unset($targets);
 
                 // User- or target-addressed: deliver on the reserved per-user topic (Appwrite push).
-                yield [$page, true];
+                yield [$page, null];
             } while ($count === MESSAGE_RECIPIENTS_PAGE_SIZE);
         }
 
         // Raw emails have no backing target or user, so they route straight to the default provider.
         foreach (\array_chunk(\array_values(\array_unique($emails)), MESSAGE_RECIPIENTS_PAGE_SIZE) as $chunk) {
-            yield [[$default->getId() => \array_fill_keys($chunk, '')], true];
+            yield [[$default->getId() => \array_fill_keys($chunk, '')], null];
         }
     }
 
@@ -723,18 +787,18 @@ class Messaging extends Action
         return $provider;
     }
 
-    private function checkAppwritePushEnabled(Database $dbForProject, Document $default): bool
+    /** The default provider when it is Appwrite push, else the first enabled one; empty when none is enabled. */
+    private function getAppwritePushProvider(Database $dbForProject, Document $default): Document
     {
         if ($default->getAttribute('provider') === self::APPWRITE_PUSH_PROVIDER) {
-            return true;
+            return $default;
         }
 
-        return !$dbForProject->findOne('providers', [
+        return $dbForProject->findOne('providers', [
             Query::equal('provider', [self::APPWRITE_PUSH_PROVIDER]),
             Query::equal('type', [MESSAGE_TYPE_PUSH]),
             Query::equal('enabled', [true]),
-            Query::select(['$id']),
-        ])->isEmpty();
+        ]);
     }
 
     /**
@@ -856,7 +920,7 @@ class Messaging extends Action
         do {
             $queries = [
                 Query::equal('topicInternalId', $topicInternalIds),
-                Query::equal('userId', \array_keys($pending)),
+                Query::equal('userId', \array_map(strval(...), \array_keys($pending))),
                 Query::equal('providerType', [MESSAGE_TYPE_PUSH]),
                 Query::select(['$sequence', 'targetInternalId']),
                 Query::orderAsc('$sequence'),
@@ -939,7 +1003,7 @@ class Messaging extends Action
 
         do {
             $queries = [
-                Query::equal('userId', \array_keys($mqttUsers)),
+                Query::equal('userId', \array_map(strval(...), \array_keys($mqttUsers))),
                 Query::equal('providerType', [MESSAGE_TYPE_PUSH]),
                 Query::select(['$sequence', 'providerId', 'identifier', 'expired']),
                 Query::orderAsc('$sequence'),
@@ -1016,9 +1080,12 @@ class Messaging extends Action
      * A wake send is billed like any other, but reports `wake: true` so the caller keeps it out of the
      * message's delivery status — its success or failure must not affect the MQTT-delivered message.
      *
+     * `expired` counts recipients whose token the provider reported dead. The caller keeps them out of the
+     * message's failures, as it does targets already flagged expired before the send.
+     *
      * @param array<string> $batch
      * @param array<Attachment> $attachments
-     * @return array{delivered: int, recipients: int, errors: array<string>, wake: bool}
+     * @return array{delivered: int, expired: int, recipients: int, errors: array<string>, wake: bool, provider: Document}
      */
     private function sendBatch(
         array $batch,
@@ -1036,6 +1103,7 @@ class Messaging extends Action
 
         [
             'delivered' => $delivered,
+            'expired' => $expired,
             'errors' => $errors,
         ] = $this->retrySend($batch, $message, $provider, $providerType, $adapter, $dbForProject, $attachments, $wake);
 
@@ -1063,9 +1131,11 @@ class Messaging extends Action
 
         return [
             'delivered' => $delivered,
+            'expired' => $expired,
             'recipients' => $recipients,
             'errors' => $errors,
             'wake' => $wake,
+            'provider' => $provider,
         ];
     }
 
@@ -1079,7 +1149,8 @@ class Messaging extends Action
      * `send()` throws, the throw is retryable only if its message matches; otherwise every still-pending
      * recipient is recorded as terminal. The next attempt rebuilds the provider message with only the pending
      * recipients in `to`, so an already-delivered recipient is never re-sent. After {@see MESSAGE_SEND_MAX_RETRIES}
-     * attempts, any recipients still pending are flushed to terminal errors.
+     * attempts, any recipients still pending are flushed to terminal errors. A recipient whose token the provider
+     * reports expired is neither retried nor recorded as an error: its target is flagged and it is counted apart.
      *
      * Note: provider `Retry-After` hints are not honored — the agnostic adapter {@see \Utopia\Messaging\Response}
      * exposes only generic per-recipient strings, never a structured retry delay, so we keep the library
@@ -1087,7 +1158,7 @@ class Messaging extends Action
      *
      * @param array<string> $batch
      * @param array<Attachment> $attachments
-     * @return array{delivered: int, errors: array<string>}
+     * @return array{delivered: int, expired: int, errors: array<string>}
      */
     private function retrySend(
         array $batch,
@@ -1100,6 +1171,7 @@ class Messaging extends Action
         bool $wake = false
     ): array {
         $delivered = 0;
+        $expired = 0;
         $errors = [];
 
         // Recipients still awaiting a successful (or terminal) outcome; shrinks to only the failing ones each attempt.
@@ -1164,24 +1236,27 @@ class Messaging extends Action
                     $error = $result['error'] ?? null;
                     $recipient = $result['recipient'];
 
-                    // Best-effort: deleting push targets when the token has expired. Isolated so a transient DB
-                    // error here never affects delivery accounting or the retry decision below.
+                    // A dead token is an uninstalled or reinstalled app, not a failed send: flag its target so later
+                    // sends skip it and the maintenance sweep deletes it, and keep it out of the errors. The flag is
+                    // best-effort, isolated so a transient DB error never affects delivery accounting.
                     if ($error === 'Expired device token') {
+                        $expired++;
+
                         try {
                             $target = $dbForProject->findOne('targets', [
                                 Query::equal('identifier', [$recipient])
                             ]);
 
                             if (!$target->isEmpty()) {
-                                $dbForProject->updateDocument(
-                                    'targets',
-                                    $target->getId(),
-                                    $target->setAttribute('expired', true)
-                                );
+                                $dbForProject->updateDocument('targets', $target->getId(), new Document(['expired' => true]));
+                                // The user's targets are read through the cached user document.
+                                $dbForProject->purgeCachedDocument('users', $target->getAttribute('userId'));
                             }
                         } catch (\Throwable) {
-                            // Best-effort; must not affect accounting or retries.
+                            // Best-effort; must not affect accounting.
                         }
+
+                        continue;
                     }
 
                     if ($hasRetriesLeft && $this->isRetryableError($error)) {
@@ -1211,6 +1286,7 @@ class Messaging extends Action
 
         return [
             'delivered' => $delivered,
+            'expired' => $expired,
             'errors' => $errors,
         ];
     }
@@ -1349,12 +1425,14 @@ class Messaging extends Action
         $options = $provider->getAttribute('options');
 
         $adapter = match ($provider->getAttribute('provider')) {
-            'mock' => new Mock('username', 'password'),
+            // Test-only: posts to the e2e request catcher and reports `expired-` tokens as dead, like FCM and APNs.
+            'mock' => (new Mock())->setEndpoint('http://request-catcher-webhook:5000/mock-push'),
             'apns' => new APNS(
                 $credentials['authKey'] ?? '',
                 $credentials['authKeyId'] ?? '',
                 $credentials['teamId'] ?? '',
-                $credentials['bundleId'] ?? '',
+                // Earlier provider updates stored a changed bundle ID under `bundle`, leaving `bundleId` on the old one.
+                $credentials['bundle'] ?? $credentials['bundleId'] ?? '',
                 $options['sandbox'] ?? false
             ),
             'fcm' => new FCM(\json_encode($credentials['serviceAccountJSON'])),
@@ -1432,23 +1510,18 @@ class Messaging extends Action
                 continue;
             }
 
+            $encryption = new Encryption($file);
+            if ($encryption->isSegmented()) {
+                $encryption->copy($deviceForFiles, $this->getLocalDevice($project), $target, $contentType);
+                $prepared[] = new Attachment($file->getAttribute('name'), $target, $contentType);
+                continue;
+            }
+
             $source = (string) $deviceForFiles->read($path);
 
             if (!empty($cipher)) {
-                $source = OpenSSL::decrypt(
-                    $source,
-                    $cipher,
-                    System::getEnv('_APP_OPENSSL_KEY_V' . $file->getAttribute('openSSLVersion')),
-                    0,
-                    \hex2bin($file->getAttribute('openSSLIV')),
-                    \hex2bin($file->getAttribute('openSSLTag'))
-                );
-
-                // A rotated or missing key leaves ciphertext no one can read, which must fail the send rather
-                // than reach a recipient.
-                if ($source === false) {
-                    throw new \Exception('Failed to decrypt attachment ' . $file->getId());
-                }
+                // A rotated or missing key throws, failing the send rather than reaching a recipient.
+                $source = $encryption->decrypt($source);
             }
 
             $decompressed = match ($algorithm) {
@@ -1588,6 +1661,7 @@ class Messaging extends Action
         $critical = $message['data']['critical'] ?? null;
         $priority = $message['data']['priority'] ?? null;
         $channelId = $message['data']['channelId'] ?? null;
+        $mutableContent = $message['data']['mutableContent'] ?? null;
 
         if ($title === '') {
             $title = null;
@@ -1616,7 +1690,8 @@ class Messaging extends Action
             $contentAvailable,
             $critical,
             $priority,
-            $channelId
+            $channelId,
+            mutableContent: $mutableContent,
         );
     }
 

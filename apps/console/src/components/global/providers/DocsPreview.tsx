@@ -36,6 +36,10 @@ import {
 import { DocsPreviewNavigationProvider } from '@/lib/docs/docs-preview-navigation'
 import { getDocsPage } from '@/lib/docs/content'
 import { isAgentDocsSlug } from '@/lib/docs/agent-docs-feature'
+import { isAnalyticsDocsSlug } from '@/lib/docs/analytics-docs-feature'
+import { isReviewsDocsSlug } from '@/lib/docs/reviews-docs-feature'
+import { isVideosDocsSlug } from '@/lib/docs/videos-docs-feature'
+import { isZeroDocsSlug } from '@/lib/docs/zero-docs-feature'
 import {
   isDomainsDocsEnabled,
   isDomainsDocsSlug,
@@ -70,6 +74,10 @@ export function DocsPreviewContent() {
   const domainsDocsEnabled = isDomainsDocsEnabled()
   const firewallDocsEnabled = isFirewallDocsEnabled()
   const agentDocsEnabled = features.agent
+  const analyticsDocsEnabled = features.analytics
+  const videosDocsEnabled = features.videos
+  const reviewsDocsEnabled = features.reviews
+  const zeroDocsEnabled = features.zero
 
   const showMenu =
     slug !== null &&
@@ -79,7 +87,11 @@ export function DocsPreviewContent() {
     (!isPartnersDocsSlug(slug) || partnersDocsEnabled) &&
     (!isDomainsDocsSlug(slug) || domainsDocsEnabled) &&
     (!isFirewallDocsSlug(slug) || firewallDocsEnabled) &&
-    (!isAgentDocsSlug(slug) || agentDocsEnabled)
+    (!isAgentDocsSlug(slug) || agentDocsEnabled) &&
+    (!isAnalyticsDocsSlug(slug) || analyticsDocsEnabled) &&
+    (!isVideosDocsSlug(slug) || videosDocsEnabled) &&
+    (!isReviewsDocsSlug(slug) || reviewsDocsEnabled) &&
+    (!isZeroDocsSlug(slug) || zeroDocsEnabled)
 
   const { data: page, isLoading, isError } = useQuery({
     queryKey: ['docs', 'page', slug],
@@ -93,6 +105,10 @@ export function DocsPreviewContent() {
       (!isDomainsDocsSlug(slug!) || domainsDocsEnabled) &&
       (!isFirewallDocsSlug(slug!) || firewallDocsEnabled) &&
       (!isAgentDocsSlug(slug!) || agentDocsEnabled) &&
+      (!isAnalyticsDocsSlug(slug!) || analyticsDocsEnabled) &&
+      (!isVideosDocsSlug(slug!) || videosDocsEnabled) &&
+      (!isReviewsDocsSlug(slug!) || reviewsDocsEnabled) &&
+      (!isZeroDocsSlug(slug!) || zeroDocsEnabled) &&
       isClientQueryEnabled,
     staleTime: 5 * 60 * 1000,
     retry: false,
@@ -120,17 +136,37 @@ export function DocsPreviewContent() {
         openDocsPreview('', { view: 'article' })
         return
       }
+      if (isAnalyticsDocsSlug(nextSlug) && !analyticsDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
+      if (isVideosDocsSlug(nextSlug) && !videosDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
+      if (isReviewsDocsSlug(nextSlug) && !reviewsDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
+      if (isZeroDocsSlug(nextSlug) && !zeroDocsEnabled) {
+        openDocsPreview('', { view: 'article' })
+        return
+      }
       const resolvedView = resolveDocsPreviewView(nextSlug, nextView)
       if (nextSlug === slug && resolvedView === view) return
       openDocsPreview(nextSlug, { view: nextView })
     },
     [
       agentDocsEnabled,
+      analyticsDocsEnabled,
       domainsDocsEnabled,
       firewallDocsEnabled,
       openDocsPreview,
       partnersDocsEnabled,
+      reviewsDocsEnabled,
       slug,
+      videosDocsEnabled,
+      zeroDocsEnabled,
       view,
     ],
   )
@@ -151,15 +187,35 @@ export function DocsPreviewContent() {
     }
     if (!agentDocsEnabled && isAgentDocsSlug(slug)) {
       openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!analyticsDocsEnabled && isAnalyticsDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!videosDocsEnabled && isVideosDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!reviewsDocsEnabled && isReviewsDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
+      return
+    }
+    if (!zeroDocsEnabled && isZeroDocsSlug(slug)) {
+      openDocsPreview('', { view: 'article' })
     }
   }, [
     agentDocsEnabled,
+    analyticsDocsEnabled,
     domainsDocsEnabled,
     firewallDocsEnabled,
     isOpen,
     openDocsPreview,
     partnersDocsEnabled,
+    reviewsDocsEnabled,
     slug,
+    videosDocsEnabled,
+    zeroDocsEnabled,
   ])
 
   const handleOpenInNewTab = useCallback(() => {
@@ -225,6 +281,22 @@ export function DocsPreviewContent() {
   }
 
   if (!agentDocsEnabled && isAgentDocsSlug(slug)) {
+    return null
+  }
+
+  if (!analyticsDocsEnabled && isAnalyticsDocsSlug(slug)) {
+    return null
+  }
+
+  if (!videosDocsEnabled && isVideosDocsSlug(slug)) {
+    return null
+  }
+
+  if (!reviewsDocsEnabled && isReviewsDocsSlug(slug)) {
+    return null
+  }
+
+  if (!zeroDocsEnabled && isZeroDocsSlug(slug)) {
     return null
   }
 

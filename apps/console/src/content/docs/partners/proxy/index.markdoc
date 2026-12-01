@@ -15,7 +15,7 @@ Proxy rules belong to a project, not to an organization. Authenticate with the c
 | Scope | Operations |
 | ----- | ---------- |
 | `rules.read` | List rules, get a rule |
-| `rules.write` | Create a rule, verify a rule, delete a rule |
+| `rules.write` | Create a rule, update a rule, verify a rule, delete a rule |
 | `proxy.invalidations.write` | Invalidate cached responses |
 
 {% multicode %}
@@ -134,6 +134,55 @@ let redirect = proxy
 ```
 {% /multicode %}
 
+# Rule updates {% #rule-updates %}
+
+An update changes what a hostname serves and leaves its DNS record, verification status, and certificate alone, so a verified rule keeps serving over HTTPS without another verification. Each rule kind has its own update operation:
+
+| Operation | Updates | Parameters |
+| --------- | ------- | ---------- |
+| `updateSiteRule` | Site rules | `ruleId`, `siteId`, `branch` |
+| `updateFunctionRule` | Function rules | `ruleId`, `functionId`, `branch` |
+| `updateRedirectRule` | Redirect rules | `ruleId`, `url`, `statusCode`, `resourceId`, `resourceType` |
+
+The domain itself can't change, and neither can the rule type. Calling the operation for another kind of rule, for example `updateFunctionRule` on a site rule, fails with `404 rule_not_found`. To turn a deployment rule into a redirect, delete the rule and create a new one.
+
+`siteId` and `functionId` can name a different site or function in the same project, which moves the hostname to it. Leave out `branch` to serve the resource's active deployment. Leaving it out also clears a branch set earlier. With `branch` set, the rule serves the newest ready deployment from that branch. If the branch has no ready deployment, the update fails with `404 deployment_not_found` and the rule keeps serving its current deployment.
+
+{% multicode %}
+```server-nodejs
+const siteRule = await proxy.updateSiteRule({
+    ruleId: '<RULE_ID>',
+    siteId: '<SITE_ID>',
+    branch: 'staging',
+});
+
+const redirect = await proxy.updateRedirectRule({
+    ruleId: '<RULE_ID>',
+    url: 'https://www.customer.com/pricing',
+    statusCode: '308',
+    resourceId: '<SITE_ID>',
+    resourceType: 'site',
+});
+```
+```server-rust
+use appwrite::enums::{ProxyResourceType, StatusCode};
+
+let site_rule = proxy
+    .update_site_rule("<RULE_ID>", "<SITE_ID>", Some("staging"))
+    .await?;
+
+let redirect = proxy
+    .update_redirect_rule(
+        "<RULE_ID>",
+        "https://www.customer.com/pricing",
+        StatusCode::PermanentRedirect,
+        "<SITE_ID>",
+        ProxyResourceType::Site,
+    )
+    .await?;
+```
+{% /multicode %}
+
 # Verification {% #verification %}
 
 A new rule starts at `unverified`. Appwrite checks DNS only when the verify operation runs, so the customer has to publish the record first. The sequence is:
@@ -234,13 +283,13 @@ proxy
 | `type` | `api`, `deployment`, or `redirect` |
 | `trigger` | `manual` for rules you create, `deployment` for rules Appwrite creates |
 | `status` | `unverified`, `verifying`, or `verified` |
-| `logs` | The last verification message, empty until a check runs |
+| `logs` | Output of the last verification or certificate check, empty until a check runs. A verified rule can carry a warning here, for example when its certificate expires soon and has not been renewed yet |
 | `deploymentResourceType` | `function` or `site` on deployment rules, empty otherwise |
 | `deploymentResourceId` | The function ID or site ID on deployment rules |
 | `deploymentVcsProviderBranch` | The branch whose deployments the rule follows, empty when unset |
 | `redirectUrl` | The target URL on redirect rules |
 | `redirectStatusCode` | The HTTP status code on redirect rules |
-| `renewAt` | When Appwrite renews the certificate |
+| `renewAt` | When the certificate is next due for a check. After a failed attempt, it is the time of that failure. A rule that ends up `unverified` is not checked again until you verify it again. It is not the expiry date, and it is empty until the rule has a certificate |
 
 # Related {% #related %}
 

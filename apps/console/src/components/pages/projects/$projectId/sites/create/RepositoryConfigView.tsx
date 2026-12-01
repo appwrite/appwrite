@@ -5,7 +5,7 @@
  * Handles site details, branch selection, build settings, and domain configuration.
  */
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -63,11 +63,19 @@ import { BuildSettings } from './BuildSettings'
 import { VariablesSettingsCard } from '@/components/global/shared/VariablesSettingsCard'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
+import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { AnalyticsToggle } from './AnalyticsToggle'
 import { getVcsProvider } from '@/lib/vcs/providers'
 import { getVcsInstallationErrorKind } from '@/lib/utils/error-formatting'
 import { useVcsInstallationReconnect } from '@/lib/vcs/use-installation-reconnect'
 import { cn } from '@/lib/utils'
 import { validateVariables } from '@/lib/variables'
+import {
+  CreateReviewSwitch,
+  useCreateReview,
+} from '../../reviews/_components/CreateReviewSwitch'
 
 interface RepositoryConfigViewProps {
   installationId: string
@@ -79,7 +87,10 @@ export function RepositoryConfigView({
   providerRepositoryId: providerRepositoryIdFromUrl,
 }: RepositoryConfigViewProps) {
   const t = useT()
+  const { features } = useConsoleProfile()
+  const [analytics, setAnalytics] = useState(true)
   const { projectId } = useParams({ strict: false })
+  const environmentId = useActiveEnvironmentId(projectId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const {
@@ -93,6 +104,11 @@ export function RepositoryConfigView({
   // Use URL params as source of truth so detection works after refresh
   const installationId = installationIdFromUrl
   const providerRepositoryId = providerRepositoryIdFromUrl
+  const review = useCreateReview(
+    projectId,
+    installationId,
+    providerRepositoryId,
+  )
 
   // Sync URL params to formData on mount so rest of flow has them
   useEffect(() => {
@@ -127,6 +143,8 @@ export function RepositoryConfigView({
   const [fallbackFile, setFallbackFile] = useState(formData.fallbackFile || '')
   const [variables, setVariables] = useState(formData.variables || [])
   const [domain, setDomain] = useState(formData.domain || '')
+  // Domain follows the site name until the user edits it
+  const domainEditedRef = useRef(!!formData.domain)
   const [domainValid, setDomainValid] = useState(formData.domainValid || false)
   const [isDeploying, setIsDeploying] = useState(false)
 
@@ -279,7 +297,7 @@ export function RepositoryConfigView({
 
   // Generate domain when site name changes
   useEffect(() => {
-    if (siteName && !domain) {
+    if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -327,14 +345,17 @@ export function RepositoryConfigView({
         outputDirectory: outputDirectory || undefined,
         adapter: defaults.adapter || undefined,
         fallbackFile:
-          defaults.adapter === 'static' ? fallbackFile || undefined : undefined,
+          defaults.adapter !== 'ssr' ? fallbackFile || undefined : undefined,
         installationId,
         providerRepositoryId,
         providerBranch: branch,
         providerSilentMode: silentMode,
         providerRootDirectory: rootDirectory || undefined,
+        analytics: features.analytics && analytics,
       })
       createdSiteId = site.$id
+
+      await review.apply()
 
       // 2. Create domain rule
       if (domain) {
@@ -554,6 +575,19 @@ export function RepositoryConfigView({
     </div>
   )
 
+  // Git installations cannot be connected from inside an environment
+  if (environmentId) {
+    return (
+      <WizardLayout
+        title={t('Create site')}
+        fallbackPath={`/projects/${projectId}/sites`}
+        fullscreen
+      >
+        <EnvironmentGitNotice />
+      </WizardLayout>
+    )
+  }
+
   return (
     <WizardLayout
       title={t('Create site')}
@@ -642,7 +676,7 @@ export function RepositoryConfigView({
             className="h-8 text-[12px]"
           >
             <Link
-              to="/projects/$projectId/sites/create/repositories"
+              to="/projects/$projectId/sites/create"
               params={{ projectId: projectId! }}
             >
               {t('Change')}
@@ -683,6 +717,15 @@ export function RepositoryConfigView({
               placeholder={t('Auto-generated')}
             />
           </div>
+
+          {features.analytics && (
+            <AnalyticsToggle
+              checked={analytics}
+              onCheckedChange={setAnalytics}
+            />
+          )}
+
+          <CreateReviewSwitch review={review} />
 
           {/* Framework selector */}
           <div className="space-y-2">
@@ -757,6 +800,9 @@ export function RepositoryConfigView({
             value={domain}
             onChange={setDomain}
             onValidChange={setDomainValid}
+            onEdit={() => {
+              domainEditedRef.current = true
+            }}
           />
         </div>
         <div className="px-6 py-4 border-t border-border bg-muted/20">
@@ -825,7 +871,9 @@ export function RepositoryConfigView({
                     {t('Silent mode')}
                   </Label>
                   <p className="text-[11px] text-muted-foreground">
-                    {t('Disable automated comments on repository commits')}
+                    {t(
+                      'Skip pull request comments, checks and deployment reports',
+                    )}
                   </p>
                 </div>
                 <Switch

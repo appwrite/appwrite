@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.17.0 (unreleased) — utopia-php/database 8
+## 0.17.0 — utopia-php/database 10
 
 ### Added
 
@@ -10,6 +10,13 @@
   already could. `setup()` adds the column to an existing event table, and the
   daily materialized view still groups by resource identity, so billing sums
   every member.
+- `Usage::inspect()` reports where the storage differs from what `migrate()`
+  leaves, without changing it. The ClickHouse adapter lists missing tables,
+  missing or drifted columns and skip indexes, an index that duplicates a
+  defined one, a missing projection, the partitions whose parts a projection
+  has not been built for, and mutations that are unfinished or failing. It
+  does not compare retention or a projection's definition. Other adapters
+  report nothing.
 - `Usage::migrate()` brings an existing schema up to date (tables, the daily
   materialized view, columns, skip indexes and projections) without touching
   an existing table's retention. A table it creates carries the configured
@@ -20,6 +27,22 @@
 
 ### Fixed
 
+- A grouped event read filtered on `teamInternalId` is served by a
+  projection. The `resourceType` event projection now carries the team and
+  is named `p_by_resourceType_teamInternalId`. `migrate()` adds it to an
+  existing table, where it covers only parts written afterwards. Run
+  `ALTER TABLE <events> MATERIALIZE PROJECTION p_by_resourceType_teamInternalId`
+  once so older data is covered. On a large table run it one partition at a
+  time, newest first, by appending `IN PARTITION <partition>` (`202611` for
+  November 2026); without the clause every run rewrites the whole table.
+  Until a partition is materialized, its older and newer parts do not merge
+  with each other. The previous `p_by_resourceType` is left in
+  place and still serves reads without a team filter. Drop it by hand once
+  the new projection is materialized.
+- The Database adapter's `setup()` (and so `migrate()`) adds the attributes
+  and indexes an existing `usage` collection lacks. It used to stop at the
+  existing collection, so a column added to the schema never reached a
+  collection created before it.
 - `migrate()` (and so `setup()`) converges dimension columns that predate
   their current type or codec, such as a `protocol` column created as
   `Nullable(String)` before it became `LowCardinality(Nullable(String))`, or
@@ -29,6 +52,14 @@
   or merged afterwards. ClickHouse refuses to change a column that a skip
   index covers, so the covering indexes are dropped first, then added and
   materialized again once the column is converged.
+- `migrate()` (and so `setup()`) realigns skip indexes that drifted from
+  their definition. Before, it added indexes by name with `IF NOT EXISTS`,
+  so a defined name with another expression or type stayed as it was, and an
+  index kept under an old name, such as `index-resource` on `resourceType`
+  from before the column was renamed, stayed next to the `index-resourceType`
+  that duplicates it. Both are now dropped and the defined index is added and
+  materialized, which schedules a ClickHouse mutation that builds the index
+  for existing parts. A table whose indexes match is not altered.
 - `Accumulator::flush()` writes at most 1,000 entries per `addBatch()` call
   and drops each batch from the buffer as soon as it is written. Before, it
   handed the whole buffer to one `addBatch()` call, which inserts in chunks,
@@ -36,7 +67,7 @@
 
 ### Breaking
 
-- Requires PHP 8.5 and utopia-php/database 8. The Docker test image builds
+- Requires PHP 8.5 and utopia-php/database 10. The Docker test image builds
   on `php:8.5.8-cli-alpine`.
 
 ### Changed
@@ -55,10 +86,8 @@
 - The Database adapter compiles `contains()` through `containsString()`
   instead of the deprecated `contains()` factory. Matching is unchanged: a
   substring match on the column.
-- `utopia-php/database` is required as `^8.1.2` (was `^7.0.0`) and
-  `utopia-php/query` as `^0.7` (was `^0.6 || ^0.7`). `minimum-stability`
-  stays `stable`: every dependency, utopia-php/database 8.1.2 included, is
-  tagged.
+- `utopia-php/database` is required as `^10.3.1` (was `^7.0.0`) and
+  `utopia-php/query` as `^0.8.0` (was `^0.6 || ^0.7`).
 
 ## Unreleased — query 0.6.x builder
 

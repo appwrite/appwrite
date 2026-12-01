@@ -15,6 +15,7 @@ use Utopia\Client\Client;
 use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\VCS\Adapter\Git;
+use Utopia\VCS\Adapter\Git\Entire;
 use Utopia\VCS\Adapter\Git\Gitea;
 use Utopia\VCS\Adapter\Git\GitHub;
 use Utopia\VCS\Adapter\Git\GitLab;
@@ -59,6 +60,24 @@ final class FactoryTest extends TestCase
         $factory = new Factory($this->cache(), new Client(new CurlAdapter()), $registry);
         $this->expectException(Exception::class);
         $factory->oauth2FromProvider('origin');
+    }
+
+    public function testEntireRegistersNoOAuth2(): void
+    {
+        // Entire installs are approved on entire.io and confirmed by a signed
+        // receipt, like Origin's, so there is no OAuth2 client to build.
+        $registry = Config::getParam('vcs', []);
+        $this->assertArrayHasKey('entire', $registry);
+        $this->assertArrayNotHasKey('oauth2', $registry['entire']);
+        $this->assertSame('https://us.auth.entire.io', $registry['entire']['endpoint']);
+        $this->assertSame('_APP_VCS_ENTIRE_ISSUER', $registry['entire']['variables']['issuer']['envVariable']);
+
+        $factory = new Factory($this->cache(), new Client(new CurlAdapter()), $registry);
+        $this->assertInstanceOf(Entire::class, $factory->fromProvider('entire'));
+        $this->assertSame('https://entire.com/et/acme', $factory->fromProvider('entire')->getOrganizationUrl('acme'));
+
+        $this->expectException(Exception::class);
+        $factory->oauth2FromProvider('entire');
     }
 
     public function testOauth2FromProviderUnknownThrows(): void
@@ -118,6 +137,24 @@ final class FactoryTest extends TestCase
         ]));
     }
 
+    public function testFromInstallationPersonalCopyThrows(): void
+    {
+        $factory = new Factory($this->cache(), new Client(new CurlAdapter()), ['github' => $this->githubEntry()]);
+
+        try {
+            $factory->fromInstallation(new Document([
+                '$id' => \substr(\hash('sha256', '42:12345'), 0, 32),
+                'provider' => 'github',
+                'projectInternalId' => '42',
+                'providerInstallationId' => '12345',
+                'personal' => true,
+            ]));
+            $this->fail('A copied personal installation must not be usable');
+        } catch (Exception $e) {
+            $this->assertSame(Exception::INSTALLATION_NOT_FOUND, $e->getType());
+        }
+    }
+
     public function testIsConfigured(): void
     {
         $entry = [
@@ -164,6 +201,21 @@ final class FactoryTest extends TestCase
         $this->assertSame('https://gitlab.com/owner/repo', $adapter->getRepositoryUrl('owner', 'repo'));
     }
 
+    public function testGetEndpoint(): void
+    {
+        $factory = new Factory($this->cache(), new Client(new CurlAdapter()), [
+            'gitlab' => ['adapter' => GitLab::class, 'endpoint' => 'https://gitlab.com/', 'variables' => []],
+            'gitea' => ['adapter' => Gitea::class, 'variables' => ['endpoint' => ['required' => true, 'envVariable' => '_APP_VCS_TEST_ENDPOINT']]],
+            'github' => ['adapter' => GitHub::class, 'variables' => []],
+        ]);
+
+        \putenv('_APP_VCS_TEST_ENDPOINT=http://gitea:3000/');
+
+        $this->assertSame('https://gitlab.com', $factory->getEndpoint('gitlab'));
+        $this->assertSame('http://gitea:3000', $factory->getEndpoint('gitea'));
+        $this->assertSame('', $factory->getEndpoint('github'));
+    }
+
     public function testFromProviderForBrowserPrefersBrowserEndpoint(): void
     {
         $entry = [
@@ -190,6 +242,15 @@ final class FactoryTest extends TestCase
         $factory = new Factory($this->cache(), new Client(new CurlAdapter()), ['gitlab' => $entry]);
 
         $this->assertSame('https://gitlab.example.com/owner', $factory->fromProviderForBrowser('gitlab')->getOrganizationUrl('owner'));
+    }
+
+    public function testFromProviderVerifiesCertificatesByDefault(): void
+    {
+        $factory = new Factory($this->cache(), new Client(new CurlAdapter()), Config::getParam('vcs', []));
+
+        foreach (['github', 'gitea', 'gitlab', 'bitbucket', 'origin', 'entire'] as $key) {
+            $this->assertFalse($factory->fromProvider($key)->isSelfSigned(), "'{$key}' must verify certificates by default");
+        }
     }
 
     public function testGetWebhookSecret(): void

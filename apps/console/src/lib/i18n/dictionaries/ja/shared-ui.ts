@@ -26,7 +26,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'already exists': 'は既に存在します',
   'is longer than 8192 allowed characters':
     'は許可される8192文字を超えています',
-  'contact sales': '営業にお問い合わせ',
   'to include more repos.': 'して、さらに多くのリポジトリを含めてください。',
   'to unlock additional specifications.':
     'して、追加の仕様を有効にしてください。',
@@ -74,6 +73,11 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Connect existing repository': '既存のリポジトリを接続',
   'Connect to GitHub': 'GitHub に接続',
   'Connect to GitLab': 'GitLab に接続',
+  'Connect Entire': 'Entire の接続',
+  'Add Entire account': 'Entire アカウントを追加',
+  'Add Origin account': 'Origin アカウントを追加',
+  'Add Bitbucket account': 'Bitbucket アカウントを追加',
+  'Add Gitea account': 'Gitea アカウントを追加',
   'Console user': 'コンソールユーザー',
   'Contact Support': 'サポートに連絡',
   'Contact sales': '営業に連絡',
@@ -183,6 +187,16 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Import .env file': '.env ファイルをインポート',
   'Invalid JSON format': '無効な JSON 形式です',
   'Invalid format': '無効な形式です',
+
+  // Custom ID field (IdInput)
+  'Invalid ID format': 'ID の形式が正しくありません',
+  'ID is too long': 'ID が長すぎます',
+  'Allowed characters: letters and numbers only':
+    '使用可能な文字: 英字と数字のみ',
+  'Allowed characters: lowercase letters, numbers, non-leading hyphen':
+    '使用可能な文字: 小文字の英字、数字、先頭以外のハイフン',
+  'Allowed characters: alphanumeric, non-leading hyphen, underscore, period':
+    '使用可能な文字: 英数字、先頭以外のハイフン、アンダースコア、ピリオド',
   'Join 24k+ developers': '24,000人以上の開発者に参加',
   'Skip for now': '今はスキップ',
   'Help other Appwriters on Discord and grow with the community.':
@@ -246,6 +260,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'My filters': '自分のフィルター',
   'Name, email, phone, or user ID…': '名前、メール、電話、またはユーザー ID…',
   'Need more resources?': 'リソースが足りませんか?',
+  'Higher CPU and memory are available on Enterprise.':
+    'Enterprise プランでは、より多くの CPU とメモリをご利用いただけます。',
   'Next image': '次の画像',
   'No API key scopes are available from the server.':
     'サーバーから利用可能な API キースコープがありません。',
@@ -344,6 +360,10 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Search videos by name or ID...': '名前または ID で動画を検索…',
   'Search rows by ID...': 'ID で行を検索…',
   'Search sites...': 'サイトを検索…',
+  'Create a function to protect it with Firewall rules.':
+    'Firewall ルールで保護するには関数を作成してください。',
+  'Create a site to protect it with Firewall rules.':
+    'Firewall ルールで保護するにはサイトを作成してください。',
   'Search sites by name or ID...': '名前または ID でサイトを検索…',
   'Search tables by name or ID...': '名前または ID でテーブルを検索…',
   'Search teams...': 'チームを検索…',
@@ -369,6 +389,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   Searching: '検索中',
   'Select database': 'データベースを選択',
   'Select a bucket to browse files': 'ファイルを閲覧するバケットを選択',
+  'This file type is not supported.':
+    'このファイル形式はサポートされていません。',
   'Select a timezone': 'タイムゾーンを選択',
   'Select a service to build': 'ビルドするサービスを選択',
   'Select all': 'すべて選択',
@@ -541,7 +563,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'No organizations found': '組織が見つかりません',
   'Light theme': 'ライトテーマ',
   'Dark theme': 'ダークテーマ',
-  'System theme': 'システムテーマ',
   // Refresh toasts (default label)
   'data refreshed successfully': 'データを更新しました',
   'Failed to refresh data': 'データの更新に失敗しました',
@@ -553,7 +574,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Focus search': '検索にフォーカス',
   'Set theme to light': 'ライトテーマに設定',
   'Set theme to dark': 'ダークテーマに設定',
-  'Set theme to system': 'システムテーマに設定',
   // Keyboard shortcuts reference: terminal shortcut descriptions
   'Toggle terminal': 'ターミナルの表示を切り替え',
   'Enter full screen': '全画面表示',
@@ -659,8 +679,6 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Adaptive video streaming, renditions and subtitles':
     'アダプティブ動画ストリーミング、レンディション、字幕',
   'Audit log of project events': 'プロジェクトイベントの監査ログ',
-  'Realtime channels and live messages':
-    'Realtime チャンネルとライブメッセージ',
   'Usage statistics and quotas': '使用統計とクォータ',
   'Website analytics and traffic insights':
     'ウェブサイト分析とトラフィックのインサイト',
@@ -709,6 +727,22 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Import data from other backends': '他のバックエンドからデータをインポート',
   'Settings · SMTP': '設定 · SMTP',
   'Security · Firewall rules': 'セキュリティ · ファイアウォールルール',
+  // Function and site overview cards, filter chips
+  '1 rule': '1 件のルール',
+  '{count} rules': '{count} 件のルール',
+  'vs previous 24 hours': '前の 24 時間と比較',
+  'No blocked traffic yet': 'ブロックされたトラフィックはまだありません',
+  'Denied requests will show up here.':
+    '拒否されたリクエストはここに表示されます。',
+  '24 hours ago': '24 時間前',
+  'No requests yet': 'リクエストはまだありません',
+  'No bandwidth yet': '帯域幅の使用はまだありません',
+  Humans: '人間',
+  Bots: 'ボット',
+  only: 'のみ',
+  On: 'オン',
+  SSR: 'SSR',
+  Static: '静的',
   // Command center: project settings card entries
   'Settings · Project name': '設定 · プロジェクト名',
   'Rename your project': 'プロジェクト名を変更',
@@ -999,8 +1033,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
     '内蔵の Appwrite CLI ターミナルを切り替え',
   'Connect platforms (web, iOS, Android, Flutter, server)':
     'プラットフォームを接続 (Web、iOS、Android、Flutter、サーバー)',
-  'Browse and test Appwrite REST API endpoints':
-    'Appwrite REST API エンドポイントを閲覧してテスト',
+  'Test REST API endpoints and Realtime subscriptions':
+    'REST API エンドポイントと Realtime サブスクリプションをテスト',
   'Users, teams, sessions and authentication providers':
     'ユーザー、チーム、セッション、認証プロバイダー',
   'Project settings, custom domains, variables, webhooks':
@@ -1156,6 +1190,8 @@ export const jaSharedUiDictionary: Record<string, string> = {
   File: 'ファイル',
   Filters: 'フィルター',
   'Filtered by': '絞り込み',
+  'Change operator': '演算子を変更',
+  'Change value': '値を変更',
   Function: '関数',
   Functions: '関数',
   Impersonate: 'なりすまし',
@@ -1304,6 +1340,11 @@ export const jaSharedUiDictionary: Record<string, string> = {
     'Appwrite 2.0 が本日 Product Hunt でローンチ',
   'Appwrite 2.0 on Product Hunt': 'Product Hunt の Appwrite 2.0',
   'Share your take': 'フィードバックを送る',
+  'Just launched': '新登場',
+  'MCP1 by Appwrite: one URL for every MCP server':
+    'Appwrite の MCP1：すべての MCP サーバーを 1 つの URL で',
+  'MCP1 by Appwrite is live': 'Appwrite の MCP1 が登場',
+  'Try MCP1': 'MCP1 を試す',
   'Created by': '作成者',
   'Authorized resources': '認可済みリソース',
   'No scopes granted': '付与されたスコープはありません',
@@ -1343,4 +1384,57 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Load more': 'さらに読み込む',
   'Loading more failed. Try again.':
     'さらに読み込めませんでした。もう一度お試しください。',
+  'Browse Init events': 'Init イベントを見る',
+  'Switch between past and upcoming Init launch weeks.':
+    '過去と今後の Init ローンチ週を切り替えます。',
+  Past: '過去',
+  Upcoming: '近日公開',
+  'AUGUST 31 - SEPTEMBER 4': '8月31日 - 9月4日',
+  'NOVEMBER 30 - DECEMBER 4': '11月30日 - 12月4日',
+  'Starts in': '開始まで',
+  'Join us on our biggest Init ever. 5 days, 5 new product launches. It will be electric.':
+    '過去最大の Init に参加しよう。5日間で5つの新製品をローンチ。電撃的な1週間になります。',
+  "Init 5 is live. Catch today's reveal and join the launch event on Discord.":
+    'Init 5 開催中。今日の発表をチェックして、Discord のローンチイベントに参加しましょう。',
+  'Init 5 is a wrap. Explore every launch from the week.':
+    'Init 5 は終了しました。今週のすべてのローンチをご覧ください。',
+  'Init 5 launch event': 'Init 5 ローンチイベント',
+  'Introducing Appwrite Analytics': 'Appwrite Analytics のご紹介',
+  'Introducing Appwrite Videos': 'Appwrite Videos のご紹介',
+  'Introducing Appwrite Zero': 'Appwrite Zero のご紹介',
+  'Introducing Appwrite Monitors & Appwrite Beep':
+    'Appwrite Monitors と Appwrite Beep のご紹介',
+  'Introducing Appwrite Reviews': 'Appwrite Reviews のご紹介',
+  'Ask us anything': '何でも聞いてください',
+  'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
+    'Init 5 のすべてのローンチについて質問をお寄せください。チームが r/appwrite でライブで回答します。',
+  'The team answered your questions about every Init 5 launch on r/appwrite.':
+    'チームが r/appwrite で Init 5 のすべてのローンチに関する質問に回答しました。',
+  Previews: 'プレビュー',
+  'Early access. Saved in this browser.':
+    '早期アクセスです。このブラウザに保存されます。',
+  'Appwrite Analytics': 'Appwrite Analytics',
+  'Visitor, page, and campaign tracking.':
+    '訪問者、ページ、キャンペーンを計測します。',
+  'Appwrite Videos': 'Appwrite Videos',
+  'Transcode, stream, and caption videos.':
+    '動画のトランスコード、配信、字幕付けを行います。',
+  'Appwrite Reviews': 'Appwrite Reviews',
+  'Review pull requests with AI.': 'AI でプルリクエストをレビューします。',
+  'Repository not available': 'リポジトリを利用できません',
+  "This Git installation can no longer reach the repository. If it was removed from the installation's repository access, add it back with Update repository access. If it was deleted or moved, connect it again.":
+    'この Git インストールからリポジトリにアクセスできなくなりました。インストールのリポジトリアクセスから外された場合は、「リポジトリアクセスを更新」で追加し直してください。削除または移動された場合は、接続し直してください。',
+  'Update repository access': 'リポジトリアクセスを更新',
+  // Halloween caution tape
+  Caution: '注意',
+  'Spooky zone': '恐怖ゾーン',
+  // GitHub star wizard
+  'Enjoying Appwrite?': 'Appwriteを楽しんでいますか？',
+  'Appwrite is open source and built in the open. A star helps more developers discover it.':
+    'Appwriteはオープンソースで、オープンに開発されています。スターを付けると、より多くの開発者がAppwriteを見つけやすくなります。',
+  'No thanks': 'いいえ、結構です',
+  'One-time ask, promise. May your builds be ever green.':
+    'お願いするのは今回だけ、約束します。あなたのビルドがいつもグリーンでありますように。',
+  'Settings · Identity servers': '設定 · ID サーバー',
+  'LDAP directory sign-in': 'LDAP ディレクトリでのサインイン',
 }

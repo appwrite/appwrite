@@ -12,6 +12,8 @@ export function categorySupportsChartInterval(categoryId: string): boolean {
     categoryId === 'avatars' ||
     categoryId === 'messaging' ||
     categoryId === 'webhooks' ||
-    categoryId === 'storage'
+    categoryId === 'apps' ||
+    categoryId === 'storage' ||
+    categoryId === 'videos'
   )
 }

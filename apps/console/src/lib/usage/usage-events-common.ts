@@ -330,6 +330,146 @@ export async function fetchProjectUsageEventBreakdown(
   return mapBreakdownGroupsForDimension(groups, dimension, breakdownLimit)
 }
 
+/** listEvents accepts at most this many metrics in one request. */
+const USAGE_EVENTS_METRICS_PER_REQUEST = 10
+
+/**
+ * One total per metric over the window: listEvents with no interval and no
+ * dimensions answers a single sum per metric. Metrics are sent ten at a time,
+ * the most one request takes.
+ */
+export async function fetchProjectUsageMetricTotals(
+  projectId: string,
+  metrics: readonly string[],
+  dateRange: DateRange | undefined,
+  queries?: string[],
+  logRetentionHours: number = DEFAULT_USAGE_LOG_RETENTION_HOURS,
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>()
+  if (!projectId || metrics.length === 0) {
+    return totals
+  }
+
+  const { from, to } = resolveOverviewUsagePeriod(
+    dateRange,
+    DEFAULT_USAGE_CHART_INTERVAL,
+    logRetentionHours,
+  )
+
+  if (isScreenshotModeActive()) {
+    for (const metric of metrics) {
+      totals.set(
+        metric,
+        sumUsageChartPoints(
+          buildScreenshotModeChartPoints(from, to, '1h', metric),
+        ),
+      )
+    }
+    return totals
+  }
+
+  const batches: string[][] = []
+  for (
+    let index = 0;
+    index < metrics.length;
+    index += USAGE_EVENTS_METRICS_PER_REQUEST
+  ) {
+    batches.push(
+      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
+    )
+  }
+
+  const results = await Promise.all(
+    batches.map((batch) =>
+      listUsageEventGroupsByMetric(projectId, {
+        metrics: batch,
+        startAt: from.toISOString(),
+        endAt: to.toISOString(),
+        queries,
+      }),
+    ),
+  )
+
+  for (const groupsByMetric of results) {
+    for (const [metric, points] of groupsByMetric) {
+      totals.set(
+        metric,
+        points.reduce((sum, point) => sum + point.value, 0),
+      )
+    }
+  }
+
+  return totals
+}
+
+/**
+ * One series per metric over exact bounds, with no comparison window, for a
+ * single event in time such as one message's deliveries. Metrics go out ten
+ * to a request.
+ */
+export async function fetchProjectUsageMetricSeriesInWindow(
+  projectId: string,
+  metrics: readonly string[],
+  from: Date,
+  to: Date,
+  interval: UsageChartInterval,
+  queries?: string[],
+): Promise<Map<string, UsageChartPoint[]>> {
+  const series = new Map<string, UsageChartPoint[]>()
+  if (!projectId || metrics.length === 0) {
+    return series
+  }
+
+  if (isScreenshotModeActive()) {
+    for (const metric of metrics) {
+      series.set(
+        metric,
+        buildScreenshotModeChartPoints(from, to, interval, metric),
+      )
+    }
+    return series
+  }
+
+  const batches: string[][] = []
+  for (
+    let index = 0;
+    index < metrics.length;
+    index += USAGE_EVENTS_METRICS_PER_REQUEST
+  ) {
+    batches.push(
+      metrics.slice(index, index + USAGE_EVENTS_METRICS_PER_REQUEST),
+    )
+  }
+
+  const results = await Promise.all(
+    batches.map((batch) =>
+      listUsageEventGroupsByMetric(projectId, {
+        metrics: batch,
+        interval,
+        startAt: from.toISOString(),
+        endAt: to.toISOString(),
+        queries,
+      }),
+    ),
+  )
+
+  for (const byMetric of results) {
+    for (const [metric, points] of byMetric) {
+      series.set(
+        metric,
+        fillChartPointsGaps(mergeValuesByTime(points), from, to, interval),
+      )
+    }
+  }
+  for (const metric of metrics) {
+    if (!series.has(metric)) {
+      series.set(metric, fillChartPointsGaps(new Map(), from, to, interval))
+    }
+  }
+
+  return series
+}
+
 export interface ProjectUsageChartOverview {
   changePercent: number
   chartPoints: UsageChartPoint[]
@@ -536,6 +676,7 @@ function mergeValuesByTime(
 ): Map<string, number> {
   const merged = new Map<string, number>()
   for (const group of groups) {
+    if (!group.time) continue
     merged.set(group.time, (merged.get(group.time) ?? 0) + group.value)
   }
   return merged

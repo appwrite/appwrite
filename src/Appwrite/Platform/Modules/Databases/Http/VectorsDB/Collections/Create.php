@@ -77,6 +77,7 @@ class Create extends CollectionAction
             ->param('permissions', null, new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE), 'An array of permissions strings. By default, no user is granted with any permissions. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
             ->param('documentSecurity', false, new Boolean(true), 'Enables configuring permissions for individual documents. A user needs one of document or collection level permissions to access a document. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
             ->param('enabled', true, new Boolean(), 'Is collection enabled? When set to \'disabled\', users cannot access the collection but Server SDKs with and API key can still read and write to the collection. No data is lost when this is toggled.', true)
+            ->param('description', '', new Text(1024, 0), 'Optional description for the collection.', true)
             ->inject('response')
             ->inject('dbForProject')
             ->inject('getDatabasesDB')
@@ -85,7 +86,7 @@ class Create extends CollectionAction
             ->callback($this->action(...));
     }
 
-    public function action(string $databaseId, string $collectionId, string $name, int $dimension, ?array $permissions, bool $documentSecurity, bool $enabled, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization): void
+    public function action(string $databaseId, string $collectionId, string $name, int $dimension, ?array $permissions, bool $documentSecurity, bool $enabled, string $description, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Event $queueForEvents, Authorization $authorization): void
     {
         $database = $authorization->skip(fn () => $dbForProject->getDocument('databases', $databaseId));
 
@@ -114,14 +115,13 @@ class Create extends CollectionAction
                 'documentSecurity' => $documentSecurity,
                 'enabled' => $enabled,
                 'name' => $name,
+                'description' => $description,
                 'dimension' => $dimension,
-                'search' => \implode(' ', [$collectionId, $name]),
+                'search' => \implode(' ', [$collectionId, $name, $description]),
             ]));
 
         } catch (DuplicateException) {
             throw new Exception($this->getDuplicateException());
-        } catch (LimitException) {
-            throw new Exception($this->getLimitException());
         } catch (NotFoundException) {
             throw new Exception(Exception::DATABASE_NOT_FOUND);
         }
@@ -207,8 +207,10 @@ class Create extends CollectionAction
             throw new Exception($this->getDuplicateException());
         } catch (IndexException) {
             throw new Exception($this->getInvalidIndexException());
-        } catch (LimitException) {
-            throw new Exception($this->getLimitException());
+        } catch (LimitException $e) {
+            // Carries the limit the collection's attributes hit, which for a vector
+            // collection is the row width its dimension decides.
+            throw new Exception($this->getColumnLimitException(), $e->getMessage());
         }
 
         $queueForEvents

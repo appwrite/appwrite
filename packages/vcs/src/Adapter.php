@@ -21,6 +21,13 @@ abstract class Adapter
     public const METHOD_PUT = 'PUT';
     public const METHOD_PATCH = 'PATCH';
     public const METHOD_DELETE = 'DELETE';
+
+    /**
+     * Sent on every provider API call. GitHub requires a User-Agent; it names
+     * this client honestly, since a browser-like one makes Bitbucket apply
+     * its XSRF check to writes.
+     */
+    public const USER_AGENT = 'utopia-php/vcs';
     public const METHOD_HEAD = 'HEAD';
     public const METHOD_OPTIONS = 'OPTIONS';
     public const METHOD_CONNECT = 'CONNECT';
@@ -32,7 +39,7 @@ abstract class Adapter
     public const WEBHOOK_SCOPE_INSTALLATION = 'installation';
     public const WEBHOOK_SCOPE_REPOSITORY = 'repository';
 
-    protected bool $selfSigned = true;
+    protected bool $selfSigned = false;
 
     protected string $endpoint;
 
@@ -42,6 +49,19 @@ abstract class Adapter
      * @var array<string, string>
      */
     protected $headers = [];
+
+    /**
+     * Accept self-signed TLS certificates, for self-hosted providers on a private CA
+     */
+    public function setSelfSigned(bool $selfSigned): void
+    {
+        $this->selfSigned = $selfSigned;
+    }
+
+    public function isSelfSigned(): bool
+    {
+        return $this->selfSigned;
+    }
 
     /**
      * Get Adapter Name
@@ -310,6 +330,45 @@ abstract class Adapter
     abstract public function updateCommitStatus(string $repositoryName, string $SHA, string $owner, string $state, string $description = '', string $target_url = '', string $context = ''): void;
 
     /**
+     * Reports a build check on a commit
+     * state can be one of: queued, pending, success, failure, error, cancelled,
+     * neutral (nothing was built, such as a skipped push), action_required
+     * (waiting on someone, such as a contributor to authorize)
+     *
+     * A provider with plain commit statuses carries the title as the status
+     * description and drops the summary; queued and action_required are
+     * pending there, neutral is success, and the suite joins the name as
+     * "Site (Project)". A provider with check runs
+     * overrides this to carry the summary and a conclusion, and files the
+     * run under its suite. The key and suite key identify the check and its
+     * suite where their names can repeat; they default to the names.
+     */
+    public function updateCheck(string $owner, string $repositoryName, string $SHA, string $state, string $name, string $title, string $summary = '', string $detailsUrl = '', string $suite = '', string $key = '', string $suiteKey = ''): void
+    {
+        $context = $suite === '' ? $name : "{$name} ({$suite})";
+        $state = match ($state) {
+            'queued', 'action_required' => 'pending',
+            'neutral' => 'success',
+            default => $state,
+        };
+        $this->updateCommitStatus($repositoryName, $SHA, $owner, $state, $title, $detailsUrl, $context);
+    }
+
+    /**
+     * Reports a deployed resource on a commit: where it runs and where its
+     * build logs are, kept as one entry per key on each commit.
+     * state can be one of: queued, pending, success, failure, error,
+     * cancelled, inactive (the resource no longer exists); environment is
+     * preview or production; the group gathers resources, such as those of
+     * one project.
+     *
+     * A provider without deployments ignores the report.
+     */
+    public function updateDeployment(string $owner, string $repositoryName, string $SHA, string $key, string $name, string $state, string $environment = 'preview', string $url = '', string $logsUrl = '', string $type = '', string $groupKey = '', string $groupName = ''): void
+    {
+    }
+
+    /**
      * Creates a check run for a commit.
      * status can be one of: queued, in_progress
      * Use updateCheckRun() to set conclusion and mark the run as completed.
@@ -497,13 +556,12 @@ abstract class Adapter
         $client = new Client(new CurlAdapter(options: [
             CURLOPT_PATH_AS_IS => true,
             CURLOPT_ENCODING => null,
-            CURLOPT_USERAGENT => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/70.0.3538.77 Safari/537.36',
+            CURLOPT_USERAGENT => self::USER_AGENT,
         ]))
             ->withFollowRedirects($followRedirects)
             ->withConnectTimeout(0)
             ->withTimeout(15);
 
-        // Allow self signed certificates
         if ($this->selfSigned) {
             $client = $client->withSslVerification(false);
         }
@@ -536,10 +594,6 @@ abstract class Adapter
         }
 
         $responseHeaders['status-code'] = $responseStatus;
-
-        if ($responseStatus === 500) {
-            echo 'Server error(' . $method . ': ' . $path . '. Params: ' . json_encode($params) . '): ' . json_encode($responseBody) . "\n";
-        }
 
         return [
             'headers' => $responseHeaders,

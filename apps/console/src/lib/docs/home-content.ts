@@ -11,6 +11,7 @@ import {
   Share2,
   UserCircle,
   Users,
+  Video,
   Zap,
 } from 'lucide-react'
 
@@ -92,6 +93,12 @@ export const DOCS_HOME_PRODUCTS: DocsHomeProductCard[] = [
     icon: Folder,
   },
   {
+    title: 'Videos',
+    description: 'Stream video and audio with adaptive HLS, DASH, and CMAF.',
+    href: '/docs/products/videos',
+    icon: Video,
+  },
+  {
     title: 'Avatars',
     description: 'Generate icons, screenshots, and QR codes for your apps.',
     href: '/docs/products/avatars',
@@ -162,6 +169,11 @@ export const DOCS_HOME_IDE_AI_TOOLS: DocsHomeToolCard[] = [
     title: 'Grok Build',
     href: '/docs/tooling/ai/agents/grok-build',
     iconSrc: '/icons/grok-build.svg',
+  },
+  {
+    title: 'Pi',
+    href: '/docs/tooling/ai/agents/pi',
+    iconSrc: '/icons/pi.svg',
   },
 ]
 

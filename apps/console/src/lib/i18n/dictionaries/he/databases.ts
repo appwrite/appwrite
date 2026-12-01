@@ -13,6 +13,60 @@ export const heDatabasesDictionary: Record<string, string> = {
     'Appwrite Start, תוכנית שנבנתה למפתחים בהודו.',
   'Dismiss banner': 'סגירת באנר',
   'Namaste India': 'Namaste India',
+  'Namaste Nepal': 'Namaste Nepal',
+  'How far, Nigeria': 'How far, Nigeria',
+  'Salaam Pakistan': 'Salaam Pakistan',
+  'Appwrite Start, a plan built for Nepali developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בנפאל.',
+  'Appwrite Start, a plan built for Nigerian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בניגריה.',
+  'Appwrite Start, a plan built for Pakistani developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בפקיסטן.',
+  'Salaam Bangladesh': 'Salaam Bangladesh',
+  'Mabuhay Philippines': 'Mabuhay Philippines',
+  'Ahlan Egypt': 'Ahlan Egypt',
+  'Jambo Kenya': 'Jambo Kenya',
+  'Xin chào Vietnam': 'Xin chào Vietnam',
+  'Salam Algeria': 'Salam Algeria',
+  'Marhaba Morocco': 'Marhaba Morocco',
+  'Ayubowan Sri Lanka': 'Ayubowan Sri Lanka',
+  'Aslema Tunisia': 'Aslema Tunisia',
+  'Salom Uzbekistan': 'Salom Uzbekistan',
+  'Oli otya, Uganda': 'Oli otya, Uganda',
+  'Akwaaba Ghana': 'Akwaaba Ghana',
+  'Suostei Cambodia': 'Suostei Cambodia',
+  'Selam Ethiopia': 'Selam Ethiopia',
+  'Karibu Tanzania': 'Karibu Tanzania',
+  'Appwrite Start, a plan built for Bangladeshi developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בבנגלדש.',
+  'Appwrite Start, a plan built for Filipino developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בפיליפינים.',
+  'Appwrite Start, a plan built for Egyptian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במצרים.',
+  'Appwrite Start, a plan built for Kenyan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בקניה.',
+  'Appwrite Start, a plan built for Vietnamese developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בווייטנאם.',
+  'Appwrite Start, a plan built for Algerian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באלג\'יריה.',
+  'Appwrite Start, a plan built for Moroccan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים במרוקו.',
+  'Appwrite Start, a plan built for Sri Lankan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בסרי לנקה.',
+  'Appwrite Start, a plan built for Tunisian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בתוניסיה.',
+  'Appwrite Start, a plan built for Uzbek developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באוזבקיסטן.',
+  'Appwrite Start, a plan built for Ugandan developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באוגנדה.',
+  'Appwrite Start, a plan built for Ghanaian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בגאנה.',
+  'Appwrite Start, a plan built for Cambodian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בקמבודיה.',
+  'Appwrite Start, a plan built for Ethiopian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים באתיופיה.',
+  'Appwrite Start, a plan built for Tanzanian developers.':
+    'Appwrite Start, תוכנית שנבנתה למפתחים בטנזניה.',
   'New': 'חדש',
   'PostgreSQL announcement banner': 'באנר הודעה על PostgreSQL',
   'Read more': 'למידע נוסף',
@@ -97,6 +151,7 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Backup policies have been created': 'כללי מדיניות הגיבוי נוצרו',
   'Backup policies': 'מדיניות גיבויים',
   'backup policies': 'מדיניות גיבויים',
+  'backup policy': 'מדיניות גיבוי',
   'Backup policy has been deleted': 'מדיניות הגיבוי נמחקה',
   'Backups already taken by this policy are kept until their retention expires.': 'גיבויים שכבר נוצרו על ידי מדיניות זו יישמרו עד שתקופת השמירה שלהם תסתיים.',
   'backup selected': 'גיבוי נבחר',
@@ -921,7 +976,7 @@ export const heDatabasesDictionary: Record<string, string> = {
   'One Relation column within this table': 'עמודת קשר (Relation) אחת בטבלה זו',
   'One Relation column within this table and another within the related table': 'עמודת קשר (Relation) אחת בטבלה זו ועוד אחת בטבלה המקושרת',
   'One-way relationship': 'קשר חד-כיווני',
-  'Only applicable to string and varchar columns': 'רלוונטי רק לעמודות string ו-varchar',
+  'Only applicable to string, varchar and text columns': 'רלוונטי רק לעמודות string ו-varchar',
   'Only CSV files can be imported': 'ניתן לייבא קובצי CSV בלבד',
   'only if they have collection permissions': 'רק אם יש להם הרשאות אוסף',
   'only if they have table permissions': 'רק אם יש להם הרשאות טבלה',
@@ -1328,6 +1383,7 @@ export const heDatabasesDictionary: Record<string, string> = {
   'You don\'t have permission to perform this action.': 'אין לכם הרשאה לבצע פעולה זו.',
   'You have reached the maximum self-serve replica count. Contact sales if you need a custom high availability configuration.': 'הגעתם למספר הרפליקות המרבי בשירות עצמי. פנו למכירות אם אתם זקוקים לתצורת זמינות גבוהה מותאמת אישית.',
   'Your plan only supports the daily preset policy. Upgrade to create custom policies.': 'התוכנית שלכם תומכת רק במדיניות היומית המוגדרת מראש. שדרגו כדי ליצור כללי מדיניות מותאמים אישית.',
+  'Your plan includes the daily backup policy. Custom schedules and retention are available on Enterprise.': 'התוכנית שלכם כוללת את מדיניות הגיבוי היומית. תזמונים ותקופות שמירה מותאמים אישית זמינים בתוכנית Enterprise.',
   // Column drawer (tablesdb)
   'Key is required': 'יש להזין מפתח',
   'Invalid key format. Allowed: a-z, A-Z, 0-9, -, ., _':
@@ -1645,8 +1701,6 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Database is pausing': 'מסד הנתונים מושהה',
   'Database is resuming': 'מסד הנתונים חוזר לפעילות',
   'Database is deleting': 'מסד הנתונים נמחק',
-  'A database upgrade is in progress. Some operations may be temporarily unavailable.':
-    'שדרוג מסד נתונים בתהליך. חלק מהפעולות עשויות להיות זמנית לא זמינות.',
   'A database migration is in progress. Some operations may be temporarily unavailable.':
     'מיגרציית מסד נתונים בתהליך. חלק מהפעולות עשויות להיות זמנית לא זמינות.',
   'Starting dedicated migration': 'מתחילים מיגרציה ל-compute ייעודי',
@@ -2229,33 +2283,24 @@ export const heDatabasesDictionary: Record<string, string> = {
   'Keep this database safe': 'שמרו על מסד הנתונים הזה',
   'Back up on a schedule, keep copies for as long as you need, and restore any of them when something goes wrong.':
     'גבו לפי לוח זמנים, שמרו עותקים כמה זמן שצריך, ושחזרו כל אחד מהם כשמשהו משתבש.',
-  'Add read replicas for high availability':
-    'הוספת replicas לקריאה לזמינות גבוהה',
-  'This dedicated database has no read replicas. Add at least one replica to improve failover resilience and scale read traffic.':
-    'למסד נתונים ייעודי זה אין replicas לקריאה. הוסיפו לפחות replica אחד כדי לשפר עמידות ב-failover ולעמוד בעומס קריאה.',
-  'Add replicas': 'הוספת replicas',
-  'Enable point-in-time recovery': 'הפעלת point-in-time recovery',
-  'Point-in-time recovery is off for this database. Turn it on to restore to any moment within the retention window.':
-    'Point-in-time recovery כבוי במסד נתונים זה. הפעילו אותו כדי לשחזר לכל רגע בתוך חלון השמירה.',
-  'Add a scheduled backup policy': 'הוספת מדיניות גיבוי מתוזמנת',
-  'This database has no backup policies. Add a daily backup schedule to protect against data loss.':
-    'למסד נתונים זה אין מדיניות גיבוי. הוסיפו גיבוי יומי כדי להגן מפני אובדן נתונים.',
-  'PITR retention (days)': 'שמירת PITR (ימים)',
-  'Backup retention (days)': 'שמירת גיבוי (ימים)',
-  'Add daily backup': 'הוספת גיבוי יומי',
-  'Daily backup': 'גיבוי יומי',
-  'Strengthen dedicated database resilience': 'חיזוק עמידות מסדי נתונים ייעודיים',
-  'dedicated database has no read replicas':
-    'מסד נתונים ייעודי ללא replicas לקריאה',
-  'dedicated databases have no read replicas':
-    'מסדי נתונים ייעודיים ללא replicas לקריאה',
-  'dedicated database does not have point-in-time recovery enabled':
-    'מסד נתונים ייעודי ללא point-in-time recovery מופעל',
-  'dedicated databases do not have point-in-time recovery enabled':
-    'מסדי נתונים ייעודיים ללא point-in-time recovery מופעל',
-  'Review settings': 'סקירת הגדרות',
-  'to add replicas, enable PITR, or create backup policies from the banner on each database.':
-    'כדי להוסיף replicas, להפעיל PITR, או ליצור מדיניות גיבוי מהבאנר בכל מסד נתונים.',
-  'Decrease': 'הקטנה',
-  'Increase': 'הגדלה',
+  'This database runs the latest supported version.':
+    'מסד הנתונים הזה רץ על הגרסה העדכנית ביותר שנתמכת.',
+  'Upgrade to {version}':
+    'שדרוג ל-{version}',
+  'Upgrade to {version} started':
+    'השדרוג ל-{version} התחיל',
+  'Failed to start the upgrade':
+    'הפעלת השדרוג נכשלה',
+  'A version upgrade is in progress. Your database stays online while it runs.':
+    'מתבצע שדרוג גרסה. מסד הנתונים נשאר זמין לאורך כל התהליך.',
+  'Upgrade to a newer {engine} version. Upgrades run online while your database keeps serving traffic. Downgrades are not supported.':
+    'שדרגו לגרסה חדשה יותר של {engine}. השדרוג מתבצע אונליין, ומסד הנתונים ממשיך לשרת תעבורה. אין אפשרות לחזור לגרסה קודמת.',
+  'A new instance is created on the target version and your data is copied over while the database stays online. Traffic switches over once it has caught up.':
+    'נוצר מופע חדש על גרסת היעד והנתונים מועתקים אליו בזמן שמסד הנתונים נשאר זמין. כשהוא מדביק את הפער, התעבורה עוברת אליו.',
+  'At cutover, writes pause for a moment and open connections are closed, so your app needs to reconnect.':
+    'בזמן המעבר הכתיבה נעצרת לרגע והחיבורים הפתוחים נסגרים, כך שהאפליקציה צריכה להתחבר מחדש.',
+  'Check that your installed extensions support the target version.':
+    'ודאו שההרחבות המותקנות תומכות בגרסת היעד.',
+  'You cannot downgrade afterwards.':
+    'לא ניתן לחזור לגרסה קודמת אחר כך.',
 }

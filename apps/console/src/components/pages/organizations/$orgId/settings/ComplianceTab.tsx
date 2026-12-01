@@ -5,6 +5,7 @@ import {
   type SettingsCardItem,
 } from '@/components/global/shared/settings-search/SettingsCardsList'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
+import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { SOC2_SETTINGS_KEYWORDS } from '@/lib/settings-search/org-settings-cards'
 import { getDpaDownloadUrl } from '@/lib/legal/dpa'
 import { useT } from '@/lib/i18n/translate'
@@ -103,9 +104,7 @@ export function ComplianceTab() {
               <h3 className="text-[15px] font-semibold text-foreground">
                 {t('SOC 2 type II report')}
               </h3>
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                {t('Enterprise')}
-              </span>
+              <EnterpriseBadge />
             </div>
           </div>
           <div className="border-t border-border" />
@@ -133,7 +132,9 @@ export function ComplianceTab() {
           </div>
           <div className="px-6 py-4 border-t border-border bg-muted/30">
             <Button variant="outline" size="sm" className="h-9 text-[13px]" asChild>
-              <ContactSalesLink>{t('Contact sales')}</ContactSalesLink>
+              <ContactSalesLink source="compliance" orgId={organizationId}>
+                {t('Contact sales')}
+              </ContactSalesLink>
             </Button>
           </div>
         </div>

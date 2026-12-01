@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
 import { syntax } from '@/components/pages/home/product-bento/MockSyntax'
+import { productFeaturePublicIconMaskStyle } from '@/components/pages/products/features/_components/ProductFeaturePublicIcon'
 import { cn } from '@/lib/utils'
 
 /**
@@ -119,6 +120,26 @@ export function ArtChip({
   )
 }
 
+/** Monochrome brand mark (GitHub circle and similar) tinted with currentColor. */
+export function ArtIconMask({ src, className }: { src: string; className?: string }) {
+  return (
+    <span
+      className={cn('inline-block shrink-0 bg-current', className)}
+      style={{
+        WebkitMaskImage: `url(${src})`,
+        maskImage: `url(${src})`,
+        WebkitMaskSize: 'contain',
+        maskSize: 'contain',
+        WebkitMaskRepeat: 'no-repeat',
+        maskRepeat: 'no-repeat',
+        WebkitMaskPosition: 'center',
+        maskPosition: 'center',
+      }}
+      aria-hidden
+    />
+  )
+}
+
 /** Tone-tinted square holding a small icon (not for product logos). */
 export function ArtIconBadge({
   icon: Icon,
@@ -129,6 +150,8 @@ export function ArtIconBadge({
   tone?: 'primary' | 'secondary' | 'neutral' | 'success'
   className?: string
 }) {
+  if (!Icon) return null
+
   return (
     <span
       className={cn(
@@ -194,5 +217,16 @@ export function ArtLiveDot({ className }: { className?: string }) {
       <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-500/60 motion-reduce:animate-none" />
       <span className="relative inline-flex size-full rounded-full bg-emerald-500" />
     </span>
+  )
+}
+
+/** The Appwrite logomark in brand pink, masked from the public icon other visuals use. */
+export function ArtAppwriteMark({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn('shrink-0 bg-[var(--brand-cta)]', className)}
+      style={productFeaturePublicIconMaskStyle('/icons/appwrite.svg')}
+      aria-hidden
+    />
   )
 }

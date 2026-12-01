@@ -5,7 +5,7 @@
  * Runtime detection, branch/root, domain, variables, then create + VCS deployment.
  */
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams, useNavigate, Link } from '@tanstack/react-router'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -70,8 +70,14 @@ import {
 } from '@/lib/specifications'
 import { useFunctionWizard } from './WizardContext'
 import { useT } from '@/lib/i18n/translate'
+import { useActiveEnvironmentId } from '@/lib/active-environment'
+import { EnvironmentGitNotice } from '@/components/global/shared/EnvironmentGitNotice'
 import { getVcsProvider } from '@/lib/vcs/providers'
 import { validateVariables } from '@/lib/variables'
+import {
+  CreateReviewSwitch,
+  useCreateReview,
+} from '../../reviews/_components/CreateReviewSwitch'
 
 export interface FunctionWizardVariable {
   key: string
@@ -92,6 +98,7 @@ export function RepositoryConfigView({
 }: RepositoryConfigViewProps) {
   const t = useT()
   const { projectId } = useParams({ strict: false })
+  const environmentId = useActiveEnvironmentId(projectId)
   const { project } = useProject(projectId)
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -133,9 +140,16 @@ export function RepositoryConfigView({
   const [branch, setBranch] = useState('')
   const [rootDirectory, setRootDirectory] = useState('./')
   const [silentMode, setSilentMode] = useState(false)
+  const review = useCreateReview(
+    projectId,
+    installationId,
+    providerRepositoryId,
+  )
   const [variables, setVariables] = useState<FunctionWizardVariable[]>([])
   const [domain, setDomain] = useState('')
   const [domainValid, setDomainValid] = useState(false)
+  // Domain follows the function name until the user edits it
+  const domainEditedRef = useRef(false)
   const [isPublic, setIsPublic] = useState(true)
   const [specification, setSpecification] = useState('')
   const [isDeploying, setIsDeploying] = useState(false)
@@ -236,7 +250,7 @@ export function RepositoryConfigView({
   }
 
   useEffect(() => {
-    if (functionName && !domain) {
+    if (functionName && !domainEditedRef.current) {
       setDomain(generateDomain(functionName))
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -290,6 +304,8 @@ export function RepositoryConfigView({
         buildSpecification: specification || undefined,
       })
       created = true
+
+      await review.apply()
 
       await projectSdk.proxy.createFunctionRule({
         domain: domainTrimmed,
@@ -460,6 +476,19 @@ export function RepositoryConfigView({
       </div>
     </div>
   )
+
+  // Git installations cannot be connected from inside an environment
+  if (environmentId) {
+    return (
+      <WizardLayout
+        title={t('Create function')}
+        fallbackPath={`/projects/${projectId}/functions`}
+        fullscreen
+      >
+        <EnvironmentGitNotice />
+      </WizardLayout>
+    )
+  }
 
   return (
     <WizardLayout
@@ -686,6 +715,9 @@ export function RepositoryConfigView({
         setDomain={setDomain}
         domainValid={domainValid}
         setDomainValid={setDomainValid}
+        onEdit={() => {
+          domainEditedRef.current = true
+        }}
       />
 
       {/* Production branch – when Git is used */}
@@ -719,11 +751,12 @@ export function RepositoryConfigView({
             <div>
               <Label className="text-[13px]">{t('Silent mode')}</Label>
               <p className="text-[11px] text-muted-foreground">
-                {t('Disable automated comments on repository commits')}
+                {t('Skip pull request comments, checks and deployment reports')}
               </p>
             </div>
             <Switch checked={silentMode} onCheckedChange={setSilentMode} />
           </div>
+          <CreateReviewSwitch review={review} />
         </div>
       </div>
 

@@ -19,6 +19,8 @@ If this is your first time using Appwrite, create an account and create your fir
 ![Create project screen](/images/docs/quick-starts/create-project.avif)
 {% /only_light %}
 
+{% partial file="zero-no-account.md" /%}
+
 Then, under **Integrate with your server**, add an **API Key** with the following scopes.
 
 {% only_dark %}
@@ -59,7 +61,7 @@ cd MyApp
 Install the .NET Appwrite SDK.
 
 ```sh
-dotnet add package Appwrite --version 8.4.0
+dotnet add package Appwrite --version 9.0.0
 ```
 {% /section %}
 {% section #step-4 step=4 title="Import Appwrite" %}

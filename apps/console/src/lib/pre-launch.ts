@@ -1,4 +1,5 @@
 import { getRuntimeConfig } from '@/lib/runtime-config'
+import { markdownTwinPage } from '@/lib/seo/markdown-twins'
 
 const LEGACY_PRE_LAUNCH_DEBUG_STORAGE_KEY = 'debug:preLaunch'
 const LEGACY_PRE_LAUNCH_COOKIE_NAME = 'debug_pre_launch'
@@ -26,6 +27,7 @@ const AUTH_ALLOWED_PATHS = new Set([
   '/sign-up',
   '/sign-out',
   '/recovery',
+  '/sso',
   '/reset',
   '/mfa',
   '/verify-email',
@@ -49,6 +51,7 @@ export function isPreLaunchAllowedPath(
   if (normalized === '/og/init.png') return true
   // Debug previews (pink menu) stay reachable while the rest of the site is locked.
   if (normalized === '/debug' || normalized.startsWith('/debug/')) return true
+  if (normalized === '/player' || normalized.startsWith('/player/')) return true
   if (LEGAL_ALLOWED_PATHS.has(normalized)) return true
   return AUTH_ALLOWED_PATHS.has(normalized)
 }
@@ -82,7 +85,11 @@ export function isPreLaunchHeavyContentPath(
     '/og/image.png',
     '/og/image',
   ]
-  if (heavyPrefixes.some((prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`))) {
+  if (
+    heavyPrefixes.some(
+      (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+    )
+  ) {
     return true
   }
 
@@ -97,9 +104,14 @@ export function isPreLaunchHeavyContentPath(
     '/for-agents.md',
     '/blog/rss.xml',
     '/changelog/rss.xml',
+    '/changelog.json',
     '/robots.txt',
   ])
   if (heavyExact.has(normalized)) return true
+  // Markdown twins of marketing pages (`/company.md`) carry the same content as
+  // the page, so they are locked with it. Reusing the list the twin middleware
+  // serves from covers a twin added later without another entry here.
+  if (markdownTwinPage(normalized) !== null) return true
   if (normalized === '/sitemap.xml' || normalized.startsWith('/sitemap/')) {
     return true
   }
@@ -124,9 +136,7 @@ export function clearLegacyPreLaunchDebugOverride(): void {
 }
 
 /** Whether pre-launch lock is active (env only: `VITE_CONSOLE_PRE_LAUNCH`). */
-export function isPreLaunchModeEnabled(
-  _cookieHeader?: string | null,
-): boolean {
+export function isPreLaunchModeEnabled(_cookieHeader?: string | null): boolean {
   return getPreLaunchDefault()
 }
 
@@ -156,7 +166,7 @@ export const PRE_LAUNCH_BOOT_SCRIPT = `(function(){
     // Keep legal pages crawlable for OAuth/app-store reviewers; mirrors LEGAL_ALLOWED_PATHS.
     if (path === '/privacy' || path === '/terms' || path === '/cookies') return;
     var auth = {
-      '/sign-in': 1, '/sign-up': 1, '/sign-out': 1, '/recovery': 1, '/reset': 1,
+      '/sign-in': 1, '/sign-up': 1, '/sign-out': 1, '/recovery': 1, '/sso': 1, '/reset': 1,
       '/mfa': 1, '/verify-email': 1, '/auth/magic-url': 1,
       '/auth/oauth2/success': 1, '/auth/oauth2/failure': 1
     };

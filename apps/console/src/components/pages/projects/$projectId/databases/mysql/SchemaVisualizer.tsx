@@ -134,20 +134,11 @@ export function MysqlSchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
   const [showMinimap, setShowMinimap] = useState(true)
   const [copiedLink, setCopiedLink] = useState(false)
 
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return (
-      isHtmlDarkChrome() ||
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    )
-  })
+  const [isDarkMode, setIsDarkMode] = useState(() => isHtmlDarkChrome())
 
   useEffect(() => {
     const checkDarkMode = () => {
-      setIsDarkMode(
-        isHtmlDarkChrome() ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches,
-      )
+      setIsDarkMode(isHtmlDarkChrome())
     }
 
     checkDarkMode()
@@ -158,12 +149,8 @@ export function MysqlSchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
       attributeFilter: ['class'],
     })
 
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', checkDarkMode)
-
     return () => {
       observer.disconnect()
-      mediaQuery.removeEventListener('change', checkDarkMode)
     }
   }, [])
 
@@ -524,7 +511,9 @@ export function MysqlSchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
 
       <div
         className="relative min-h-0 flex-1 overflow-hidden"
-        style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+        style={{
+          backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+        }}
       >
         <div
           ref={canvasRef}
@@ -866,7 +855,9 @@ function EmptySchemaState({ schema }: { schema: string }) {
   return (
     <div
       className="relative flex flex-1 items-center justify-center overflow-hidden"
-      style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+      style={{
+        backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+      }}
     >
       <SchemaBlueprintMat />
       <div className="relative z-10 max-w-lg px-6 text-center">

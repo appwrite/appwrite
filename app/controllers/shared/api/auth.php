@@ -14,19 +14,10 @@ use Utopia\System\System;
 
 Http::init()
     ->groups(['mfaProtected'])
+    ->inject('user')
     ->inject('session')
-    ->action(function (Document $session) {
-        $isSessionFresh = false;
-
-        $lastUpdate = $session->getAttribute('mfaUpdatedAt');
-        if (!empty($lastUpdate)) {
-            $now = DateTime::now();
-            $maxAllowedDate = DateTime::addSeconds(new \DateTime($lastUpdate), MFA_RECENT_DURATION); // Maximum date until session is considered safe before asking for another challenge
-
-            $isSessionFresh = DateTime::formatTz($maxAllowedDate) >= DateTime::formatTz($now);
-        }
-
-        if (!$isSessionFresh) {
+    ->action(function (User $user, Document $session) {
+        if (!$user->sessionChallengeRecent($session->getId())) {
             throw new Exception(Exception::USER_CHALLENGE_REQUIRED);
         }
     });
@@ -127,6 +118,14 @@ Http::init()
                 break;
 
             default:
-                throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'Unsupported authentication route');
+                // A method added to the auth config by an edition built on this server
+                // follows its own default until the project switches it.
+                $method = Config::getParam('auth')[$route->getLabel('auth.type', '')] ?? null;
+                if ($method === null) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, 'Unsupported authentication route');
+                }
+                if (($auths[$method['key']] ?? $method['enabled'] ?? false) !== true) {
+                    throw new Exception(Exception::USER_AUTH_METHOD_UNSUPPORTED, $method['name'] . ' authentication is disabled for this project');
+                }
         }
     });

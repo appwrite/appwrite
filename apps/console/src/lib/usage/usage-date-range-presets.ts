@@ -8,6 +8,7 @@ import {
   startOfWeek,
   subDays,
   subHours,
+  subMinutes,
   subYears,
 } from 'date-fns'
 import type { DateRange } from 'react-day-picker'
@@ -195,16 +196,44 @@ export const ANALYTICS_DATE_RANGE_PRESET_GROUPS: UsageDateRangePresetGroup[] = [
   LONG_DATE_RANGE_PRESET_GROUP,
 ]
 
+const LAST_15_MINUTES_PRESET: UsageDateRangePreset = {
+  label: 'Last 15 minutes',
+  value: '15m',
+  getRange: () => {
+    const now = new Date()
+    return { from: subMinutes(now, 15), to: now }
+  },
+}
+
+/**
+ * Runtime logs: rolling windows from minutes to a day, which every plan's
+ * log retention covers. Older windows are picked on the calendar.
+ */
+export const RUNTIME_LOG_DATE_RANGE_PRESET_GROUPS: UsageDateRangePresetGroup[] =
+  [
+    {
+      presets: [
+        LAST_15_MINUTES_PRESET,
+        ...USAGE_DATE_RANGE_PRESET_GROUPS[0].presets,
+      ],
+    },
+  ]
+
 /**
  * Every known preset, for lookups by id and matching. Includes the long
  * presets so a saved analytics selection ("Last 12 months") resolves; pickers
  * decide which groups they show.
  */
-export const USAGE_DATE_RANGE_PRESETS = ANALYTICS_DATE_RANGE_PRESET_GROUPS.flatMap(
-  (group) => group.presets,
-)
+export const USAGE_DATE_RANGE_PRESETS = [
+  ...ANALYTICS_DATE_RANGE_PRESET_GROUPS.flatMap((group) => group.presets),
+  LAST_15_MINUTES_PRESET,
+]
 
-export const ROLLING_USAGE_DATE_RANGE_PRESET_VALUES = ['1h', '6h', '24h'] as const
+export const ROLLING_USAGE_DATE_RANGE_PRESET_VALUES = [
+  '1h',
+  '6h',
+  '24h',
+] as const
 
 export type RollingUsageDateRangePresetValue =
   (typeof ROLLING_USAGE_DATE_RANGE_PRESET_VALUES)[number]
@@ -254,7 +283,10 @@ export function getUsageDateRangePresetByValue(
   return USAGE_DATE_RANGE_PRESETS.find((preset) => preset.value === value)
 }
 
-/** Match rolling windows by duration only (ignores whether `to` is still "now"). */
+/**
+ * Match a rolling window by duration when its end is still near now.
+ * A past window of the same length is a custom range, not Last hour.
+ */
 export function inferRollingPresetByDuration(
   range: DateRange | undefined,
 ): UsageDateRangePreset | null {
@@ -271,6 +303,10 @@ export function inferRollingPresetByDuration(
   if (isCalendarDateOnlyRange(range.from, range.to)) {
     return null
   }
+
+  // A historical window of the same length (14:00 to 15:00 yesterday) is a
+  // custom range. Only treat it as rolling when the end is still near now.
+  if (!isRollingPresetToAcceptable(range.to)) return null
 
   const durationMs = range.to.getTime() - range.from.getTime()
   const hourMs = 60 * 60 * 1000
@@ -307,7 +343,11 @@ export function dateRangeMatchesUsagePreset(
     )
   }
 
-  if (preset.value === '1h' || preset.value === '6h' || preset.value === '24h') {
+  if (
+    preset.value === '1h' ||
+    preset.value === '6h' ||
+    preset.value === '24h'
+  ) {
     // Calendar day ranges (e.g. Today) can be ~24h and must not match rolling.
     if (isFullCalendarDayRange(range.from, range.to)) return false
     if (isCalendarDateOnlyRange(range.from, range.to)) return false
@@ -396,6 +436,8 @@ export function inferUsageDateRangePresetFromStoredRange(
 
     return null
   }
+
+  if (!isRollingPresetToAcceptable(to)) return null
 
   const durationMs = to.getTime() - from.getTime()
   const hourMs = 60 * 60 * 1000
