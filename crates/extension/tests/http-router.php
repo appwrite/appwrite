@@ -435,7 +435,7 @@ class ThrowingRoute extends Route
         return self::$throwIn === 'resolveParams' ? throw new UnexpectedValueException('from resolveParams') : parent::resolveParams($url, $matchedTemplate);
     }
 }
-foreach (['getPath', 'getMethods', 'resolveParams'] as $at) {
+foreach (['getPath', 'getMethods', 'setPathParam', 'resolveParams'] as $at) {
     ThrowingRoute::$throwIn = '';
     $throwing = route('GET', "/throwing/{$at}/:p", ThrowingRoute::class);
     ThrowingRoute::$throwIn = $at;

@@ -492,8 +492,9 @@ and defaults.
   in `Router::$routes`, the array PHP keeps for the class, so `getRoutes()` returns the array
   `Router.php` would, copy on write included, and PHP frees it when the request ends.
 - **The Route's own methods are called as `Router.php` calls them:** `getPath()`, `getMethods()` and
-  `setPathParam()` when a route or alias is added (the param names as `Router.php`'s array keys
-  them, integers for decimal names), and `$route->resolveParams($path, $template)` for the params
+  `setPathParam()` when a route or alias is added, after the checks and before it is stored, so one
+  that throws leaves nothing registered (the param names as `Router.php`'s array keys them, integers
+  for decimal names), and `$route->resolveParams($path, $template)` for the params
   of a match, which comes back as `new RouteMatch($route, $params)`. A subclass's overrides run.
 - **Bytes:** paths and methods reach the crate one char per byte, so templates compare as PHP
   compares them whatever the encoding (invalid UTF-8 and NUL bytes included), and messages carry
@@ -531,8 +532,6 @@ Known differences from the PHP class:
 
 - `Router.php` calls `$route->getPath()` once more for each additional method of a route; the
   extension calls it once.
-- `addRoute()` stores the route before it calls `setPathParam()`, `Router.php` after: a
-  `setPathParam()` that throws leaves the route registered.
 - The protected `combinations()` generator is not registered (only `match()` calls it), and the
   static properties are written as `Router.php` writes them but only `$routes` and `$wildcard` are
   read back: a subclass that changes `$params` or `$allowOverride` itself is not followed.

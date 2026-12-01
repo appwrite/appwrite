@@ -127,13 +127,6 @@ impl<T> Router<T> {
         (template, params, positions)
     }
 
-    /// The template of a path and its params by segment index, without
-    /// recording anything: `/users/:id` gives `users/:::` and `{id: 1}`.
-    pub fn template(path: &str) -> (String, IndexMap<String, usize>) {
-        let (template, params, _) = Self::parse(path);
-        (template, params)
-    }
-
     /// The template of a path and its params by segment index, recording the
     /// param positions for matching.
     ///
@@ -183,14 +176,22 @@ impl<T> Router<T> {
         self.entries.len() - 1
     }
 
-    /// Registers `value` for `path` under every method of `methods` (the
-    /// first is the primary one) and returns its id.
+    /// What [`Router::insert`] checks before it stores anything: records the
+    /// param positions and returns the template, its params and the methods
+    /// to store it under, or the error registering it would fail with.
     ///
-    /// Fails when a method is not one of [`METHODS`], or when the template
-    /// is already registered for a method and overriding is not allowed.
-    ///
-    /// PHP: `Router::addRoute($route)`.
-    pub fn insert(&mut self, methods: &[&str], path: &str, value: T) -> Result<usize> {
+    /// PHP: `Router::addRoute($route)` up to its `setPathParam()` calls, which
+    /// come before the route is stored; a caller that makes them checks here
+    /// first and inserts after.
+    pub fn check(&mut self, methods: &[&str], path: &str) -> Result<(String, IndexMap<String, usize>)> {
+        self.checked(methods, path).map(|(template, params, _)| (template, params))
+    }
+
+    fn checked(
+        &mut self,
+        methods: &[&str],
+        path: &str,
+    ) -> Result<(String, IndexMap<String, usize>, Vec<&'static str>)> {
         let (template, params) = self.prepare(path)?;
         let primary = methods.first().copied().unwrap_or("");
         let Some(method) = Self::method(primary) else {
@@ -199,8 +200,8 @@ impl<T> Router<T> {
         if self.routes[method].contains_key(&template) && !self.allow_override {
             return Err(Error::Generic(format!("Route for ({method}:{template}) already registered.")));
         }
-        let mut additional = Vec::new();
-        for extra in &methods[1..] {
+        let mut resolved = vec![method];
+        for extra in &methods[1.min(methods.len())..] {
             let Some(m) = Self::method(extra) else {
                 return Err(Error::Generic(format!("Method ({extra}) not supported.")));
             };
@@ -212,25 +213,39 @@ impl<T> Router<T> {
             if self.routes[m].contains_key(&template) && !self.allow_override {
                 return Err(Error::Generic(format!("Route for ({m}:{template}) already registered.")));
             }
-            additional.push(m);
+            resolved.push(m);
         }
+        Ok((template, params, resolved))
+    }
+
+    /// Registers `value` for `path` under every method of `methods` (the
+    /// first is the primary one) and returns its id.
+    ///
+    /// Fails when a method is not one of [`METHODS`], or when the template
+    /// is already registered for a method and overriding is not allowed.
+    ///
+    /// PHP: `Router::addRoute($route)`.
+    pub fn insert(&mut self, methods: &[&str], path: &str, value: T) -> Result<usize> {
+        let (template, params, resolved) = self.checked(methods, path)?;
         let id = self.push(value);
-        self.merge(id, &template, params);
-        self.routes.get_mut(method).map(|r| r.insert(template.clone(), id));
-        for m in additional {
-            self.routes.get_mut(m).map(|r| r.insert(template.clone(), id));
-        }
+        self.store(id, template, params, resolved);
         Ok(id)
     }
 
-    /// Also registers route `id` for `path` under `methods`, with the same
-    /// errors as [`Router::insert`] (and one for an `id` no route has).
+    /// What [`Router::alias`] checks before it stores anything, as
+    /// [`Router::check`] is to [`Router::insert`].
     ///
-    /// PHP: `Router::addRouteAlias($path, $route)`.
-    pub fn alias(&mut self, id: usize, methods: &[&str], path: &str) -> Result<()> {
-        if id >= self.entries.len() {
-            return Err(Error::Generic(format!("No route has the id {id}.")));
-        }
+    /// PHP: `Router::addRouteAlias($path, $route)` up to its `setPathParam()`
+    /// calls.
+    pub fn check_alias(&mut self, methods: &[&str], path: &str) -> Result<(String, IndexMap<String, usize>)> {
+        self.checked_alias(methods, path).map(|(template, params, _)| (template, params))
+    }
+
+    fn checked_alias(
+        &mut self,
+        methods: &[&str],
+        path: &str,
+    ) -> Result<(String, IndexMap<String, usize>, Vec<&'static str>)> {
         let (template, params) = self.prepare(path)?;
         let mut resolved = Vec::with_capacity(methods.len());
         for method in methods {
@@ -242,11 +257,30 @@ impl<T> Router<T> {
             }
             resolved.push(m);
         }
-        self.merge(id, &template, params);
-        for m in resolved {
-            self.routes.get_mut(m).map(|r| r.insert(template.clone(), id));
+        Ok((template, params, resolved))
+    }
+
+    /// Also registers route `id` for `path` under `methods`, with the same
+    /// errors as [`Router::insert`] (and one for an `id` no route has).
+    ///
+    /// PHP: `Router::addRouteAlias($path, $route)`.
+    pub fn alias(&mut self, id: usize, methods: &[&str], path: &str) -> Result<()> {
+        if id >= self.entries.len() {
+            return Err(Error::Generic(format!("No route has the id {id}.")));
         }
+        let (template, params, resolved) = self.checked_alias(methods, path)?;
+        self.store(id, template, params, resolved);
         Ok(())
+    }
+
+    /// Stores route `id` for `template` under `methods`, its params merged.
+    fn store(&mut self, id: usize, template: String, params: IndexMap<String, usize>, methods: Vec<&'static str>) {
+        self.merge(id, &template, params);
+        for m in methods {
+            if let Some(table) = self.routes.get_mut(m) {
+                table.insert(template.clone(), id);
+            }
+        }
     }
 
     /// Sets the route used when nothing else matches, for any method.
@@ -442,6 +476,27 @@ mod tests {
         let m = r.find("GET", "/a/1").unwrap();
         assert_eq!(m.params, vec![("x".to_owned(), "1".to_owned()), ("y".to_owned(), "1".to_owned())]);
         assert!(r.alias(9, &["GET"], "/b").is_err());
+    }
+
+    #[test]
+    fn check_stores_nothing() {
+        let mut r = Router::new();
+        r.insert(&["GET"], "/taken", 1).unwrap();
+        let (template, params) = r.check(&["POST", "PUT"], "/a/:id").unwrap();
+        assert_eq!(template, "a/:::");
+        assert_eq!(params.get("id"), Some(&1));
+        assert_eq!(r.positions(), &[1]);
+        assert!(r.find("POST", "/a/1").is_none());
+        let e = r.check(&["POST", "GET"], "/taken").unwrap_err();
+        assert_eq!(e.to_string(), "Route for (GET:taken) already registered.");
+        let e = r.check(&["GET", "POST"], "").unwrap_err();
+        assert_eq!(e.to_string(), "Additional route methods are not supported for the wildcard route.");
+        assert!(r.check(&[], "/x").is_err());
+        let (template, _) = r.check_alias(&["GET", "DELETE"], "/b/:x").unwrap();
+        assert_eq!(template, "b/:::");
+        assert!(r.find("GET", "/b/1").is_none());
+        let e = r.check_alias(&["HEAD"], "/b").unwrap_err();
+        assert_eq!(e.to_string(), "Method (HEAD) not supported.");
     }
 
     #[test]

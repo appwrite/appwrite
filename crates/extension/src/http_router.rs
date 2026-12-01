@@ -520,23 +520,34 @@ extern "C" fn add_route(ex: &mut ExecuteData, _: &mut Zval) {
         let path_text = text(&path);
         let method_texts: Vec<Cow<'_, str>> = methods.iter().map(|m| text(m)).collect();
         let method_refs: Vec<&str> = method_texts.iter().map(AsRef::as_ref).collect();
-        let (template, params) = Router::<()>::template(&path_text);
-        let handle = route.object().map(|object| object.handle);
-        let (registered, positions) = state(|state| {
+        // As Router.php: the checks (and the positions they record), the route's
+        // setPathParam() calls, then the route stored.
+        let (checked, positions) = state(|state| {
             let before = state.router.positions().len();
+            let checked = state.router.check(&method_refs, &path_text);
+            (checked, state.recorded(before))
+        });
+        sync_params(positions.as_deref());
+        let (template, params) = match checked {
+            Ok(checked) => checked,
+            Err(error) => return throw(&error),
+        };
+        let template = bytes(&template);
+        if !set_path_params(&route, params, &template) {
+            return;
+        }
+        let handle = route.object().map(|object| object.handle);
+        let registered = state(|state| {
             let registered = state.router.insert(&method_refs, &path_text, ());
             if let (Ok(id), Some(handle)) = (&registered, handle) {
                 state.ids.insert(handle, *id);
             }
-            (registered.map(|_| ()), state.recorded(before))
+            registered
         });
-        sync_params(positions.as_deref());
         if let Err(error) = registered {
             return throw(&error);
         }
-        let template = bytes(&template);
         store(&methods, &template, &route);
-        set_path_params(&route, params, &template);
     });
 }
 
@@ -553,10 +564,24 @@ extern "C" fn add_route_alias(ex: &mut ExecuteData, _: &mut Zval) {
         let path_text = text(&path);
         let method_texts: Vec<Cow<'_, str>> = methods.iter().map(|m| text(m)).collect();
         let method_refs: Vec<&str> = method_texts.iter().map(AsRef::as_ref).collect();
-        let (template, params) = Router::<()>::template(&path_text);
-        let handle = route.object().map(|object| object.handle);
-        let (registered, positions) = state(|state| {
+        // As Router.php: the checks (and the positions they record), the route's
+        // setPathParam() calls, then the alias stored.
+        let (checked, positions) = state(|state| {
             let before = state.router.positions().len();
+            let checked = state.router.check_alias(&method_refs, &path_text);
+            (checked, state.recorded(before))
+        });
+        sync_params(positions.as_deref());
+        let (template, params) = match checked {
+            Ok(checked) => checked,
+            Err(error) => return throw(&error),
+        };
+        let template = bytes(&template);
+        if !set_path_params(&route, params, &template) {
+            return;
+        }
+        let handle = route.object().map(|object| object.handle);
+        let registered = state(|state| {
             // A route aliased before (or without) being added gets an id of its own.
             let id = match handle.and_then(|handle| state.ids.get(&handle).copied()) {
                 Some(id) => id,
@@ -568,16 +593,12 @@ extern "C" fn add_route_alias(ex: &mut ExecuteData, _: &mut Zval) {
                     id
                 }
             };
-            let registered = state.router.alias(id, &method_refs, &path_text);
-            (registered, state.recorded(before))
+            state.router.alias(id, &method_refs, &path_text)
         });
-        sync_params(positions.as_deref());
         if let Err(error) = registered {
             return throw(&error);
         }
-        let template = bytes(&template);
         store(&methods, &template, &route);
-        set_path_params(&route, params, &template);
     });
 }
 
@@ -600,7 +621,8 @@ fn store(methods: &[Vec<u8>], template: &[u8], route: &Zval) {
 
 /// `$route->setPathParam($key, $index, $template)` for each param, as `Router.php` calls it.
 /// The key is the one PHP's `$params` array holds: an integer for a canonical decimal name.
-fn set_path_params(route: &Zval, params: impl IntoIterator<Item = (String, usize)>, template: &[u8]) {
+/// `false` once one has thrown.
+fn set_path_params(route: &Zval, params: impl IntoIterator<Item = (String, usize)>, template: &[u8]) -> bool {
     let template = engine::string(template);
     for (name, index) in params {
         let name = bytes(&name);
@@ -614,9 +636,10 @@ fn set_path_params(route: &Zval, params: impl IntoIterator<Item = (String, usize
         if call_method_cached(route, &SET_PATH_PARAM, &SET_PATH_PARAM_CACHE, &[key, position, template.shallow_clone()])
             .is_none()
         {
-            return;
+            return false;
         }
     }
+    true
 }
 
 /// `setWildcard(?Route $route): void`.
