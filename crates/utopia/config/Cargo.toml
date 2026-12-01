@@ -1,0 +1,18 @@
+[package]
+name = "utopia-config"
+description = "Typed application configuration: a struct loaded from environment variables and YAML files, each field checked by a Utopia validator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The value model, and yaml_parse(): a file reads as it does in utopia-php/config.
+php-std.workspace = true
+utopia-config-derive.workspace = true
+utopia-validators.workspace = true
+
+[package.metadata.utopia]
+category = "platform"
