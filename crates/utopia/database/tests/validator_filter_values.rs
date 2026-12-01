@@ -162,6 +162,24 @@ fn having_logical_values_given_as_an_object_are_refused() {
     }
 }
 
+/// Having.php: an aggregate alias is compared with a list of values, at the
+/// top level or inside an and() or or().
+#[test]
+fn having_alias_values_given_as_an_object_are_refused() {
+    let having = Having::default();
+    having.set_filter(Some(std::sync::Arc::new(validator(true))));
+    let total = Query::sum("price", "total");
+    having.set_aggregations(&[&total]);
+    let keyed = r#"{"method":"greaterThan","attribute":"total","values":{"x":10}}"#;
+    let grouped =
+        format!(r#"{{"method":"or","values":[{keyed},{{"method":"lessThan","attribute":"total","values":[1]}}]}}"#);
+    for json in [keyed, grouped.as_str()] {
+        let condition = Query::parse(json, false).unwrap();
+        assert!(!having.check(&Query::having([condition])), "{json}");
+        assert_eq!(having.description(), "GreaterThan query values must be a list");
+    }
+}
+
 fn list_of(value: utopia_query::Value) -> utopia_query::Array {
     let mut array = utopia_query::Array::new();
     array.push(value).unwrap();

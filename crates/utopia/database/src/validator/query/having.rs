@@ -189,6 +189,9 @@ impl Having {
             return self.fail(format!("Aggregate alias \"{alias}\" cannot be compared with {}", method.as_str()));
         }
         let values = condition.values();
+        if !values.is_list() {
+            return self.fail(format!("{} query values must be a list", ucfirst(method.as_str())));
+        }
         if EXTREMA.contains(aggregate) {
             let compared = utopia_query::Query::new(method, attribute.clone(), values.clone(), "");
             return self.is_valid_filter(&compared, filter);
