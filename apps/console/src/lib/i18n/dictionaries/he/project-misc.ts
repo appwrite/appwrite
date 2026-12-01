@@ -3380,6 +3380,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'התוכנית שלכם כוללת',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     'ימים של היסטוריית שימוש. בחרו טווח תאריכים קצר יותר או שדרגו לשמירה ארוכה יותר.',
+  'Too much data for this interval': 'יותר מדי נתונים למרווח הזה',
+  'Choose a coarser interval or a shorter date range.':
+    'בחרו מרווח גס יותר או טווח תאריכים קצר יותר.',
+  'Too many resources to chart': 'יותר מדי משאבים להצגה בתרשים',
+  'This chart sums more resources per interval than one usage read returns.':
+    'התרשים הזה מסכם יותר משאבים בכל מרווח ממה שקריאת שימוש אחת מחזירה.',
+  'Too many usage requests': 'יותר מדי בקשות שימוש',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'קריאות השימוש בפרויקט הזה מוגבלות בקצב. נסו שוב בעוד דקה.',
   'days of usage history. Use a shorter range or upgrade for more.':
     'ימים של היסטוריית שימוש. השתמשו בטווח קצר יותר או שדרגו לעוד.',
   'Use shorter range': 'טווח קצר יותר',
