@@ -46,6 +46,8 @@ async function mockApi(
     organizationAgoMs?: number
     /** Onboarding picked in Debug → Onboarding; the sign-up flow by default. */
     variant?: 'current' | 'signup'
+    /** Claims that fail with a 500 before Cloud answers (a transient error). */
+    failingClaims?: number
   },
 ) {
   const baseURL = String(test.info().project.use.baseURL)
@@ -122,6 +124,7 @@ async function mockApi(
   const credits = (options.rewards ?? []).map((id) => `onboarding-${id}`)
   /** Every claim the console sent, in order. */
   const claims: string[] = []
+  let failingClaims = options.failingClaims ?? 0
 
   // Community cards open in a new tab; keep those off the network.
   await page
@@ -168,6 +171,10 @@ async function mockApi(
     if (path === '/account/rewards' && method === 'POST') {
       const body = request.postDataJSON()
       claims.push(body.rewardId)
+      if (failingClaims > 0) {
+        failingClaims -= 1
+        return failure(500, 'general_unknown')
+      }
       const couponId = `onboarding-${body.rewardId}`
       if (credits.includes(couponId)) {
         return failure(409, 'reward_already_claimed')
@@ -407,6 +414,55 @@ test('with the current onboarding picked, a new account stays on the console', a
   await page.goto('/onboarding')
   await expect(page).not.toHaveURL(/\/onboarding/)
   expect(api.onboarding()).toEqual({})
+})
+
+test('a claim that fails for a transient reason is retried', async ({
+  page,
+}) => {
+  const api = await mockApi(page, { createdAgoMs: 60_000, failingClaims: 1 })
+
+  await page.goto('/onboarding')
+  const github = page.getByRole('link', { name: /Star us on GitHub/ })
+  const popup = page.waitForEvent('popup')
+  await github.click()
+  await (await popup).close()
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'))
+    window.dispatchEvent(new Event('focus'))
+  })
+
+  // The first claim fails; the retry lands without leaving the step.
+  await expect(page.getByText('$2 of $10 in credits earned.')).toBeVisible()
+  expect(api.claims).toEqual(['github', 'github'])
+})
+
+test('finishing a simulation returns to the console, even for a new account', async ({
+  page,
+}) => {
+  await mockApi(page, { createdAgoMs: 60_000 })
+  await page.addInitScript(() => {
+    const now = new Date().toISOString()
+    localStorage.setItem(
+      'debug:onboardingSimulation',
+      JSON.stringify({
+        prefs: {
+          startedAt: now,
+          step: 'connect',
+          projectId: 'demo-storefront',
+          path: 'agent',
+        },
+        scenario: { hasProjects: true, agentConnected: false },
+        createdProjects: [],
+        rewards: [],
+      }),
+    )
+  })
+
+  await page.goto(`/onboarding?org=${ORGANIZATION_ID}&step=connect`)
+  await page.getByRole('button', { name: 'Get started' }).click()
+
+  // The account itself is new, but a finished simulation leaves the flow.
+  await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}$`))
 })
 
 test('the SDK path follows the SDK picked', async ({ page }) => {

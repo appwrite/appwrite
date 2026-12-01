@@ -1,6 +1,7 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { ensureConsoleAccountQueryData } from '@/lib/react-query/hooks/auth'
 import { shouldOpenOnboarding, ONBOARDING_PATH } from '@/lib/onboarding/flow'
+import { isOnboardingSimulationActive } from '@/lib/onboarding/simulation'
 import { readOnboardingVariant } from '@/lib/onboarding/variant'
 import {
   organizationOverviewProjectsParamsFromUrl,
@@ -18,6 +19,9 @@ export const Route = createFileRoute('/_public/organizations/$orgId/')({
     // The sign-up flow runs only where Debug → Onboarding picked it.
     const variant = readOnboardingVariant()
     if (variant !== 'signup') return
+    // A simulation previews the flow; leaving it returns to the console
+    // instead of sending a new account back into /onboarding.
+    if (isOnboardingSimulationActive()) return
     const account = await ensureConsoleAccountQueryData(context.queryClient)
     if (shouldOpenOnboarding(account, variant)) {
       throw redirect({

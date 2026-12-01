@@ -173,11 +173,18 @@ function isRewardRefusal(error: unknown): boolean {
   )
 }
 
+/** Tries per reward when the claim fails for a transient reason. */
+const ONBOARDING_REWARD_CLAIM_ATTEMPTS = 3
+
+/** Wait before a retry, multiplied by the failures so far. */
+const ONBOARDING_REWARD_RETRY_DELAY_MS = 2_000
+
 /**
  * Credits for the welcome step: which rewards the organization holds, and a
- * claim for every `earned` one it does not, once per page visit. Cloud
- * decides; a refusal hides the offer, and a reward claimed earlier (409)
- * counts as claimed. A simulation records claims in the browser instead.
+ * claim for every `earned` one it does not. Cloud decides; a refusal hides
+ * the offer, a reward claimed earlier (409) counts as claimed, and a
+ * transient failure retries a few times while the step is open. A
+ * simulation records claims in the browser instead.
  */
 export function useOnboardingRewards({
   account,
@@ -202,7 +209,17 @@ export function useOnboardingRewards({
   const [refused, setRefused] = useState(false)
   /** Claimed on this visit, kept apart from refetches still in flight. */
   const [claimedNow, setClaimedNow] = useState<OnboardingRewardId[]>([])
+  /** Claims in flight or settled; a transient failure takes its id back out. */
   const attemptedRef = useRef(new Set<OnboardingRewardId>())
+  /** Transient failures per reward, so a claim retries a few times at most. */
+  const failuresRef = useRef(new Map<OnboardingRewardId, number>())
+  /** Bumped to run the claim effect again after a transient failure. */
+  const [retry, setRetry] = useState(0)
+  const retryTimersRef = useRef<number[]>([])
+  useEffect(() => {
+    const timers = retryTimersRef.current
+    return () => timers.forEach((timer) => window.clearTimeout(timer))
+  }, [])
 
   const organizationQuery = useQuery({
     ...organizationQueryOptions(orgId),
@@ -240,7 +257,12 @@ export function useOnboardingRewards({
       )
     }
     for (const rewardId of earned) {
-      if (claimed.includes(rewardId) || attemptedRef.current.has(rewardId)) {
+      if (
+        claimed.includes(rewardId) ||
+        attemptedRef.current.has(rewardId) ||
+        (failuresRef.current.get(rewardId) ?? 0) >=
+          ONBOARDING_REWARD_CLAIM_ATTEMPTS
+      ) {
         continue
       }
       attemptedRef.current.add(rewardId)
@@ -273,12 +295,24 @@ export function useOnboardingRewards({
           } else if (isRewardRefusal(error)) {
             setRefused(true)
           } else {
-            // Left unclaimed; the next visit to the step tries again.
+            // Transient (network, 5xx): try again shortly while the step is
+            // open, backing off, then leave it for the next visit.
             console.error('[onboarding] failed to claim reward', error)
+            attemptedRef.current.delete(rewardId)
+            const failures = (failuresRef.current.get(rewardId) ?? 0) + 1
+            failuresRef.current.set(rewardId, failures)
+            if (failures < ONBOARDING_REWARD_CLAIM_ATTEMPTS) {
+              retryTimersRef.current.push(
+                window.setTimeout(
+                  () => setRetry((count) => count + 1),
+                  ONBOARDING_REWARD_RETRY_DELAY_MS * failures,
+                ),
+              )
+            }
           }
         })
     }
-  }, [claimed, earned, eligible, orgId, queryClient, ready, simulated])
+  }, [claimed, earned, eligible, orgId, queryClient, ready, retry, simulated])
 
   return { eligible, ready, claimed }
 }
