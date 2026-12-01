@@ -99,6 +99,7 @@ export function MessagingSection({
         description={MESSAGING_MESSAGES_DESCRIPTION}
         unitLabel="messages"
         chartGradientId="usage-messaging-messages-gradient"
+        monitorMetric="messages.sent"
         total={sumUsageChartPoints(messagesPoints)}
         changePercent={messagesQuery.data?.changePercent ?? 0}
         chartPoints={messagesPoints}
@@ -116,6 +117,7 @@ export function MessagingSection({
 
       <UsageTimeSeriesChartCard
         title="Topics"
+        monitorMetric="topics"
         description={MESSAGING_TOPICS_DESCRIPTION}
         unitLabel="topics"
         chartGradientId="usage-messaging-topics-gradient"
@@ -139,6 +141,7 @@ export function MessagingSection({
         description={MESSAGING_SMS_DESCRIPTION}
         unitLabel="messages"
         chartGradientId="usage-messaging-sms-gradient"
+        monitorMetric="messages.sms.sent"
         total={sumUsageChartPoints(smsPoints)}
         changePercent={smsQuery.data?.changePercent ?? 0}
         chartPoints={smsPoints}
