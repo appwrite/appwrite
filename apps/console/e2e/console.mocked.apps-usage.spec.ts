@@ -98,8 +98,11 @@ type AppInstalls = { id: string; users: number; installations: number }
 
 type GaugeRequest = {
   metrics: string[]
+  startAt: string
   endAt: string
   resourceIds: string[]
+  /** Bucket times the response held. */
+  times: string[]
 }
 
 /**
@@ -166,8 +169,10 @@ function gaugeRows(
   return {
     request: {
       metrics,
+      startAt: param('startAt')[0]!,
       endAt: param('endAt')[0]!,
       resourceIds,
+      times: [...new Set(page.map((row) => String(row.point.time)))],
     } satisfies GaugeRequest,
     body: {
       interval,
@@ -362,10 +367,10 @@ test.describe('apps usage (mocked API)', () => {
     expect(new Set(endAts).size).toBeGreaterThan(1)
   })
 
-  test('keeps the current hour right past the page cap', async ({ page }) => {
-    // 2,000 apps fit two hourly buckets per page, so a day needs more pages
-    // than the cap. The newest hour doubles, so a stale value would read 6K.
-    await mockAppwriteApi(page, apps(2000), 2)
+  test('reads every hour when a day needs many pages', async ({ page }) => {
+    // 2,000 apps fit two hourly buckets per page, so a day takes a dozen
+    // reads. The newest hour doubles, so a stale value would read 6K.
+    const gaugeRequests = await mockAppwriteApi(page, apps(2000), 2)
     await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
       waitUntil: 'domcontentloaded',
     })
@@ -373,6 +378,20 @@ test.describe('apps usage (mocked API)', () => {
     await expect(cardHeader(page, 'Installs')).toContainText(/^Installs12K\D/, {
       timeout: 30_000,
     })
+    // Only the current day's reads: the previous day's newest hour is the
+    // same bucket as the current day's oldest.
+    const users = gaugeRequests.filter((request) =>
+      request.metrics.includes('apps.users'),
+    )
+    const current = users.filter(
+      (request) => request.startAt === users[0]!.startAt,
+    )
+    const firstHour = new Date(
+      Math.floor(Date.parse(users[0]!.startAt) / HOUR) * HOUR,
+    ).toISOString()
+    expect(current.some((request) => request.times.includes(firstHour))).toBe(
+      true,
+    )
   })
 
   test("shows only its own app's installs in the app drawer", async ({
