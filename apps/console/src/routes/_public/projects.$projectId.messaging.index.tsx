@@ -24,11 +24,12 @@ export const Route = createFileRoute('/_public/projects/$projectId/messaging/')(
 
       // Same first pages the Messages, Topics and Providers tabs open on, so
       // the overview and those tabs share one request each.
-      await Promise.all([
-        queryClient.ensureQueryData(messagesQueryOptions(projectId)),
-        queryClient.ensureQueryData(topicsQueryOptions(projectId)),
-        queryClient.ensureQueryData(providersQueryOptions(projectId)),
-      ])
+      const recentMessages = queryClient.ensureQueryData(
+        messagesQueryOptions(projectId),
+      )
+      void queryClient.prefetchQuery(topicsQueryOptions(projectId))
+      void queryClient.prefetchQuery(providersQueryOptions(projectId))
+      await recentMessages
 
       // Usage fills in after navigation, so a slow usage API never delays the
       // overview.
