@@ -1658,6 +1658,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'Realtime 使用量を読み込めませんでした',
   "Couldn't load storage usage": 'ストレージ使用量を読み込めませんでした',
   "Couldn't load webhooks usage": 'Webhook 使用量を読み込めませんでした',
+  installs: 'インストール',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load installs": 'インストール数を読み込めませんでした',
+  "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  'OAuth2 apps registered in your project.': 'プロジェクトに登録されている OAuth2 アプリです。',
+  'Installs and registered apps for your OAuth2 server.':
+    'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
   Conversations: '会話',
   'Tool calls': 'ツール呼び出し',
@@ -1735,6 +1745,76 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'プロジェクト内のメッセージングトピック。トピックはブロードキャストとターゲット通知用にサブスクライバーをグループ化します。',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
+  '24h': '24時間',
+  'Delivery rate': '配信率',
+  'Deliveries': '配信',
+  'No messages sent yet': '送信されたメッセージはまだありません',
+  "Couldn't load sent messages": '送信メッセージを読み込めませんでした',
+  'No failed deliveries': '配信の失敗はありません',
+  "Couldn't load failed deliveries": '失敗した配信を読み込めませんでした',
+  "Couldn't load deliveries": '配信を読み込めませんでした',
+  'View providers': 'プロバイダーを表示',
+  'No provider sent anything in the last 24 hours':
+    '過去 24 時間に送信したプロバイダーはありません',
+  'Recent messages': '最近のメッセージ',
+  'Last 24 hours, all {service} providers':
+    '過去 24 時間、すべての {service} プロバイダー',
+  'Failed messages': '失敗したメッセージ',
+  'Top messages': '上位のメッセージ',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    '選択した期間にターゲットへ届かなかった配信です。プロバイダーのエラー、無効なアドレス、期限切れのプッシュトークンなどが含まれます。',
+  'Sending': '送信中',
+  'so far': 'これまで',
+  'Scheduled delivery': '予約配信',
+  'This message goes out on {date}.': 'このメッセージは {date} に送信されます。',
+  'This message is scheduled.': 'このメッセージは予約済みです。',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    '日時を変更するか、予約をキャンセルして下書きに戻せます。',
+  'What the providers returned for the deliveries that failed.':
+    '失敗した配信についてプロバイダーが返したエラーです。',
+  'Waiting for the first deliveries': '最初の配信を待っています',
+  'No deliveries recorded for this message': 'このメッセージの配信は記録されていません',
+  'Past usage retention': '使用状況の保持期間外',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'このメッセージは {days} 日以上前に送信されました。ご利用のプランが使用状況を保持する期間を過ぎています。',
+  '{from} to {to}': '{from} 〜 {to}',
+  'Per minute': '1 分ごと',
+  'Per 15 minutes': '15 分ごと',
+  'Per hour': '1 時間ごと',
+  'Per day': '1 日ごと',
+  'Push notification': 'プッシュ通知',
+  'No subject': '件名なし',
+  'No title': 'タイトルなし',
+  'CC': 'CC',
+  'BCC': 'BCC',
+  'HTML': 'HTML',
+  'Plain text': 'プレーンテキスト',
+  'Custom data': 'カスタムデータ',
+  'Content available': 'Content available',
+  '1 character': '1 文字',
+  '{count} characters': '{count} 文字',
+  'No recipients': '受信者なし',
+  'This message has no topics, users or targets.':
+    'このメッセージにはトピック、ユーザー、ターゲットがありません。',
+  '1 topic': '1 件のトピック',
+  '{count} topics': '{count} 件のトピック',
+  '1 user': '1 人のユーザー',
+  '{count} users': '{count} 人のユーザー',
+  '1 target': '1 件のターゲット',
+  '{count} targets': '{count} 件のターゲット',
+  '1 subscriber': '1 件の購読者',
+  '{count} subscribers': '{count} 件の購読者',
+  'No provider data': 'プロバイダーのデータはありません',
+  'Push device': 'プッシュデバイス',
+  'Subscribed': '登録日時',
+    'Messages that reached the most targets during the selected period.':
+    '選択した期間に最も多くのターゲットへ届いたメッセージです。',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    '選択した期間のチャネル別の配信と、ターゲットに届いた割合です。',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    '選択した期間のプロバイダーサービス別の配信です。同じサービスのプロバイダーはまとめてカウントされます。',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'ユーザーがメッセージングのターゲットとして登録したメールアドレス、電話番号、プッシュデバイスです。',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     '選択期間中に正常に配信された Webhook イベント。エンドポイントに送信された各 HTTP リクエストが 1 イベントとしてカウントされます。',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -3434,6 +3514,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'ご利用中のプランには',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     '日分の利用履歴が含まれます。短い期間を選択するか、プランをアップグレードしてより長い保持期間をご利用ください。',
+  'Too much data for this interval': 'この間隔ではデータが多すぎます',
+  'Choose a coarser interval or a shorter date range.':
+    'より粗い間隔か、より短い期間を選択してください。',
+  'Too many resources to chart': 'グラフにするリソースが多すぎます',
+  'This chart sums more resources per interval than one usage read returns.':
+    'このグラフは、1 回の使用状況の読み取りで返される数より多いリソースを間隔ごとに合計します。',
+  'Too many usage requests': '使用状況のリクエストが多すぎます',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'このプロジェクトの使用状況の読み取りはレート制限されています。1 分後にもう一度お試しください。',
   'days of usage history. Use a shorter range or upgrade for more.':
     '日分の利用履歴が含まれます。短い期間を選ぶか、アップグレードで延長できます。',
   'Use shorter range': '期間を短くする',
@@ -4143,6 +4232,30 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Checks run every few minutes, so this monitor is not being evaluated.':
     'チェックは数分ごとに実行されるため、このモニターは評価されていません。',
   'Create monitor': 'モニターを作成',
+  'Create monitor above {value}': '{value} を超えたら通知するモニターを作成',
+  'Add monitor threshold': 'モニターのしきい値を追加',
+  'Alert above {value}': '{value} を超えたら通知',
+  'per minute': '（1分あたり）',
+  'per 15 minutes': '（15分あたり）',
+  'per hour': '（1時間あたり）',
+  'per day': '（1日あたり）',
+  'New monitor': '新しいモニター',
+  'Realtime messages sent': 'Realtime 送信メッセージ',
+  'Block this country': 'この国をブロック',
+  'Allow only this country': 'この国のみ許可',
+  'Block this IP': 'この IP をブロック',
+  'Add threshold here': 'ここにしきい値を追加',
+  'Custom monitor': 'カスタムモニター',
+  'Create a monitor for this site': 'このサイトのモニターを作成',
+  'Create a monitor for this function': 'この関数のモニターを作成',
+  'Add a domain to check its uptime.': '稼働状況を確認するにはドメインを追加してください。',
+  'Uptime': '稼働状況',
+  'Execution spike': '実行数の急増',
+  'Compute usage': 'コンピュート使用量',
+  'Executions in an hour pass a limit.': '1時間の実行数が上限を超えたとき。',
+  'GB-hours in a day pass a limit.': '1日の GB 時間が上限を超えたとき。',
+  'Deployments and builds grow past a size.': 'デプロイとビルドが一定のサイズを超えたとき。',
+  'Checks the site responds every minute.': 'サイトが応答するかを1分ごとに確認します。',
   'Delete monitor': 'モニターを削除',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'モニターが発生したすべての記録: 発生時刻、しきい値をどれだけ超えたか、回復した時刻。',

@@ -697,12 +697,17 @@ export const heSitesDictionary: Record<string, string> = {
   'Checked from {n} regions': 'נבדק מ-{n} אזורים',
   'Tracked pageviews and events are billed as analytics usage, which adds up quickly on a high-traffic site.':
     'צפיות בדפים ואירועים שנמדדים מחויבים כשימוש באנליטיקה, והעלות מצטברת מהר באתר עם תנועה גבוהה.',
-  'If your site sets a Content-Security-Policy, in a header or a <meta> tag, add these sources. Otherwise the browser blocks the tracker and no data is recorded.':
-    'אם האתר שלכם מגדיר Content-Security-Policy, בכותרת או בתגית <meta>, הוסיפו את המקורות האלה. אחרת הדפדפן חוסם את סקריפט המעקב ולא נאספים נתונים.',
   'Enable analytics': 'הפעלת אנליטיקה',
   'Production domains only. Preview deployments are not tracked.':
     'דומיינים של סביבת הייצור בלבד. פריסות תצוגה מקדימה אינן נמדדות.',
   'Failed to enable analytics': 'הפעלת האנליטיקה נכשלה',
+  'Creates a property for this site and adds the tracker to its production pages.':
+    'יוצר נכס אנליטיקה לאתר הזה ומוסיף את סקריפט המעקב לדפים בדומיינים של סביבת הייצור.',
+  'Pageviews and events are billed as analytics usage.':
+    'צפיות בדפים ואירועים מחויבים כשימוש באנליטיקה.',
+  "You don't have permission to enable analytics on this site.":
+    'אין לכם הרשאה להפעיל אנליטיקה באתר הזה.',
+  'Analytics enabled': 'האנליטיקה הופעלה',
 
   // Preview domain settings card (sites and functions)
   'Preview domain': 'דומיין לתצוגות מקדימות',

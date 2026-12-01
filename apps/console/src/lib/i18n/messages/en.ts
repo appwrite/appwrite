@@ -293,8 +293,8 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Breaking',
-      announcementText: "We're thrilled to announce Appwrite 2.0",
+      announcementNew: 'Init 5',
+      announcementText: 'Introducing Appwrite Videos',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
       heroDescriptionLineOne:

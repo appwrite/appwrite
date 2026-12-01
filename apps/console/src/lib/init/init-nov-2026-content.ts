@@ -1,4 +1,10 @@
-import { BarChart3, BellRing, GitPullRequest, Video } from 'lucide-react'
+import {
+  BarChart3,
+  BellRing,
+  GitPullRequest,
+  Table2,
+  Video,
+} from 'lucide-react'
 import type {
   LaunchEventDay,
   LaunchEventPrizes,
@@ -52,8 +58,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         id: 'init5-day1-announce',
         typeLabel: 'Blog',
         title: 'Introducing Appwrite Analytics',
-        href: '/init',
-        actionLabel: 'Coming soon',
+        href: '/blog/post/introducing-appwrite-analytics',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day1-product',
@@ -98,8 +104,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         id: 'init5-day2-announce',
         typeLabel: 'Blog',
         title: 'Introducing Appwrite Videos',
-        href: '/init',
-        actionLabel: 'Coming soon',
+        href: '/blog/post/introducing-appwrite-videos',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day2-product',
@@ -107,6 +113,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Appwrite Videos',
         href: '/products/videos',
         actionLabel: 'View product',
+      },
+      {
+        id: 'init5-day2-docs',
+        typeLabel: 'Docs',
+        title: 'Appwrite Videos documentation',
+        href: '/docs/products/videos',
+        actionLabel: 'Visit docs',
       },
     ],
   },
@@ -261,6 +274,46 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
       },
     ],
   },
+  {
+    // A surprise after the week: off the page until day 5, locked that day.
+    day: 6,
+    label: 'One more thing',
+    surprise: true,
+    dateLabel: 'DECEMBER 5',
+    weekdayLabel: 'SATURDAY, DECEMBER 5',
+    title: "What's next for TablesDB",
+    description: 'Joins, aggregates and grouping, all in one query.',
+    longDescription:
+      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB.',
+    icon: Table2,
+    visual: {
+      mockVisualId: 'tablesdb',
+      imageAlt:
+        'More from your tables: orders joined to customers and grouped by country, with order counts and revenue, from one TablesDB query',
+    },
+    sessionCount: 0,
+    headerNavCta: {
+      label: 'Explore TablesDB',
+      href: '/docs/products/databases/tablesdb',
+      external: false,
+    },
+    resources: [
+      {
+        id: 'init5-day6-announce',
+        typeLabel: 'Blog',
+        title: "What's next for TablesDB",
+        href: '/init',
+        actionLabel: 'Coming soon',
+      },
+      {
+        id: 'init5-day6-docs',
+        typeLabel: 'Docs',
+        title: 'TablesDB documentation',
+        href: '/docs/products/databases/tablesdb',
+        actionLabel: 'Visit docs',
+      },
+    ],
+  },
 ]
 
 /**
@@ -273,7 +326,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 1,
     platform: 'discord',
     title: 'Appwrite Analytics launch event',
-    startsAt: '2026-11-30T09:00:00-08:00',
+    startsAt: '2026-11-30T08:00:00-08:00',
     isLive: true,
     href: INIT_DISCORD_EVENT_HREFS[1],
   },
@@ -282,7 +335,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 2,
     platform: 'discord',
     title: 'Appwrite Videos launch event',
-    startsAt: '2026-12-01T09:00:00-08:00',
+    startsAt: '2026-12-01T08:00:00-08:00',
     isLive: true,
     href: INIT_DISCORD_EVENT_HREFS[2],
   },
@@ -291,7 +344,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 3,
     platform: 'discord',
     title: 'Appwrite Zero launch event',
-    startsAt: '2026-12-02T09:00:00-08:00',
+    startsAt: '2026-12-02T08:00:00-08:00',
     isLive: true,
     href: INIT_DISCORD_EVENT_HREFS[3],
   },
@@ -300,7 +353,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 4,
     platform: 'discord',
     title: 'Appwrite Monitors & Appwrite Beep launch event',
-    startsAt: '2026-12-03T09:00:00-08:00',
+    startsAt: '2026-12-03T08:00:00-08:00',
     isLive: true,
     href: INIT_DISCORD_EVENT_HREFS[4],
   },
@@ -309,7 +362,7 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 5,
     platform: 'discord',
     title: 'Appwrite Reviews launch, plus the finale',
-    startsAt: '2026-12-04T09:00:00-08:00',
+    startsAt: '2026-12-04T08:00:00-08:00',
     isLive: true,
     href: INIT_DISCORD_EVENT_HREFS[5],
   },

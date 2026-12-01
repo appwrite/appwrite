@@ -59,7 +59,11 @@ export type ConsoleProfileFeatures = {
   databaseSpecifications: boolean
   /** Native MongoDB databases via the `mongo` SDK service. */
   nativeDbsMongo: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Videos product (transcoding, renditions, subtitles, HLS/DASH playback) via the `videos` SDK service. */
+  /**
+   * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
+   * via the `videos` SDK service. Generally available on Cloud; off on
+   * self-hosted.
+   */
   videos: boolean
   /** Internal only, switched on from the debug menu. A project without a Git installation reuses the GitHub organization installations of the organization's other projects. */
   gitInstallationReuse: boolean
@@ -107,7 +111,10 @@ export type ConsoleProfileFeatures = {
    * instead of 404ing. Preview-only: keep off for public deployments.
    */
   blogDrafts: boolean
-  /** Product analytics: tracked properties, visitor stats, and per-event metrics */
+  /**
+   * Product analytics: tracked properties, visitor stats, and per-event
+   * metrics. Generally available on Cloud; off on self-hosted.
+   */
   analytics: boolean
   /** Appwrite push messaging provider (create wizard and its QoS/expiry settings). */
   appwritePush: boolean
@@ -215,7 +222,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databasePitrRestore: false,
       databaseSpecifications: true,
       nativeDbsMongo: false,
-      videos: false,
+      videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
       reviews: false,
@@ -227,8 +234,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       affiliates: true,
       cookieBanner: true,
       blogDrafts: false,
-      // Off until launch; enable from Debug → Feature flags.
-      analytics: false,
+      analytics: true,
       appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,

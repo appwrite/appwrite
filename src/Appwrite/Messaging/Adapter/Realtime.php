@@ -1114,7 +1114,7 @@ class Realtime extends MessagingAdapter
      * @return array
      * @throws \Exception
      */
-    public static function fromPayload(string $event, Document $payload, ?Document $project = null, ?Document $database = null, ?Document $collection = null, ?Document $bucket = null, ?string $userId = null): array
+    public static function fromPayload(string $event, Document $payload, ?Document $project = null, ?Document $database = null, ?Document $collection = null, ?Document $bucket = null, ?string $userId = null, ?string $teamId = null, ?string $membershipId = null): array
     {
         $channels = [];
         $roles = [];
@@ -1185,24 +1185,41 @@ class Realtime extends MessagingAdapter
                 }
                 break;
             case 'teams':
-                if ($parts[2] === 'memberships') {
-                    $permissionsChanged = $parts[4] ?? false;
+                // Team and membership ids may contain dots, so they cannot be read from the
+                // split event name without truncating at the first dot (authorizing on another
+                // team's role). Take the id from the event params or the payload, accepting it
+                // only when the event name actually starts with it; fall back to parts[1].
+                $eventTeamId = self::idFromEvent($event, 'teams.', [
+                    $teamId,
+                    $payload->getAttribute('teamId'),
+                    $payload->getId(),
+                ]) ?? ($parts[1] ?? '');
+                $teamSuffix = self::suffixAfter($event, 'teams.' . $eventTeamId . '.', \array_slice($parts, 2));
+                $membershipSuffix = [];
+                if (($teamSuffix[0] ?? '') === 'memberships') {
+                    $teamRest = \implode('.', $teamSuffix);
+                    $eventMembershipId = self::idFromEvent($teamRest, 'memberships.', [
+                        $membershipId,
+                        $payload->getId(),
+                    ]) ?? ($teamSuffix[1] ?? '');
+                    $membershipSuffix = self::suffixAfter($teamRest, 'memberships.' . $eventMembershipId . '.', \array_slice($teamSuffix, 2));
+                    $permissionsChanged = $membershipSuffix[0] ?? false;
                     $channels[] = 'memberships';
-                    $channels[] = 'memberships.' . $parts[3];
+                    $channels[] = 'memberships.' . $eventMembershipId;
                 } else {
-                    $permissionsChanged = $parts[2] === 'create';
+                    $permissionsChanged = ($teamSuffix[0] ?? '') === 'create';
                     $channels[] = 'teams';
-                    $channels[] = 'teams.' . $parts[1];
+                    $channels[] = 'teams.' . $eventTeamId;
                 }
-                $roles = [Role::team(Id::custom($parts[1]))->toString()];
+                $roles = [Role::team(Id::custom($eventTeamId))->toString()];
                 // permissionsChanged makes the worker re-subscribe the member's connections with
                 // their current roles before matching, so after a delete team:{teamId} is no
                 // longer in the subscription tree for them. Address the delete to their user
                 // role too so they still receive it; teammates match the team role.
-                if ($parts[2] === 'memberships' && ($parts[4] ?? '') === 'delete') {
-                    $userId = $payload->getAttribute('userId', '');
-                    if (\is_string($userId) && $userId !== '') {
-                        $roles[] = Role::user(Id::custom($userId))->toString();
+                if (($teamSuffix[0] ?? '') === 'memberships' && ($membershipSuffix[0] ?? '') === 'delete') {
+                    $memberUserId = $payload->getAttribute('userId', '');
+                    if (\is_string($memberUserId) && $memberUserId !== '') {
+                        $roles[] = Role::user(Id::custom($memberUserId))->toString();
                     }
                 }
                 break;
@@ -1375,9 +1392,10 @@ class Realtime extends MessagingAdapter
                 $parentIsResource = $segCount >= 2 && \in_array($segments[$segCount - 2], self::RESOURCE_LEAF_NAMES, true);
                 // An account channel's id (the userId) may span several segments when it holds
                 // dots, pushing `account` out of the leaf/parent window; it is still suffixable.
-                $isAccountChannel = $segments[0] === 'account';
+                // Team and membership channels are keyed on ids that may hold dots in the same way.
+                $isIdKeyedChannel = \in_array($segments[0], ['account', 'teams', 'memberships'], true);
 
-                if ($leafIsResource || $parentIsResource || $isAccountChannel) {
+                if ($leafIsResource || $parentIsResource || $isIdKeyedChannel) {
                     $augmented[] = $channel. '.' .$action;
                 }
             }
@@ -1390,6 +1408,40 @@ class Realtime extends MessagingAdapter
             'permissionsChanged' => $permissionsChanged,
             'projectId' => $projectId,
         ];
+    }
+
+    /**
+     * Returns the first candidate id that the event name continues with after $prefix
+     * (followed by a dot or the end of the name), or null when none matches.
+     *
+     * @param array<mixed> $candidates
+     */
+    private static function idFromEvent(string $event, string $prefix, array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (!\is_string($candidate) || $candidate === '') {
+                continue;
+            }
+            $head = $prefix . $candidate;
+            if ($event === $head || \str_starts_with($event, $head . '.')) {
+                return $candidate;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * The segments of $event after $prefix, or $fallback when $event does not start with it.
+     *
+     * @param array<string> $fallback
+     * @return array<string>
+     */
+    private static function suffixAfter(string $event, string $prefix, array $fallback): array
+    {
+        return \str_starts_with($event, $prefix)
+            ? \explode('.', \substr($event, \strlen($prefix)))
+            : $fallback;
     }
 
     /**

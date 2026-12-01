@@ -15,6 +15,7 @@ import type {
 import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
 import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export type AlertPoint = { time: number; value: number }
 
@@ -210,7 +211,62 @@ function source(
     case 'avatars.screenshotsGenerated':
     case 'analytics.events':
     case 'analytics.pageviews':
+    case 'functions.executions':
+    case 'sites.executions':
+    case 'realtime.messages.sent':
+    case 'renditions.success':
+    case 'renditions.failed':
       return whole('counter')
+    case 'network.bandwidth':
+      return {
+        series: [
+          { metrics: ['network.inbound', 'network.outbound'], queries: [] },
+        ],
+        kind: 'counter',
+      }
+    case 'realtime.bandwidth':
+      return {
+        series: [
+          { metrics: ['realtime.inbound', 'realtime.outbound'], queries: [] },
+        ],
+        kind: 'counter',
+      }
+    case 'compute.mbSeconds':
+      return {
+        series: [
+          {
+            metrics: ['executions.mbSeconds', 'builds.mbSeconds'],
+            queries: [],
+          },
+        ],
+        kind: 'counter',
+      }
+    case 'functions.mbSeconds':
+    case 'sites.mbSeconds': {
+      const type = metric === 'functions.mbSeconds' ? 'functions' : 'sites'
+      return {
+        series: [
+          {
+            metrics: [
+              `${type}.executions.mbSeconds`,
+              `${type}.builds.mbSeconds`,
+            ],
+            queries: [Query.equal('resourceType', type.slice(0, -1))],
+          },
+        ],
+        kind: 'counter',
+      }
+    }
+    case 'videos.mbSeconds':
+      return {
+        series: [
+          {
+            metrics: ['executions.mbSeconds'],
+            queries: [Query.equal('resourceType', 'video')],
+          },
+        ],
+        kind: 'counter',
+      }
     case 'executions':
     case 'executions.mbSeconds':
       return resourceType === 'project'
@@ -221,6 +277,9 @@ function source(
           }
     case 'realtime.connections':
     case 'users.mau':
+    case 'topics':
+    case 'webhooks':
+    case 'videos':
       return whole('gauge')
     case 'users':
       return whole('growth')
@@ -236,6 +295,8 @@ function source(
         kind: 'counter',
       }
     case 'databases.storage':
+    case 'collections':
+    case 'documents':
       return {
         series: [
           {
@@ -247,7 +308,18 @@ function source(
         ],
         kind: 'gauge',
       }
+    case 'files.imagesTransformed':
+      return {
+        series: [
+          {
+            metrics: [metric],
+            queries: tagged(resourceType === 'project' ? 'project' : 'bucket'),
+          },
+        ],
+        kind: 'gauge',
+      }
     case 'files.storage':
+    case 'videos.storage':
       return {
         series: [{ metrics: [metric], queries: tagged('project') }],
         kind: 'gauge',
@@ -339,7 +411,7 @@ export async function fetchAlertSeries(
         }
         return from.kind === 'counter'
           ? usage.listEvents(request)
-          : usage.listGauges(request)
+          : usage.listGauges(request).then(scaleGaugeList)
       }),
     )
 

@@ -111,6 +111,12 @@ export interface VideoStreamPlayerProps {
    * player page turns them on only when the viewer can read the video.
    */
   seekPreviews?: boolean
+  /**
+   * Where keyboard shortcuts listen: the whole page (the player page and
+   * dialogs), or only while focus is in the player (a player inside a page,
+   * where Space and the arrows must keep scrolling). Follows `layout` by default.
+   */
+  shortcuts?: 'page' | 'player'
 }
 
 /** Height of the docked player strip. */
@@ -172,6 +178,7 @@ export function VideoStreamPlayer({
   controls = true,
   accentColor,
   seekPreviews,
+  shortcuts,
 }: VideoStreamPlayerProps) {
   const t = useT()
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -1112,7 +1119,7 @@ export function VideoStreamPlayer({
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
         onOpenInspector={openInspector}
-        shortcuts={embed ? 'page' : 'player'}
+        shortcuts={shortcuts ?? (embed ? 'page' : 'player')}
         pictureInPicture={!audioOnly}
         accentColor={accentColor}
         onMenuOpenChange={(open) => {
