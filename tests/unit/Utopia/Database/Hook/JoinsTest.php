@@ -319,7 +319,7 @@ final class JoinsTest extends TestCase
     /**
      * @param  Closure(): string|null  $notFound
      */
-    private function joins(?Closure $notFound = null): Joins
+    private function joins(?Closure $notFound = null, Document $collection = new Document()): Joins
     {
         return new Joins(
             dbForProject: $this->registry(),
@@ -327,7 +327,88 @@ final class JoinsTest extends TestCase
             authorization: $this->authorization,
             user: new User(),
             notFound: $notFound ?? static fn (): string => Exception::COLLECTION_NOT_FOUND,
+            collection: $collection,
         );
+    }
+
+    #[DataProvider('aliasesOfTheReadCollection')]
+    public function testJoinAliasedAsTheReadCollectionIsRefused(Query $join): void
+    {
+        try {
+            $this->joins(collection: $this->customersDocument())->rewrite(Event::DocumentFind, $this->customers(), [$join]);
+        } catch (Exception $refusal) {
+            $this->assertSame(Exception::GENERAL_QUERY_INVALID, $refusal->getType());
+            $this->assertSame(400, $refusal->getCode());
+            $this->assertStringContainsString('Pass another alias', $refusal->getMessage());
+
+            return;
+        }
+
+        $this->fail('a join aliased as the collection being read must be refused');
+    }
+
+    /**
+     * @return Iterator<string, array{Query}>
+     */
+    public static function aliasesOfTheReadCollection(): Iterator
+    {
+        yield 'explicit alias' => [Query::join('shared', 'customers', [Query::on('$id', 'customerId')])];
+        yield 'explicit alias in another case' => [Query::join('shared', 'Customers', [Query::on('$id', 'customerId')])];
+        yield 'cross join' => [Query::crossJoin('shared', 'customers')];
+    }
+
+    /**
+     * @return Iterator<string, array{Query}>
+     */
+    public static function selfJoinsOfTheReadCollection(): Iterator
+    {
+        yield 'without an alias' => [Query::parse('{"method":"join","attribute":"customers","values":["$id","=","customerId"]}')];
+        yield 'aliased as the collection' => [Query::join('customers', 'customers', [Query::on('$id', 'customerId')])];
+    }
+
+    #[DataProvider('selfJoinsOfTheReadCollection')]
+    public function testSelfJoinNamedAfterTheReadCollectionIsAllowed(Query $join): void
+    {
+        $rewritten = $this->joins(collection: $this->customersDocument())->rewrite(Event::DocumentFind, $this->customers(), [$join]);
+
+        $this->assertSame('database_1_collection_1', $rewritten[0]->getAttribute());
+    }
+
+    public function testJoinAliasedAsTheReadCollectionNamesTheTableForTablesDB(): void
+    {
+        $joins = $this->joins(notFound: static fn (): string => Exception::TABLE_NOT_FOUND, collection: $this->customersDocument());
+
+        try {
+            $joins->rewrite(Event::DocumentFind, $this->customers(), [$this->join('shared', 'customers')]);
+        } catch (Exception $refusal) {
+            $this->assertSame('Join alias "customers" is the ID of the table being queried. Pass another alias for the join.', $refusal->getMessage());
+
+            return;
+        }
+
+        $this->fail('a join aliased as the table being read must be refused');
+    }
+
+    public function testJoinAliasedAsTheRequestCollectionIsAllowedInAnotherRead(): void
+    {
+        $joins = $this->joins(collection: $this->customersDocument());
+
+        $rewritten = $joins->rewrite(Event::DocumentFind, Collection::create(id: 'database_1_collection_2'), [$this->join('owned', 'customers')]);
+
+        $this->assertSame('database_1_collection_3', $rewritten[0]->getAttribute(), 'a read of another collection, as a relationship read is, keeps the alias');
+    }
+
+    public function testJoinAliasIsNotCheckedWithoutTheRequestCollection(): void
+    {
+        $this->assertSame('database_1_collection_2', $this->rewriteJoin('shared', $this->joins())->getAttribute());
+        $rewritten = $this->joins()->rewrite(Event::DocumentFind, $this->customers(), [$this->join('shared', 'customers')]);
+
+        $this->assertSame('database_1_collection_2', $rewritten[0]->getAttribute());
+    }
+
+    private function customersDocument(): Document
+    {
+        return new Document(['$id' => 'customers', '$sequence' => '1']);
     }
 
     private function join(string $joined, string $alias = 'ord'): Query

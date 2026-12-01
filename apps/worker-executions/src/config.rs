@@ -46,12 +46,30 @@ pub struct Queue {
 /// The ClickHouse the snapshots are written to.
 #[derive(utopia_config::Config, Debug)]
 pub struct Database {
-    /// The ClickHouse DSN, `http://user:password@host:port/database[?secure=true]`: the
-    /// ClickHouse of a self-hosted install.
-    #[key(
-        env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"],
-        path = "database.dsn",
-        default = "http://appwrite:appwrite@clickhouse:8123/appwrite"
-    )]
+    /// The ClickHouse DSN, `http://user:password@host:port/database[?secure=true]`. Required:
+    /// a default would hold a password every install shares.
+    #[key(env = ["_APP_CONNECTIONS_DB_EXECUTIONS", "_APP_CONNECTIONS_DB_USAGE"], path = "database.dsn")]
     pub dsn: Secret<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_config::{Config as _, Environment};
+
+    use super::Config;
+
+    #[test]
+    fn the_database_dsn_is_required() {
+        let errors = Config::load(&[&Environment::from_iter([("", ""); 0])]).unwrap_err();
+
+        assert!(errors.to_string().contains("_APP_CONNECTIONS_DB_EXECUTIONS"), "{errors}");
+    }
+
+    #[test]
+    fn the_database_dsn_falls_back_to_the_usage_dsn() {
+        let dsn = "http://appwrite:secret@clickhouse:8123/appwrite";
+        let config = Config::load(&[&Environment::from_iter([("_APP_CONNECTIONS_DB_USAGE", dsn)])]).unwrap();
+
+        assert_eq!(config.database.dsn.expose(), dsn);
+    }
 }

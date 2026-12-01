@@ -13,8 +13,8 @@
 //!
 //! ## Cargo features
 //!
-//! - `lists` *(default)* — embeds compile-time hash tables for free and disposable domains (`Lists`, `DomainList`). Disable via `default-features = false` when you only need parsing or sending.
-//! - `service` — enables `Address` (parsed domain via `utopia-domains`) and `utopia-validators` request validators (implies `lists`).
+//! - `lists` *(default)* — embeds compile-time hash tables (`build.rs`) for free and disposable domains (`Lists`, `DomainList`). Disable via `default-features = false` when you only need parsing or sending.
+//! - `service` — enables `Address` (parsed domain via `utopia-domains`) and `utopia-validators` request validators (implies `lists`), used by Rust services and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
 //! - `mail` — enables [`Mail`], [`Mailer`], [`Transport`], [`Unsubscribe`] / [`OneClickPolicy`], and the built-in transports (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `MockTransport`).
 //! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
 
@@ -32,7 +32,8 @@ pub use error::Error;
 #[cfg(feature = "lists")]
 pub use lists::{DomainList, Lists};
 
-// Address parsing and the email validators as Rust values (`service`).
+// Address parsing and the email validators as Rust values (`service`), for Appwrite's Rust services
+// and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
 #[cfg(feature = "service")]
 mod address;
 #[cfg(feature = "service")]

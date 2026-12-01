@@ -1231,6 +1231,7 @@ return function (Container $context): void {
                     notFound: static fn (): string => \str_contains($utopia->context()->get('request')->getURI(), '/tablesdb/')
                         ? Exception::TABLE_NOT_FOUND
                         : Exception::COLLECTION_NOT_FOUND,
+                    collection: $collection ?? new Document(),
                 ));
 
             // Document counts and per-collection storage are produced by the

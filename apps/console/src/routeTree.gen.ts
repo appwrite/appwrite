@@ -365,6 +365,7 @@ import { Route as PublicProjectsProjectIdFunctionsCreateDeployingRouteImport } f
 import { Route as PublicProjectsProjectIdFunctionsCreateManualRouteImport } from './routes/_public/projects.$projectId.functions.create.manual'
 import { Route as PublicProjectsProjectIdMessagingMessageIdIndexRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.index'
 import { Route as PublicProjectsProjectIdMessagingMessageIdSettingsRouteImport } from './routes/_public/projects.$projectId.messaging.$messageId.settings'
+import { Route as PublicProjectsProjectIdMessagingMessagesIndexRouteImport } from './routes/_public/projects.$projectId.messaging.messages.index'
 import { Route as PublicProjectsProjectIdMessagingProvidersIndexRouteImport } from './routes/_public/projects.$projectId.messaging.providers.index'
 import { Route as PublicProjectsProjectIdMessagingProvidersProviderIdRouteImport } from './routes/_public/projects.$projectId.messaging.providers.$providerId'
 import { Route as PublicProjectsProjectIdMessagingProvidersCreateRouteImport } from './routes/_public/projects.$projectId.messaging.providers.create'
@@ -2539,6 +2540,12 @@ const PublicProjectsProjectIdMessagingMessageIdSettingsRoute =
     path: '/settings',
     getParentRoute: () => PublicProjectsProjectIdMessagingMessageIdRoute,
   } as any)
+const PublicProjectsProjectIdMessagingMessagesIndexRoute =
+  PublicProjectsProjectIdMessagingMessagesIndexRouteImport.update({
+    id: '/messages/',
+    path: '/messages/',
+    getParentRoute: () => PublicProjectsProjectIdMessagingRoute,
+  } as any)
 const PublicProjectsProjectIdMessagingProvidersIndexRoute =
   PublicProjectsProjectIdMessagingProvidersIndexRouteImport.update({
     id: '/providers/',
@@ -4223,6 +4230,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/projects/$projectId/messaging/topics/': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/projects/$projectId/monitors/$monitorId/': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -4703,6 +4711,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId/functions/$functionId': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/projects/$projectId/functions/create': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/projects/$projectId/messaging/$messageId': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/projects/$projectId/messaging/messages': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/projects/$projectId/messaging/providers': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/projects/$projectId/messaging/topics': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/projects/$projectId/monitors/$monitorId': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -5234,6 +5243,7 @@ export interface FileRoutesById {
   '/_public/projects/$projectId/functions/$functionId/': typeof PublicProjectsProjectIdFunctionsFunctionIdIndexRoute
   '/_public/projects/$projectId/functions/create/': typeof PublicProjectsProjectIdFunctionsCreateIndexRoute
   '/_public/projects/$projectId/messaging/$messageId/': typeof PublicProjectsProjectIdMessagingMessageIdIndexRoute
+  '/_public/projects/$projectId/messaging/messages/': typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   '/_public/projects/$projectId/messaging/providers/': typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   '/_public/projects/$projectId/messaging/topics/': typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
   '/_public/projects/$projectId/monitors_/$monitorId/': typeof PublicProjectsProjectIdMonitorsMonitorIdIndexRoute
@@ -5768,6 +5778,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId/'
     | '/projects/$projectId/functions/create/'
     | '/projects/$projectId/messaging/$messageId/'
+    | '/projects/$projectId/messaging/messages/'
     | '/projects/$projectId/messaging/providers/'
     | '/projects/$projectId/messaging/topics/'
     | '/projects/$projectId/monitors/$monitorId/'
@@ -6248,6 +6259,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId/functions/$functionId'
     | '/projects/$projectId/functions/create'
     | '/projects/$projectId/messaging/$messageId'
+    | '/projects/$projectId/messaging/messages'
     | '/projects/$projectId/messaging/providers'
     | '/projects/$projectId/messaging/topics'
     | '/projects/$projectId/monitors/$monitorId'
@@ -6778,6 +6790,7 @@ export interface FileRouteTypes {
     | '/_public/projects/$projectId/functions/$functionId/'
     | '/_public/projects/$projectId/functions/create/'
     | '/_public/projects/$projectId/messaging/$messageId/'
+    | '/_public/projects/$projectId/messaging/messages/'
     | '/_public/projects/$projectId/messaging/providers/'
     | '/_public/projects/$projectId/messaging/topics/'
     | '/_public/projects/$projectId/monitors_/$monitorId/'
@@ -9486,6 +9499,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicProjectsProjectIdMessagingMessageIdSettingsRouteImport
       parentRoute: typeof PublicProjectsProjectIdMessagingMessageIdRoute
     }
+    '/_public/projects/$projectId/messaging/messages/': {
+      id: '/_public/projects/$projectId/messaging/messages/'
+      path: '/messages'
+      fullPath: '/projects/$projectId/messaging/messages/'
+      preLoaderRoute: typeof PublicProjectsProjectIdMessagingMessagesIndexRouteImport
+      parentRoute: typeof PublicProjectsProjectIdMessagingRoute
+    }
     '/_public/projects/$projectId/messaging/providers/': {
       id: '/_public/projects/$projectId/messaging/providers/'
       path: '/providers'
@@ -12158,6 +12178,7 @@ interface PublicProjectsProjectIdMessagingRouteChildren {
   PublicProjectsProjectIdMessagingProvidersProviderIdRoute: typeof PublicProjectsProjectIdMessagingProvidersProviderIdRouteWithChildren
   PublicProjectsProjectIdMessagingProvidersCreateRoute: typeof PublicProjectsProjectIdMessagingProvidersCreateRoute
   PublicProjectsProjectIdMessagingTopicsTopicIdRoute: typeof PublicProjectsProjectIdMessagingTopicsTopicIdRouteWithChildren
+  PublicProjectsProjectIdMessagingMessagesIndexRoute: typeof PublicProjectsProjectIdMessagingMessagesIndexRoute
   PublicProjectsProjectIdMessagingProvidersIndexRoute: typeof PublicProjectsProjectIdMessagingProvidersIndexRoute
   PublicProjectsProjectIdMessagingTopicsIndexRoute: typeof PublicProjectsProjectIdMessagingTopicsIndexRoute
 }
@@ -12174,6 +12195,8 @@ const PublicProjectsProjectIdMessagingRouteChildren: PublicProjectsProjectIdMess
       PublicProjectsProjectIdMessagingProvidersCreateRoute,
     PublicProjectsProjectIdMessagingTopicsTopicIdRoute:
       PublicProjectsProjectIdMessagingTopicsTopicIdRouteWithChildren,
+    PublicProjectsProjectIdMessagingMessagesIndexRoute:
+      PublicProjectsProjectIdMessagingMessagesIndexRoute,
     PublicProjectsProjectIdMessagingProvidersIndexRoute:
       PublicProjectsProjectIdMessagingProvidersIndexRoute,
     PublicProjectsProjectIdMessagingTopicsIndexRoute:

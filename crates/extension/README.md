@@ -78,9 +78,11 @@ utopia.libraries = "validators,dsn,domains"
 | `domains`     | `Utopia\Domains\Domain`                                                          |
 | `dsn`         | `Utopia\DSN\DSN`                                                                 |
 | `emails`      | `Utopia\Emails\Email`, and `domains` with it                                     |
+| `emails-validators` | `Utopia\Emails\Validator\*`, and `validators` with them                         |
 | `image`       | `Utopia\Image\Canvas`, `Utopia\Image\Font`                                       |
 | `locale`      | `Utopia\Locale\Locale`                                                           |
 | `query`       | `Utopia\Query\*`                                                                 |
+| `system`      | `Utopia\System\System`                                                           |
 | `user-agent`  | `Utopia\UserAgent\UserAgent`                                                     |
 | `validators`  | `Utopia\Validator\Validator` and every validator of `packages/validators`        |
 
@@ -94,8 +96,8 @@ utopia.libraries = "validators,dsn,domains"
   `validators-scalar`, `validators-text`, `validators-network` and `validators-compose` each mean
   `validators`: the validators register together, as every one extends `Utopia\Validator\Validator`.
 - **Dependencies:** `emails` brings `domains`, because `Utopia\Emails\Email` builds a
-  `Utopia\Domains\Domain`, and `database-validators` brings `validators`, whose
-  `Utopia\Validator\Validator` its classes extend. No other library uses another's classes.
+  `Utopia\Domains\Domain`, and `database-validators` and `emails-validators` bring `validators`,
+  whose `Utopia\Validator\Validator` their classes extend. No other library uses another's classes.
 - **Unknown names** are skipped with a startup warning that names them
   (`PHP Startup: utopia.libraries: unknown library "…" ignored; …`); the rest of the
   list still applies.
@@ -117,7 +119,8 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
 extension. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
-(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`).
+(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`), `emails-validators`
+(`packages/emails`' validators, apart from `emails`) and `system` (`Utopia\System\System`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
 `vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
@@ -421,6 +424,91 @@ Known differences from the PHP classes:
 - The methods have no `#[\Override]` attribute, and the class has no file.
 - A closure cannot be bound to the scope of these classes (it can be bound to a subclass's).
 
+## Utopia\System\System
+
+Over `crates/utopia/system`, registered only when `system` is switched on
+(`_APP_EXTENSION_LIBRARIES=system`, or named in `utopia.libraries`); Composer loads
+`packages/system/src/System.php` whenever the switch is off. Built by hand in `src/system.rs`: every
+public static method with `System.php`'s name, parameters, defaults and return type, the public
+constants (`X86`, `PPC`, `ARM64`, `ARMV7`, `ARMV8`) and the private ones (reflection lists them),
+and the same exceptions (`Exception`, `DivisionByZeroError`, `TypeError`) with the same messages. The
+package has no other class.
+
+- `getEnv()`, which Appwrite and Cloud call about 790 times, reads the variable as PHP's `getenv()`
+  does: the SAPI's own variable first (none under the CLI and Swoole), then the C library's
+  `getenv()` on the name's bytes as they are, so `putenv()` in the same process shows at once. An
+  empty or `"0"` value gives `$default`, which comes back as it was passed. Nothing is allocated but
+  the string returned.
+- `getCPUUsage()`, `getIOUsage()` and `getNetworkUsage()` wait between their two samples by calling
+  PHP's own `sleep($duration)`, as `System.php` does. Under Swoole's runtime hooks the wait is a
+  coroutine yield, as it is for the PHP class, and a negative duration is `sleep()`'s `ValueError`.
+  The crate is built without its `async` feature, so the extension has no Tokio: its measurements
+  complete on their first poll, since PHP has already waited.
+- Reads of `/proc` and `/sys` warn as `file_get_contents()` does where `System.php` does not silence
+  them with `@`; `getDiskTotal()` and `getDiskFree()` call PHP's `disk_total_space()` and
+  `disk_free_space()`, with their warnings and errors. Their default directory is the package's
+  `src/`, where `__DIR__` points in `System.php`, found through the Composer autoloader (the current
+  directory when no Composer autoloader knows the class).
+
+`packages/system/tests/SystemTest.php` runs on the extension. `tests/system.php` is identical on both
+(`run.sh`, the switchable libraries): reflection of the class, its constants and methods; every method
+on the same host, exactly where a second call gives the same answer (OS, architecture, hostname,
+CPUs, total memory and disk, the `is*()` checks, `getEnv()`) and by type, keys and range otherwise
+(free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
+binary variables, `putenv()` between calls, every kind of default, coercion and errors in weak and
+strict mode, named and extra arguments; the error cases; and, under Swoole, the waits yielding to
+other coroutines.
+
+Known differences from the PHP class:
+
+- `CgroupMemoryTest` does not run on the extension: it replaces `php_uname()`, `is_readable()` and
+  `file_get_contents()` with functions of the `Utopia\System` namespace, which only PHP code in that
+  namespace calls.
+- The private helper methods (`getProcStatData()`, `countCpuList()`, ...) are not registered.
+- `getDiskTotal()`'s and `getDiskFree()`'s `$directory` is optional with no default value in
+  reflection: an internal method's default is PHP source evaluated with no file, where `__DIR__`
+  crashes. Called without it, they use the package's directory as PHP does.
+- An exception names the caller's file and line, and its trace has no frame inside the class; the
+  class has no file.
+- Files are read without consulting `open_basedir`.
+
+## Utopia\Emails\Validator: Email, EmailCorporate, EmailDomain, EmailLocal and EmailNotDisposable
+
+Over `crates/utopia/emails`' validators (its `service` feature), registered only when
+`emails-validators` is switched on (`_APP_EXTENSION_LIBRARIES=emails-validators`, or named in
+`utopia.libraries`); Composer loads `packages/emails/src/Validator/*.php` whenever the switch is off.
+They are kept apart from `emails` (whose `Email` is the default) so they can be canaried and rolled
+back alone. `emails-validators` brings `validators`, since the classes extend
+`Utopia\Validator\Validator`. `Email` is the one Appwrite uses: account creation, email updates,
+recovery, email and magic-URL tokens, users, messaging providers and the `email` attribute format.
+
+Built by hand like the validators of `packages/validators`, in `src/emails_validators.rs`: the same
+names, method order, signatures and descriptions, `getType()` `string` and `isArray()` `false`, and
+`Email`'s `protected bool $allowEmpty` (declared in the class body, assigned by
+`__construct(bool $allowEmpty = false)`), read for every string as PHP reads it. A subclass,
+an object made without the constructor (the same uninitialized-property `Error`), a second
+`__construct()`, `var_dump()`, `serialize()`, `clone` and reflection behave as on the PHP classes.
+The PHP classes parse the value with `new Utopia\Emails\Email()`, whose `Utopia\Domains\Domain`
+answers `isKnown()`, `isTest()` and `getRegisterable()`; both are the extension's, over the same
+crates, so the classes here call the crate's `Address` directly and build no PHP objects.
+
+`packages/emails/tests/Validator` runs on the extension. `tests/emails-validators.php` is identical
+on both (`run.sh`, the switchable libraries). It covers reflection of the five classes; eight
+validators over 528 strings (local parts with every special character, quoted, commented, unicode
+and 64/65 characters long; free, disposable, corporate, test, unknown, IDN and punycode domains, IP
+literals, URLs and 253/254-character domains; leading, trailing and inner whitespace, NUL, control
+characters, no-break spaces and invalid UTF-8; 10,000-byte inputs), 15 values that are not strings,
+every byte in seven positions of an address and 20,000 seeded random strings; the constructor's
+coercion and errors in weak and strict mode, named and extra arguments; uninitialized, unset,
+by-reference and reflection-written properties; and eight PHP subclasses.
+
+Known differences from the PHP classes:
+
+- The classes have no file, and a closure cannot be bound to their scope (it can be bound to a
+  subclass's).
+- `Email`'s `ctype_print()` check is the C locale's: PHP's would follow a `setlocale(LC_CTYPE, ...)`
+  call, which Appwrite never makes.
+
 ## Utopia\DSN\DSN
 
 Over `crates/utopia/dsn`, always registered. Its PHP package, `packages/dsn`, was removed once the
@@ -510,7 +598,7 @@ binding shows the same properties, so `==`, `var_dump()` and `(array)` see what 
 `packages/domains/tests` run on the extension. Known differences from the PHP class it replaced:
 
 - The exception for a URL (`http://`, `https://`) holding bytes that are not UTF-8 shows them as
-  U+FFFD; PHP's message keeps the bytes.
+  U+FFFD; PHP's message keeps the bytes. One holding a NUL byte is thrown with it, as PHP does.
 
 A PHP subclass, with properties of its own, clones as in PHP (fixed in ext-php-rs 0.16.5,
 extphprs/ext-php-rs#838).
@@ -521,8 +609,10 @@ Over `crates/utopia/emails`, always registered: parsing, the local-part and `FIL
 checks, the free and disposable lists and the canonical forms of `packages/emails`. Once the
 extension had served it in every Cloud region (appwrite-labs/cloud#7503), the PHP class
 (`src/Email.php`) was removed from `packages/emails`, which now requires `ext-utopia` like
-`packages/image`; 0.8.x on Packagist is the last release that parses in PHP. The validators and the
-`Canonicals` provider classes stay PHP; the validators make `Email`s, so they use the extension's.
+`packages/image`; 0.8.x on Packagist is the last release that parses in PHP. The `Canonicals`
+provider classes stay PHP. The validators are PHP too unless `emails-validators` is switched on (see
+[Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable));
+in PHP they make `Email`s, so they use the extension's.
 The crate embeds the lists as `crates/utopia/emails/data/{free,disposable}-domains.txt`, exported from
 the package's `data/*-domains.php` (which `import.php` refreshes, and which stay the lists' source)
 by `data/export.php`.
