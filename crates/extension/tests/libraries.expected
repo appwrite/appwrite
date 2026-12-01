@@ -7,6 +7,14 @@ Utopia\Auth\Hashes\Plaintext
 Utopia\Auth\Hashes\Scrypt
 Utopia\Auth\Hashes\ScryptModified
 Utopia\Auth\Hashes\Sha
+Utopia\Balancer\Algorithm
+Utopia\Balancer\Algorithm\First
+Utopia\Balancer\Algorithm\Last
+Utopia\Balancer\Algorithm\Random
+Utopia\Balancer\Algorithm\RoundRobin
+Utopia\Balancer\Balancer
+Utopia\Balancer\Group
+Utopia\Balancer\Option
 Utopia\Compression\Algorithms\Brotli
 Utopia\Compression\Algorithms\Deflate
 Utopia\Compression\Algorithms\GZIP
