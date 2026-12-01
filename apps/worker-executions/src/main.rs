@@ -34,12 +34,12 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
-use utopia_query::Value;
+use utopia_query::builder::Format;
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::{Failure, Span, Stdout};
 
 use crate::config::Config;
-use crate::snapshot::{Row, Versions};
+use crate::snapshot::Versions;
 
 /// `Store::TABLE`.
 const TABLE: &str = "executions";
@@ -51,7 +51,7 @@ const LINGER: Duration = Duration::from_millis(500);
 const MOST_MESSAGES: usize = 2_500;
 /// Nor one with this many rows: a message can hold several executions.
 const MOST_ROWS: usize = 2_500;
-/// Nor one with this many bytes of documents, which carry an execution's logs and errors.
+/// Nor one with this many bytes of serialized rows (documents carry an execution's logs and errors).
 const MOST_BYTES: usize = 16 << 20;
 /// The span of an insert, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.executions";
@@ -123,8 +123,9 @@ fn load() -> Result<Config, Errors> {
 }
 
 /// The meter provider utopia-queue records into, exporting as the PHP workers' telemetry does
-/// (`app/worker.php`): OTLP over HTTP once a minute, as service `executions` in namespace `cloud`.
-/// Without `_APP_TELEMETRY_ENDPOINT_METRICS` nothing is installed and the metrics are no-ops.
+/// (`app/worker.php`): OTLP over HTTP once a minute, as service `executions` in namespace
+/// `_APP_EDITION`. Without `_APP_TELEMETRY_ENDPOINT_METRICS` nothing is installed and the metrics
+/// are no-ops.
 fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
     let Some(endpoint) = config.metrics.clone() else {
         return Ok(None);
@@ -136,7 +137,7 @@ fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
         .map_err(|error| Failure::from_error(&error))?;
     let mut resource = Resource::builder_empty()
         .with_service_name("executions")
-        .with_attribute(KeyValue::new("service.namespace", "cloud"));
+        .with_attribute(KeyValue::new("service.namespace", config.edition.clone()));
     if let Some(host) = config.hostname.clone() {
         resource = resource.with_attribute(KeyValue::new("service.instance.id", host));
     }
@@ -201,12 +202,13 @@ async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: im
         .await;
 }
 
-/// One insert's worth of executions: each message's rows, in the order they were added.
+/// One insert's worth of executions: each message's serialized NDJSON rows, in the order they were
+/// added.
 struct Inserts<'a> {
     config: &'a Config,
     clickhouse: &'a ClickHouse,
     versions: &'a RefCell<Versions>,
-    held: Vec<Vec<Row>>,
+    held: Vec<Vec<u8>>,
     rows: usize,
     bytes: usize,
     /// It holds an execution's first snapshot.
@@ -219,21 +221,30 @@ struct Inserts<'a> {
 impl Batch for Inserts<'_> {
     /// Takes in a message's rows. One that holds no execution is dead-lettered.
     fn add(&mut self, delivery: &Delivery) -> Result<(), utopia_queue::Failure> {
-        let rows = snapshot::rows(&delivery.envelope.payload, self.config.retention, &mut self.versions.borrow_mut())
-            .map_err(|error| {
-            let refused = span(self.config, ACTION);
-            refused.set("message.id", delivery.envelope.pid.as_str()).set("message.attempt", attempt(delivery));
-            if let Some(project) = delivery.envelope.payload["project"]["$id"].as_str() {
-                refused.set("project.id", project);
-            }
-            refused.finish_with(None, Some(Failure::new("Exception", error)));
-            utopia_queue::Failure::Permanent
-        })?;
-        self.rows += rows.len();
-        self.bytes += rows.iter().map(snapshot::size).sum::<usize>();
-        self.first |= rows.iter().any(snapshot::is_first);
+        let (body, count, first) =
+            snapshot::rows(&delivery.envelope.payload, self.config.retention, &mut self.versions.borrow_mut())
+                .and_then(|rows| {
+                    let first = rows.iter().any(snapshot::is_first);
+                    let count = rows.len();
+                    let mut body =
+                        Format::JSONEachRow.serialize(&rows, None).map_err(|error| error.to_string())?.into_bytes();
+                    body.push(b'\n');
+                    Ok((body, count, first))
+                })
+                .map_err(|error| {
+                    let refused = span(self.config, ACTION);
+                    refused.set("message.id", delivery.envelope.pid.as_str()).set("message.attempt", attempt(delivery));
+                    if let Some(project) = delivery.envelope.payload["project"]["$id"].as_str() {
+                        refused.set("project.id", project);
+                    }
+                    refused.finish_with(None, Some(Failure::new("Exception", error)));
+                    utopia_queue::Failure::Permanent
+                })?;
+        self.rows += count;
+        self.bytes += body.len();
+        self.first |= first;
         self.attempt = self.attempt.max(attempt(delivery));
-        self.held.push(rows);
+        self.held.push(body);
         Ok(())
     }
 
@@ -243,26 +254,36 @@ impl Batch for Inserts<'_> {
 
     /// Writes every row in one insert. When ClickHouse refused the rows themselves, writes each
     /// message on its own instead, so only the one holding the bad row fails.
-    async fn flush(self) -> Flushed {
-        let table = format!("{}.{TABLE}", self.clickhouse.database());
+    async fn flush(mut self) -> Flushed {
+        if self.held.is_empty() {
+            return Ok(Vec::new());
+        }
         let insert = span(self.config, ACTION);
         insert
             .set("message.count", self.held.len() as i64)
             .set("executions.count", self.rows as i64)
             .set("message.attempt", self.attempt);
-        let result =
-            self.clickhouse.insert(&table, self.held.iter().flatten().cloned().map(Value::Array), Vec::new()).await;
+        let result = if self.held.len() == 1 {
+            let body = self.held.pop().expect("checked non-empty");
+            self.clickhouse.insert_json_each_row(TABLE, body).await
+        } else {
+            let mut body = Vec::with_capacity(self.bytes);
+            for chunk in &self.held {
+                body.extend_from_slice(chunk);
+            }
+            self.clickhouse.insert_json_each_row(TABLE, body).await
+        };
         insert.finish_with(None, result.as_ref().err().map(span_failure));
         match result {
             Ok(()) => Ok(Vec::new()),
             // A batch of one already is its message on its own.
-            Err(error) if !refused(&error) || self.held.len() == 1 => Err(outcome(&error)),
+            Err(error) if !refused(&error) || self.held.is_empty() => Err(outcome(&error)),
             Err(_) => {
                 let mut failed = Vec::new();
-                for (index, rows) in self.held.into_iter().enumerate() {
+                for (index, body) in self.held.into_iter().enumerate() {
                     let alone = span(self.config, ACTION);
                     alone.set("message.count", 1).set("message.attempt", self.attempt);
-                    let result = self.clickhouse.insert(&table, rows.into_iter().map(Value::Array), Vec::new()).await;
+                    let result = self.clickhouse.insert_json_each_row(TABLE, body).await;
                     alone.finish_with(None, result.as_ref().err().map(span_failure));
                     if let Err(error) = result {
                         failed.push((index, outcome(&error)));
@@ -512,5 +533,81 @@ mod tests {
         let start = Span::new("process.start");
         start.set("level", "info");
         assert!(sample(&start));
+    }
+
+    #[tokio::test]
+    async fn single_message_flush_sends_without_splitting_on_bad_request() {
+        let config = config();
+        let versions = RefCell::new(Versions::default());
+        let chunk = |id: &str| {
+            let rows = snapshot::rows(&execution(id, "waiting"), config.retention, &mut versions.borrow_mut()).unwrap();
+            let mut body = Format::JSONEachRow.serialize(&rows, None).unwrap().into_bytes();
+            body.push(b'\n');
+            body
+        };
+
+        let (ch, inserts) = clickhouse(&[200]).await;
+        let body = chunk("e1");
+        let batch = Inserts {
+            config: &config,
+            clickhouse: &ch,
+            versions: &versions,
+            bytes: body.len(),
+            held: vec![body],
+            rows: 1,
+            first: true,
+            attempt: 1,
+        };
+        assert_eq!(batch.flush().await, Ok(Vec::new()));
+        let seen = inserts.lock().unwrap().clone();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(ids(&seen[0].1), [Value::from("e1")]);
+
+        let (ch, inserts) = clickhouse(&[400]).await;
+        let body = chunk("e2");
+        let batch = Inserts {
+            config: &config,
+            clickhouse: &ch,
+            versions: &versions,
+            bytes: body.len(),
+            held: vec![body],
+            rows: 1,
+            first: true,
+            attempt: 1,
+        };
+        assert_eq!(batch.flush().await, Err(utopia_queue::Failure::Permanent));
+        assert_eq!(inserts.lock().unwrap().len(), 1, "a single-message batch is not retried per-message");
+    }
+
+    #[tokio::test]
+    async fn multi_message_flush_splits_pre_serialized_chunks_on_bad_request() {
+        let config = config();
+        let versions = RefCell::new(Versions::default());
+        let chunk = |id: &str| {
+            let rows =
+                snapshot::rows(&execution(id, "processing"), config.retention, &mut versions.borrow_mut()).unwrap();
+            let mut body = Format::JSONEachRow.serialize(&rows, None).unwrap().into_bytes();
+            body.push(b'\n');
+            body
+        };
+
+        let (ch, inserts) = clickhouse(&[400, 200, 400]).await;
+        let first = chunk("e1");
+        let second = chunk("e2");
+        let batch = Inserts {
+            config: &config,
+            clickhouse: &ch,
+            versions: &versions,
+            bytes: first.len() + second.len(),
+            held: vec![first, second],
+            rows: 2,
+            first: false,
+            attempt: 1,
+        };
+
+        let failed = batch.flush().await.unwrap();
+        assert_eq!(failed, vec![(1, utopia_queue::Failure::Permanent)]);
+        let bodies: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
+        assert_eq!(bodies, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
     }
 }

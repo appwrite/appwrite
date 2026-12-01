@@ -25,7 +25,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
 # key order PHP's json_decode gives it.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["rt"] }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
 utopia-config = { path = "../../crates/utopia/config" }
 utopia-database = { path = "../../crates/utopia/database", default-features = false }
@@ -37,7 +37,7 @@ utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]
 async-nats = "0.53"
-tokio = { version = "1", features = ["io-util", "net"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "time"] }
 
 [profile.release]
 lto = "thin"
