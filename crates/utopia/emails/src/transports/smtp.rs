@@ -599,4 +599,79 @@ mod tests {
             SmtpTransport::new(SmtpConfig { host: "127.0.0.1".into(), port: port2, ..SmtpConfig::default() });
         assert!(matches!(transport2.send(&mail).await, Err(TransportError::Unconfirmed(_))));
     }
+
+    #[tokio::test]
+    async fn does_not_retry_reused_session_after_data_write_failure() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let connections = Arc::new(AtomicUsize::new(0));
+        let conns_clone = Arc::clone(&connections);
+
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = listener.accept().await {
+                conns_clone.fetch_add(1, Ordering::SeqCst);
+                tokio::spawn(async move {
+                    let (read, mut write) = sock.into_split();
+                    let mut lines = BufReader::new(read).lines();
+                    write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+                    let mut data_seen = 0usize;
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        if line.starts_with("EHLO ") {
+                            write.write_all(b"250 mock.local\r\n").await.unwrap();
+                        } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                            write.write_all(b"250 OK\r\n").await.unwrap();
+                        } else if line == "DATA" {
+                            data_seen += 1;
+                            write.write_all(b"354 Go ahead\r\n").await.unwrap();
+                            if data_seen == 1 {
+                                while let Ok(Some(body_line)) = lines.next_line().await {
+                                    if body_line == "." {
+                                        break;
+                                    }
+                                }
+                                write.write_all(b"250 Queued\r\n").await.unwrap();
+                            } else {
+                                // Drop on the second (reused) transaction during DATA write.
+                                break;
+                            }
+                        } else if line == "QUIT" {
+                            write.write_all(b"221 Bye\r\n").await.unwrap();
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let transport = SmtpTransport::new(SmtpConfig {
+            host: "127.0.0.1".into(),
+            port,
+            keep_alive: true,
+            ..SmtpConfig::default()
+        });
+        let small = Mail::single(
+            Recipient::new("sender@example.test"),
+            Recipient::new("ada@example.test"),
+            "First",
+            "<p>First</p>",
+        );
+        transport.send(&small).await.unwrap();
+
+        let big = Mail::single(
+            Recipient::new("sender@example.test"),
+            Recipient::new("ada@example.test"),
+            "Second",
+            format!("<p>{}</p>", "B".repeat(2 * 1024 * 1024)),
+        );
+        let err = transport.send(&big).await.unwrap_err();
+        assert!(matches!(err, TransportError::Unconfirmed(_)));
+        assert_eq!(
+            connections.load(Ordering::SeqCst),
+            1,
+            "must not dial a second connection to retry an unconfirmed DATA write"
+        );
+    }
 }

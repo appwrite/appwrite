@@ -367,9 +367,11 @@ impl Client {
             return Err(err);
         }
 
+        // `stuffed` includes the terminating `.\r\n`: any write/flush error here is ambiguous
+        // because the peer may already have received the terminator and queued the message.
         if let Err(err) = self.write_all(&stuffed).await {
             self.discard();
-            return Err(err);
+            return Err(Error::Unconfirmed(err.to_string()));
         }
 
         // The terminating dot is written: a missing reply, timeout, or 421 is Unconfirmed.
@@ -1054,5 +1056,51 @@ mod tests {
         .unwrap();
         assert!(client3.is_ready());
         client3.close().await;
+    }
+
+    #[tokio::test]
+    async fn treats_failed_data_write_as_unconfirmed_not_stale_pre_dot() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"250 mock.local\r\n").await.unwrap();
+                } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                    write.write_all(b"250 OK\r\n").await.unwrap();
+                } else if line == "DATA" {
+                    write.write_all(b"354 Go ahead\r\n").await.unwrap();
+                    // Close socket immediately so writing the large DATA payload fails in write_all.
+                    break;
+                }
+            }
+        });
+
+        let mut client = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
+            &[],
+            Encryption::None,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap();
+
+        let big_body = "A".repeat(2 * 1024 * 1024);
+        let msg = Message::builder(Address::bare("a@example.test").unwrap())
+            .to(Address::bare("b@example.test").unwrap())
+            .text(big_body)
+            .build()
+            .unwrap();
+
+        let err = client.send(&msg).await.unwrap_err();
+        assert!(err.is_unconfirmed(), "expected Unconfirmed, got {err:?}");
+        assert!(!err.is_stale_pre_dot());
+        assert!(!err.is_retryable());
     }
 }
