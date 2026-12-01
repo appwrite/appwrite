@@ -45,6 +45,7 @@ import {
   closeDialogBeforeOverlayUnmount,
 } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
+import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
 
 export type BucketContextMenuBucket = {
   id: string
@@ -143,6 +144,14 @@ export function BucketContextMenu({
             <ContextMenuIcon icon={Settings} />
             {t('Settings')}
           </ContextMenuItem>
+          <CreateMonitorMenuItem
+            fields={{
+              name: `${t('Storage used')} · ${bucket.name || bucket.id}`,
+              metric: 'storage',
+              resourceType: 'bucket',
+              resourceId: bucket.id,
+            }}
+          />
           <ContextMenuSeparator />
           <ContextMenuSub>
             <ContextMenuSubTrigger>

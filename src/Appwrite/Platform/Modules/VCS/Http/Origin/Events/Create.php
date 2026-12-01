@@ -13,6 +13,7 @@ use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\SigningKeys;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -35,11 +36,10 @@ class Create extends Action
 
     /**
      * Origin's active signing keys, cached for the worker's lifetime. The set
-     * rotates rarely and a delivery that fails on a stale set refetches once.
-     *
-     * @var array<string>|null
+     * rotates rarely and a delivery that fails on a stale set refetches, at
+     * most once per cooldown so forged deliveries cannot drive the fetches.
      */
-    protected static ?array $signingKeys = null;
+    protected static ?SigningKeys $signingKeys = null;
 
     public static function getName()
     {
@@ -286,25 +286,17 @@ class Create extends Action
      */
     protected function signingKeys(Origin $vcs, bool $refresh = false): array
     {
-        if (!$refresh && self::$signingKeys !== null) {
-            return self::$signingKeys;
-        }
+        self::$signingKeys ??= new SigningKeys();
 
-        $keys = [];
+        return self::$signingKeys->get(function (bool $refresh) use ($vcs): array {
+            try {
+                return $vcs->getSigningKeys($refresh);
+            } catch (\Throwable $e) {
+                Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
 
-        try {
-            $keys = $vcs->getSigningKeys($refresh);
-        } catch (\Throwable $e) {
-            Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
-        }
-
-        // Never cache an empty set - a fetch hiccup would reject deliveries
-        // until the worker restarts.
-        if (!empty($keys)) {
-            self::$signingKeys = $keys;
-        }
-
-        return self::$signingKeys ?? [];
+                return [];
+            }
+        }, $refresh);
     }
 
     protected function handleInstallationEvent(

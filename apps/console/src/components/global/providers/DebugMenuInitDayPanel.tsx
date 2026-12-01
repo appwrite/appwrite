@@ -34,7 +34,7 @@ function mockDayPreviewCopy(day: number): string {
     return 'Simulates after the event. Recap mode with all days unlocked.'
   }
   if (day === MOCK_DAY_BANNER_EXPIRED) {
-    return 'Simulates 7+ days after the event. Org promo banner is hidden. This is the default.'
+    return 'Simulates 7+ days after the event. Org promo banner is hidden.'
   }
   return `Simulates day ${day} - unlocks days 1-${day} (schedule, detail cards, Discord sessions, live badges).`
 }

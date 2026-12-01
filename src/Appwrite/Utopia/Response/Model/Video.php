@@ -199,6 +199,13 @@ class Video extends Model
                 'default' => '',
                 'example' => 'The requested file is not a valid video or audio file (ffprobe: Invalid data found when processing input)',
             ])
+            ->addRule('renditions', [
+                'type' => Response::MODEL_VIDEO_RENDITION,
+                'description' => 'Ready renditions of the video, lowest resolution first.',
+                'default' => [],
+                'example' => [],
+                'array' => true,
+            ])
         ;
     }
 
