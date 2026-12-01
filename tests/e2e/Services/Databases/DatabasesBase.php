@@ -16413,6 +16413,44 @@ trait DatabasesBase
         }
     }
 
+    public function testGroupByWithHavingOrOverAliases(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+        $groups = fn (array $having): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::count('*', 'total')->toString(),
+                Query::groupBy(['releaseYear'])->toString(),
+                ...\array_map(static fn (Query $query): string => $query->toString(), $having),
+            ],
+        ]);
+
+        $all = $groups([]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $totals = \array_column($all['body'][$this->getRecordResource()], 'total', 'releaseYear');
+        $least = \min($totals);
+        $most = \max($totals);
+
+        $result = $groups([Query::having([Query::or([
+            Query::greaterThanEqual('total', $most),
+            Query::lessThanEqual('total', $least),
+        ])])]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $expected = \array_keys(\array_filter($totals, static fn (int $total): bool => $total === $most || $total === $least));
+        $actual = \array_column($result['body'][$this->getRecordResource()], 'releaseYear');
+        \sort($expected);
+        \sort($actual);
+        $this->assertSame($expected, $actual);
+    }
+
     public function testDistinct(): void
     {
         if (!$this->getSupportForAggregations()) {

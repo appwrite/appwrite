@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "12ed1ba3a92a72d3668bf32fcd4d52ff",
+    "content-hash": "332c13ff253d87a59cbe4e207fe0cc6e",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.3",
+            "version": "10.3.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "447270c89408f7d332790805a079f31f7cd139c0"
+                "reference": "8ca4f54d8fa9dbc43dcddf25e3cbfbb8aa1a604d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/447270c89408f7d332790805a079f31f7cd139c0",
-                "reference": "447270c89408f7d332790805a079f31f7cd139c0",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/8ca4f54d8fa9dbc43dcddf25e3cbfbb8aa1a604d",
+                "reference": "8ca4f54d8fa9dbc43dcddf25e3cbfbb8aa1a604d",
                 "shasum": ""
             },
             "require": {
@@ -4435,7 +4435,7 @@
                 "utopia-php/console": "^0.1 || ^0.2",
                 "utopia-php/mongo": "^1.5.4",
                 "utopia-php/pools": "^2.0",
-                "utopia-php/query": "^0.8.0 || ^0.9.0",
+                "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
             },
             "require-dev": {
@@ -4479,10 +4479,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.3"
+                "source": "https://github.com/utopia-php/database/tree/10.3.4"
             },
-            "time": "2026-11-30T14:05:24+00:00",
-            "published-time": "2026-11-30T14:12:27+00:00"
+            "time": "2026-12-01T01:45:30+00:00",
+            "published-time": "2026-12-01T01:45:52+00:00"
         },
         {
             "name": "utopia-php/mongo",
