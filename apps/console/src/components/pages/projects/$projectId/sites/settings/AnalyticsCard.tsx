@@ -1,13 +1,13 @@
 import { Link } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
+import { getProjectApiEndpoint } from '@/lib/appwrite/sdk'
 import { useT } from '@/lib/i18n/translate'
+import { useUpdateSiteAnalytics } from '@/lib/react-query/hooks'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 const codeClassName =
@@ -21,40 +21,26 @@ interface AnalyticsCardProps {
 
 export function AnalyticsCard({ projectId, siteId, site }: AnalyticsCardProps) {
   const t = useT()
-  const queryClient = useQueryClient()
   const [enabled, setEnabled] = useSyncStateFromServer(
     site?.analyticsEnabled ?? false,
   )
+  const updateAnalyticsMutation = useUpdateSiteAnalytics(projectId, siteId)
 
-  const updateAnalyticsMutation = useMutation({
-    mutationFn: async (nextEnabled: boolean) => {
-      if (!projectId || !siteId)
-        throw new Error('Project ID and Site ID are required')
-      return await sdk
-        .forProject(projectId)
-        .sites.updateAnalytics({ siteId, enabled: nextEnabled })
-    },
-    onSuccess: (updated) => {
-      toast.success(
-        updated.analyticsEnabled
-          ? t('Analytics enabled')
-          : t('Analytics disabled'),
-      )
-      queryClient.setQueryData(['site', 'project', projectId, siteId], updated)
-      queryClient.invalidateQueries({
-        queryKey: ['sites', 'project', projectId],
-      })
-      // Turning analytics on can create the site's property.
-      queryClient.invalidateQueries({
-        queryKey: ['analytics', 'properties', projectId],
-      })
-    },
-    onError: (error: unknown) => {
-      // The switch would otherwise keep reading as on while the server value is off.
-      setEnabled(site?.analyticsEnabled ?? false)
-      toast.error(getErrorMessage(error, t('Failed to update analytics')))
-    },
-  })
+  const update = () =>
+    updateAnalyticsMutation.mutate(enabled, {
+      onSuccess: (updated) => {
+        toast.success(
+          updated.analyticsEnabled
+            ? t('Analytics enabled')
+            : t('Analytics disabled'),
+        )
+      },
+      onError: (error: unknown) => {
+        // The switch would otherwise keep reading as on while the server value is off.
+        setEnabled(site?.analyticsEnabled ?? false)
+        toast.error(getErrorMessage(error, t('Failed to update analytics')))
+      },
+    })
 
   const propertyId = site?.analyticsPropertyId
   const hasChanges = enabled !== (site?.analyticsEnabled ?? false)
@@ -122,7 +108,7 @@ export function AnalyticsCard({ projectId, siteId, site }: AnalyticsCardProps) {
           size="sm"
           className="h-9 text-[13px]"
           disabled={!hasChanges || updateAnalyticsMutation.isPending}
-          onClick={() => updateAnalyticsMutation.mutate(enabled)}
+          onClick={update}
         >
           {t('Update')}
         </Button>
