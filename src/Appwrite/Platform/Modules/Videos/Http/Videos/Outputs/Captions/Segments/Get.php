@@ -39,7 +39,7 @@ class Get extends Base
             ->setHttpPath('/v1/videos/:videoId/outputs/:output/captions/:captionId/segments/:segmentId')
             ->desc('Get caption segment')
             ->groups(['api', 'videos'])
-            ->label('scope', ['videos.play', 'videos.read'])
+            ->label('scope', 'videos.read')
             ->label('resourceType', RESOURCE_TYPE_VIDEOS)
             ->label('usage.resource', 'video/{request.videoId}')
             ->label('sdk', new Method(
@@ -89,7 +89,11 @@ class Get extends Base
     ): void {
         $video = self::getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        // A segment request has no use for the caption's segments list.
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);

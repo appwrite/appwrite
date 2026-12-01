@@ -34,11 +34,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -1057,11 +1052,6 @@
             "name"
         ],
         "account.createJWT": [
-            "duration"
-        ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
             "duration"
         ],
         "account.createMFAAuthenticator": [
@@ -3564,10 +3554,6 @@
             "expire",
             "description"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -3729,24 +3715,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -6027,11 +5995,6 @@
             "accessToken",
             "accessTokenExpiry",
             "name"
-        ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
         ],
         "account.createMFAAuthenticator": [
             "type"
@@ -8454,10 +8417,6 @@
             "scopes",
             "duration"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -8619,24 +8578,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"

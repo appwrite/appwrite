@@ -516,7 +516,7 @@ fn function(index: usize, name: &str) -> *mut zend_function {
     }
 }
 
-/// Registers every class of `utopia-php/balancer` (MINIT), when `balancer` is switched on.
+/// Registers every class of `utopia-php/balancer` (MINIT).
 pub fn register() -> ext_php_rs::error::Result<()> {
     engine::intern(&[&FIRST_NAME, &LAST_NAME, &RANDOM_NAME, &ROUND_ROBIN_NAME]);
     for callee in
