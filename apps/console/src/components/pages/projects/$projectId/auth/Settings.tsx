@@ -31,6 +31,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { RESOURCE_CARD_GRID_CLASSNAME } from '@/components/pages/projects/$projectId/shared/ResourceCard'
 import { MockPhoneNumbersCard, useAuthSecuritySnapshot } from './Security'
@@ -133,6 +134,7 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
   const queryClient = useQueryClient()
   const { data: projectData } = useQuery(projectQueryOptions(projectId))
   const security = useAuthSecuritySnapshot(projectId)
+  const { isCloud } = useConsoleProfile()
   const mockNumbers = security.authMockNumbers ?? []
   const { platforms } = usePlatforms(projectId)
   const { sitesDomain, functionsDomain } = useConsoleVariables(
@@ -238,7 +240,10 @@ export function AuthSettings({ projectId }: AuthSettingsProps) {
             {t('Enable the authentication methods you wish to use.')}
           </p>
           <div className={RESOURCE_CARD_GRID_CLASSNAME}>
-            {AUTH_METHODS.map((method) => {
+            {AUTH_METHODS.filter(
+              // LDAP is an Appwrite Cloud feature.
+              (method) => isCloud || method.key !== ProjectAuthMethodId.Ldap,
+            ).map((method) => {
               const Icon = method.icon
               const isUpdating = updatingAuthMethods.has(method.key)
               const enabled = authMethods[method.key] ?? false
