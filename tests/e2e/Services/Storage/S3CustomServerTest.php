@@ -435,6 +435,45 @@ final class S3CustomServerTest extends Scope
         $this->assertSame(400, $part['headers']['status-code'], $part['body']);
     }
 
+    public function testObjectKeysAreExact(): void
+    {
+        $bucketId = $this->setupBucket();
+        $folder = Id::unique();
+        $lower = '/' . $bucketId . '/' . $folder . '/report.txt';
+        $upper = '/' . $bucketId . '/' . $folder . '/REPORT.txt';
+        $accented = '/' . $bucketId . '/' . $folder . '/r%C3%A9port.txt';
+
+        $put = $this->call(Client::METHOD_PUT, $lower, body: 'lower');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        // A key differing only by case or accent is another object, not the stored one
+        foreach ([$upper, $accented] as $variant) {
+            $get = $this->call(Client::METHOD_GET, $variant);
+            $this->assertSame(404, $get['headers']['status-code'], $variant);
+        }
+
+        $put = $this->call(Client::METHOD_PUT, $upper, body: 'upper');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('upper', $get['body']);
+
+        $delete = $this->call(Client::METHOD_DELETE, $upper);
+        $this->assertSame(204, $delete['headers']['status-code'], $delete['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(404, $get['headers']['status-code']);
+    }
+
     public function testListObjectsWithDuplicateNames(): void
     {
         $bucketId = $this->setupBucket();

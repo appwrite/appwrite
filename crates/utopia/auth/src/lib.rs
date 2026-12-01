@@ -11,6 +11,38 @@ pub mod firebase;
 pub mod phpass;
 pub mod scrypt;
 
+// Hashing, proofs, session stores, JWTs, OAuth2 values and passkeys as Rust values, for
+// Appwrite's Rust services (`service`). The PHP extension uses the checks above alone.
+#[cfg(feature = "service")]
+mod error;
+#[cfg(feature = "service")]
+mod hash;
+#[cfg(feature = "service")]
+pub mod hashes;
+#[cfg(feature = "service")]
+pub mod jwt;
+#[cfg(feature = "service")]
+pub mod oauth2;
+#[cfg(feature = "service")]
+mod options;
+#[cfg(feature = "service")]
+pub mod passkeys;
+#[cfg(feature = "service")]
+pub mod proofs;
+#[cfg(feature = "service")]
+pub mod random;
+#[cfg(feature = "service")]
+mod store;
+
+#[cfg(feature = "service")]
+pub use error::Error;
+#[cfg(feature = "service")]
+pub use hash::Hash;
+#[cfg(feature = "service")]
+pub use options::{OptionValue, Options};
+#[cfg(feature = "service")]
+pub use store::Store;
+
 /// PHP `random_bytes($length)`: bytes from the operating system's CSPRNG.
 ///
 /// # Panics

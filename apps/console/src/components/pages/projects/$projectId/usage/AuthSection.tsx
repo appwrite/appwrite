@@ -102,6 +102,7 @@ export function AuthSection({
         description={AUTH_MAU_DESCRIPTION}
         unitLabel="users"
         chartGradientId="usage-auth-mau-gradient"
+        monitorMetric="users.mau"
         total={getAuthMauDisplayTotal(mauPoints)}
         changePercent={mauQuery.data?.changePercent ?? 0}
         chartPoints={mauPoints}
@@ -122,6 +123,7 @@ export function AuthSection({
         description={AUTH_OTP_DESCRIPTION}
         unitLabel="attempts"
         chartGradientId="usage-auth-otp-gradient"
+        monitorMetric="auth.method.phone"
         total={sumUsageChartPoints(otpPoints)}
         changePercent={otpQuery.data?.changePercent ?? 0}
         chartPoints={otpPoints}
@@ -142,6 +144,7 @@ export function AuthSection({
         description={AUTH_SIGNUPS_DESCRIPTION}
         unitLabel="users"
         chartGradientId="usage-auth-signups-gradient"
+        monitorMetric="users"
         total={getAuthSignupsDisplayTotal(signupsPoints)}
         changePercent={signupsQuery.data?.changePercent ?? 0}
         chartPoints={signupsPoints}

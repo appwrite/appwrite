@@ -1485,13 +1485,16 @@ final class RealtimeCustomClientTest extends Scope
             $this->assertEquals('connected', $response['type']);
             $this->assertEquals($account['body']['$id'], $response['data']['user']['$id']);
 
-            return [$account['body']['$id'], $email, $client];
+            return [$account['body']['$id'], $email, $client, ["users.{$account['body']['$id']}.create", "users.{$account['body']['$id']}.sessions.{$session['body']['$id']}.create"]];
         };
 
         // Closed before the claim's own event, which describes the claimant, reaches it.
-        $assertClosed = function (WebSocketClient $client): void {
+        $assertClosed = function (WebSocketClient $client, array $own): void {
             $frames = $this->receiveUntilClosed($client);
             foreach ($frames as $frame) {
+                if (\array_intersect($own, $frame['data']['events'] ?? []) !== []) {
+                    continue;
+                }
                 $this->assertEmpty($frame['data']['payload'] ?? [], 'The registrant received the claimant\'s data: ' . \json_encode($frame));
             }
             $last = \end($frames);
@@ -1502,7 +1505,7 @@ final class RealtimeCustomClientTest extends Scope
         /**
          * Test for SUCCESS - the address's owner signs in with a magic URL
          */
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $own] = $register();
 
         $token = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', $headers, [
             'userId' => $userId,
@@ -1517,12 +1520,12 @@ final class RealtimeCustomClientTest extends Scope
             'secret' => $secret,
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $own);
 
         /**
          * Test for SUCCESS - the address's owner accepts a team invitation signed out
          */
-        [, $email, $client] = $register();
+        [, $email, $client, $own] = $register();
 
         // Invited by a member, as an API key adds members without an invitation
         $team = $this->client->call(Client::METHOD_POST, '/teams', \array_merge($headers, $this->getHeaders()), [
@@ -1544,12 +1547,12 @@ final class RealtimeCustomClientTest extends Scope
             'secret' => $invite['secret'],
         ]);
         $this->assertEquals(200, $confirmation['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $own);
 
         /**
          * Test for SUCCESS - the address's owner resets the password
          */
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $own] = $register();
 
         $recovery = $this->client->call(Client::METHOD_POST, '/account/recovery', $headers, [
             'email' => $email,
@@ -1567,7 +1570,7 @@ final class RealtimeCustomClientTest extends Scope
             'password' => 'claimant-password',
         ]);
         $this->assertEquals(200, $recovery['headers']['status-code']);
-        $assertClosed($client);
+        $assertClosed($client, $own);
 
         /**
          * Test for SUCCESS - the address's owner signs in with an ID token
@@ -1593,7 +1596,7 @@ final class RealtimeCustomClientTest extends Scope
         ]);
         $this->assertEquals(204, $provider['headers']['status-code']);
 
-        [$userId, $email, $client] = $register();
+        [$userId, $email, $client, $own] = $register();
 
         $idToken = $this->client->call(Client::METHOD_GET, '/mock/tests/general/oauth2/id-token', $headers, [
             'claims' => \json_encode([
@@ -1615,7 +1618,7 @@ final class RealtimeCustomClientTest extends Scope
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
         $this->assertEquals($userId, $session['body']['userId']);
-        $assertClosed($client);
+        $assertClosed($client, $own);
 
         /**
          * Test for SUCCESS - the address's owner signs in with OAuth
@@ -1643,6 +1646,7 @@ final class RealtimeCustomClientTest extends Scope
         ], $oauthProjectId);
         $response = \json_decode($client->receive(), true);
         $this->assertEquals('connected', $response['type']);
+        $own = ["users.{$account['body']['$id']}.create", "users.{$account['body']['$id']}.sessions.{$session['body']['$id']}.create"];
 
         $provider = $this->client->call(Client::METHOD_PATCH, '/projects/' . $oauthProjectId . '/oauth2', $console, [
             'provider' => 'mock',
@@ -1667,7 +1671,7 @@ final class RealtimeCustomClientTest extends Scope
             $this->assertEquals(301, $response['headers']['status-code']);
         }
         $this->assertArrayHasKey($cookieKey, $response['cookies']);
-        $assertClosed($client);
+        $assertClosed($client, $own);
     }
 
     public function testConnectionEndsWithImpersonatorSession(): void
@@ -3826,13 +3830,32 @@ final class RealtimeCustomClientTest extends Scope
         $this->assertNotEmpty($responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('logs', $responseUpdate['data']['payload']);
         $this->assertArrayNotHasKey('errors', $responseUpdate['data']['payload']);
+        $this->assertContains($responseUpdate['data']['payload']['status'] ?? null, ['completed', 'failed']);
 
-        $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ]);
-        $this->assertSame(204, $response['headers']['status-code']);
+        // The worker publishes the update event before the executions queue
+        // persists the terminal status, and delete rejects in-progress executions.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+
+            $this->assertSame(200, $execution['headers']['status-code']);
+            $this->assertContains($execution['body']['status'], ['completed', 'failed'], \json_encode($execution['body']));
+        }, 60_000, 500);
+
+        // The terminal `update` event is emitted as the final snapshot is queued; the
+        // executions worker stores it up to a batch later. Until then the API still
+        // reads the execution as ongoing and refuses the delete.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $response = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $this->getProject()['$id'],
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+            $this->assertSame(204, $response['headers']['status-code']);
+        }, 10_000, 250);
 
         $responseDelete = $this->receiveUntilEvent(
             $client,

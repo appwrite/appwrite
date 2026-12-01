@@ -155,6 +155,49 @@ final class StorageCustomServerTest extends Scope
         $this->assertEquals('image/png', $cached['headers']['content-type']);
     }
 
+    public function testGetFilePreviewWithAutomaticGravityFailure(): void
+    {
+        if (System::getEnv('_APP_AUTOGRAVITY_HOST', '') === '') {
+            $this->markTestSkipped('Autogravity is not configured');
+        }
+
+        $bucketId = $this->setupBucket()['bucketId'];
+
+        // A valid header with damaged pixel data: the preview reads the header, Autogravity rejects the image.
+        $canvas = \imagecreatetruecolor(2400, 1920);
+        $this->assertNotFalse($canvas);
+        \ob_start();
+        \imagepng($canvas);
+        $png = (string) \ob_get_clean();
+        $pixels = \str_repeat('x', 512);
+        $source = \substr($png, 0, 33)
+            . \pack('N', \strlen($pixels)) . 'IDAT' . $pixels . \pack('N', \crc32('IDAT' . $pixels))
+            . \pack('N', 0) . 'IEND' . \pack('N', \crc32('IEND'));
+
+        $file = $this->client->call(Client::METHOD_POST, '/storage/buckets/' . $bucketId . '/files', array_merge([
+            'content-type' => 'multipart/form-data',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'fileId' => Id::unique(),
+            'file' => new CURLFile('data://image/png;base64,' . \base64_encode($source), 'image/png', 'damaged.png'),
+        ]);
+
+        $this->assertEquals(201, $file['headers']['status-code']);
+
+        $preview = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId . '/files/' . $file['body']['$id'] . '/preview', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'width' => 120,
+            'height' => 320,
+            'gravity' => 'auto',
+            'output' => 'png',
+        ]);
+
+        $this->assertEquals(500, $preview['headers']['status-code']);
+        $this->assertSame(Exception::GENERAL_SERVER_ERROR, $preview['body']['type']);
+    }
+
     public function testFilePreviewCacheStore(): void
     {
         $project = $this->getProject(true);
