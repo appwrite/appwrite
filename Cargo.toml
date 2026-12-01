@@ -40,6 +40,7 @@ utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
+utopia-dns = { path = "crates/utopia/dns", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
 utopia-emails = { path = "crates/utopia/emails", version = "0.1.0" }
 utopia-dsn = { path = "crates/utopia/dsn", version = "0.1.0" }

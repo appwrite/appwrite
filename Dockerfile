@@ -83,6 +83,16 @@ COPY apps/worker-executions ./apps/worker-executions
 
 RUN . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml
 
+# The mails queue's worker (apps/worker-mails), a static binary.
+FROM extension-toolchain AS worker-mails
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY app/config/locale/templates ./app/config/locale/templates
+COPY apps/worker-mails ./apps/worker-mails
+
+RUN . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-mails/Cargo.toml
+
 FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS base
 
 LABEL maintainer="team@appwrite.io"
@@ -125,6 +135,7 @@ COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
 COPY --from=worker-executions /usr/local/src/apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
+COPY --from=worker-mails /usr/local/src/apps/worker-mails/target/release/worker-mails /usr/local/bin/worker-mails
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev
