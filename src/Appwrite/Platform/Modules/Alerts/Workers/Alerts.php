@@ -21,12 +21,15 @@ use Appwrite\Auth\EncryptionKey;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Alert as AlertMessage;
 use Appwrite\Event\Message\Notification as NotificationMessage;
+use Appwrite\Event\Message\Usage as UsageMessage;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
+use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
 use Appwrite\Platform\Action;
 use Appwrite\Usage\Connection;
+use Appwrite\Usage\Context as UsageContext;
 use Appwrite\Utopia\Database\Documents\User;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -71,6 +74,7 @@ class Alerts extends Action
             ->inject('publisherForFunctions')
             ->inject('queueForRealtime')
             ->inject('platform')
+            ->inject('publisherForUsage')
             ->callback($this->action(...));
     }
 
@@ -89,6 +93,7 @@ class Alerts extends Action
         FunctionPublisher $publisherForFunctions,
         Realtime $queueForRealtime,
         array $platform,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $payload = AlertMessage::fromArray($message->getPayload());
         if ($payload->alertId !== '') {
@@ -144,7 +149,7 @@ class Alerts extends Action
             return;
         }
 
-        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject);
+        $this->evaluate($monitor, $project, $value, $now, $dbForPlatform, $publisherForNotifications, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $platform, $dbForProject, $publisherForUsage);
     }
 
     /**
@@ -154,6 +159,8 @@ class Alerts extends Action
      * cooldown since the last notification allows (on entering firing, or later
      * while it keeps firing), and of the resolution only if of the firing.
      * Editions that measure monitors outside a project's usage call this with their value.
+     * Each transition is counted as the project's `alerts.fired` or `alerts.resolved`
+     * usage for the monitor, unless no usage publisher is passed.
      *
      * @param array<string, mixed> $platform
      */
@@ -170,6 +177,7 @@ class Alerts extends Action
         Realtime $queueForRealtime,
         array $platform,
         ?Database $dbForProject = null,
+        ?UsagePublisher $publisherForUsage = null,
     ): void {
         $comparator = Comparator::from((string) $monitor->getAttribute('comparator'));
         $matches = $comparator->matches($value, (float) $monitor->getAttribute('threshold'));
@@ -284,6 +292,20 @@ class Alerts extends Action
         }
 
         $dbForPlatform->updateDocument('monitors', $monitor->getId(), $changes);
+
+        // Counted once the new state is stored, so a retry that finds the transition again does not count it twice.
+        if (!$alert->isEmpty() && $status !== $previous) {
+            $publisherForUsage?->enqueue(new UsageMessage(
+                project: $project,
+                metrics: (new UsageContext())
+                    ->setService('alerts')
+                    ->setResourceType('monitor')
+                    ->setResourceId((string) ($monitor->getAttribute('monitorId') ?: $monitor->getId()))
+                    ->setResourceInternalId((string) $monitor->getSequence())
+                    ->addMetric($status === Status::Firing ? METRIC_ALERTS_FIRED : METRIC_ALERTS_RESOLVED, 1)
+                    ->getMetrics(),
+            ));
+        }
     }
 
     /**

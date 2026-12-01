@@ -40,6 +40,7 @@ import {
   closeDialogBeforeOverlayUnmount,
 } from '@/lib/utils/overlay-lock'
 import { useT } from '@/lib/i18n/translate'
+import { CreateMonitorMenuItem } from '../../monitors/_components/MonitorShortcuts'
 
 export type SiteContextMenuSite = {
   $id: string
@@ -120,6 +121,14 @@ export function SiteContextMenu({
             <ContextMenuIcon icon={Settings} />
             {t('Settings')}
           </ContextMenuItem>
+          <CreateMonitorMenuItem
+            fields={{
+              name: `${t('Executions')} · ${site.name || site.$id}`,
+              metric: 'executions',
+              resourceType: 'site',
+              resourceId: site.$id,
+            }}
+          />
           <ContextMenuSeparator />
           <ContextMenuSub>
             <ContextMenuSubTrigger>

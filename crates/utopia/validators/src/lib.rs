@@ -35,14 +35,21 @@
 //! PHP functions whose state is observable (`json_decode()`, `json_encode()`, `preg_match()`,
 //! `filter_var()`).
 //!
+//! A Rust caller that wants the value back in its type, not a `bool`, uses a [`Validator`]:
+//! [`Boolean`], [`Integer`], [`Float`], [`Range`], [`Port`], [`Text`], [`Hostname`] and
+//! [`WhiteList`], which run the same checks.
+//!
 //! Comparing a value with the PHP values a validator holds (the loose `in_array()` of `Text`'s
 //! allow list and of `WhiteList`, `(string)` of a pattern, `Domain`'s restrictions) is left to
 //! the PHP engine.
 
 mod compose;
 mod network;
+#[cfg(feature = "object")]
+pub mod object;
 mod scalar;
 mod text;
+mod validator;
 
 pub use compose::{
     ASSOC_DESCRIPTION, FCM_DESCRIPTION, FCM_EMAIL_ERROR, FCM_KEY_ERROR, FCM_OPTIONAL, FCM_REQUIRED, FCM_TYPE_ERROR,
@@ -66,6 +73,8 @@ pub use text::{
     LABEL_DESCRIPTION, LABEL_MAX_LENGTH, WHITE_LIST_DESCRIPTION, ascii_lower, chars, contains, contains_description,
     identifier, identifier_description, is_blank, label, lower, text_description, text_length, white_list_description,
 };
+
+pub use validator::{Boolean, Float, Hostname, Port, Range, Text, Validator, WhiteList};
 
 /// `$int` as PHP interpolates it into a string, appended to `out` without going through
 /// `format!`: what every description that names a length or a size does.
