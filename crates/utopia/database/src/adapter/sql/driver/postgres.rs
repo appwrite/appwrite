@@ -65,9 +65,10 @@ impl Conn {
         Ok(Conn { client, transaction: false })
     }
 
-    /// Whether a transaction is open.
+    /// Whether a transaction is open (still after the connection closed:
+    /// the transaction is then lost, not ended).
     pub(crate) fn in_transaction(&self) -> bool {
-        self.transaction && !self.client.is_closed()
+        self.transaction
     }
 
     /// Follows a statement that ran: `BEGIN` opens a transaction, `COMMIT`

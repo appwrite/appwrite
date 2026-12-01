@@ -201,7 +201,9 @@ impl Config {
     /// `mysql://...` (or `mariadb://`), `sqlite:///path/to/file` or
     /// `sqlite::memory:`. The user and password are percent-decoded.
     pub fn from_url(url: &str) -> Result<Self> {
-        let invalid = || Error::new(Kind::InvalidArgument, format!("Invalid database URL: {url}"));
+        // The URL may hold a password: the error names only its scheme.
+        let scheme = url.split_once(':').map_or("", |(s, _)| s).to_owned();
+        let invalid = || Error::new(Kind::InvalidArgument, format!("Invalid {scheme} database URL"));
         if url == "sqlite::memory:" || url == "sqlite://:memory:" {
             return Ok(Config::memory());
         }
@@ -730,6 +732,8 @@ mod tests {
         assert_eq!(Config::from_url("sqlite::memory:").unwrap(), Config::memory());
         assert_eq!(Config::from_url("sqlite:///tmp/a.db").unwrap(), Config::sqlite("/tmp/a.db"));
         assert!(Config::from_url("redis://localhost").is_err());
+        let error = Config::from_url("mysql://root:pw@db:port/app").unwrap_err();
+        assert_eq!(error.message(), "Invalid mysql database URL");
     }
 
     #[test]
