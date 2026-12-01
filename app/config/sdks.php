@@ -211,7 +211,7 @@ $platforms = [
             [
                 'key' => 'web',
                 'name' => 'Console',
-                'version' => '22.1.0',
+                'version' => '22.2.0',
                 'url' => '',
                 'package' => '',
                 'enabled' => true,
@@ -491,7 +491,7 @@ $platforms = [
                 'key' => 'kotlin',
                 'name' => 'Kotlin',
                 'namespace' => 'io.appwrite',
-                'version' => '24.7.0',
+                'version' => '24.8.0',
                 'url' => 'https://github.com/appwrite/sdk-for-kotlin',
                 'package' => 'https://search.maven.org/artifact/io.appwrite/sdk-for-kotlin',
                 'enabled' => true,
@@ -514,7 +514,7 @@ $platforms = [
             [
                 'key' => 'swift',
                 'name' => 'Swift',
-                'version' => '23.8.0',
+                'version' => '23.9.0',
                 'url' => 'https://github.com/appwrite/sdk-for-swift',
                 'package' => 'https://github.com/appwrite/sdk-for-swift',
                 'enabled' => true,
