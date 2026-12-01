@@ -315,18 +315,14 @@ function LegacyThemeFavicon() {
 }
 
 /**
- * Renders ThemeProvider only after client mount. next-themes uses React context
- * in a way that can fail during SSR (renderToPipeableStream) with "Cannot read
- * properties of null (reading 'useContext')". Deferring to client avoids this.
+ * The theme provider, rendered on the server and on every client render so the
+ * page under it keeps its server-rendered DOM. Adding it only after mount
+ * changed the type of every page's ancestor, so React threw the hydrated page
+ * away and built it again: every entrance animation played twice. The inline
+ * theme script has already set the class before paint; consumers that draw by
+ * theme wait for mount, as next-themes expects.
  */
-function ClientThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => {
-    setMounted(true)
-  }, [])
-  if (!mounted) {
-    return <>{children}</>
-  }
+function RootThemeProvider({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider
       attribute="class"
@@ -714,8 +710,7 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
       <DynamicFavicon />
       <UploadWarning />
       <ContextualDocumentTitle />
-      {/* I18n outside ClientThemeProvider so FullscreenLoader is not remounted when
-            ThemeProvider attaches after client mount (that remount reset the 1.5s spinner). */}
+      {/* I18n and the loader sit outside the theme provider. */}
       <I18nProvider>
         {/* Isolated so auth / query / loader updates do not re-render the page. */}
         <RootInitialLoadCoordinator>
@@ -723,7 +718,7 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
           <RootAnalyticsTracker />
           <RootAcquisitionSource />
           <RootConsoleScopesPrefetch />
-          <ClientThemeProvider>
+          <RootThemeProvider>
             <PreLaunchRedirect />
             <MarketingDisabledRedirect />
             <SelfHostedRouteRedirect />
@@ -765,7 +760,7 @@ function RootSiteDocument({ children }: { children: React.ReactNode }) {
                 </NavigationHistoryProvider>
               </CookieConsentProvider>
             </PageDirectionProvider>
-          </ClientThemeProvider>
+          </RootThemeProvider>
         </RootInitialLoadCoordinator>
       </I18nProvider>
     </>
