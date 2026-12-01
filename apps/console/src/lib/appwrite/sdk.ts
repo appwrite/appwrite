@@ -156,14 +156,34 @@ export function getProjectRegion(projectId: string): string | undefined {
   return projectRegions.get(projectId)
 }
 
+// Regions read from a public link, such as the embed player's. Nothing has
+// checked them against the project, so they are kept apart from the registered
+// regions above. A hint only picks the host while the project's region is not
+// registered, and it never counts as registered: `getProjectRegion` does not
+// return it, so `ensureProjectRegion` still looks the project up.
+const projectRegionHints = new Map<string, string>()
+
+/**
+ * Suggest the region of a project the visitor cannot load, so its requests
+ * can use the regional host. A registered region always takes precedence.
+ */
+export function setProjectRegionHint(projectId: string, region: string) {
+  projectRegionHints.set(projectId, region)
+}
+
+/** The region a project is called in: the registered one, or else a hint. */
+function requestRegion(projectId: string): string | undefined {
+  return projectRegions.get(projectId) ?? projectRegionHints.get(projectId)
+}
+
 /**
  * Endpoint for project-scoped API calls and URL construction.
- * Uses cached region from setProjectRegion (populated when project is fetched).
- * When region is not yet cached, returns base endpoint.
+ * Uses cached region from setProjectRegion (populated when project is fetched),
+ * or a hint from setProjectRegionHint when none is cached.
+ * When neither is known, returns base endpoint.
  */
 export function getProjectApiEndpoint(projectId: string): string {
-  const region = projectRegions.get(projectId)
-  return getApiEndpoint(region)
+  return getApiEndpoint(requestRegion(projectId))
 }
 
 function wrapConsoleAccountGet<T extends { account: Account }>(sdkRaw: T): T {
@@ -666,6 +686,7 @@ export const sdk = {
   // Project SDK - for managing project-specific resources.
   // Endpoint is set from cached region (setProjectRegion when project is fetched) or explicit region param.
   // Always fetch project first in loaders so region is cached before project-scoped calls.
+  // A page that cannot fetch the project (the public player) gives a hint instead.
   //
   // Inside an environment of the project (the working context kept by
   // `@/lib/active-environment`), every call acts in that environment. The few calls meant for
@@ -676,7 +697,7 @@ export const sdk = {
     region?: string,
     options: { environment?: string | null } = {},
   ) {
-    const effectiveRegion = region ?? projectRegions.get(projectId)
+    const effectiveRegion = region ?? requestRegion(projectId)
     const projectEndpoint = getApiEndpoint(effectiveRegion)
     const environmentId =
       options.environment === undefined

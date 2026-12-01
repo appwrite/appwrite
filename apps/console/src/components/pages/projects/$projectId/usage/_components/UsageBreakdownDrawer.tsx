@@ -311,6 +311,8 @@ export function UsageBreakdownDrawer({
               tableLookup={tableLookup}
               variant="drawer"
               formatValue={formatValue}
+              // Close onto the page the filter just changed.
+              onFiltered={() => onOpenChange(false)}
             />
           </div>
         )}

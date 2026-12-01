@@ -1668,6 +1668,20 @@ $statement = (new Builder())
     ->bulkInsert(Format::JSONEachRow, $rows, ['id', 'event', 'time']);
 ```
 
+When rows in the same batch carry different subsets of columns — or omit keys so ClickHouse applies column `DEFAULT` expressions rather than explicit `null` — use `bulkInsertSparse()`. It emits a columnless `INSERT INTO <table> FORMAT JSONEachRow` envelope and serializes each row independently (positional formats like `Format::TabSeparated` are rejected):
+
+```php
+$statement = (new Builder())
+    ->into('events')
+    ->bulkInsertSparse(Format::JSONEachRow, [
+        ['id' => 1, 'is_bot' => 0],
+        ['id' => 2, 'city' => 'Berlin'],
+    ]);
+// INSERT INTO `events` FORMAT JSONEachRow
+// {"id":1,"is_bot":0}
+// {"id":2,"city":"Berlin"}
+```
+
 The `Format` enum currently supports `Format::JSONEachRow` and `Format::TabSeparated`. JSONEachRow rows are encoded with `JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE` (slashes and non-ASCII are preserved verbatim); TabSeparated escapes `\\`, `\t`, `\n`, `\r` and emits `\N` for `null`. An empty row iterable produces an empty body, which ClickHouse accepts as a zero-row ingest. The iterable is consumed eagerly — pass a generator if you want to defer row construction, but the serialized body is materialized in full before the statement is returned.
 
 `bulkInsert()` is the recommended entry point for FORMAT-based ingest — it covers the full envelope + body contract in one typed call. The lower-level `insertFormat()` setter pairs with `insert()` for the envelope-only path (returns `body = null`) and is retained for callers that stream the payload separately. Both paths share the same envelope emitter, so the resulting `query` is identical for equivalent inputs:
