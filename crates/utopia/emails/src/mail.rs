@@ -6,37 +6,48 @@ use std::collections::{BTreeMap, HashMap};
 use bytes::Bytes;
 use utopia_smtp::mime::RESERVED_HEADERS;
 
-/// Validation error code when a recipient address is empty.
-pub const RECIPIENT_EMPTY: &str = "recipient_empty";
-/// Validation error code when a recipient address is syntactically invalid.
-pub const RECIPIENT_MALFORMED: &str = "recipient_malformed";
-/// Validation error code when a recipient domain cannot receive mail (invalid TLD).
-pub const RECIPIENT_DOMAIN_INVALID: &str = "recipient_domain_invalid";
-/// Validation error code when `from` or `reply_to` is invalid.
-pub const SENDER_MALFORMED: &str = "sender_malformed";
-/// Validation error code when a display name contains control characters.
-pub const NAME_MALFORMED: &str = "name_malformed";
-/// Validation error code when a custom header is invalid, reserved, or duplicated by case.
-pub const HEADER_MALFORMED: &str = "header_malformed";
-/// Validation error code when `subject` contains CR, LF, or NUL.
-pub const SUBJECT_MALFORMED: &str = "subject_malformed";
-/// Validation error code when an attachment filename or content type is invalid.
-pub const ATTACHMENT_MALFORMED: &str = "attachment_malformed";
-
 /// Structured outgoing message validation error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{message}")]
-pub struct ValidationError {
-    /// Machine-readable error category (one of the `*_MALFORMED` / `RECIPIENT_*` constants).
-    pub error_type: &'static str,
-    /// Human-readable description of the validation failure.
-    pub message: String,
+pub enum ValidationError {
+    /// A recipient address is empty.
+    #[error("Email address must not be empty.")]
+    RecipientEmpty,
+    /// A recipient address is syntactically invalid.
+    #[error("Email address \"{0}\" is not a valid address.")]
+    RecipientMalformed(String),
+    /// A recipient domain cannot receive mail (invalid TLD).
+    #[error("Email address \"{0}\" has a domain that cannot receive mail.")]
+    RecipientDomainInvalid(String),
+    /// Sender (`from`) or `reply_to` address is invalid.
+    #[error("{0}")]
+    SenderMalformed(String),
+    /// A display name contains control characters.
+    #[error("Display name must not contain control characters.")]
+    NameMalformed,
+    /// A custom header is invalid, reserved, or duplicated by case.
+    #[error("{0}")]
+    HeaderMalformed(String),
+    /// Subject contains CR, LF, or NUL.
+    #[error("Subject must be a single-line string without CR, LF, or NUL.")]
+    SubjectMalformed,
+    /// An attachment filename or content type is invalid.
+    #[error("{0}")]
+    AttachmentMalformed(String),
 }
 
 impl ValidationError {
-    /// Construct a new [`ValidationError`].
-    pub fn new(error_type: &'static str, message: impl Into<String>) -> Self {
-        Self { error_type, message: message.into() }
+    /// Stable snake_case code for logs, spans, and metrics.
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::RecipientEmpty => "recipient_empty",
+            Self::RecipientMalformed(_) => "recipient_malformed",
+            Self::RecipientDomainInvalid(_) => "recipient_domain_invalid",
+            Self::SenderMalformed(_) => "sender_malformed",
+            Self::NameMalformed => "name_malformed",
+            Self::HeaderMalformed(_) => "header_malformed",
+            Self::SubjectMalformed => "subject_malformed",
+            Self::AttachmentMalformed(_) => "attachment_malformed",
+        }
     }
 }
 
@@ -230,37 +241,34 @@ impl Mail {
     /// Validate recipients, sender, reply-to, subject, display names, attachments, and headers.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if self.to.is_empty() {
-            return Err(ValidationError::new(RECIPIENT_EMPTY, "Email address must not be empty."));
+            return Err(ValidationError::RecipientEmpty);
         }
 
         for r in &self.to {
-            assert_address(&r.email, RECIPIENT_MALFORMED)?;
+            assert_address(&r.email, AddressRole::Recipient)?;
             assert_name(&r.name)?;
         }
         for r in &self.cc {
-            assert_address(&r.email, RECIPIENT_MALFORMED)?;
+            assert_address(&r.email, AddressRole::Recipient)?;
             assert_name(&r.name)?;
         }
         for r in &self.bcc {
-            assert_address(&r.email, RECIPIENT_MALFORMED)?;
+            assert_address(&r.email, AddressRole::Recipient)?;
             assert_name(&r.name)?;
         }
 
-        assert_address(&self.from.email, SENDER_MALFORMED)?;
+        assert_address(&self.from.email, AddressRole::Sender)?;
         assert_name(&self.from.name)?;
 
         if let Some(reply_to) = &self.reply_to {
             assert_name(&reply_to.name)?;
             if !reply_to.email.is_empty() {
-                assert_address(&reply_to.email, SENDER_MALFORMED)?;
+                assert_address(&reply_to.email, AddressRole::Sender)?;
             }
         }
 
         if self.subject.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
-            return Err(ValidationError::new(
-                SUBJECT_MALFORMED,
-                "Subject must be a single-line string without CR, LF, or NUL.",
-            ));
+            return Err(ValidationError::SubjectMalformed);
         }
 
         for att in &self.attachments {
@@ -283,33 +291,44 @@ pub fn validate_header_map(headers: &BTreeMap<String, String>) -> Result<(), Val
         assert_header(name, value)?;
         let key = name.to_ascii_lowercase();
         if let Some(prev) = seen.insert(key, name.as_str()) {
-            return Err(ValidationError::new(
-                HEADER_MALFORMED,
-                format!("Header \"{name}\" duplicates \"{prev}\" by case."),
-            ));
+            return Err(ValidationError::HeaderMalformed(format!("Header \"{name}\" duplicates \"{prev}\" by case.")));
         }
     }
     Ok(())
 }
 
-fn assert_address(email: &str, malformed_type: &'static str) -> Result<(), ValidationError> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AddressRole {
+    Recipient,
+    Sender,
+}
+
+fn assert_address(email: &str, role: AddressRole) -> Result<(), ValidationError> {
     if email.is_empty() {
-        let error_type = if malformed_type == SENDER_MALFORMED { SENDER_MALFORMED } else { RECIPIENT_EMPTY };
-        return Err(ValidationError::new(error_type, "Email address must not be empty."));
+        return Err(match role {
+            AddressRole::Sender => ValidationError::SenderMalformed("Email address must not be empty.".into()),
+            AddressRole::Recipient => ValidationError::RecipientEmpty,
+        });
     }
 
     if !is_valid_email_unicode(email) {
-        return Err(ValidationError::new(malformed_type, format!("Email address \"{email}\" is not a valid address.")));
+        return Err(match role {
+            AddressRole::Sender => {
+                ValidationError::SenderMalformed(format!("Email address \"{email}\" is not a valid address."))
+            }
+            AddressRole::Recipient => ValidationError::RecipientMalformed(email.to_owned()),
+        });
     }
 
     // A TLD no registry hands out (one letter, digits) can never receive mail.
     let tld = email.rsplit_once('.').map(|(_, t)| t).unwrap_or("");
     if !is_valid_tld(tld) {
-        let error_type = if malformed_type == SENDER_MALFORMED { SENDER_MALFORMED } else { RECIPIENT_DOMAIN_INVALID };
-        return Err(ValidationError::new(
-            error_type,
-            format!("Email address \"{email}\" has a domain that cannot receive mail."),
-        ));
+        return Err(match role {
+            AddressRole::Sender => ValidationError::SenderMalformed(format!(
+                "Email address \"{email}\" has a domain that cannot receive mail."
+            )),
+            AddressRole::Recipient => ValidationError::RecipientDomainInvalid(email.to_owned()),
+        });
     }
 
     Ok(())
@@ -317,47 +336,45 @@ fn assert_address(email: &str, malformed_type: &'static str) -> Result<(), Valid
 
 fn assert_name(name: &str) -> Result<(), ValidationError> {
     if name.bytes().any(|b| b <= 0x1F || b == 0x7F) {
-        return Err(ValidationError::new(NAME_MALFORMED, "Display name must not contain control characters."));
+        return Err(ValidationError::NameMalformed);
     }
     Ok(())
 }
 
 fn assert_attachment(att: &Attachment) -> Result<(), ValidationError> {
     if att.name.is_empty() || att.name.bytes().any(|b| b < 0x20 || b == 0x7F) {
-        return Err(ValidationError::new(
-            ATTACHMENT_MALFORMED,
-            "Attachment filename must be non-empty and contain no control characters.",
+        return Err(ValidationError::AttachmentMalformed(
+            "Attachment filename must be non-empty and contain no control characters.".into(),
         ));
     }
     let ct = att.content_type.trim();
     if ct.is_empty() || ct.bytes().any(|b| b < 0x20 || b == 0x7F) || !ct.contains('/') {
-        return Err(ValidationError::new(
-            ATTACHMENT_MALFORMED,
-            format!("Attachment content type \"{}\" is invalid.", att.content_type),
-        ));
+        return Err(ValidationError::AttachmentMalformed(format!(
+            "Attachment content type \"{}\" is invalid.",
+            att.content_type
+        )));
     }
     Ok(())
 }
 
 fn assert_header(name: &str, value: &str) -> Result<(), ValidationError> {
     if name.is_empty() || !name.bytes().all(|b| (0x21..=0x7E).contains(&b) && b != b':') {
-        return Err(ValidationError::new(
-            HEADER_MALFORMED,
-            "Header name must be printable ASCII without spaces or colons.",
+        return Err(ValidationError::HeaderMalformed(
+            "Header name must be printable ASCII without spaces or colons.".into(),
         ));
     }
 
     let lower = name.to_ascii_lowercase();
     if RESERVED_HEADERS.contains(&lower.as_str()) {
-        return Err(ValidationError::new(HEADER_MALFORMED, format!("The message already owns the \"{name}\" header.")));
+        return Err(ValidationError::HeaderMalformed(format!("The message already owns the \"{name}\" header.")));
     }
 
     if value.bytes().any(|b| b == b'\r' || b == b'\n' || b == 0) {
-        return Err(ValidationError::new(HEADER_MALFORMED, format!("Header \"{name}\" must be a single-line string.")));
+        return Err(ValidationError::HeaderMalformed(format!("Header \"{name}\" must be a single-line string.")));
     }
 
     if value.trim().is_empty() {
-        return Err(ValidationError::new(HEADER_MALFORMED, format!("Header \"{name}\" must not be empty.")));
+        return Err(ValidationError::HeaderMalformed(format!("Header \"{name}\" must not be empty.")));
     }
 
     Ok(())
@@ -566,7 +583,7 @@ mod tests {
             "Hi",
             "<p>Hi</p>",
         );
-        assert_eq!(bad_tld.validate().unwrap_err().error_type, RECIPIENT_DOMAIN_INVALID);
+        assert!(matches!(bad_tld.validate(), Err(ValidationError::RecipientDomainInvalid(_))));
 
         let nbsp = Mail::single(
             Recipient::new("noreply@appwrite.io"),
@@ -574,7 +591,7 @@ mod tests {
             "Hi",
             "<p>Hi</p>",
         );
-        assert_eq!(nbsp.validate().unwrap_err().error_type, RECIPIENT_MALFORMED);
+        assert!(matches!(nbsp.validate(), Err(ValidationError::RecipientMalformed(_))));
 
         let bidi = Mail::single(
             Recipient::new("noreply@appwrite.io"),
@@ -582,7 +599,7 @@ mod tests {
             "Hi",
             "<p>Hi</p>",
         );
-        assert_eq!(bidi.validate().unwrap_err().error_type, RECIPIENT_MALFORMED);
+        assert!(matches!(bidi.validate(), Err(ValidationError::RecipientMalformed(_))));
     }
 
     #[test]
@@ -606,18 +623,19 @@ mod tests {
             "Hi\r\nBcc: evil@example.com",
             "<p>Hi</p>",
         );
-        assert_eq!(bad_subj.validate().unwrap_err().error_type, SUBJECT_MALFORMED);
+        assert_eq!(bad_subj.validate(), Err(ValidationError::SubjectMalformed));
+        assert_eq!(bad_subj.validate().unwrap_err().code(), "subject_malformed");
 
         let bad_att =
             Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
                 .with_attachments(vec![Attachment::new("bad\r\n.txt", "text/plain", b"hi".as_slice())]);
-        assert_eq!(bad_att.validate().unwrap_err().error_type, ATTACHMENT_MALFORMED);
+        assert!(matches!(bad_att.validate(), Err(ValidationError::AttachmentMalformed(_))));
 
         let dup =
             Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
                 .with_header("List-Id", "a")
                 .with_header("list-id", "b");
-        assert_eq!(dup.validate().unwrap_err().error_type, HEADER_MALFORMED);
+        assert!(matches!(dup.validate(), Err(ValidationError::HeaderMalformed(_))));
     }
 
     #[test]

@@ -53,11 +53,7 @@ pub mod transports;
 pub mod unsubscribe;
 
 #[cfg(feature = "mail")]
-pub use crate::mail::{
-    ATTACHMENT_MALFORMED, Attachment, HEADER_MALFORMED, Mail, NAME_MALFORMED, RECIPIENT_DOMAIN_INVALID,
-    RECIPIENT_EMPTY, RECIPIENT_MALFORMED, Recipient, SENDER_MALFORMED, SUBJECT_MALFORMED, ValidationError,
-    format_address, html_to_text,
-};
+pub use crate::mail::{Attachment, Mail, Recipient, ValidationError, format_address, html_to_text};
 #[cfg(feature = "mail")]
 pub use crate::mailer::{
     DeliveryFailure, DeliveryStatus, Mailer, RecipientOutcome, SendError, SendOutcome, Transport, TransportError,
