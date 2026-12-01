@@ -14,6 +14,7 @@ import {
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 import {
   OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
+  USAGE_API_MAX_LIMIT,
   resolveUsageListOrder,
 } from '@/lib/usage/breakdown-limits'
 import {
@@ -30,6 +31,10 @@ import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retenti
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
 import { buildUsageResourceFilterQueries } from '@/lib/usage/usage-resource-queries'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import {
+  USAGE_GAUGE_BUCKET_TOO_LARGE_TYPE,
+  USAGE_GAUGE_RANGE_TOO_LARGE_TYPE,
+} from '@/lib/usage/usage-history-errors'
 
 export type {
   UsageTopEndpoint,
@@ -78,10 +83,44 @@ interface ListUsageGaugeGroupsParams {
    * sampled level series needs - see UsageGaugeAggregate.
    */
   aggregate?: UsageGaugeAggregate
+  /** Reads left for this chart, shared by its current and previous period. */
+  budget?: UsageGaugeReadBudget
+  /**
+   * One newest-first page, returned as read: the caller trims the oldest
+   * bucket itself when the page is full.
+   */
+  newestPage?: boolean
 }
 
 /** listGauges reads one chart keeps in flight while it reads past a page. */
 const USAGE_GAUGE_PARALLEL_READS = 4
+
+/**
+ * listGauges reads one chart may send. The route is rate limited per project,
+ * shared by every caller that is not an owner, developer, admin or key
+ * (Usage/Http/Gauges/XList.php, Abuse/Limit.php), so a chart stays well under.
+ */
+const USAGE_GAUGE_READ_BUDGET = 16
+
+type UsageGaugeReadBudget = { left: number }
+
+function usageGaugeError(type: string, message: string): Error {
+  return Object.assign(new Error(message), { type })
+}
+
+function rangeTooLargeError(): Error {
+  return usageGaugeError(
+    USAGE_GAUGE_RANGE_TOO_LARGE_TYPE,
+    'The chart needs more usage reads than it may send.',
+  )
+}
+
+function bucketTooLargeError(): Error {
+  return usageGaugeError(
+    USAGE_GAUGE_BUCKET_TOO_LARGE_TYPE,
+    'One interval holds more usage rows than one read returns.',
+  )
+}
 
 async function listUsageGaugeGroupsByMetric(
   projectId: string,
@@ -148,17 +187,32 @@ async function listUsageGaugeGroupsByMetric(
     params.metrics.map((metric) => [metric, []]),
   )
 
+  const budget = params.budget ?? { left: USAGE_GAUGE_READ_BUDGET }
+  // The first failed read fails the chart, so queued reads stop sending.
+  let failure: unknown
   let active = 0
   const waiting: (() => void)[] = []
   const read = async (startAt: string, endAt: string) => {
+    if (failure) throw failure
     if (active < USAGE_GAUGE_PARALLEL_READS) {
       active++
     } else {
       await new Promise<void>((resolve) => waiting.push(resolve))
     }
     try {
+      if (failure) throw failure
+      if (budget.left <= 0) {
+        failure = rangeTooLargeError()
+        throw failure
+      }
+      budget.left--
       const response = scaleGaugeList(
-        await projectSdk.usage.listGauges({ ...request, startAt, endAt }),
+        await projectSdk.usage
+          .listGauges({ ...request, startAt, endAt })
+          .catch((error: unknown) => {
+            failure ??= error
+            throw error
+          }),
       )
       return params.metrics.map(
         (metric) =>
@@ -181,7 +235,7 @@ async function listUsageGaugeGroupsByMetric(
   // left into windows sized from the rows a bucket held and read those.
   const step = params.interval ? USAGE_CHART_INTERVAL_MS[params.interval] : 0
   const pageable = step > 0 && params.limit === undefined
-  if (pageable) {
+  if (pageable || params.newestPage) {
     request.orderDir = 'desc'
   }
 
@@ -196,8 +250,12 @@ async function listUsageGaugeGroupsByMetric(
       undefined,
     )
     const complete = rows.filter((row) => row.time && row.time !== oldestTime)
-    const isCut =
-      pageable && oldestTime && rows.length >= limit && complete.length > 0
+    const isFull = pageable && oldestTime && rows.length >= limit
+    if (isFull && complete.length === 0) {
+      failure ??= bucketTooLargeError()
+      throw failure
+    }
+    const isCut = isFull && complete.length > 0
 
     for (const [metric, points] of pages) {
       result
@@ -236,6 +294,10 @@ async function listUsageGaugeGroupsByMetric(
         new Date(last + step - 1).toISOString(),
       ])
     }
+    if (windows.length > budget.left) {
+      failure ??= rangeTooLargeError()
+      throw failure
+    }
     await Promise.all(
       windows.map(([windowStart, windowEnd]) =>
         readRange(windowStart, windowEnd),
@@ -243,7 +305,13 @@ async function listUsageGaugeGroupsByMetric(
     )
   }
 
-  await readRange(params.startAt, params.endAt)
+  if (params.newestPage) {
+    for (const [metric, points] of await read(params.startAt, params.endAt)) {
+      result.get(metric)!.push(...points)
+    }
+  } else {
+    await readRange(params.startAt, params.endAt)
+  }
 
   for (const points of result.values()) {
     points.sort((a, b) => Date.parse(a.time ?? '') - Date.parse(b.time ?? ''))
@@ -486,7 +554,11 @@ function mergeGaugeValuesByTimePerSeries(
  * `argMax` collapse each bucket to a single resource, so `resourceId` stays in
  * `dimensions` and the sum happens here. That is buckets x resources rows,
  * so the list reads past `USAGE_API_MAX_LIMIT` one page at a time, newest
- * first.
+ * first, within one read budget for both periods.
+ *
+ * The previous period is exact only at its latest point, which is all its
+ * callers read (the change against the current value): earlier previous
+ * buckets can be missing.
  */
 /**
  * A gauge is a level, not a tally. The collector writes a snapshot every
@@ -577,6 +649,10 @@ export async function fetchProjectUsageGaugeChartSeriesByResourceType(
     Query.equal('resourceType', resourceTypes),
   ]
   const dimensions: UsageGaugeApiDimension[] = ['resourceType', 'resourceId']
+  // The previous period takes one page plus, when that page is cut, one read
+  // per series it left out - at most one read per series in all.
+  const previousReads = comparisonMode === 'prior_window' ? series.length : 0
+  const budget = { left: USAGE_GAUGE_READ_BUDGET - previousReads }
 
   const currentGroups = await listUsageGaugeGroupsForMetrics(
     projectId,
@@ -587,21 +663,62 @@ export async function fetchProjectUsageGaugeChartSeriesByResourceType(
       endAt: to.toISOString(),
       dimensions,
       queries: scopedQueries,
+      budget,
     },
   )
+  budget.left += previousReads
+
+  // The previous period only needs each series' newest bucket, and a newest
+  // page holds it whole unless the page stops inside it.
+  const readNewestPrevious = async (pageQueries: string[]) => {
+    const rows = await listUsageGaugeGroupsForMetrics(projectId, [metric], {
+      interval: resolvedInterval,
+      startAt: previousFrom.toISOString(),
+      endAt: previousTo.toISOString(),
+      dimensions,
+      queries: pageQueries,
+      newestPage: true,
+      budget,
+    })
+    if (rows.length < USAGE_API_MAX_LIMIT) {
+      return { rows, cut: false }
+    }
+    const oldestTime = rows.reduce<string | undefined>(
+      (oldest, row) =>
+        row.time && (!oldest || Date.parse(row.time) < Date.parse(oldest))
+          ? row.time
+          : oldest,
+      undefined,
+    )
+    const complete = rows.filter((row) => row.time !== oldestTime)
+    if (complete.length === 0) {
+      throw bucketTooLargeError()
+    }
+    return { rows: complete, cut: true }
+  }
 
   // First-half comparison reuses the current series; a second fetch would
   // request the same buckets we already have.
-  const previousGroups =
-    comparisonMode === 'prior_window'
-      ? await listUsageGaugeGroupsForMetrics(projectId, [metric], {
-          interval: resolvedInterval,
-          startAt: previousFrom.toISOString(),
-          endAt: previousTo.toISOString(),
-          dimensions,
-          queries: scopedQueries,
-        })
-      : []
+  const previousGroups: Models.UsageDataPoint[] = []
+  if (comparisonMode === 'prior_window') {
+    const page = await readNewestPrevious(scopedQueries)
+    previousGroups.push(...page.rows)
+    // A full page can end before an older-only series shows up; read that
+    // series on its own.
+    if (page.cut) {
+      for (const entry of series) {
+        const types = new Set(entry.resourceTypes)
+        if (page.rows.some((row) => types.has(row.resourceType ?? ''))) {
+          continue
+        }
+        const own = await readNewestPrevious([
+          ...(queries ?? []),
+          Query.equal('resourceType', [...entry.resourceTypes]),
+        ])
+        previousGroups.push(...own.rows)
+      }
+    }
+  }
 
   const currentBySeries = mergeGaugeValuesByTimePerSeries(currentGroups, series)
   const previousBySeries = mergeGaugeValuesByTimePerSeries(
@@ -687,6 +804,7 @@ export async function fetchProjectUsageGaugeChartSeries(
     return { chartPoints, previousChartPoints }
   }
 
+  const budget = { left: USAGE_GAUGE_READ_BUDGET }
   const currentGroups = await listUsageGaugeGroupsForMetrics(
     projectId,
     metrics,
@@ -699,6 +817,7 @@ export async function fetchProjectUsageGaugeChartSeries(
       resourceType,
       ordinal,
       aggregate,
+      budget,
     },
   )
 
@@ -715,6 +834,7 @@ export async function fetchProjectUsageGaugeChartSeries(
           resourceType,
           ordinal,
           aggregate,
+          budget,
         })
       : []
 
