@@ -369,54 +369,10 @@ test.describe('apps usage (mocked API)', () => {
     await expect(cardHeader(page, 'Apps')).toContainText(/^Apps2\D/)
   })
 
-  test('keeps the newest hour past the row limit', async ({ page }) => {
-    // 210 apps over a day of hourly buckets is more than one 5,000-row page.
-    const gaugeRequests = await mockAppwriteApi(page, apps(210))
-    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
-      waitUntil: 'domcontentloaded',
-    })
-
-    await expect(cardHeader(page, 'Installs')).toContainText(/^Installs630\D/, {
-      timeout: 30_000,
-    })
-    const endAts = gaugeRequests
-      .filter((request) => request.metrics.includes('apps.users'))
-      .map((request) => Date.parse(request.endAt))
-    expect(new Set(endAts).size).toBeGreaterThan(1)
-  })
-
-  test('reads every hour when a day needs many pages', async ({ page }) => {
+  test('reads every hour of a day that needs many pages', async ({ page }) => {
     // 2,000 apps fit two hourly buckets per page, so a day takes a dozen
-    // reads. The newest hour doubles, so a stale value would read 6K.
-    const gaugeRequests = await mockAppwriteApi(page, apps(2000), {
-      newestFactor: 2,
-    })
-    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
-      waitUntil: 'domcontentloaded',
-    })
-
-    await expect(cardHeader(page, 'Installs')).toContainText(/^Installs12K\D/, {
-      timeout: 30_000,
-    })
-    // Only the current day's reads: the previous day's newest hour is the
-    // same bucket as the current day's oldest.
-    const users = gaugeRequests.filter((request) =>
-      request.metrics.includes('apps.users'),
-    )
-    const current = users.filter(
-      (request) => request.startAt === users[0]!.startAt,
-    )
-    const firstHour = new Date(
-      Math.floor(Date.parse(users[0]!.startAt) / HOUR) * HOUR,
-    ).toISOString()
-    expect(current.some((request) => request.times.includes(firstHour))).toBe(
-      true,
-    )
-  })
-
-  test('reads the previous day as one page', async ({ page }) => {
-    // The previous day is all factor 1, so the change shows only if its
-    // newest hour came back whole from that one page.
+    // reads. The newest hour doubles, so a stale value would read 6K, and
+    // the previous day stays at factor 1, so its newest hour gives +100%.
     const gaugeRequests = await mockAppwriteApi(page, apps(2000), {
       newestFactor: 2,
     })
@@ -430,6 +386,17 @@ test.describe('apps usage (mocked API)', () => {
     )
     const users = gaugeRequests.filter((request) =>
       request.metrics.includes('apps.users'),
+    )
+    // Only the current day's reads: the previous day's newest hour is the
+    // same bucket as the current day's oldest.
+    const current = users.filter(
+      (request) => request.startAt === users[0]!.startAt,
+    )
+    const firstHour = new Date(
+      Math.floor(Date.parse(users[0]!.startAt) / HOUR) * HOUR,
+    ).toISOString()
+    expect(current.some((request) => request.times.includes(firstHour))).toBe(
+      true,
     )
     const previous = users.filter(
       (request) => Date.parse(request.endAt) <= Date.parse(users[0]!.startAt),
