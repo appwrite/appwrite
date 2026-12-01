@@ -1,4 +1,10 @@
-import { BarChart3, BellRing, GitPullRequest, Video } from 'lucide-react'
+import {
+  BarChart3,
+  BellRing,
+  GitPullRequest,
+  Table2,
+  Video,
+} from 'lucide-react'
 import type {
   LaunchEventDay,
   LaunchEventPrizes,
@@ -265,6 +271,46 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Init 5 recap',
         href: '/init',
         actionLabel: 'Coming soon',
+      },
+    ],
+  },
+  {
+    // A surprise after the week: off the page until day 5, locked that day.
+    day: 6,
+    label: 'One more thing',
+    surprise: true,
+    dateLabel: 'DECEMBER 5',
+    weekdayLabel: 'SATURDAY, DECEMBER 5',
+    title: "What's next for TablesDB",
+    description: 'Joins, aggregates and grouping, all in one query.',
+    longDescription:
+      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB.',
+    icon: Table2,
+    visual: {
+      mockVisualId: 'tablesdb',
+      imageAlt:
+        'More from your tables: orders joined to customers and grouped by country, with order counts and revenue, from one TablesDB query',
+    },
+    sessionCount: 0,
+    headerNavCta: {
+      label: 'Explore TablesDB',
+      href: '/docs/products/databases/tablesdb',
+      external: false,
+    },
+    resources: [
+      {
+        id: 'init5-day6-announce',
+        typeLabel: 'Blog',
+        title: "What's next for TablesDB",
+        href: '/init',
+        actionLabel: 'Coming soon',
+      },
+      {
+        id: 'init5-day6-docs',
+        typeLabel: 'Docs',
+        title: 'TablesDB documentation',
+        href: '/docs/products/databases/tablesdb',
+        actionLabel: 'Visit docs',
       },
     ],
   },

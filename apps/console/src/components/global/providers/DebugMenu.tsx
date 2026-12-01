@@ -74,7 +74,10 @@ import {
   USER_OS_LABELS,
   type UserOsOverride,
 } from '@/lib/user-os'
-import { formatMockInitActiveEventLabel } from '@/lib/init/active-event-debug'
+import {
+  formatMockInitActiveEventLabel,
+  getMockInitActiveEvent,
+} from '@/lib/init/active-event-debug'
 import { formatInitMockCurrentDay } from '@/lib/init/mock-current-day'
 import { formatInitMockTicketType } from '@/lib/init/ticket-types'
 import type { FaviconStatus } from '@/hooks/use-favicon'
@@ -898,7 +901,10 @@ function resolveActiveSubmenu(
 function getInitSubmenuDescription(overrides: DebugOverrides): string {
   const parts: string[] = [
     formatMockInitActiveEventLabel(overrides.mockInitActiveEventId),
-    formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+    formatInitMockCurrentDay(
+      overrides.mockInitCurrentDay,
+      getMockInitActiveEvent(overrides.mockInitActiveEventId),
+    ),
   ]
   if (overrides.mockInitTicketType !== null) {
     parts.push(formatInitMockTicketType(overrides.mockInitTicketType))
@@ -1513,7 +1519,10 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       },
       {
         label: 'Day',
-        description: formatInitMockCurrentDay(overrides.mockInitCurrentDay),
+        description: formatInitMockCurrentDay(
+          overrides.mockInitCurrentDay,
+          getMockInitActiveEvent(overrides.mockInitActiveEventId),
+        ),
         icon: <CalendarDays className="h-3 w-3" />,
         submenuVariant: 'initDayMock',
       },
