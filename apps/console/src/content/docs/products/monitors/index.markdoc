@@ -27,9 +27,9 @@ You manage monitors and their alerts under **Observe** > **Monitors** in your pr
 
 # How it works {% #how-it-works %}
 
-1. Create a monitor and define the condition or failed check that should open an alert.
+1. Create a monitor and define the condition or failed check that should open an alert. You can also [drag a threshold onto a usage chart](/docs/products/monitors/usage#create-from-a-chart) to start one.
 2. Choose a severity and who should be notified. You can notify organization roles or use an escalation to notify people in steps.
-3. Use the **Monitors** tab to manage checks and see their latest results. Use the **Alerts** tab to review firing and resolved alerts, and acknowledge them.
+3. Use the **Monitors** tab to manage checks and see their latest results. Use the **Alerts** tab to review firing and resolved alerts, and acknowledge them. Alerts also reach the [notifications](/docs/products/monitors/alerts#console-notifications) under the bell in the Console header.
 
 Each alert is also a project event, so [webhooks and functions](/docs/products/monitors/alerts#use-project-events) can post it to chat, pause a runaway function, or log an incident. You can manage monitors and alerts with the server SDKs too.
 

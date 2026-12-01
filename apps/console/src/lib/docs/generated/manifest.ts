@@ -1267,7 +1267,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Metrics",
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/analytics/mobile",
@@ -3343,7 +3343,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Alerts and notifications",
     "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/monitors/endpoint-checks",
@@ -3364,7 +3364,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Usage monitors",
     "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/network",

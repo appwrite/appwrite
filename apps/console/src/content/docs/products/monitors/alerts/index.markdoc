@@ -19,7 +19,9 @@ An alert records one period during which a monitor's condition is met or an endp
 ![Alerts tab with a firing executions alert today, a resolved API health check alert from yesterday, and a resolved bandwidth alert, grouped by date](/images/docs/monitors/alert-history.avif)
 {% /only_light %}
 
-You can also acknowledge an alert by right-clicking it in the list, or from the **Open alerts** card on the monitor's page. To revert, use **Undo acknowledgement**. Once an alert resolves, its acknowledgement can't change. The count on the **Alerts** tab only includes firing alerts that nobody has acknowledged.
+You can also acknowledge an alert by right-clicking it in the list, from the **Open alerts** card on the monitor's page, or from its [Console notification](#console-notifications). To revert, use **Undo acknowledgement**. Once an alert resolves, its acknowledgement can't change. The count on the **Alerts** tab only includes firing alerts that nobody has acknowledged.
+
+Above the list, the **Alerts fired** chart counts the alerts your monitors opened, hour by hour, over the last 7 days. Pick another period from its date range.
 
 Deleting a monitor resolves its open alert without notifying anyone, and keeps its alert history.
 
@@ -27,13 +29,50 @@ Deleting a monitor resolves its open alert without notifying anyone, and keeps i
 
 Choose recipients under **Notify** when you create a monitor. To change them later, open the monitor and go to **Settings** > **Notifications** > **Recipients**. You can pick the **Owners** and **Developers** roles of your organization, or an [escalation](#escalate-an-alert).
 
-Confirmed members in the selected roles get an email and a Console notification once when an alert fires, and again when it resolves. Remove every recipient to keep alerts in the Console and use their [project events](#use-project-events) without notifying anyone directly.
+Confirmed members in the selected roles get an email once when an alert fires, and again when it resolves. They also get a [Console notification](#console-notifications), which Appwrite updates when the alert is acknowledged or resolves. Remove every recipient to keep alerts in the Console and use their [project events](#use-project-events) without notifying anyone directly.
 
 On Appwrite Cloud, members also get a push notification in Appwrite Beep, the Appwrite Cloud app on the [App Store](https://apps.apple.com/app/id6831213827) and [Google Play](https://play.google.com/store/apps/details?id=io.appwrite.beep). From a push, they can acknowledge, snooze, or mute an alert.
 
 Each monitor has a **Severity** of **Info**, **Warning**, **Error**, or **Critical**. On Android, Beep rings critical alerts through silent mode.
 
 **Cooldown** sets the minimum time between notifications for two alerts from the same monitor. If the monitor fires again within the cooldown, Appwrite records the alert and notifies your team once the cooldown ends, if the alert is still firing. Set the cooldown under **Name, cooldown** when you create a monitor, or in **Settings** > **Notifications** later.
+
+# Console notifications {% #console-notifications %}
+
+Click the bell in the Console header to open your notifications. The badge on the bell counts the ones you haven't read.
+
+{% only_dark %}
+![Notifications panel with a firing outbound bandwidth alert, an acknowledged execution spike, and a resolved database reads alert under Today, and a resolved API health check under Yesterday](/images/docs/monitors/dark/notifications.avif)
+{% /only_dark %}
+{% only_light %}
+![Notifications panel with a firing outbound bandwidth alert, an acknowledged execution spike, and a resolved database reads alert under Today, and a resolved API health check under Yesterday](/images/docs/monitors/notifications.avif)
+{% /only_light %}
+
+The **Inbox** tab groups notifications under **Today**, **Yesterday**, and **Earlier**. Choose **Unread** from the **All** menu to hide the ones you've read, or click the double check mark in the header to mark them all as read.
+
+Each alert has one notification, titled **[Firing]** with the monitor and project names, and its icon shows the monitor's severity. When someone acknowledges the alert, every recipient's notification shows **Acknowledged**. When the alert resolves, the notification changes to **[Resolved]** with a green check and becomes unread again.
+
+Click a notification to open its alert on the **Alerts** tab. To act on it without leaving the page, hover it and click the three dots, or right-click it:
+
+- **Acknowledge** a firing alert.
+- **Mark as read** or **Mark as unread**.
+- **Mute project pushes** to stop Appwrite Beep pushes for the alert's project.
+- **Copy** the notification's ID, title, link, or JSON, or open the alert in a new tab or window.
+
+The **Updates** tab lists the latest [changelog](/changelog) entries and, on Appwrite Cloud, any ongoing incident or scheduled maintenance.
+
+## Pushes and browser alerts {% #pushes-and-browser-alerts %}
+
+The clock in the panel's header snoozes [Appwrite Beep](/docs/tooling/beep) pushes from every organization for 30 minutes, 1 hour, 4 hours, or 24 hours. While pushes are snoozed, the bell is crossed out and the panel shows when they resume.
+
+The gear opens notification settings:
+
+- **Browser alerts** shows a browser notification for builds and alerts while the Console is in the background.
+- **Resolved alerts** sends a push when an alert stops firing.
+- **Organizations** turns pushes on or off for each organization.
+- **Muted projects** lists the projects you muted, with **Unmute**.
+
+Snoozing and muting only affect pushes. Alerts keep firing, and still reach your inbox and email. These settings belong to your Appwrite account, so they also apply in Appwrite Beep on every phone you sign in on.
 
 # Escalate an alert {% #escalate-an-alert %}
 

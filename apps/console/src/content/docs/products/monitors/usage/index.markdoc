@@ -6,6 +6,8 @@ description: Set thresholds on Appwrite usage metrics and monitor your whole pro
 
 Usage monitors compare a metric with a threshold. In your project, open **Observe** > **Monitors** and click **Create monitor**. On Appwrite Cloud, choose **Usage** as the type. Under **Condition**, choose a **Metric**, what it **Applies to**, a comparator, and a threshold. **Applies to** only lists the scopes that metric supports.
 
+You can also [create a monitor from a usage chart](#create-from-a-chart) by dragging a threshold onto it, or [start from a function, site, bucket, or database](#start-from-a-resource).
+
 # Choose a metric and scope {% #choose-a-metric-and-scope %}
 
 Choose **The whole project** for a project-wide total, or a single resource when the metric supports it. Counters are summed over the period in **Counted over**. Gauges compare their latest reading.
@@ -15,25 +17,44 @@ Choose **The whole project** for a project-wide total, or a single resource when
 | Requests | `network.requests` | Project | Sum |
 | Inbound bandwidth | `network.inbound` | Project | Sum |
 | Outbound bandwidth | `network.outbound` | Project | Sum |
+| Bandwidth | `network.bandwidth` | Project | Sum |
 | Executions | `executions` | Project, function, or site | Sum |
+| Function executions | `functions.executions` | Project | Sum |
+| Site executions | `sites.executions` | Project | Sum |
 | Execution GB-hours | `executions.mbSeconds` | Project, function, or site | Sum |
+| GB-hours | `compute.mbSeconds` | Project | Sum |
+| Function GB-hours | `functions.mbSeconds` | Project | Sum |
+| Site GB-hours | `sites.mbSeconds` | Project | Sum |
 | Concurrent connections | `realtime.connections` | Project | Latest |
+| Realtime messages sent | `realtime.messages.sent` | Project | Sum |
+| Realtime bandwidth | `realtime.bandwidth` | Project | Sum |
 | Monthly active users | `users.mau` | Project | Latest |
 | Sign-ups | `users` | Project | Rise over the period |
 | OTP attempts | `auth.method.phone` | Project | Sum |
 | Database reads | `databases.operations.reads` | Project or database | Sum |
 | Database writes | `databases.operations.writes` | Project or database | Sum |
+| Collections | `collections` | Project or database | Latest |
+| Documents | `documents` | Project or database | Latest |
 | Database storage | `databases.storage` | Project or database | Latest |
 | Storage used | `storage` | Project, database, bucket, function, or site | Latest |
 | File storage | `files.storage` | Project | Latest |
 | Messages sent | `messages.sent` | Project | Sum |
 | SMS messages sent | `messages.sms.sent` | Project | Sum |
 | Messages failed | `messages.failed` | Project | Sum |
+| Topics | `topics` | Project | Latest |
 | Webhook events sent | `webhooks.events.sent` | Project | Sum |
 | Webhook events failed | `webhooks.events.failed` | Project | Sum |
+| Webhooks | `webhooks` | Project | Latest |
 | Screenshots generated | `avatars.screenshotsGenerated` | Project | Sum |
+| Renditions encoded | `renditions.success` | Project | Sum |
+| Failed renditions | `renditions.failed` | Project | Sum |
+| Video encoding GB-hours | `videos.mbSeconds` | Project | Sum |
+| Videos | `videos` | Project | Latest |
+| Video storage | `videos.storage` | Project | Latest |
 
-On Appwrite Cloud, [dedicated databases](/docs/products/databases/postgresql/monitoring) add **CPU**, **Memory**, **Disk usage**, **Connections**, **Queries per second**, **Read IOPS**, and **Write IOPS**. Their API names are `dedicatedDatabases.cpu`, `dedicatedDatabases.memory`, `dedicatedDatabases.storage`, `dedicatedDatabases.connections`, `dedicatedDatabases.qps`, `dedicatedDatabases.iopsRead`, and `dedicatedDatabases.iopsWrite`, and each compares its latest reading.
+**Bandwidth** and **Realtime bandwidth** add inbound and outbound traffic together. **GB-hours**, **Function GB-hours**, and **Site GB-hours** add executions and builds together, as the compute charts on the **Usage** page do.
+
+On Appwrite Cloud, [dedicated databases](/docs/products/databases/postgresql/monitoring) add **CPU**, **Memory**, **Disk usage**, **Connections**, **Queries per second**, **Read IOPS**, and **Write IOPS**. Their API names are `dedicatedDatabases.cpu`, `dedicatedDatabases.memory`, `dedicatedDatabases.storage`, `dedicatedDatabases.connections`, `dedicatedDatabases.qps`, `dedicatedDatabases.iopsRead`, and `dedicatedDatabases.iopsWrite`, and each compares its latest reading. Appwrite Cloud also adds **Image transformations** (`files.imagesTransformed`), the number of images transformed in the last 30 days, for the project or a bucket. It compares its latest reading.
 
 Deleting a database, bucket, function, or site also deletes the monitors that watch it.
 
@@ -51,6 +72,44 @@ Under **Alert when the value is**, choose **greater than**, **greater than or eq
 {% /only_light %}
 
 Appwrite reads usage about 2 minutes behind real time, so requests still being recorded count toward a later check. If a check has no usage reading, the monitor keeps its status and any open alert. Check the monitor's last reading in the Console before adjusting the threshold.
+
+# Create a monitor from a chart {% #create-from-a-chart %}
+
+The charts on your project's **Usage** page, and on a database's **Monitor** tab, can create a monitor for the metric they plot.
+
+1. Hover over a chart. A dashed red line and a **+** handle appear at its right edge.
+2. Click **+**, then drag the handle to the threshold you want. You can also move it with the arrow keys. The card next to the line reads the condition, such as **Alert above 1,300 requests per hour**.
+3. If the chart plots more than one metric, such as inbound and outbound bandwidth, pick the one to monitor in the card.
+4. Click **Create monitor**.
+
+{% only_dark %}
+![Requests chart on the Usage page with a red threshold line dragged above the busiest hour, and a card that reads Alert above 1,300 requests per hour with Cancel and Create monitor buttons](/images/docs/monitors/dark/chart-threshold.avif)
+{% /only_dark %}
+{% only_light %}
+![Requests chart on the Usage page with a red threshold line dragged above the busiest hour, and a card that reads Alert above 1,300 requests per hour with Cancel and Create monitor buttons](/images/docs/monitors/chart-threshold.avif)
+{% /only_light %}
+
+The create form opens with the metric, what it applies to, **greater than**, and your threshold filled in. For a counter, **Counted over** matches the chart's interval, so a line on an hourly chart creates a monitor counted over 1 hour. Review the rest of the form and click **Create**.
+
+To start at a specific level, right-click the chart there and choose **Create monitor above** that value, or **Add threshold here** to place the line and keep dragging.
+
+Monitors that already watch a chart's metric show their threshold as a red line on it, or a gray line while paused. Hover the dot at the end of a line to see the monitor's name and threshold, and click it to open the monitor. A counter's line shows only when the chart's interval matches the monitor's **Counted over** period. Charts hide thresholds while usage filters are applied, because a monitor can't apply those filters.
+
+# Start from a resource {% #start-from-a-resource %}
+
+Function and site pages have a **Monitor** menu with monitors for that resource:
+
+| Option | Monitors |
+| --- | --- |
+| **Execution spike** | Executions in an hour |
+| **Compute usage** | Execution GB-hours in a day |
+| **Deployment storage** | Storage used by deployments and builds |
+| **Uptime** | The site's domain, with an HTTP [endpoint check](/docs/products/monitors/endpoint-checks). Sites only, once a domain serves the active deployment. |
+| **Custom monitor** | Any metric the function or site supports |
+
+Each option opens the create form scoped to the function or site, and the usage options suggest a threshold from its recent usage. **View monitors** shows how many monitors already watch it.
+
+You can also right-click a function, site, bucket, or database in its list, or a resource in a usage breakdown such as executions by function, and choose **Create monitor**.
 
 # How often usage is checked {% #how-often-usage-is-checked %}
 
