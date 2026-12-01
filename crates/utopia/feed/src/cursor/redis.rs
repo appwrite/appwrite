@@ -1,14 +1,44 @@
 //! Redis cursor store, wire-compatible with `Utopia\Feed\Cursor\Redis`.
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use redis::Value as RedisValue;
 use redis::aio::{ConnectionManager, ConnectionManagerConfig};
+use redis::{Script, Value as RedisValue};
 
 use crate::{Cursor, Error, Result, key};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Atomic compare-and-swap on the cursor key, supporting both string keys and legacy one-entry
+/// stream keys without `WATCH`/`MULTI` (safe on a shared connection).
+static ADVANCE_SCRIPT: LazyLock<Script> = LazyLock::new(|| {
+    Script::new(
+        r#"
+local key = KEYS[1]
+local expected = ARGV[1]
+local next_id = ARGV[2]
+local key_type = redis.call('TYPE', key).ok
+local current = ''
+if key_type == 'string' then
+    current = redis.call('GET', key) or ''
+elseif key_type == 'stream' then
+    local entries = redis.call('XREVRANGE', key, '+', '-', 'COUNT', 1)
+    if #entries > 0 then
+        current = entries[1][1] or ''
+    end
+elseif key_type ~= 'none' then
+    return redis.error_reply('WRONGTYPE Operation against a key holding the wrong kind of value')
+end
+if current ~= expected then
+    return 0
+end
+redis.call('SET', key, next_id)
+return 1
+"#,
+    )
+});
 
 /// Persists consumer positions as plain Redis strings under `feed:<feed>:cursor:<consumer>`,
 /// falling back to reading legacy one-entry stream keys on `WRONGTYPE` just as
@@ -91,6 +121,19 @@ impl Cursor for RedisCursor {
             .await
             .map_err(|error| Error::transport(format!("Failed to save the {consumer} cursor: {error}")))?;
         Ok(())
+    }
+
+    async fn advance(&self, feed: &str, consumer: &str, event_id: &str, expected: Option<&str>) -> Result<bool> {
+        let cursor_key = key::cursor(feed, consumer);
+        let mut conn = self.connection.clone();
+        let updated: i64 = ADVANCE_SCRIPT
+            .key(&cursor_key)
+            .arg(expected.unwrap_or(""))
+            .arg(event_id)
+            .invoke_async(&mut conn)
+            .await
+            .map_err(|error| Error::transport(format!("Failed to advance the {consumer} cursor: {error}")))?;
+        Ok(updated == 1)
     }
 
     async fn reset(&self, feed: &str, consumer: &str) -> Result<()> {

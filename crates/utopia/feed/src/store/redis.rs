@@ -119,6 +119,9 @@ impl Readable for RedisStore {
             None => "-".to_owned(),
             Some(value) => id::after(value)?,
         };
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
 
         let mut conn = self.connection().await?;
         let raw: RedisValue = redis::cmd("XRANGE")

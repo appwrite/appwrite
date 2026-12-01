@@ -193,10 +193,12 @@ impl<F: Readable, C: Cursor> Consumer<F, C> {
         if self.moved != moved {
             return Ok(());
         }
-        let expected = self.position.clone();
-        self.position = Some(processed.to_owned());
 
-        if !self.cursor.advance(self.feed.name(), &self.name, processed, expected.as_deref()).await? {
+        // Update local state only after the durable cursor responds: a transport failure leaves
+        // `self.position` at its previous value so retrying does not skip the event.
+        if self.cursor.advance(self.feed.name(), &self.name, processed, self.position.as_deref()).await? {
+            self.position = Some(processed.to_owned());
+        } else {
             self.position = None;
             self.restored = false;
         }

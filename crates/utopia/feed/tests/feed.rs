@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+use async_trait::async_trait;
 
 use serde_json::json;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -222,6 +225,72 @@ async fn consumer_advances_stops_on_false_and_respects_external_cursor_moves() {
     assert!(none.read(None, 10).await.unwrap().is_empty());
     assert!(none.tip().await.unwrap().is_none());
     assert!(matches!(none.append(&CloudEvent::new("t", "s", json!({}))).await, Err(Error::Unsupported(_))));
+
+    // Zero limit returns no events rather than one, while still validating lastEventId.
+    assert!(store.read(None, 0).await.unwrap().is_empty());
+    assert!(matches!(store.read(Some("not-an-id"), 0).await, Err(Error::Invalid(_))));
+}
+
+struct FlakyCursor {
+    inner: MemoryCursor,
+    fail_advance: AtomicBool,
+}
+
+#[async_trait]
+impl Cursor for FlakyCursor {
+    async fn load(&self, feed: &str, consumer: &str) -> utopia_feed::Result<Option<String>> {
+        self.inner.load(feed, consumer).await
+    }
+
+    async fn save(&self, feed: &str, consumer: &str, event_id: &str) -> utopia_feed::Result<()> {
+        self.inner.save(feed, consumer, event_id).await
+    }
+
+    async fn advance(
+        &self,
+        feed: &str,
+        consumer: &str,
+        event_id: &str,
+        expected: Option<&str>,
+    ) -> utopia_feed::Result<bool> {
+        if self.fail_advance.load(Ordering::Relaxed) {
+            return Err(Error::transport("redis unreachable"));
+        }
+        self.inner.advance(feed, consumer, event_id, expected).await
+    }
+
+    async fn reset(&self, feed: &str, consumer: &str) -> utopia_feed::Result<()> {
+        self.inner.reset(feed, consumer).await
+    }
+}
+
+#[tokio::test]
+async fn cursor_advance_error_does_not_skip_event_on_retry() {
+    let store = Arc::new(MemoryStore::new("edge").unwrap());
+    let producer = Producer::new(store.clone(), "urn:appwrite:cloud:fra").unwrap();
+    let id1 = producer.produce("evt.one", json!({}), None).await.unwrap();
+
+    let cursor = Arc::new(FlakyCursor { inner: MemoryCursor::new(), fail_advance: AtomicBool::new(true) });
+    let mut consumer = Consumer::new(store, cursor.clone(), "worker").unwrap();
+
+    // First run processes evt.one but fails writing the cursor.
+    let err = consumer.consume(|_| async { Ok::<bool, Error>(true) }).await.unwrap_err();
+    assert!(matches!(err, Error::Transport { .. }));
+    assert_eq!(consumer.position().await.unwrap(), None);
+
+    // Once the cursor recovers, retrying re-delivers evt.one and advances durably.
+    cursor.fail_advance.store(false, Ordering::Relaxed);
+    let mut seen = Vec::new();
+    let handled = consumer
+        .consume(|event| {
+            seen.push(event.id);
+            async { Ok::<bool, Error>(true) }
+        })
+        .await
+        .unwrap();
+    assert_eq!(handled, 1);
+    assert_eq!(seen, vec![id1.clone()]);
+    assert_eq!(consumer.position().await.unwrap(), Some(id1.as_str()));
 }
 
 #[tokio::test]

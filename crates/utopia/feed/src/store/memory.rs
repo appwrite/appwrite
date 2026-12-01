@@ -58,6 +58,9 @@ impl Readable for MemoryStore {
             None => None,
             Some(value) => Some(id::decode(value)?),
         };
+        if limit == 0 {
+            return Ok(Vec::new());
+        }
 
         let guard = self.state.lock().expect("memory store lock");
         let mut out = Vec::new();
