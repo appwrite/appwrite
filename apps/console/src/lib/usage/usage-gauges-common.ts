@@ -77,6 +77,9 @@ interface ListUsageGaugeGroupsParams {
   aggregate?: UsageGaugeAggregate
 }
 
+/** listGauges pages one chart reads before it settles for a cut-off series. */
+const USAGE_GAUGE_MAX_PAGES = 10
+
 async function listUsageGaugeGroupsByMetric(
   projectId: string,
   params: ListUsageGaugeGroupsParams,
@@ -138,17 +141,53 @@ async function listUsageGaugeGroupsByMetric(
     request.aggregate = params.aggregate
   }
 
-  const response = scaleGaugeList(await projectSdk.usage.listGauges(request))
-  const result = new Map<string, Models.UsageDataPoint[]>()
+  const result = new Map<string, Models.UsageDataPoint[]>(
+    params.metrics.map((metric) => [metric, []]),
+  )
 
-  for (const metric of params.metrics) {
-    result.set(
-      metric,
-      response.metrics?.find((entry) => entry.metric === metric)?.points ?? [],
+  // The row limit counts every metric and resource, so a full page can stop
+  // partway through its newest bucket. Keep the buckets before it and read
+  // again from that bucket until a page comes back short, up to a few pages.
+  for (let page = 1; ; page++) {
+    const response = scaleGaugeList(await projectSdk.usage.listGauges(request))
+    const pages = params.metrics.map(
+      (metric) =>
+        [
+          metric,
+          response.metrics?.find((entry) => entry.metric === metric)?.points ??
+            [],
+        ] as const,
     )
-  }
+    const rows = pages.flatMap(([, points]) => points)
+    const newestTime = rows.reduce<string | undefined>(
+      (newest, row) =>
+        row.time && (!newest || Date.parse(row.time) > Date.parse(newest))
+          ? row.time
+          : newest,
+      undefined,
+    )
+    const canResume =
+      Boolean(request.interval) &&
+      params.limit === undefined &&
+      page < USAGE_GAUGE_MAX_PAGES &&
+      rows.length >= limit &&
+      rows.some((row) => row.time !== newestTime)
 
-  return result
+    for (const [metric, points] of pages) {
+      result
+        .get(metric)!
+        .push(
+          ...(canResume
+            ? points.filter((point) => point.time !== newestTime)
+            : points),
+        )
+    }
+
+    if (!canResume || !newestTime) {
+      return result
+    }
+    request.startAt = newestTime
+  }
 }
 
 async function listUsageGaugeGroups(
@@ -383,9 +422,8 @@ function mergeGaugeValuesByTimePerSeries(
  * instance, so a resource type's value in a bucket is the sum of every
  * resource's snapshot. Grouping on `resourceType` alone would let the server's
  * `argMax` collapse each bucket to a single resource, so `resourceId` stays in
- * `dimensions` and the sum happens here. Rows are capped at
- * `USAGE_API_MAX_LIMIT` (buckets x resources), so very large projects on a fine
- * interval can truncate the oldest end of the series.
+ * `dimensions` and the sum happens here. That is buckets x resources rows,
+ * so the list reads past `USAGE_API_MAX_LIMIT` one page at a time.
  */
 /**
  * A gauge is a level, not a tally. The collector writes a snapshot every
