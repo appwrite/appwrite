@@ -44,17 +44,42 @@ pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("invalid queue DSN: {0}")]
     Dsn(String),
-    #[error("NATS: {0}")]
     Nats(async_nats::Error),
-    #[error("Redis: {0}")]
-    Redis(#[from] ::redis::RedisError),
+    Redis(::redis::RedisError),
     /// The delivery is no longer this worker's: its claim was recovered while it ran.
-    #[error("the queue delivery is no longer owned by this worker")]
     Lost,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
+            Error::Nats(error) => write!(f, "NATS: {error}"),
+            Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            // Display already prints the wrapped error, so delegate to its source to avoid
+            // duplicating the outer message when a reporter walks the source chain.
+            Error::Nats(error) => error.source(),
+            Error::Redis(error) => error.source(),
+            Error::Dsn(_) | Error::Lost => None,
+        }
+    }
+}
+
+impl From<::redis::RedisError> for Error {
+    fn from(error: ::redis::RedisError) -> Self {
+        Error::Redis(error)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -243,3 +268,54 @@ impl Worker {
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::fmt;
+
+    use super::Error;
+
+    #[derive(Debug)]
+    struct Wrapped {
+        message: &'static str,
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    }
+
+    impl fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn nats_error_exposes_underlying_source_without_duplicating_outer_message() {
+        let root = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
+        let outer = Wrapped { message: "failed to connect", source: Some(Box::new(root)) };
+        let error = Error::Nats(Box::new(outer));
+
+        assert_eq!(error.to_string(), "NATS: failed to connect");
+        let source = error.source().expect("inner source should be exposed");
+        assert_eq!(source.to_string(), "connection refused");
+        assert!(source.source().is_none());
+    }
+
+    #[test]
+    fn redis_error_delegates_source_without_adding_extra_hop() {
+        let root = std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out");
+        let error = Error::from(::redis::RedisError::from(root));
+
+        assert_eq!(error.to_string(), "Redis: timed out");
+        // Delegates directly to RedisError::source() rather than returning the RedisError itself.
+        let source = error.source().expect("underlying RedisError source should be exposed");
+        assert!(!source.is::<::redis::RedisError>());
+        assert_eq!(source.to_string(), "timed out");
+        assert!(source.source().is_none());
+    }
+}

@@ -2131,7 +2131,6 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
- "thiserror",
  "tokio",
  "utopia-dsn",
  "utopia-php-std",
