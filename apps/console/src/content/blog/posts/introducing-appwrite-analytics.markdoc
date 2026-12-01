@@ -28,7 +28,7 @@ Your websites and apps get two kinds of visitors: people, and the bots and AI ag
 
 Appwrite Analytics is built into Appwrite Cloud, next to the rest of your backend. It works without cookies, records the actions that matter to your product next to pageviews and screen views, and connects to Auth, Sites, and Firewall in the same project.
 
-{% video project="659868b10fff07726b85" id="6b0aab0d22ef06964aaa" title="Introducing Appwrite Analytics" thumbnail="/images/blog/introducing-appwrite-analytics/poster.avif" /%}
+{% video project="659868b10fff07726b85" region="fra" id="6b0aab0d22ef06964aaa" title="Introducing Appwrite Analytics" thumbnail="/images/blog/introducing-appwrite-analytics/poster.avif" /%}
 
 # Why we built Appwrite Analytics
 

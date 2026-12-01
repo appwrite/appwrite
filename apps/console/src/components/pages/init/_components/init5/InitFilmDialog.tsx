@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { LaunchEventDayFilm } from '@/lib/init/types'
+import { setProjectRegionHint } from '@/lib/appwrite/sdk'
 import { publicHlsPlaybackQueryOptions } from '@/lib/react-query/hooks/videos'
 import { cn } from '@/lib/utils'
 import { Init5Storm } from './Init5Storm'
@@ -24,6 +25,7 @@ export function prefetchInitFilms(
 ) {
   void loadPlayer()
   for (const film of films) {
+    if (film.region) setProjectRegionHint(film.projectId, film.region)
     void queryClient
       .prefetchQuery(
         publicHlsPlaybackQueryOptions(film.projectId, film.videoId),
@@ -98,6 +100,7 @@ export function InitFilmDialog({
                 <PublicVideoPlayer
                   key={film.videoId}
                   projectId={film.projectId}
+                  region={film.region}
                   videoId={film.videoId}
                   title={film.label}
                 />

@@ -8,6 +8,8 @@ type VideoProps = {
   autoplay?: boolean
   /** An Appwrite Video instead of a file: the project it lives in. */
   project?: string
+  /** An Appwrite Video: its project's region (`fra`). */
+  region?: string
   /** An Appwrite Video instead of a file: its ID. */
   id?: string
   /** Poster for an Appwrite Video. */
@@ -23,6 +25,7 @@ export function Video({
   title,
   autoplay,
   project,
+  region,
   id,
   thumbnail,
 }: VideoProps) {
@@ -30,6 +33,7 @@ export function Video({
     return (
       <AppwriteVideo
         projectId={project}
+        region={region}
         videoId={id}
         title={title}
         thumbnail={thumbnail}
@@ -42,11 +46,13 @@ export function Video({
 /** A public Appwrite Video: a card that opens it in the Appwrite player. */
 function AppwriteVideo({
   projectId,
+  region,
   videoId,
   title,
   thumbnail,
 }: {
   projectId: string
+  region?: string
   videoId: string
   title?: string
   thumbnail?: string
@@ -82,7 +88,7 @@ function AppwriteVideo({
       <VideoPlayerDialog
         open={open}
         onOpenChange={setOpen}
-        video={{ projectId, videoId, title: videoTitle }}
+        video={{ projectId, region, videoId, title: videoTitle }}
       />
     </div>
   )

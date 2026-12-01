@@ -307,15 +307,17 @@ function renderYoutube(tag: MarkdocTag): string {
 }
 
 /**
- * An Appwrite Video (`project` and `id`): a card that opens it in the
- * Appwrite player, streamed from its public HLS playlist.
+ * An Appwrite Video (`project`, `region` and `id`): a card that opens it in
+ * the Appwrite player, streamed from its public HLS playlist on the project's
+ * regional host.
  */
 function renderAppwriteVideo(tag: MarkdocTag): string {
   const project = String(tag.attributes.project ?? '').trim()
+  const region = String(tag.attributes.region ?? '').trim()
   const id = String(tag.attributes.id ?? '').trim()
   const title = String(tag.attributes.title ?? 'Video')
   return renderPlayCard(
-    `${attr('data-blog-video-project', project)}${attr('data-blog-video-id', id)}${attr('data-blog-video-title', title)}`,
+    `${attr('data-blog-video-project', project)}${region ? attr('data-blog-video-region', region) : ''}${attr('data-blog-video-id', id)}${attr('data-blog-video-title', title)}`,
     title,
     String(tag.attributes.thumbnail ?? '').trim(),
   )

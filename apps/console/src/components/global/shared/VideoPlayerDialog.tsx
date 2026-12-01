@@ -7,6 +7,8 @@ const PublicVideoPlayer = lazy(() => import('./PublicVideoPlayer'))
 /** A public Appwrite Video: the project it lives in and its ID. */
 export type PublicVideo = {
   projectId: string
+  /** The project's region (`fra`), for the regional host and its CDN. */
+  region?: string
   videoId: string
   title: string
 }
@@ -54,6 +56,7 @@ export function VideoPlayerDialog({
               <PublicVideoPlayer
                 key={video.videoId}
                 projectId={video.projectId}
+                region={video.region}
                 videoId={video.videoId}
                 title={dialogTitle}
               />

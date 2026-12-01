@@ -1,7 +1,9 @@
 import { Loader2 } from 'lucide-react'
 import { useLongWait } from '@/hooks/use-long-wait'
 import { VideoStreamPlayer } from '@/components/pages/projects/$projectId/videos/_components/player/VideoStreamPlayer'
+import { setProjectRegionHint } from '@/lib/appwrite/sdk'
 import { usePublicHlsPlayback } from '@/lib/react-query/hooks/videos'
+import { parseEmbedPlayerRegion } from '@/lib/videos/embed-player-url'
 
 /**
  * A public Appwrite Video in the Appwrite player: streamed from its public HLS
@@ -11,6 +13,7 @@ import { usePublicHlsPlayback } from '@/lib/react-query/hooks/videos'
  */
 export default function PublicVideoPlayer({
   projectId,
+  region,
   videoId,
   title,
   autoPlay = true,
@@ -19,6 +22,11 @@ export default function PublicVideoPlayer({
   inline = false,
 }: {
   projectId: string
+  /**
+   * The project's region (`fra`), so the stream comes from the regional host
+   * and its CDN instead of the global API host, which caches no segment.
+   */
+  region?: string
   videoId: string
   title: string
   autoPlay?: boolean
@@ -30,6 +38,8 @@ export default function PublicVideoPlayer({
    */
   inline?: boolean
 }) {
+  const regionHint = region ? parseEmbedPlayerRegion(region) : undefined
+  if (regionHint) setProjectRegionHint(projectId, regionHint)
   const { data, isLoading } = usePublicHlsPlayback(projectId, videoId)
   const loadingLong = useLongWait(isLoading)
 

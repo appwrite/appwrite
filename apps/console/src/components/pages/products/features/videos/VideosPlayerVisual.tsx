@@ -44,7 +44,7 @@ const LEVELS = [
   { id: '360', label: '360p', badge: null, bitrate: '846 kbps' },
 ] as const
 
-const EMBED_URL = 'https://appwrite.io/player/6b0ab42d477095ae3bf9?project=…&start=46&muted=1'
+const EMBED_URL = 'https://appwrite.io/player/6b0ab42d477095ae3bf9?project=…&region=fra&start=46&muted=1'
 
 function QualityPanel() {
   const t = useT()

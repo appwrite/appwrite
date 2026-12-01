@@ -30,7 +30,7 @@ Code gets written faster than ever, much of it by coding agents, and every chang
 
 Today we are launching **Appwrite Reviews**, AI code review for the pull requests in your Git repositories. Turn it on for a repository, and every pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works.
 
-{% video project="659868b10fff07726b85" id="6b0ab1165d71ef4b60cf" title="Introducing Appwrite Reviews" thumbnail="/images/blog/introducing-appwrite-reviews/poster.avif" /%}
+{% video project="659868b10fff07726b85" region="fra" id="6b0ab1165d71ef4b60cf" title="Introducing Appwrite Reviews" thumbnail="/images/blog/introducing-appwrite-reviews/poster.avif" /%}
 
 # What Appwrite Reviews gives you
 
