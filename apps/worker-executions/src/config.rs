@@ -28,6 +28,9 @@ pub struct Config {
     /// The spans' `region`.
     #[key(env = "_APP_REGION", path = "region")]
     pub region: Option<String>,
+    /// The metrics' `service.namespace`: `cloud` on Appwrite Cloud, `self-hosted` otherwise.
+    #[key(env = "_APP_EDITION", path = "edition", default = "self-hosted")]
+    pub edition: String,
 }
 
 /// The queue the worker reads.
@@ -68,5 +71,18 @@ mod tests {
         let config = Config::load(&[&Environment::from_iter([("_APP_CONNECTIONS_DB_USAGE", dsn)])]).unwrap();
 
         assert_eq!(config.database.dsn.expose(), dsn);
+        assert_eq!(config.edition, "self-hosted");
+    }
+
+    #[test]
+    fn the_edition_sets_the_metrics_namespace() {
+        let dsn = "http://appwrite:secret@clickhouse:8123/appwrite";
+        let config = Config::load(&[&Environment::from_iter([
+            ("_APP_CONNECTIONS_DB_EXECUTIONS", dsn),
+            ("_APP_EDITION", "cloud"),
+        ])])
+        .unwrap();
+
+        assert_eq!(config.edition, "cloud");
     }
 }
