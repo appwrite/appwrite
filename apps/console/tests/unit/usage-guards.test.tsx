@@ -14,6 +14,7 @@ import { createElement } from 'react'
 import type { Models } from '@appwrite.io/console'
 import { fetchProjectById } from '@/lib/project-settings'
 import { fetchOrganizationProjects } from '@/lib/react-query/hooks/organizations'
+import { runtimeLogsUsageQueryOptions } from '@/lib/react-query/hooks/runtime-logs'
 import {
   useProjectRequestsBreakdowns,
   type RequestsBreakdownQueryEntry,
@@ -119,6 +120,26 @@ describe('usage reads for a paused project', () => {
     expect(usageReads().map(({ project }) => project)).not.toContain(
       'listed-paused',
     )
+  })
+
+  test('are not sent for the runtime logs chart of a paused project', async () => {
+    projects.set('paused-logs', 'paused')
+    projects.set('active-logs', 'active')
+    await fetchProjectById('paused-logs')
+    await fetchProjectById('active-logs')
+    const readChart = (projectId: string) =>
+      new QueryClient().fetchQuery(
+        runtimeLogsUsageQueryOptions(projectId, null, null, {
+          range: '1h',
+          stream: 'all',
+        } as Parameters<typeof runtimeLogsUsageQueryOptions>[3]),
+      )
+
+    await expect(readChart('paused-logs')).rejects.toThrow('paused')
+    expect(usageReads()).toEqual([])
+
+    await readChart('active-logs')
+    expect(usageReads().map(({ project }) => project)).toEqual(['active-logs'])
   })
 
   test('are sent again once the project is read active after a resume', async () => {
