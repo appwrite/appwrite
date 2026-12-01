@@ -4403,10 +4403,19 @@ dependencies = [
 name = "utopia-emails"
 version = "0.1.1"
 dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "hmac 0.12.1",
+ "opentelemetry",
  "serde_json",
+ "sha2 0.10.9",
  "thiserror 2.0.21",
+ "tokio",
+ "utopia-client",
  "utopia-domains",
  "utopia-php-std",
+ "utopia-smtp",
  "utopia-validators",
 ]
 
@@ -4581,6 +4590,21 @@ dependencies = [
  "utopia-dsn",
  "utopia-php-std",
  "xxhash-rust",
+]
+
+[[package]]
+name = "utopia-smtp"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "getrandom 0.3.4",
+ "rustls",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "tokio-rustls",
+ "webpki-roots",
 ]
 
 [[package]]

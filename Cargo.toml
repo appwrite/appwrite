@@ -41,6 +41,7 @@ utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-featur
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
+utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
 utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
@@ -138,6 +139,7 @@ syn = { version = "2", features = ["full"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 # libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
 # `zstdmt`: multithreaded compression would start threads in a process that forks.
 zstd-safe = { version = "8", default-features = false, features = ["std"] }
