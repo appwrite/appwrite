@@ -175,6 +175,10 @@ socket2 = { version = "0.6", features = ["all"] }
 # The connector trait hyper-rustls implements, to open single connections
 # (utopia-telemetry's OTLP transport keeps its own pool).
 tower-service = "0.3"
+# The service boundary of utopia-http's server and the layers Appwrite's API composes around
+# its request lifecycle: `Service`, `Layer` and `ServiceBuilder` only. No middleware features
+# (timeouts, limits, buffers): the server's own limits stay in `ServerOptions`.
+tower = { version = "0.5", default-features = false }
 tracing = "0.1"
 # Mozilla's root certificates (utopia-telemetry's OTLP transport).
 webpki-roots = "1"

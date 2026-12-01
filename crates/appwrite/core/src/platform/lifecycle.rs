@@ -1,12 +1,15 @@
-//! Request lifecycle: init hooks, action, shutdown hooks and error handling.
+//! Request lifecycle: route match, init hooks, action, error handling and
+//! the headers that depend on the request's context.
 //!
 //! The order of checks mirrors PHP exactly because it decides which error a
 //! client sees (e.g. a scope error wins over a parameter error). The hooks
-//! themselves live in [`super::hooks`]; this module only runs them.
+//! themselves live in [`super::hooks`]; this module only runs them. What
+//! needs no context (the `OPTIONS` preflight, error caching headers,
+//! compression, scheduling the shutdown hooks) is a layer around it
+//! ([`super::layers`]).
 
-use bytes::Bytes;
 use http::Method;
-use utopia_http::{Compression, Request, Response};
+use utopia_http::{Request, Response};
 
 use super::Platform;
 use super::context::Context;
@@ -15,19 +18,18 @@ use super::hooks::init::{
     request, security, session_active,
 };
 use super::hooks::resources::{self, hostnames};
-use super::hooks::{error, preflight, shutdown};
+use super::hooks::{error, shutdown};
 use crate::{Result, network};
 
+/// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
+/// answers those).
 pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     let state = platform.state.clone();
-    if request.method() == Method::OPTIONS {
-        return preflight::preflight(&state, &request);
-    }
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
-    let (route, params) = match platform.router.find(method, &request.route_path()) {
+    let (route, params) = match platform.routes.router.find(method, &request.route_path()) {
         Some(m) => (m.route.clone(), m.params),
-        None => (platform.wildcard.clone(), Vec::new()),
+        None => (platform.routes.wildcard.clone(), Vec::new()),
     };
     let mut ctx = Context::new(state.clone(), request, route, params);
     let result = async {
@@ -55,7 +57,7 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     if result.is_err() && !ctx.route.has_group("api") {
         resources::project::resolve_alone(&mut ctx).await;
     }
-    finalize(ctx, result).await
+    finalize(ctx, result)
 }
 
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`
@@ -91,8 +93,9 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
     Ok(())
 }
 
-/// Builds the final response (success or error) and schedules shutdown work.
-pub(super) async fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
+/// Builds the final response (success or error) with the headers that
+/// depend on the request's context, and prepares the shutdown work.
+pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
     let allowed = ctx.allowed_hostnames();
     let cors = network::cors_headers(ctx.request.header_or_empty("origin"), &allowed);
     let https = ctx
@@ -118,7 +121,7 @@ pub(super) async fn finalize(mut ctx: Context, result: Result<Response>) -> Resp
         } else {
             sent.set("server", "swoole-http-server");
         }
-        return send(ctx, sent, true, false).await;
+        return send(ctx, sent, true, false);
     }
 
     let mut response = match result {
@@ -146,36 +149,22 @@ pub(super) async fn finalize(mut ctx: Context, result: Result<Response>) -> Resp
     for (k, v) in &ctx.response_headers {
         response.add(k, v);
     }
-    if is_error {
-        response.set("cache-control", "no-cache, no-store, must-revalidate");
-        response.set("expires", "0");
-        response.set("pragma", "no-cache");
-    }
-    send(ctx, response, api, true).await
+    // Errors' `no-cache` headers come next: [`super::layers::NoCacheLayer`].
+    send(ctx, response, api, true)
 }
 
-/// `Response::send()`: compression, `X-Debug-Speed` (from the request
-/// start), then the body; and the shutdown hooks of a success. `action`:
-/// the action answered, rather than an init hook (`$response->send()`).
-async fn send(ctx: Context, mut response: Response, api: bool, action: bool) -> Response {
-    let state = ctx.state.clone();
+/// The shutdown work of a success, prepared while the context exists: it
+/// goes with the response to [`super::layers::ShutdownLayer`], which
+/// schedules it once the response is compressed and its size known.
+/// `action`: the action answered, rather than an init hook
+/// (`$response->send()`).
+fn send(ctx: Context, mut response: Response, api: bool, action: bool) -> Response {
     let is_error = response.status().as_u16() >= 400;
-    let body: Bytes = response.staged().cloned().unwrap_or_default();
-    response.set_started(ctx.started);
-    let accept = ctx.request.header_line_or("accept-encoding", "");
-    response.set_compression(
-        &accept,
-        &Compression {
-            enabled: state.config.compression,
-            min_size: state.config.compression_min_size,
-            supported: Vec::new(),
-        },
-    );
-    response.flush();
-
     if !is_error && api && !ctx.failed {
-        shutdown::schedule(ctx, response.status(), response.content_type().to_owned(), body, response.size(), action)
-            .await;
+        // The body as the action made it, before compression.
+        let body = response.staged().cloned().unwrap_or_default();
+        let job = shutdown::prepare(ctx, response.status(), response.content_type().to_owned(), body, action);
+        response.extensions_mut().insert(job);
     }
     response
 }

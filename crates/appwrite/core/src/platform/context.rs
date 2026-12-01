@@ -1,7 +1,6 @@
 //! Per-request context handed to actions.
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
 
 use bytes::Bytes;
 use http::StatusCode;
@@ -69,7 +68,6 @@ pub struct Context {
     pub request: Request,
     pub route: Arc<Route>,
     pub path_params: Vec<(String, Value)>,
-    pub started: Instant,
 
     pub project: Arc<Project>,
     pub project_found: bool,
@@ -167,7 +165,6 @@ impl Context {
             state,
             request,
             route,
-            started: Instant::now(),
             project: console,
             project_found: true,
             secured: false,

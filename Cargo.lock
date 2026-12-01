@@ -126,6 +126,7 @@ dependencies = [
  "sha1 0.10.7",
  "sha2 0.10.9",
  "time",
+ "tower",
  "tracing",
  "utopia-abuse",
  "utopia-async",
@@ -4164,6 +4165,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
+name = "tower"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
+dependencies = [
+ "tower-layer",
+ "tower-service",
+]
+
+[[package]]
+name = "tower-layer"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "121c2a6cda46980bb0fcd1647ffaf6cd3fc79a013de288782836f6df9c48780e"
+
+[[package]]
 name = "tower-service"
 version = "0.3.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4681,6 +4698,7 @@ dependencies = [
  "libz-sys",
  "serde_json",
  "thiserror 2.0.21",
+ "tower",
  "tracing",
  "utopia-async",
  "utopia-compression",

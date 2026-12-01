@@ -92,7 +92,7 @@ fn serve() {
             ..ServerOptions::default()
         };
         tracing::info!(workers, "appwrite rust api starting");
-        if let Err(e) = utopia_http::serve(addr, Arc::new(platform), options, shutdown_signal()).await {
+        if let Err(e) = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await {
             tracing::error!(error = %e, "server error");
             std::process::exit(1);
         }

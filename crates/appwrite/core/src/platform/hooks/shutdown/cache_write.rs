@@ -122,6 +122,7 @@ pub(in crate::platform) fn keyed(params: &Map<String, Value>, negotiated: &[(Str
 }
 
 /// What the cache shutdown writes for a request.
+#[derive(Clone)]
 pub(in crate::platform) struct Entry {
     /// [`identifier`].
     pub(in crate::platform) key: String,

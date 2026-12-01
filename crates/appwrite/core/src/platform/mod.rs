@@ -13,17 +13,21 @@
 
 mod context;
 mod hooks;
+mod layers;
 mod lifecycle;
 mod state;
 
 pub mod pwned;
 
+use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 
 use serde_json::{Map, Value};
-use utopia_http::{Method, Request, Response, Router};
+use tower::{Service, ServiceBuilder};
+use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
@@ -232,8 +236,20 @@ pub struct DefaultHooks;
 impl Hooks for DefaultHooks {}
 
 /// The composed API: routes from all modules plus the shared state.
+///
+/// A [`tower::Service`](tower::Service) running a request's
+/// ordered lifecycle: route match, the init hooks sharing the request's
+/// [`Context`], the action, the error hook and the response headers the
+/// context decides. [`Platform::into_service`] adds the layers that need no
+/// context around it; that is what the server runs.
+#[derive(Clone)]
 pub struct Platform {
     state: Arc<State>,
+    routes: Arc<Routes>,
+}
+
+/// The routing table, shared by the platform's clones (one per request).
+struct Routes {
     router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
@@ -241,16 +257,23 @@ pub struct Platform {
 
 impl Platform {
     pub fn new(state: Arc<State>) -> Self {
-        Self { state, router: Router::new(), wildcard: Arc::new(hooks::wildcard::wildcard_route()), paths: Vec::new() }
+        let routes =
+            Routes { router: Router::new(), wildcard: Arc::new(hooks::wildcard::wildcard_route()), paths: Vec::new() };
+        Self { state, routes: Arc::new(routes) }
     }
 
     /// Registers every route of a module.
+    ///
+    /// # Panics
+    ///
+    /// When the platform was cloned: modules are registered before it serves.
     pub fn module(mut self, module: &dyn Module) -> Self {
+        let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
-            self.paths.push((route.method.clone(), route.path));
+            routes.paths.push((route.method.clone(), route.path));
             let method = route.method.clone();
             let path = route.path;
-            self.router.add(method, path, Arc::new(route));
+            routes.router.add(method, path, Arc::new(route));
         }
         tracing::info!(module = module.name(), "module registered");
         self
@@ -262,12 +285,43 @@ impl Platform {
 
     /// Registered `(method, path)` pairs (used to generate proxy rules).
     pub fn paths(&self) -> &[(Method, &'static str)] {
-        &self.paths
+        &self.routes.paths
+    }
+
+    /// The platform with its layers, outermost first: the `OPTIONS`
+    /// preflight, the shutdown hooks (scheduled with the size sent),
+    /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
+    pub fn into_service(
+        self,
+    ) -> impl Service<Request, Response = Response, Error = Infallible, Future: Send + 'static> + Clone + Send + 'static
+    {
+        let state = self.state.clone();
+        let compression = Compression {
+            enabled: state.config.compression,
+            min_size: state.config.compression_min_size,
+            supported: Vec::new(),
+        };
+        ServiceBuilder::new()
+            .layer(layers::PreflightLayer::new(state))
+            .layer(layers::ShutdownLayer)
+            .layer(CompressionLayer::new(compression))
+            .layer(layers::NoCacheLayer)
+            .service(self)
     }
 }
 
-impl utopia_http::Handler for Platform {
-    fn handle(&self, request: Request) -> impl Future<Output = Response> + Send {
-        lifecycle::run(self, request)
+impl Service<Request> for Platform {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, std::result::Result<Response, Infallible>>;
+
+    /// Always ready: the server bounds the requests in flight.
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> Poll<std::result::Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let platform = self.clone();
+        Box::pin(async move { Ok(lifecycle::run(&platform, request).await) })
     }
 }

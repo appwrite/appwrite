@@ -5,6 +5,7 @@
 use crate::platform::context::Context;
 
 /// The request's metadata.
+#[derive(Clone)]
 pub(in crate::platform) struct RequestInfo {
     pub(in crate::platform) path: String,
     pub(in crate::platform) method: String,

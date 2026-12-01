@@ -42,7 +42,11 @@ use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
 use crate::platform::{Route, State};
 
-struct Job {
+/// The shutdown work of a successful `api` request, prepared from its
+/// context when the response is final, and scheduled with the response's
+/// sent size once it is compressed ([`crate::platform::layers::ShutdownLayer`]).
+#[derive(Clone)]
+pub(in crate::platform) struct Job {
     state: Arc<State>,
     project: Arc<Project>,
     route: Arc<Route>,
@@ -79,14 +83,16 @@ struct Job {
     response_size: usize,
 }
 
-pub(in crate::platform) async fn schedule(
+/// The request's shutdown work, from its context and the response's status,
+/// content type and (uncompressed) body; the sent size is set when it is
+/// scheduled.
+pub(in crate::platform) fn prepare(
     ctx: Context,
     status: StatusCode,
     content_type: String,
     body: Bytes,
-    response_size: usize,
     action: bool,
-) {
+) -> Job {
     let info = RequestInfo::of(&ctx);
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
@@ -142,7 +148,7 @@ pub(in crate::platform) async fn schedule(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
-    let job = Job {
+    Job {
         state: ctx.state.clone(),
         project: ctx.project.clone(),
         route: ctx.route.clone(),
@@ -167,14 +173,8 @@ pub(in crate::platform) async fn schedule(
         metrics: listened.metrics,
         request: info,
         status,
-        response_size,
-    };
-    job.onboarding().await;
-    // The response cache is written before the response goes out, as PHP's
-    // shutdown writes it in the request: a purge that follows the response
-    // (an overwrite's) must not be undone by a write still pending.
-    job.cache_write().await;
-    utopia_async::spawn(job.run());
+        response_size: 0,
+    }
 }
 
 fn raw(bytes: &Bytes) -> Box<RawValue> {
@@ -184,6 +184,18 @@ fn raw(bytes: &Bytes) -> Box<RawValue> {
 }
 
 impl Job {
+    /// Runs onboarding and the cache write, then the rest in a background
+    /// task; `response_size` is the bytes sent (`getSize()`).
+    pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
+        self.response_size = response_size;
+        self.onboarding().await;
+        // The response cache is written before the response goes out, as PHP's
+        // shutdown writes it in the request: a purge that follows the response
+        // (an overwrite's) must not be undone by a write still pending.
+        self.cache_write().await;
+        utopia_async::spawn(self.run());
+    }
+
     async fn run(self) {
         // Functions, webhooks and events all carry the project's context.
         let project_payload = self.project.message_payload();
