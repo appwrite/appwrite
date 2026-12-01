@@ -1,5 +1,5 @@
-//! Provider trait, structured delivery outcomes, and [`Mailer`] combining any provider with
-//! mandatory [`Unsubscribe`] enforcement and optional OpenTelemetry metrics.
+//! [`Transport`] trait, structured delivery outcomes, and [`Mailer`] combining any transport
+//! with mandatory [`Unsubscribe`] enforcement and optional OpenTelemetry metrics.
 
 use std::fmt;
 use std::sync::Arc;
@@ -10,30 +10,30 @@ use opentelemetry::KeyValue;
 #[cfg(feature = "telemetry")]
 use opentelemetry::metrics::Counter;
 
-use crate::message::{Email, ValidationError};
+use crate::mail::{Mail, ValidationError};
 use crate::unsubscribe::{NoUnsubscribe, Unsubscribe, UnsubscribeError};
 
 /// Delivery status for one recipient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeliveryStatus {
-    /// Recipient accepted by the provider.
+    /// Recipient accepted by the transport.
     Success,
-    /// Recipient rejected by the provider.
+    /// Recipient rejected by the transport.
     Failed,
 }
 
-/// Per-recipient delivery result returned by a [`Provider`].
+/// Per-recipient delivery result returned by a [`Transport`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecipientOutcome {
     /// Recipient email address.
     pub recipient: String,
     /// Delivery status for this recipient.
     pub status: DeliveryStatus,
-    /// Provider diagnostic when [`DeliveryStatus::Failed`].
+    /// Transport diagnostic when [`DeliveryStatus::Failed`].
     pub error: Option<String>,
 }
 
-/// Summary returned when a provider finishes a send attempt.
+/// Summary returned when a transport finishes a send attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendOutcome {
     /// Count of accepted recipients.
@@ -43,20 +43,20 @@ pub struct SendOutcome {
 }
 
 impl SendOutcome {
-    /// Build a [`SendOutcome`] marking every `to`/`cc`/`bcc` recipient on `email` as succeeded.
-    pub fn success_for(email: &Email) -> Self {
-        let results: Vec<RecipientOutcome> = email
+    /// Build a [`SendOutcome`] marking every `to`/`cc`/`bcc` recipient on `mail` as succeeded.
+    pub fn success_for(mail: &Mail) -> Self {
+        let results: Vec<RecipientOutcome> = mail
             .to
             .iter()
-            .chain(email.cc.iter())
-            .chain(email.bcc.iter())
+            .chain(mail.cc.iter())
+            .chain(mail.bcc.iter())
             .map(|r| RecipientOutcome { recipient: r.email.clone(), status: DeliveryStatus::Success, error: None })
             .collect();
         Self { delivered: results.len(), results }
     }
 }
 
-/// Transport or upstream failure returned by a [`Provider`].
+/// Transport or upstream failure returned by a [`Transport`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct DeliveryFailure {
@@ -75,12 +75,12 @@ impl DeliveryFailure {
     }
 }
 
-/// Errors returned by a [`Provider::send`] implementation.
+/// Errors returned by a [`Transport::send`] implementation.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum ProviderError {
-    /// The provider permanently rejected the request payload (e.g. HTTP 422, attachment too large).
+pub enum TransportError {
+    /// The transport permanently rejected the request payload (e.g. HTTP 422, attachment too large).
     #[error("{0}")]
-    ProviderRejected(String),
+    Rejected(String),
     /// The message reached the transport terminator (`<CRLF>.<CRLF>`) before the connection
     /// dropped or timed out; the server may have accepted it, so callers should not blindly retry.
     #[error("{0}")]
@@ -96,12 +96,12 @@ pub enum SendError {
     /// Message failed validation before policy enforcement or sending.
     #[error(transparent)]
     Validation(#[from] ValidationError),
-    /// Message violated the configured [`Unsubscribe`] policy before any provider was called.
+    /// Message violated the configured [`Unsubscribe`] policy before any transport was called.
     #[error(transparent)]
     Unsubscribe(#[from] UnsubscribeError),
-    /// Provider permanently rejected the request payload.
+    /// Transport permanently rejected the request payload.
     #[error("{0}")]
-    ProviderRejected(String),
+    Rejected(String),
     /// Delivery outcome is unknown after the terminating wire boundary; do not blindly retry.
     #[error("{0}")]
     Unconfirmed(String),
@@ -110,96 +110,96 @@ pub enum SendError {
     Delivery(#[from] DeliveryFailure),
 }
 
-impl From<ProviderError> for SendError {
-    fn from(value: ProviderError) -> Self {
+impl From<TransportError> for SendError {
+    fn from(value: TransportError) -> Self {
         match value {
-            ProviderError::ProviderRejected(msg) => Self::ProviderRejected(msg),
-            ProviderError::Unconfirmed(msg) => Self::Unconfirmed(msg),
-            ProviderError::Delivery(err) => Self::Delivery(err),
+            TransportError::Rejected(msg) => Self::Rejected(msg),
+            TransportError::Unconfirmed(msg) => Self::Unconfirmed(msg),
+            TransportError::Delivery(err) => Self::Delivery(err),
         }
     }
 }
 
-/// Email delivery backend (`SmtpProvider`, `ResendProvider`, `MailgunProvider`, `SendGridProvider`,
-/// `MockProvider`).
+/// Email delivery backend (`SmtpTransport`, `ResendTransport`, `MailgunTransport`,
+/// `SendGridTransport`, `MockTransport`).
 #[async_trait]
-pub trait Provider: Send + Sync {
-    /// Short provider identifier (e.g. `"smtp"`, `"resend"`, `"mailgun"`, `"sendgrid"`, `"mock"`).
+pub trait Transport: Send + Sync {
+    /// Short transport identifier (e.g. `"smtp"`, `"resend"`, `"mailgun"`, `"sendgrid"`, `"mock"`).
     fn name(&self) -> &'static str;
 
-    /// Deliver an already-validated, unsubscribe-enforced [`Email`].
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError>;
+    /// Deliver an already-validated, unsubscribe-enforced [`Mail`].
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError>;
 }
 
 #[async_trait]
-impl<P: Provider + ?Sized> Provider for Arc<P> {
+impl<T: Transport + ?Sized> Transport for Arc<T> {
     fn name(&self) -> &'static str {
         (**self).name()
     }
 
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        (**self).send(email).await
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        (**self).send(mail).await
     }
 }
 
 #[async_trait]
-impl<P: Provider + ?Sized> Provider for Box<P> {
+impl<T: Transport + ?Sized> Transport for Box<T> {
     fn name(&self) -> &'static str {
         (**self).name()
     }
 
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        (**self).send(email).await
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        (**self).send(mail).await
     }
 }
 
-/// High-level mailer that pairs a [`Provider`] with an [`Unsubscribe`] policy and (when the
+/// High-level mailer that pairs a [`Transport`] with an [`Unsubscribe`] policy and (when the
 /// `telemetry` feature is enabled) records OpenTelemetry `messaging.send` metrics.
 ///
-/// Unsubscribe enforcement always runs before the provider is called, so every backend
+/// Unsubscribe enforcement always runs before the transport is called, so every backend
 /// (`Smtp`, `Resend`, `Mailgun`, `SendGrid`, `Mock`, or custom) obeys the same policy.
-pub struct Mailer<P, U = NoUnsubscribe> {
-    provider: P,
+pub struct Mailer<T, U = NoUnsubscribe> {
+    transport: T,
     unsubscribe: U,
     #[cfg(feature = "telemetry")]
     sends: Counter<u64>,
 }
 
-impl<P: Provider, U: fmt::Debug> fmt::Debug for Mailer<P, U> {
+impl<T: Transport, U: fmt::Debug> fmt::Debug for Mailer<T, U> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Mailer")
-            .field("provider", &self.provider.name())
+            .field("transport", &self.transport.name())
             .field("unsubscribe", &self.unsubscribe)
             .finish()
     }
 }
 
-impl<P: Provider> Mailer<P, NoUnsubscribe> {
+impl<T: Transport> Mailer<T, NoUnsubscribe> {
     /// Build a mailer with no unsubscribe enforcement ([`NoUnsubscribe`]).
-    pub fn without_unsubscribe(provider: P) -> Self {
-        Self::new(provider, NoUnsubscribe)
+    pub fn without_unsubscribe(transport: T) -> Self {
+        Self::new(transport, NoUnsubscribe)
     }
 }
 
-impl<P: Provider, U: Unsubscribe> Mailer<P, U> {
-    /// Build a mailer enforcing `unsubscribe` in front of `provider`.
-    pub fn new(provider: P, unsubscribe: U) -> Self {
+impl<T: Transport, U: Unsubscribe> Mailer<T, U> {
+    /// Build a mailer enforcing `unsubscribe` in front of `transport`.
+    pub fn new(transport: T, unsubscribe: U) -> Self {
         #[cfg(feature = "telemetry")]
-        let sends = opentelemetry::global::meter("utopia.mail")
+        let sends = opentelemetry::global::meter("utopia.emails")
             .u64_counter("messaging.send")
             .with_description("Total email send attempts by result, provider, origin, and template")
             .build();
         Self {
-            provider,
+            transport,
             unsubscribe,
             #[cfg(feature = "telemetry")]
             sends,
         }
     }
 
-    /// Borrow the underlying [`Provider`].
-    pub fn provider(&self) -> &P {
-        &self.provider
+    /// Borrow the underlying [`Transport`].
+    pub fn transport(&self) -> &T {
+        &self.transport
     }
 
     /// Borrow the configured [`Unsubscribe`] policy.
@@ -207,44 +207,44 @@ impl<P: Provider, U: Unsubscribe> Mailer<P, U> {
         &self.unsubscribe
     }
 
-    /// Validate `email`, enforce the configured [`Unsubscribe`] policy, and send through the
-    /// configured [`Provider`].
-    pub async fn send(&self, email: &Email) -> Result<SendOutcome, SendError> {
-        if let Err(err) = email.validate() {
-            self.record(email, "skipped");
+    /// Validate `mail`, enforce the configured [`Unsubscribe`] policy, and send through the
+    /// configured [`Transport`].
+    pub async fn send(&self, mail: &Mail) -> Result<SendOutcome, SendError> {
+        if let Err(err) = mail.validate() {
+            self.record(mail, "skipped");
             return Err(SendError::Validation(err));
         }
 
-        let headers = match self.unsubscribe.enforce(email) {
+        let headers = match self.unsubscribe.enforce(mail) {
             Ok(headers) => headers,
             Err(err) => {
-                self.record(email, "refused");
+                self.record(mail, "refused");
                 return Err(SendError::Unsubscribe(err));
             }
         };
 
-        // Attachment content is `bytes::Bytes`, so cloning `Email` here is O(1) per attachment.
-        let mut prepared = email.clone();
+        // Attachment content is `bytes::Bytes`, so cloning `Mail` here is O(1) per attachment.
+        let mut prepared = mail.clone();
         prepared.headers = headers;
         if let Err(err) = prepared.validate_headers() {
             self.record(&prepared, "skipped");
             return Err(SendError::Validation(err));
         }
 
-        match self.provider.send(&prepared).await {
+        match self.transport.send(&prepared).await {
             Ok(outcome) => {
                 self.record(&prepared, "success");
                 Ok(outcome)
             }
-            Err(ProviderError::ProviderRejected(msg)) => {
+            Err(TransportError::Rejected(msg)) => {
                 self.record(&prepared, "skipped");
-                Err(SendError::ProviderRejected(msg))
+                Err(SendError::Rejected(msg))
             }
-            Err(ProviderError::Unconfirmed(msg)) => {
+            Err(TransportError::Unconfirmed(msg)) => {
                 self.record(&prepared, "unconfirmed");
                 Err(SendError::Unconfirmed(msg))
             }
-            Err(ProviderError::Delivery(err)) => {
+            Err(TransportError::Delivery(err)) => {
                 self.record(&prepared, "failure");
                 Err(SendError::Delivery(err))
             }
@@ -252,20 +252,20 @@ impl<P: Provider, U: Unsubscribe> Mailer<P, U> {
     }
 
     #[cfg(feature = "telemetry")]
-    fn record(&self, email: &Email, result: &'static str) {
+    fn record(&self, mail: &Mail, result: &'static str) {
         let mut attrs = Vec::with_capacity(5);
         attrs.push(KeyValue::new("result", result));
         attrs.push(KeyValue::new("type", "email"));
-        attrs.push(KeyValue::new("provider", self.provider.name()));
-        if let Some(origin) = &email.origin {
+        attrs.push(KeyValue::new("provider", self.transport.name()));
+        if let Some(origin) = &mail.origin {
             attrs.push(KeyValue::new("origin", origin.clone()));
         }
-        if let Some(template) = &email.template {
+        if let Some(template) = &mail.template {
             attrs.push(KeyValue::new("template", template.clone()));
         }
         self.sends.add(1, &attrs);
     }
 
     #[cfg(not(feature = "telemetry"))]
-    fn record(&self, _email: &Email, _result: &'static str) {}
+    fn record(&self, _mail: &Mail, _result: &'static str) {}
 }

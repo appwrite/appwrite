@@ -1,4 +1,4 @@
-//! SMTP email provider backed by [`utopia_smtp::Client`], with multi-host failover,
+//! SMTP email transport backed by [`utopia_smtp::Client`], with multi-host failover,
 //! checked-IP pinning, and optional kept-alive session pooling.
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,16 +13,16 @@ use utopia_smtp::{
     Timeouts, Tls,
 };
 
-use crate::message::{Email, Recipient};
-use crate::provider::{DeliveryFailure, DeliveryStatus, Provider, ProviderError, RecipientOutcome, SendOutcome};
+use crate::mail::{Mail, Recipient};
+use crate::mailer::{DeliveryFailure, DeliveryStatus, RecipientOutcome, SendOutcome, Transport, TransportError};
 
-/// Maximum total raw attachment size allowed by the SMTP provider (25 MiB).
+/// Maximum total raw attachment size allowed by the SMTP transport (25 MiB).
 const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
 const DEFAULT_PING_THRESHOLD: Duration = Duration::from_secs(30);
 const DEFAULT_RESTART_THRESHOLD: u64 = 100;
 const DEFAULT_MAX_IDLE: usize = 16;
 
-/// Configuration for [`SmtpProvider`].
+/// Configuration for [`SmtpTransport`].
 ///
 /// Redacts `password` in [`fmt::Debug`].
 #[derive(Clone)]
@@ -39,7 +39,7 @@ pub struct SmtpConfig {
     pub secure: String,
     /// Enable opportunistic `STARTTLS` when `secure` is `""`.
     pub auto_tls: bool,
-    /// `X-Mailer` header value (omitted if empty or already set in `Email::headers`).
+    /// `X-Mailer` header value (omitted if empty or already set in `Mail::headers`).
     pub x_mailer: String,
     /// Reuse authenticated SMTP sessions across sends when `true`.
     pub keep_alive: bool,
@@ -52,7 +52,7 @@ pub struct SmtpConfig {
     /// Socket connect/read/write timeouts.
     pub timeouts: Timeouts,
     /// Optional map of pre-verified host -> IP address (e.g. from an SSRF DNS check).
-    /// When non-empty, the provider dials the verified IP while verifying TLS against the host.
+    /// When non-empty, the transport dials the verified IP while verifying TLS against the host.
     pub addresses: HashMap<String, IpAddr>,
 }
 
@@ -96,21 +96,21 @@ impl Default for SmtpConfig {
     }
 }
 
-/// SMTP [`Provider`] built on [`utopia_smtp`].
-pub struct SmtpProvider {
+/// SMTP [`Transport`] built on [`utopia_smtp`].
+pub struct SmtpTransport {
     config: SmtpConfig,
     idle: Mutex<Vec<Client>>,
 }
 
-impl fmt::Debug for SmtpProvider {
+impl fmt::Debug for SmtpTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let idle_len = self.idle.lock().unwrap_or_else(|e| e.into_inner()).len();
-        f.debug_struct("SmtpProvider").field("config", &self.config).field("idle_sessions", &idle_len).finish()
+        f.debug_struct("SmtpTransport").field("config", &self.config).field("idle_sessions", &idle_len).finish()
     }
 }
 
-impl SmtpProvider {
-    /// Construct an [`SmtpProvider`] from `config`.
+impl SmtpTransport {
+    /// Construct an [`SmtpTransport`] from `config`.
     pub fn new(config: SmtpConfig) -> Self {
         Self { config, idle: Mutex::new(Vec::new()) }
     }
@@ -156,10 +156,10 @@ impl SmtpProvider {
 
     async fn deliver(
         &self,
-        email: &Email,
+        mail: &Mail,
         message: &Message,
         allow_stale_retry: bool,
-    ) -> Result<SendOutcome, ProviderError> {
+    ) -> Result<SendOutcome, TransportError> {
         // On a stale-socket retry (`!allow_stale_retry`), bypass the pool and dial fresh directly.
         let maybe_client = if self.config.keep_alive && allow_stale_retry { self.pop_idle() } else { None };
 
@@ -197,7 +197,7 @@ impl SmtpProvider {
                 }
 
                 if outcomes.is_empty() {
-                    return Ok(SendOutcome::success_for(email));
+                    return Ok(SendOutcome::success_for(mail));
                 }
 
                 Ok(SendOutcome { delivered: result.accepted.len(), results: outcomes })
@@ -213,7 +213,6 @@ impl SmtpProvider {
                     && client.is_ready();
 
                 if reusable_tx {
-                    // Ensure the session has no lingering transaction state before re-pooling.
                     if client.reset().await.is_ok() {
                         self.push_idle(client).await;
                     } else {
@@ -224,7 +223,7 @@ impl SmtpProvider {
                 }
 
                 if stale {
-                    return Box::pin(self.deliver(email, message, false)).await;
+                    return Box::pin(self.deliver(mail, message, false)).await;
                 }
                 Err(map_smtp_error(err))
             }
@@ -233,31 +232,31 @@ impl SmtpProvider {
 }
 
 #[async_trait]
-impl Provider for SmtpProvider {
+impl Transport for SmtpTransport {
     fn name(&self) -> &'static str {
         "smtp"
     }
 
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        let attachment_bytes = email.attachment_bytes();
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        let attachment_bytes = mail.attachment_bytes();
         if attachment_bytes > MAX_ATTACHMENT_BYTES {
-            return Err(ProviderError::ProviderRejected(format!(
+            return Err(TransportError::Rejected(format!(
                 "Total attachment size ({attachment_bytes} bytes) exceeds {MAX_ATTACHMENT_BYTES} bytes"
             )));
         }
 
-        let message = to_smtp_message(email, &self.config.x_mailer)
-            .map_err(|e| ProviderError::ProviderRejected(e.to_string()))?;
+        let message =
+            to_smtp_message(mail, &self.config.x_mailer).map_err(|e| TransportError::Rejected(e.to_string()))?;
 
-        self.deliver(email, &message, true).await
+        self.deliver(mail, &message, true).await
     }
 }
 
-fn map_smtp_error(err: SmtpError) -> ProviderError {
+fn map_smtp_error(err: SmtpError) -> TransportError {
     match err {
-        SmtpError::Unconfirmed(msg) => ProviderError::Unconfirmed(msg),
-        SmtpError::Message(msg) => ProviderError::ProviderRejected(msg),
-        other => ProviderError::Delivery(DeliveryFailure::new(other.to_string(), other.is_permanent(), other.code())),
+        SmtpError::Unconfirmed(msg) => TransportError::Unconfirmed(msg),
+        SmtpError::Message(msg) => TransportError::Rejected(msg),
+        other => TransportError::Delivery(DeliveryFailure::new(other.to_string(), other.is_permanent(), other.code())),
     }
 }
 
@@ -275,25 +274,22 @@ fn to_smtp_address(r: &Recipient) -> Result<Address, SmtpError> {
     Address::new(r.email.clone(), r.name.clone())
 }
 
-fn to_smtp_message(email: &Email, x_mailer: &str) -> Result<Message, SmtpError> {
-    let from = to_smtp_address(&email.from)?;
-    let to = email.to.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
-    let cc = email.cc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
-    let bcc = email.bcc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
-    let reply_to = match email.effective_reply_to() {
+fn to_smtp_message(mail: &Mail, x_mailer: &str) -> Result<Message, SmtpError> {
+    let from = to_smtp_address(&mail.from)?;
+    let to = mail.to.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    let cc = mail.cc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    let bcc = mail.bcc.iter().map(to_smtp_address).collect::<Result<Vec<_>, _>>()?;
+    let reply_to = match mail.effective_reply_to() {
         Some(r) => vec![to_smtp_address(r)?],
         None => Vec::new(),
     };
-    let attachments = email
+    let attachments = mail
         .attachments
         .iter()
-        .map(|a| {
-            // Zero-copy `Bytes::clone` (atomic refcount bump).
-            SmtpAttachment::new(a.content.clone(), a.name.clone(), a.content_type.clone())
-        })
+        .map(|a| SmtpAttachment::new(a.content.clone(), a.name.clone(), a.content_type.clone()))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let mut headers: BTreeMap<String, String> = email.headers.clone();
+    let mut headers: BTreeMap<String, String> = mail.headers.clone();
     let has_x_mailer = headers.keys().any(|k| k.eq_ignore_ascii_case("x-mailer"));
     if !x_mailer.is_empty() && !has_x_mailer {
         headers.insert("X-Mailer".to_owned(), x_mailer.to_owned());
@@ -304,31 +300,28 @@ fn to_smtp_message(email: &Email, x_mailer: &str) -> Result<Message, SmtpError> 
         .cc_many(cc)
         .bcc_many(bcc)
         .reply_to_many(reply_to)
-        .subject(email.subject.clone())
-        .text(email.plain_text())
+        .subject(mail.subject.clone())
+        .text(mail.plain_text())
         .attachments(attachments)
         .headers(headers);
-    if !email.html.is_empty() {
-        builder = builder.html(email.html.clone());
+    if !mail.html.is_empty() {
+        builder = builder.html(mail.html.clone());
     }
     builder.build()
 }
 
-fn encryption_from_config(secure: &str, auto_tls: bool) -> Result<Encryption, ProviderError> {
+fn encryption_from_config(secure: &str, auto_tls: bool) -> Result<Encryption, TransportError> {
     match secure {
         "ssl" => Ok(Encryption::Implicit),
         "tls" => Ok(Encryption::StartTls),
         "" => Ok(if auto_tls { Encryption::Opportunistic } else { Encryption::None }),
-        _ => Err(ProviderError::ProviderRejected(
-            "Invalid SMTP secure prefix. Must be \"\", \"ssl\" or \"tls\"".to_owned(),
-        )),
+        _ => Err(TransportError::Rejected("Invalid SMTP secure prefix. Must be \"\", \"ssl\" or \"tls\"".to_owned())),
     }
 }
 
-async fn dial_first(config: &SmtpConfig) -> Result<Client, ProviderError> {
+async fn dial_first(config: &SmtpConfig) -> Result<Client, TransportError> {
     let default_encryption = encryption_from_config(&config.secure, config.auto_tls)?;
-    let hosts =
-        parse_smtp_hosts(&config.host, config.port, default_encryption).map_err(ProviderError::ProviderRejected)?;
+    let hosts = parse_smtp_hosts(&config.host, config.port, default_encryption).map_err(TransportError::Rejected)?;
     let authenticators = build_authenticators(&config.username, &config.password);
     let domain = local_hostname();
 
@@ -364,7 +357,7 @@ async fn dial_first(config: &SmtpConfig) -> Result<Client, ProviderError> {
         }
     }
 
-    Err(ProviderError::Delivery(DeliveryFailure::new(
+    Err(TransportError::Delivery(DeliveryFailure::new(
         format!("No SMTP host answered: {}", failures.join("; ")),
         !failures.is_empty() && permanent,
         code,
@@ -525,24 +518,27 @@ mod tests {
             (tx, saw_quit)
         });
 
-        let provider =
-            SmtpProvider::new(SmtpConfig { host: "127.0.0.1".into(), port, keep_alive: true, ..SmtpConfig::default() });
-        let email = Email::single(
+        let transport = SmtpTransport::new(SmtpConfig {
+            host: "127.0.0.1".into(),
+            port,
+            keep_alive: true,
+            ..SmtpConfig::default()
+        });
+        let mail = Mail::single(
             Recipient::named("sender@example.test", "Sender"),
             Recipient::named("ada@example.test", "Ada"),
             "Hello",
             "<p>Hello</p>",
         );
 
-        provider.send(&email).await.unwrap();
-        provider.send(&email).await.unwrap();
-        provider.close().await;
+        transport.send(&mail).await.unwrap();
+        transport.send(&mail).await.unwrap();
+        transport.close().await;
         assert_eq!(server.await.unwrap(), (2, true));
     }
 
     #[tokio::test]
     async fn maps_535_auth_failure_as_permanent_and_post_dot_drop_as_unconfirmed() {
-        // 535 auth failure
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {
@@ -560,23 +556,22 @@ mod tests {
             }
         });
 
-        let provider = SmtpProvider::new(SmtpConfig {
+        let transport = SmtpTransport::new(SmtpConfig {
             host: "127.0.0.1".into(),
             port,
             username: "bad".into(),
             password: "wrong".into(),
             ..SmtpConfig::default()
         });
-        let email = Email::single(
+        let mail = Mail::single(
             Recipient::new("sender@example.test"),
             Recipient::new("ada@example.test"),
             "Hello",
             "<p>Hello</p>",
         );
-        let err = provider.send(&email).await.unwrap_err();
-        assert!(matches!(err, ProviderError::Delivery(DeliveryFailure { permanent: true, code: 535, .. })));
+        let err = transport.send(&mail).await.unwrap_err();
+        assert!(matches!(err, TransportError::Delivery(DeliveryFailure { permanent: true, code: 535, .. })));
 
-        // Post-dot drop -> ProviderError::Unconfirmed
         let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port2 = listener2.local_addr().unwrap().port();
         tokio::spawn(async move {
@@ -600,8 +595,8 @@ mod tests {
                 }
             }
         });
-        let provider2 =
-            SmtpProvider::new(SmtpConfig { host: "127.0.0.1".into(), port: port2, ..SmtpConfig::default() });
-        assert!(matches!(provider2.send(&email).await, Err(ProviderError::Unconfirmed(_))));
+        let transport2 =
+            SmtpTransport::new(SmtpConfig { host: "127.0.0.1".into(), port: port2, ..SmtpConfig::default() });
+        assert!(matches!(transport2.send(&mail).await, Err(TransportError::Unconfirmed(_))));
     }
 }

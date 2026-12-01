@@ -1,4 +1,4 @@
-//! Resend HTTP email provider (`POST /emails`).
+//! Resend HTTP email transport (`POST /emails`).
 
 use std::fmt;
 use std::time::Duration;
@@ -9,17 +9,17 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Map, Value, json};
 use utopia_client::Client as HttpClient;
 
-use crate::message::Email;
-use crate::provider::{DeliveryFailure, Provider, ProviderError, SendOutcome};
+use crate::mail::Mail;
+use crate::mailer::{DeliveryFailure, SendOutcome, Transport, TransportError};
 
 /// Maximum total Base64-encoded attachment payload size allowed by Resend (40 MiB).
 const MAX_ATTACHMENT_ENCODED_BYTES: usize = 40 * 1024 * 1024;
 const DEFAULT_BASE_URL: &str = "https://api.resend.com";
-const DEFAULT_USER_AGENT: &str = concat!("Utopia Mail/", env!("CARGO_PKG_VERSION"));
+const DEFAULT_USER_AGENT: &str = concat!("Utopia Emails/", env!("CARGO_PKG_VERSION"));
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Configuration for [`ResendProvider`].
+/// Configuration for [`ResendTransport`].
 ///
 /// Redacts `api_key` in [`fmt::Debug`].
 #[derive(Clone)]
@@ -67,20 +67,20 @@ impl ResendConfig {
     }
 }
 
-/// Resend HTTP [`Provider`].
-pub struct ResendProvider {
+/// Resend HTTP [`Transport`].
+pub struct ResendTransport {
     http: HttpClient,
     config: ResendConfig,
 }
 
-impl fmt::Debug for ResendProvider {
+impl fmt::Debug for ResendTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ResendProvider").field("config", &self.config).finish()
+        f.debug_struct("ResendTransport").field("config", &self.config).finish()
     }
 }
 
-impl ResendProvider {
-    /// Construct a [`ResendProvider`] from `config`.
+impl ResendTransport {
+    /// Construct a [`ResendTransport`] from `config`.
     pub fn new(config: ResendConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
@@ -88,52 +88,51 @@ impl ResendProvider {
 }
 
 #[async_trait]
-impl Provider for ResendProvider {
+impl Transport for ResendTransport {
     fn name(&self) -> &'static str {
         "resend"
     }
 
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        let encoded_bytes = email.attachment_base64_bytes();
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
+        let encoded_bytes = mail.attachment_base64_bytes();
         if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
-            return Err(ProviderError::ProviderRejected(format!(
+            return Err(TransportError::Rejected(format!(
                 "Encoded attachment size ({encoded_bytes} bytes) exceeds Resend limit ({MAX_ATTACHMENT_ENCODED_BYTES} bytes)"
             )));
         }
 
-        let has_html = !email.html.is_empty();
-        let has_text = email.text.as_deref().is_some_and(|t| !t.is_empty());
+        let has_html = !mail.html.is_empty();
+        let has_text = mail.text.as_deref().is_some_and(|t| !t.is_empty());
         if !has_html && !has_text {
-            return Err(ProviderError::ProviderRejected("Email must include an HTML or plain-text body".into()));
+            return Err(TransportError::Rejected("Email must include an HTML or plain-text body".into()));
         }
 
         let mut payload = Map::new();
-        payload.insert("from".into(), Value::String(email.from.formatted()));
-        payload.insert("to".into(), Value::Array(email.to.iter().map(|r| Value::String(r.formatted())).collect()));
-        if !email.cc.is_empty() {
-            payload.insert("cc".into(), Value::Array(email.cc.iter().map(|r| Value::String(r.formatted())).collect()));
+        payload.insert("from".into(), Value::String(mail.from.formatted()));
+        payload.insert("to".into(), Value::Array(mail.to.iter().map(|r| Value::String(r.formatted())).collect()));
+        if !mail.cc.is_empty() {
+            payload.insert("cc".into(), Value::Array(mail.cc.iter().map(|r| Value::String(r.formatted())).collect()));
         }
-        if !email.bcc.is_empty() {
-            payload
-                .insert("bcc".into(), Value::Array(email.bcc.iter().map(|r| Value::String(r.formatted())).collect()));
+        if !mail.bcc.is_empty() {
+            payload.insert("bcc".into(), Value::Array(mail.bcc.iter().map(|r| Value::String(r.formatted())).collect()));
         }
-        payload.insert("subject".into(), Value::String(email.subject.clone()));
+        payload.insert("subject".into(), Value::String(mail.subject.clone()));
         if has_html {
-            payload.insert("html".into(), Value::String(email.html.clone()));
+            payload.insert("html".into(), Value::String(mail.html.clone()));
         }
-        if let Some(text) = email.text.as_deref().filter(|t| !t.is_empty()) {
+        if let Some(text) = mail.text.as_deref().filter(|t| !t.is_empty()) {
             payload.insert("text".into(), Value::String(text.to_owned()));
         }
-        if let Some(reply_to) = email.effective_reply_to() {
+        if let Some(reply_to) = mail.effective_reply_to() {
             payload.insert("reply_to".into(), json!([reply_to.formatted()]));
         }
-        if !email.headers.is_empty() {
+        if !mail.headers.is_empty() {
             let headers: Map<String, Value> =
-                email.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
+                mail.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
             payload.insert("headers".into(), Value::Object(headers));
         }
-        if !email.attachments.is_empty() {
-            let attachments: Vec<Value> = email
+        if !mail.attachments.is_empty() {
+            let attachments: Vec<Value> = mail
                 .attachments
                 .iter()
                 .map(|att| {
@@ -148,7 +147,7 @@ impl Provider for ResendProvider {
         }
 
         let body_bytes = serde_json::to_vec(&Value::Object(payload))
-            .map_err(|e| ProviderError::ProviderRejected(format!("Failed to serialize Resend payload: {e}")))?;
+            .map_err(|e| TransportError::Rejected(format!("Failed to serialize Resend payload: {e}")))?;
 
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/emails");
@@ -162,11 +161,11 @@ impl Provider for ResendProvider {
             .body(body_bytes)
             .send()
             .await
-            .map_err(|e| ProviderError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
 
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
-            return Ok(SendOutcome::success_for(email));
+            return Ok(SendOutcome::success_for(mail));
         }
 
         let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
@@ -178,11 +177,11 @@ impl Provider for ResendProvider {
         );
 
         if status == 400 || status == 422 {
-            return Err(ProviderError::ProviderRejected(message));
+            return Err(TransportError::Rejected(message));
         }
 
         let permanent = matches!(status, 401 | 403 | 404 | 413);
-        Err(ProviderError::Delivery(DeliveryFailure::new(message, permanent, status)))
+        Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
     }
 }
 
@@ -207,7 +206,7 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::message::Recipient;
+    use crate::mail::Recipient;
 
     #[test]
     fn redacts_api_key_in_debug() {
@@ -218,10 +217,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn maps_resend_422_and_empty_body_to_provider_rejected() {
-        let provider = ResendProvider::new(ResendConfig::new("re_test"));
-        let empty = Email::single(Recipient::new("noreply@example.com"), Recipient::new("ada@example.test"), "Hi", "");
-        assert!(matches!(provider.send(&empty).await, Err(ProviderError::ProviderRejected(_))));
+    async fn maps_resend_422_and_empty_body_to_rejected() {
+        let transport = ResendTransport::new(ResendConfig::new("re_test"));
+        let empty = Mail::single(Recipient::new("noreply@example.com"), Recipient::new("ada@example.test"), "Hi", "");
+        assert!(matches!(transport.send(&empty).await, Err(TransportError::Rejected(_))));
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -238,16 +237,16 @@ mod tests {
             let _ = sock.write_all(resp.as_bytes()).await;
         });
 
-        let provider =
-            ResendProvider::new(ResendConfig::new("re_test").with_base_url(format!("http://127.0.0.1:{port}")));
-        let email = Email::single(
+        let transport =
+            ResendTransport::new(ResendConfig::new("re_test").with_base_url(format!("http://127.0.0.1:{port}")));
+        let mail = Mail::single(
             Recipient::named("noreply@appwrite.io", "Appwrite"),
             Recipient::named("bad@example.test", "Bad"),
             "Hi",
             "<p>Hi</p>",
         );
 
-        let err = provider.send(&email).await.unwrap_err();
-        assert!(matches!(err, ProviderError::ProviderRejected(msg) if msg.contains("Invalid `to` field.")));
+        let err = transport.send(&mail).await.unwrap_err();
+        assert!(matches!(err, TransportError::Rejected(msg) if msg.contains("Invalid `to` field.")));
     }
 }

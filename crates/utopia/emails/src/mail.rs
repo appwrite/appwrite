@@ -1,4 +1,5 @@
-//! Outgoing email representation, validation, address formatting, and HTML-to-text conversion.
+//! Outgoing [`Mail`] message representation, validation, address formatting, and HTML-to-text
+//! conversion.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -22,7 +23,7 @@ pub const SUBJECT_MALFORMED: &str = "subject_malformed";
 /// Validation error code when an attachment filename or content type is invalid.
 pub const ATTACHMENT_MALFORMED: &str = "attachment_malformed";
 
-/// Structured message validation error.
+/// Structured outgoing message validation error.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error("{message}")]
 pub struct ValidationError {
@@ -65,7 +66,7 @@ impl Recipient {
     }
 }
 
-/// File attachment carried on an [`Email`], backed by zero-copy [`Bytes`].
+/// File attachment carried on a [`Mail`], backed by zero-copy [`Bytes`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Attachment {
     /// Filename advertised to recipients.
@@ -83,9 +84,9 @@ impl Attachment {
     }
 }
 
-/// Outgoing email passed to [`crate::Mailer::send`].
+/// Outgoing email message passed to [`crate::Mailer::send`].
 #[derive(Debug, Clone)]
-pub struct Email {
+pub struct Mail {
     /// Sender mailbox (`From`).
     pub from: Recipient,
     /// Primary recipients (`To`).
@@ -100,7 +101,7 @@ pub struct Email {
     pub subject: String,
     /// HTML body (may be empty if [`Self::text`] is provided).
     pub html: String,
-    /// Optional explicit plain-text alternative. When `None`, providers that emit a
+    /// Optional explicit plain-text alternative. When `None`, transports that emit a
     /// `text/plain` part derive it via [`html_to_text`].
     pub text: Option<String>,
     /// File attachments.
@@ -115,8 +116,8 @@ pub struct Email {
     pub metadata: BTreeMap<String, String>,
 }
 
-impl Email {
-    /// Construct a single-recipient HTML email.
+impl Mail {
+    /// Construct a single-recipient HTML mail.
     pub fn single(from: Recipient, to: Recipient, subject: impl Into<String>, html: impl Into<String>) -> Self {
         Self {
             from,
@@ -216,7 +217,7 @@ impl Email {
         self.attachments.iter().map(|a| a.content.len()).sum()
     }
 
-    /// Total Base64-encoded byte size across all attachments (relevant for JSON HTTP providers).
+    /// Total Base64-encoded byte size across all attachments (relevant for JSON HTTP transports).
     pub fn attachment_base64_bytes(&self) -> usize {
         self.attachments.iter().map(|a| a.content.len().div_ceil(3) * 4).sum()
     }
@@ -559,7 +560,7 @@ mod tests {
 
     #[test]
     fn rejects_single_letter_tld_unicode_whitespace_and_bidi() {
-        let bad_tld = Email::single(
+        let bad_tld = Mail::single(
             Recipient::named("noreply@appwrite.io", "Appwrite"),
             Recipient::named("john@c.c", "John"),
             "Hi",
@@ -567,7 +568,7 @@ mod tests {
         );
         assert_eq!(bad_tld.validate().unwrap_err().error_type, RECIPIENT_DOMAIN_INVALID);
 
-        let nbsp = Email::single(
+        let nbsp = Mail::single(
             Recipient::new("noreply@appwrite.io"),
             Recipient::new("john\u{00A0}@example.com"),
             "Hi",
@@ -575,7 +576,7 @@ mod tests {
         );
         assert_eq!(nbsp.validate().unwrap_err().error_type, RECIPIENT_MALFORMED);
 
-        let bidi = Email::single(
+        let bidi = Mail::single(
             Recipient::new("noreply@appwrite.io"),
             Recipient::new("john\u{202E}@example.com"),
             "Hi",
@@ -587,19 +588,19 @@ mod tests {
     #[test]
     fn accepts_unicode_punycode_and_idn_tlds() {
         for addr in ["müller@example.xn--p1ai", "ivan@example.рф"] {
-            let email = Email::single(
+            let mail = Mail::single(
                 Recipient::named("noreply@appwrite.io", "Appwrite"),
                 Recipient::named(addr, "User"),
                 "Hi",
                 "<p>Hi</p>",
             );
-            assert!(email.validate().is_ok(), "should accept {addr}");
+            assert!(mail.validate().is_ok(), "should accept {addr}");
         }
     }
 
     #[test]
     fn validates_subject_attachments_and_headers() {
-        let bad_subj = Email::single(
+        let bad_subj = Mail::single(
             Recipient::new("noreply@appwrite.io"),
             Recipient::new("john@example.com"),
             "Hi\r\nBcc: evil@example.com",
@@ -608,12 +609,12 @@ mod tests {
         assert_eq!(bad_subj.validate().unwrap_err().error_type, SUBJECT_MALFORMED);
 
         let bad_att =
-            Email::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
+            Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
                 .with_attachments(vec![Attachment::new("bad\r\n.txt", "text/plain", b"hi".as_slice())]);
         assert_eq!(bad_att.validate().unwrap_err().error_type, ATTACHMENT_MALFORMED);
 
         let dup =
-            Email::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
+            Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("john@example.com"), "Hi", "<p>Hi</p>")
                 .with_header("List-Id", "a")
                 .with_header("list-id", "b");
         assert_eq!(dup.validate().unwrap_err().error_type, HEADER_MALFORMED);

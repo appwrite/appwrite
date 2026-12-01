@@ -1,4 +1,4 @@
-//! Mailgun HTTP email provider (`POST /v3/{domain}/messages`).
+//! Mailgun HTTP email transport (`POST /v3/{domain}/messages`).
 
 use std::fmt;
 use std::time::Duration;
@@ -8,18 +8,18 @@ use serde_json::{Map, Value};
 use utopia_client::Client as HttpClient;
 use utopia_smtp::mime::random_hex;
 
-use crate::message::Email;
-use crate::provider::{DeliveryFailure, Provider, ProviderError, SendOutcome};
+use crate::mail::Mail;
+use crate::mailer::{DeliveryFailure, SendOutcome, Transport, TransportError};
 
 /// Maximum total raw attachment size allowed by Mailgun (25 MiB).
 const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
 const US_BASE_URL: &str = "https://api.mailgun.net";
 const EU_BASE_URL: &str = "https://api.eu.mailgun.net";
-const DEFAULT_USER_AGENT: &str = concat!("Utopia Mail/", env!("CARGO_PKG_VERSION"));
+const DEFAULT_USER_AGENT: &str = concat!("Utopia Emails/", env!("CARGO_PKG_VERSION"));
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Configuration for [`MailgunProvider`].
+/// Configuration for [`MailgunTransport`].
 ///
 /// Redacts `api_key` in [`fmt::Debug`].
 #[derive(Clone)]
@@ -71,20 +71,20 @@ impl MailgunConfig {
     }
 }
 
-/// Mailgun HTTP [`Provider`].
-pub struct MailgunProvider {
+/// Mailgun HTTP [`Transport`].
+pub struct MailgunTransport {
     http: HttpClient,
     config: MailgunConfig,
 }
 
-impl fmt::Debug for MailgunProvider {
+impl fmt::Debug for MailgunTransport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MailgunProvider").field("config", &self.config).finish()
+        f.debug_struct("MailgunTransport").field("config", &self.config).finish()
     }
 }
 
-impl MailgunProvider {
-    /// Construct a [`MailgunProvider`] from `config`.
+impl MailgunTransport {
+    /// Construct a [`MailgunTransport`] from `config`.
     pub fn new(config: MailgunConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
@@ -92,59 +92,60 @@ impl MailgunProvider {
 }
 
 #[async_trait]
-impl Provider for MailgunProvider {
+impl Transport for MailgunTransport {
     fn name(&self) -> &'static str {
         "mailgun"
     }
 
-    async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
+    async fn send(&self, mail: &Mail) -> Result<SendOutcome, TransportError> {
         validate_domain(&self.config.domain)?;
 
-        let attachment_bytes = email.attachment_bytes();
+        let attachment_bytes = mail.attachment_bytes();
         if attachment_bytes > MAX_ATTACHMENT_BYTES {
-            return Err(ProviderError::ProviderRejected(format!(
+            return Err(TransportError::Rejected(format!(
                 "Total attachment size ({attachment_bytes} bytes) exceeds Mailgun limit ({MAX_ATTACHMENT_BYTES} bytes)"
             )));
         }
 
-        let hex = random_hex(16).map_err(|e| ProviderError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+        let hex =
+            random_hex(16).map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
         let boundary = format!("utopia-mg-{hex}");
         let mut body = Vec::new();
 
-        push_field(&mut body, &boundary, "from", &email.from.formatted())?;
-        let to_joined = email.to.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
+        push_field(&mut body, &boundary, "from", &mail.from.formatted())?;
+        let to_joined = mail.to.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
         push_field(&mut body, &boundary, "to", &to_joined)?;
 
-        if !email.cc.is_empty() {
-            let cc = email.cc.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
+        if !mail.cc.is_empty() {
+            let cc = mail.cc.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
             push_field(&mut body, &boundary, "cc", &cc)?;
         }
-        if !email.bcc.is_empty() {
-            let bcc = email.bcc.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
+        if !mail.bcc.is_empty() {
+            let bcc = mail.bcc.iter().map(|r| r.formatted()).collect::<Vec<_>>().join(",");
             push_field(&mut body, &boundary, "bcc", &bcc)?;
         }
 
-        push_field(&mut body, &boundary, "subject", &email.subject)?;
-        if !email.html.is_empty() {
-            push_field(&mut body, &boundary, "html", &email.html)?;
+        push_field(&mut body, &boundary, "subject", &mail.subject)?;
+        if !mail.html.is_empty() {
+            push_field(&mut body, &boundary, "html", &mail.html)?;
         }
-        if let Some(text) = email.text.as_deref().filter(|t| !t.is_empty()) {
+        if let Some(text) = mail.text.as_deref().filter(|t| !t.is_empty()) {
             push_field(&mut body, &boundary, "text", text)?;
-        } else if email.html.is_empty() {
-            return Err(ProviderError::ProviderRejected("Email must include an HTML or plain-text body".into()));
+        } else if mail.html.is_empty() {
+            return Err(TransportError::Rejected("Email must include an HTML or plain-text body".into()));
         }
 
-        if let Some(reply_to) = email.effective_reply_to() {
+        if let Some(reply_to) = mail.effective_reply_to() {
             push_field(&mut body, &boundary, "h:Reply-To", &reply_to.formatted())?;
         }
 
-        for (name, value) in &email.headers {
+        for (name, value) in &mail.headers {
             push_field(&mut body, &boundary, &format!("h:{name}"), value)?;
         }
 
-        if email.to.len() > 1 {
+        if mail.to.len() > 1 {
             let mut vars = Map::new();
-            for recipient in &email.to {
+            for recipient in &mail.to {
                 vars.insert(recipient.email.clone(), Value::Object(Map::new()));
             }
             if let Ok(json_vars) = serde_json::to_string(&Value::Object(vars)) {
@@ -152,7 +153,7 @@ impl Provider for MailgunProvider {
             }
         }
 
-        for att in &email.attachments {
+        for att in &mail.attachments {
             push_file(&mut body, &boundary, "attachment", &att.name, &att.content_type, &att.content)?;
         }
 
@@ -170,11 +171,11 @@ impl Provider for MailgunProvider {
             .body(body)
             .send()
             .await
-            .map_err(|e| ProviderError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
+            .map_err(|e| TransportError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
 
         let status = response.status().as_u16();
         if (200..300).contains(&status) {
-            return Ok(SendOutcome::success_for(email));
+            return Ok(SendOutcome::success_for(mail));
         }
 
         let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
@@ -187,32 +188,32 @@ impl Provider for MailgunProvider {
             );
 
         if status == 400 || status == 422 {
-            return Err(ProviderError::ProviderRejected(message));
+            return Err(TransportError::Rejected(message));
         }
 
         let permanent = matches!(status, 401 | 403 | 404 | 413);
-        Err(ProviderError::Delivery(DeliveryFailure::new(message, permanent, status)))
+        Err(TransportError::Delivery(DeliveryFailure::new(message, permanent, status)))
     }
 }
 
-fn validate_domain(domain: &str) -> Result<(), ProviderError> {
+fn validate_domain(domain: &str) -> Result<(), TransportError> {
     if domain.is_empty()
         || domain.contains("..")
         || !domain.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
     {
-        return Err(ProviderError::ProviderRejected(format!("Invalid Mailgun domain: {domain:?}")));
+        return Err(TransportError::Rejected(format!("Invalid Mailgun domain: {domain:?}")));
     }
     Ok(())
 }
 
-fn reject_ctl(value: &str, label: &str) -> Result<(), ProviderError> {
+fn reject_ctl(value: &str, label: &str) -> Result<(), TransportError> {
     if value.bytes().any(|b| b < 0x20 || b == 0x7F) {
-        return Err(ProviderError::ProviderRejected(format!("Mailgun {label} must not contain control characters")));
+        return Err(TransportError::Rejected(format!("Mailgun {label} must not contain control characters")));
     }
     Ok(())
 }
 
-fn push_field(out: &mut Vec<u8>, boundary: &str, name: &str, value: &str) -> Result<(), ProviderError> {
+fn push_field(out: &mut Vec<u8>, boundary: &str, name: &str, value: &str) -> Result<(), TransportError> {
     reject_ctl(name, "field name")?;
     out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
     out.extend_from_slice(
@@ -230,7 +231,7 @@ fn push_file(
     filename: &str,
     content_type: &str,
     bytes: &[u8],
-) -> Result<(), ProviderError> {
+) -> Result<(), TransportError> {
     reject_ctl(field, "file field")?;
     reject_ctl(filename, "attachment filename")?;
     reject_ctl(content_type, "attachment content-type")?;
@@ -255,7 +256,7 @@ fn escape_quotes(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::Recipient;
+    use crate::mail::Recipient;
 
     #[test]
     fn redacts_api_key_and_rejects_domain_traversal() {
@@ -271,11 +272,11 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_invalid_domain_and_empty_body() {
-        let email = Email::single(Recipient::new("sender@example.com"), Recipient::new("ada@example.com"), "Hi", "");
-        let bad_domain = MailgunProvider::new(MailgunConfig::new("k", "../bad", false));
-        assert!(matches!(bad_domain.send(&email).await, Err(ProviderError::ProviderRejected(_))));
+        let mail = Mail::single(Recipient::new("sender@example.com"), Recipient::new("ada@example.com"), "Hi", "");
+        let bad_domain = MailgunTransport::new(MailgunConfig::new("k", "../bad", false));
+        assert!(matches!(bad_domain.send(&mail).await, Err(TransportError::Rejected(_))));
 
-        let empty_body = MailgunProvider::new(MailgunConfig::new("k", "mg.example.com", false));
-        assert!(matches!(empty_body.send(&email).await, Err(ProviderError::ProviderRejected(_))));
+        let empty_body = MailgunTransport::new(MailgunConfig::new("k", "mg.example.com", false));
+        assert!(matches!(empty_body.send(&mail).await, Err(TransportError::Rejected(_))));
     }
 }

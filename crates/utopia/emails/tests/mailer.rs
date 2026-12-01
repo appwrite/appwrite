@@ -1,14 +1,16 @@
-//! Integration tests verifying that `utopia-mail` enforces unsubscribe policies uniformly
-//! across every provider (`Mock`, `SMTP`, `Resend`, `Mailgun`, `SendGrid`).
+//! Integration tests verifying that `utopia-emails` enforces unsubscribe policies uniformly
+//! across every transport (`Mock`, `SMTP`, `Resend`, `Mailgun`, `SendGrid`).
+
+#![cfg(feature = "mail")]
 
 use std::sync::Arc;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
-use utopia_mail::{
-    Classification, ConditionalUnsubscribe, Email, Mailer, MailgunConfig, MailgunProvider, MockProvider,
-    OneClickConfig, OneClickPolicy, Provider, Recipient, ResendConfig, ResendProvider, SendError, SendGridConfig,
-    SendGridProvider, SmtpConfig, SmtpProvider, TemplateClassifier, UnsubscribeError,
+use utopia_emails::{
+    Classification, ConditionalUnsubscribe, Mail, Mailer, MailgunConfig, MailgunTransport, MockTransport,
+    OneClickConfig, OneClickPolicy, Recipient, ResendConfig, ResendTransport, SendError, SendGridConfig,
+    SendGridTransport, SmtpConfig, SmtpTransport, TemplateClassifier, Transport, UnsubscribeError,
 };
 
 struct TestClassifier;
@@ -44,8 +46,8 @@ fn policy(key: &str, prev: Vec<String>) -> OneClickPolicy<TestClassifier> {
 }
 
 #[tokio::test]
-async fn mailer_blocks_uncompliant_mail_before_invoking_any_provider() {
-    let bad = Email::single(
+async fn mailer_blocks_uncompliant_mail_before_invoking_any_transport() {
+    let bad = Mail::single(
         Recipient::named("noreply@appwrite.io", "Appwrite"),
         Recipient::named("ada@example.test", "Ada"),
         "Usage alert",
@@ -53,29 +55,26 @@ async fn mailer_blocks_uncompliant_mail_before_invoking_any_provider() {
     )
     .with_template("cloud-billing-usage");
 
-    // 1. MockProvider: never receives the email.
-    let mock = Arc::new(MockProvider::new());
+    let mock = Arc::new(MockTransport::new());
     let mailer = Mailer::new(Arc::clone(&mock), policy("key", vec![]));
     let err = mailer.send(&bad).await.unwrap_err();
     assert!(matches!(err, SendError::Unsubscribe(UnsubscribeError::InvalidHeaders { .. })));
     assert!(mock.is_empty());
 
-    // 2. SmtpProvider on an invalid port: refused at unsubscribe layer, never dials.
-    let smtp = SmtpProvider::new(SmtpConfig { host: "127.0.0.1".into(), port: 1, ..SmtpConfig::default() });
+    let smtp = SmtpTransport::new(SmtpConfig { host: "127.0.0.1".into(), port: 1, ..SmtpConfig::default() });
     let mailer = Mailer::new(smtp, policy("key", vec![]));
     let err = mailer.send(&bad).await.unwrap_err();
     assert!(matches!(err, SendError::Unsubscribe(UnsubscribeError::InvalidHeaders { .. })));
 
-    // 3. ResendProvider / MailgunProvider / SendGridProvider via dynamic dispatch: all refused first.
-    let providers: Vec<Arc<dyn Provider>> = vec![
-        Arc::new(ResendProvider::new(ResendConfig::new("re_key").with_base_url("http://127.0.0.1:1"))),
-        Arc::new(MailgunProvider::new(
+    let transports: Vec<Arc<dyn Transport>> = vec![
+        Arc::new(ResendTransport::new(ResendConfig::new("re_key").with_base_url("http://127.0.0.1:1"))),
+        Arc::new(MailgunTransport::new(
             MailgunConfig::new("mg_key", "mg.example.test", false).with_base_url("http://127.0.0.1:1"),
         )),
-        Arc::new(SendGridProvider::new(SendGridConfig::new("sg_key").with_base_url("http://127.0.0.1:1"))),
+        Arc::new(SendGridTransport::new(SendGridConfig::new("sg_key").with_base_url("http://127.0.0.1:1"))),
     ];
-    for provider in providers {
-        let mailer = Mailer::new(provider, policy("key", vec![]));
+    for transport in transports {
+        let mailer = Mailer::new(transport, policy("key", vec![]));
         let err = mailer.send(&bad).await.unwrap_err();
         assert!(matches!(err, SendError::Unsubscribe(UnsubscribeError::InvalidHeaders { .. })));
     }
@@ -120,7 +119,7 @@ async fn mailer_injects_resigned_unsubscribe_headers_into_smtp_wire_message() {
     let old_token = old_policy.create_token("user", "u42", "ada@example.test", "usageAlerts");
     let expected_new_token = current_policy.create_token("user", "u42", "ada@example.test", "usageAlerts");
 
-    let email = Email::single(
+    let mail = Mail::single(
         Recipient::named("noreply@appwrite.io", "Appwrite"),
         Recipient::named("ada@example.test", "Ada"),
         "Usage alert",
@@ -130,9 +129,9 @@ async fn mailer_injects_resigned_unsubscribe_headers_into_smtp_wire_message() {
     .with_header("List-Unsubscribe", old_policy.format_list_unsubscribe(&old_token))
     .with_header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
 
-    let smtp = SmtpProvider::new(SmtpConfig { host: "127.0.0.1".into(), port, ..SmtpConfig::default() });
+    let smtp = SmtpTransport::new(SmtpConfig { host: "127.0.0.1".into(), port, ..SmtpConfig::default() });
     let mailer = Mailer::new(smtp, current_policy);
-    mailer.send(&email).await.unwrap();
+    mailer.send(&mail).await.unwrap();
 
     let wire = server.await.unwrap();
     let unfolded = wire.replace("\n ", " ");
@@ -142,8 +141,7 @@ async fn mailer_injects_resigned_unsubscribe_headers_into_smtp_wire_message() {
 }
 
 #[tokio::test]
-async fn mailgun_and_sendgrid_providers_deliver_enforced_headers() {
-    // Mailgun mock
+async fn mailgun_and_sendgrid_transports_deliver_enforced_headers() {
     let mg_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let mg_port = mg_listener.local_addr().unwrap().port();
     let mg_server = tokio::spawn(async move {
@@ -161,7 +159,7 @@ async fn mailgun_and_sendgrid_providers_deliver_enforced_headers() {
         req
     });
 
-    let email = Email::single(
+    let mail = Mail::single(
         Recipient::named("noreply@appwrite.io", "Appwrite"),
         Recipient::named("ada@example.test", "Ada"),
         "Verify",
@@ -169,16 +167,15 @@ async fn mailgun_and_sendgrid_providers_deliver_enforced_headers() {
     )
     .with_template("verification");
 
-    let mg = MailgunProvider::new(
+    let mg = MailgunTransport::new(
         MailgunConfig::new("mg_secret", "mg.example.test", false).with_base_url(format!("http://127.0.0.1:{mg_port}")),
     );
-    Mailer::new(mg, policy("k", vec![])).send(&email).await.unwrap();
+    Mailer::new(mg, policy("k", vec![])).send(&mail).await.unwrap();
     let mg_req = mg_server.await.unwrap();
     assert!(mg_req.contains("POST /v3/mg.example.test/messages HTTP/1.1"));
     assert!(mg_req.contains("name=\"h:Feedback-ID\""));
     assert!(mg_req.contains("transactional:verification:console:appwrite"));
 
-    // SendGrid mock
     let sg_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let sg_port = sg_listener.local_addr().unwrap().port();
     let sg_server = tokio::spawn(async move {
@@ -192,8 +189,8 @@ async fn mailgun_and_sendgrid_providers_deliver_enforced_headers() {
     });
 
     let sg =
-        SendGridProvider::new(SendGridConfig::new("sg_secret").with_base_url(format!("http://127.0.0.1:{sg_port}")));
-    Mailer::new(sg, policy("k", vec![])).send(&email).await.unwrap();
+        SendGridTransport::new(SendGridConfig::new("sg_secret").with_base_url(format!("http://127.0.0.1:{sg_port}")));
+    Mailer::new(sg, policy("k", vec![])).send(&mail).await.unwrap();
     let sg_req = sg_server.await.unwrap();
     assert!(sg_req.contains("POST /v3/mail/send HTTP/1.1"));
     assert!(sg_req.contains("\"Feedback-ID\":\"transactional:verification:console:appwrite\""));
@@ -201,28 +198,22 @@ async fn mailgun_and_sendgrid_providers_deliver_enforced_headers() {
 
 #[tokio::test]
 async fn conditional_unsubscribe_enforces_only_when_predicate_matches() {
-    let mock = Arc::new(MockProvider::new());
-    let conditional = ConditionalUnsubscribe::new(policy("k", vec![]), |email: &Email| {
-        email.metadata.get("project").map(String::as_str) == Some("console")
-            || email.template.as_deref().is_some_and(|t| t.starts_with("cloud-"))
+    let mock = Arc::new(MockTransport::new());
+    let conditional = ConditionalUnsubscribe::new(policy("k", vec![]), |mail: &Mail| {
+        mail.metadata.get("project").map(String::as_str) == Some("console")
+            || mail.template.as_deref().is_some_and(|t| t.starts_with("cloud-"))
     });
     let mailer = Mailer::new(Arc::clone(&mock), conditional);
 
-    // Tenant project email with arbitrary template passes through untouched.
-    let tenant = Email::single(
-        Recipient::new("noreply@tenant.test"),
-        Recipient::new("ada@example.test"),
-        "Welcome",
-        "<p>Hi</p>",
-    )
-    .with_template("custom-welcome")
-    .with_metadata("project", "proj-123");
+    let tenant =
+        Mail::single(Recipient::new("noreply@tenant.test"), Recipient::new("ada@example.test"), "Welcome", "<p>Hi</p>")
+            .with_template("custom-welcome")
+            .with_metadata("project", "proj-123");
     mailer.send(&tenant).await.unwrap();
     assert_eq!(mock.len(), 1);
 
-    // Console email with unknown template is refused.
     let console_unknown =
-        Email::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
+        Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
             .with_template("unknown")
             .with_metadata("project", "console");
     let err = mailer.send(&console_unknown).await.unwrap_err();

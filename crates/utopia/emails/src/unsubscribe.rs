@@ -1,7 +1,7 @@
-//! Unsubscribe policy enforcement at the `utopia-mail` layer.
+//! Unsubscribe policy enforcement at the [`crate::Mailer`] boundary.
 //!
-//! Enforced by [`crate::Mailer`] before any [`crate::Provider`] is called so SMTP, Resend,
-//! Mailgun, SendGrid, and custom providers all honor the exact same unsubscribe rules.
+//! Enforced before any [`crate::Transport`] is called so SMTP, Resend, Mailgun, SendGrid, and
+//! custom transports all honor the exact same unsubscribe rules.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -13,14 +13,14 @@ use hmac::{Hmac, Mac};
 use serde_json::{Value, json};
 use sha2::Sha256;
 
-use crate::message::Email;
+use crate::mail::Mail;
 
 type HmacSha256 = Hmac<Sha256>;
 
 /// Base64url encoding of `{"typ":"JWT","alg":"HS256"}`.
 const JWT_HEADER_B64: &str = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9";
 
-/// Permanent unsubscribe policy violation that prevents an email from being sent.
+/// Permanent unsubscribe policy violation that prevents a [`Mail`] from being sent.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UnsubscribeError {
     /// Template has no registered classification under the policy.
@@ -45,21 +45,21 @@ pub enum UnsubscribeError {
     Policy(String),
 }
 
-/// Unsubscribe policy evaluated by [`crate::Mailer::send`] before dispatching to a provider.
+/// Unsubscribe policy evaluated by [`crate::Mailer::send`] before dispatching to a transport.
 pub trait Unsubscribe: Send + Sync {
-    /// Inspect `email` and return the final header map to deliver, or refuse sending.
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError>;
+    /// Inspect `mail` and return the final header map to deliver, or refuse sending.
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError>;
 }
 
 impl<U: Unsubscribe + ?Sized> Unsubscribe for Arc<U> {
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError> {
-        (**self).enforce(email)
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError> {
+        (**self).enforce(mail)
     }
 }
 
 impl<U: Unsubscribe + ?Sized> Unsubscribe for Box<U> {
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError> {
-        (**self).enforce(email)
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError> {
+        (**self).enforce(mail)
     }
 }
 
@@ -68,12 +68,12 @@ impl<U: Unsubscribe + ?Sized> Unsubscribe for Box<U> {
 pub struct NoUnsubscribe;
 
 impl Unsubscribe for NoUnsubscribe {
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError> {
-        Ok(email.headers.clone())
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError> {
+        Ok(mail.headers.clone())
     }
 }
 
-/// Conditional wrapper that enforces `inner` only when `predicate(email)` is true and
+/// Conditional wrapper that enforces `inner` only when `predicate(mail)` is true and
 /// passes through unchanged otherwise.
 pub struct ConditionalUnsubscribe<U, F> {
     inner: U,
@@ -87,7 +87,7 @@ impl<U: fmt::Debug, F> fmt::Debug for ConditionalUnsubscribe<U, F> {
 }
 
 impl<U, F> ConditionalUnsubscribe<U, F> {
-    /// Wrap `inner` so it only runs when `predicate(email)` returns `true`.
+    /// Wrap `inner` so it only runs when `predicate(mail)` returns `true`.
     pub fn new(inner: U, predicate: F) -> Self {
         Self { inner, predicate }
     }
@@ -101,10 +101,10 @@ impl<U, F> ConditionalUnsubscribe<U, F> {
 impl<U, F> Unsubscribe for ConditionalUnsubscribe<U, F>
 where
     U: Unsubscribe,
-    F: Fn(&Email) -> bool + Send + Sync,
+    F: Fn(&Mail) -> bool + Send + Sync,
 {
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError> {
-        if (self.predicate)(email) { self.inner.enforce(email) } else { Ok(email.headers.clone()) }
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError> {
+        if (self.predicate)(mail) { self.inner.enforce(mail) } else { Ok(mail.headers.clone()) }
     }
 }
 
@@ -282,7 +282,6 @@ impl<C: TemplateClassifier> OneClickPolicy<C> {
             return None;
         }
 
-        // Validate JWT header declares HS256.
         let header_bytes = URL_SAFE_NO_PAD.decode(header_b64.as_bytes()).ok()?;
         let header_json: Value = serde_json::from_slice(&header_bytes).ok()?;
         if header_json.get("alg").and_then(Value::as_str) != Some("HS256") {
@@ -340,23 +339,20 @@ impl<C: TemplateClassifier> OneClickPolicy<C> {
 }
 
 impl<C: TemplateClassifier> Unsubscribe for OneClickPolicy<C> {
-    fn enforce(&self, email: &Email) -> Result<BTreeMap<String, String>, UnsubscribeError> {
+    fn enforce(&self, mail: &Mail) -> Result<BTreeMap<String, String>, UnsubscribeError> {
         self.config.validate()?;
 
-        let template = email.template.as_deref().unwrap_or("");
+        let template = mail.template.as_deref().unwrap_or("");
         let classification = self
             .classifier
             .classify(template)
             .ok_or_else(|| UnsubscribeError::UnknownPolicy { template: template.to_owned() })?;
 
-        // Preserve original header names while performing case-insensitive lookups/updates.
-        let mut out = email.headers.clone();
+        let mut out = mail.headers.clone();
 
         let feedback_kind = match classification {
             Classification::Subscribable { category, label } => {
-                // Subscribable mail carries a user-specific signed unsubscribe token:
-                // refuse multi-recipient sends so one user's token cannot leak to others.
-                if email.to.len() != 1 || !email.cc.is_empty() || !email.bcc.is_empty() {
+                if mail.to.len() != 1 || !mail.cc.is_empty() || !mail.bcc.is_empty() {
                     return Err(UnsubscribeError::InvalidHeaders {
                         template: template.to_owned(),
                         reason: "subscribable mail with one-click unsubscribe must have exactly one recipient"
@@ -369,7 +365,7 @@ impl<C: TemplateClassifier> Unsubscribe for OneClickPolicy<C> {
                     )));
                 }
 
-                let recipient = email.to[0].email.as_str();
+                let recipient = mail.to[0].email.as_str();
                 let url = get_header_ci(&out, "list-unsubscribe").unwrap_or("");
                 let prefix = format!("<{}", self.config.unsubscribe_url_prefix);
                 let claims = url
@@ -463,7 +459,7 @@ fn format_feedback_id(kind: &str, template: &str, suffix: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::Recipient;
+    use crate::mail::Recipient;
 
     struct DemoClassifier;
 
@@ -502,7 +498,7 @@ mod tests {
         let old = policy("old-key", vec![]);
         let current = policy("new-key", vec!["old-key".into()]);
         let old_token = old.create_token("user", "u1", "ada@example.test", "usageAlerts");
-        let email = Email::single(
+        let mail = Mail::single(
             Recipient::named("noreply@appwrite.io", "Appwrite"),
             Recipient::named("ada@example.test", "Ada"),
             "Usage",
@@ -513,41 +509,38 @@ mod tests {
         .with_header("List-Unsubscribe", old.format_list_unsubscribe(&old_token))
         .with_header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
 
-        let headers = current.enforce(&email).unwrap();
+        let headers = current.enforce(&mail).unwrap();
         assert_eq!(headers.get("X-Custom-Trace").map(String::as_str), Some("abc123"));
         assert_eq!(
             headers.get("List-Id").map(String::as_str),
             Some("\"Appwrite usage alerts\" <usageAlerts.cloud.appwrite.io>")
         );
         assert_eq!(headers.get("Feedback-ID").map(String::as_str), Some("usageAlerts:billing-usage:console:appwrite"));
-        assert_ne!(headers.get("List-Unsubscribe").unwrap(), email.headers.get("List-Unsubscribe").unwrap());
+        assert_ne!(headers.get("List-Unsubscribe").unwrap(), mail.headers.get("List-Unsubscribe").unwrap());
     }
 
     #[test]
     fn rejects_forged_jwt_empty_key_http_prefix_and_multi_recipient_leak() {
         let current = policy("secret-key", vec![]);
 
-        // Forged JWT signed with attacker key must be rejected by default.
         let attacker = policy("attacker-key", vec![]);
         let forged = attacker.create_token("user", "u1", "ada@example.test", "usageAlerts");
-        let forged_email =
-            Email::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
+        let forged_mail =
+            Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
                 .with_template("billing-usage")
                 .with_header("List-Unsubscribe", current.format_list_unsubscribe(&forged))
                 .with_header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
-        assert!(matches!(current.enforce(&forged_email), Err(UnsubscribeError::InvalidHeaders { .. })));
+        assert!(matches!(current.enforce(&forged_mail), Err(UnsubscribeError::InvalidHeaders { .. })));
 
-        // Multi-recipient subscribable mail must be rejected so token does not leak to CC/BCC.
         let valid_token = current.create_token("user", "u1", "ada@example.test", "usageAlerts");
         let multi =
-            Email::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
+            Mail::single(Recipient::new("noreply@appwrite.io"), Recipient::new("ada@example.test"), "Hi", "<p>Hi</p>")
                 .with_cc(vec![Recipient::new("other@example.test")])
                 .with_template("billing-usage")
                 .with_header("List-Unsubscribe", current.format_list_unsubscribe(&valid_token))
                 .with_header("List-Unsubscribe-Post", "List-Unsubscribe=One-Click");
         assert!(matches!(current.enforce(&multi), Err(UnsubscribeError::InvalidHeaders { .. })));
 
-        // Non-HTTPS URL prefix or empty signing key must fail config validation.
         let insecure = OneClickPolicy::new(
             DemoClassifier,
             OneClickConfig::new("secret", "http://insecure.example/unsub?token=", "example.com", "Brand", "app"),
@@ -570,7 +563,7 @@ mod tests {
     #[test]
     fn strips_list_id_on_transactional_mail_without_unsubscribe_header() {
         let current = policy("secret", vec![]);
-        let email = Email::single(
+        let mail = Mail::single(
             Recipient::new("noreply@appwrite.io"),
             Recipient::new("ada@example.test"),
             "Verify",
@@ -579,7 +572,7 @@ mod tests {
         .with_template("verification")
         .with_header("List-Id", "<fake.example>");
 
-        let headers = current.enforce(&email).unwrap();
+        let headers = current.enforce(&mail).unwrap();
         assert!(!headers.contains_key("List-Id"));
         assert_eq!(headers.get("Feedback-ID").map(String::as_str), Some("transactional:verification:console:appwrite"));
     }
