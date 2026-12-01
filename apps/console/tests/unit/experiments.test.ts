@@ -26,15 +26,15 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists Appwrite Analytics, alerts and Videos', () => {
+  test('lists alerts, Videos and Reviews', () => {
     expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'analytics',
       'alerts',
       'videos',
+      'reviews',
     ])
-    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Analytics')
-    expect(EXPERIMENTS[1]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Videos')
+    expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
+    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Videos')
+    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Reviews')
     for (const experiment of EXPERIMENTS) {
       expect(experiment.description.length).toBeGreaterThan(0)
     }
@@ -80,9 +80,26 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
+  test('Appwrite Analytics is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').analytics).toBe(false)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'analytics',
+      ),
+    ).toBe(false)
+  })
+
   test('Videos is off in every profile until the experiment turns it on', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
       expect(profile.features.videos).toBe(false)
+    }
+  })
+
+  test('Reviews is off in every profile until the experiment turns it on', () => {
+    for (const profile of Object.values(CONSOLE_PROFILES)) {
+      expect(profile.features.reviews).toBe(false)
     }
   })
 
@@ -255,6 +272,32 @@ test('an alert link from before the move opens the alert under monitors', () => 
 
 describe('identity servers', () => {
   const params = { projectId: 'project' }
+  const globals = globalThis as { window?: unknown; localStorage?: unknown }
+  const originalWindow = globals.window
+  const originalLocalStorage = globals.localStorage
+
+  afterEach(() => {
+    globals.window = originalWindow
+    globals.localStorage = originalLocalStorage
+  })
+
+  /** Identity servers (LDAP) are an Appwrite Cloud feature, so each test picks a profile. */
+  function useProfile(id: 'cloud' | 'self-hosted') {
+    const storage = new Map<string, string>([
+      ['debug:consoleProfile', JSON.stringify({ id, features: {} })],
+    ])
+    const localStorage = {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+      removeItem: (key: string) => void storage.delete(key),
+    }
+    globals.localStorage = localStorage
+    globals.window = {
+      localStorage,
+      location: new URL('https://cloud.appwrite.io/console'),
+      dispatchEvent: () => true,
+    }
+  }
 
   function enter(pathname: string): unknown {
     const beforeLoad = IdentityServersRoute.options
@@ -282,6 +325,7 @@ describe('identity servers', () => {
   })
 
   test('the index opens LDAP, the only identity server so far', () => {
+    useProfile('cloud')
     for (const pathname of [
       '/projects/project/settings/identity-servers',
       '/projects/project/settings/identity-servers/',
@@ -298,6 +342,21 @@ describe('identity servers', () => {
   })
 
   test('the LDAP page opens without a redirect', () => {
+    useProfile('cloud')
     expect(enter('/projects/project/settings/identity-servers/ldap')).toBeNull()
+  })
+
+  test('self-hosted is sent back to project settings', () => {
+    useProfile('self-hosted')
+    for (const pathname of [
+      '/projects/project/settings/identity-servers',
+      '/projects/project/settings/identity-servers/ldap',
+    ]) {
+      const thrown = enter(pathname)
+      expect(isRedirect(thrown)).toBe(true)
+      expect(
+        (thrown as { options: { to: string; params: unknown } }).options,
+      ).toMatchObject({ to: '/projects/$projectId/settings', params })
+    }
   })
 })

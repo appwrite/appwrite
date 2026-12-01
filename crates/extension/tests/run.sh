@@ -28,7 +28,17 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php packages/i
 for library in $libraries; do
     echo "== $library" >&2
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
-    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$library/tests"
+    # database-validators has no package here: utopia-php/database's tests of the classes (and of
+    # Roles and Permissions, which build them) run from vendor/. System's CgroupMemoryTest replaces
+    # php_uname() and file_get_contents() with functions of the class's namespace, which only PHP
+    # code calls.
+    case $library in
+        database-validators) suite=$(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions) ;;
+        system) suite=packages/system/tests/SystemTest.php ;;
+        *) suite="packages/$library/tests" ;;
+    esac
+    # shellcheck disable=SC2086
+    _APP_EXTENSION_LIBRARIES=$library vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php $suite
     _APP_EXTENSION_LIBRARIES= php "$tests/$library.php" > "$output/$library.php.jsonl"
     _APP_EXTENSION_LIBRARIES=$library php "$tests/$library.php" > "$output/$library.rust.jsonl"
     diff "$output/$library.php.jsonl" "$output/$library.rust.jsonl"
@@ -59,7 +69,7 @@ done
 # set, only the libraries it names, whatever _APP_EXTENSION_LIBRARIES says.
 echo "== utopia.libraries" >&2
 gate="$tests/libraries.php"
-every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database
+every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database-validators,system,database
 _APP_EXTENSION_LIBRARIES= php "$gate" > "$output/libraries.unset"
 diff "$tests/libraries.expected" "$output/libraries.unset" ||
     { echo "the default classes changed: update tests/libraries.expected" >&2; exit 1; }
@@ -103,6 +113,19 @@ php -d utopia.libraries=emails -r 'new Utopia\Emails\Email("a@example.com");'
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' +'Utopia\Database\Role' +'Utopia\Database\Permission' +'Utopia\Database\DateTime' \
     -'Utopia\Database\PermissionType' -'Utopia\Balancer\Balancer' -'Utopia\Validator\Validator' > /dev/null
+# database-validators is off unless named, apart from database, and brings validators (the base).
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database-validators "$gate" \
+    +'Utopia\Database\Validator\Key' +'Utopia\Database\Validator\Label' +'Utopia\Database\Validator\UID' \
+    +'Utopia\Validator\Validator' +'Utopia\Validator\Text' -'Utopia\Database\Id' -'Utopia\Database\Validator\Roles' > /dev/null
+_APP_EXTENSION_LIBRARIES=database-validators php "$gate" +'Utopia\Database\Validator\Key' +'Utopia\Database\Id' > /dev/null
+_APP_EXTENSION_LIBRARIES=database-validators php -d utopia.libraries=database "$gate" \
+    +'Utopia\Database\Id' -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\UID' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\Label' -'Utopia\Database\Validator\UID' > /dev/null
+# system is off unless named, and brings nothing.
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=system "$gate" +'Utopia\System\System' -'Utopia\Validator\Validator' -'Utopia\DSN\DSN' > /dev/null
+_APP_EXTENSION_LIBRARIES=system php "$gate" +'Utopia\System\System' +'Utopia\DSN\DSN' > /dev/null
+_APP_EXTENSION_LIBRARIES=system php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\System\System' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\System\System' > /dev/null
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query "$gate" \
     +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Validator\Validator' > /dev/null
 # An unknown name: a startup warning naming it, and the rest of the list still applies.
@@ -112,7 +135,7 @@ echo "$warnings" | grep -q 'utopia.libraries: unknown library "bogus" ignored' |
 echo "$warnings" | grep -q '^ok$'
 
 # Classes with no PHP implementation left: their packages' own tests, on the extension.
-for package in user-agent domains emails validators auth detector compression; do
+for package in user-agent domains emails validators auth detector compression balancer; do
     echo "== $package (no PHP)" >&2
     vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php "packages/$package/tests"
 done
@@ -123,7 +146,7 @@ echo "== database (against vendor/)" >&2
 # shellcheck disable=SC2046
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
     $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
-php -d utopia.libraries="$(echo "$every" | sed 's/,database//')" "$tests/database.php" > "$output/database.php.jsonl"
+php -d utopia.libraries="$(echo "$every" | sed 's/,database$//')" "$tests/database.php" > "$output/database.php.jsonl"
 php "$tests/database.php" > "$output/database.rust.jsonl"
 _APP_EXTENSION_LIBRARIES=$all php "$tests/database.php" > "$output/database.all.jsonl"
 diff "$output/database.php.jsonl" "$output/database.rust.jsonl"
@@ -140,6 +163,14 @@ php "$tests/compression.php" > "$output/compression.jsonl"
 diff "$tests/compression.expected.jsonl" "$output/compression.jsonl"
 php -d opcache.enable_cli=1 "$tests/compression.php" > "$output/compression.opcache.jsonl"
 diff "$tests/compression.expected.jsonl" "$output/compression.opcache.jsonl"
+
+# Balancer likewise: its corpus (reflection, every Option method, the algorithms over every kind of
+# array, filters, subclasses, Group's telemetry) against the output pinned from the PHP classes.
+echo "== balancer (pinned PHP output)" >&2
+php "$tests/balancer.php" > "$output/balancer.jsonl"
+diff "$tests/balancer.expected.jsonl" "$output/balancer.jsonl"
+php -d opcache.enable_cli=1 "$tests/balancer.php" > "$output/balancer.opcache.jsonl"
+diff "$tests/balancer.expected.jsonl" "$output/balancer.opcache.jsonl"
 
 # Locale has no package to test, so its corpus is checked against the output pinned from the PHP
 # class it replaced (utopia-php/locale).

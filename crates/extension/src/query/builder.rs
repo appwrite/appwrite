@@ -4374,6 +4374,27 @@ macro_rules! builder_class {
                 let built = self_.0.with(|builder| builder.bulk_insert(format.0, rows, columns));
                 self_.0.formatted(&built.map_err(|error| raised(&error))?)
             }
+
+            #[php(name = "bulkInsertSparse")]
+            pub fn bulk_insert_sparse(
+                self_: &mut ZendClassObject<$class>,
+                format: Formats,
+                rows: &Zval,
+            ) -> PhpResult<Zval> {
+                // `iterable`: an array, or what a `Traversable` yields.
+                let listed;
+                let rows = if rows.is_array() {
+                    rows
+                } else {
+                    let list = ZendCallable::try_from_name("iterator_to_array").map_err(PhpException::from)?;
+                    listed = list.try_call(vec![rows, &false]).map_err(PhpException::from)?;
+                    &listed
+                };
+                let rows = rows.array().into_iter().flat_map(ZendHashTable::values);
+                let rows = rows.map(|row| self_.0.value(row)).collect::<PhpResult<Vec<Value>>>()?;
+                let built = self_.0.with(|builder| builder.bulk_insert_sparse(format.0, rows));
+                self_.0.formatted(&built.map_err(|error| raised(&error))?)
+            }
         }, $($rest,)*);
     };
     (@add $metas:tt $class:ident, $dialect:ty, {$($methods:tt)*}, ast, $($rest:ident,)*) => {
