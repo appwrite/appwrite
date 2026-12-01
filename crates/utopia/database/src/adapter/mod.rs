@@ -474,6 +474,9 @@ pub struct StateInner {
     pub transaction_calls: i64,
     /// `$locks`.
     pub locks: bool,
+    /// Whether the adapter refuses every statement that does not read
+    /// ([`Adapter::set_read_only`]). Rust only.
+    pub read_only: bool,
     /// `$transforms`, by name in registration order.
     pub transforms: Vec<(String, Arc<dyn Transform>)>,
     /// `$metadata`, in insertion order.
@@ -500,6 +503,7 @@ impl Default for State {
                 in_transaction: 0,
                 transaction_calls: 0,
                 locks: false,
+                read_only: false,
                 transforms: Vec::new(),
                 metadata: Vec::new(),
                 write_hooks: Vec::new(),
@@ -784,6 +788,21 @@ pub trait Adapter: Send + Sync + 'static {
     /// `setLocks()`.
     fn set_locks(&self, locks: bool) {
         self.state().lock().locks = locks;
+    }
+
+    /// Makes the adapter refuse, before it runs, every statement that does
+    /// not read: those of a write event (see [`Event::reads`]), raw
+    /// mutations, and statements run as written. Enforced by the SQL
+    /// adapters; others ignore it.
+    ///
+    /// Rust only.
+    fn set_read_only(&self, read_only: bool) {
+        self.state().lock().read_only = read_only;
+    }
+
+    /// Whether the adapter is read-only ([`Adapter::set_read_only`]).
+    fn read_only(&self) -> bool {
+        self.state().lock().read_only
     }
 
     /// `addWriteHook()`.

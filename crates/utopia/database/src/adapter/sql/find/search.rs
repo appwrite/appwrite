@@ -229,7 +229,7 @@ impl Sql {
     async fn build_fulltext_attribute_map(&self, collection: &str) -> Result<Vec<(String, String)>> {
         let mut map: Vec<(String, String)> = Vec::new();
         for table in self.search_fulltext_tables(collection).await? {
-            let mut info = self.prepare_statement(&format!("PRAGMA table_info(`{table}`)"), None).await?;
+            let mut info = self.prepare_read(&format!("PRAGMA table_info(`{table}`)")).await?;
             {
                 self.run(&mut info).await?;
             }
@@ -248,9 +248,8 @@ impl Sql {
     /// `findFulltextTables()`: the FTS5 tables of a collection.
     async fn search_fulltext_tables(&self, collection: &str) -> Result<Vec<String>> {
         let mut statement = self
-            .prepare_statement(
+            .prepare_read(
                 "\n            SELECT name FROM sqlite_master\n            WHERE type='table'\n              AND name LIKE :_prefix ESCAPE '\\'\n              AND name LIKE :_suffix ESCAPE '\\'\n        ",
-                None,
             )
             .await?;
         let prefix = format!("{}%", escape_like_pattern(&self.fulltext_table_prefix(collection)));

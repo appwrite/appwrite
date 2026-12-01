@@ -132,6 +132,9 @@ impl Databases {
     /// of rows under shared tables. In shadow mode, the write guard.
     fn hooks(&self, database: Database) -> Result<Database> {
         if let Some(guard) = &self.guard {
+            // The adapter refuses whatever is not a read, raw mutations
+            // included; the hooks before it count and log what they refuse.
+            database.set_read_only(true);
             database.add_hook(Hook::transform(guard.clone()))?;
             database.add_hook(Hook::write(guard.clone()))?;
         }

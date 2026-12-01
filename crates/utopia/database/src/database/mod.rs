@@ -831,6 +831,18 @@ impl Database {
         self.settings().document_types = vec![(METADATA.to_owned(), crate::collection::CLASS.to_owned())];
     }
 
+    /// Makes the adapter refuse every statement that does not read
+    /// ([`Adapter::set_read_only`]), on this database and its mirrors.
+    ///
+    /// Rust only.
+    pub fn set_read_only(&self, read_only: bool) -> &Self {
+        self.inner.adapter.set_read_only(read_only);
+        for db in self.mirrored() {
+            db.set_read_only(read_only);
+        }
+        self
+    }
+
     /// Whether `ALTER TABLE` statements take `LOCK=SHARED`, on adapters that
     /// support it (`setLocks()`).
     pub fn set_locks(&self, locks: bool) -> &Self {

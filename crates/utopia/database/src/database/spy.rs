@@ -369,6 +369,14 @@ impl Adapter for Spy {
         self.inner.reset_metadata()
     }
 
+    fn set_read_only(&self, read_only: bool) {
+        self.inner.set_read_only(read_only)
+    }
+
+    fn read_only(&self) -> bool {
+        self.inner.read_only()
+    }
+
     fn set_locks(&self, locks: bool) {
         self.inner.set_locks(locks)
     }

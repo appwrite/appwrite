@@ -9,8 +9,12 @@
 //!
 //! Behind those skips, each layer refuses what got through and counts it:
 //!
-//! * [`WriteGuard`], on every database: refuses any statement that is not a
-//!   read before it runs, and any write that still reached the adapter;
+//! * every database is read-only at the SQL adapter
+//!   (`Database::set_read_only`): it refuses any statement no read event
+//!   labels before it runs, raw mutations and statements run as written
+//!   included;
+//! * [`WriteGuard`], on every database, counts and logs what it refuses: a
+//!   statement of a write event, and any write that reached the adapter;
 //! * [`ReadOnlyCache`], under every cache: loads only, and never asks Redis
 //!   for a version, since taking one writes it;
 //! * the queue publisher and the realtime and MQTT publishes refuse to send.
@@ -103,22 +107,6 @@ pub fn serves(method: &str) -> bool {
     method == "GET" || method == "HEAD"
 }
 
-/// The events whose statements only read.
-fn reads(event: Event) -> bool {
-    matches!(
-        event,
-        Event::DatabaseList
-            | Event::CollectionList
-            | Event::CollectionRead
-            | Event::DocumentFind
-            | Event::DocumentAggregate
-            | Event::DocumentRead
-            | Event::DocumentCount
-            | Event::DocumentSum
-            | Event::PermissionsRead
-    )
-}
-
 /// Refuses every write to a database: a transform refusing each statement
 /// not run for a read, before it runs, and a write hook refusing whatever
 /// write reached the adapter anyway.
@@ -139,7 +127,7 @@ impl WriteGuard {
 
 impl Transform for WriteGuard {
     fn transform(&self, event: Event, query: String) -> utopia_database::Result<String> {
-        if reads(event) { Ok(query) } else { Err(self.refuse(event.as_str())) }
+        if event.reads() { Ok(query) } else { Err(self.refuse(event.as_str())) }
     }
 }
 

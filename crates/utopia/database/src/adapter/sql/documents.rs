@@ -943,7 +943,7 @@ impl Sql {
     /// `rawQuery()`: a statement of the caller's, with positional bindings;
     /// its rows as documents.
     pub(crate) async fn raw_query(&self, query: &str, bindings: utopia_query::Array) -> Result<Vec<Document>> {
-        let mut statement = self.prepare_statement(query, None).await.map_err(|e| self.process_exception(e))?;
+        let mut statement = self.prepare_read(query).await.map_err(|e| self.process_exception(e))?;
         let run = async {
             for (i, value) in bindings.values().enumerate() {
                 let value = crate::value::from_query(value);
