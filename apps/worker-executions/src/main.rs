@@ -18,7 +18,7 @@
 //! argument, if there is one. A value that is not valid stops the worker at its start.
 //!
 //! Spans go to stdout through utopia-span: one `worker.executions` span per insert, written only
-//! when it failed, was a retry or was slow, as `app/init/span.php` samples the PHP workers'.
+//! when it failed, is not `info`, or was a retry.
 
 mod config;
 mod snapshot;
@@ -67,8 +67,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let slow = config.slow;
-    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(move |span| sample(span, slow)))]);
+    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(sample))]);
     let start = span(&config, "process.start");
     // reqwest is built without a provider of its own, for ClickHouse and the metrics exporter.
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -167,15 +166,13 @@ fn span(config: &Config, action: &str) -> Span {
     span
 }
 
-/// `app/init/span.php`'s sampler: a `worker.*` span is written only when it failed, is not
-/// `info`, is a retry or took `slow` seconds. Every other span, such as `process.start`, is written.
-fn sample(span: &Span, slow: f64) -> bool {
+/// A `worker.*` span is written only when it failed, is not `info`, or is a retry. Every other
+/// span, such as `process.start`, is written.
+fn sample(span: &Span) -> bool {
     if span.error().is_some() || !span.action().starts_with("worker.") {
         return true;
     }
-    span.get("level").as_str() != Some("info")
-        || span.get("message.attempt").to_number() > 1.0
-        || span.get("span.duration").to_number() > slow
+    span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
 }
 
 async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), Failure> {
@@ -498,5 +495,28 @@ mod tests {
         });
         let dsn = format!("http://appwrite:secret@127.0.0.1:{port}/appwrite");
         (ClickHouse::from_dsn(&dsn).unwrap(), inserts)
+    }
+
+    #[test]
+    fn worker_spans_sample_errors_non_info_and_retries_only() {
+        let ok = Span::new(ACTION);
+        ok.set("level", "info").set("message.attempt", 1).set("span.duration", 60.0);
+        assert!(!sample(&ok));
+
+        let retry = Span::new(ACTION);
+        retry.set("level", "info").set("message.attempt", 2);
+        assert!(sample(&retry));
+
+        let warn = Span::new(ACTION);
+        warn.set("level", "warn").set("message.attempt", 1);
+        assert!(sample(&warn));
+
+        let failed = Span::new(ACTION);
+        failed.set("level", "info").set_error(Failure::new("Error", "boom"));
+        assert!(sample(&failed));
+
+        let start = Span::new("process.start");
+        start.set("level", "info");
+        assert!(sample(&start));
     }
 }

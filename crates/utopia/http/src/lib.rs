@@ -34,7 +34,7 @@
 //! | `Utopia\Http\TrustedHeaders` | [`TrustedHeaders`] |
 //! | `Utopia\Http\View` | [`View`] |
 //! | `Utopia\Http\Exception` (and the other classes raised) | [`Error`] |
-//! | `Adapter\Swoole\Server`, `Adapter\SwooleCoroutine\Server`, `Adapter\FPM\Server` | [`serve`] with [`App`] or any [`Handler`] |
+//! | `Adapter\Swoole\Server`, `Adapter\SwooleCoroutine\Server`, `Adapter\FPM\Server` | [`serve`] with [`App`] or any [`tower::Service`] |
 //! | `Adapter\Swoole\Mode` | [`Mode`], [`Settings`], [`ServerOptions`] |
 //! | `Utopia\Compression\Compression::fromAcceptEncoding()` | [`compression::from_accept_encoding`] |
 //! | `Http::setTelemetry()`, `Utopia\Telemetry\Adapter` | [`Http::set_telemetry`], [`telemetry::Telemetry`] |
@@ -117,7 +117,7 @@ pub use response::{Aborted, Body, CHARSET_UTF8, CHUNK_SIZE, Cookie, Response, Wi
 pub use route::Route;
 pub use router::{Checked, Located, MAX_POSITIONS, METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
 #[cfg(feature = "server")]
-pub use server::{App, Handler, Mode, ServerOptions, Settings, serve, serve_listener};
+pub use server::{App, Compressed, CompressionLayer, Mode, ServerOptions, Settings, serve, serve_listener};
 #[cfg(feature = "server")]
 pub use trusted_headers::TrustedHeaders;
 

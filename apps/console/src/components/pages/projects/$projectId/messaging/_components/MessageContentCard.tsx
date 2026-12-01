@@ -157,13 +157,15 @@ function EmailContent({
         {view === 'preview' ? (
           <EmailPreview content={content} html={html} className="h-[28rem]" />
         ) : (
-          <CodeBlock
-            code={content}
-            language="markup"
-            fixedHeight="28rem"
-            wrapLines
-            copyInside
-          />
+          <div role="group" aria-label={t('Body')}>
+            <CodeBlock
+              code={content}
+              language="markup"
+              fixedHeight="28rem"
+              wrapLines
+              copyInside
+            />
+          </div>
         )}
       </div>
       {attachments.length > 0 && (
