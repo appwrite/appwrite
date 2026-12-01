@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Process shutdown signal helper (`utopia_queue::shutdown`): SIGTERM on Unix and Ctrl-C.
+signal = ["tokio/signal"]
+
 [dependencies]
 async-nats.workspace = true
 getrandom.workspace = true

@@ -28,12 +28,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use opentelemetry::KeyValue;
 use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
-use tokio::signal::unix::{SignalKind, signal};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
 use utopia_query::Value;
@@ -87,23 +85,17 @@ fn main() -> ExitCode {
         }
     };
     let code = runtime.block_on(async {
+        let stop = match utopia_queue::shutdown() {
+            Ok(stop) => stop,
+            Err(error) => {
+                start.finish_with(None, Some(Failure::from_error(&error)));
+                return ExitCode::FAILURE;
+            }
+        };
         match connect(&config).await {
-            Ok((clickhouse, worker, mut terminate)) => {
+            Ok((clickhouse, worker)) => {
                 start.finish();
-                // Shared, so a stop that came during a run that failed still stops the next one.
-                let stop = async move {
-                    tokio::select! {
-                        _ = terminate.recv() => {}
-                        _ = tokio::signal::ctrl_c() => {}
-                    }
-                }
-                .shared();
-                // A receive that fails ends a run once its calls are settled. The client
-                // reconnects by itself; the pause only keeps a dead server from spinning.
-                while let Err(error) = run(&config, &clickhouse, &worker, stop.clone()).await {
-                    span(&config, ACTION).finish_with(None, Some(Failure::from_error(&error)));
-                    tokio::time::sleep(Duration::from_secs(1)).await;
-                }
+                run(&config, &clickhouse, &worker, stop).await;
                 span(&config, "process.stop").finish();
                 ExitCode::SUCCESS
             }
@@ -175,7 +167,7 @@ fn sample(span: &Span) -> bool {
     span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
 }
 
-async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::unix::Signal), Failure> {
+async fn connect(config: &Config) -> Result<(ClickHouse, Worker), Failure> {
     let clickhouse = ClickHouse::from_dsn(config.database.dsn.expose())
         .map_err(|error| Failure::from_error(&error))?
         // Written at once rather than through ClickHouse's insert buffer: the batch already is the buffer.
@@ -183,12 +175,11 @@ async fn connect(config: &Config) -> Result<(ClickHouse, Worker, tokio::signal::
     let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name)
         .await
         .map_err(|error| Failure::from_error(&error))?;
-    let terminate = signal(SignalKind::terminate()).map_err(|error| Failure::from_error(&error))?;
-    Ok((clickhouse, worker, terminate))
+    Ok((clickhouse, worker))
 }
 
 /// Works the queue until `stop`.
-async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) -> utopia_queue::Result<()> {
+async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: impl Future) {
     let versions = RefCell::new(Versions::default());
     let batch = || Inserts {
         config,
@@ -200,7 +191,14 @@ async fn run(config: &Config, clickhouse: &ClickHouse, worker: &Worker, stop: im
         first: false,
         attempt: 1,
     };
-    worker.consume_batch(Batches { linger: LINGER, size: MOST_MESSAGES }, stop, batch).await
+    worker
+        .run_batch(
+            Batches { linger: LINGER, size: MOST_MESSAGES },
+            stop,
+            |error| span(config, ACTION).finish_with(None, Some(Failure::from_error(&error))),
+            batch,
+        )
+        .await;
 }
 
 /// One insert's worth of executions: each message's rows, in the order they were added.
@@ -322,7 +320,7 @@ mod tests {
         let config = config();
 
         // The retry comes back after the consumer's 1 s backoff.
-        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await.unwrap();
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 2)).await;
 
         assert_eq!(left(&js, &queue).await, (0, 1), "the stored execution is acknowledged, the other dead");
         let inserts = inserts.lock().unwrap().clone();
@@ -346,7 +344,7 @@ mod tests {
         let (clickhouse, inserts) = clickhouse(&[400, 200, 400]).await;
         let config = config();
 
-        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await.unwrap();
+        run(&config, &clickhouse, &worker, until(|| inserts.lock().unwrap().len() == 3)).await;
 
         let inserts: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
         assert_eq!(inserts, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
@@ -367,9 +365,7 @@ mod tests {
             publish(&js, &queue, execution("e1", "processing")).await;
             tokio::time::sleep(LINGER / 2).await;
             publish(&js, &queue, execution("e2", "processing")).await;
-        })
-        .0
-        .unwrap();
+        });
 
         let inserts = inserts.lock().unwrap().clone();
         assert_eq!(inserts.iter().map(|(_, body)| ids(body)).collect::<Vec<_>>(), [vec!["e1", "e2"]]);
@@ -392,9 +388,7 @@ mod tests {
             publish(&js, &queue, execution("e1", "waiting")).await;
             until(|| !inserts.lock().unwrap().is_empty()).await;
             written = Some(published.elapsed());
-        })
-        .0
-        .unwrap();
+        });
 
         assert!(written.unwrap() < LINGER / 2, "written after {written:?}, not at once");
         assert_eq!(left(&js, &queue).await, (0, 0));

@@ -2366,7 +2366,6 @@ name = "worker-executions"
 version = "0.1.0"
 dependencies = [
  "async-nats",
- "futures-util",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
