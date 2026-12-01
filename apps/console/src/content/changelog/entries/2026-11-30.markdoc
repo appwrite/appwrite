@@ -1,0 +1,21 @@
+---
+layout: changelog
+title: "Introducing Appwrite Analytics"
+date: 2026-11-30
+cover: /images/blog/introducing-appwrite-analytics/cover.avif
+tags: console, sites, firewall
+---
+
+Appwrite Analytics is now available on Appwrite Cloud. It shows who visits your websites, apps, and AI agents, where they come from, which pages and screens they view, and which events they trigger, all without cookies.
+
+Each website, app, or agent gets its own dashboard with visitors, visits, pageviews, bounce rate, and traffic sources, including people who arrive from ChatGPT and other AI assistants. Analytics also separates people from bots and names each AI crawler and assistant that reads your pages. For sites on Appwrite Sites, one switch turns tracking on, and any bot on the dashboard can be blocked with a Firewall rule in a couple of clicks.
+
+The Free plan includes 50K events per month with 30 days of retention. The Start and Pro plans include 50K and 100K events per month for each project, with 90 days of retention.
+
+{% arrow_link href="/blog/post/introducing-appwrite-analytics" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/analytics" %}
+Read the docs
+{% /arrow_link %}

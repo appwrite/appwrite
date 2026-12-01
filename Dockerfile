@@ -48,11 +48,17 @@ RUN apk add --no-cache \
 
 # The utopia extension, built against the base image's own PHP headers and
 # libheif so the ABI matches. The recipe is crates/extension/build.sh.
-FROM appwrite/base:2.6.0@sha256:baf37ca0213eb6fabbaef181ca568d2e0de0c6d79f56f971a6ccb0efba3c9d05 AS extension-build
+FROM appwrite/base:2.6.0@sha256:baf37ca0213eb6fabbaef181ca568d2e0de0c6d79f56f971a6ccb0efba3c9d05 AS extension-toolchain
 
 WORKDIR /usr/local/src
 
-COPY Cargo.toml Cargo.lock rustfmt.toml rust-toolchain.toml ./
+COPY rust-toolchain.toml ./
+COPY crates/extension/build.sh /tmp/
+RUN /tmp/build.sh toolchain
+
+FROM extension-toolchain AS extension-build
+
+COPY Cargo.toml Cargo.lock rustfmt.toml ./
 COPY .cargo ./.cargo
 COPY crates ./crates
 
@@ -67,6 +73,15 @@ RUN crates/extension/build.sh
 FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/target/release/libutopia.so /utopia.so
+
+# The executions queue's worker (apps/worker-executions), a static binary.
+FROM extension-toolchain AS worker-executions
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY apps/worker-executions ./apps/worker-executions
+
+RUN . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml
 
 FROM appwrite/base:2.6.0@sha256:baf37ca0213eb6fabbaef181ca568d2e0de0c6d79f56f971a6ccb0efba3c9d05 AS base
 
@@ -109,6 +124,7 @@ COPY --from=composer /usr/local/src/vendor /usr/src/code/vendor
 COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
+COPY --from=worker-executions /usr/local/src/apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev
@@ -189,7 +205,6 @@ RUN chmod +x /usr/local/bin/doctor && \
     chmod +x /usr/local/bin/worker-deletes && \
     chmod +x /usr/local/bin/worker-distribution-builds && \
     chmod +x /usr/local/bin/worker-distribution-submissions && \
-    chmod +x /usr/local/bin/worker-executions && \
     chmod +x /usr/local/bin/worker-functions && \
     chmod +x /usr/local/bin/worker-mails && \
     chmod +x /usr/local/bin/worker-maintenance && \
@@ -203,8 +218,9 @@ RUN chmod +x /usr/local/bin/doctor && \
 
 RUN mkdir -p /etc/letsencrypt/live/ && chmod -Rf 755 /etc/letsencrypt/live/
 
-# Registers Utopia\Image\Canvas; see crates/extension/README.md.
-COPY --from=extension-build /usr/local/src/target/release/libutopia.so /usr/local/lib/php/utopia.so
+# Registers Utopia\Image\Canvas; see crates/extension/README.md. CI's Extension job swaps in the
+# build it tested with --build-context extension=<dir holding utopia.so>.
+COPY --from=extension /utopia.so /usr/local/lib/php/utopia.so
 RUN echo 'extension=/usr/local/lib/php/utopia.so' > /usr/local/etc/php/conf.d/utopia.ini
 
 FROM base AS production
