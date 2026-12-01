@@ -1503,7 +1503,7 @@ To verify the signature:
 3. Generate an HMAC-SHA256 hash of that string using your webhook's **signature key**, as a hex string.
 4. Prepend `sha256=` and compare the result to the `X-Appwrite-Webhook-Signature-256` header value using a constant-time comparison. If they match, the payload is authentic and fresh.
 
-The other `X-Appwrite-Webhook-*` headers (Id, Events, Name, User-Id and Project-Id) are not signed. Do not rely on them for security decisions; read the values from the signed request body instead.
+The other `X-Appwrite-Webhook-*` headers (Id, Delivery-Id, Events, Name, User-Id and Project-Id) are not signed, so they can be changed without invalidating the signature. Treat them as informational only: do not use them for authorization, deduplication or other security decisions. Only the timestamp and the request body are authenticated. To drop exact replays inside the tolerance window, remember the `X-Appwrite-Webhook-Signature-256` values you have already accepted.
 
 The deprecated `X-Appwrite-Webhook-Signature` header (base64 HMAC-SHA1 of the webhook URL and body) is still sent so existing integrations keep working. Please migrate to `X-Appwrite-Webhook-Signature-256`.
 
@@ -1726,7 +1726,7 @@ fn verify_webhook(
         .unwrap()
         .as_secs() as i64;
     match timestamp.parse::<i64>() {
-        Ok(sent) if (now - sent).abs() <= 300 => {}
+        Ok(sent) if now.abs_diff(sent) <= 300 => {}
         _ => return false,
     }
 
