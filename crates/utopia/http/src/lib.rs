@@ -115,7 +115,7 @@ pub use resources::{Resource, Resources};
 pub use response::{Aborted, Body, CHARSET_UTF8, CHUNK_SIZE, Cookie, Response, Wire, content_type, reason, same_site};
 #[cfg(feature = "server")]
 pub use route::Route;
-pub use router::{Located, MAX_POSITIONS, METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
+pub use router::{Checked, Located, MAX_POSITIONS, METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
 #[cfg(feature = "server")]
 pub use server::{App, Handler, Mode, ServerOptions, Settings, serve, serve_listener};
 #[cfg(feature = "server")]

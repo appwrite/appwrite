@@ -465,6 +465,27 @@ class ReentrantRoute extends Route
     }
 }
 register('reentrant', route('GET', '/reentrant/:outer', ReentrantRoute::class));
+
+// A setPathParam() that registers the same template: Router.php stores the outer route over it.
+class NestingRoute extends Route
+{
+    public static bool $nested = false;
+
+    public function setPathParam(string $key, int $index, string $path = ''): void
+    {
+        parent::setPathParam($key, $index, $path);
+        if (!self::$nested) {
+            self::$nested = true;
+            Router::addRoute(route('GET', '/nesting/:inner'));
+            Router::addRouteAlias('/nesting-alias/:inner', route('POST', '/nesting-target'));
+        }
+    }
+}
+register('nesting', route(['GET', 'POST'], '/nesting/:outer', NestingRoute::class), ['/nesting-alias/:alias']);
+foreach (['GET', 'POST'] as $method) {
+    emit("nesting match {$method}", matched($method, '/nesting/x'));
+    emit("nesting alias match {$method}", matched($method, '/nesting-alias/y'));
+}
 emit('reentrant match', matched('GET', '/reentrant/x'));
 check('reentrant state', table(...));
 

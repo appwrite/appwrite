@@ -1,3 +1,5 @@
+use indexmap::IndexMap;
+
 use crate::router::PathParams;
 
 /// A matched route and its path params.
@@ -47,5 +49,28 @@ impl Located<'_> {
         match *self {
             Self::Template { id, .. } | Self::Wildcard { id, .. } | Self::Fallback { id } => id,
         }
+    }
+}
+
+/// A registration [`Router::check`](crate::Router::check) or
+/// [`Router::check_alias`](crate::Router::check_alias) passed, to store with
+/// [`Router::commit`](crate::Router::commit) or
+/// [`Router::commit_alias`](crate::Router::commit_alias).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub(super) template: String,
+    pub(super) params: IndexMap<String, usize>,
+    pub(super) methods: Vec<&'static str>,
+}
+
+impl Checked {
+    /// The template the path is stored under.
+    pub fn template(&self) -> &str {
+        &self.template
+    }
+
+    /// The path's params by segment index.
+    pub fn params(&self) -> &IndexMap<String, usize> {
+        &self.params
     }
 }
