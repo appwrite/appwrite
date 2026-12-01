@@ -12,6 +12,7 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { toast } from 'sonner'
 import { Query, ID } from '@appwrite.io/console'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -20,6 +21,8 @@ import {
   fetchLookupBatches,
 } from '@/lib/appwrite-id'
 import { sdk } from '@/lib/appwrite/sdk'
+import { translate } from '@/lib/i18n/translate'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { SpecificationType } from '@/lib/specifications'
 import {
   fetchAllVariables,
@@ -1318,6 +1321,8 @@ export interface CreateSiteParams {
   buildSpecification?: string
   runtimeSpecification?: string
   scopes?: string[]
+  /** Enables analytics right after create; `sites.create` has no such param. */
+  analytics?: boolean
 }
 
 /**
@@ -1338,7 +1343,7 @@ export function useCreateSite(projectId: string | null | undefined) {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (params: CreateSiteParams) => {
+    mutationFn: async ({ analytics, ...params }: CreateSiteParams) => {
       if (!projectId) {
         throw new Error('Project ID is required')
       }
@@ -1347,15 +1352,71 @@ export function useCreateSite(projectId: string | null | undefined) {
         params.siteId && params.siteId.trim() !== ''
           ? params.siteId.trim()
           : ID.unique()
-      return await projectSdk.sites.create({
+      const site = await projectSdk.sites.create({
         ...params,
         siteId,
       } as Extract<Parameters<typeof projectSdk.sites.create>[0], object>)
+      if (!analytics) return site
+      // Best effort: a refusal such as the Free plan's property limit must not fail the create.
+      try {
+        return await projectSdk.sites.updateAnalytics({
+          siteId: site.$id,
+          enabled: true,
+        })
+      } catch (error) {
+        toast.error(
+          getErrorMessage(error, translate('Failed to enable analytics')),
+        )
+        return site
+      }
     },
     onSuccess: () => {
       queryClient.invalidateQueries({
         queryKey: Dependencies.SITES,
       })
+      queryClient.invalidateQueries({
+        queryKey: ['analytics', 'properties', projectId],
+      })
+    },
+  })
+}
+
+/**
+ * Turns a site's analytics on or off. Turning it on links a property named
+ * after the site, creating one on first use, and injects the tracker into
+ * pages served on the site's production domains. Turning it off stops the
+ * injection and keeps the property and its data.
+ */
+export function useUpdateSiteAnalytics(
+  projectId: string | null | undefined,
+  siteId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId || !siteId) {
+        throw new Error('Project ID and Site ID are required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .sites.updateAnalytics({ siteId, enabled })
+    },
+    // Awaited, so the mutation stays pending until a property the call
+    // created is in the list: a card reading the list never flashes unlinked.
+    onSuccess: async (site) => {
+      queryClient.setQueryData(
+        siteQueryOptions(projectId, siteId).queryKey,
+        site,
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sites', 'project', projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['analytics', 'properties', projectId],
+        }),
+      ])
     },
   })
 }

@@ -184,6 +184,63 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Ship a build to production and tune environments.':
     'שלחו בנייה לייצור וכווננו סביבות.',
   'View site': 'צפייה באתר',
+  // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
+  'Upload video once and stream it everywhere, with adaptive renditions and captions.':
+    'העלו סרטון פעם אחת והזרימו אותו לכל מקום, עם גרסאות קידוד מותאמות וכתוביות.',
+  'Upload a video':
+    'העלאת סרטון',
+  'Add a video file; Appwrite transcodes it into streaming renditions.':
+    'הוסיפו קובץ וידאו, ו-Appwrite יקודד אותו לגרסאות סטרימינג.',
+  'Upload video':
+    'העלאת סרטון',
+  'Manage videos':
+    'ניהול סרטונים',
+  'Attach captions in any language so every viewer can follow along.':
+    'צרפו כתוביות בכל שפה כדי שכל צופה יוכל לעקוב.',
+  'Open videos':
+    'פתיחת סרטונים',
+  'Play it in your app':
+    'ניגון באפליקציה שלכם',
+  'Point your player at the HLS or DASH manifest to start streaming.':
+    'כוונו את הנגן שלכם ל-manifest של HLS או DASH כדי להתחיל בסטרימינג.',
+  'Set up playback':
+    'הגדרת ניגון',
+  'See who visits your sites and apps, where they come from, and what they do.':
+    'ראו מי מבקר באתרים ובאפליקציות שלכם, מאיפה הם מגיעים ומה הם עושים.',
+  'Add a property':
+    'הוספת נכס',
+  'Track a website, mobile app, or AI agent as its own property.':
+    'עקבו אחרי אתר, אפליקציית מובייל או סוכן AI כנכס נפרד.',
+  'Add property':
+    'הוספת נכס',
+  'Manage properties':
+    'ניהול נכסים',
+  'Record your first visit':
+    'תיעוד הביקור הראשון',
+  'Turn on analytics for a site, or send page views and events from your app.':
+    'הפעילו אנליטיקה לאתר, או שלחו צפיות בדפים ואירועים מהאפליקציה שלכם.',
+  'Start tracking':
+    'התחלת מעקב',
+  'View traffic':
+    'צפייה בתנועה',
+  'Watch your endpoints and usage, and get alerted the moment something needs you.':
+    'עקבו אחרי ה-Endpoints והשימוש שלכם, וקבלו התראה ברגע שמשהו דורש את תשומת לבכם.',
+  'Create a monitor':
+    'יצירת מוניטור',
+  'Check an endpoint, a domain, or a usage limit on a schedule.':
+    'בדקו Endpoint, דומיין או מגבלת שימוש לפי לוח זמנים.',
+  'Manage monitors':
+    'ניהול מוניטורים',
+  'Get an AI review on every pull request, with findings that learn from your team.':
+    'קבלו סקירת AI לכל Pull request, עם ממצאים שלומדים מהצוות שלכם.',
+  'Turn on code review':
+    'הפעלת סקירת קוד',
+  'Add a repository, and its next pull request gets a review.':
+    'הוסיפו repo, וה-Pull request הבא שלו יקבל סקירה.',
+  'Manage repositories':
+    'ניהול Repos',
+  'Observe':
+    'ניטור',
   Build: 'בנייה',
   Deploy: 'פריסה',
 
@@ -330,6 +387,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "You don't have permission to update firewall settings.":
     'אין לכם הרשאה לעדכן הגדרות חומת אש.',
   'No firewall rules': 'אין כללי חומת אש',
+  'Configure rules': 'הגדרת כללים',
+  'Rules that apply to this site appear here.':
+    'הכללים שחלים על האתר הזה יופיעו כאן.',
+  'Rules that apply to this function appear here.':
+    'הכללים שחלים על הפונקציה הזו יופיעו כאן.',
   'No API firewall rules': 'אין כללי חומת אש ל-API',
   'No function firewall rules': 'אין כללי חומת אש לפונקציות',
   'No site firewall rules': 'אין כללי חומת אש לאתרים',
@@ -556,6 +618,22 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'החלונות מיושרים לפי התנהגות אנושית. מאפשר פרצים קצרים שנצברו, ומתמלא מחדש לקצב מתמשך.',
   'Redirect location': 'יעד הפניה',
   'Status code': 'קוד סטטוס',
+  'Wrong guesses allowed': 'ניחושים שגויים מותרים',
+  '1 to 100 per visitor network.': '1 עד 100 לכל רשת של מבקר.',
+  'Counted over (seconds)': 'חלון ספירה (שניות)',
+  '60 (1 minute) to 86400 (24 hours).': '60 (דקה) עד 86400 (24 שעות).',
+  '{count} guesses / {window}': '{count} ניחושים / {window}',
+  '1 guess / {window}': 'ניחוש אחד / {window}',
+  '{count} min': '{count} דק׳',
+  '{count} h': '{count} שע׳',
+  '{count} sec': '{count} שנ׳',
+  'Challenge type': 'סוג אתגר',
+  'Password challenges apply to sites and functions only.':
+    'אתגרי סיסמה חלים על אתרים ופונקציות בלבד.',
+  'Use 8 to 256 bytes. Some characters, like emoji or non-Latin letters, take more than one byte.':
+    'השתמשו ב-8 עד 256 בתים. תווים מסוימים, כמו אימוג׳י או אותיות שאינן לטיניות, תופסים יותר מבית אחד.',
+  'Visitors must enter this password before they can continue.':
+    'מבקרים חייבים להזין את הסיסמה הזו לפני שיוכלו להמשיך.',
   'Match requests when all conditions are true.':
     'התאימו בקשות כאשר כל התנאים מתקיימים.',
   'Add condition': 'הוספת תנאי',
@@ -993,6 +1071,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Clear: 'ניקוי',
   Apply: 'החלה',
   Compare: 'השוואה',
+  vs: 'לעומת',
   'No comparison': 'ללא השוואה',
   'Show only current period': 'הצגת התקופה הנוכחית בלבד',
   'Previous period': 'תקופה קודמת',
@@ -1056,17 +1135,29 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Tracking disabled': 'המעקב הושבת',
   'Browser versions': 'גרסאות דפדפן',
   'OS versions': 'גרסאות מערכת הפעלה',
-  'Versions': 'גרסאות',
+  Versions: 'גרסאות',
   'Browser version': 'גרסת דפדפן',
   'OS version': 'גרסת מערכת הפעלה',
-  'Identified users, ranked by visitors':
-    'משתמשים מזוהים, לפי מספר המבקרים',
-  'No identified users in this range':
-    'אין משתמשים מזוהים בטווח הזה',
+  'Identified users, ranked by visitors': 'משתמשים מזוהים, לפי מספר המבקרים',
+  'No identified users in this range': 'אין משתמשים מזוהים בטווח הזה',
   'Event properties': 'מאפייני אירועים',
   'Models and tools': 'מודלים וכלים',
   'Calls by model and by tool': 'קריאות לפי מודל ולפי כלי',
   'No calls in this range': 'אין קריאות בטווח הזה',
+  'Installs and push': 'התקנות והתראות פוש',
+  'Installs, updates and push notifications from the tracking SDK':
+    'התקנות, עדכונים והתראות פוש מ-SDK המעקב',
+  'No installs tracked yet': 'עדיין לא נמדדו התקנות',
+  'Add the latest tracking SDK to your app to count installs, updates and push notifications.':
+    'הוסיפו לאפליקציה את גרסת SDK המעקב העדכנית כדי לספור התקנות, עדכונים והתראות פוש.',
+  'Add the tracking SDK': 'הוספת SDK המעקב',
+  Installs: 'התקנות',
+  Updates: 'עדכונים',
+  'Push received': 'התראות פוש שהתקבלו',
+  'Push opened': 'התראות פוש שנפתחו',
+  'Push opened by message': 'התראות פוש שנפתחו לפי הודעה',
+  'No opened pushes with a message ID in this range':
+    'אין בטווח הזה התראות פוש שנפתחו עם מזהה הודעה',
   'Values of the props sent with your events':
     'ערכי ה-props שנשלחו עם האירועים',
   'No event props in this range': 'אין props של אירועים בטווח הזה',
@@ -1154,8 +1245,20 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'טוען נכס...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'ברירת המחדל היא כיבוד Do Not Track. העבירו { respectDoNotTrack: false } לאפשרויות הבנאי כדי לבטל. האירועים האוטומטיים נקראים pageview, outbound_link, file_download, scroll_depth ו-engagement_time.',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    'האירועים האוטומטיים נקראים screen_view, app_backgrounded ו-app_foregrounded.',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    'האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded.',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'נדרשת גרסה 3.3.0 ומעלה של react-native-appwrite. האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded. האירוע app_updated דורש development build, לא Expo Go.',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 21.3.0 ומעלה של ה-SDK של Apple. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 31.3.0 ומעלה של ה-SDK של Android. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'iOS and Android apps built with React Native or Expo.':
+    'אפליקציות iOS ו-Android שנבנו עם React Native או Expo.',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'אפליקציות iOS, macOS ו-tvOS נייטיב ב-Swift.',
+  'Native Android apps in Kotlin or Java.':
+    'אפליקציות Android נייטיב ב-Kotlin או Java.',
   // Analytics dimension panels
   'Top pages': 'דפים מובילים',
   'Entry pages': 'דפי כניסה',
@@ -1165,8 +1268,23 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Screens: 'מסכים',
   'Most viewed screens': 'המסכים הנצפים ביותר',
   'Where visitors are browsing from': 'מהיכן המבקרים גולשים',
+  'Where your users are': 'איפה המשתמשים שלך נמצאים',
+  'Users online now': 'משתמשים מחוברים עכשיו',
+  'user online': 'משתמש מחובר',
+  'users online': 'משתמשים מחוברים',
+  'Unique users active in the last': 'משתמשים ייחודיים שהיו פעילים ב-',
+  'Could not load live users': 'לא ניתן לטעון משתמשים בזמן אמת',
+  'Active screens': 'מסכים פעילים',
+  'No one is using the app right now.': 'אף אחד לא משתמש באפליקציה כרגע.',
+  'Users by country': 'משתמשים לפי מדינה',
+  'Visitors and app users, pages and screens, sources, locations, and bots, plus any custom events you track.':
+    'מבקרים ומשתמשי אפליקציה, דפים ומסכים, מקורות, מיקומים ובוטים, וגם כל אירוע מותאם שאתם עוקבים אחריו.',
   'What visitors are browsing with': 'באיזה כלים המבקרים גולשים',
-  'What visitors are using': 'במה המבקרים משתמשים',
+  'What your users are on': 'במה המשתמשים שלך משתמשים',
+  'Active users': 'משתמשים פעילים',
+  'Screen views': 'צפיות במסכים',
+  'Signed-in users': 'משתמשים מחוברים',
+  'Screens/session': 'מסכים לסשן',
   'Human visitors versus bots': 'מבקרים אנושיים מול בוטים',
   'AI agents and crawlers': 'סוכני AI וסורקים',
   Agents: 'סוכנים',
@@ -1207,6 +1325,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Send your own events': 'שליחת אירועים משלכם',
   'Add the package': 'הוספת החבילה',
   'Track route changes': 'מעקב אחר שינויי ניתוב',
+  'Track screens': 'מעקב אחר מסכים',
   'Send an event': 'שליחת אירוע',
   'Send a custom event with properties': 'שליחת אירוע מותאם עם מאפיינים',
 
@@ -1410,6 +1529,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'for development (no port or protocol). Add a separate platform for each origin (e.g. localhost and production).':
     'לפיתוח (ללא פורט או פרוטוקול). הוסיפו פלטפורמה נפרדת לכל מקור (למשל localhost וסביבת ייצור).',
   'Troubleshoot CORS errors': 'פתרון שגיאות CORS',
+  "Any website can send requests to this project. Before going live, replace * with your app's domain, like app.example.com.":
+    'כל אתר יכול לשלוח בקשות לפרויקט הזה. לפני העלייה לאוויר, החליפו את * בדומיין של האפליקציה שלכם, למשל app.example.com.',
   'Bundle ID': 'מזהה Bundle',
   'Application ID': 'מזהה אפליקציה',
   'Package identifier': 'מזהה חבילה',
@@ -1815,6 +1936,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   domains: 'דומיינים',
   functions: 'פונקציות',
   sites: 'אתרים',
+  'firewall rule': 'כלל חומת אש',
   'firewall rules': 'כללי חומת אש',
   'Firewall rules': 'כללי חומת אש',
   'Select project': 'בחירת פרויקט',
@@ -1934,6 +2056,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Use a date range longer than this interval.':
     'השתמשו בטווח תאריכים ארוך מהמרווח הזה.',
   'days or less for this interval.': 'ימים או פחות למרווח הזה.',
+  'This interval is larger than the selected date range.':
+    'המרווח הזה גדול מטווח התאריכים שנבחר.',
   Compute: 'מחשוב',
   'Compute over time': 'חישוב לאורך זמן',
   'Copy API endpoint': 'העתקת נקודת קצה של API',
@@ -2016,6 +2140,13 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'SMS messages': 'הודעות SMS', // pragma: allowlist secret
   'Events sent': 'אירועים שנשלחו',
   'Events failed': 'אירועים שנכשלו',
+  'Streaming bandwidth': 'רוחב פס של סטרימינג',
+  'Renditions encoded': 'גרסאות קידוד שקודדו',
+  'Failed renditions': 'גרסאות קידוד שנכשלו',
+  'Encoding GB-hours': 'GB-hours של קידוד',
+  'Video storage': 'אחסון סרטונים',
+  Endpoints: 'נקודות קצה',
+  'Video ID': 'מזהה סרטון',
   Webhooks: 'Webhooks',
   'Function executions': 'הרצות פונקציות',
   'Site executions': 'הרצות אתרים',
@@ -2047,6 +2178,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'לא ניתן היה לטעון נתוני שימוש של Realtime',
   "Couldn't load storage usage": 'לא ניתן היה לטעון נתוני שימוש של אחסון',
   "Couldn't load webhooks usage": 'לא ניתן היה לטעון נתוני שימוש של webhooks',
+  installs: 'התקנות',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
+  "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
+  'OAuth2 apps registered in your project.':
+    'אפליקציות OAuth2 הרשומות בפרויקט שלך.',
+  'Installs and registered apps for your OAuth2 server.':
+    'התקנות ואפליקציות רשומות בשרת OAuth2 שלך.',
   "Couldn't load agent usage": 'לא ניתן היה לטעון נתוני שימוש של Agent',
   Conversations: 'שיחות',
   'Tool calls': 'קריאות לכלים',
@@ -2124,6 +2266,76 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נושאי הודעות בפרויקט. נושאים מקבצים מנויים לצורך שידור והתראות ממוקדות.',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     'הודעות SMS שנשלחו במהלך התקופה שנבחרה. כל מקטע SMS שנמסר ליעד טלפון נספר כהודעה אחת.', // pragma: allowlist secret
+  '24h': '24 שעות',
+  'Delivery rate': 'שיעור מסירה',
+  'Deliveries': 'מסירות',
+  'No messages sent yet': 'עדיין לא נשלחו הודעות',
+  "Couldn't load sent messages": 'לא ניתן היה לטעון הודעות שנשלחו',
+  'No failed deliveries': 'אין מסירות שנכשלו',
+  "Couldn't load failed deliveries": 'לא ניתן היה לטעון מסירות שנכשלו',
+  "Couldn't load deliveries": 'לא ניתן היה לטעון מסירות',
+  'View providers': 'צפייה בספקים',
+  'No provider sent anything in the last 24 hours':
+    'אף ספק לא שלח הודעות ב-24 השעות האחרונות',
+  'Recent messages': 'הודעות אחרונות',
+  'Last 24 hours, all {service} providers':
+    '24 השעות האחרונות, כל ספקי {service}',
+  'Failed messages': 'הודעות שנכשלו',
+  'Top messages': 'ההודעות המובילות',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    'מסירות שלא הגיעו ליעדן במהלך התקופה שנבחרה, למשל בגלל שגיאת ספק, כתובת לא תקינה או טוקן push שפג תוקפו.',
+  'Sending': 'בשליחה',
+  'so far': 'עד כה',
+  'Scheduled delivery': 'שליחה מתוזמנת',
+  'This message goes out on {date}.': 'ההודעה תישלח ב-{date}.',
+  'This message is scheduled.': 'ההודעה מתוזמנת.',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    'אפשר לתזמן אותה מחדש, או לבטל את התזמון כדי להחזיר אותה לטיוטה.',
+  'What the providers returned for the deliveries that failed.':
+    'השגיאות שהספקים החזירו עבור המסירות שנכשלו.',
+  'Waiting for the first deliveries': 'ממתינים למסירות הראשונות',
+  'No deliveries recorded for this message': 'לא נרשמו מסירות עבור ההודעה הזו',
+  'Past usage retention': 'מעבר לתקופת שמירת נתוני השימוש',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'ההודעה נשלחה לפני יותר מ-{days} ימים, מעבר לתקופה שבה התוכנית שלכם שומרת נתוני שימוש.',
+  '{from} to {to}': '{from} עד {to}',
+  'Per minute': 'לפי דקה',
+  'Per 15 minutes': 'לפי 15 דקות',
+  'Per hour': 'לפי שעה',
+  'Per day': 'לפי יום',
+  'Push notification': 'התראת push',
+  'No subject': 'ללא נושא',
+  'No title': 'ללא כותרת',
+  'CC': 'עותק',
+  'BCC': 'עותק מוסתר',
+  'HTML': 'HTML',
+  'Plain text': 'טקסט פשוט',
+  'Custom data': 'נתונים מותאמים אישית',
+  'Content available': 'Content available',
+  '1 character': 'תו אחד',
+  '{count} characters': '{count} תווים',
+  'No recipients': 'אין נמענים',
+  'This message has no topics, users or targets.':
+    'להודעה הזו אין נושאים, משתמשים או יעדים.',
+  '1 topic': 'נושא אחד',
+  '{count} topics': '{count} נושאים',
+  '1 user': 'משתמש אחד',
+  '{count} users': '{count} משתמשים',
+  '1 target': 'יעד אחד',
+  '{count} targets': '{count} יעדים',
+  '1 subscriber': 'מנוי אחד',
+  '{count} subscribers': '{count} מנויים',
+  'No provider data': 'אין נתוני ספקים',
+  'Push device': 'מכשיר push',
+  'Subscribed': 'מועד ההרשמה',
+    'Messages that reached the most targets during the selected period.':
+    'ההודעות שהגיעו למספר הגדול ביותר של יעדים במהלך התקופה שנבחרה.',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    'מסירות לפי ערוץ במהלך התקופה שנבחרה, כולל השיעור שהגיע ליעדו.',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    'מסירות לפי שירות ספק במהלך התקופה שנבחרה. ספקים של אותו שירות נספרים יחד.',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'כתובות אימייל, מספרי טלפון ומכשירי push שהמשתמשים שלכם רשמו כיעדי הודעות.',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     'אירועי webhook שנמסרו בהצלחה במהלך התקופה שנבחרה. כל בקשת HTTP שנשלחה לנקודת הקצה שלכם נספרת כאירוע אחד.',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -2142,6 +2354,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
     "זמן חישוב של פונקציות במהלך התקופה שנבחרה, נמדד בג'יגה-בייט-שעות (GBH). זיכרון שהוקצה לפונקציות כפול משך ההרצה והבנייה.",
   'Site compute time during the selected period, measured in gigabyte-hours (GBH). Memory allocated to sites multiplied by request handling and build duration.':
     "זמן חישוב של אתרים במהלך התקופה שנבחרה, נמדד בג'יגה-בייט-שעות (GBH). זיכרון שהוקצה לאתרים כפול משך הטיפול בבקשות והבנייה.",
+  'Video encoding GB-hours': 'GB-hours של קידוד וידאו',
+  'Video encoding compute during the selected period, measured in gigabyte-hours (GBH). Encoder memory multiplied by encode duration. Included in GB-hours.':
+    "זמן חישוב של קידוד וידאו במהלך התקופה שנבחרה, נמדד בג'יגה-בייט-שעות (GBH). זיכרון המקודד כפול משך הקידוד. נכלל ב-GB-hours.",
+  'Storage used by video renditions, captions, and thumbnail timelines. Counts toward your plan storage limit.':
+    'אחסון שמשמש גרסאות קידוד של וידאו, כתוביות וצירי תמונות ממוזערות. נספר במגבלת האחסון של התוכנית.',
   'Top storage buckets': 'באקטי האחסון המובילים',
   'Top buckets by origin images': 'באקטים מובילים לפי תמונות מקור',
   'Top executed functions': 'הפונקציות המורצות ביותר',
@@ -2496,7 +2713,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Failed to rotate secret': 'החלפת הסוד נכשלה',
   'Failed to send test email': 'שליחת אימייל הבדיקה נכשלה',
   'Failed to start migration': 'התחלת המיגרציה נכשלה',
-  'Failed to transfer project': 'העברת הפרויקט נכשלה',
   'Failed to update SMTP settings': 'עדכון הגדרות ה-SMTP נכשל',
   'Failed to update project name': 'עדכון שם הפרויקט נכשל',
   'Failed to update protocol': 'עדכון הפרוטוקול נכשל',
@@ -2632,7 +2848,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Search migrations...': 'חיפוש מיגרציות...',
   'Search webhooks...': 'חיפוש webhooks...',
   'Secure protocol': 'פרוטוקול מאובטח',
-  'Select a different organization to transfer to.': 'בחרו ארגון אחר להעברה.',
   'Select at least one event': 'בחרו לפחות אירוע אחד',
   'Select at least one resource': 'בחרו לפחות משאב אחד',
   'Select destination': 'בחירת יעד',
@@ -2667,7 +2882,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Shared with all Functions and Sites in this project.':
     'משותפים לכל הפונקציות והאתרים בפרויקט הזה.',
   'Showing first': 'מוצגות',
-  Since: 'מכיוון ש-',
   'Some PostgreSQL features are not migrated. OAuth users and functions are not migrated automatically.':
     'חלק מהיכולות של PostgreSQL אינן מועברות. משתמשי OAuth ופונקציות אינם מועברים אוטומטית.',
   'Some entities failed to migrate. Check status counts above.':
@@ -2690,12 +2904,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'הסוד הזה מוצג פעם אחת בלבד לאחר יצירת ה-webhook או החלפת הסוד.',
   'This secret is only shown once after webhook creation or secret rotation. Copy it now.':
     'הסוד הזה מוצג פעם אחת בלבד לאחר יצירת ה-webhook או החלפת הסוד. העתיקו אותו עכשיו.',
-  'To transfer this project, you must be a member of both the current and target organization. Select a destination below.':
-    'כדי להעביר את הפרויקט, עליכם להיות חברים גם בארגון הנוכחי וגם בארגון היעד. בחרו יעד למטה.',
   'Transfer between organizations': 'העברה בין ארגונים',
   'Transfer project': 'העברת פרויקט',
-  'Transfer this project to the selected organization':
-    'העברת הפרויקט לארגון שנבחר',
   'URL is required': 'נדרשת כתובת URL',
   'Update webhook': 'עדכון webhook',
   'Use a service account JSON key. In Firebase Console: Project Settings → Service Accounts → Create service account, then add keys and create a new JSON key. Required roles: Firebase Viewer (Database and Storage), Identity Toolkit Viewer (users).':
@@ -2723,11 +2933,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'כאשר במהלך הייבוא נמצאת שורה עם מזהה קיים.',
   'When enabled, all emails will be sent through your configured SMTP server.':
     'כאשר האפשרות מופעלת, כל האימיילים יישלחו דרך שרת ה-SMTP שהגדרתם.',
-  'You do not have any organizations you can transfer this project to.':
-    'אין לכם ארגונים שאליהם ניתן להעביר את הפרויקט הזה.',
-  'You do not have any organizations you can transfer this project to. Create or join another organization to transfer.':
-    'אין לכם ארגונים שאליהם ניתן להעביר את הפרויקט הזה. צרו ארגון אחר או הצטרפו אליו כדי להעביר.',
-  'an A or AAAA record': 'רשומת A או AAAA',
   'and all its databases, functions, and files? This action cannot be undone.':
     'ואת כל מסדי הנתונים, הפונקציות והקבצים שלו? לא ניתן לבטל פעולה זו.',
   characters: 'תווים',
@@ -2744,14 +2949,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'have been enabled.': 'הופעלו.',
   here: 'כאן',
   installations: 'התקנות',
-  // pragma: allowlist secret
-  "instead. If you're using Cloudflare or another CDN, make sure the proxy is disabled (set to DNS only) for this record, since Appwrite serves your domain through its own CDN.":
-    'במקום זאת. אם אתם משתמשים ב-Cloudflare או ב-CDN אחר, ודאו שהפרוקסי מושבת (מוגדר כ-DNS only) עבור הרשומה הזו, כי Appwrite מגיש את הדומיין שלכם דרך ה-CDN שלו.', // pragma: allowlist secret
-  "is an apex domain, CNAME record is only supported by certain providers. If yours doesn't, please verify using":
-    'הוא דומיין שורש (apex), ורשומת CNAME נתמכת רק אצל ספקים מסוימים. אם הספק שלכם לא תומך בכך, אמתו באמצעות',
   item: 'פריט',
   'key for the API key.': 'בתור מפתח ה-API.',
-  nameservers: 'שרתי שמות',
   'protocol has been disabled': 'הושבת',
   'protocol has been enabled': 'הופעל',
   recipient: 'נמען',
@@ -3021,6 +3220,26 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'שליחת אימייל טרנזקציוני דרך Mailgun.',
   'Send transactional email through Resend.':
     'שליחת אימייל טרנזקציוני דרך Resend.',
+  'Send SMS through Bird.': 'שליחת SMS דרך Bird.',
+  'A Bird API key with the sms:write scope.':
+    'מפתח API של Bird עם ההרשאה sms:write.',
+  'A sender your Bird workspace owns: a number with its country code, or an alphanumeric sender ID.':
+    'שולח שבבעלות סביבת העבודה שלכם ב-Bird: מספר עם קידומת המדינה, או מזהה שולח אלפאנומרי.',
+  'One-click Bird SMS': 'SMS של Bird בקליק אחד',
+  'Let Appwrite create the API key and fill in one of your senders.':
+    'תנו ל-Appwrite ליצור את מפתח ה-API ולמלא את אחד מהשולחים שלכם.',
+  'Loading senders…': 'טוען שולחים…',
+  'Add a sender, then check again.': 'הוסיפו שולח, ואז בדקו שוב.',
+  'Manage senders': 'ניהול שולחים',
+  'Failed to load senders from the SMS provider':
+    'טעינת השולחים מספק ה-SMS נכשלה',
+  'Failed to create the API key with the SMS provider':
+    'יצירת מפתח ה-API מול ספק ה-SMS נכשלה',
+  'Send email through Bird.': 'שליחת אימייל דרך Bird.',
+  'A Bird API key with the emails:write scope.':
+    'מפתח API של Bird עם ההרשאה emails:write.',
+  'Bird API keys start with bk_ and their region, for example bk_eu1_.':
+    'מפתחות API של Bird מתחילים ב-bk_ ובאזור שלהם, לדוגמה bk_eu1_.',
   'Send transactional email through SendGrid.':
     'שליחת אימייל טרנזקציוני דרך SendGrid.',
   Sender: 'שולח',
@@ -3122,16 +3341,16 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'אין לכם הרשאה ליצור מיגרציות.',
   "You don't have permission to create webhooks.":
     'אין לכם הרשאה ליצור webhooks.',
-  // SMTP quick setup (universal card: Resend today, Mailgun and SendGrid next)
+  // SMTP quick setup (universal card: Resend and Bird today, Mailgun next)
   'Connect an email provider and Appwrite fills in your SMTP settings automatically.':
     'חברו ספק אימייל ו-Appwrite תמלא עבורכם את הגדרות ה-SMTP באופן אוטומטי.',
   'Set up': 'הגדרה',
   'Creates a sending-only API key for a verified domain.':
     'יוצר מפתח API לשליחה בלבד עבור דומיין מאומת.',
+  'Creates an API key that can only send email.':
+    'יוצר מפתח API שיכול לשלוח אימייל בלבד.',
   'Creates a domain sending key for a verified domain.':
     'יוצר מפתח שליחה לדומיין עבור דומיין מאומת.',
-  'Creates a restricted API key with mail send access.':
-    'יוצר מפתח API מוגבל עם הרשאת שליחת אימייל.',
   'Failed to connect the email provider': 'החיבור לספק האימייל נכשל',
   'The provider was authorized for a different Appwrite account. Try again while signed in to this account.':
     'ההרשאה לספק ניתנה לחשבון Appwrite אחר. נסו שוב כשאתם מחוברים לחשבון הזה.',
@@ -3145,6 +3364,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Check again': 'בדיקה חוזרת',
   'The credential is restricted to this domain and can only send email.':
     'פרטי הגישה מוגבלים לדומיין הזה ומאפשרים שליחת אימייל בלבד.',
+  'The credential can only send email. It is not tied to a domain, so pick the one your sender address uses.':
+    'פרטי הגישה מאפשרים שליחת אימייל בלבד. הם אינם קשורים לדומיין מסוים, לכן בחרו את הדומיין של כתובת השולח.',
   'Must use the selected domain.': 'חייב להשתמש בדומיין שנבחר.',
   'Enter a sender name.': 'הזינו שם שולח.',
   'Enter a sender email on the selected domain.':
@@ -3158,6 +3379,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'תנו ל-Appwrite ליצור את מפתח ה-API עבור דומיין מאומת ולמלא את השדות האלה.',
   'Generate API key': 'יצירת מפתח API',
   'One-click Resend sender': 'שולח Resend בקליק אחד',
+  'One-click Bird sender': 'שולח Bird בקליק אחד',
   'Creating the sending credential…': 'יוצר את פרטי הגישה לשליחה…',
   'Failed to create the API key with the email provider':
     'יצירת מפתח ה-API מול ספק האימייל נכשלה',
@@ -3174,19 +3396,19 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Sending domain': 'דומיין שליחה',
   Sender: 'שולח',
   'Disconnect Resend': 'ניתוק Resend',
+  'Disconnect Bird': 'ניתוק Bird',
   'Disconnect Mailgun': 'ניתוק Mailgun',
-  'Disconnect SendGrid': 'ניתוק SendGrid',
   'Provider actions': 'פעולות ספק',
   'Set up SMTP with Resend': 'הגדרת SMTP עם Resend',
+  'Set up SMTP with Bird': 'הגדרת SMTP עם Bird',
   'Set up SMTP with Mailgun': 'הגדרת SMTP עם Mailgun',
-  'Set up SMTP with SendGrid': 'הגדרת SMTP עם SendGrid',
   'Creating credential and saving SMTP settings…':
     'יוצר פרטי גישה ושומר את הגדרות ה-SMTP…',
   'Custom SMTP is enabled and your project now sends emails through this provider.':
     'SMTP מותאם אישית הופעל והפרויקט שלכם שולח כעת אימיילים דרך הספק הזה.',
   'Connect with Resend': 'התחברות עם Resend',
+  'Connect with Bird': 'התחברות עם Bird',
   'Connect with Mailgun': 'התחברות עם Mailgun',
-  'Connect with SendGrid': 'התחברות עם SendGrid',
   'Appwrite will no longer be able to create sending credentials for this provider. Credentials already saved in your SMTP settings keep working.':
     'Appwrite לא תוכל עוד ליצור פרטי גישה לשליחה עבור הספק הזה. פרטי גישה ששמורים כבר בהגדרות ה-SMTP שלכם ימשיכו לפעול.',
   'Provider disconnected': 'הספק נותק',
@@ -3228,6 +3450,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'התוכנית שלכם כוללת',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     'ימים של היסטוריית שימוש. בחרו טווח תאריכים קצר יותר או שדרגו לשמירה ארוכה יותר.',
+  'Too much data for this interval': 'יותר מדי נתונים למרווח הזה',
+  'Choose a coarser interval or a shorter date range.':
+    'בחרו מרווח גס יותר או טווח תאריכים קצר יותר.',
+  'Too many resources to chart': 'יותר מדי משאבים להצגה בתרשים',
+  'This chart sums more resources per interval than one usage read returns.':
+    'התרשים הזה מסכם יותר משאבים בכל מרווח ממה שקריאת שימוש אחת מחזירה.',
+  'Too many usage requests': 'יותר מדי בקשות שימוש',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'קריאות השימוש בפרויקט הזה מוגבלות בקצב. נסו שוב בעוד דקה.',
   'days of usage history. Use a shorter range or upgrade for more.':
     'ימים של היסטוריית שימוש. השתמשו בטווח קצר יותר או שדרגו לעוד.',
   'Use shorter range': 'טווח קצר יותר',
@@ -3298,6 +3529,94 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'תוסף Premium Geo DB יוסר בסוף מחזור החיוב הנוכחי',
   'Unable to verify Premium Geo DB addon status. Please retry.':
     'לא ניתן לאמת את סטטוס תוסף Premium Geo DB. נסו שוב.',
+  "With this add-on, your app's users sign in through their company's identity provider. Each team in this project can verify domains, connect identity providers and turn on Require SSO.":
+    'עם התוסף הזה, משתמשי האפליקציה שלכם מתחברים דרך ספק הזהויות של החברה שלהם. כל צוות בפרויקט יכול לאמת דומיינים, לחבר ספקי זהויות ולהפעיל חיוב SSO.',
+  'Starts next cycle': 'מתחיל במחזור הבא',
+  'The add-on starts with your next billing cycle. Single sign-on can be set up from then.':
+    'התוסף מתחיל במחזור החיוב הבא שלכם. מאז אפשר יהיה להגדיר התחברות יחידה (SSO).',
+  '{price}/month, prorated for the current billing cycle.':
+    '{price}/חודש, בחיוב יחסי למחזור החיוב הנוכחי.',
+  'Billed monthly, prorated for the current billing cycle.':
+    'חיוב חודשי, יחסי למחזור החיוב הנוכחי.',
+  'This add-on is not available on your current plan. Upgrade your plan to enable it.':
+    'התוסף הזה אינו זמין בתוכנית הנוכחית שלכם. שדרגו את התוכנית כדי להפעיל אותו.',
+  'This add-on is not available on your current plan.':
+    'התוסף הזה אינו זמין בתוכנית הנוכחית שלכם.',
+  'The add-on will be removed at the end of your current billing cycle.':
+    'התוסף יוסר בסוף מחזור החיוב הנוכחי שלכם.',
+  "This environment has the add-on of its project. Change it in the project's settings.":
+    'לסביבה הזו יש את התוסף של הפרויקט שלה. שנו אותו בהגדרות הפרויקט.',
+  "You don't have permission to manage this project's add-ons.":
+    'אין לכם הרשאה לנהל את התוספים של הפרויקט הזה.',
+  "Couldn't load the add-on's status.": 'לא הצלחנו לטעון את סטטוס התוסף.',
+  'Keep add-on': 'שמירת התוסף',
+  'Disable add-on': 'השבתת התוסף',
+  'Enable the Single sign-on add-on': 'הפעלת תוסף ההתחברות היחידה (SSO)',
+  'Disable the Single sign-on add-on': 'השבתת תוסף ההתחברות היחידה (SSO)',
+  'Single sign-on add-on has been enabled': 'תוסף ההתחברות היחידה (SSO) הופעל',
+  'Single sign-on add-on has been re-enabled':
+    'תוסף ההתחברות היחידה (SSO) הופעל מחדש',
+  'Single sign-on add-on is already active for this project':
+    'תוסף ההתחברות היחידה (SSO) כבר פעיל בפרויקט זה',
+  'Single sign-on add-on will be removed at the end of your current billing cycle':
+    'תוסף ההתחברות היחידה (SSO) יוסר בסוף מחזור החיוב הנוכחי',
+  "Are you sure you want to disable the Single sign-on add-on? It stays active until the end of your current billing cycle and is not renewed. Then nobody signs in to your app through the identity providers of this project's teams, and the teams can no longer verify domains, connect identity providers or turn on Require SSO.":
+    'האם אתם בטוחים שברצונכם להשבית את תוסף ההתחברות היחידה (SSO)? הוא יישאר פעיל עד סוף מחזור החיוב הנוכחי ולא יחודש. אחר כך אף אחד לא יתחבר לאפליקציה שלכם דרך ספקי הזהויות של הצוותים בפרויקט, והצוותים לא יוכלו עוד לאמת דומיינים, לחבר ספקי זהויות או להפעיל חיוב SSO.',
+  'Sign in to Appwrite with your company login':
+    'התחברות ל-Appwrite עם חשבון החברה שלכם',
+  'People on your verified domains sign in to the Console through your identity provider, and join this organization with the roles you choose.':
+    'אנשים בדומיינים המאומתים שלכם מתחברים לקונסולה דרך ספק הזהויות שלכם, ומצטרפים לארגון הזה עם התפקידים שתבחרו.',
+  'Teammates join on their first sign-in':
+    'חברי הצוות מצטרפים בהתחברות הראשונה',
+  'No invites to send. Anyone on your domains gets in with the roles you set.':
+    'אין צורך לשלוח הזמנות. כל מי שבדומיינים שלכם נכנס עם התפקידים שהגדרתם.',
+  'Make it the only way in':
+    'הפכו אותה לדרך היחידה להיכנס',
+  'Require SSO, so people on your domains reach the organization only through your identity provider. Owners always keep access.':
+    'הפעילו חיוב SSO, כך שאנשים בדומיינים שלכם יגיעו לארגון רק דרך ספק הזהויות שלכם. לבעלים תמיד נשארת גישה.',
+  'Bring your identity provider':
+    'הביאו את ספק הזהויות שלכם',
+  'Okta, Microsoft Entra ID, Google Workspace, Keycloak, or anything that speaks OpenID Connect.':
+    'Okta,‏ Microsoft Entra ID,‏ Google Workspace,‏ Keycloak, או כל ספק שתומך ב-OpenID Connect.',
+  'Let your customers sign in with their company login':
+    'תנו ללקוחות שלכם להתחבר עם חשבון החברה שלהם',
+  "Users on a team's verified domains sign in to your app through that team's identity provider, and join the team with its roles.":
+    'משתמשים בדומיינים המאומתים של צוות מתחברים לאפליקציה שלכם דרך ספק הזהויות של אותו צוות, ומצטרפים לצוות עם התפקידים שלו.',
+  'An identity provider for each customer':
+    'ספק זהויות לכל לקוח',
+  'Give every customer a team with its own domains and its own identity provider.':
+    'תנו לכל לקוח צוות עם דומיינים משלו וספק זהויות משלו.',
+  'Users join on their first sign-in':
+    'משתמשים מצטרפים בהתחברות הראשונה',
+  'No invites to send. They land in the team with the roles you chose.':
+    'אין צורך לשלוח הזמנות. הם מגיעים לצוות עם התפקידים שבחרתם.',
+  'Require SSO, team by team':
+    'חיוב SSO, צוות אחר צוות',
+  "Members on a team's domains get its roles only after signing in through its identity provider.":
+    'חברים בדומיינים של צוות מקבלים את התפקידים שלו רק אחרי התחברות דרך ספק הזהויות שלו.',
+  'One add-on covers every team in this project, in each of its environments.':
+    'תוסף אחד מכסה את כל הצוותים בפרויקט הזה, בכל אחת מהסביבות שלו.',
+  'Prorated for the current billing cycle.':
+    'מחושב יחסית למחזור החיוב הנוכחי.',
+  'Your company': 'החברה שלכם',
+  'Your customer': 'הלקוח שלכם',
+  "With this add-on, people on your organization's verified domains sign in to the Console through its identity providers.":
+    'עם התוסף הזה, אנשים בדומיינים המאומתים של הארגון שלכם מתחברים לקונסולה דרך ספקי הזהויות שלו.',
+  'This add-on is available on {plans}. Upgrade your plan to enable it.':
+    'התוסף הזה זמין בתוכניות {plans}. שדרגו את התוכנית כדי להפעיל אותו.',
+  "You don't have permission to manage this organization's add-ons.":
+    'אין לכם הרשאה לנהל את התוספים של הארגון הזה.',
+  'Single sign-on add-on is already active for this organization':
+    'תוסף ההתחברות היחידה (SSO) כבר פעיל בארגון זה',
+  'Set it up for each team on its Single sign-on tab, under Auth.':
+    'מגדירים אותה לכל צוות בלשונית ההתחברות היחידה (SSO) שלו, תחת אימות.',
+  'Go to teams': 'מעבר לצוותים',
+  "Until the add-on is active, nobody signs in through the identity providers of this project's teams and Require SSO has no effect. You can still delete domains and identity providers, and turn Require SSO off.":
+    'עד שהתוסף יהיה פעיל, אף אחד לא מתחבר דרך ספקי הזהויות של הצוותים בפרויקט וחיוב SSO לא חל. עדיין אפשר למחוק דומיינים וספקי זהויות, ולכבות את חיוב ה-SSO.',
+  "Single sign-on in a project needs the Single sign-on add-on. Enable it in the project's settings.":
+    'התחברות יחידה (SSO) בפרויקט דורשת את תוסף ההתחברות היחידה (SSO). הפעילו אותו בהגדרות הפרויקט.',
+  'Are you sure you want to disable the Single sign-on add-on? It stays active until the end of your current billing cycle and is not renewed. Then single sign-on for the organization stops, and people who can only sign in through your identity providers can no longer sign in.':
+    'האם אתם בטוחים שברצונכם להשבית את תוסף ההתחברות היחידה (SSO)? הוא יישאר פעיל עד סוף מחזור החיוב הנוכחי ולא יחודש. אחר כך ההתחברות היחידה (SSO) של הארגון תיפסק, ואנשים שיכולים להתחבר רק דרך ספקי הזהויות שלכם לא יוכלו עוד להתחבר.',
   'Payment could not be authorized. Please try enabling the addon again.':
     'לא ניתן היה לאשר את התשלום. נסו להפעיל את התוסף שוב.',
   'Add a payment method to your organization before enabling this addon.':
@@ -3376,6 +3695,47 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Project environment': 'סביבת פרויקט',
   'Switch to production': 'מעבר לפרודקשן',
   'Environment ID': 'מזהה סביבה',
+  // Environments by plan: Pro and above, and the cap per project
+  'Project environments are available on Pro':
+    'סביבות פרויקט זמינות בתוכנית Pro',
+  'does not include project environments. Upgrade to give each project environments such as staging and preview, with resources and users of their own.':
+    'אינה כוללת סביבות פרויקט. שדרגו כדי לתת לכל פרויקט סביבות כמו staging ו-preview, עם משאבים ומשתמשים משלהן.',
+  environments: 'סביבות',
+  'environments per project.': 'סביבות לכל פרויקט.',
+  'Delete an environment to create another.':
+    'מחקו סביבה כדי ליצור סביבה אחרת.',
+  // Environments for a plan without them: examples in the switcher and the upgrade they open
+  'Add an environment': 'הוספת סביבה',
+  'Test before you release': 'בדקו לפני השחרור',
+  'Share work in progress': 'שתפו עבודה בתהליך',
+  'Break things freely': 'שברו דברים בלי חשש',
+  'Try changes before your users do': 'נסו שינויים לפני המשתמשים שלכם',
+  'An environment is a separate copy of your project, with its own resources and users.':
+    'סביבה היא עותק נפרד של הפרויקט שלכם, עם משאבים ומשתמשים משלה.',
+  '{plan} includes up to {limit} environments per project.':
+    'תוכנית {plan} כוללת עד {limit} סביבות לכל פרויקט.',
+  'Start from a copy of production': 'התחילו מעותק של פרודקשן',
+  'Copy databases, functions and settings. Bringing data is optional.':
+    'העתיקו מסדי נתונים, פונקציות והגדרות. העתקת הנתונים היא אופציונלית.',
+  'Keep production untouched': 'השאירו את פרודקשן ללא שינוי',
+  'Each environment has its own data, files and users.':
+    'לכל סביבה יש נתונים, קבצים ומשתמשים משלה.',
+  'Switch with one line': 'מעבר בשורת קוד אחת',
+  'Same project ID and endpoint. Set the environment ID in your SDK.':
+    'אותו מזהה פרויקט ואותה נקודת קצה. הגדירו את מזהה הסביבה ב-SDK שלכם.',
+  'Upgrade to {plan}': 'שדרוג ל-{plan}',
+  // Settings of an environment: its name, its ID, and deleting it
+  'Environment name has been updated': 'שם הסביבה עודכן',
+  'Failed to update environment name': 'עדכון שם הסביבה נכשל',
+  "Access this environment with the project's API Endpoint and Project ID, and the Environment ID that tells it apart from production.":
+    'הגישה לסביבה הזו היא באמצעות נקודת הקצה של ה-API ומזהה הפרויקט של הפרויקט, יחד עם מזהה הסביבה שמבדיל אותה מפרודקשן.', // pragma: allowlist secret
+  'Permanently delete this environment with its resources and users. The project it belongs to and its other environments are not affected. This action cannot be undone.':
+    'מחיקה לצמיתות של הסביבה הזו, עם המשאבים והמשתמשים שלה. הפרויקט שאליו היא שייכת והסביבות האחרות שלו אינם מושפעים. לא ניתן לבטל פעולה זו.',
+  Environment: 'סביבה',
+  'Project:': 'פרויקט:',
+  'Failed to load migrations': 'טעינת המיגרציות נכשלה',
+  'Failed to refresh migrations': 'רענון המיגרציות נכשל',
+  'The list below may be out of date.': 'ייתכן שהרשימה שלהלן אינה עדכנית.',
   'An environment with this ID already exists in this project.':
     'סביבה עם המזהה הזה כבר קיימת בפרויקט.',
   'Use lowercase letters, numbers and hyphens, starting with a letter or a number.':
@@ -3695,7 +4055,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Greater than': 'גדול מ-',
   'Greater than or equal': 'גדול או שווה ל-',
   'Inbound bandwidth': 'תעבורה נכנסת',
-  'Know when usage crosses a line': 'דעו מתי השימוש חוצה את הגבול',
+  'Know when something needs attention': 'דעו מתי משהו דורש תשומת לב',
   'Last value': 'ערך אחרון',
   'Less than': 'קטן מ-',
   'Less than or equal': 'קטן או שווה ל-',
@@ -3791,14 +4151,36 @@ export const heProjectMiscDictionary: Record<string, string> = {
   '{percent}% of {budget}': '{percent}% מתוך {budget}',
   'Managed by budget': 'מנוהל לפי התקציב',
   'Last sent': 'נשלח לאחרונה',
-  'A monitor raises an alert when its rules hold, and resolves it when usage recovers.':
-    'מוניטור מעלה התראה כשהכללים שלו מתקיימים, וסוגר אותה כשהשימוש חוזר לשגרה.',
   Alert: 'התראה',
   'Alert not found': 'ההתראה לא נמצאה',
   'Budget monitors': 'מוניטורים של תקציב',
   'Checks run every few minutes, so this monitor is not being evaluated.':
     'הבדיקות רצות כל כמה דקות, ולכן המוניטור הזה לא נבדק.',
   'Create monitor': 'יצירת מוניטור',
+  'Create monitor above {value}': 'יצירת מוניטור מעל {value}',
+  'Add monitor threshold': 'הוספת סף למוניטור',
+  'Alert above {value}': 'התראה מעל {value}',
+  'per minute': 'לדקה',
+  'per 15 minutes': 'ל-15 דקות',
+  'per hour': 'לשעה',
+  'per day': 'ליום',
+  'New monitor': 'מוניטור חדש',
+  'Realtime messages sent': 'הודעות Realtime שנשלחו',
+  'Block this country': 'חסום את המדינה הזו',
+  'Allow only this country': 'אפשר רק את המדינה הזו',
+  'Block this IP': 'חסום את כתובת ה-IP הזו',
+  'Add threshold here': 'הוסף סף כאן',
+  'Custom monitor': 'מוניטור מותאם אישית',
+  'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
+  'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
+  'Add a domain to check its uptime.': 'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
+  'Uptime': 'זמינות',
+  'Execution spike': 'קפיצה בהרצות',
+  'Compute usage': 'שימוש במחשוב',
+  'Executions in an hour pass a limit.': 'מספר ההרצות בשעה עובר מגבלה.',
+  'GB-hours in a day pass a limit.': 'שעות-GB ביום עוברות מגבלה.',
+  'Deployments and builds grow past a size.': 'הפריסות והבניות גדלות מעבר לגודל מסוים.',
+  'Checks the site responds every minute.': 'בודק שהאתר מגיב בכל דקה.',
   'Delete monitor': 'מחיקת מוניטור',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'כל פעם שמוניטור הופעל: מתי, בכמה חרג מהסף ומתי חזר לשגרה.',
@@ -3817,8 +4199,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Monitor has been updated': 'המוניטור עודכן',
   'Monitor not found': 'המוניטור לא נמצא',
   Monitors: 'מוניטורים',
-  'Monitors watch your project usage and notify you when a metric crosses the threshold you set.':
-    'מוניטורים עוקבים אחר השימוש בפרויקט ומתריעים כשמדד חוצה את הסף שהגדרתם.',
+  'Monitors watch your project usage and your endpoints, and notify you when a metric crosses your threshold or a check fails.':
+    'מוניטורים עוקבים אחר השימוש בפרויקט ואחר נקודות הקצה שלכם, ומתריעים כשמדד חוצה את הסף שהגדרתם או כשבדיקה נכשלת.',
   'No alerts yet': 'אין עדיין התראות',
   Ongoing: 'מתמשך',
   Peak: 'שיא',
@@ -3838,9 +4220,18 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Acknowledged with an API key': 'אושר באמצעות מפתח API',
   'Failed to acknowledge the alert': 'אישור הטיפול בהתראה נכשל',
   'Failed to undo the acknowledgement': 'ביטול אישור הטיפול נכשל',
-  'Let your team know someone is on it. It keeps firing until usage recovers.':
-    'כך הצוות יודע שמישהו מטפל בזה. ההתראה תמשיך לפעול עד שהשימוש יחזור לשגרה.',
+  'Let your team know someone is on it. It keeps firing until its monitor recovers.':
+    'כך הצוות יודע שמישהו מטפל בזה. ההתראה תמשיך לפעול עד שהמוניטור יחזור לשגרה.',
   'Nobody has acknowledged this alert': 'אף אחד עדיין לא אישר טיפול בהתראה הזו',
+  Acknowledged: 'בטיפול',
+  'Alert acknowledged': 'אישרתם טיפול בהתראה',
+  "Your team sees that you're on it. It keeps firing until its monitor recovers.":
+    'הצוות רואה שאתם מטפלים בזה. ההתראה תמשיך לפעול עד שהמוניטור יחזור לשגרה.',
+  'This alert has already resolved': 'ההתראה הזו כבר נסגרה',
+  'Only a firing alert can be acknowledged.':
+    'אפשר לאשר טיפול רק בהתראה פעילה.',
+  "Your role can't change alerts. Ask an owner or a developer.":
+    'התפקיד שלכם לא מאפשר לשנות התראות. פנו לבעלים או למפתח.',
   "You don't have permission to manage monitors.":
     'אין לכם הרשאה לנהל מוניטורים.',
   'between two alerts from this monitor.': 'בין שתי התראות מהמוניטור הזה.',
@@ -3849,6 +4240,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נשלחו {count} התראות, אחת לכל תקופת המתנה',
   'Its alerts stay in the history.': 'ההתראות שלו נשארות בהיסטוריה.',
   'Send alerts to a webhook': 'שליחת התראות ל-Webhook',
+  'Deploy an alert function': 'פריסת פונקציית התראות',
   Owners: 'בעלים',
   Editors: 'עורכים',
   Analysts: 'אנליסטים',
@@ -3862,6 +4254,13 @@ export const heProjectMiscDictionary: Record<string, string> = {
   Critical: 'קריטי',
   "Rings on your phone even when it's on silent or in Do Not Disturb.":
     "מצלצל בטלפון גם כשהוא במצב שקט או ב'נא לא להפריע'.",
+  Severity: 'חומרה',
+  Warning: 'אזהרה',
+  'Worth knowing about. Nothing needs doing yet.':
+    'כדאי לדעת. עדיין אין צורך לעשות דבר.',
+  'Look into it soon, before it becomes a problem.':
+    'כדאי לבדוק בקרוב, לפני שזה יהפוך לבעיה.',
+  'Something is broken and needs fixing.': 'משהו לא עובד וצריך תיקון.',
   'Critical. Rings on phones even on silent.':
     'קריטי. מצלצל בטלפונים גם במצב שקט.',
   'Rings on phones even on silent': 'מצלצל בטלפונים גם במצב שקט',
@@ -3959,4 +4358,428 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Send email, SMS, and push notifications to your users.':
     'שלחו למשתמשים שלכם אימיילים, הודעות SMS והתראות פוש.',
   'Auto-deploy on every push': 'פריסה אוטומטית בכל push',
+  // Identity servers (LDAP)
+  'Identity servers': 'שרתי זהויות',
+  'Enable LDAP sign-in': 'הפעלת התחברות באמצעות LDAP',
+  'When enabled, users can sign in with their directory username and password.':
+    'כאשר האפשרות מופעלת, משתמשים יכולים להתחבר עם שם המשתמש והסיסמה שלהם בספרייה.',
+  'Tried in order until one answers, up to 10. Pasting an LDAP URL also fills in encryption, port and base DN.':
+    'המארחים מנוסים לפי הסדר עד שאחד מהם עונה, עד 10. הדבקת כתובת URL של LDAP ממלאת גם את ההצפנה, הפורט וה-base DN.',
+  'Leave empty for 636 with LDAPS, or 389 otherwise.':
+    'השאירו ריק עבור 636 עם LDAPS, או 389 אחרת.',
+  'Use None only on a trusted private network.':
+    'השתמשו ב"ללא" רק ברשת פרטית מהימנה.',
+  "Check the directory's certificate before sending any password.":
+    'בדיקת התעודה של הספרייה לפני שליחת סיסמה כלשהי.',
+  'The CA or self-signed certificate to trust. Leave empty to use the system trust store.':
+    'תעודת ה-CA או התעודה בחתימה עצמית שיש לסמוך עליה. השאירו ריק כדי להשתמש במאגר התעודות המהימנות של המערכת.',
+  'How long to wait for each answer, from 1 to 30.':
+    'כמה זמן להמתין לכל תשובה, בין 1 ל-30.',
+  'Service account for the search, or empty for anonymous.':
+    'חשבון השירות לחיפוש, או ריק לחיפוש אנונימי.',
+  'Never shown again. Re-enter it when the connection changes.':
+    'לא מוצגת שוב. הזינו אותה מחדש כשהחיבור משתנה.',
+  'Enter the bind password again to save.':
+    'הזינו שוב את סיסמת ה-Bind כדי לשמור.',
+  'Only its members can sign in. Leave empty to allow everyone.':
+    'רק חברי הקבוצה יכולים להתחבר. השאירו ריק כדי לאפשר לכולם.',
+  'An ID that never changes, such as entryUUID.':
+    'מזהה שאף פעם לא משתנה, כמו entryUUID.',
+  'Attribute holding the display name, usually cn.':
+    'המאפיין שמכיל את שם התצוגה, בדרך כלל cn.',
+  'Attribute holding an E.164 phone number. Optional.':
+    'המאפיין שמכיל מספר טלפון בפורמט E.164. אופציונלי.',
+  'Using Active Directory?': 'משתמשים ב-Active Directory?',
+  'Search identity servers...': 'חיפוש שרתי זהויות...',
+  'Identity servers section': 'אזור שרתי זהויות',
+  'Identity servers navigation': 'ניווט שרתי זהויות',
+  LDAP: 'LDAP',
+  'Let users sign in with the credentials of your LDAP directory, such as Active Directory or OpenLDAP.':
+    'אפשרו למשתמשים להתחבר עם פרטי האימות של ספריית ה-LDAP שלכם, כמו Active Directory או OpenLDAP.',
+  Directory: 'ספרייה',
+  Hosts: 'מארחים',
+  'Use {dn} as the base DN?': 'להשתמש ב-{dn} בתור base DN?',
+  Use: 'שימוש',
+  'Verify certificate': 'אימות תעודה',
+  'Timeout (seconds)': 'Timeout (שניות)',
+  'Certificate (PEM)': 'תעודה (PEM)',
+  'Base DN': 'Base DN',
+  'Subtree the user search starts from, for example ou=people,dc=example,dc=com.':
+    'תת-העץ שממנו מתחיל חיפוש המשתמשים, למשל ou=people,dc=example,dc=com.',
+  'Bind DN': 'Bind DN',
+  'Bind password': 'סיסמת Bind',
+  'User filter': 'מסנן משתמשים',
+  'Finds the person signing in. {username} is replaced with what they type.':
+    'מאתר את מי שמתחבר. {username} מוחלף במה שהוא מקליד.',
+  'The user filter must contain {username}.':
+    'מסנן המשתמשים חייב לכלול את {username}.',
+  'Sign-in rules': 'כללי התחברות',
+  'Attribute mapping': 'מיפוי מאפיינים',
+  'ID attribute': 'מאפיין מזהה',
+  'Email attribute': 'מאפיין אימייל',
+  'Attribute holding the email address, usually mail.':
+    'המאפיין שמכיל את כתובת האימייל, בדרך כלל mail.',
+  'Name attribute': 'מאפיין שם',
+  'Phone attribute': 'מאפיין טלפון',
+  'Required group DN': 'DN של קבוצה נדרשת',
+  'Port must be between 1 and 65535.': 'הפורט חייב להיות בין 1 ל-65535.',
+  'LDAP settings have been updated.': 'הגדרות ה-LDAP עודכנו.',
+  'LDAP sign-in has been enabled.': 'ההתחברות דרך LDAP הופעלה.',
+  'LDAP sign-in has been disabled.': 'ההתחברות דרך LDAP הושבתה.',
+  'Failed to update LDAP settings': 'עדכון הגדרות ה-LDAP נכשל',
+  'Test connection': 'בדיקת חיבור',
+  'Update the configuration with at least one host and a base DN before testing the connection.':
+    'עדכנו את התצורה עם לפחות מארח אחד ו-base DN לפני בדיקת החיבור.',
+  'Test LDAP connection': 'בדיקת חיבור LDAP',
+  'Checks the configuration saved on this project: it connects to the directory, binds as the service account and reads the base DN.':
+    'בודק את התצורה השמורה בפרויקט הזה: מתחבר לספרייה, מבצע bind כחשבון השירות וקורא את ה-base DN.',
+  'Unsaved changes in the form are not included: update first to test them.':
+    'שינויים שלא נשמרו בטופס לא נכללים: עדכנו קודם כדי לבדוק אותם.',
+  'Username (optional)': 'שם משתמש (אופציונלי)',
+  'Also looks this user up and checks the required group.':
+    'בנוסף מאתר את המשתמש הזה ובודק את הקבוצה הנדרשת.',
+  'Password (optional)': 'סיסמה (אופציונלי)',
+  'Also verifies the password of that user.':
+    'בנוסף מאמת את הסיסמה של אותו משתמש.',
+  'Run test': 'הרצת בדיקה',
+  'Testing the connection…': 'בודק את החיבור…',
+  'Connection, service account and base DN look good.':
+    'החיבור, חשבון השירות וה-base DN תקינים.',
+  'User found, group check passed, password accepted.':
+    'המשתמש נמצא, בדיקת הקבוצה עברה, הסיסמה התקבלה.',
+  'User found, group check passed.': 'המשתמש נמצא, בדיקת הקבוצה עברה.',
+  'Failed to test the LDAP connection': 'בדיקת חיבור ה-LDAP נכשלה',
+  'Add at least one host and a base DN to enable LDAP sign-in.':
+    'הוסיפו לפחות מארח אחד ו-base DN כדי להפעיל התחברות דרך LDAP.',
+  'Add at least one host and a base DN under Settings > Identity servers to enable LDAP sign-in.':
+    'הוסיפו לפחות מארח אחד ו-base DN תחת הגדרות > שרתי זהויות כדי להפעיל התחברות דרך LDAP.',
+  // Probe monitors
+  'Enter a URL starting with http:// or https://.':
+    'הזינו כתובת URL שמתחילה ב-http:// או ב-https://.',
+  'Write each header on its own line as Name: value.':
+    'כתבו כל כותרת בשורה נפרדת בתבנית Name: value.',
+  'Enter status codes between 100 and 599.': 'הזינו קודי סטטוס בין 100 ל-599.',
+  'Enter the domain to query.': 'הזינו את הדומיין לשאילתה.',
+  'Enter the host to connect to.': 'הזינו את המארח להתחברות.',
+  'Enter a port between 1 and 65535.': 'הזינו פורט בין 1 ל-65535.',
+  'The timeout must not be longer than the interval.':
+    'הזמן הקצוב לא יכול להיות ארוך מהמרווח בין הבדיקות.',
+  'Monitor type': 'סוג המוניטור',
+  'Expected status codes': 'קודי סטטוס צפויים',
+  'Separate codes with commas.': 'הפרידו בין הקודים בפסיקים.',
+  'Any 2xx status': 'כל סטטוס 2xx',
+  'Certificate expiry warning': 'התראה על תפוגת אישור',
+  'Days before an HTTPS certificate expires to fire. 0 never warns early.':
+    'כמה ימים לפני תפוגת אישור HTTPS להפעיל התראה. 0 לא מתריע מראש.',
+  'One per line, as Name: value.': 'אחת בכל שורה, בתבנית Name: value.',
+  'Record type': 'סוג רשומה',
+  'Expected answer': 'תשובה צפויה',
+  'Leave empty to accept any answer.': 'השאירו ריק כדי לקבל כל תשובה.',
+  Resolver: 'שרת DNS',
+  "Leave empty to use the server's resolver.":
+    'השאירו ריק כדי להשתמש בשרת ה-DNS של השרת.',
+  Checks: 'בדיקות',
+  'The monitor fires when a check fails, and resolves when one passes again.':
+    'המוניטור מופעל כשבדיקה נכשלת, ונסגר כשבדיקה עוברת שוב.',
+  'Check every': 'בדיקה כל',
+  'Check interval': 'מרווח בין בדיקות',
+  'and fail after': 'וכישלון אחרי',
+  'Check timeout': 'זמן קצוב לבדיקה',
+  'Last check': 'בדיקה אחרונה',
+  'Code {code}': 'קוד {code}',
+  'Every {interval}, failing after {timeout}':
+    'כל {interval}, כישלון אחרי {timeout}',
+  Expects: 'מצפה ל',
+  Certificate: 'אישור',
+  'No certificate seen yet': 'עדיין לא נראה אישור',
+  'fires {days} days before it expires': 'מופעל {days} ימים לפני התפוגה',
+  'Any answer': 'כל תשובה',
+  "The server's resolver": 'שרת ה-DNS של השרת',
+  'Checks run on the monitor interval, so this monitor is not being checked.':
+    'הבדיקות רצות לפי המרווח של המוניטור, ולכן המוניטור הזה לא נבדק.',
+  '{type} check': 'בדיקת {type}',
+  'Check that your endpoints respond': 'בדקו שנקודות הקצה שלכם מגיבות',
+  '{type} monitor': 'מוניטור {type}',
+  'Latest latency': 'זמן תגובה אחרון',
+  'Peak latency': 'זמן תגובה מרבי',
+  Result: 'תוצאה',
+  'Resolves when a check passes again.': 'נסגרת כשבדיקה עוברת שוב.',
+  'A monitor raises an alert when its rules hold or its check fails, and resolves it when they recover.':
+    'מוניטור מעלה התראה כשהכללים שלו מתקיימים או כשהבדיקה שלו נכשלת, וסוגר אותה כשהמצב חוזר לשגרה.',
+  'peak latency': 'זמן תגובה מרבי',
+  'Get notified when a URL stops answering with the status you expect, or its certificate is about to expire.':
+    'קבלו התראה כשכתובת URL מפסיקה להחזיר את הסטטוס הצפוי, או כשהאישור שלה עומד לפוג.',
+  'Get notified when a domain stops resolving, or stops answering with the value you expect.':
+    'קבלו התראה כשדומיין מפסיק להיפתר, או מפסיק להחזיר את הערך הצפוי.',
+  'Get notified when a host stops accepting connections on a port.':
+    'קבלו התראה כשמארח מפסיק לקבל חיבורים בפורט.',
+  'Get notified when a mail server stops accepting sessions or its TLS handshake fails.':
+    'קבלו התראה כששרת דואר מפסיק לקבל סשנים או כשלחיצת היד של TLS נכשלת.',
+  Responding: 'מגיב',
+  'Name did not resolve': 'השם לא נפתר',
+  'Connection refused': 'החיבור נדחה',
+  'Connection timed out': 'הזמן הקצוב לחיבור פג',
+  'TLS handshake failed': 'לחיצת היד של TLS נכשלה',
+  'TLS certificate expiring': 'אישור TLS עומד לפוג',
+  'Unexpected status code': 'קוד סטטוס לא צפוי',
+  'Unexpected answer': 'תשובה לא צפויה',
+  'Server refused the session': 'השרת דחה את הסשן',
+  'Target is in a denied network': 'היעד נמצא ברשת חסומה',
+  'Timed out': 'הזמן הקצוב פג',
+  'A rule matched': 'אחד הכללים התקיים',
+  '30 seconds': '30 שניות',
+  '1 minute': 'דקה',
+  '5 seconds': '5 שניות',
+  '10 seconds': '10 שניות',
+  'From the port': 'לפי הפורט',
+  'Upgrade with STARTTLS': 'שדרוג עם STARTTLS',
+  'Implicit TLS': 'TLS מובנה',
+  'Add note': 'הוספת הערה',
+  'Edit note': 'עריכת הערה',
+  'Delete note': 'מחיקת הערה',
+  'Show notes': 'הצגת הערות',
+  'Note added': 'ההערה נוספה',
+  'Note updated': 'ההערה עודכנה',
+  'Note deleted': 'ההערה נמחקה',
+  'Note text': 'תוכן ההערה',
+  'Notes mark releases, campaigns or incidents on the chart for everyone in the project.':
+    'הערות מסמנות על הגרף גרסאות, קמפיינים או תקלות, לכל מי שבפרויקט.',
+  'Launched the new pricing page': 'השקנו את דף המחירים החדש',
+  'The note is removed from the chart for everyone.':
+    'ההערה תוסר מהגרף עבור כולם.',
+  'Former member': 'חבר לשעבר',
+  Notes: 'הערות',
+  Escalations: 'הסלמות',
+  Escalation: 'הסלמה',
+  Escalating: 'בהסלמה',
+  'Alert when the value is': 'להתריע כשהערך',
+  'Counted over': 'נספר לאורך',
+  'Undo acknowledgement': 'ביטול האישור',
+  'Someone needs to act now, even at night.':
+    'מישהו צריך לפעול עכשיו, גם בלילה.',
+  'The push plays a siren through silent mode and Do Not Disturb.':
+    'ההתראה משמיעה צפירה גם במצב שקט ובמצב נא לא להפריע.',
+  'Every level is emailed, shown in the console and pushed to phones, with the level in the title. Webhooks and functions receive it with the alert events. A critical push rings only on phones that allowed critical alerts.':
+    'כל רמה נשלחת באימייל, מוצגת בקונסול ונשלחת כהתראה לטלפונים, עם הרמה בכותרת. Webhooks ופונקציות מקבלים אותה עם אירועי ההתראה. התראה קריטית מצלצלת רק בטלפונים שאישרו התראות קריטיות.',
+  'Notify roles once': 'להודיע לתפקידים פעם אחת',
+  'Select an escalation.': 'יש לבחור הסלמה.',
+  'Each step of the escalation is notified in turn until someone acknowledges the alert.':
+    'כל שלב בהסלמה מקבל התראה בתורו, עד שמישהו מאשר את ההתראה.',
+  'Create an escalation': 'יצירת הסלמה',
+  'Manage escalations': 'ניהול הסלמה',
+  'Could not load escalations.': 'לא ניתן היה לטעון את ההסלמה.',
+  'Your organization has no escalations yet.': 'לארגון שלך עדיין אין הסלמה.',
+  'Select an escalation': 'בחירת הסלמה',
+  'repeats {count}×': 'חוזרת {count}×',
+  'Acknowledging stops the escalation. It keeps firing until its monitor recovers.':
+    'אישור עוצר את ההסלמה. ההתראה ממשיכה לפעול עד שהמוניטור מתאושש.',
+  'No step notified yet': 'עדיין לא נשלחה התראה לאף שלב',
+  'Step {step} of {total}': 'שלב {step} מתוך {total}',
+  Notified: 'נשלח',
+  'Step {step}': 'שלב {step}',
+  'round {round}': 'סבב {round}',
+  'Stopped, acknowledged': 'נעצרה, אושרה',
+  'Stopped, resolved': 'נעצרה, נפתרה',
+  'All steps notified': 'כל השלבים קיבלו התראה',
+  'Escalation has been deleted': 'ההסלמה נמחקה',
+  'Monitors use this escalation. Move them to another escalation or to roles first.':
+    'מוניטורים משתמשים בהסלמה הזו. יש להעביר אותם קודם להסלמה אחרת או לתפקידים.',
+  'Failed to delete escalation': 'מחיקת ההסלמה נכשלה',
+  'Notify your team step by step until someone acknowledges the alert. Pick an escalation on any monitor.':
+    'להודיע לצוות שלב אחר שלב עד שמישהו מאשר את ההתראה. ניתן לבחור הסלמה בכל מוניטור.',
+  'No escalations yet.': 'עדיין אין הסלמה.',
+  'Delete escalation': 'מחיקת הסלמה',
+  'Add members': 'הוספת חברים',
+  'Enter a name.': 'יש להזין שם.',
+  'Each step needs a role or a member.': 'כל שלב צריך תפקיד או חבר.',
+  'Escalation has been updated': 'ההסלמה עודכנה',
+  'Escalation has been created': 'ההסלמה נוצרה',
+  'Failed to update escalation': 'עדכון ההסלמה נכשל',
+  'Failed to create escalation': 'יצירת ההסלמה נכשלה',
+  'Edit escalation': 'עריכת הסלמה',
+  'Create escalation': 'יצירת הסלמה',
+  'Steps are notified in turn until someone acknowledges the alert.':
+    'השלבים מקבלים התראה בתורם, עד שמישהו מאשר את ההתראה.',
+  'On-call': 'תורנות',
+  'Remove step {step}': 'הסרת שלב {step}',
+  'Seconds to wait': 'שניות המתנה',
+  'seconds after the alert fires': 'שניות אחרי שההתראה מופעלת',
+  'seconds after the previous step': 'שניות אחרי השלב הקודם',
+  'Add step': 'הוספת שלב',
+  Once: 'פעם אחת',
+  '{count} times': '{count} פעמים',
+  "Starts again from the first step, a monitor's cooldown after the last one.":
+    'מתחילה שוב מהשלב הראשון, פרק הצינון של המוניטור אחרי השלב האחרון.',
+  now: 'עכשיו',
+  'after {delay}': 'אחרי {delay}',
+  'analytics properties': 'נכסי אנליטיקה',
+  'analytics property': 'נכס אנליטיקה',
+  'per project.': 'לכל פרויקט.',
+  'to create another.': 'כדי ליצור נכס נוסף.',
+  'to enable analytics on this site.': 'כדי להפעיל אנליטיקה באתר הזה.',
+  'Your plan checks at most every {interval}.':
+    'בתוכנית שלך הבדיקות רצות לכל היותר פעם ב-{interval}.',
+  'Synthetic checks: {used} of {limit} allowed on your plan.':
+    'בדיקות סינתטיות: {used} מתוך {limit} שהתוכנית שלך מאפשרת.',
+  'Synthetic checks: {used} of {included} included.':
+    'בדיקות סינתטיות: {used} מתוך {included} כלולות בתוכנית.',
+  'Each extra check costs {price} per month.':
+    'כל בדיקה נוספת עולה {price} לחודש.',
+  'Upgrade your plan to add more synthetic checks.':
+    'כדי להוסיף בדיקות סינתטיות, יש לשדרג את התוכנית.',
+  'HTTP, DNS, TCP and SMTP monitors are available on paid plans.':
+    'מוניטורים מסוג HTTP, DNS, TCP ו-SMTP זמינים בתוכניות בתשלום.',
+  'Escalations: {used} of {limit} allowed on your plan.':
+    'הסלמות: {used} מתוך {limit} שהתוכנית שלך מאפשרת.',
+  'On-call responders: {used} of {included} included.':
+    'כוננים: {used} מתוך {included} כלולים בתוכנית.',
+  'Each extra responder costs {price} per month.':
+    'כל כונן נוסף עולה {price} לחודש.',
+  'Upgrade your plan to create more escalations.':
+    'כדי ליצור הסלמות נוספות, יש לשדרג את התוכנית.',
+  'Your plan allows up to {count} steps per escalation.':
+    'התוכנית שלך מאפשרת עד {count} שלבים בכל הסלמה.',
+  'Upgrade your plan to repeat escalations.':
+    'כדי לחזור על הסלמות, יש לשדרג את התוכנית.',
+  'Usage monitors: {used} of {limit} allowed on your plan.':
+    'מוניטורי שימוש: {used} מתוך {limit} שהתוכנית שלך מאפשרת.',
+  'Upgrade your plan to add more usage monitors.':
+    'כדי להוסיף מוניטורי שימוש, יש לשדרג את התוכנית.',
+  // Analytics for signed-in users
+  'Signed-in users, ranked by visits': 'משתמשים מחוברים, לפי מספר הביקורים',
+  'View user': 'הצגת המשתמש',
+  'Could not load analytics': 'לא ניתן לטעון את האנליטיקה',
+  'No analytics yet': 'אין עדיין אנליטיקה',
+  "Add an analytics property and turn on User identification to see each signed-in user's pages and events here.":
+    'הוסיפו נכס אנליטיקה והפעילו זיהוי משתמשים כדי לראות כאן את הדפים והאירועים של כל משתמש מחובר.',
+  'Add analytics': 'הוספת אנליטיקה',
+  'Link {name} to their analytics': 'קישור {name} לנתוני האנליטיקה שלו',
+  "Turn on User identification in a property's settings to record the signed-in user on every event, so their pages, events and sessions show here.":
+    'הפעילו זיהוי משתמשים בהגדרות הנכס כדי לתעד את המשתמש המחובר בכל אירוע, כך שהדפים, האירועים והסשנים שלו יוצגו כאן.',
+  'Open property settings': 'פתיחת הגדרות הנכס',
+  'Last active': 'פעילות אחרונה',
+  Calls: 'קריאות',
+  'Active days': 'ימים פעילים',
+  'No events from this user in the last 30 days':
+    'אין אירועים מהמשתמש הזה ב-30 הימים האחרונים',
+  '30 days ago': 'לפני 30 יום',
+  'No custom events': 'אין אירועים מותאמים',
+  'No model calls': 'אין קריאות למודלים',
+  'No screens viewed': 'לא נצפו מסכים',
+  'No pages viewed': 'לא נצפו דפים',
+  'View in analytics': 'הצגה באנליטיקה',
+  'New installs and updates of your app': 'התקנות ועדכונים חדשים של האפליקציה',
+  'Add the latest tracking SDK to your app to count installs and updates.':
+    'הוסיפו את ה-SDK העדכני למעקב לאפליקציה כדי לספור התקנות ועדכונים.',
+  'Pushes received on devices, and how many were opened':
+    'התראות שהתקבלו במכשירים, וכמה מהן נפתחו',
+  'No push notifications tracked yet': 'עדיין לא נמדדו התראות פוש',
+  'Pushes sent with Messaging show their reach and opens here once the tracking SDK is in your app.':
+    'התראות שנשלחו דרך Messaging יציגו כאן את ההגעה והפתיחות שלהן כשה-SDK למעקב יהיה באפליקציה.',
+  'Open Messaging': 'פתיחת Messaging',
+  Received: 'התקבלו',
+  Opened: 'נפתחו',
+  'Open rate': 'שיעור פתיחה',
+  Rate: 'שיעור',
+  'No pushes with a message ID in this range':
+    'אין התראות עם מזהה הודעה בטווח הזה',
+  '{count} delivered': '{count} נמסרו',
+  'View message': 'הצגת ההודעה',
+  Views: 'צפיות',
+  'Last seen': 'נראה לאחרונה',
+  'Not in this period': 'לא בתקופה הזו',
+  'of {count}': 'מתוך {count}',
+  'Events per day, last 30 days': 'אירועים ליום, 30 הימים האחרונים',
+  Properties: 'נכסים',
+  'Where this user was active, last 30 days':
+    'היכן המשתמש היה פעיל, 30 הימים האחרונים',
+  'No activity': 'אין פעילות',
+  'No locations': 'אין מיקומים',
+  'No sources': 'אין מקורות',
+  'No browsers': 'אין דפדפנים',
+  'No operating systems': 'אין מערכות הפעלה',
+  'No devices': 'אין מכשירים',
+  'No OS versions': 'אין גרסאות מערכת הפעלה',
+  views: 'צפיות',
+  'signed in': 'מחוברים',
+  'Signed in now': 'מחוברים עכשיו',
+  'and {count} more': 'ועוד {count}',
+  // Runtime logs
+  '1 line': 'שורה אחת',
+  '1 line loaded': 'נטענה שורה אחת',
+  'All levels': 'כל הרמות',
+  'All resources': 'כל המשאבים',
+  'All sites': 'כל האתרים',
+  'All streams': 'כל הסטרימים',
+  'Copy line': 'העתקת השורה',
+  'Could not copy to the clipboard': 'ההעתקה ללוח נכשלה',
+  'Could not load logs': 'טעינת הלוגים נכשלה',
+  Debug: 'דיבאג',
+  'Details for log line': 'פרטי שורת הלוג',
+  'Drag across the bars to zoom in': 'גררו על העמודות כדי להתמקד בטווח',
+  'Every line in this time range is loaded': 'כל השורות בטווח הזמן הזה נטענו',
+  Fields: 'שדות',
+  'ID copied': 'המזהה הועתק',
+  'JSON copied': 'ה-JSON הועתק',
+  'Last 15 minutes': '15 הדקות האחרונות',
+  'Line copied': 'השורה הועתקה',
+  'Live tail paused on an error and will retry:':
+    'המעקב החי נעצר בגלל שגיאה וינסה שוב:',
+  'Load older': 'טעינת שורות ישנות יותר',
+  'Log ID': 'מזהה לוג',
+  'Log line': 'שורת לוג',
+  'Log volume': 'נפח לוגים',
+  'Message copied': 'ההודעה הועתקה',
+  'Newer line': 'שורה חדשה יותר',
+  'No deployment selected': 'לא נבחרה פריסה',
+  'No lines in this time range': 'אין שורות בטווח הזמן הזה',
+  'No matching lines': 'אין שורות תואמות',
+  'No resources found': 'לא נמצאו משאבים',
+  'Older line': 'שורה ישנה יותר',
+  'Only the lines loaded so far are searched and filtered. Load older lines or widen the time range to search further back.':
+    'החיפוש והסינון חלים רק על השורות שנטענו עד עכשיו. טענו שורות ישנות יותר או הרחיבו את טווח הזמן כדי לחפש אחורה יותר.',
+  'Only this resource': 'רק המשאב הזה',
+  'Open function': 'פתיחת הפונקציה',
+  'Open site': 'פתיחת האתר',
+  'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
+  'Reset zoom': 'איפוס זום',
+  'Search logs': 'חיפוש בלוגים',
+  'Search resources': 'חיפוש משאבים',
+  'The line names no level, so stderr counts as an error.':
+    'בשורה לא מצוינת רמה, ולכן stderr נחשב לשגיאה.',
+  'The line names no level, so stdout counts as info.':
+    'בשורה לא מצוינת רמה, ולכן stdout נחשב למידע.',
+  'Wrap lines': 'גלישת שורות',
+  'is any of': 'אחד מ-',
+  '{count} lines': '{count} שורות',
+  '{count} lines loaded': 'נטענו {count} שורות',
+  '{count} on stderr': '{count} ב-stderr',
+  '{shown} of {loaded} loaded lines': '{shown} מתוך {loaded} השורות שנטענו',
+  'Older than your plan keeps logs': 'ישן יותר ממה שהתוכנית שלכם שומרת',
+  'Your plan keeps logs for a limited time. Pick a more recent range, or upgrade your plan for longer retention.':
+    'התוכנית שלכם שומרת לוגים לזמן מוגבל. בחרו טווח עדכני יותר, או שדרגו את התוכנית לשמירה ארוכה יותר.',
+  'Show the last 24 hours': 'הצגת 24 השעות האחרונות',
+  "Your project's runtime logs": 'לוגי זמן הריצה של הפרויקט',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. עדיין לא נכתב דבר בטווח הזמן הזה.',
+  "Logs may not be collected in this project's region yet.":
+    'ייתכן שעדיין לא נאספים לוגים באזור של הפרויקט הזה.',
+  'Every line, as it is written': 'כל שורה, ברגע שנכתבת',
+  'What your functions, sites and dedicated databases write to stdout and stderr lands here, newest first. Turn on Live to follow along.':
+    'מה שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים ל-stdout ול-stderr מגיע לכאן, מהחדש לישן. הפעילו Live כדי לעקוב בזמן אמת.',
+  'Narrow it down': 'צמצום התוצאות',
+  'Filter by resource, level, stream and time, or search the lines you have loaded.':
+    'סננו לפי משאב, רמה, סטרים וזמן, או חפשו בשורות שנטענו.',
+  'Inspect any line': 'בדיקת כל שורה',
+  'Open a line to read its fields, where it ran, and the line exactly as it was written.':
+    'פתחו שורה כדי לקרוא את השדות שלה, היכן היא רצה, ואת השורה בדיוק כפי שנכתבה.',
+  'No logs in this time range': 'אין לוגים בטווח הזמן הזה',
+  'Lines your functions, sites and databases write to stdout and stderr show up here.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים שלכם כותבים ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your function writes to stdout and stderr show up here.':
+    'השורות שהפונקציה שלכם כותבת ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your site writes to stdout and stderr show up here.':
+    'השורות שהאתר שלכם כותב ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your database writes show up here.':
+    'השורות שמסד הנתונים שלכם כותב יופיעו כאן.',
 }

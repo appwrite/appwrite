@@ -1,7 +1,7 @@
 import {
-  ArrowLeftRight,
   FlaskConical,
-  Layers,
+  Gauge,
+  GitPullRequest,
   type LucideIcon,
 } from 'lucide-react'
 import { useAuth } from '@/components/global/auth/RequireAuth'
@@ -18,7 +18,6 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { ANALYTICS_PRODUCT_ICON } from '@/lib/analytics/product-icon'
 import {
   countUnseenExperiments,
   EXPERIMENTS,
@@ -30,9 +29,8 @@ import { useMarkExperimentsSeen } from '@/lib/react-query/hooks'
 import { parseExperimentsSeenAt, type UserPrefs } from '@/lib/user-prefs-keys'
 
 const EXPERIMENT_ICONS = {
-  analytics: ANALYTICS_PRODUCT_ICON,
-  projectEnvironments: Layers,
-  projectTransfers: ArrowLeftRight,
+  alerts: Gauge,
+  reviews: GitPullRequest,
 } as const satisfies Record<Experiment['flag'], LucideIcon>
 
 export function ExperimentsPopover() {

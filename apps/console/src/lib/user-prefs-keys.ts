@@ -5,6 +5,11 @@
  * (see "Team and user preferences (key-value format)").
  */
 
+import { BEEP_PREFS_KEY, isPlainObject } from '@/lib/notifications/beep-prefs'
+import {
+  parseVideoSubtitleSize,
+  type VideoSubtitleSize,
+} from '@/lib/videos/player-subtitle-display'
 import {
   clampRightPaneWidthPx,
   RIGHT_PANE_DEFAULT_WIDTH_PX,
@@ -260,49 +265,6 @@ export function mergeAgentsDismissedProjectIdsPrefs(
 }
 
 /**
- * Project IDs where the Premium Geo DB overview promo was dismissed.
- * Value: JSON string of project ID strings.
- */
-export const USER_PREFS_KEY_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS =
-  'console.premiumGeoOverview.dismissedProjectIds'
-
-const MAX_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS = 200
-
-export function parsePremiumGeoOverviewDismissedProjectIds(
-  prefs: UserPrefs | null | undefined,
-): string[] {
-  return parseProjectIdList(
-    prefs?.[USER_PREFS_KEY_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS],
-  ).slice(0, MAX_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS)
-}
-
-export function isPremiumGeoOverviewPromoDismissed(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): boolean {
-  if (!projectId) return false
-  return parsePremiumGeoOverviewDismissedProjectIds(prefs).includes(projectId)
-}
-
-export function mergePremiumGeoOverviewDismissedProjectIdsPrefs(
-  prefs: UserPrefs | null | undefined,
-  projectId: string,
-): UserPrefs {
-  const current = parsePremiumGeoOverviewDismissedProjectIds(prefs)
-  const next = current.includes(projectId)
-    ? current
-    : [...current, projectId].slice(
-        0,
-        MAX_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS,
-      )
-  return {
-    ...(prefs ?? {}),
-    [USER_PREFS_KEY_PREMIUM_GEO_OVERVIEW_DISMISSED_PROJECT_IDS]:
-      JSON.stringify(next),
-  }
-}
-
-/**
  * Appwrite `Assoc` prefs validator (`new Assoc()`): max JSON body size in bytes.
  * Oversized payloads fail with the same message as a non-object prefs value:
  * "Invalid `prefs` param: Value must be a valid object."
@@ -316,9 +278,15 @@ export const APPWRITE_ACCOUNT_PREFS_MAX_BYTES = 65535
  */
 export function sanitizeAccountPrefsForWrite(
   prefs: Record<string, unknown>,
-): Record<string, string | number | boolean> {
-  const out: Record<string, string | number | boolean> = {}
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(prefs)) {
+    // Beep, the mobile app, keeps its push settings as an object under
+    // `beep`. Dropping it would clear the person's mutes and snoozes.
+    if (key === BEEP_PREFS_KEY) {
+      if (isPlainObject(value)) out[key] = value
+      continue
+    }
     if (
       typeof value === 'string' ||
       typeof value === 'number' ||
@@ -1806,6 +1774,8 @@ export type VideoPlayerPrefs = {
   quality: number | null
   /** Subtitle language (or track name when untagged); `'off'` disables; `null` keeps the player default. */
   subtitles: string | null
+  /** Native cue text scale in the stream player. */
+  subtitleSize: VideoSubtitleSize | null
 }
 
 export const VIDEO_PLAYER_PREFS_DEFAULT: VideoPlayerPrefs = {
@@ -1814,6 +1784,7 @@ export const VIDEO_PLAYER_PREFS_DEFAULT: VideoPlayerPrefs = {
   output: null,
   quality: null,
   subtitles: null,
+  subtitleSize: null,
 }
 
 const VIDEO_PLAYER_OUTPUTS: readonly VideoPlayerOutputPref[] = [
@@ -1854,6 +1825,7 @@ export function parseVideoPlayerPrefs(
       typeof parsed.subtitles === 'string' && parsed.subtitles
         ? parsed.subtitles.slice(0, 64)
         : null,
+    subtitleSize: parseVideoSubtitleSize(parsed.subtitleSize),
   }
 }
 
@@ -1869,6 +1841,7 @@ export function mergeVideoPlayerPrefsIntoPrefs(
       output: value.output,
       quality: value.quality,
       subtitles: value.subtitles,
+      subtitleSize: value.subtitleSize,
     }),
   }
 }
@@ -1878,6 +1851,52 @@ export function buildVideosSidebarWidthPrefs(widthPx: number): UserPrefs {
     [USER_PREFS_KEY_VIDEOS_SIDEBAR_WIDTH]: String(
       clampTableViewSidebarWidthPx(widthPx, VIDEOS_SIDEBAR_BOUNDS),
     ),
+  }
+}
+
+/**
+ * Full key: `console.videos.createSource` - last source tab in the create
+ * video wizard. Account-wide, not per project. Value: `upload` | `storage` | `demo`.
+ */
+export const USER_PREFS_KEY_VIDEOS_CREATE_SOURCE = 'console.videos.createSource'
+
+export type VideoCreateSourcePref = 'upload' | 'storage' | 'demo'
+
+export const VIDEO_CREATE_SOURCE_DEFAULT: VideoCreateSourcePref = 'upload'
+
+const VIDEO_CREATE_SOURCES: readonly VideoCreateSourcePref[] = [
+  'upload',
+  'storage',
+  'demo',
+]
+
+/** Explicit saved tab, or null when the account has no valid value. */
+export function readVideoCreateSourcePref(
+  prefs: UserPrefs | null | undefined,
+): VideoCreateSourcePref | null {
+  const raw = prefs?.[USER_PREFS_KEY_VIDEOS_CREATE_SOURCE]
+  if (
+    typeof raw === 'string' &&
+    VIDEO_CREATE_SOURCES.includes(raw as VideoCreateSourcePref)
+  ) {
+    return raw as VideoCreateSourcePref
+  }
+  return null
+}
+
+export function parseVideoCreateSourcePref(
+  prefs: UserPrefs | null | undefined,
+): VideoCreateSourcePref {
+  return readVideoCreateSourcePref(prefs) ?? VIDEO_CREATE_SOURCE_DEFAULT
+}
+
+export function mergeVideoCreateSourcePrefIntoPrefs(
+  prefs: UserPrefs,
+  value: VideoCreateSourcePref,
+): UserPrefs {
+  return {
+    ...prefs,
+    [USER_PREFS_KEY_VIDEOS_CREATE_SOURCE]: value,
   }
 }
 
@@ -3747,6 +3766,117 @@ export function mergeCommunitySupportPrefsIntoPrefs(
     ...prefs,
     [USER_PREFS_KEY_COMMUNITY_SUPPORT]: JSON.stringify(value),
   }
+}
+
+/** Onboarding flow after sign-up (`/onboarding`): progress and answers (JSON). */
+export const USER_PREFS_KEY_ONBOARDING = 'console.onboarding'
+
+/** Longest free-text answer kept (a pasted prompt or an "Other" source). */
+export const ONBOARDING_DETAIL_MAX_LENGTH = 500
+
+/**
+ * Stored as plain strings: `@/lib/onboarding/flow` validates step, option and
+ * path ids, so an id retired from the flow never breaks parsing.
+ */
+export type OnboardingPrefs = {
+  startedAt: string | null
+  completedAt: string | null
+  dismissedAt: string | null
+  /** Step to resume on. */
+  step: string | null
+  /** Community actions taken (GitHub, Discord, ...). */
+  community: string[]
+  /** How the account first heard about Appwrite. */
+  source: string | null
+  /** Optional prompt or "Other" text for the source. */
+  sourceDetail: string | null
+  role: string | null
+  /** What the account is building (several allowed). */
+  building: string[]
+  /** Project picked or created during the flow. */
+  projectId: string | null
+  /** `agent` or `sdk`. */
+  path: string | null
+  /** Platform picked on the SDK path (`web`, `flutter`, `node`, ...). */
+  sdk: string | null
+}
+
+export const EMPTY_ONBOARDING_PREFS: OnboardingPrefs = {
+  startedAt: null,
+  completedAt: null,
+  dismissedAt: null,
+  step: null,
+  community: [],
+  source: null,
+  sourceDetail: null,
+  role: null,
+  building: [],
+  projectId: null,
+  path: null,
+  sdk: null,
+}
+
+function parseOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string => typeof item === 'string' && !!item.trim(),
+      ),
+    ),
+  ]
+}
+
+export function parseOnboardingPrefs(
+  prefs: UserPrefs | null | undefined,
+): OnboardingPrefs {
+  const raw = prefs?.[USER_PREFS_KEY_ONBOARDING]
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const detail = parseOptionalString(parsed.sourceDetail)
+    return {
+      startedAt: parseOptionalString(parsed.startedAt),
+      completedAt: parseOptionalString(parsed.completedAt),
+      dismissedAt: parseOptionalString(parsed.dismissedAt),
+      step: parseOptionalString(parsed.step),
+      community: parseStringList(parsed.community),
+      source: parseOptionalString(parsed.source),
+      sourceDetail: detail
+        ? detail.slice(0, ONBOARDING_DETAIL_MAX_LENGTH)
+        : null,
+      role: parseOptionalString(parsed.role),
+      building: parseStringList(parsed.building),
+      projectId: parseOptionalString(parsed.projectId),
+      path: parseOptionalString(parsed.path),
+      sdk: parseOptionalString(parsed.sdk),
+    }
+  } catch {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+}
+
+export function mergeOnboardingPrefsIntoPrefs(
+  prefs: UserPrefs,
+  value: OnboardingPrefs,
+): UserPrefs {
+  return {
+    ...prefs,
+    [USER_PREFS_KEY_ONBOARDING]: JSON.stringify(value),
+  }
+}
+
+/** Prefs without the onboarding flow, so it can open again (debug replay). */
+export function removeOnboardingPrefsFromPrefs(prefs: UserPrefs): UserPrefs {
+  const next = { ...prefs }
+  delete next[USER_PREFS_KEY_ONBOARDING]
+  return next
 }
 
 /** @deprecated Migrated to account prefs; cleared after first sync. */

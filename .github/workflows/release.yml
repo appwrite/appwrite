@@ -14,7 +14,7 @@ jobs:
 
     steps:
     - name: Checkout repository
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 2
         submodules: recursive
@@ -71,8 +71,10 @@ jobs:
         context: .
         platforms: linux/amd64,linux/arm64
         target: production
+        # The extension reports the release too, as appwrite/utopia-extension:<version> does.
         build-args: |
           VERSION=${{ steps.meta.outputs.version }}
+          UTOPIA_EXTENSION_VERSION=${{ steps.meta.outputs.version }}
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}

@@ -11,6 +11,12 @@ A PHP library for building type-safe, dialect-aware queries and DDL statements. 
 composer require utopia-php/query
 ```
 
+The classifiers, tokenizers, builders, schemas and `Query` are classes of the
+[utopia PHP extension](https://github.com/appwrite/appwrite/tree/main/crates/extension), which
+this package requires as `ext-utopia`. Their signatures are in `stubs/`. Version 0.8 is the last
+that runs on PHP alone.
+
+
 **Requires PHP 8.4+**
 
 ## Table of Contents
@@ -969,7 +975,7 @@ $result = (new Builder())
 
 ### Debugging
 
-`toRawSql()` inlines bindings for inspection (not for execution). Strings are quoted for the dialect: MySQL, MariaDB and ClickHouse escape `\` as well as `'`; PostgreSQL and SQLite, which read `\` literally, double `'` only.
+`toRawSql()` inlines bindings for inspection (not for execution). Strings are quoted as the schema builder quotes them (see [String literals](#schema-builder)).
 
 ```php
 $sql = (new Builder())
@@ -1662,6 +1668,20 @@ $statement = (new Builder())
     ->bulkInsert(Format::JSONEachRow, $rows, ['id', 'event', 'time']);
 ```
 
+When rows in the same batch carry different subsets of columns — or omit keys so ClickHouse applies column `DEFAULT` expressions rather than explicit `null` — use `bulkInsertSparse()`. It emits a columnless `INSERT INTO <table> FORMAT JSONEachRow` envelope and serializes each row independently (positional formats like `Format::TabSeparated` are rejected):
+
+```php
+$statement = (new Builder())
+    ->into('events')
+    ->bulkInsertSparse(Format::JSONEachRow, [
+        ['id' => 1, 'is_bot' => 0],
+        ['id' => 2, 'city' => 'Berlin'],
+    ]);
+// INSERT INTO `events` FORMAT JSONEachRow
+// {"id":1,"is_bot":0}
+// {"id":2,"city":"Berlin"}
+```
+
 The `Format` enum currently supports `Format::JSONEachRow` and `Format::TabSeparated`. JSONEachRow rows are encoded with `JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE` (slashes and non-ASCII are preserved verbatim); TabSeparated escapes `\\`, `\t`, `\n`, `\r` and emits `\N` for `null`. An empty row iterable produces an empty body, which ClickHouse accepts as a zero-row ingest. The iterable is consumed eagerly — pass a generator if you want to defer row construction, but the serialized body is materialized in full before the statement is returned.
 
 `bulkInsert()` is the recommended entry point for FORMAT-based ingest — it covers the full envelope + body contract in one typed call. The lower-level `insertFormat()` setter pairs with `insert()` for the envelope-only path (returns `body = null`) and is retained for callers that stream the payload separately. Both paths share the same envelope emitter, so the resulting `query` is identical for equivalent inputs:
@@ -1995,7 +2015,7 @@ use Utopia\Query\Schema\Table;
 // or: PostgreSQL, ClickHouse, SQLite, MongoDB
 ```
 
-> **String literals.** DDL takes no bound parameters, so comments, defaults, enum values and the schema builder's other string literals are inlined with `\` and `'` escaped, as are the AST serializer's. MySQL reads `\` as an escape, so this relies on a connection charset in which byte `0x5C` cannot occur inside a multibyte character, such as `utf8mb4` or `latin1`. Under GBK, BIG5, SJIS/CP932 or GB18030 it can: a character ending in `0x5C` absorbs the escaping backslash and the value closes its literal. Do not pass untrusted text into these literals over such a connection.
+> **String literals.** DDL takes no bound parameters, so comments, defaults, enum values and the schema builder's other string literals are inlined, as are the AST serializer's and `toRawSql()`'s, quoted for the dialect. All double `'`. MySQL and MariaDB also escape `\`; PostgreSQL uses the `E''` form, escaping `\`, when a value contains one, and a plain literal otherwise; SQLite never escapes `\`; ClickHouse escapes `\`. Under GBK, BIG5, SJIS/CP932 or GB18030 a byte of `0x80` or above can begin a character that absorbs the escaping backslash, so MySQL, MariaDB and PostgreSQL refuse a value with a backslash right after such a byte, throwing `ValidationException`. PostgreSQL and SQLite refuse a NUL byte. The MySQL and MariaDB literals assume the server's default `sql_mode`: under `NO_BACKSLASH_ESCAPES` a backslash is an ordinary character, so a comment or default `C:\x` is stored as `C:\\x`. Doubled quotes hold in both modes, so a value still cannot close its literal.
 
 ### Creating Tables
 
@@ -2707,7 +2727,7 @@ $tokens[0]->value;  // 'SELECT'
 
 `TokenType` covers `Keyword`, `Identifier`, `QuotedIdentifier`, `Integer`, `Float`, `String`, `Boolean`, `Null`, `Operator`, `LeftParen`, `RightParen`, `Comma`, `Semicolon`, `Dot`, `Star`, `Placeholder`, `NamedPlaceholder`, `NumberedPlaceholder`, `LineComment`, `BlockComment`, `Whitespace`, and `Eof`.
 
-Dialect subclasses handle dialect-specific quoting and operators — `Tokenizer\MySQL`, `Tokenizer\MariaDB`, `Tokenizer\PostgreSQL`, `Tokenizer\SQLite`, and `Tokenizer\ClickHouse`.
+Dialect subclasses handle dialect-specific quoting and operators — `Tokenizer\MySQL`, `Tokenizer\MariaDB`, `Tokenizer\PostgreSQL`, `Tokenizer\SQLite`, and `Tokenizer\ClickHouse`. Each reads string literals as its dialect does: MySQL, MariaDB and ClickHouse treat `\` as an escape, SQLite never does, and PostgreSQL only inside `E''` literals. A tokenizer or parser constructed with a `StringLiteral` case follows that case instead.
 
 ### Parsing to an AST
 
@@ -2722,6 +2742,8 @@ $ast->where;             // AST\Expression\Binary
 ```
 
 The node hierarchy is made of readonly value objects. Expressions implement the `AST\Expression` marker interface: `Literal`, `Raw`, `Star`, `Placeholder`, `Reference\Column`, `Call\Func`, and `Expression\{Aliased, Between, Binary, CaseWhen, Cast, Conditional, Exists, In, Subquery, Unary, Window}`. Structural nodes include `Reference\Table`, `JoinClause`, `OrderByItem`, `SubquerySource`, `Definition\Cte`, `Definition\Window`, and `Specification\Window`.
+
+`Parser` decodes string literals by the `StringLiteral` it is given (`StringLiteral::Backslash` by default), so pass the dialect's case, e.g. `new Parser(StringLiteral::Extended)` with `Tokenizer\PostgreSQL`, to read `E'a\\b'` as `a\b`.
 
 `Statement\Select` is immutable; use its `with()` helper to derive a modified copy.
 

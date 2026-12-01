@@ -6,6 +6,7 @@ import {
   isReferenceVersion,
   type ReferenceService,
 } from '@/lib/docs/references/constants'
+import { markdownTwinPage } from '@/lib/seo/markdown-twins'
 
 /**
  * 301 targets for URLs that still 404 after the exact legacy map: TanStack
@@ -164,10 +165,14 @@ const LIVE_PRODUCTS = new Set([
   'storage',
   'functions',
   'messaging',
+  'videos',
   'realtime',
   'sites',
   'analytics',
+  'monitors',
+  'beep',
   'firewall',
+  'reviews',
 ])
 
 const CONSOLE_ACCOUNT_SECTIONS = new Set([
@@ -598,10 +603,9 @@ const EXACT_REDIRECTS: Record<string, string> = {
   '/webmcp.json': '/.well-known/mcp/server-card.json',
   '/agents.json': '/.well-known/ard.json',
   '/.well-known/agents.json': '/.well-known/ard.json',
-  '/.well-known/agent.json': '/.well-known/ard.json',
-  '/.well-known/agent-card.json': '/.well-known/ard.json',
-  '/.well-known/a2a/agent-card.json': '/.well-known/ard.json',
-  '/agent-card.json': '/.well-known/ard.json',
+  '/.well-known/agent.json': '/.well-known/agent-card.json',
+  '/.well-known/a2a/agent-card.json': '/.well-known/agent-card.json',
+  '/agent-card.json': '/.well-known/agent-card.json',
   '/index.html': '/',
   '/index.html.md': '/',
   '/docker-compose.yml': '/docs/advanced/self-hosting',
@@ -640,6 +644,7 @@ function exactAndPrefixRedirect(pathname: string): string | null {
   const extraProduct = pathname.match(/^\/products\/([^/]+)(?:\/(.+))?$/)
   if (extraProduct) {
     const id = extraProduct[1] ?? ''
+    if (!extraProduct[2] && markdownTwinPage(pathname)) return null
     if (!LIVE_PRODUCTS.has(id)) return '/'
     if (extraProduct[2]) return `/products/${id}`
   }

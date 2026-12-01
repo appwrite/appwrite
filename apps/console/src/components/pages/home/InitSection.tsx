@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useDebugOverrides } from '@/lib/debug-overrides'
 import { useT } from '@/lib/i18n/translate'
+import type { InitRevealSource } from '@/lib/init/dates'
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { getActiveLaunchEvent } from '@/lib/init/events'
 import { isInitEventDuring } from '@/lib/init/org-promo-banner'
@@ -23,10 +24,10 @@ import { cn } from '@/lib/utils'
 
 function HomeInitDayCard({
   day,
-  eventStartDate,
+  event,
 }: {
   day: LaunchEventDayView
-  eventStartDate: string
+  event: InitRevealSource
 }) {
   const t = useT()
   if (isLaunchEventDayLocked(day)) {
@@ -43,13 +44,16 @@ function HomeInitDayCard({
           <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             {t('Day')} {day.day} · {t(day.dateLabel)}
           </p>
-          <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <Lock
+            className="size-3.5 shrink-0 text-muted-foreground"
+            aria-hidden
+          />
         </div>
         <p className="mt-3 text-[13px] font-medium text-muted-foreground">
           {t('Coming soon')}
         </p>
         <InitDayCountdown
-          eventStartDate={eventStartDate}
+          event={event}
           dayNumber={day.day}
           size="sm"
           className="mt-2"
@@ -100,21 +104,27 @@ function HomeInitDayCard({
 
 export function InitSection() {
   const t = useT()
-  const { mockInitCurrentDay } = useDebugOverrides()
+  const { mockInitCurrentDay, mockInitActiveEventId } = useDebugOverrides()
 
   const visible = useMemo(
-    () => isInitEventDuring({ currentDay: mockInitCurrentDay }),
-    [mockInitCurrentDay],
+    () =>
+      isInitEventDuring({
+        currentDay: mockInitCurrentDay,
+        activeEventId: mockInitActiveEventId,
+      }),
+    [mockInitCurrentDay, mockInitActiveEventId],
   )
 
   const event = useMemo(() => {
     if (!visible) return null
 
-    const active = getActiveLaunchEvent()
+    const active = getActiveLaunchEvent(new Date(), {
+      activeEventId: mockInitActiveEventId,
+    })
     if (!active) return null
 
     return applyInitEventVisibility(active, { currentDay: mockInitCurrentDay })
-  }, [visible, mockInitCurrentDay])
+  }, [visible, mockInitActiveEventId, mockInitCurrentDay])
 
   if (!visible || !event) return null
 
@@ -146,7 +156,9 @@ export function InitSection() {
             ·
           </span>
           <p className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground max-[419px]:sr-only">
-            {t('Launch week is live. Follow daily drops, live sessions, and giveaways.')}
+            {t(
+              'Launch week is live. Follow daily drops, live sessions, and giveaways.',
+            )}
           </p>
           <Button
             variant="brandCta"
@@ -163,11 +175,7 @@ export function InitSection() {
 
         <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {event.days.map((day) => (
-            <HomeInitDayCard
-              key={day.day}
-              day={day}
-              eventStartDate={event.startDate}
-            />
+            <HomeInitDayCard key={day.day} day={day} event={event} />
           ))}
         </div>
       </div>
