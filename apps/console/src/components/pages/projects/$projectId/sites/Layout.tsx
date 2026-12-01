@@ -12,6 +12,7 @@ import {
   useIsFetching,
 } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import type { Models } from '@appwrite.io/console'
 import {
@@ -531,6 +532,17 @@ function SiteLayoutContent() {
                   'aria-label': t('Back to sites'),
                 }}
               />
+            }
+            titleRightContent={
+              projectId && site ? (
+                <MonitorMenu
+                  projectId={projectId}
+                  resourceType="site"
+                  resourceId={site.$id}
+                  resourceName={site.name || site.$id}
+                  deploymentId={site.deploymentId}
+                />
+              ) : undefined
             }
             tabs={tabs}
             activeTab={activeTab}

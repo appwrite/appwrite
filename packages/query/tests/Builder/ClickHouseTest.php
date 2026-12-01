@@ -5098,7 +5098,7 @@ class ClickHouseTest extends TestCase
             ])])
             ->build();
         $this->assertBindingCount($result);
-        $this->assertSame('SELECT COUNT(*) AS `total` FROM `t` GROUP BY `status` HAVING (`total` > ? OR `total` < ?)', $result->query);
+        $this->assertSame('SELECT COUNT(*) AS `total` FROM `t` GROUP BY `status` HAVING (COUNT(*) > ? OR COUNT(*) < ?)', $result->query);
     }
 
     public function testResetClearsClickHouseProperties(): void
