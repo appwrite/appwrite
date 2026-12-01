@@ -22,8 +22,8 @@
 //! the PHP package's `data/*-domains.php` by `data/export.php`) with hash
 //! tables of their lines built at compile time (`build.rs`), so a lookup
 //! allocates nothing and both live in the library's read-only pages, shared by
-//! every process. The PHP validators, providers and import task are not
-//! ported: `Email` is.
+//! every process. The PHP providers and import task are not ported: `Email`
+//! is, and the validators are (`service`).
 
 #![warn(missing_docs)]
 
@@ -37,8 +37,8 @@ pub use email::{DOMAIN_MAX_LENGTH, Email, LOCAL_MAX_LENGTH};
 pub use error::Error;
 pub use lists::{DomainList, Lists};
 
-// Address parsing and the email validators as Rust values, for Appwrite's Rust services
-// (`service`). The PHP extension uses the classes above alone.
+// Address parsing and the email validators as Rust values (`service`), for Appwrite's Rust services
+// and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
 #[cfg(feature = "service")]
 mod address;
 #[cfg(feature = "service")]
