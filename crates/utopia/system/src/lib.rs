@@ -29,6 +29,12 @@
 //! `sleep`) goes through a [`Host`]. The parsers keep PHP's exact semantics,
 //! including integer arithmetic that overflows into floats and results that
 //! are integers or floats depending on the division ([`Number`]).
+//!
+//! Features: `async` (default) makes [`Machine`] wait between two samples on
+//! `utopia-async`'s timer. Without it the crate has no async runtime
+//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
+//! wait its own way (the PHP extension calls PHP's `sleep()`), and the
+//! measurement futures complete on their first poll when its wait does.
 
 #![warn(missing_docs)]
 
@@ -334,8 +340,17 @@ impl Host for Machine {
     }
 
     /// Sleeps on the async runtime's timer.
+    #[cfg(feature = "async")]
     async fn sleep(&self, seconds: u64) {
         utopia_async::sleep(Duration::from_secs(seconds)).await;
+    }
+
+    /// Blocks the thread: without the `async` feature there is no timer to
+    /// wait on.
+    #[cfg(not(feature = "async"))]
+    fn sleep(&self, seconds: u64) -> impl Future<Output = ()> + Send {
+        std::thread::sleep(Duration::from_secs(seconds));
+        std::future::ready(())
     }
 }
 

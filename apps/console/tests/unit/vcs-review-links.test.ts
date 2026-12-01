@@ -57,6 +57,19 @@ describe('Review links', () => {
     )
   })
 
+  test('GitLab keeps the instance path for a repository in another namespace', () => {
+    const urls = getProviderReviewUrls({
+      ...review,
+      provider: 'gitlab',
+      organizationUrl: 'https://example.com/gitlab/jane',
+      installationOrganization: 'jane',
+    })!
+
+    expect(urls.pullRequest).toBe(
+      'https://example.com/gitlab/acme/api/-/merge_requests/7',
+    )
+  })
+
   test('GitLab and Bitbucket fall back to their public hosts', () => {
     expect(
       getProviderReviewUrls({ ...review, provider: 'gitlab' })!.pullRequest,

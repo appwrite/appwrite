@@ -357,7 +357,7 @@ $platforms = [
             [
                 'key' => 'nodejs',
                 'name' => 'Node.js',
-                'version' => '32.5.0',
+                'version' => '32.6.0',
                 'url' => 'https://github.com/appwrite/sdk-for-node',
                 'package' => 'https://www.npmjs.com/package/node-appwrite',
                 'enabled' => true,

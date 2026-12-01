@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 use php_std::pcre;
 use utopia_query::Method;
 
+use super::super::exec::ParamType;
 use super::super::fts::FTS_TABLE_SUFFIX;
-use super::super::pdo::ParamType;
 use super::super::{Engine, Sql};
 use super::{Expression, JoinAlias};
 use crate::error::Result;
@@ -231,11 +231,9 @@ impl Sql {
         for table in self.search_fulltext_tables(collection).await? {
             let mut info = self.prepare_statement(&format!("PRAGMA table_info(`{table}`)"), None).await?;
             {
-                let mut pdo = self.connection.lock().await;
-                info.statement.execute(&mut pdo).await?;
+                self.run(&mut info).await?;
             }
-            let columns = info.statement.fetch_all_assoc();
-            info.statement.close_cursor();
+            let columns = info.all();
             for column in columns {
                 if let Some(Value::Str(name)) = column.get_str("name")
                     && !name.is_empty()
@@ -260,11 +258,9 @@ impl Sql {
         statement.bind_value(":_prefix", Value::Str(prefix.as_str().into()), ParamType::Str)?;
         statement.bind_value(":_suffix", Value::Str(suffix.as_str().into()), ParamType::Str)?;
         {
-            let mut pdo = self.connection.lock().await;
-            statement.statement.execute(&mut pdo).await?;
+            self.run(&mut statement).await?;
         }
-        let tables = statement.statement.fetch_all_column(0)?;
-        statement.statement.close_cursor();
+        let tables = statement.column(0)?;
         Ok(tables
             .into_iter()
             .map(|t| match t {
@@ -282,15 +278,9 @@ impl Sql {
         if let Some(available) = AVAILABLE.get() {
             return *available;
         }
-        let available = {
-            let mut pdo = self.connection.lock().await;
-            match pdo.query("SELECT POWER(2, 3) as test").await {
-                Ok(mut statement) => statement
-                    .fetch_assoc()
-                    .and_then(|row| row.get_str("test").cloned())
-                    .is_some_and(|test| test.loose_eq(&Value::Int(8))),
-                Err(_) => false,
-            }
+        let available = match self.connection.lock().await.query("SELECT POWER(2, 3) as test", &[]).await {
+            Ok(rows) => rows.rows.first().and_then(|row| row.first()).is_some_and(|test| test.loose_eq(&Value::Int(8))),
+            Err(_) => false,
         };
         *AVAILABLE.get_or_init(|| available)
     }
