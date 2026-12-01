@@ -203,11 +203,11 @@ hmac = "0.12"
 brotli = { version = "9", default-features = false, features = ["std"] }
 
 # utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
-# num-integer, openssl) and passkeys' P-256 signatures (p256).
+# num-integer, rsa) and passkeys' P-256 signatures (p256).
 rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
 num-bigint = { version = "0.4", default-features = false, features = ["std"] }
 num-integer = { version = "0.1", default-features = false, features = ["std"] }
-openssl = "0.10"
+rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "getrandom", "pkcs1v15"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 
 # No `panic = "abort"`: ext-php-rs catches a panic in a method and throws it
