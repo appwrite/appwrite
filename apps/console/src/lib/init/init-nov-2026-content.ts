@@ -25,9 +25,15 @@ import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
  * (HLS at 360p, 720p and 1080p), uploaded from the videos repo's renders.
  */
 const INIT_FILMS_PROJECT_ID = '659868b10fff07726b85'
+const INIT_FILMS_REGION = 'fra'
 
 function film(videoId: string, label: string) {
-  return { projectId: INIT_FILMS_PROJECT_ID, videoId, label }
+  return {
+    projectId: INIT_FILMS_PROJECT_ID,
+    region: INIT_FILMS_REGION,
+    videoId,
+    label,
+  }
 }
 
 export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [

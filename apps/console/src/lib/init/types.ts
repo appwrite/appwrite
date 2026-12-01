@@ -47,6 +47,8 @@ export interface LaunchEventDayVisual {
 export interface LaunchEventDayFilm {
   /** The Appwrite project the video lives in (public read). */
   projectId: string
+  /** The project's region (`fra`), for the regional host and its CDN. */
+  region?: string
   videoId: string
   /** Switcher label when a day has several films (Monitors, Beep). */
   label: string

@@ -151,6 +151,7 @@ export const DEMO_VIDEOS: DemoVideo[] = [
  */
 export const VIDEOS_HERO_DEMO = {
   projectId: 'new-console',
+  region: 'fra',
   videoId: 'videos-hero-falls',
   fileName: 'falls.mp4',
   sizeLabel: '85 MB',

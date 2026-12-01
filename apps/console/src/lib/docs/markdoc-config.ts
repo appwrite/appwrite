@@ -44,6 +44,9 @@ export const docsMarkdocConfig: Config = {
         // An Appwrite Video instead of a file: its project and ID, played
         // with the Appwrite player from its public HLS playlist.
         project: { type: String },
+        // The project's region (`fra`), so the stream comes from the
+        // regional host and its CDN.
+        region: { type: String },
         id: { type: String },
         thumbnail: { type: String },
       },

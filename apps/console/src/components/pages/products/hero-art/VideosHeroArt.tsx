@@ -67,6 +67,7 @@ export function VideosHeroArt() {
                 <Suspense fallback={null}>
                   <PublicVideoPlayer
                     projectId={VIDEOS_HERO_DEMO.projectId}
+                    region={VIDEOS_HERO_DEMO.region}
                     videoId={VIDEOS_HERO_DEMO.videoId}
                     title={VIDEOS_HERO_DEMO.title}
                     autoPlay={start.autoPlay}

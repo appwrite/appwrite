@@ -19,6 +19,15 @@ describe('video tag in blog HTML', () => {
     expect(html).not.toContain('<img')
   })
 
+  test("names the project's region on the card, for the regional host", () => {
+    const html = renderBlogMarkdocHtml(
+      '{% video project="p1" region="fra" id="v1" title="Demo" /%}',
+    )
+
+    expect(html).toContain('data-blog-video-region="fra"')
+    expect(renderBlogMarkdocHtml(FILM)).not.toContain('data-blog-video-region')
+  })
+
   test('shows the thumbnail on the card when one is given', () => {
     const html = renderBlogMarkdocHtml(
       '{% video project="p1" id="v1" title="Demo" thumbnail="/images/blog/demo/cover.avif" /%}',
@@ -68,6 +77,16 @@ describe('video tag in Markdown exports', () => {
   test('links an Appwrite Video to its public HLS playlist', () => {
     expect(markdocToMarkdown(FILM)).toBe(
       '[Video: Introducing Appwrite Reviews](https://cloud.appwrite.io/v1/videos/6b0ab1165d71ef4b60cf/outputs/hls/master.m3u8?project=659868b10fff07726b85)\n',
+    )
+  })
+
+  test("links to the regional host when the tag names the project's region", () => {
+    expect(
+      markdocToMarkdown(
+        '{% video project="p1" region="fra" id="v1" title="Demo" /%}',
+      ),
+    ).toBe(
+      '[Video: Demo](https://fra.cloud.appwrite.io/v1/videos/v1/outputs/hls/master.m3u8?project=p1)\n',
     )
   })
 

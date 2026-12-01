@@ -223,6 +223,8 @@ export function BlogMarkdownBody({ html, className }: BlogMarkdownBodyProps) {
         startTransition(() => {
           setVideo({
             projectId,
+            region:
+              videoButton.getAttribute('data-blog-video-region') ?? undefined,
             videoId,
             title: videoButton.getAttribute('data-blog-video-title') ?? 'Video',
           })

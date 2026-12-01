@@ -28,7 +28,7 @@ Putting an MP4 in a bucket and pointing a `<video>` tag at it works until someon
 
 Today we are launching **Appwrite Videos**, adaptive video streaming built into your Appwrite project. Create a video from a file already in Storage, encode it into a ladder of renditions, and stream it as HLS, DASH, or CMAF to any player, or embed the hosted Appwrite player with one `<iframe>`. Captions, scrubbing thumbnails, and per-video permissions come with it.
 
-{% video project="659868b10fff07726b85" id="6b0ab42d477095ae3bf9" title="Introducing Appwrite Videos" thumbnail="/images/blog/introducing-appwrite-videos/poster.avif" /%}
+{% video project="659868b10fff07726b85" region="fra" id="6b0ab42d477095ae3bf9" title="Introducing Appwrite Videos" thumbnail="/images/blog/introducing-appwrite-videos/poster.avif" /%}
 
 # What Appwrite Videos gives you
 
@@ -116,7 +116,7 @@ Every video comes with a hosted player. Embed it on any website with an `<iframe
 
 ```html
 <iframe
-  src="https://appwrite.io/player/<VIDEO_ID>?project=<PROJECT_ID>"
+  src="https://appwrite.io/player/<VIDEO_ID>?project=<PROJECT_ID>&region=<REGION>"
   title="Product demo"
   allow="autoplay; fullscreen; picture-in-picture"
   allowfullscreen
