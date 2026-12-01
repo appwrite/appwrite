@@ -11,9 +11,9 @@
 use utopia_query::schema::{ColumnType, IndexOptions, IndexType};
 
 use super::attribute::interpolate;
+use super::exec::ParamType;
 use super::exec::Prepared;
 use super::fts::FTS_TABLE_SUFFIX;
-use super::pdo::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::Adapter;
 use crate::capability::Capability;
@@ -184,7 +184,7 @@ impl Sql {
         let sql = self.schema().create_index(&table, &key_name, &[], &options).map_err(query_error)?.query;
         match self.execute_statement(&sql, event).await {
             Ok(done) => Ok(done),
-            Err(e) if e.kind() == Kind::Pdo && e.state() == Some("23505") && e.driver_code() == Some(7) => {
+            Err(e) if e.kind() == Kind::Driver && e.state() == Some("23505") => {
                 Err(Error::unique(UNIQUE_MESSAGE).with_string_code(b"23505").with_previous(e))
             }
             Err(e) => Err(self.process_exception(e)),
@@ -241,7 +241,7 @@ impl Sql {
         let sql = self.schema().create_index(&table, &id, &[], &options).map_err(query_error)?.query;
         match self.execute_statement(&sql, Event::IndexCreate).await {
             Ok(done) => Ok(done),
-            Err(e) if e.kind() == Kind::Pdo && e.state() == Some("23000") && e.driver_code() == Some(1062) => {
+            Err(e) if e.kind() == Kind::Driver && e.state() == Some("23000") && e.driver_code() == Some(1062) => {
                 Err(Error::unique(UNIQUE_MESSAGE).with_string_code(b"23000").with_previous(e))
             }
             Err(e) => Err(self.process_exception(e)),
@@ -285,8 +285,7 @@ impl Sql {
             ParamType::Str,
         )?;
         self.execute(&mut statement).await?;
-        let existing = statement.statement.fetch()?;
-        statement.statement.close_cursor();
+        let existing = statement.first().map(Value::Array);
         if existing.as_ref().is_some_and(Value::truthy) {
             return Ok(true);
         }
@@ -329,12 +328,14 @@ impl Sql {
             Value::Null => Ok("NULL".into()),
             Value::Int(i) => Ok(i.to_string()),
             tenant => {
+                // A trigger body takes no parameters: the tenant is a string
+                // literal, `'` doubled (SQLite's `%Q`), which a NUL byte
+                // cannot be part of.
                 let text = crate::value::to_text(&tenant);
-                let quoted = self.connection.lock().await.quote(text.as_bytes()).ok().flatten();
-                match quoted {
-                    Some(q) => Ok(String::from_utf8_lossy(q.as_bytes()).into_owned()),
-                    None => Err(Error::database("Failed to quote SQLite tenant")),
+                if text.contains('\0') {
+                    return Err(Error::database("Failed to quote SQLite tenant"));
                 }
+                Ok(format!("'{}'", text.replace('\'', "''")))
             }
         }
     }
@@ -362,8 +363,7 @@ impl Sql {
             .await?;
         statement.bind_value(":_table", string(fts.as_str()), ParamType::Str)?;
         self.execute(&mut statement).await?;
-        let exists = statement.statement.fetch()?.as_ref().is_some_and(Value::truthy);
-        statement.statement.close_cursor();
+        let exists = statement.first().map(Value::Array).as_ref().is_some_and(Value::truthy);
         if exists {
             return Ok(true);
         }
@@ -469,7 +469,9 @@ impl Sql {
                 let sql = self.schema().drop_index(&self.table_raw(&name), &id).map_err(query_error)?.query;
                 match self.execute_statement(&sql, Event::IndexDelete).await {
                     Ok(done) => Ok(done),
-                    Err(e) if e.kind() == Kind::Pdo && e.state() == Some("42000") && e.driver_code() == Some(1091) => {
+                    Err(e)
+                        if e.kind() == Kind::Driver && e.state() == Some("42000") && e.driver_code() == Some(1091) =>
+                    {
                         Ok(true)
                     }
                     Err(e) => Err(e),
@@ -485,8 +487,7 @@ impl Sql {
                     .await?;
                 statement.bind_value(":_index", string(regular.as_str()), ParamType::Str)?;
                 self.execute(&mut statement).await?;
-                let has_regular = statement.statement.fetch_column(0)?.is_some();
-                statement.statement.close_cursor();
+                let has_regular = statement.scalar(0)?.is_some();
                 if !has_regular && self.drop_fulltext_index_by_id(&name, &id, event).await? {
                     return Ok(true);
                 }
@@ -576,8 +577,7 @@ impl Sql {
         prepared.bind_value(1, string(collection), ParamType::Str)?;
         let row = async {
             self.execute(&mut prepared).await?;
-            let row = prepared.statement.fetch_num();
-            prepared.statement.close_cursor();
+            let row = prepared.lists().into_iter().next();
             Ok::<_, Error>(row)
         }
         .await
@@ -611,8 +611,7 @@ impl Sql {
         }
         let found = async {
             self.execute(&mut prepared).await?;
-            let found = prepared.statement.fetch_all_column(0)?;
-            prepared.statement.close_cursor();
+            let found = prepared.column(0)?;
             Ok::<_, Error>(found)
         }
         .await
@@ -714,11 +713,9 @@ impl Sql {
             ParamType::Str,
         )?;
         {
-            let mut pdo = self.connection.lock().await;
-            statement.statement.execute(&mut pdo).await?;
+            self.run(&mut statement).await?;
         }
-        let tables = statement.statement.fetch_all_column(0)?;
-        statement.statement.close_cursor();
+        let tables = statement.column(0)?;
         Ok(tables
             .iter()
             .map(|t| match t {

@@ -146,17 +146,11 @@ webp = { version = "0.3", default-features = false }
 # Object-safe async traits (utopia-database's adapters and hooks, utopia-cache's adapters).
 async-trait = "0.1"
 crc32fast = "1"
-# The PostgreSQL wire protocol and SCRAM (utopia-database's Postgres adapter,
-# which speaks libpq's simple query protocol itself to send statements as the
-# bytes PHP's PDO sends and read the transaction status), and fallible-iterator,
-# which its parsers return.
-postgres-protocol = "0.6"
-fallible-iterator = "0.2"
 flate2 = "1"
 http = "1"
-# The MariaDB/MySQL client protocol (utopia-database's MariaDB and MySQL
-# adapters: text queries as PDO sends them with emulated prepares, multi
-# results, server status and errors); pure Rust (no TLS, flate2's Rust backend).
+# The MariaDB/MySQL client (utopia-database's MariaDB and MySQL adapters:
+# server-side prepared statements, text scripts, server status and errors);
+# pure Rust (no TLS, flate2's Rust backend).
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 # Compact serde binary format for cache entries only Rust reads (utopia-cache's
 # Native codec); pure Rust, with a stable documented wire format.
@@ -177,11 +171,13 @@ tracing = "0.1"
 # Mozilla's root certificates (utopia-telemetry's OTLP transport).
 webpki-roots = "1"
 
-# The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures, the
-# dates it reads and writes, and the PostgreSQL client it snapshots schemas with.
+# The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the
+# dates it reads and writes.
 base64 = "0.22"
 time = "0.3"
-tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
+# The PostgreSQL client (utopia-database's Postgres adapter; the compat tester
+# snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
+tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"

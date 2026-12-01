@@ -348,8 +348,7 @@ impl WriteContext for SqlWriteContext<'_> {
     async fn fetch(&self, statement: Statement, event: Event) -> Result<Vec<Array>> {
         let mut prepared = self.adapter.execute_result(&statement, Some(event), "").await?;
         self.adapter.execute(&mut prepared).await?;
-        let rows = prepared.statement.fetch_all_assoc();
-        prepared.statement.close_cursor();
+        let rows = prepared.all();
         Ok(rows)
     }
 

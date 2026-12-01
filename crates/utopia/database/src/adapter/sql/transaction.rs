@@ -35,8 +35,7 @@ impl Sql {
         // `SQLite::startTransaction()`, `commitTransaction()`,
         // `rollbackTransaction()`).
         let mut prepared = self.prepare_statement(sql, None).await?;
-        let mut pdo = self.connection.lock().await;
-        prepared.statement.execute(&mut pdo).await
+        self.run(&mut prepared).await
     }
 
     /// `startTransaction()`: a transaction, or a savepoint inside one.
@@ -57,23 +56,22 @@ impl Sql {
                 // A pooled connection can report a transaction it no longer
                 // holds: the cleanup rollback is best effort.
                 let _ = if in_transaction {
-                    self.connection.lock().await.roll_back().await.map(|_| ())
+                    self.connection.lock().await.rollback().await
                 } else {
                     async {
                         let mut prepared = self.prepare_statement("ROLLBACK", None).await?;
-                        let mut pdo = self.connection.lock().await;
-                        prepared.statement.execute(&mut pdo).await.map(|_| ())
+                        self.run(&mut prepared).await.map(|_| ())
                     }
                     .await
                 };
-                self.connection.lock().await.begin_transaction().await
+                self.connection.lock().await.begin().await.map(|()| true)
             } else {
-                self.connection.lock().await.exec(&format!("SAVEPOINT transaction{depth}")).await.map(|_| true)
+                self.connection.lock().await.batch(&format!("SAVEPOINT transaction{depth}")).await.map(|_| true)
             }
         }
         .await;
         match result {
-            Err(e) if e.kind() == crate::Kind::Pdo => Err(transaction_error("Failed to start transaction: ", e)),
+            Err(e) if e.kind() == crate::Kind::Driver => Err(transaction_error("Failed to start transaction: ", e)),
             Err(e) => Err(e),
             Ok(false) => Err(Error::transaction("Failed to start transaction")),
             Ok(true) => {
@@ -113,12 +111,12 @@ impl Sql {
                 r
             };
             return result.map_err(|e| match e.kind() {
-                crate::Kind::Pdo => transaction_error("Failed to commit transaction: ", e),
+                crate::Kind::Driver => transaction_error("Failed to commit transaction: ", e),
                 _ => e,
             });
         }
-        let mut pdo = self.connection.lock().await;
-        if !pdo.in_transaction() {
+        let mut connection = self.connection.lock().await;
+        if !connection.in_transaction() {
             self.set_depth(0);
             return Err(Error::transaction(
                 "Failed to commit transaction: the connection no longer holds the transaction",
@@ -128,16 +126,12 @@ impl Sql {
             self.set_depth(depth - 1);
             return Ok(true);
         }
-        match pdo.commit().await {
-            Ok(true) => {
+        match connection.commit().await {
+            Ok(()) => {
                 self.set_depth(0);
                 Ok(true)
             }
-            Ok(false) => {
-                self.set_depth(0);
-                Err(Error::transaction("Failed to commit transaction"))
-            }
-            Err(e) if e.kind() == crate::Kind::Pdo => Err(transaction_error("Failed to commit transaction: ", e)),
+            Err(e) if e.kind() == crate::Kind::Driver => Err(transaction_error("Failed to commit transaction: ", e)),
             Err(e) => Err(e),
         }
     }
@@ -163,7 +157,7 @@ impl Sql {
                 if self.engine == Engine::Sqlite {
                     self.sqlite_statement(&statement).await?;
                 } else {
-                    self.connection.lock().await.exec(&statement).await?;
+                    self.connection.lock().await.batch(&statement).await?;
                 }
                 self.set_depth(depth - 1);
                 return Ok(true);
@@ -172,7 +166,7 @@ impl Sql {
                 self.sqlite_statement("ROLLBACK").await?;
                 true
             } else {
-                self.connection.lock().await.roll_back().await?
+                self.connection.lock().await.rollback().await.map(|()| true)?
             };
             self.set_depth(0);
             Ok(result || self.engine == Engine::Sqlite)
@@ -196,10 +190,10 @@ impl Sql {
     /// `abandonTransaction()`: rolls back what the connection still holds
     /// of a failed outermost attempt.
     pub(crate) async fn abandon_transaction(&self) {
-        let mut pdo = self.connection.lock().await;
-        if !pdo.in_transaction() {
+        let mut connection = self.connection.lock().await;
+        if !connection.in_transaction() {
             return;
         }
-        let _ = pdo.roll_back().await;
+        let _ = connection.rollback().await;
     }
 }
