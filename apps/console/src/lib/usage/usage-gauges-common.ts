@@ -80,8 +80,8 @@ interface ListUsageGaugeGroupsParams {
   aggregate?: UsageGaugeAggregate
 }
 
-/** listGauges pages one chart reads before it settles for a cut-off series. */
-const USAGE_GAUGE_MAX_PAGES = 10
+/** listGauges reads one chart keeps in flight while it reads past a page. */
+const USAGE_GAUGE_PARALLEL_READS = 4
 
 async function listUsageGaugeGroupsByMetric(
   projectId: string,
@@ -144,30 +144,49 @@ async function listUsageGaugeGroupsByMetric(
     request.aggregate = params.aggregate
   }
 
-  // The row limit counts every metric and resource, so a chart can need more
-  // than one page. It reads newest first: a full page stops partway through
-  // its oldest bucket, so keep the newer buckets and read again up to the end
-  // of that bucket. Past the page cap only the oldest end of the range is cut,
-  // and the chart's current value stays right.
-  const pageable = Boolean(params.interval) && params.limit === undefined
-  if (pageable) {
-    request.orderDir = 'desc'
-  }
-
   const result = new Map<string, Models.UsageDataPoint[]>(
     params.metrics.map((metric) => [metric, []]),
   )
 
-  for (let page = 1; ; page++) {
-    const response = scaleGaugeList(await projectSdk.usage.listGauges(request))
-    const pages = params.metrics.map(
-      (metric) =>
-        [
-          metric,
-          response.metrics?.find((entry) => entry.metric === metric)?.points ??
-            [],
-        ] as const,
-    )
+  let active = 0
+  const waiting: (() => void)[] = []
+  const read = async (startAt: string, endAt: string) => {
+    if (active < USAGE_GAUGE_PARALLEL_READS) {
+      active++
+    } else {
+      await new Promise<void>((resolve) => waiting.push(resolve))
+    }
+    try {
+      const response = scaleGaugeList(
+        await projectSdk.usage.listGauges({ ...request, startAt, endAt }),
+      )
+      return params.metrics.map(
+        (metric) =>
+          [
+            metric,
+            response.metrics?.find((entry) => entry.metric === metric)
+              ?.points ?? [],
+          ] as const,
+      )
+    } finally {
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+    }
+  }
+
+  // The row limit counts every metric and resource, so a chart can need more
+  // than one page. Each range reads newest first: a full page stops partway
+  // through its oldest bucket, so keep the newer buckets, then split what is
+  // left into windows sized from the rows a bucket held and read those.
+  const step = params.interval ? USAGE_CHART_INTERVAL_MS[params.interval] : 0
+  const pageable = step > 0 && params.limit === undefined
+  if (pageable) {
+    request.orderDir = 'desc'
+  }
+
+  const readRange = async (startAt: string, endAt: string): Promise<void> => {
+    const pages = await read(startAt, endAt)
     const rows = pages.flatMap(([, points]) => points)
     const oldestTime = rows.reduce<string | undefined>(
       (oldest, row) =>
@@ -176,30 +195,55 @@ async function listUsageGaugeGroupsByMetric(
           : oldest,
       undefined,
     )
-    const canResume =
-      pageable &&
-      page < USAGE_GAUGE_MAX_PAGES &&
-      rows.length >= limit &&
-      rows.some((row) => row.time !== oldestTime)
+    const complete = rows.filter((row) => row.time && row.time !== oldestTime)
+    const isCut =
+      pageable && oldestTime && rows.length >= limit && complete.length > 0
 
     for (const [metric, points] of pages) {
       result
         .get(metric)!
         .push(
-          ...(canResume
+          ...(isCut
             ? points.filter((point) => point.time !== oldestTime)
             : points),
         )
     }
-
-    if (!canResume || !oldestTime || !params.interval) {
-      break
+    if (!isCut || !oldestTime) {
+      return
     }
-    // `endAt` is inclusive, so stop just before the next bucket starts.
-    request.endAt = new Date(
-      Date.parse(oldestTime) + USAGE_CHART_INTERVAL_MS[params.interval] - 1,
-    ).toISOString()
+
+    // Per elapsed bucket, not per filled one: snapshots can skip buckets at a
+    // fine interval, and the windows below are measured in elapsed time.
+    const completeTimes = complete.map((row) => Date.parse(row.time!))
+    const rowsPerBucket =
+      complete.length /
+      ((Math.max(...completeTimes) - Math.min(...completeTimes)) / step + 1)
+    const bucketsPerRead = Math.max(
+      1,
+      Math.floor((limit * 0.8) / rowsPerBucket),
+    )
+    const from = Date.parse(startAt)
+    const windows: [string, string][] = []
+    for (
+      let last = Date.parse(oldestTime);
+      last + step > from;
+      last -= bucketsPerRead * step
+    ) {
+      const first = last - (bucketsPerRead - 1) * step
+      windows.push([
+        first <= from ? startAt : new Date(first).toISOString(),
+        // `endAt` is inclusive, so stop just before the next bucket starts.
+        new Date(last + step - 1).toISOString(),
+      ])
+    }
+    await Promise.all(
+      windows.map(([windowStart, windowEnd]) =>
+        readRange(windowStart, windowEnd),
+      ),
+    )
   }
+
+  await readRange(params.startAt, params.endAt)
 
   for (const points of result.values()) {
     points.sort((a, b) => Date.parse(a.time ?? '') - Date.parse(b.time ?? ''))
