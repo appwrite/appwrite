@@ -181,8 +181,10 @@ export function View({ videoId, initialData }: EmbedViewProps) {
           accentColor={options.color}
           // Members can read the timeline; visitors only get the stream.
           seekPreviews={Boolean(videoFromHook)}
-          // Stream as the JWT's user only once the JWT was accepted.
+          // Stream as the JWT's user only once the JWT was accepted. Given a
+          // JWT, the page is in an app: a refusal never turns to the Console.
           jwt={userPlayback ? jwt : null}
+          memberAccess={!jwt}
         />
       </div>
     </VideoInspectorProvider>

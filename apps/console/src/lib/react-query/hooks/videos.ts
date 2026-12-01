@@ -423,7 +423,8 @@ export function videoRenditionsQueryOptions(
  * A visitor's playback when the video document is refused: the ready HLS
  * renditions from the public master playlist. A video with no HLS output has
  * no master playlist, so its document and renditions are read as a visitor.
- * Null when both are refused.
+ * Null when both are refused. Every request goes without cookies, so no
+ * session stands in for a visitor, nor for a JWT the API refused.
  */
 export async function fetchPublicHlsPlayback(
   projectId: string,
@@ -433,7 +434,7 @@ export async function fetchPublicHlsPlayback(
     sdk.forProject(projectId).videos.getHlsManifest({ videoId }),
   )
   url.searchParams.delete('mode')
-  const response = await fetch(url, { credentials: 'include' })
+  const response = await fetch(url, { credentials: 'omit' })
   const playback = response.ok
     ? publicHlsPlayback(videoId, await response.text())
     : null
