@@ -8,6 +8,7 @@ import {
 import { sdk } from '@/lib/appwrite/sdk'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 import {
   OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   resolveUsageListOrder,
@@ -137,7 +138,7 @@ async function listUsageGaugeGroupsByMetric(
     request.aggregate = params.aggregate
   }
 
-  const response = await projectSdk.usage.listGauges(request)
+  const response = scaleGaugeList(await projectSdk.usage.listGauges(request))
   const result = new Map<string, Models.UsageDataPoint[]>()
 
   for (const metric of params.metrics) {
@@ -250,14 +251,6 @@ function mapGaugeBreakdownGroups(
         resourceType,
       }
     })
-}
-
-/** @deprecated Use mapGaugeBreakdownGroups */
-function mapGaugeResourceBreakdownGroups(
-  groups: Models.UsageDataPoint[],
-  limit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
-): UsageTopEndpoint[] {
-  return mapGaugeBreakdownGroups(groups, ['resourceId'], limit)
 }
 
 /** Latest gauge snapshot in a window (most recent by time, client-side). */

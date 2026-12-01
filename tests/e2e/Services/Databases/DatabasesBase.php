@@ -6110,6 +6110,30 @@ trait DatabasesBase
             array_column($list['body'][$resource], '$id'),
             array_column($large['body'][$resource], '$id'),
         );
+
+        $values = $documentIds;
+        while (\count($values) < APP_DATABASE_QUERY_MAX_VALUES) {
+            $values[] = Id::unique();
+        }
+        $longQuery = Query::equal('$id', $values)->toString();
+        $this->assertGreaterThan(APP_LIMIT_ARRAY_ELEMENT_SIZE, \strlen($longQuery), 'The query is longer than a listed query may be');
+
+        $long = $this->client->call(Client::METHOD_POST, $url . '/query', $headers, [
+            'queries' => [$longQuery, Query::limit(10)->toString()],
+        ]);
+
+        $this->assertSame(200, $long['headers']['status-code'], 'A posted query has no length cap');
+        $this->assertSame($list['body']['total'], $long['body']['total']);
+        $this->assertSame(
+            array_column($list['body'][$resource], '$id'),
+            array_column($long['body'][$resource], '$id'),
+        );
+
+        $longList = $this->client->call(Client::METHOD_GET, $url, $headers, [
+            'queries' => [$longQuery],
+        ]);
+
+        $this->assertSame(400, $longList['headers']['status-code'], 'A listed query keeps its length cap');
     }
 
     public function testListDocumentsTotalAcceptsBooleanStrings(): void
@@ -16387,6 +16411,45 @@ trait DatabasesBase
             $this->assertIsInt($row['total']);
             $this->assertGreaterThanOrEqual(1, $row['total']);
         }
+    }
+
+    public function testGroupByWithHavingOrOverAliases(): void
+    {
+        if (!$this->getSupportForAggregations()) {
+            $this->markTestSkipped('Adapter does not support aggregation queries');
+        }
+
+        $data = $this->setupDocuments();
+        $databaseId = $data['databaseId'];
+        $groups = fn (array $having): array => $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $data['moviesId']), array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'queries' => [
+                Query::sum('releaseYear', 'total')->toString(),
+                Query::groupBy(['releaseYear'])->toString(),
+                ...\array_map(static fn (Query $query): string => $query->toString(), $having),
+            ],
+        ]);
+
+        $all = $groups([]);
+        $this->assertSame(200, $all['headers']['status-code']);
+        $totals = \array_column($all['body'][$this->getRecordResource()], 'total', 'releaseYear');
+        $least = \min($totals);
+        $most = \max($totals);
+
+        $result = $groups([Query::having([Query::or([
+            Query::greaterThanEqual('total', $most),
+            Query::lessThanEqual('total', $least),
+        ])])]);
+
+        $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
+        $expected = \array_keys(\array_filter($totals, static fn (int $total): bool => $total === $most || $total === $least));
+        $this->assertLessThan(\count($totals), \count($expected), 'the fixture needs a group between the extremes for having to filter');
+        $actual = \array_column($result['body'][$this->getRecordResource()], 'releaseYear');
+        \sort($expected);
+        \sort($actual);
+        $this->assertSame($expected, $actual);
     }
 
     public function testDistinct(): void

@@ -217,7 +217,7 @@ The engine is the `Adapter` of the build, `utopia_async::Engine`: `Tokio` with t
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/async`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/async). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/async`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/async). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 

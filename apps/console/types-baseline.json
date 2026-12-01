@@ -1246,9 +1246,6 @@
   "src/lib/usage/usage-events-common.ts": {
     "TS2769: No overload matches this call.": 1
   },
-  "src/lib/usage/usage-gauges-common.ts": {
-    "TS6133: 'mapGaugeResourceBreakdownGroups' is declared but its value is never read.": 1
-  },
   "src/lib/usage/webhooks-usage.ts": {
     "TS2339: Property 'changePercent' does not exist on type 'UsageMetricSeriesResult'.": 2,
     "TS6133: 'getUsageChartLatestValue' is declared but its value is never read.": 1

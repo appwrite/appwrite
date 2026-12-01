@@ -42,9 +42,10 @@ utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
 utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
 utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
-utopia-validators = { path = "crates/utopia/validators", version = "0.1.0" }
+utopia-validators = { path = "crates/utopia/validators", version = "0.1.1" }
 
 # 0.16.5: #[php(sensitive(...))] (extphprs/ext-php-rs#840), which `Utopia\DSN\DSN` needs to keep
 # credentials out of exception traces, and the clone of a PHP subclass (extphprs/ext-php-rs#838).
@@ -181,6 +182,19 @@ webpki-roots = "1"
 base64 = "0.22"
 time = "0.3"
 tokio-postgres = { version = "0.7.12", features = ["with-serde_json-1"] }
+
+# HMAC for utopia-auth's JWTs and utopia-abuse's keys.
+hmac = "0.12"
+# Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
+brotli = { version = "9", default-features = false, features = ["std"] }
+
+# utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
+# num-integer, openssl) and passkeys' P-256 signatures (p256).
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+num-integer = { version = "0.1", default-features = false, features = ["std"] }
+openssl = "0.10"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 
 # No `panic = "abort"`: ext-php-rs catches a panic in a method and throws it
 # as a PHP `Error`; aborting would take the Swoole worker down instead.
