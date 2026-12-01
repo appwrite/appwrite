@@ -403,14 +403,16 @@ async fn the_write_guard_refuses_what_gets_past_the_skips() {
     assert!(platform.delete_document("keys", "k1").await.is_err());
 
     // Raw statements run below the hooks: the read-only adapter refuses
-    // the mutation and still runs the read.
+    // them, reads too (nothing says they only read), and counts them.
+    let counted = shadow.blocked(appwrite_core::shadow::Blocked::Database);
     let update = utopia_query::builder::Statement::new("UPDATE _console_keys SET name = 'Changed'", Vec::new());
     let refused = platform.mutate(&update).await.unwrap_err();
     assert!(refused.message().contains("read-only"), "{refused:?}");
     let delete = utopia_query::builder::Statement::new("DELETE FROM _console_keys", Vec::new());
     assert!(platform.mutate(&delete).await.is_err());
     let read = utopia_query::builder::Statement::new("SELECT _uid FROM _console_keys", Vec::new());
-    assert_eq!(platform.query(&read).await.unwrap().len(), 1);
+    assert!(platform.query(&read).await.is_err());
+    assert_eq!(shadow.blocked(appwrite_core::shadow::Blocked::Database), counted + 3);
 
     assert_eq!(rows(&platform_db, &project_db).await, before);
     assert!(shadow.blocked(appwrite_core::shadow::Blocked::Database) >= 3);

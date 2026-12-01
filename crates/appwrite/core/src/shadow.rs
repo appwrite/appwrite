@@ -11,8 +11,7 @@
 //!
 //! * every database is read-only at the SQL adapter
 //!   (`Database::set_read_only`): it refuses any statement no read event
-//!   labels before it runs, raw mutations and statements run as written
-//!   included;
+//!   labels before it runs, raw statements included, and reports each;
 //! * [`WriteGuard`], on every database, counts and logs what it refuses: a
 //!   statement of a write event, and any write that reached the adapter;
 //! * [`ReadOnlyCache`], under every cache: loads only, and never asks Redis
@@ -117,6 +116,16 @@ pub struct WriteGuard {
 impl WriteGuard {
     pub fn new(shadow: Arc<Shadow>) -> Self {
         Self { shadow }
+    }
+
+    /// What the read-only adapter calls for each statement it refuses that
+    /// no hook saw (a raw statement, an event-less write): it is counted and
+    /// logged as the hooks' refusals are.
+    pub fn refused(&self) -> utopia_database::adapter::Refused {
+        let shadow = self.shadow.clone();
+        Arc::new(move |event: Option<Event>| {
+            shadow.block(Blocked::Database, event.map_or("raw statement", Event::as_str));
+        })
     }
 
     fn refuse(&self, what: &str) -> utopia_database::Error {

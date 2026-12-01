@@ -1,13 +1,14 @@
-//! A read-only adapter (`Adapter::set_read_only`, Rust only): reads run,
-//! and every statement that does not read is refused before it runs,
-//! including raw mutations, which no hook sees.
+//! A read-only adapter (`Adapter::set_read_only`, Rust only): document
+//! reads run, and every other statement is refused before it runs and
+//! reported, raw statements included, which no hook sees.
 
 #![cfg(feature = "sqlite")]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::event::Event;
 use utopia_database::{Attribute, Authorization, Collection, Database, Document, PermissionType, Value};
 use utopia_query::builder::Statement;
 
@@ -43,11 +44,15 @@ fn refused(error: utopia_database::Error) {
 #[utopia_async::test]
 async fn a_read_only_database_reads_and_refuses_every_write() {
     let db = database().await;
-    db.set_read_only(true);
+    let reported: Arc<Mutex<Vec<Option<Event>>>> = Arc::default();
+    let report = reported.clone();
+    db.set_read_only(Some(Arc::new(move |event| report.lock().unwrap().push(event))));
 
     assert_eq!(db.find("items", vec![], PermissionType::Read).await.unwrap().len(), 1);
     assert!(!db.get_document("items", "i1", vec![], false).await.unwrap().is_empty());
-    assert_eq!(db.query(&Statement::new("SELECT _uid FROM ns_items", Vec::new())).await.unwrap().len(), 1);
+    assert!(reported.lock().unwrap().is_empty());
+    // A raw query is SQL as its caller wrote it: nothing says it only reads.
+    refused(db.query(&Statement::new("SELECT _uid FROM ns_items", Vec::new())).await.unwrap_err());
 
     let mut updates = Document::default();
     updates.put("name", Value::from("changed"));
@@ -58,8 +63,13 @@ async fn a_read_only_database_reads_and_refuses_every_write() {
     refused(db.delete_document("items", "i1").await.unwrap_err());
     refused(db.mutate(&Statement::new("UPDATE ns_items SET name = 'changed'", Vec::new())).await.unwrap_err());
     refused(db.mutate(&Statement::new("DELETE FROM ns_items", Vec::new())).await.unwrap_err());
+    let reported = reported.lock().unwrap().clone();
+    assert_eq!(reported.len(), 6, "{reported:?}");
+    assert_eq!(reported[0], None);
+    assert!(reported[1..4].iter().all(|e| e.is_some_and(|e| !e.reads())), "{reported:?}");
+    assert_eq!(&reported[4..], &[None, None]);
 
-    db.set_read_only(false);
+    db.set_read_only(None);
     let items = db.find("items", vec![], PermissionType::Read).await.unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].get("name"), Some(&Value::from("first")));
