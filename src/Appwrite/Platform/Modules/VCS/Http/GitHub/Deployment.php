@@ -734,7 +734,7 @@ trait Deployment
      * branch or path outside the triggers cannot turn its failed build into a
      * passing check. On providers whose deliveries are signed with the one
      * instance-wide secret it is also only written once the provider reports
-     * the commit as the branch head, the same proof a build needs, so a forged
+     * the commit as the head of the branch or pull request, so a forged
      * delivery cannot mark an arbitrary commit as passing.
      *
      * @param array<string, string|null> $heads branch heads already looked up for this delivery
@@ -759,18 +759,28 @@ trait Deployment
             $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
             $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
 
-            if (empty($providerPullRequestId) && !\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $vcs->getSupportedWebhookScopes(), true)) {
-                $key = "{$owner}/{$repositoryName}/{$providerBranch}";
-                if (!\array_key_exists($key, $heads)) {
-                    try {
-                        $heads[$key] = $vcs->getLatestCommit($owner, $repositoryName, $providerBranch)['commitHash'] ?? '';
-                    } catch (RepositoryNotFound) {
-                        $heads[$key] = null;
+            if (!\in_array(Git::WEBHOOK_SCOPE_INSTALLATION, $vcs->getSupportedWebhookScopes(), true)) {
+                // A forged delivery can name any pull request too, so a pull
+                // request event needs the provider to report the commit as its head
+                if (!empty($providerPullRequestId)) {
+                    $pullRequest = $vcs->getPullRequest($owner, $repositoryName, (int) $providerPullRequestId);
+                    $head = \is_array($pullRequest['head'] ?? null) ? $pullRequest['head'] : [];
+                    if (($head['sha'] ?? '') !== $providerCommitHash) {
+                        return;
                     }
-                }
+                } else {
+                    $key = "{$owner}/{$repositoryName}/{$providerBranch}";
+                    if (!\array_key_exists($key, $heads)) {
+                        try {
+                            $heads[$key] = $vcs->getLatestCommit($owner, $repositoryName, $providerBranch)['commitHash'] ?? '';
+                        } catch (RepositoryNotFound) {
+                            $heads[$key] = null;
+                        }
+                    }
 
-                if ($heads[$key] !== $providerCommitHash) {
-                    return;
+                    if ($heads[$key] !== $providerCommitHash) {
+                        return;
+                    }
                 }
             }
 
