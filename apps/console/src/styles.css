@@ -27,6 +27,15 @@ code {
     source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
 
+/*
+ * The trailing "_" on brand headings. It is drawn by CSS, so crawlers, screen
+ * readers and copied text read the heading without it.
+ */
+.heading-cursor::after {
+  content: '_';
+  color: var(--brand-cta);
+}
+
 /* LTR-only UI enclaves (code, loader logo) when the page is RTL. */
 .force-ltr {
   direction: ltr;
@@ -2040,6 +2049,11 @@ html[data-init-ticket-video-capturing] [data-init-ticket-export-control] * {
   animation-play-state: running !important;
 }
 
+/* Radix unmounts drawers and popovers on animationend, so a paused exit never closes them */
+html[data-init-ticket-video-capturing] [data-state] {
+  animation-play-state: running !important;
+}
+
 /* Campaign landing pages (/secret/*): brand stamps, and redaction bars that lift on scroll. */
 @keyframes secret-stamp {
   0% {
@@ -3555,6 +3569,19 @@ pre.prism-code .token-line > span {
  * `.init5-light-halo` child for a soft glow that follows the comet around the
  * rounded edge. Reduced motion keeps the arc still.
  */
+/*
+ * Looping Init 5 light scrolled off screen (see `useInitOffscreenLoops`): stop
+ * repainting it. It resumes where it stopped.
+ */
+[data-init-offscreen],
+[data-init-offscreen]::before,
+[data-init-offscreen]::after,
+[data-init-offscreen] *,
+[data-init-offscreen] *::before,
+[data-init-offscreen] *::after {
+  animation-play-state: paused !important;
+}
+
 @property --init5-trail-angle {
   syntax: '<angle>';
   inherits: false;

@@ -2332,6 +2332,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             label: 'Deploy manually',
             href: '/docs/products/sites/deploy-manually',
           },
+          {
+            label: 'Migrate from Vercel',
+            href: '/docs/products/sites/migrations/vercel',
+          },
         ],
       },
       {
@@ -2764,6 +2768,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Terminal',
             href: '/docs/tooling/command-line/terminal',
+          },
+          {
+            label: 'Zero',
+            href: '/docs/tooling/command-line/zero',
           },
         ],
       },
