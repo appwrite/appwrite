@@ -32,12 +32,67 @@ mod nats;
 mod provision;
 mod redis;
 
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context};
+use futures_util::FutureExt;
+use futures_util::future::{Fuse, FusedFuture};
 use futures_util::stream::BoxStream;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
+
+/// How long [`Worker::run`] and [`Worker::run_batch`] pause after a broker pull fails before
+/// retrying. The client reconnects by itself; this keeps a dead server from spinning.
+pub(crate) const RETRY_WAIT: Duration = Duration::from_secs(1);
+
+/// Runs `step` repeatedly until `stop` completes, reporting each `Err` to `on_error` and pausing
+/// `wait` between failures (exiting immediately if `stop` completes during a failed run or the
+/// pause).
+pub(crate) async fn retry_until<S: Future>(
+    stop: S,
+    wait: Duration,
+    mut on_error: impl FnMut(Error),
+    mut step: impl AsyncFnMut(Pin<&mut Fuse<S>>) -> Result<()>,
+) {
+    let mut stop = std::pin::pin!(stop.fuse());
+    while !stop.is_terminated() {
+        match step(stop.as_mut()).await {
+            Ok(()) => break,
+            Err(error) => {
+                on_error(error);
+                if stop.is_terminated() {
+                    break;
+                }
+                tokio::select! {
+                    _ = stop.as_mut() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+        }
+    }
+}
+
+/// Installs the process shutdown signal handlers (`SIGTERM` on Unix and `SIGINT` / Ctrl-C) and
+/// returns a future that completes when either signal arrives.
+///
+/// Must be called inside a Tokio runtime. The `SIGTERM` handler is registered before this function
+/// returns so a signal sent right after startup is not missed; awaiting the returned future waits
+/// for the signal.
+#[cfg(feature = "signal")]
+pub fn shutdown() -> std::io::Result<impl Future<Output = ()>> {
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    Ok(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
 
 pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
@@ -339,5 +394,88 @@ mod tests {
         let source = error.source().expect("deeper distinct cause should be exposed");
         assert_eq!(source.to_string(), "cert expired");
         assert!(source.source().is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_until_retries_errors_until_step_finishes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        super::retry_until(
+            std::future::pending::<()>(),
+            std::time::Duration::from_millis(5),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                if attempt < 2 { Err(Error::Dsn(format!("boom {attempt}"))) } else { Ok(()) }
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(errors, ["invalid queue DSN: boom 0", "invalid queue DSN: boom 1"]);
+    }
+
+    #[tokio::test]
+    async fn retry_until_stops_immediately_during_backoff_pause() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let _ = tx.send(());
+        });
+
+        super::retry_until(
+            async move {
+                let _ = rx.await;
+            },
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn retry_until_does_not_sleep_when_stop_fired_during_failed_step() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+
+        super::retry_until(
+            std::future::ready(()),
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                stop.await;
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[cfg(feature = "signal")]
+    #[tokio::test]
+    async fn shutdown_installs_signal_handlers_inside_runtime() {
+        let _stop = super::shutdown().expect("shutdown signal handlers should install");
     }
 }
