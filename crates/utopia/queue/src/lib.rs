@@ -67,13 +67,26 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            // Display already prints the wrapped error, so delegate to its source to avoid
-            // duplicating the outer message when a reporter walks the source chain.
-            Error::Nats(error) => error.source(),
-            Error::Redis(error) => error.source(),
+            // Display already prints the wrapped error, so skip its immediate message and any
+            // source that repeats it (e.g. redis::RedisError's IO wrapper), returning the first
+            // deeper cause that adds new context.
+            Error::Nats(error) => distinct_source(&**error),
+            Error::Redis(error) => distinct_source(error),
             Error::Dsn(_) | Error::Lost => None,
         }
     }
+}
+
+fn distinct_source<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a (dyn std::error::Error + 'static)> {
+    let message = error.to_string();
+    let mut source = error.source();
+    while let Some(inner) = source {
+        if inner.to_string() != message {
+            return Some(inner);
+        }
+        source = inner.source();
+    }
+    None
 }
 
 impl From<::redis::RedisError> for Error {
@@ -307,15 +320,24 @@ mod tests {
     }
 
     #[test]
-    fn redis_error_delegates_source_without_adding_extra_hop() {
+    fn redis_io_error_does_not_repeat_its_message_as_source() {
         let root = std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out");
         let error = Error::from(::redis::RedisError::from(root));
 
         assert_eq!(error.to_string(), "Redis: timed out");
-        // Delegates directly to RedisError::source() rather than returning the RedisError itself.
-        let source = error.source().expect("underlying RedisError source should be exposed");
-        assert!(!source.is::<::redis::RedisError>());
-        assert_eq!(source.to_string(), "timed out");
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_preserves_deeper_distinct_source() {
+        let leaf = Wrapped { message: "cert expired", source: None };
+        let outer = Wrapped { message: "tls failed", source: Some(Box::new(leaf)) };
+        let io = std::io::Error::other(outer);
+        let error = Error::from(::redis::RedisError::from(io));
+
+        assert_eq!(error.to_string(), "Redis: tls failed");
+        let source = error.source().expect("deeper distinct cause should be exposed");
+        assert_eq!(source.to_string(), "cert expired");
         assert!(source.source().is_none());
     }
 }
