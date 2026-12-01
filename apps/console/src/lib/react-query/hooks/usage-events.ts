@@ -12,6 +12,7 @@ import {
 } from '@tanstack/react-query'
 import { useMemo } from 'react'
 import type { DateRange } from 'react-day-picker'
+import { fetchProjectAlertsFiredOverview } from '@/lib/usage/alerts-usage'
 import {
   fetchProjectBandwidthOverview,
   type ProjectBandwidthOverview,
@@ -627,6 +628,36 @@ export function functionExecutionsForFunctionChartQueryOptions(
       ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && functionId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/** Alerts the project's monitors fired, for the chart above the alerts feed. */
+export function useProjectAlertsFiredChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange)
+
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'alerts-fired',
+      'chart',
+      'project',
+      projectId,
+      rangeKeyPart,
+      interval,
+    ],
+    queryFn: () =>
+      fetchProjectAlertsFiredOverview(projectId!, getBounds(), interval),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
   })
 }
 
