@@ -15,6 +15,22 @@ trait WebhooksBase
 {
     use Async;
 
+    /**
+     * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
+     * signature over "timestamp.body".
+     */
+    protected function assertSignature256(array $webhook, string $signatureKey): void
+    {
+        $timestamp = $webhook['headers']['X-Appwrite-Webhook-Timestamp'] ?? '';
+
+        $this->assertTrue(\ctype_digit($timestamp));
+        $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
+        $this->assertSame(
+            'sha256=' . \hash_hmac('sha256', $timestamp . '.' . $webhook['body'], $signatureKey),
+            $webhook['headers']['X-Appwrite-Webhook-Signature-256'] ?? ''
+        );
+    }
+
     public function testTablesDBRows(): void
     {
         // Test for SUCCESS: row writes deliver TablesDB events and legacy aliases.
@@ -1062,6 +1078,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $originalSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $originalSecret);
         }, 15000, 500);
 
         // Step 2: Rotate the secret to a known custom value
@@ -1101,6 +1118,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $newSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $newSecret);
         }, 15000, 500);
 
         // Cleanup
@@ -1157,6 +1175,7 @@ trait WebhooksBase
             $url = $delivery['url'];
             $signatureExpected = base64_encode(hash_hmac('sha1', $url . $payload, $customSecret, true));
             $this->assertEquals($signatureExpected, $delivery['headers']['X-Appwrite-Webhook-Signature']);
+            $this->assertSignature256($delivery, $customSecret);
         }, 15000, 500);
 
         // Cleanup

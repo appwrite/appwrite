@@ -64,6 +64,22 @@ trait WebhooksBase
     }
 
     /**
+     * Asserts the delivery carries a fresh timestamp and a valid HMAC-SHA256
+     * signature over "timestamp.body".
+     */
+    protected function assertSignature256(array $webhook, string $signatureKey): void
+    {
+        $timestamp = $webhook['headers']['X-Appwrite-Webhook-Timestamp'] ?? '';
+
+        $this->assertTrue(\ctype_digit($timestamp));
+        $this->assertLessThanOrEqual(300, \abs(\time() - (int) $timestamp));
+        $this->assertSame(
+            'sha256=' . \hash_hmac('sha256', $timestamp . '.' . $webhook['body'], $signatureKey),
+            $webhook['headers']['X-Appwrite-Webhook-Signature-256'] ?? ''
+        );
+    }
+
+    /**
      * Creates a database and collection with proper attributes for document operations.
      *
      * @return array Array containing 'databaseId' and 'actorsId'
