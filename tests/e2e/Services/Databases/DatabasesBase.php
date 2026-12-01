@@ -16426,7 +16426,7 @@ trait DatabasesBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()), [
             'queries' => [
-                Query::count('*', 'total')->toString(),
+                Query::sum('releaseYear', 'total')->toString(),
                 Query::groupBy(['releaseYear'])->toString(),
                 ...\array_map(static fn (Query $query): string => $query->toString(), $having),
             ],
@@ -16445,6 +16445,7 @@ trait DatabasesBase
 
         $this->assertSame(200, $result['headers']['status-code'], $result['body']['message'] ?? '');
         $expected = \array_keys(\array_filter($totals, static fn (int $total): bool => $total === $most || $total === $least));
+        $this->assertLessThan(\count($totals), \count($expected), 'the fixture needs a group between the extremes for having to filter');
         $actual = \array_column($result['body'][$this->getRecordResource()], 'releaseYear');
         \sort($expected);
         \sort($actual);
