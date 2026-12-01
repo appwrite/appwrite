@@ -376,7 +376,7 @@ $platforms = [
             [
                 'key' => 'php',
                 'name' => 'PHP',
-                'version' => '32.8.0',
+                'version' => '32.9.0',
                 'url' => 'https://github.com/appwrite/sdk-for-php',
                 'package' => 'https://packagist.org/packages/appwrite/appwrite',
                 'enabled' => true,
@@ -395,7 +395,7 @@ $platforms = [
             [
                 'key' => 'python',
                 'name' => 'Python',
-                'version' => '28.4.0',
+                'version' => '28.5.0',
                 'url' => 'https://github.com/appwrite/sdk-for-python',
                 'package' => 'https://pypi.org/project/appwrite/',
                 'enabled' => true,
@@ -414,7 +414,7 @@ $platforms = [
             [
                 'key' => 'ruby',
                 'name' => 'Ruby',
-                'version' => '30.7.0',
+                'version' => '30.8.0',
                 'url' => 'https://github.com/appwrite/sdk-for-ruby',
                 'package' => 'https://rubygems.org/gems/appwrite',
                 'enabled' => true,
@@ -471,7 +471,7 @@ $platforms = [
             [
                 'key' => 'dart',
                 'name' => 'Dart',
-                'version' => '31.7.0',
+                'version' => '31.8.0',
                 'url' => 'https://github.com/appwrite/sdk-for-dart',
                 'package' => 'https://pub.dev/packages/dart_appwrite',
                 'enabled' => true,
@@ -533,7 +533,7 @@ $platforms = [
             [
                 'key' => 'rust',
                 'name' => 'Rust',
-                'version' => '0.28.0',
+                'version' => '0.29.0',
                 'url' => 'https://github.com/appwrite/sdk-for-rust',
                 'package' => 'https://crates.io/crates/appwrite',
                 'enabled' => true,
