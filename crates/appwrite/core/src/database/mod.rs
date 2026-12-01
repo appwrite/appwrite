@@ -193,7 +193,7 @@ mod tests {
                 1,
                 || async {
                     Ok::<_, utopia_database::Error>(Pooled::new(
-                        Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await?,
+                        Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await?,
                     ))
                 },
                 1.0,

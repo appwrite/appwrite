@@ -8,6 +8,7 @@ use utopia_cache::Cache;
 use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::Adapter;
 use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::driver::Config as DriverConfig;
 use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
@@ -130,31 +131,32 @@ fn engine_of(scheme: &str) -> Option<Engine> {
     }
 }
 
-/// The PDO DSN `app/init/registers.php` opens a database pool's connections with.
-fn pdo_dsn(dsn: &DatabaseDsn, engine: Engine) -> String {
-    match engine {
-        Engine::MariaDb | Engine::MySql => {
-            format!("mysql:host={};port={};dbname={};charset=utf8mb4", dsn.host, dsn.port, dsn.database)
-        }
-        _ => format!("pgsql:host={};port={};dbname={};connect_timeout=3", dsn.host, dsn.port, dsn.database),
-    }
+/// How a database pool's connections reach `dsn`: the server, credentials and database
+/// `app/init/registers.php` opens its PDO connections with (utf8mb4 on MariaDB and MySQL, a
+/// 3-second connect timeout), as the drivers' own config.
+fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
+    let config = match engine {
+        Engine::MariaDb | Engine::MySql => DriverConfig::mysql(&dsn.host, dsn.port),
+        _ => DriverConfig::postgres(&dsn.host, dsn.port),
+    };
+    config.user(&dsn.user).password(&dsn.password).database(&dsn.database)
 }
 
 /// A pool of `size` connections to `dsn` (opened as they are needed), as
 /// `app/init/registers.php` builds a `database` pool: the engine's adapter over
-/// [`pdo_dsn`], on the DSN's database. Waits up to 30 seconds for the server,
+/// [`driver_config`], on the DSN's database. Waits up to 30 seconds for the server,
 /// then answers ahead what every connection answers alike ([`Pool::warm`]).
 async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Connections, BootError> {
-    let pdo = pdo_dsn(dsn, engine);
-    let (user, password, database) = (dsn.user.clone(), dsn.password.clone(), dsn.database.clone());
+    let config = driver_config(dsn, engine);
+    let database = dsn.database.clone();
     let pool = utopia_pools::Pool::new(
         utopia_pools::Channel::new(),
         &format!("database_{}", dsn.name),
         size.max(1),
         move || {
-            let (pdo, user, password, database) = (pdo.clone(), user.clone(), password.clone(), database.clone());
+            let (config, database) = (config.clone(), database.clone());
             async move {
-                let adapter = Sql::connect(engine, &pdo, Some(&user), Some(&password)).await?;
+                let adapter = Sql::connect(engine, config).await?;
                 adapter.set_database(&database);
                 Ok::<_, utopia_database::Error>(Pooled::new(adapter))
             }
@@ -193,23 +195,23 @@ mod tests {
     }
 
     #[test]
-    fn each_scheme_opens_the_adapter_and_pdo_dsn_php_opens() {
+    fn each_scheme_opens_the_adapter_and_server_php_opens() {
         assert!(matches!(engine_of("mariadb"), Some(Engine::MariaDb)));
         assert!(matches!(engine_of("mysql"), Some(Engine::MySql)));
         assert!(matches!(engine_of("postgresql"), Some(Engine::Postgres)));
         assert!(matches!(engine_of("postgres"), Some(Engine::Postgres)));
         assert!(engine_of("mongodb").is_none());
+
+        let mariadb = driver_config(&dsn("mariadb", 3306), Engine::MariaDb);
+        assert_eq!(mariadb, DriverConfig::mysql("db", 3306).user("user").password("password").database("appwrite"));
+        assert_eq!(mariadb.timeout, Duration::from_secs(3));
         assert_eq!(
-            pdo_dsn(&dsn("mariadb", 3306), Engine::MariaDb),
-            "mysql:host=db;port=3306;dbname=appwrite;charset=utf8mb4"
+            driver_config(&dsn("mysql", 3307), Engine::MySql),
+            DriverConfig::mysql("db", 3307).user("user").password("password").database("appwrite")
         );
         assert_eq!(
-            pdo_dsn(&dsn("mysql", 3307), Engine::MySql),
-            "mysql:host=db;port=3307;dbname=appwrite;charset=utf8mb4"
-        );
-        assert_eq!(
-            pdo_dsn(&dsn("postgresql", 5432), Engine::Postgres),
-            "pgsql:host=db;port=5432;dbname=appwrite;connect_timeout=3"
+            driver_config(&dsn("postgresql", 5432), Engine::Postgres),
+            DriverConfig::postgres("db", 5432).user("user").password("password").database("appwrite")
         );
     }
 }
