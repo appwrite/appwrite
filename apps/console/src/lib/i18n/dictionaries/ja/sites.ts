@@ -662,6 +662,13 @@ export const jaSitesDictionary: Record<string, string> = {
   'Production domains only. Preview deployments are not tracked.':
     '本番ドメインのみが対象です。プレビューデプロイは計測されません。',
   'Failed to enable analytics': 'アナリティクスを有効化できませんでした',
+  'Creates a property for this site and adds the tracker to its production pages.':
+    'このサイト用のプロパティを作成し、本番ドメインのページにトラッカーを追加します。',
+  'Pageviews and events are billed as analytics usage.':
+    'ページビューとイベントはアナリティクスの使用量として課金されます。',
+  "You don't have permission to enable analytics on this site.":
+    'このサイトでアナリティクスを有効化する権限がありません。',
+  'Analytics enabled': 'アナリティクスを有効化しました',
 
   // Preview domain settings card (sites and functions)
   'Preview domain': 'プレビュードメイン',

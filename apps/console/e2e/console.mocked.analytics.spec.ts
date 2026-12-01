@@ -1393,6 +1393,84 @@ test.describe('analytics property (mocked API)', () => {
     expect(mock.siteAnalytics).toHaveLength(1)
     await attachScreenshot(page, 'site-settings-analytics-limit')
   })
+
+  /** The site Overview's Analytics card (the site has no domain to match). */
+  async function openSiteOverviewCard(page: Page) {
+    await page.goto(`/projects/${PROJECT_ID}/sites/${SITE_ID}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const card = page
+      .locator('div.rounded-xl')
+      .filter({
+        has: page.getByRole('heading', { name: 'Analytics', exact: true }),
+      })
+    await expect(card).toContainText('Not tracking this site yet', {
+      timeout: 30_000,
+    })
+    return card
+  }
+
+  test('enables analytics from the site Overview card', async ({ page }) => {
+    const mock = await mockAppwriteApi(page)
+    const card = await openSiteOverviewCard(page)
+
+    await expect(card).toContainText('billed as analytics usage')
+    await card.getByRole('button', { name: 'Enable analytics' }).click()
+
+    await expect(page.getByText('Analytics enabled')).toBeVisible()
+    expect(mock.siteAnalytics.map((patch) => patch.postDataJSON())).toEqual([
+      { enabled: true },
+    ])
+    // Same call as the Settings switch: no wizard, and the card now shows
+    // the property the switch linked, with the tracker already injected.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/sites/${SITE_ID}$`),
+    )
+    await expect(
+      card.getByRole('link', { name: 'View analytics' }),
+    ).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/analytics/${PROPERTY_ID}`,
+    )
+    await expect(card).toContainText('Acme site · Last 24 hours')
+    await expect(
+      card.getByRole('button', { name: 'Install tracking' }),
+    ).toHaveCount(0)
+    await attachScreenshot(page, 'site-overview-analytics-enabled')
+  })
+
+  test('keeps the site Overview card unlinked when enabling fails', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, { propertyLimitReached: true })
+    const card = await openSiteOverviewCard(page)
+    const enable = card.getByRole('button', { name: 'Enable analytics' })
+
+    await enable.click()
+
+    await expect(
+      page.getByText('You have reached the limit for analytics properties'),
+    ).toBeVisible()
+    await expect(enable).toBeEnabled()
+    await expect(card).toContainText('Not tracking this site yet')
+    expect(mock.siteAnalytics).toHaveLength(1)
+  })
+
+  test('blocks Enable analytics on the site Overview card at the plan limit', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, { planPropertyLimit: 1 })
+    const card = await openSiteOverviewCard(page)
+
+    await expect(
+      card.getByRole('button', { name: 'Enable analytics' }),
+    ).toBeDisabled()
+    await expect(card).toContainText(
+      'Your current plan includes up to 1 analytics property per project.',
+    )
+    expect(mock.siteAnalytics).toHaveLength(0)
+    await attachScreenshot(page, 'site-overview-analytics-limit')
+  })
 })
 
 test.describe('auth user analytics (mocked API)', () => {
