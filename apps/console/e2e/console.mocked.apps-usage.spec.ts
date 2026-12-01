@@ -100,15 +100,22 @@ type GaugeRequest = {
   metrics: string[]
   startAt: string
   endAt: string
+  orderDir: string | undefined
   resourceIds: string[]
   /** Bucket times the response held. */
   times: string[]
 }
 
+type MockOptions = {
+  /** Scales the current bucket, so a stale chart shows. */
+  newestFactor?: number
+  /** From the n-th apps.users read on, every gauge read answers 429. */
+  failFrom?: number
+}
+
 /**
  * Answers listGauges the way the API does: one row per app and bucket, in
  * `orderDir` time order, at most `limit` rows across every requested metric.
- * `newestFactor` scales the current bucket, so a stale chart shows.
  */
 function gaugeRows(
   url: URL,
@@ -171,6 +178,7 @@ function gaugeRows(
       metrics,
       startAt: param('startAt')[0]!,
       endAt: param('endAt')[0]!,
+      orderDir: param('orderDir')[0],
       resourceIds,
       times: [...new Set(page.map((row) => String(row.point.time)))],
     } satisfies GaugeRequest,
@@ -203,9 +211,10 @@ function corsHeaders(route: Route): Record<string, string> {
 async function mockAppwriteApi(
   page: Page,
   apps: readonly AppInstalls[],
-  newestFactor = 1,
+  { newestFactor = 1, failFrom }: MockOptions = {},
 ) {
   const gaugeRequests: GaugeRequest[] = []
+  let userReads = 0
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
   await page.route('**/*', async (route) => {
@@ -228,6 +237,15 @@ async function mockAppwriteApi(
     if (apiPath === '/usage/gauges') {
       const gauges = gaugeRows(url, apps, newestFactor)
       gaugeRequests.push(gauges.request)
+      if (gauges.request.metrics.includes('apps.users')) userReads++
+      if (failFrom && userReads >= failFrom) {
+        return json(429, {
+          message: 'Rate limit for the current endpoint has been exceeded.',
+          code: 429,
+          type: 'general_rate_limit_exceeded',
+          version: '',
+        })
+      }
       return json(200, gauges.body)
     }
     if (apiPath === '/usage/events')
@@ -370,7 +388,9 @@ test.describe('apps usage (mocked API)', () => {
   test('reads every hour when a day needs many pages', async ({ page }) => {
     // 2,000 apps fit two hourly buckets per page, so a day takes a dozen
     // reads. The newest hour doubles, so a stale value would read 6K.
-    const gaugeRequests = await mockAppwriteApi(page, apps(2000), 2)
+    const gaugeRequests = await mockAppwriteApi(page, apps(2000), {
+      newestFactor: 2,
+    })
     await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
       waitUntil: 'domcontentloaded',
     })
@@ -392,6 +412,97 @@ test.describe('apps usage (mocked API)', () => {
     expect(current.some((request) => request.times.includes(firstHour))).toBe(
       true,
     )
+  })
+
+  test('reads the previous day as one page', async ({ page }) => {
+    // The previous day is all factor 1, so the change shows only if its
+    // newest hour came back whole from that one page.
+    const gaugeRequests = await mockAppwriteApi(page, apps(2000), {
+      newestFactor: 2,
+    })
+    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(cardHeader(page, 'Installs')).toContainText(
+      /^Installs12K\D.*\+100%/,
+      { timeout: 30_000 },
+    )
+    const users = gaugeRequests.filter((request) =>
+      request.metrics.includes('apps.users'),
+    )
+    const previous = users.filter(
+      (request) => Date.parse(request.endAt) <= Date.parse(users[0]!.startAt),
+    )
+    expect(previous).toHaveLength(1)
+    expect(previous[0]!.orderDir).toBe('desc')
+  })
+
+  test('shows too much data when a chart needs more reads than it may send', async ({
+    page,
+  }) => {
+    // 4,000 apps leave one whole hour per page, so a day needs 24 reads.
+    const gaugeRequests = await mockAppwriteApi(page, apps(4000))
+    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByText('Too much data for this interval')).toBeVisible(
+      {
+        timeout: 30_000,
+      },
+    )
+    await expect(
+      page.getByText('Choose a coarser interval or a shorter date range.'),
+    ).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    for (const metric of ['apps.users', 'apps.installations']) {
+      expect(
+        gaugeRequests.filter((request) => request.metrics.includes(metric)),
+      ).toHaveLength(1)
+    }
+  })
+
+  test('refuses an hour with more rows than one read returns', async ({
+    page,
+  }) => {
+    const gaugeRequests = await mockAppwriteApi(page, apps(6000))
+    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByText('Too many resources to chart')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+    // No partial sum: the card keeps its empty total.
+    await expect(cardHeader(page, 'Installs')).toContainText(/^Installs0\D/)
+    expect(
+      gaugeRequests.filter((request) => request.metrics.includes('apps.users')),
+    ).toHaveLength(1)
+  })
+
+  test('stops reading after a rate limit', async ({ page }) => {
+    // Without the limit this chart takes 13 users reads.
+    const gaugeRequests = await mockAppwriteApi(page, apps(2000), {
+      failFrom: 3,
+    })
+    await page.goto(`/projects/${PROJECT_ID}/usage/apps`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    // The limit is per project, so the Apps count read after it fails too.
+    await expect(page.getByText('Too many usage requests').first()).toBeVisible(
+      { timeout: 30_000 },
+    )
+    await expect(
+      page.getByRole('button', { name: 'Try again' }).first(),
+    ).toBeVisible()
+    // The failing read and the reads already in flight, never the queue.
+    expect(
+      gaugeRequests.filter((request) => request.metrics.includes('apps.users'))
+        .length,
+    ).toBeLessThanOrEqual(2 + 4)
   })
 
   test("shows only its own app's installs in the app drawer", async ({
