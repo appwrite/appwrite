@@ -99,7 +99,7 @@ trait MonitorsBase
                 Query::equal('resourceType', ['bucket'])->toString(),
                 Query::equal('resourceId', ['anything'])->toString(),
             ], "not recorded for resource type 'bucket'"],
-            'unknown metric' => [[Query::greaterThan('functions.executions', 1)->toString()], 'which is not a metric'],
+            'unknown metric' => [[Query::greaterThan('functions.builds', 1)->toString()], 'which is not a metric'],
             'no comparison' => [[Query::equal('resourceType', ['bucket'])->toString()], 'needs one rule comparing a metric'],
             'two comparisons' => [[Query::greaterThan('files.storage', 1)->toString(), Query::lessThan('files.storage', 9)->toString()], 'one metric comparison'],
             'unsupported method' => [[Query::between('files.storage', 1, 2)->toString()], "uses 'between'"],

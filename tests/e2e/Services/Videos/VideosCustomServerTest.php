@@ -556,6 +556,7 @@ final class VideosCustomServerTest extends Scope
         $this->assertSame(0, (int) ($response['body']['width'] ?? 0));
         $this->assertSame('pending', $response['body']['timelineStatus']);
         $this->assertSame('', $response['body']['timelineError']);
+        $this->assertSame([], $response['body']['renditions'] ?? null);
 
         $videoId = 'video-' . \uniqid();
         $custom = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
@@ -632,6 +633,35 @@ final class VideosCustomServerTest extends Scope
 
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals($videoId, $response['body']['$id']);
+        $this->assertSame([], $response['body']['renditions'] ?? null);
+    }
+
+    /**
+     * Ready renditions are nested on the video for get, list, and update.
+     */
+    public function testVideoIncludesReadyRenditions(): void
+    {
+        $videoId = $this->createVideo();
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
+
+        $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+        $this->assertEquals(200, $get['headers']['status-code']);
+        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
+        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
+
+        $list = $this->client->call(Client::METHOD_GET, '/videos', $this->headers(), [
+            'queries' => [Query::equal('$id', [$videoId])->toString()],
+        ]);
+        $this->assertEquals(200, $list['headers']['status-code']);
+        $listed = $list['body']['videos'][0] ?? [];
+        $this->assertSame($videoId, $listed['$id'] ?? null);
+        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+
+        $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), [
+            'name' => 'with-renditions-' . Id::unique(),
+        ]);
+        $this->assertEquals(200, $update['headers']['status-code']);
+        $this->assertContains($renditionId, \array_column($update['body']['renditions'] ?? [], '$id'));
     }
 
     public function testGetVideoNotFound(): void
@@ -811,6 +841,49 @@ final class VideosCustomServerTest extends Scope
         );
         $this->assertEquals(200, $thumbnail['headers']['status-code']);
         $this->assertNotEmpty($thumbnail['body']);
+    }
+
+    /**
+     * Video IDs are caller-chosen, so a deleted video's ID can be reused. The
+     * cached thumbnails of the deleted video must not be served for the new one.
+     */
+    public function testCachedThumbnailNotServedForRecreatedVideo(): void
+    {
+        $videoId = 'video-' . \uniqid();
+        $create = fn () => $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
+            'videoId' => $videoId,
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+
+        $this->assertEquals(201, $create()['headers']['status-code']);
+
+        $timeline = $this->waitForTimeline($videoId);
+        $thumbnailId = $this->playlistToken(
+            (string) $timeline['body'],
+            'thumbnails/',
+            '?project=',
+            'Timeline did not reference a thumbnail'
+        );
+        $path = '/videos/' . $videoId . '/thumbnails/' . $thumbnailId . '?project=' . $this->getProject()['$id'];
+
+        $first = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertEquals(200, $first['headers']['status-code']);
+
+        $this->assertEventually(function () use ($path) {
+            $cached = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+            $this->assertEquals(200, $cached['headers']['status-code']);
+            $this->assertSame('hit', $cached['headers']['x-appwrite-cache'] ?? null);
+        });
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/videos/' . $videoId, $this->headers());
+        $this->assertEquals(204, $delete['headers']['status-code']);
+
+        $this->assertEquals(201, $create()['headers']['status-code']);
+
+        $stale = $this->client->call(Client::METHOD_GET, $path, $this->headers());
+        $this->assertNotSame('hit', $stale['headers']['x-appwrite-cache'] ?? null);
+        $this->assertEquals(404, $stale['headers']['status-code']);
     }
 
     // --------------------------------------------------------------- captions

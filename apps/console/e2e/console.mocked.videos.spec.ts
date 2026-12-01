@@ -902,25 +902,26 @@ test.describe('videos (mocked API)', () => {
     await expect(panel).toBeVisible()
     const frame = panel.locator('iframe')
     const query = panel.getByLabel('Query string')
-    await expect(query).toHaveValue(`?project=${PROJECT_ID}`)
+    // The mocked project is on a regional host, so the link carries its region.
+    const base = `?project=${PROJECT_ID}&region=default`
+    await expect(query).toHaveValue(base)
 
     // An option writes its parameter...
     await panel.getByRole('switch', { name: 'Loop' }).click()
-    await expect(query).toHaveValue(`?project=${PROJECT_ID}&loop=1`)
+    await expect(query).toHaveValue(`${base}&loop=1`)
     await expect
       .poll(() => frame.getAttribute('src'))
-      .toContain(`/player/${VIDEO_ID}?project=${PROJECT_ID}&loop=1`)
+      .toContain(`/player/${VIDEO_ID}${base}&loop=1`)
 
-    // ...and a typed parameter sets the option.
+    // ...and a typed parameter sets the option. Leaving the field rebuilds the
+    // string, which puts the region back ahead of the options.
     await query.fill(`?project=${PROJECT_ID}&loop=1&start=5&controls=0`)
     await query.press('Enter')
     await expect(
       panel.getByRole('switch', { name: 'Player controls' }),
     ).not.toBeChecked()
     await expect(panel.getByText('0:05', { exact: true })).toBeVisible()
-    await expect(query).toHaveValue(
-      `?project=${PROJECT_ID}&start=5&loop=1&controls=0`,
-    )
+    await expect(query).toHaveValue(`${base}&start=5&loop=1&controls=0`)
     await expect
       .poll(() => frame.getAttribute('src'))
       .toContain('start=5&loop=1&controls=0')

@@ -8,7 +8,6 @@ timeToRead: 6
 author: atharva
 category: tutorials
 featured: false
-draft: true
 faqs:
   - question: "How do I add Appwrite Analytics to a website?"
     answer: "Register the site's hostname as a Web app in your Appwrite project and create an analytics property. Then add the tracker script tag to the head of every page. In an app with a build step, install the appwrite package, create a Tracking instance with your property ID, and call start() once when the site loads."

@@ -8,7 +8,6 @@ timeToRead: 4
 author: atharva
 category: tutorials
 featured: false
-draft: true
 faqs:
   - question: "What is an Agent property in Appwrite Analytics?"
     answer: "An Agent property is built for AI agents and backend services. It leaves out browser metrics like pageviews and bounce rate, and focuses on events, runs, users, and a Models and tools card."

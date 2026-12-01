@@ -26,17 +26,15 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists Appwrite Analytics, alerts, Videos and Reviews', () => {
+  test('lists alerts, Videos and Reviews', () => {
     expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'analytics',
       'alerts',
       'videos',
       'reviews',
     ])
-    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Analytics')
-    expect(EXPERIMENTS[1]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Videos')
-    expect(EXPERIMENTS[3]?.name).toBe('Appwrite Reviews')
+    expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
+    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Videos')
+    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Reviews')
     for (const experiment of EXPERIMENTS) {
       expect(experiment.description.length).toBeGreaterThan(0)
     }
@@ -79,6 +77,17 @@ describe('experiments catalog', () => {
     expect(getCanonicalProfileFeatures('self-hosted').sso).toBe(false)
     expect(
       EXPERIMENTS.some((experiment) => (experiment.flag as string) === 'sso'),
+    ).toBe(false)
+  })
+
+  test('Appwrite Analytics is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').analytics).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').analytics).toBe(false)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'analytics',
+      ),
     ).toBe(false)
   })
 

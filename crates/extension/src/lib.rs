@@ -17,7 +17,7 @@
 //! its package (`if enabled("<package>")` in [`startup`] or [`get_module`]), so it can be canaried
 //! and switched back to PHP with a restart, not a deploy: `database-validators`
 //! (`Utopia\Database\Validator\Key`, `Label` and `UID`; apart from `database`, whose classes are
-//! the default, so either goes back to PHP alone).
+//! the default, so either goes back to PHP alone) and `system` (`Utopia\System\System`).
 //!
 //! The `utopia.libraries` php.ini setting, when set, replaces both: only the libraries it names
 //! register (see [`libraries`]).
@@ -37,6 +37,7 @@ mod libraries;
 mod locale;
 mod query;
 mod string;
+mod system;
 mod user_agent;
 mod validators;
 
@@ -152,7 +153,7 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
 
 /// Registers the classes built by hand rather than with `#[php_class]`: `Locale`, `UserAgent`, the
 /// validators, the password hashes, the detector, compression, balancer, the four database classes
-/// and, when switched on, database's key validators.
+/// and, when switched on, database's key validators and `System`.
 /// Runs in MINIT, before the `#[php_class]` classes are registered. Also registers
 /// `utopia.libraries`.
 fn startup(_kind: i32, module: i32) -> i32 {
@@ -194,6 +195,9 @@ fn startup(_kind: i32, module: i32) -> i32 {
         // After the validators' base, which they extend (`database-validators` needs `validators`).
         if enabled("database-validators") && stable("validators") {
             database_validators::register()?;
+        }
+        if enabled("system") {
+            system::register()?;
         }
         Ok(())
     })

@@ -111,7 +111,6 @@
         "vectorsdb.indexes.write",
         "vectorsdb.read",
         "vectorsdb.write",
-        "videos.play",
         "videos.read",
         "videos.write",
         "webhooks.read",
