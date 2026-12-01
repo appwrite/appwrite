@@ -1,6 +1,9 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { resolveInitDayUnlockDate } from '@/lib/init/dates'
+import {
+  resolveInitDayRevealDate,
+  type InitRevealSource,
+} from '@/lib/init/dates'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
 
@@ -53,18 +56,18 @@ function RollingDigits({
   )
 }
 
-/** Live "Starts in" ticker to day 1 (same unlock moment as the day cards). */
+/** Live "Starts in" ticker to day 1's launch event (when its card unlocks). */
 export function Init5HeroCountdown({
-  startDate,
+  event,
   reduceMotion,
 }: {
-  startDate: string
+  event: InitRevealSource
   reduceMotion: boolean
 }) {
   const t = useT()
   const target = useMemo(
-    () => resolveInitDayUnlockDate(startDate, 1).getTime(),
-    [startDate],
+    () => resolveInitDayRevealDate(event, 1).getTime(),
+    [event],
   )
   const [now, setNow] = useState(() => Date.now())
 

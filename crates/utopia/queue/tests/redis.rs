@@ -1,0 +1,154 @@
+//! [`Worker`] against a real Redis server, on a queue as `Broker\Redis` keeps it.
+//!
+//! Needs a Redis server, so it does not run by default:
+//!
+//! ```sh
+//! docker run -d --rm -p 6379:6379 redis:7-alpine
+//! REDIS_URL=redis://127.0.0.1:6379 cargo test -p utopia-queue --test redis -- --ignored
+//! ```
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use redis::AsyncCommands;
+use redis::aio::MultiplexedConnection;
+use utopia_queue::{Consume, Failure, Worker};
+
+/// A fresh queue with nothing left of an earlier run, and the key each of its parts is under.
+async fn queue(name: &str) -> (MultiplexedConnection, String) {
+    let url = std::env::var("REDIS_URL").expect("REDIS_URL");
+    let mut redis = redis::Client::open(url).unwrap().get_multiplexed_async_connection().await.unwrap();
+    let queue = format!("redis-{name}-{}", std::process::id());
+    let keys: Vec<String> = redis.keys(format!("utopia-queue.*{queue}*")).await.unwrap();
+    if !keys.is_empty() {
+        let _: () = redis.del(keys).await.unwrap();
+    }
+    (redis, queue)
+}
+
+fn key(kind: &str, queue: &str) -> String {
+    format!("utopia-queue.{kind}.{queue}")
+}
+
+/// The envelope `Broker\Redis::publish()` writes with its default codec.
+fn envelope(queue: &str, pid: &str, timestamp: i64) -> String {
+    format!(r#"{{"pid":"{pid}","queue":"{queue}","timestamp":{timestamp},"payload":{{"pid":"{pid}"}}}}"#)
+}
+
+/// Pushes each pid's envelope as `Broker\Redis::publish()` does.
+async fn publish(redis: &mut MultiplexedConnection, queue: &str, pids: &[&str]) {
+    for pid in pids {
+        let _: () = redis.lpush(key("queue", queue), envelope(queue, pid, 1)).await.unwrap();
+    }
+}
+
+/// Consumes until `count` messages have been handled, for at most 10 s, and returns the pids
+/// handled.
+async fn consume(worker: &Worker, count: usize, handler: impl Fn(&str) -> Result<(), Failure>) -> Vec<(String, u64)> {
+    let handled = Mutex::new(Vec::new());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let done = async {
+        while handled.lock().unwrap().len() < count && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let consume = Consume { concurrency: 2, prefetch: 2 };
+    worker
+        .consume(consume, done, async |delivery| {
+            handled.lock().unwrap().push((delivery.envelope.pid.clone(), delivery.attempts));
+            handler(&delivery.envelope.pid)
+        })
+        .await
+        .unwrap();
+    let mut handled = handled.into_inner().unwrap();
+    handled.sort();
+    handled
+}
+
+async fn get(redis: &mut MultiplexedConnection, key: &str) -> Option<String> {
+    redis.get(key).await.unwrap()
+}
+
+async fn list(redis: &mut MultiplexedConnection, key: &str) -> Vec<String> {
+    redis.lrange(key, 0, -1).await.unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn a_committed_message_leaves_nothing_behind() {
+    let (mut redis, queue) = queue("commit").await;
+    publish(&mut redis, &queue, &["a", "b", "c"]).await;
+    let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
+
+    let handled = consume(&worker, 3, |_| Ok(())).await;
+
+    assert_eq!(handled, [("a".into(), 0), ("b".into(), 0), ("c".into(), 0)]);
+    let stats = |kind| format!("utopia-queue.stats.{queue}.{kind}");
+    assert_eq!(get(&mut redis, &stats("total")).await.as_deref(), Some("3"));
+    assert_eq!(get(&mut redis, &stats("success")).await.as_deref(), Some("3"));
+    assert_eq!(get(&mut redis, &stats("processing")).await.as_deref(), Some("0"));
+    assert!(list(&mut redis, &key("processing", &queue)).await.is_empty());
+    let left: Vec<String> = redis.keys(format!("utopia-queue.*.{queue}.[abc]")).await.unwrap();
+    assert!(left.is_empty(), "no job, claim or owner key is left: {left:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn a_rejected_message_waits_on_the_failed_list_for_retry() {
+    let (mut redis, queue) = queue("reject").await;
+    publish(&mut redis, &queue, &["kept", "lost"]).await;
+    let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
+
+    consume(&worker, 2, |pid| if pid == "lost" { Err(Failure::Retry) } else { Ok(()) }).await;
+
+    assert_eq!(list(&mut redis, &key("failed", &queue)).await, ["lost"]);
+    // retry() requeues it from the payload the rejection keeps.
+    let job = get(&mut redis, &format!("utopia-queue.jobs.{queue}.lost")).await.expect("the payload is kept");
+    assert!(job.contains(r#""pid":"lost""#), "{job}");
+    assert_eq!(get(&mut redis, &format!("utopia-queue.stats.{queue}.failed")).await.as_deref(), Some("1"));
+    assert!(list(&mut redis, &key("processing", &queue)).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn a_message_no_worker_can_read_is_set_aside_on_the_poison_list() {
+    let (mut redis, queue) = queue("poison").await;
+    let _: () = redis.lpush(key("queue", &queue), "not an envelope").await.unwrap();
+    publish(&mut redis, &queue, &["after"]).await;
+    let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
+
+    let handled = consume(&worker, 1, |_| Ok(())).await;
+
+    assert_eq!(handled, [("after".into(), 0)]);
+    assert_eq!(list(&mut redis, &key("poison", &queue)).await, ["not an envelope"]);
+}
+
+/// What a worker that died holding messages leaves: a claim whose heartbeat lapsed, and a
+/// reservation it never claimed.
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn what_a_dead_worker_held_runs_again() {
+    let (mut redis, queue) = queue("reap").await;
+    let jobs = format!("utopia-queue.jobs.{queue}.claimed");
+    let _: () = redis.set(&jobs, envelope(&queue, "claimed", 0)).await.unwrap();
+    let _: () = redis.set(format!("utopia-queue.owners.{queue}.claimed"), "dead").await.unwrap();
+    let _: () = redis.lpush(key("processing", &queue), "claimed").await.unwrap();
+    let _: () = redis.set(format!("utopia-queue.stats.{queue}.processing"), 1).await.unwrap();
+    let reservation = format!("utopia-queue.reservations.{queue}.dead");
+    let _: () = redis.lpush(&reservation, envelope(&queue, "reserved", 1)).await.unwrap();
+    let _: () = redis.zadd(key("reservations", &queue), &reservation, 1).await.unwrap();
+    let worker = Worker::connect(&std::env::var("REDIS_URL").unwrap(), &queue).await.unwrap();
+
+    let handled = consume(&worker, 2, |_| Ok(())).await;
+
+    // The claim comes back under a fresh pid, one attempt on.
+    assert_eq!(handled.len(), 2, "{handled:?}");
+    assert!(handled.contains(&("reserved".into(), 0)), "{handled:?}");
+    assert!(
+        handled.iter().any(|(pid, attempts)| pid != "reserved" && pid != "claimed" && *attempts == 1),
+        "{handled:?}"
+    );
+    assert_eq!(get(&mut redis, &jobs).await, None);
+    assert!(list(&mut redis, &key("processing", &queue)).await.is_empty());
+    assert_eq!(get(&mut redis, &format!("utopia-queue.stats.{queue}.processing")).await.as_deref(), Some("0"));
+}
