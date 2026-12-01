@@ -85,6 +85,128 @@ final class GitDeploymentsTest extends TestCase
         }
     }
 
+    public function testASkippedPushOfTheBranchHeadIsReportedAsNeutral(): void
+    {
+        $states = $this->skippedDeliveryStates(commit: 'head123', branchHead: 'head123');
+
+        $this->assertSame(['neutral'], $states, 'A genuine push outside the triggers must say why nothing was deployed');
+    }
+
+    public function testASkippedPushNamingACommitThatIsNotTheBranchHeadReportsNothing(): void
+    {
+        $states = $this->skippedDeliveryStates(commit: 'forged9', branchHead: 'head123');
+
+        $this->assertSame([], $states, 'A forged push must not mark an arbitrary commit as passing');
+    }
+
+    public function testASkippedPullRequestWhoseHeadIsAnotherCommitReportsNothing(): void
+    {
+        $states = $this->skippedDeliveryStates(commit: 'forged9', pullRequestId: '5', pullRequestHead: 'head123');
+
+        $this->assertSame([], $states, 'A forged pull request must not mark an arbitrary commit as passing');
+    }
+
+    public function testASkippedPullRequestOfItsHeadIsReportedAsNeutral(): void
+    {
+        $states = $this->skippedDeliveryStates(commit: 'head123', pullRequestId: '5', pullRequestHead: 'head123');
+
+        $this->assertSame(['neutral'], $states, 'A genuine pull request outside the triggers must say why nothing was deployed');
+    }
+
+    public function testASkippedPushOfAnAlreadyDeployedCommitKeepsItsBuildCheck(): void
+    {
+        $states = $this->skippedDeliveryStates(commit: 'head123', installationScoped: true, deployed: true);
+
+        $this->assertSame([], $states, 'A skip must not replace the check of a build the commit already has');
+    }
+
+    /**
+     * Delivers a push or pull request on branch 'feature' to a function that
+     * only deploys 'main', so the resource's triggers skip it, and returns the
+     * check states reported for the commit. $branchHead and $pullRequestHead
+     * are what the provider reports; $installationScoped is a provider whose
+     * deliveries are signed per installation, like a GitHub App; $deployed
+     * means the function already has a deployment of the commit.
+     *
+     * @return array<string>
+     */
+    private function skippedDeliveryStates(string $commit, string $branchHead = '', string $pullRequestId = '', string $pullRequestHead = '', bool $installationScoped = false, bool $deployed = false): array
+    {
+        $project = new Document(['$id' => 'project', '$sequence' => '5', 'name' => 'Project', 'database' => 'db_main', 'region' => 'default']);
+        $function = new Document([
+            '$id' => 'function',
+            '$sequence' => '10',
+            '$collection' => 'functions',
+            'name' => 'Starter',
+            'repositoryId' => 'repository',
+            'providerBranch' => 'main',
+            'providerBranches' => ['main'],
+        ]);
+        $repository = new Document([
+            '$id' => 'repository',
+            '$sequence' => '20',
+            'projectId' => 'project',
+            'resourceId' => 'function',
+            'resourceType' => 'function',
+            'providerRepositoryId' => '42',
+            'installationId' => 'installation',
+            'installationInternalId' => '30',
+        ]);
+
+        $dbForProject = $this->createStub(Database::class);
+        $dbForProject->method('getDocument')->willReturn($function);
+        $dbForProject->method('findOne')->willReturn($deployed ? new Document(['$id' => 'built', 'status' => 'failed']) : new Document());
+
+        $dbForPlatform = $this->createStub(Database::class);
+        $dbForPlatform->method('getDocument')->willReturn($project);
+        $dbForPlatform->method('findOne')->willReturn(new Document());
+
+        $states = [];
+        $git = $this->createStub(Git::class);
+        $git->method('getName')->willReturn($installationScoped ? 'github' : 'gitea');
+        $git->method('getOwnerName')->willReturn('owner');
+        $git->method('getRepositoryName')->willReturn('repository');
+        $git->method('getSupportedWebhookScopes')->willReturn($installationScoped ? [Git::WEBHOOK_SCOPE_INSTALLATION, Git::WEBHOOK_SCOPE_REPOSITORY] : [Git::WEBHOOK_SCOPE_REPOSITORY]);
+        $git->method('getLatestCommit')->willReturn(['commitHash' => $branchHead]);
+        $git->method('getPullRequest')->willReturn(['number' => (int) $pullRequestId, 'head' => ['ref' => 'feature', 'sha' => $pullRequestHead]]);
+        $git->method('updateCheck')->willReturnCallback(static function (string $owner, string $repository, string $sha, string $state) use (&$states): void {
+            $states[] = $state;
+        });
+
+        $previousPools = Config::getParam('pools-database', []);
+        Config::setParam('pools-database', ['db_main']);
+        try {
+            (new GitDeployments())->push(
+                vcs: $git,
+                providerInstallationId: '7',
+                repositories: [$repository],
+                providerBranch: 'feature',
+                providerBranchUrl: '',
+                providerRepositoryName: 'repository',
+                providerRepositoryUrl: '',
+                providerRepositoryOwner: 'owner',
+                providerCommitHash: $commit,
+                providerCommitAuthor: '',
+                providerCommitAuthorUrl: '',
+                providerCommitMessage: 'Update index.js',
+                providerCommitUrl: '',
+                providerPullRequestId: $pullRequestId,
+                providerAffectedFiles: [],
+                external: false,
+                dbForPlatform: $dbForPlatform,
+                authorization: new Authorization(),
+                bus: $this->createStub(Bus::class),
+                getProjectDB: static fn () => $dbForProject,
+                platform: ['apiHostname' => 'localhost', 'consoleUrl' => 'https://console.localhost', 'consoleHostname' => 'console.localhost'],
+                deploymentsFactory: static fn () => throw new \LogicException('A skipped delivery must not deploy'),
+            );
+        } finally {
+            Config::setParam('pools-database', $previousPools);
+        }
+
+        return $states;
+    }
+
     /**
      * A pull request, or trail, opens on a branch whose push already built:
      * the comment pass deploys nothing, so its comment must show that
