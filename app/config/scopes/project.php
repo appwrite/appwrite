@@ -91,11 +91,6 @@ return [
             "Access to update project's OAuth2 configuration.",
         "category" => "Project",
     ],
-    "project.ldap.write" => [
-        "description" =>
-            "Access to update and test project's LDAP configuration.",
-        "category" => "Project",
-    ],
     "templates.read" => [
         "description" =>
             "Access to read project's templates",
@@ -524,10 +519,6 @@ return [
     ],
 
     // Videos
-    'videos.play' => [
-        'description' => 'Access to play your project\'s video streams and related media',
-        'category' => 'Videos',
-    ],
     'videos.read' => [
         'description' => 'Access to read your project\'s video content',
         'category' => 'Videos',

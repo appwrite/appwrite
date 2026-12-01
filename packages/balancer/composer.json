@@ -26,7 +26,8 @@
         "test": "phpunit --configuration phpunit.xml"
     },
     "require": {
-        "php": ">=8.1",
+        "php": ">=8.4",
+        "ext-utopia": "*",
         "utopia-php/telemetry": "^0.4.0"
     },
     "minimum-stability": "dev",

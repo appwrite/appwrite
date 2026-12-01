@@ -398,4 +398,40 @@ export const jaReviewsDictionary: Record<string, string> = {
   'Open profile on GitHub': 'GitHub でプロフィールを開く',
   'Open file': 'ファイルを開く',
   'Open comment': 'コメントを開く',
+
+  // Integration
+  'Coding agents': 'コーディングエージェント',
+  'Install the Appwrite plugin to give your coding agent the review skills. It can then read the review on a pull request, fix the findings, and teach the reviewer rules for later reviews.':
+    'Appwrite プラグインをインストールすると、コーディングエージェントにレビュー用のスキルが加わります。プルリクエストのレビューを読み、指摘事項を修正し、今後のレビューで守るルールをレビュアーに教えられます。',
+  'The skills use git and the GitHub CLI, or another GitHub client, so the repository needs review turned on in':
+    'スキルは git と GitHub CLI(または別の GitHub クライアント)を使うため、リポジトリでレビューをオンにしておく必要があります:',
+  'Or run /plugins in Codex, open the OpenAI Curated marketplace, and install Appwrite.':
+    'または Codex で /plugins を実行し、OpenAI Curated マーケットプレイスを開いて Appwrite をインストールします。',
+  'Install the Appwrite plugin from the Cursor Marketplace.':
+    'Cursor Marketplace から Appwrite プラグインをインストールします。',
+  'Open Cursor Marketplace': 'Cursor Marketplace を開く',
+  'Installs one skill without a plugin. Replace appwrite-review-loop with any skill below.':
+    'プラグインなしでスキルを 1 つインストールします。appwrite-review-loop は下のどのスキルにも置き換えられます。',
+  'Skills in the docs': 'ドキュメントのスキル',
+  'Open your coding agent on a branch with a pull request and ask:':
+    'プルリクエストのあるブランチでコーディングエージェントを開き、次のように頼みます:',
+  'What does the review say about my pull request?':
+    '私のプルリクエストについてレビューは何と言っていますか?',
+  'Fix my pull request until the review grades it Tier S.':
+    'レビューが Tier S と評価するまで私のプルリクエストを修正して。',
+  'Tell the reviewer to stop flagging missing comments on private methods.':
+    'private メソッドのコメント不足を指摘しないようレビュアーに伝えて。',
+  'A skill works on the pull request of the current branch, or on the one whose number you pass. Each review it requests uses this project’s review credits.':
+    'スキルは現在のブランチのプルリクエスト、または番号を渡したプルリクエストを対象にします。スキルが依頼するレビューごとにこのプロジェクトのレビュークレジットを使います。',
+  Skill: 'スキル',
+  'Reads the current tier, the open findings, and the comments the review filtered out. It does not start a review.':
+    '現在の Tier、未解決の指摘事項、レビューで除外されたコメントを読みます。レビューは開始しません。',
+  'Fixes the pull request until the review grades it Tier S and no findings are left open. It stops after 5 rounds.':
+    'レビューが Tier S と評価し、未解決の指摘事項がなくなるまでプルリクエストを修正します。5 回で止まります。',
+  'Replies on a finding with a lasting rule, so later reviews of the repository follow it.':
+    '指摘事項に恒久的なルールで返信し、リポジトリの今後のレビューがそれに従うようにします。',
+  'Writes the repository’s review config and opens a pull request onto the base branch.':
+    'リポジトリのレビュー設定を書き、ベースブランチへのプルリクエストを作成します。',
+  'Keeps the agent from resolving review threads. The review clears a thread once a later review sees the fix.':
+    'エージェントがレビュースレッドを解決しないようにします。後のレビューが修正を確認すると、レビューがスレッドを閉じます。',
 }
