@@ -26,8 +26,8 @@ mod sql_find {
 
     use std::sync::{Arc, Mutex, OnceLock};
 
-    use utopia_database::adapter::sql::pdo::ParamType;
     use utopia_database::adapter::sql::{Engine, Sql};
+    use utopia_database::adapter::sql::{ParamType, Prepared};
     use utopia_database::adapter::{Adapter, Find};
     use utopia_database::collection::Collection;
     use utopia_database::event::Event;
@@ -98,13 +98,19 @@ mod sql_find {
     }
 
     async fn connect(engine: Engine) -> Option<Sql> {
-        let (dsn, user, pass) = match engine {
-            Engine::Postgres => ("pgsql:host=localhost;port=16432", Some("root"), Some("password")),
-            Engine::MariaDb => ("mysql:host=localhost;port=16306;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::MySql => ("mysql:host=localhost;port=16307;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::Sqlite => ("sqlite::memory:", None, None),
+        let config = match engine {
+            Engine::Postgres => utopia_database::adapter::sql::driver::Config::postgres("localhost", 16432)
+                .user("root")
+                .password("password"),
+            Engine::MariaDb => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16306)
+                .user("root")
+                .password("password"),
+            Engine::MySql => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16307)
+                .user("root")
+                .password("password"),
+            Engine::Sqlite => utopia_database::adapter::sql::driver::Config::memory(),
         };
-        match Sql::connect(engine, dsn, user, pass).await {
+        match Sql::connect(engine, config).await {
             Ok(adapter) => Some(adapter),
             Err(error) => {
                 eprintln!("skipping {}: {}", engine_name(engine), error.message());
@@ -116,12 +122,12 @@ mod sql_find {
     /// Replays the statements PHP set the tables up with.
     async fn replay(adapter: &Sql, setup: &Value) {
         let Value::Array(statements) = setup else { panic!("setup") };
-        let mut pdo = adapter.pdo().lock().await;
+        let mut connection = adapter.driver_connection().lock().await;
         for statement in statements.values() {
             let Value::Array(statement) = statement else { panic!("statement") };
             let mut values = statement.values();
             let sql = text(values.next().unwrap());
-            let mut prepared = pdo.prepare(&sql).expect("prepare");
+            let mut prepared = Prepared::new(sql.clone());
             if let Some(Value::Array(bindings)) = values.next() {
                 for binding in bindings.values() {
                     let Value::Array(binding) = binding else { panic!("binding") };
@@ -140,7 +146,7 @@ mod sql_find {
                     }
                 }
             }
-            prepared.execute(&mut pdo).await.unwrap_or_else(|e| panic!("{sql}: {}", e.message()));
+            connection.query(&sql, &prepared.params).await.unwrap_or_else(|e| panic!("{sql}: {}", e.message()));
         }
     }
 
@@ -424,13 +430,19 @@ mod builder_statement {
     }
 
     async fn adapter(engine: Engine, shared: bool) -> Option<(Sql, Arc<Mutex<Vec<String>>>)> {
-        let (dsn, user, pass) = match engine {
-            Engine::Postgres => ("pgsql:host=localhost;port=16432", Some("root"), Some("password")),
-            Engine::MariaDb => ("mysql:host=localhost;port=16306;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::MySql => ("mysql:host=localhost;port=16307;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::Sqlite => ("sqlite::memory:", None, None),
+        let config = match engine {
+            Engine::Postgres => utopia_database::adapter::sql::driver::Config::postgres("localhost", 16432)
+                .user("root")
+                .password("password"),
+            Engine::MariaDb => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16306)
+                .user("root")
+                .password("password"),
+            Engine::MySql => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16307)
+                .user("root")
+                .password("password"),
+            Engine::Sqlite => utopia_database::adapter::sql::driver::Config::memory(),
         };
-        let adapter = match Sql::connect(engine, dsn, user, pass).await {
+        let adapter = match Sql::connect(engine, config).await {
             Ok(adapter) => adapter,
             Err(error) => {
                 eprintln!("skipping: {}", error.message());
@@ -592,13 +604,19 @@ mod capture {
     }
 
     async fn connect(engine: Engine) -> Option<Sql> {
-        let (dsn, user, pass) = match engine {
-            Engine::Postgres => ("pgsql:host=localhost;port=16432", Some("root"), Some("password")),
-            Engine::MariaDb => ("mysql:host=localhost;port=16306;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::MySql => ("mysql:host=localhost;port=16307;charset=utf8mb4", Some("root"), Some("password")),
-            Engine::Sqlite => ("sqlite::memory:", None, None),
+        let config = match engine {
+            Engine::Postgres => utopia_database::adapter::sql::driver::Config::postgres("localhost", 16432)
+                .user("root")
+                .password("password"),
+            Engine::MariaDb => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16306)
+                .user("root")
+                .password("password"),
+            Engine::MySql => utopia_database::adapter::sql::driver::Config::mysql("localhost", 16307)
+                .user("root")
+                .password("password"),
+            Engine::Sqlite => utopia_database::adapter::sql::driver::Config::memory(),
         };
-        match Sql::connect(engine, dsn, user, pass).await {
+        match Sql::connect(engine, config).await {
             Ok(adapter) => Some(adapter),
             Err(error) => {
                 eprintln!("skipping: {}", error.message());

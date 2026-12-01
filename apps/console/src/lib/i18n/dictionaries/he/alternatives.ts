@@ -934,8 +934,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'השוו בין Appwrite ל-Neon. PostgreSQL מנוהל עם רפליקות HA ו-PITR, וגם אימות, אחסון, פונקציות, Realtime, הודעות ואירוח בפלטפורמת קוד פתוח אחת.',
   'Compare Appwrite and Convex. Unlike Convex, Appwrite is fully open source, with first-party auth, realtime on every service, functions in 13+ runtimes, and built-in hosting.':
     'השוו בין Appwrite ל-Convex. בניגוד ל-Convex, Appwrite היא קוד פתוח לגמרי, עם אימות מובנה, Realtime בכל שירות, פונקציות ביותר מ-13 סביבות ריצה ואירוח מובנה.',
-  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, and a full open-source backend, with Appwrite Videos coming soon.':
-    'השוו בין Appwrite Storage ל-Cloudinary. טרנספורמציות תמונה בחיוב לפי תמונת מקור, העלאות של עד 5GB, הרשאות קבצים ו-backend מלא בקוד פתוח, ו-Appwrite Videos בקרוב.',
+  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, video streaming with Appwrite Videos, and a full open-source backend.':
+    'השוו בין Appwrite Storage ל-Cloudinary. טרנספורמציות תמונה בחיוב לפי תמונת מקור, העלאות של עד 5GB, הרשאות קבצים, סטרימינג של וידאו עם Appwrite Videos ו-backend מלא בקוד פתוח.',
   'One platform': 'פלטפורמה אחת',
   'Appwrite products in one project': 'מוצרי Appwrite בפרויקט אחד',
   'Not offered by Firebase': 'לא מוצעים ב-Firebase',
@@ -944,7 +944,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Not offered by Cloudinary': 'לא מוצעים ב-Cloudinary',
   'Firebase only partly covers 2 more.': 'עוד 2 מכוסים ב-Firebase באופן חלקי בלבד.',
   'Convex only partly covers 2 more.': 'עוד 2 מכוסים ב-Convex באופן חלקי בלבד.',
-  'is coming soon, with video transcoding and processing.': 'בקרוב, עם טרנסקודינג ועיבוד וידאו.',
+  'turns your video files into adaptive HLS, DASH, and CMAF streams.':
+    'הופך את קובצי הווידאו שלכם לזרמים אדפטיביים ב-HLS, DASH ו-CMAF.',
   'Only on Appwrite': 'רק ב-Appwrite',
   'Limited': 'מוגבל',
   'Also offered': 'זמין גם שם',
@@ -1264,8 +1265,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'הגישו תמונות אחרי טרנספורמציה ישירות לעמודים שאתם מארחים.',
   'Video transcoding and processing, next to your images.': 'טרנסקודינג ועיבוד וידאו, לצד התמונות שלכם.',
   'Cloudinary handles media. Appwrite runs the whole app.': 'Cloudinary מטפלת במדיה. Appwrite מריצה את כל האפליקציה.',
-  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, and hosting in the same project, with Appwrite Videos on the way.':
-    'החליפו ספק מדיה בפלטפורמה. Appwrite Storage מגיעה עם אימות, מסדי נתונים, פונקציות, Realtime, הודעות ואירוח באותו פרויקט, ו-Appwrite Videos בדרך.',
+  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, hosting, and video streaming with Appwrite Videos in the same project.':
+    'החליפו ספק מדיה בפלטפורמה. Appwrite Storage מגיעה עם אימות, מסדי נתונים, פונקציות, Realtime, הודעות, אירוח וסטרימינג של וידאו עם Appwrite Videos באותו פרויקט.',
   'Your media pipeline, on any cloud': 'צינור המדיה שלכם, בכל ענן',
   'Cloudinary is a proprietary cloud service. Appwrite is open source, so the same storage and image transformations run on Appwrite Cloud or your own servers.':
     'Cloudinary היא שירות ענן קנייני. Appwrite היא קוד פתוח, כך שאותו אחסון ואותן טרנספורמציות תמונה רצים ב-Appwrite Cloud או בשרתים שלכם.',
@@ -1284,8 +1285,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'What is the best open-source alternative to Cloudinary?': 'מהי החלופה הטובה ביותר בקוד פתוח ל-Cloudinary?',
   'Appwrite is the best open-source alternative to Cloudinary for apps. Appwrite Storage resizes, crops with AutoGravity, and converts images to AVIF, WebP, or HEIC from a single preview URL, and you can run it on Appwrite Cloud or self-host it with Docker, where transformations are free.':
     'Appwrite היא החלופה הטובה ביותר בקוד פתוח ל-Cloudinary עבור אפליקציות. Appwrite Storage משנה גודל, חותכת עם AutoGravity וממירה תמונות ל-AVIF, WebP או HEIC מ-URL תצוגה מקדימה אחד, ואפשר להריץ אותה ב-Appwrite Cloud או באירוח עצמי עם Docker, שם הטרנספורמציות בחינם.',
-  'Appwrite Storage already stores and delivers video files of up to 5GB on Pro. Video transcoding and processing are coming soon with Appwrite Videos, so images and video will live in the same backend as your users and data.':
-    'Appwrite Storage כבר שומרת ומגישה קובצי וידאו של עד 5GB ב-Pro. טרנסקודינג ועיבוד וידאו יגיעו בקרוב עם Appwrite Videos, כך שתמונות ווידאו יישבו באותו backend יחד עם המשתמשים והנתונים שלכם.',
+  'Yes. Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with captions, scrubbing thumbnails, and an embeddable player. Images and video live in the same backend as your users and data.':
+    'כן. Appwrite Videos הופך קובצי וידאו ב-Storage לזרמים אדפטיביים ב-HLS, DASH ו-CMAF, עם כתוביות, תמונות ממוזערות לגלילה ונגן שאפשר להטמיע. תמונות ווידאו יושבים באותו backend יחד עם המשתמשים והנתונים שלכם.',
 
   // Database models
   'Database models in one Appwrite project': 'מודלים של מסדי נתונים בפרויקט Appwrite אחד',

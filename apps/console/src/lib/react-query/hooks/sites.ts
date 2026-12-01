@@ -1382,6 +1382,46 @@ export function useCreateSite(projectId: string | null | undefined) {
 }
 
 /**
+ * Turns a site's analytics on or off. Turning it on links a property named
+ * after the site, creating one on first use, and injects the tracker into
+ * pages served on the site's production domains. Turning it off stops the
+ * injection and keeps the property and its data.
+ */
+export function useUpdateSiteAnalytics(
+  projectId: string | null | undefined,
+  siteId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId || !siteId) {
+        throw new Error('Project ID and Site ID are required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .sites.updateAnalytics({ siteId, enabled })
+    },
+    // Awaited, so the mutation stays pending until a property the call
+    // created is in the list: a card reading the list never flashes unlinked.
+    onSuccess: async (site) => {
+      queryClient.setQueryData(
+        siteQueryOptions(projectId, siteId).queryKey,
+        site,
+      )
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ['sites', 'project', projectId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ['analytics', 'properties', projectId],
+        }),
+      ])
+    },
+  })
+}
+
+/**
  * Hook to create a site variable
  */
 export function useCreateSiteVariable(

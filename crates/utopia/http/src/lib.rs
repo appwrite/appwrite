@@ -48,56 +48,91 @@
 //! levels and content types `Response::send()` uses). `utopia-php/telemetry`
 //! has no crate yet: [`telemetry`] holds the part of it this crate uses.
 //! `Utopia\Servers\Hook` (from `utopia-php/servers`) is [`Hook`].
+//!
+//! Everything but the routing table is behind the `server` feature, on by
+//! default. Without it the crate is [`Router`] and [`Error`] alone (no hyper,
+//! no Tokio): what the `utopia` PHP extension serves `Utopia\Http\Router`
+//! with.
 
 #![warn(missing_docs)]
 
+#[cfg(feature = "server")]
 pub mod compression;
+#[cfg(feature = "server")]
 mod encode;
 mod error;
+#[cfg(feature = "server")]
 mod files;
+#[cfg(feature = "server")]
 mod headers;
+#[cfg(feature = "server")]
 mod hook;
+#[cfg(feature = "server")]
 mod http;
+#[cfg(feature = "server")]
 mod multipart;
+#[cfg(feature = "server")]
 mod params;
+#[cfg(feature = "server")]
 mod request;
+#[cfg(feature = "server")]
 mod resources;
+#[cfg(feature = "server")]
 mod response;
+#[cfg(feature = "server")]
 mod route;
 mod router;
+#[cfg(feature = "server")]
 mod server;
+#[cfg(feature = "server")]
 pub mod telemetry;
+#[cfg(feature = "server")]
 mod trusted_headers;
 
+#[cfg(feature = "server")]
 pub use compression::{Algorithm, Compression};
 pub use error::{Error, Result};
+#[cfg(feature = "server")]
 pub use files::{EXTENSIONS, File, Files};
+#[cfg(feature = "server")]
 pub use headers::Headers;
+#[cfg(feature = "server")]
 pub use hook::{
     Action, BoxFuture, Callback, Check, Default as ParamDefault, DefaultFactory, Hook, IntoResult, Param, Scope,
     ValidatorFactory, action,
 };
+#[cfg(feature = "server")]
 pub use http::{Http, RouteBuilder, RouteMatch, coerce, mode};
+#[cfg(feature = "server")]
 pub use params::{
     Params, array_to_params, decode_payload, params_value, parse_query, parse_query_bytes, value_to_json,
 };
+#[cfg(feature = "server")]
 pub use request::{Range, Request, SCHEMES};
+#[cfg(feature = "server")]
 pub use resources::{Resource, Resources};
+#[cfg(feature = "server")]
 pub use response::{Aborted, Body, CHARSET_UTF8, CHUNK_SIZE, Cookie, Response, Wire, content_type, reason, same_site};
+#[cfg(feature = "server")]
 pub use route::Route;
-pub use router::{METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
+pub use router::{Checked, Located, MAX_POSITIONS, METHODS, Match, PLACEHOLDER, PathParams, Router, WILDCARD};
+#[cfg(feature = "server")]
 pub use server::{App, Handler, Mode, ServerOptions, Settings, serve, serve_listener};
+#[cfg(feature = "server")]
 pub use trusted_headers::TrustedHeaders;
 
 pub use ::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
+#[cfg(feature = "server")]
 pub use bytes::Bytes;
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
+#[cfg(feature = "server")]
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
 
 /// The lifecycle guide (`lifecycle.md`), compiled and run with the doctests.
+#[cfg(feature = "server")]
 #[cfg(doctest)]
 #[doc = include_str!("../lifecycle.md")]
 pub struct Lifecycle;
@@ -106,12 +141,15 @@ pub struct Lifecycle;
 /// bodies are compressed.
 ///
 /// PHP: `Http::COMPRESSION_MIN_SIZE_DEFAULT`.
+#[cfg(feature = "server")]
 pub const COMPRESSION_MIN_SIZE_DEFAULT: usize = 1024;
 /// The Brotli quality responses are compressed with.
 ///
 /// PHP: `Http::COMPRESSION_BROTLI_LEVEL_DEFAULT`.
+#[cfg(feature = "server")]
 pub const COMPRESSION_BROTLI_LEVEL_DEFAULT: i32 = 4;
 /// The Zstandard level responses are compressed with.
 ///
 /// PHP: `Http::COMPRESSION_ZSTD_LEVEL_DEFAULT`.
+#[cfg(feature = "server")]
 pub const COMPRESSION_ZSTD_LEVEL_DEFAULT: i32 = 3;

@@ -226,9 +226,7 @@ async fn sql(a: &Args) -> R<Obj> {
     let Some(adapter) = db.sql else {
         return fault("db.sql: this database has no connection of its own");
     };
-    let mut pdo = adapter.pdo().lock().await;
-    let mut statement = pdo.query(&sql).await?;
-    let rows = statement.fetch_all_assoc();
+    let rows = adapter.select(&sql).await?;
     Ok(Obj::Value(Value::Array(rows.into_iter().map(Value::Array).collect())))
 }
 

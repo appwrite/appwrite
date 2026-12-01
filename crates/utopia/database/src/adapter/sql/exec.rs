@@ -14,20 +14,26 @@
 //! `executeAndProfile()`, `describeStatement()`, `executeStatement()`
 //! (and `MariaDB`'s), `executeSelect()`, `runSelect()`, `getPdoType()`,
 //! `bind()`, `formatFloat()`, `setTimeout()`, `clearTimeout()`.
+//!
+//! The rows a statement returns are read as PHP's adapters read them
+//! (`PDO::ATTR_STRINGIFY_FETCHES`): the drivers return typed values, which
+//! [`Prepared`]'s readers hand over as strings (integers in decimal, floats
+//! in the digits that read back as the double, booleans as `"1"` or `"0"`),
+//! so the documents and results the adapters build from them are PHP's.
 
 use std::time::Instant;
 
 use php_std::json::Flags;
 use utopia_query::builder::Statement;
 
-use super::pdo::{ParamType, Pdo};
+use super::driver::{self, Param, Rows};
 use super::{Engine, Sql};
 use crate::adapter::Adapter;
 use crate::capability::Capability;
-use crate::error::{Error, Result};
+use crate::error::{Error, Kind, Result};
 use crate::event::Event;
 use crate::hook::SqlBuilder;
-use crate::value::{Array, Value};
+use crate::value::{Array, ArrayKey, Str, Value};
 
 /// `formatFloat()`: a decimal that reads back as exactly this double, in as
 /// few digits as PHP writes it when they suffice, else 16 or 17 significant
@@ -47,22 +53,55 @@ pub(crate) fn format_float(value: f64) -> String {
 }
 
 /// The connection an adapter runs on.
-pub type Connection = utopia_async::sync::Mutex<Pdo>;
+pub type Connection = utopia_async::sync::Mutex<driver::Connection>;
 
 /// The setting MariaDB's and MySQL's session timeout is configured under
 /// (`MariaDB::TIMEOUT_SETTING`).
 const TIMEOUT_SETTING: &str = "timeout";
 
-/// A statement prepared on the adapter's connection, with what the
-/// profiler and the timeouts need to know about it.
+/// The type a value is bound as: the value is converted to it (a `null`
+/// stays `null`).
+///
+/// PHP: the `PDO::PARAM_*` type the adapters bind each value with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ParamType {
+    /// `NULL`.
+    Null,
+    /// An integer (`zval_get_long`).
+    Int,
+    /// A string: the value's PHP string (the default).
+    #[default]
+    Str,
+    /// A boolean.
+    Bool,
+}
+
+/// A value as a fetched value reads: integers, floats and booleans as PHP's
+/// adapters read them, as strings.
+pub(crate) fn fetched(value: &Value) -> Value {
+    match value {
+        Value::Int(i) => Value::Str(Str::from(i.to_string())),
+        Value::Float(f) => Value::Str(Str::from(php_std::number::to_string(*f))),
+        Value::Bool(b) => Value::Str(Str::from(if *b { "1" } else { "0" })),
+        other => other.clone(),
+    }
+}
+
+/// A statement prepared for the adapter's connection: its SQL, its bound
+/// values, what the profiler and the timeouts need to know about it, and,
+/// once it ran, its rows.
 ///
 /// PHP: the `PDOStatement` `prepareStatement()` returns, and the
 /// adapter's `$statementEvents`, `$statementBindings` and
 /// `$statementCollections` entries for it.
 #[derive(Debug)]
 pub struct Prepared {
-    /// The driver's statement.
-    pub statement: super::pdo::Statement,
+    /// The SQL, its metadata comments and transforms applied.
+    pub sql: String,
+    /// The values bound.
+    pub params: Vec<(Param, Value)>,
+    /// What it returned, once it ran.
+    pub rows: Rows,
     /// The event it runs for.
     pub event: Option<Event>,
     /// The values bound, for the profiler.
@@ -72,15 +111,118 @@ pub struct Prepared {
 }
 
 impl Prepared {
-    /// `bindValue()`.
-    pub fn bind_value(&mut self, param: impl Into<super::pdo::Param>, value: Value, ty: ParamType) -> Result<()> {
-        self.statement.bind_value(param, value, ty)
+    /// A statement of `sql`, nothing bound.
+    pub fn new(sql: String) -> Prepared {
+        Prepared {
+            sql,
+            params: Vec::new(),
+            rows: Rows::default(),
+            event: None,
+            bindings: Array::new(),
+            collection: String::new(),
+        }
+    }
+
+    /// Binds `value` to a 1-based position or a `:name`, as `ty`; binding
+    /// the same parameter again replaces its value.
+    pub fn bind_value(&mut self, param: impl Into<Param>, value: Value, ty: ParamType) -> Result<()> {
+        let param = param.into();
+        if param == Param::Position(0) {
+            return Err(Error::new(
+                Kind::ValueError,
+                "PDOStatement::bindValue(): Argument #1 ($param) must be greater than or equal to 1",
+            ));
+        }
+        let value = match (ty, value) {
+            (_, Value::Null) | (ParamType::Null, _) => Value::Null,
+            (ParamType::Int, value) => Value::Int(crate::value::to_long(&value)),
+            (ParamType::Bool, value) => Value::Bool(value.truthy()),
+            (ParamType::Str, value @ Value::Str(_)) => value,
+            (ParamType::Str, value) => Value::Str(value.to_php_string().map_err(Error::from)?),
+        };
+        match self.params.iter_mut().find(|(p, _)| *p == param) {
+            Some(slot) => slot.1 = value,
+            None => self.params.push((param, value)),
+        }
+        Ok(())
     }
 
     /// The SQL as prepared.
     pub fn query(&self) -> &str {
-        self.statement.query_string()
+        &self.sql
     }
+
+    /// The rows it changed (or returned).
+    pub fn row_count(&self) -> i64 {
+        i64::try_from(self.rows.affected).unwrap_or(i64::MAX)
+    }
+
+    fn name(column: &str) -> ArrayKey {
+        ArrayKey::normalize(Str::from(column))
+    }
+
+    fn assoc(&self, row: &[Value]) -> Array {
+        let mut a = Array::with_capacity(row.len());
+        for (name, value) in self.rows.columns.iter().zip(row) {
+            a.set(Self::name(name), fetched(value));
+        }
+        a
+    }
+
+    /// Every row as column name => value (a later column of the same name
+    /// overwriting an earlier one).
+    pub fn all(&self) -> Vec<Array> {
+        self.rows.rows.iter().map(|row| self.assoc(row)).collect()
+    }
+
+    /// The first row as column name => value.
+    pub fn first(&self) -> Option<Array> {
+        self.rows.rows.first().map(|row| self.assoc(row))
+    }
+
+    /// Every row as a list of values.
+    pub fn lists(&self) -> Vec<Array> {
+        self.rows.rows.iter().map(|row| Array::from_list(row.iter().map(fetched).collect())).collect()
+    }
+
+    /// The value of column `column` (0-based) of every row.
+    pub fn column(&self, column: usize) -> Result<Vec<Value>> {
+        self.rows.rows.iter().map(|row| row.get(column).map(fetched).ok_or_else(invalid_column)).collect()
+    }
+
+    /// The value of column `column` (0-based) of the first row, `None`
+    /// without rows.
+    pub fn scalar(&self, column: usize) -> Result<Option<Value>> {
+        match self.rows.rows.first() {
+            Some(row) => row.get(column).map(|v| Some(fetched(v))).ok_or_else(invalid_column),
+            None => Ok(None),
+        }
+    }
+
+    /// Every row as first column => second column (a later key overwriting
+    /// an earlier one); fails unless the rows have two columns.
+    pub fn pairs(&self) -> Result<Array> {
+        let mut out = Array::new();
+        for row in &self.rows.rows {
+            let [key, value] = row.as_slice() else {
+                return Err(driver::error(
+                    "HY000",
+                    None,
+                    "PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns",
+                ));
+            };
+            let key = match fetched(key) {
+                Value::Str(s) => ArrayKey::normalize(s),
+                _ => ArrayKey::Str(Str::from("")),
+            };
+            out.set(key, fetched(value));
+        }
+        Ok(out)
+    }
+}
+
+fn invalid_column() -> Error {
+    Error::new(Kind::ValueError, "Invalid column index")
 }
 
 /// `commentText()`: a metadata key or value as a comment shows it.
@@ -150,15 +292,35 @@ impl Sql {
     }
 
     /// `prepareStatement()`: the SQL with the metadata comments ahead of
-    /// it and, for an event, through the transforms, prepared on the
-    /// connection.
+    /// it and, for an event, through the transforms, ready to bind.
     pub(crate) async fn prepare_statement(&self, sql: &str, event: Option<Event>) -> Result<Prepared> {
         let mut sql = self.comments() + sql;
         if let Some(event) = event {
             sql = self.state().transform(event, sql)?;
         }
-        let statement = self.connection.lock().await.prepare(&sql)?;
-        Ok(Prepared { statement, event, bindings: Array::new(), collection: String::new() })
+        if sql.is_empty() {
+            return Err(Error::new(Kind::ValueError, "PDO::prepare(): Argument #1 ($query) must not be empty"));
+        }
+        let mut prepared = Prepared::new(sql);
+        prepared.event = event;
+        Ok(prepared)
+    }
+
+    /// Runs a statement of the caller's as written (no comments, transforms,
+    /// timeouts or profiling) and returns its rows as the adapter reads
+    /// them.
+    pub async fn select(&self, sql: &str) -> Result<Vec<Array>> {
+        let mut prepared = Prepared::new(sql.to_owned());
+        self.run(&mut prepared).await?;
+        Ok(prepared.all())
+    }
+
+    /// Runs a prepared statement on the connection, keeping its rows,
+    /// without the timeouts and the profiler.
+    pub(crate) async fn run(&self, prepared: &mut Prepared) -> Result<bool> {
+        let rows = self.connection.lock().await.query(&prepared.sql, &prepared.params).await?;
+        prepared.rows = rows;
+        Ok(true)
     }
 
     /// `getPdoType()`: the parameter type a value binds as.
@@ -228,7 +390,7 @@ impl Sql {
 
     /// `execute()`: runs a prepared statement under the timeout of its
     /// event, as each engine applies it, and hands it to the profiler.
-    /// Fails with the driver's error (a [`crate::Kind::Pdo`]), which the
+    /// Fails with the driver's error (a [`crate::Kind::Driver`]), which the
     /// caller maps with [`Sql::process_exception`].
     pub(crate) async fn execute(&self, prepared: &mut Prepared) -> Result<bool> {
         match self.engine {
@@ -242,14 +404,11 @@ impl Sql {
     pub(crate) async fn execute_and_profile(&self, prepared: &mut Prepared) -> Result<bool> {
         let profiler = self.profiler().filter(|p| p.is_enabled());
         let start = Instant::now();
-        let result = {
-            let mut pdo = self.connection.lock().await;
-            prepared.statement.execute(&mut pdo).await
-        };
+        let result = self.run(prepared).await;
         if let Some(profiler) = profiler {
             let result = result?;
             profiler.log(
-                prepared.statement.query_string(),
+                &prepared.sql,
                 prepared.bindings.clone(),
                 start.elapsed().as_secs_f64() * 1000.0,
                 &prepared.collection,
@@ -277,9 +436,9 @@ impl Sql {
         if timeout == 0 {
             return self.execute_and_profile(prepared).await;
         }
-        self.connection.lock().await.exec(&format!("SET statement_timeout = '{timeout}ms'")).await?;
+        self.connection.lock().await.batch(&format!("SET statement_timeout = '{timeout}ms'")).await?;
         let result = self.execute_and_profile(prepared).await;
-        let reset = self.connection.lock().await.exec("RESET statement_timeout").await;
+        let reset = self.connection.lock().await.batch("RESET statement_timeout").await;
         match (result, reset) {
             (Ok(r), Ok(_)) => Ok(r),
             (Ok(_), Err(e)) => Err(e),
@@ -297,7 +456,7 @@ impl Sql {
         } else {
             format!("SET LOCAL statement_timeout = '{milliseconds}ms'")
         };
-        self.connection.lock().await.exec(&statement).await?;
+        self.connection.lock().await.batch(&statement).await?;
         self.engine_state().local_timeout = Some(milliseconds);
         Ok(())
     }
@@ -343,16 +502,11 @@ impl Sql {
         Ok(())
     }
 
-    /// `executeStatement()`: prepares and runs SQL for an event; on MariaDB
-    /// and MySQL every result of a multi-statement text is reached, so a
-    /// later statement's failure fails the call.
+    /// `executeStatement()`: prepares and runs SQL for an event, every
+    /// statement of it (a later statement's failure fails the call).
     pub(crate) async fn execute_statement(&self, sql: &str, event: Event) -> Result<bool> {
         let mut prepared = self.prepare_statement(sql, Some(event)).await?;
-        let executed = self.execute(&mut prepared).await?;
-        if self.engine.is_mariadb_family() {
-            while prepared.statement.next_rowset()? {}
-        }
-        Ok(executed)
+        self.execute(&mut prepared).await
     }
 
     /// `executeSelect()`: builds the select, mapping the builder's
@@ -373,9 +527,7 @@ impl Sql {
         let run = async {
             let mut prepared = self.execute_result(result, Some(event), collection).await?;
             self.execute(&mut prepared).await?;
-            let rows = prepared.statement.fetch_exactly(|s| s.fetch_all_assoc());
-            prepared.statement.close_cursor();
-            Ok::<_, Error>(rows)
+            Ok::<_, Error>(prepared.all())
         };
         run.await.map_err(|e| self.process_select_exception(e, &result.query))
     }

@@ -420,7 +420,9 @@ Without `dimensions` or `interval`, the single row looks like this:
             "scrollDepth": 61.3,
             "engagementTime": 75
         }
-    ]
+    ],
+    "startAt": "2026-11-16T09:00:00.000+00:00",
+    "endAt": "2026-11-30T09:00:00.000+00:00"
 }
 ```
 
@@ -435,13 +437,13 @@ The response has two visit counts. `visits` counts the visits that started in th
 | `dimensions` | One dimension to break down by, from the [breakdowns](#breakdowns) table. |
 | `propKey` | With `dimensions` set to `props`, the prop key whose values to rank. Without it, the breakdown ranks the prop keys. |
 | `interval` | The bucket size for a time series: `1h`, `1d`, `1w`, or `1m`. Buckets start in UTC, and `1w` buckets start on Sunday. |
-| `dateRange` | The length of the range in days, such as `7d`. Defaults to `30d`. Any other format, such as `2w`, also falls back to `30d`. |
+| `dateRange` | The length of the range: `<N>h`, `<N>d`, `<N>w`, `<N>m` or `<N>mo` (calendar months), such as `24h` or `7d`, or `all` for everything your plan retains. Defaults to `30d`. Any other value returns a `400` error. |
 | `startAt`, `endAt` | Exact bounds in ISO 8601. Times without an offset are UTC. With both, they override `dateRange`. With only `startAt`, the range ends now. With only `endAt`, the range is `dateRange` long and ends at `endAt`. |
 | `queries` | Up to 10 filters. See [Filter metrics](#filters). |
 | `limit` | The number of rows a breakdown returns, from 1 to 500. Defaults to 100. |
 | `total` | `false` skips counting the rows, and `total` comes back as `0`. |
 
-A range never starts before your plan's [data retention](/docs/products/analytics/limits#retention).
+A range never starts before your plan's [data retention](/docs/products/analytics/limits#retention). The response's `startAt` and `endAt` give the range that was read, so a later `startAt` than you asked for means the range was moved up to the retention limit.
 
 ## Filter metrics {% #filters %}
 

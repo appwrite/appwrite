@@ -2738,8 +2738,6 @@ dependencies = [
  "bytes",
  "fallible-iterator 0.2.0",
  "postgres-protocol",
- "serde_core",
- "serde_json",
 ]
 
 [[package]]
@@ -4356,17 +4354,16 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
- "fallible-iterator 0.2.0",
  "futures-util",
  "getrandom 0.3.4",
  "hex",
  "indexmap",
  "md-5 0.10.6",
  "mysql_async",
- "postgres-protocol",
  "redis",
  "rusqlite",
  "serde_json",
+ "tokio-postgres",
  "tracing",
  "utopia-async",
  "utopia-cache",
@@ -4419,6 +4416,7 @@ version = "0.1.0"
 dependencies = [
  "ext-php-rs",
  "foldhash",
+ "indexmap",
  "libc",
  "mimalloc",
  "psm",
@@ -4431,6 +4429,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-http",
  "utopia-image",
  "utopia-locale",
  "utopia-php-std",

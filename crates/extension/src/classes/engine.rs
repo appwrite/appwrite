@@ -1014,6 +1014,20 @@ pub fn string_list(items: &[&str]) -> Zval {
     }
 }
 
+/// `$ht[$key] = $value` in a persistent immutable table being built, under an interned `key`: the
+/// engine copies an immutable array's buckets without adding references to their keys (and its
+/// copy releases them), so a key must be interned, as the keys of the arrays opcache makes are.
+///
+/// # Safety
+///
+/// `ht` is a live table being built in MINIT and `value` a live zval it takes.
+unsafe fn add_interned(ht: *mut HashTable, key: &str, value: *mut zval) {
+    let key = interned(key.as_bytes());
+    // SAFETY: as the caller says; an interned string is not reference counted.
+    unsafe { ext_php_rs::ffi::zend_hash_add(ht, key.value.str_, value) };
+    std::mem::forget(key);
+}
+
 /// A persistent immutable array of strings keyed by strings (`['a' => 'x', ...]`), as a
 /// constant of an internal class holds one.
 pub fn string_map(items: &[(&str, &str)]) -> Zval {
@@ -1024,7 +1038,7 @@ pub fn string_map(items: &[(&str, &str)]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, item) in items {
             let mut value = interned(item.as_bytes());
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;
@@ -1046,7 +1060,7 @@ pub fn string_list_map(items: &[(&str, &[&str])]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, list) in items {
             let mut value = if list.is_empty() { empty_array() } else { string_list(list) };
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;
