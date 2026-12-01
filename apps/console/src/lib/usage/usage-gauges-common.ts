@@ -7,7 +7,10 @@ import {
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
-import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import {
+  DEFAULT_USAGE_CHART_INTERVAL,
+  USAGE_CHART_INTERVAL_MS,
+} from '@/lib/usage/chart-interval'
 import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 import {
   OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
@@ -141,13 +144,20 @@ async function listUsageGaugeGroupsByMetric(
     request.aggregate = params.aggregate
   }
 
+  // The row limit counts every metric and resource, so a chart can need more
+  // than one page. It reads newest first: a full page stops partway through
+  // its oldest bucket, so keep the newer buckets and read again up to the end
+  // of that bucket. Past the page cap only the oldest end of the range is cut,
+  // and the chart's current value stays right.
+  const pageable = Boolean(params.interval) && params.limit === undefined
+  if (pageable) {
+    request.orderDir = 'desc'
+  }
+
   const result = new Map<string, Models.UsageDataPoint[]>(
     params.metrics.map((metric) => [metric, []]),
   )
 
-  // The row limit counts every metric and resource, so a full page can stop
-  // partway through its newest bucket. Keep the buckets before it and read
-  // again from that bucket until a page comes back short, up to a few pages.
   for (let page = 1; ; page++) {
     const response = scaleGaugeList(await projectSdk.usage.listGauges(request))
     const pages = params.metrics.map(
@@ -159,35 +169,43 @@ async function listUsageGaugeGroupsByMetric(
         ] as const,
     )
     const rows = pages.flatMap(([, points]) => points)
-    const newestTime = rows.reduce<string | undefined>(
-      (newest, row) =>
-        row.time && (!newest || Date.parse(row.time) > Date.parse(newest))
+    const oldestTime = rows.reduce<string | undefined>(
+      (oldest, row) =>
+        row.time && (!oldest || Date.parse(row.time) < Date.parse(oldest))
           ? row.time
-          : newest,
+          : oldest,
       undefined,
     )
     const canResume =
-      Boolean(request.interval) &&
-      params.limit === undefined &&
+      pageable &&
       page < USAGE_GAUGE_MAX_PAGES &&
       rows.length >= limit &&
-      rows.some((row) => row.time !== newestTime)
+      rows.some((row) => row.time !== oldestTime)
 
     for (const [metric, points] of pages) {
       result
         .get(metric)!
         .push(
           ...(canResume
-            ? points.filter((point) => point.time !== newestTime)
+            ? points.filter((point) => point.time !== oldestTime)
             : points),
         )
     }
 
-    if (!canResume || !newestTime) {
-      return result
+    if (!canResume || !oldestTime || !params.interval) {
+      break
     }
-    request.startAt = newestTime
+    // `endAt` is inclusive, so stop just before the next bucket starts.
+    request.endAt = new Date(
+      Date.parse(oldestTime) + USAGE_CHART_INTERVAL_MS[params.interval] - 1,
+    ).toISOString()
   }
+
+  for (const points of result.values()) {
+    points.sort((a, b) => Date.parse(a.time ?? '') - Date.parse(b.time ?? ''))
+  }
+
+  return result
 }
 
 async function listUsageGaugeGroups(
@@ -423,7 +441,8 @@ function mergeGaugeValuesByTimePerSeries(
  * resource's snapshot. Grouping on `resourceType` alone would let the server's
  * `argMax` collapse each bucket to a single resource, so `resourceId` stays in
  * `dimensions` and the sum happens here. That is buckets x resources rows,
- * so the list reads past `USAGE_API_MAX_LIMIT` one page at a time.
+ * so the list reads past `USAGE_API_MAX_LIMIT` one page at a time, newest
+ * first.
  */
 /**
  * A gauge is a level, not a tally. The collector writes a snapshot every
