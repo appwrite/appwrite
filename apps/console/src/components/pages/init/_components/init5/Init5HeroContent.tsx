@@ -136,10 +136,7 @@ export function Init5HeroContent({
         {showCountdown ? (
           <Reveal delay={0.98} reduceMotion={reduceMotion}>
             <div className="mt-10">
-              <Init5HeroCountdown
-                startDate={event.startDate}
-                reduceMotion={reduceMotion}
-              />
+              <Init5HeroCountdown event={event} reduceMotion={reduceMotion} />
             </div>
           </Reveal>
         ) : null}

@@ -38,10 +38,7 @@ import {
   OVERVIEW_CHART_HEIGHT,
   OVERVIEW_REQUESTS_ERROR,
 } from '../overview/chart-panel'
-import {
-  USAGE_CHART_MARGIN,
-  USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
-} from '@/lib/usage/chart-layout'
+import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
 import {
   UsageChartXAxis,
   UsageChartYAxis,
@@ -62,6 +59,11 @@ import {
 import { UsageSectionChartError } from './_components/UsageSectionChartError'
 import { UsageChartBrushReferenceArea } from './_components/UsageChartBrushReferenceArea'
 import { UsageChartRefreshingOverlay } from './_components/UsageChartRefreshingOverlay'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+} from './_components/UsageChartThreshold'
 import { Skeleton } from '@/components/ui/skeleton'
 const API_REQUESTS_DESCRIPTION =
   'Total API requests during the selected period. Each call to your project endpoint counts as one request.'
@@ -185,10 +187,16 @@ function RequestsChartCard({
       : changePercent < 0
         ? `${changePercent}%`
         : '0%'
+  const threshold = useUsageChartThreshold({
+    metric: 'network.requests',
+    points: chartData,
+    chartInterval,
+  })
   const chartAxisMax = useMemo(() => getChartSeriesMax(chartData), [chartData])
+  const axisMax = threshold.axisMax ?? chartAxisMax
   const yAxisTickFormatter = useMemo(
-    () => createCompactCountAxisTickFormatter(chartAxisMax),
-    [chartAxisMax],
+    () => createCompactCountAxisTickFormatter(axisMax),
+    [axisMax],
   )
 
   return (
@@ -266,7 +274,7 @@ function RequestsChartCard({
                 <ResponsiveContainer {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}>
                   <AreaChart
                     data={chartData}
-                  margin={USAGE_CHART_MARGIN}
+                  margin={threshold.margin}
                   {...chartProps}
                 >
                   <defs>
@@ -299,7 +307,10 @@ function RequestsChartCard({
                     dateRange={dateRange}
                     chartInterval={chartInterval}
                   />
-                  <UsageChartYAxis tickFormatter={yAxisTickFormatter} />
+                  <UsageChartYAxis
+                    tickFormatter={yAxisTickFormatter}
+                    {...threshold.yAxis}
+                  />
                   <Tooltip
                     cursor={!isSelecting}
                     content={({ active, payload }) => {
@@ -337,9 +348,13 @@ function RequestsChartCard({
                     left={brushLeft}
                     right={brushRight}
                   />
+                  {threshold.enabled ? (
+                    <UsageChartThresholdLine threshold={threshold} />
+                  ) : null}
                 </AreaChart>
               </ResponsiveContainer>
             </div>
+            <UsageChartThresholdHandle threshold={threshold} />
             </UsageChartRefreshingOverlay>
           </UsageRequestsChartArea>
         )}
