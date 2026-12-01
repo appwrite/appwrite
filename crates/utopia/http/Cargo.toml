@@ -22,6 +22,7 @@ server = [
     "dep:libz-sys",
     "dep:php-std",
     "dep:serde_json",
+    "dep:tower",
     "dep:tracing",
     "dep:utopia-async",
     "dep:utopia-compression",
@@ -41,6 +42,7 @@ libz-sys = { workspace = true, optional = true }
 php-std = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
+tower = { workspace = true, optional = true }
 utopia-async = { workspace = true, features = ["hyper"], optional = true }
 tracing = { workspace = true, optional = true }
 utopia-compression = { workspace = true, optional = true }

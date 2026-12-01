@@ -893,6 +893,143 @@ jobs:
         if: always()
         run: tests/compat/database/services.sh down || true
 
+  build-rust:
+    name: Build / Rust
+    needs: changes
+    # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
+    if: >-
+      needs.changes.outputs.extension == 'true'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Expose the runner registry to workflow expressions
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Build and push the Rust API
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: Dockerfile.rust
+          push: true
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+
+  # The Users E2E suite through Traefik, which sends /v1/users to the Rust API
+  # (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
+  # on the engines Appwrite Cloud runs: MariaDB and MySQL.
+  e2e-rust:
+    name: Tests / E2E / Users on Rust (${{ matrix.engine }})
+    needs: [changes, build, build-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, mysql]
+    env:
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      _APP_DB_ADAPTER: ${{ matrix.engine }}
+      _APP_DB_HOST: ${{ matrix.engine }}
+      _APP_DB_PORT: '3306'
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users must
+      # carry it and a PHP route must not. Traefik picks the router up a few seconds after
+      # the container starts, so each path gets up to 30s to switch.
+      - name: Verify /v1/users is served by Rust
+        run: |
+          docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
+          backend() {
+            docker compose exec -T appwrite curl -s -o /dev/null -D - -H 'Host: appwrite.test' "http://appwrite.test$1" \
+              | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
+          }
+          for path in /v1/users /v1/users/unknown; do
+            for attempt in $(seq 1 15); do
+              served="$(backend "$path")"
+              [ "$served" = "rust" ] && break
+              sleep 2
+            done
+            echo "$path: ${served:-php}"
+            if [ "$served" != "rust" ]; then
+              echo "::error::$path did not reach the Rust API"
+              exit 1
+            fi
+          done
+          served="$(backend /v1/health/version)"
+          echo "/v1/health/version: ${served:-php}"
+          if [ -n "$served" ]; then
+            echo "::error::/v1/health/version should be served by PHP"
+            exit 1
+          fi
+
+      - name: Run the Users suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
+            --exclude-group abuseEnabled
+
+      # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
+      # matching) passes all the same, so count what Traefik sent to the Rust API: the suite
+      # makes about 400 requests to /v1/users.
+      - name: Verify the suite reached the Rust API
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          served=$(docker compose logs --no-log-prefix traefik | grep -c '"appwrite_rust_http@docker"' || true)
+          echo "Requests Traefik sent to the Rust API: ${served}"
+          if [ "${served}" -lt 100 ]; then
+            echo "::error::the Users suite did not reach the Rust API"
+            exit 1
+          fi
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Rust API ==="
+          docker compose logs --timestamps appwrite-rust | tail -n 500
+          echo "=== Traefik ==="
+          docker compose logs --timestamps traefik | tail -n 200
+
   e2e_general:
     name: Tests / E2E / General
     runs-on: >-
@@ -1556,6 +1693,8 @@ jobs:
       - build
       - unit
       - database-compat
+      - build-rust
+      - e2e-rust
       - e2e_general
       - e2e_security
       - e2e_service
