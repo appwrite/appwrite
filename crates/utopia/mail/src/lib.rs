@@ -4,14 +4,17 @@
 //! Every [`Mailer`] combines a [`Provider`] with an [`Unsubscribe`] policy so unsubscribe
 //! rules are enforced uniformly before an email reaches any transport or API provider.
 
+#![warn(missing_docs)]
+
 pub mod message;
 pub mod provider;
 pub mod providers;
 pub mod unsubscribe;
 
 pub use crate::message::{
-    Attachment, Email, HEADER_MALFORMED, NAME_MALFORMED, RECIPIENT_DOMAIN_INVALID, RECIPIENT_EMPTY,
-    RECIPIENT_MALFORMED, Recipient, SENDER_MALFORMED, ValidationError, format_address, html_to_text,
+    ATTACHMENT_MALFORMED, Attachment, Email, HEADER_MALFORMED, NAME_MALFORMED, RECIPIENT_DOMAIN_INVALID,
+    RECIPIENT_EMPTY, RECIPIENT_MALFORMED, Recipient, SENDER_MALFORMED, SUBJECT_MALFORMED, ValidationError,
+    format_address, html_to_text,
 };
 pub use crate::provider::{
     DeliveryFailure, DeliveryStatus, Mailer, Provider, ProviderError, RecipientOutcome, SendError, SendOutcome,
@@ -22,5 +25,10 @@ pub use crate::providers::{
 };
 pub use crate::unsubscribe::{
     Classification, ConditionalUnsubscribe, NoUnsubscribe, OneClickConfig, OneClickPolicy, TemplateClassifier,
-    Unsubscribe, UnsubscribeError, unsubscribe_link,
+    Unsubscribe, UnsubscribeError,
 };
+
+/// The README, compiled and verified with doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadMe;

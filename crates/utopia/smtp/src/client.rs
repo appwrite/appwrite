@@ -1,6 +1,7 @@
 //! Async RFC 5321 SMTP client (`Client`), mirroring `Utopia\SMTP\Client`.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
@@ -10,9 +11,9 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use rustls::pki_types::ServerName;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, ReadBuf};
 use tokio::net::TcpStream;
-use tokio::time::timeout;
+use tokio::time::{Instant as TokioInstant, timeout, timeout_at};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 
@@ -23,21 +24,30 @@ use crate::reply::{Capabilities, Reply};
 
 const MAX_LINES: usize = 128;
 const MAX_LINE_BYTES: usize = 4096;
+/// RFC 5321 §4.5.3.1.4 maximum command line length including `<CRLF>`.
+const MAX_COMMAND_LINE_BYTES: usize = 512;
 
 /// Transport encryption mode (`Utopia\SMTP\Encryption`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Encryption {
+    /// Plaintext SMTP without `STARTTLS`.
     None,
+    /// Upgrade via `STARTTLS` if advertised; never sends `AUTH` over plaintext if downgraded.
     Opportunistic,
+    /// Require `STARTTLS` before authentication or sending.
     StartTls,
+    /// Implicit TLS immediately after TCP connect (SMTPS, typically port 465).
     Implicit,
 }
 
 /// Socket timeouts (`Utopia\SMTP\Timeouts`).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeouts {
+    /// Timeout for TCP dial and TLS handshake.
     pub connect: Duration,
+    /// Total deadline for reading one complete SMTP reply.
     pub read: Duration,
+    /// Timeout for writing and flushing a command or message body.
     pub write: Duration,
 }
 
@@ -48,27 +58,72 @@ impl Default for Timeouts {
 }
 
 /// TLS verification options (`Utopia\SMTP\Tls`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Tls {
-    /// Expected server DNS name / SNI when dialing a checked IP address directly.
+    /// Optional override for the expected TLS server name / SNI. When `None`, the target's
+    /// hostname (or `Target::Address::peer_name`) is verified.
     pub peer_name: Option<String>,
 }
 
 /// SASL authenticator (`Utopia\SMTP\Auth\{Plain,Login}`).
-#[derive(Debug, Clone)]
+///
+/// Redacts `password` in [`fmt::Debug`] output.
+#[derive(Clone, PartialEq, Eq)]
 pub enum Authenticator {
-    Plain { username: String, password: String },
-    Login { username: String, password: String },
+    /// RFC 4616 `AUTH PLAIN`.
+    Plain {
+        /// SASL authentication identity.
+        username: String,
+        /// SASL password (redacted in `Debug`).
+        password: String,
+    },
+    /// Legacy `AUTH LOGIN`.
+    Login {
+        /// SASL username.
+        username: String,
+        /// SASL password (redacted in `Debug`).
+        password: String,
+    },
 }
 
-/// Where to connect: either a hostname + port or a pre-resolved IP + port (with hostname for TLS).
-#[derive(Debug, Clone)]
+impl fmt::Debug for Authenticator {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain { username, .. } => f
+                .debug_struct("Authenticator::Plain")
+                .field("username", username)
+                .field("password", &"<redacted>")
+                .finish(),
+            Self::Login { username, .. } => f
+                .debug_struct("Authenticator::Login")
+                .field("username", username)
+                .field("password", &"<redacted>")
+                .finish(),
+        }
+    }
+}
+
+/// Connection target: either a hostname + port or a pre-resolved IP + port with hostname for TLS.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    Host { host: String, port: u16 },
-    Address { address: SocketAddr, peer_name: String },
+    /// Resolve and dial `host:port`.
+    Host {
+        /// DNS hostname or IP literal.
+        host: String,
+        /// TCP port.
+        port: u16,
+    },
+    /// Dial `address` directly while verifying TLS certificates against `peer_name`.
+    Address {
+        /// Pre-resolved socket address.
+        address: SocketAddr,
+        /// Expected TLS SNI / certificate hostname.
+        peer_name: String,
+    },
 }
 
 impl Target {
+    /// Hostname used for TLS SNI and certificate verification.
     pub fn peer_name(&self) -> &str {
         match self {
             Self::Host { host, .. } => host.trim_matches(|c| c == '[' || c == ']'),
@@ -76,6 +131,7 @@ impl Target {
         }
     }
 
+    /// Human-readable target label for error diagnostics.
     pub fn display(&self) -> String {
         match self {
             Self::Host { host, port } => format!("{host}:{port}"),
@@ -83,6 +139,7 @@ impl Target {
         }
     }
 
+    /// Convenience constructor for dialing an SSRF-checked IP while verifying TLS against `host`.
     pub fn from_checked_ip(host: &str, port: u16, ip: IpAddr) -> Self {
         Self::Address {
             address: SocketAddr::new(ip, port),
@@ -92,10 +149,13 @@ impl Target {
 }
 
 /// Result of one SMTP transaction (`Utopia\SMTP\Result`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendResult {
+    /// Optional server queue/message identifier extracted from the final `250` reply.
     pub message_id: Option<String>,
+    /// Recipients accepted by `RCPT TO`.
     pub accepted: Vec<String>,
+    /// Recipients refused by `RCPT TO` while at least one other recipient was accepted.
     pub rejected: BTreeMap<String, Reply>,
 }
 
@@ -147,6 +207,17 @@ pub struct Client {
     last_reply: Instant,
 }
 
+impl fmt::Debug for Client {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client")
+            .field("ready", &self.ready)
+            .field("is_tls", &self.is_tls)
+            .field("transactions", &self.transactions)
+            .field("capabilities", &self.capabilities)
+            .finish()
+    }
+}
+
 impl Client {
     /// Open and negotiate a session (banner, `EHLO`/`HELO`, optional `STARTTLS`/implicit TLS,
     /// and optional SASL authentication).
@@ -158,6 +229,7 @@ impl Client {
         timeouts: Timeouts,
         tls: &Tls,
     ) -> Result<Self> {
+        validate_ehlo_domain(domain)?;
         let peer_name = tls.peer_name.as_deref().unwrap_or_else(|| target.peer_name());
         let tcp = match target {
             Target::Host { host, port } => {
@@ -189,23 +261,32 @@ impl Client {
         client.expect(&[220]).await?;
         client.hello(domain).await?;
         client.secure(domain, peer_name, encryption).await?;
-        client.authenticate(authenticators).await?;
+        client.authenticate(authenticators, encryption).await?;
         client.ready = true;
         Ok(client)
     }
 
+    /// Capabilities advertised by the server in the most recent `EHLO`.
     pub fn capabilities(&self) -> &Capabilities {
         &self.capabilities
     }
 
+    /// Whether the session is open, negotiated, and ready for mail transactions.
     pub fn is_ready(&self) -> bool {
         self.ready
     }
 
+    /// Whether the underlying transport is currently protected by TLS.
+    pub fn is_tls(&self) -> bool {
+        self.is_tls
+    }
+
+    /// Number of completed `DATA` transactions on this session.
     pub fn transactions(&self) -> u64 {
         self.transactions
     }
 
+    /// Time elapsed since the last reply from the server (or [`Duration::MAX`] if not ready).
     pub fn idle(&self) -> Duration {
         if !self.ready {
             return Duration::MAX;
@@ -213,27 +294,40 @@ impl Client {
         self.last_reply.elapsed()
     }
 
+    /// Serialize and deliver a [`Message`].
     pub async fn send(&mut self, message: &Message) -> Result<SendResult> {
         let envelope = Envelope::from_message(message)?;
         let raw = message.to_bytes()?;
         self.send_raw(&envelope, &raw).await
     }
 
+    /// Deliver raw RFC 5322 wire bytes using an explicit [`Envelope`].
+    ///
+    /// Rejects bare `\r` or bare `\n` per RFC 5321 §2.3.8 to prevent SMTP smuggling.
     pub async fn send_raw(&mut self, envelope: &Envelope, content: &[u8]) -> Result<SendResult> {
         if !self.ready {
             return Err(Error::Connection("SMTP session is not ready".into()));
         }
 
+        validate_crlf_only(content)?;
+
         if envelope.is_international() && !self.capabilities.has("SMTPUTF8") {
             return Err(Error::Capability("The server does not support SMTPUTF8".into()));
         }
+
+        let stuffed = dot_stuff(content);
+        // Wire size excluding the final `<CRLF>.<CRLF>` (or `.<CRLF>` for empty content).
+        let wire_size = stuffed.len().saturating_sub(3);
         if let Some(max_size) = self.capabilities.max_size()
-            && content.len() > max_size
+            && wire_size > max_size
         {
-            return Err(Error::Capability(format!("Message size {} exceeds server limit {max_size}", content.len())));
+            return Err(Error::Capability(format!("Message size {wire_size} exceeds server limit {max_size}")));
         }
 
-        let mut mail_from = format!("MAIL FROM:<{}>", envelope.sender);
+        let mut mail_from = format!("MAIL FROM:<{}>", envelope.sender());
+        if self.capabilities.has("SIZE") {
+            mail_from.push_str(&format!(" SIZE={wire_size}"));
+        }
         if envelope.is_international() {
             mail_from.push_str(" SMTPUTF8");
         }
@@ -243,8 +337,8 @@ impl Client {
         let mut rejected = BTreeMap::new();
         let mut first_refusal: Option<Reply> = None;
 
-        for recipient in &envelope.recipients {
-            match self.command(&format!("RCPT TO:<{recipient}>"), &[250, 251, 252]).await {
+        for recipient in envelope.recipients() {
+            match self.command(&format!("RCPT TO:<{recipient}>"), &[250, 251]).await {
                 Ok(_) => accepted.push(recipient.clone()),
                 Err(Error::Transaction { reply, .. }) => {
                     if !self.ready {
@@ -262,21 +356,23 @@ impl Client {
         if accepted.is_empty()
             && let Some(refusal) = first_refusal
         {
-            if self.ready && self.reset().await.is_err() {
-                self.discard();
-            }
+            self.reset_or_discard().await;
             return Err(Error::Transaction { message: refusal.to_string(), reply: refusal, rejected });
         }
 
-        self.command("DATA", &[354]).await?;
+        if let Err(err) = self.command("DATA", &[354]).await {
+            if self.ready && matches!(err, Error::Transaction { ref reply, .. } if reply.code != 421) {
+                self.reset_or_discard().await;
+            }
+            return Err(err);
+        }
 
-        let stuffed = dot_stuff(content);
         if let Err(err) = self.write_all(&stuffed).await {
             self.discard();
             return Err(err);
         }
 
-        // The terminating dot is written: a missing reply or 421 is Unconfirmed.
+        // The terminating dot is written: a missing reply, timeout, or 421 is Unconfirmed.
         let reply = match self.expect(&[250]).await {
             Ok(reply) => reply,
             Err(Error::Transaction { reply, .. }) if reply.code == 421 => {
@@ -292,10 +388,12 @@ impl Client {
         Ok(SendResult { message_id: extract_queue_id(&reply), accepted, rejected })
     }
 
+    /// Send `NOOP` and require `250`.
     pub async fn noop(&mut self) -> Result<()> {
         self.command("NOOP", &[250]).await.map(|_| ())
     }
 
+    /// Check liveness with `NOOP`, discarding the session if it fails.
     pub async fn ping(&mut self) -> bool {
         if !self.ready {
             return false;
@@ -308,10 +406,12 @@ impl Client {
         }
     }
 
+    /// Send `RSET` to abort any in-progress mail transaction.
     pub async fn reset(&mut self) -> Result<()> {
         self.command("RSET", &[250]).await.map(|_| ())
     }
 
+    /// Send `QUIT` (best-effort) and close the underlying transport.
     pub async fn close(&mut self) {
         if self.ready {
             let _ = self.command("QUIT", &[221]).await;
@@ -319,16 +419,10 @@ impl Client {
         self.discard();
     }
 
-    pub async fn command(&mut self, command: &str, expected: &[u16]) -> Result<Reply> {
-        if command.contains('\r') || command.contains('\n') {
-            return Err(Error::Protocol("A command must not span lines".into()));
-        }
-        let line = format!("{command}\r\n");
-        if let Err(err) = self.write_all(line.as_bytes()).await {
+    async fn reset_or_discard(&mut self) {
+        if self.ready && self.reset().await.is_err() {
             self.discard();
-            return Err(err);
         }
-        self.expect(expected).await
     }
 
     async fn hello(&mut self, domain: &str) -> Result<()> {
@@ -346,63 +440,102 @@ impl Client {
         }
     }
 
-    async fn secure(&mut self, domain: &str, peer_name: &str, encryption: Encryption) -> Result<()> {
-        if self.is_tls || encryption == Encryption::None {
+    async fn secure(&mut self, domain: &str, peer_name: &str, mode: Encryption) -> Result<()> {
+        if self.is_tls || mode == Encryption::None {
             return Ok(());
         }
         if !self.capabilities.has("STARTTLS") {
-            if encryption == Encryption::StartTls {
+            if mode == Encryption::StartTls {
                 return Err(Error::Capability("The server does not offer STARTTLS".into()));
             }
             return Ok(());
         }
+
         self.command("STARTTLS", &[220]).await?;
         let reader = self.stream.take().ok_or_else(|| Error::Connection("Stream closed".into()))?;
+
+        // CVE-2011-0411 / RFC 3207 §4.2: any buffered plaintext bytes after `220 Ready\r\n`
+        // indicate STARTTLS command injection or a desynchronized peer.
+        if !reader.buffer().is_empty() {
+            self.discard();
+            return Err(Error::Protocol("Unexpected trailing plaintext bytes before STARTTLS upgrade".into()));
+        }
+
+        // Discard pre-TLS capabilities immediately before upgrading.
+        self.capabilities = Capabilities::none();
+
         let Transport::Plain(tcp) = reader.into_inner() else {
             return Err(Error::Protocol("Already using TLS".into()));
         };
-        let tls = tls_handshake(tcp, peer_name, self.timeouts.connect).await?;
-        self.stream = Some(BufReader::new(Transport::Tls(Box::new(tls))));
+        let tls_stream = tls_handshake(tcp, peer_name, self.timeouts.connect).await?;
+        self.stream = Some(BufReader::new(Transport::Tls(Box::new(tls_stream))));
         self.is_tls = true;
-        // RFC 3207 section 4.2: discard prior capabilities and re-issue EHLO after STARTTLS.
         self.hello(domain).await
     }
 
-    async fn authenticate(&mut self, authenticators: &[Authenticator]) -> Result<()> {
+    async fn authenticate(&mut self, authenticators: &[Authenticator], encryption: Encryption) -> Result<()> {
         if authenticators.is_empty() {
             return Ok(());
         }
-        let advertised = self.capabilities.mechanisms();
-        if advertised.is_empty() {
+
+        // Prevent silent credential disclosure if a MITM stripped STARTTLS under Opportunistic.
+        if !self.is_tls && encryption != Encryption::None {
+            return Err(Error::Capability("Refusing to send AUTH credentials over an unencrypted connection".into()));
+        }
+
+        if !self.capabilities.has("AUTH") {
             return Err(Error::Capability("The server does not advertise AUTH".into()));
         }
 
         for auth in authenticators {
             match auth {
-                Authenticator::Plain { username, password } if advertised.iter().any(|m| m == "PLAIN") => {
+                Authenticator::Plain { username, password } if self.capabilities.supports_auth("PLAIN") => {
+                    if username.bytes().any(|b| b == 0 || b == b'\r' || b == b'\n')
+                        || password.bytes().any(|b| b == 0 || b == b'\r' || b == b'\n')
+                    {
+                        return Err(Error::Message("AUTH PLAIN credentials must not contain NUL, CR, or LF".into()));
+                    }
                     let mut raw = Vec::with_capacity(username.len() + password.len() + 2);
                     raw.push(0);
                     raw.extend_from_slice(username.as_bytes());
                     raw.push(0);
                     raw.extend_from_slice(password.as_bytes());
                     let encoded = BASE64.encode(&raw);
-                    return self
-                        .command(&format!("AUTH PLAIN {encoded}"), &[235])
-                        .await
-                        .map(|_| ())
-                        .map_err(map_auth_error);
+
+                    // RFC 4954 §4: fall back to two-step AUTH PLAIN if initial line > 512 octets.
+                    if "AUTH PLAIN ".len() + encoded.len() + 2 <= MAX_COMMAND_LINE_BYTES {
+                        return self
+                            .command(&format!("AUTH PLAIN {encoded}"), &[235])
+                            .await
+                            .map(|_| ())
+                            .map_err(map_auth_error);
+                    }
+                    self.command("AUTH PLAIN", &[334]).await.map_err(map_auth_error)?;
+                    return self.command(&encoded, &[235]).await.map(|_| ()).map_err(map_auth_error);
                 }
-                Authenticator::Login { username, password } if advertised.iter().any(|m| m == "LOGIN") => {
+                Authenticator::Login { username, password } if self.capabilities.supports_auth("LOGIN") => {
                     self.command("AUTH LOGIN", &[334]).await.map_err(map_auth_error)?;
                     self.command(&BASE64.encode(username.as_bytes()), &[334]).await.map_err(map_auth_error)?;
                     self.command(&BASE64.encode(password.as_bytes()), &[235]).await.map_err(map_auth_error)?;
                     return Ok(());
                 }
-                _ => continue,
+                _ => {}
             }
         }
 
-        Err(Error::Capability("The server does not offer a matching AUTH mechanism".into()))
+        Err(Error::Capability("The server does not offer any supported AUTH mechanism".into()))
+    }
+
+    async fn command(&mut self, command: &str, expected: &[u16]) -> Result<Reply> {
+        if command.contains('\r') || command.contains('\n') {
+            return Err(Error::Protocol("A command must not span lines".into()));
+        }
+        let line = format!("{command}\r\n");
+        if let Err(err) = self.write_all(line.as_bytes()).await {
+            self.discard();
+            return Err(err);
+        }
+        self.expect(expected).await
     }
 
     async fn write_all(&mut self, data: &[u8]) -> Result<()> {
@@ -420,7 +553,7 @@ impl Client {
 
     async fn expect(&mut self, expected: &[u16]) -> Result<Reply> {
         let reply = match self.read_reply().await {
-            Ok(r) => r,
+            Ok(reply) => reply,
             Err(err) => {
                 self.discard();
                 return Err(err);
@@ -437,13 +570,16 @@ impl Client {
     }
 
     async fn read_reply(&mut self) -> Result<Reply> {
+        let deadline = TokioInstant::now() + self.timeouts.read;
         let reader = self.stream.as_mut().ok_or_else(|| Error::Connection("Connection closed".into()))?;
         let mut lines = Vec::new();
         let mut code: Option<u16> = None;
 
         for _ in 0..MAX_LINES {
             let mut raw = Vec::new();
-            let n = timeout(self.timeouts.read, reader.read_until(b'\n', &mut raw))
+            // Bound reads to MAX_LINE_BYTES + 1 so a hostile peer cannot OOM us with an endless line.
+            let mut limited = reader.take((MAX_LINE_BYTES + 1) as u64);
+            let n = timeout_at(deadline, limited.read_until(b'\n', &mut raw))
                 .await
                 .map_err(|_| Error::Timeout("SMTP read timed out".into()))?
                 .map_err(|e| Error::Connection(format!("SMTP read failed: {e}")))?;
@@ -453,6 +589,10 @@ impl Client {
             if raw.len() > MAX_LINE_BYTES {
                 return Err(Error::Protocol("SMTP reply line exceeded maximum length".into()));
             }
+            if !raw.ends_with(b"\n") {
+                return Err(Error::Protocol("SMTP server closed connection mid-line".into()));
+            }
+
             while raw.last().is_some_and(|&b| b == b'\n' || b == b'\r') {
                 raw.pop();
             }
@@ -490,6 +630,34 @@ impl Client {
     }
 }
 
+fn validate_ehlo_domain(domain: &str) -> Result<()> {
+    if domain.is_empty() || !domain.bytes().all(|b| (0x21..=0x7E).contains(&b)) {
+        return Err(Error::Message(format!("Invalid EHLO domain: {domain:?}")));
+    }
+    Ok(())
+}
+
+/// Reject bare `\r` or bare `\n` per RFC 5321 §2.3.8 to prevent SMTP smuggling (CVE-2023-51764).
+fn validate_crlf_only(content: &[u8]) -> Result<()> {
+    let mut i = 0;
+    while i < content.len() {
+        match content[i] {
+            b'\r' => {
+                if i + 1 < content.len() && content[i + 1] == b'\n' {
+                    i += 2;
+                } else {
+                    return Err(Error::Message("Raw SMTP content must not contain bare CR (RFC 5321 §2.3.8)".into()));
+                }
+            }
+            b'\n' => {
+                return Err(Error::Message("Raw SMTP content must not contain bare LF (RFC 5321 §2.3.8)".into()));
+            }
+            _ => i += 1,
+        }
+    }
+    Ok(())
+}
+
 fn map_auth_error(err: Error) -> Error {
     match err {
         Error::Transaction { reply, message, .. } => {
@@ -497,12 +665,6 @@ fn map_auth_error(err: Error) -> Error {
         }
         other => other,
     }
-}
-
-fn extract_queue_id(reply: &Reply) -> Option<String> {
-    let text = reply.lines.first()?;
-    let trimmed = text.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 async fn tls_handshake(tcp: TcpStream, peer_name: &str, connect_timeout: Duration) -> Result<TlsStream<TcpStream>> {
@@ -523,7 +685,7 @@ fn tls_connector() -> TlsConnector {
         Arc::new(
             rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
                 .with_safe_default_protocol_versions()
-                .expect("TLS 1.2/1.3 versions")
+                .expect("ring supports TLS 1.2 and 1.3")
                 .with_root_certificates(roots)
                 .with_no_client_auth(),
         )
@@ -531,16 +693,28 @@ fn tls_connector() -> TlsConnector {
     TlsConnector::from(Arc::clone(config))
 }
 
-/// RFC 5321 section 4.5.2 dot-stuffing + terminating `<CRLF>.<CRLF>`.
-pub fn dot_stuff(content: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(content.len() + 64);
+/// RFC 5321 §4.5.2 dot-stuffing for CRLF-only wire content, ending with `.\r\n`.
+fn dot_stuff(content: &[u8]) -> Vec<u8> {
+    if content.is_empty() {
+        return b".\r\n".to_vec();
+    }
+    let mut out = Vec::with_capacity(content.len() + 16);
     let mut at_line_start = true;
-    for &b in content {
+    let mut i = 0;
+    while i < content.len() {
+        let b = content[i];
         if at_line_start && b == b'.' {
             out.push(b'.');
         }
         out.push(b);
-        at_line_start = b == b'\n';
+        if b == b'\r' && i + 1 < content.len() && content[i + 1] == b'\n' {
+            out.push(b'\n');
+            at_line_start = true;
+            i += 2;
+        } else {
+            at_line_start = false;
+            i += 1;
+        }
     }
     if !out.ends_with(b"\r\n") {
         out.extend_from_slice(b"\r\n");
@@ -549,60 +723,91 @@ pub fn dot_stuff(content: &[u8]) -> Vec<u8> {
     out
 }
 
+fn extract_queue_id(reply: &Reply) -> Option<String> {
+    let first = reply.lines.first()?;
+    let mut tokens = first.split_ascii_whitespace();
+    while let Some(tok) = tokens.next() {
+        if (tok.eq_ignore_ascii_case("as") || tok.eq_ignore_ascii_case("id"))
+            && let Some(id) = tokens.next()
+        {
+            return Some(id.trim_matches(|c| matches!(c, '<' | '>' | ',')).to_owned());
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::TcpListener;
 
     use super::*;
     use crate::address::Address;
 
     #[test]
-    fn dot_stuffs_lines_starting_with_period() {
-        assert_eq!(dot_stuff(b"a\r\n.b\r\n..c\r\n"), b"a\r\n..b\r\n...c\r\n.\r\n");
+    fn dot_stuffs_crlf_lines_and_rejects_bare_cr_or_lf() {
+        assert_eq!(dot_stuff(b""), b".\r\n");
+        let stuffed = dot_stuff(b"Hello\r\n.leading\r\n..\r\nend");
+        assert_eq!(stuffed, b"Hello\r\n..leading\r\n...\r\nend\r\n.\r\n");
+        assert!(validate_crlf_only(b"ok\r\nline\r\n").is_ok());
+        assert!(validate_crlf_only(b"smuggle\r.\r\n").is_err());
+        assert!(validate_crlf_only(b"smuggle\n.\n").is_err());
+    }
+
+    #[test]
+    fn redacts_authenticator_passwords_in_debug() {
+        let plain = Authenticator::Plain { username: "alice".into(), password: "super-secret-password".into() };
+        let login = Authenticator::Login { username: "bob".into(), password: "another-secret-password".into() };
+        let p_dbg = format!("{plain:?}");
+        let l_dbg = format!("{login:?}");
+        assert!(!p_dbg.contains("super-secret-password"));
+        assert!(!l_dbg.contains("another-secret-password"));
+        assert!(p_dbg.contains("<redacted>"));
     }
 
     #[tokio::test]
-    async fn negotiates_ehlo_auth_plain_and_partial_recipient_refusal() {
+    async fn negotiates_ehlo_auth_plain_size_and_partial_recipient_refusal() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-        tokio::spawn(async move {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut reader = BufReader::new(stream);
-            let _ = reader.get_mut().write_all(b"220 test.smtp ESMTP\r\n").await;
-            let mut line = String::new();
-            while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
-                let cmd = line.trim().to_owned();
-                line.clear();
-                if cmd.starts_with("EHLO") {
-                    let _ = reader.get_mut().write_all(b"250-test.smtp\r\n250 AUTH PLAIN\r\n").await;
-                } else if cmd.starts_with("AUTH PLAIN") {
-                    let _ = reader.get_mut().write_all(b"235 OK\r\n").await;
-                } else if cmd.starts_with("MAIL FROM") {
-                    let _ = reader.get_mut().write_all(b"250 OK\r\n").await;
-                } else if cmd.contains("bad@example.test") {
-                    let _ = reader.get_mut().write_all(b"550 5.1.1 No such user\r\n").await;
-                } else if cmd.starts_with("RCPT TO") {
-                    let _ = reader.get_mut().write_all(b"250 OK\r\n").await;
-                } else if cmd == "DATA" {
-                    let _ = reader.get_mut().write_all(b"354 Send data\r\n").await;
-                    loop {
-                        let mut d = String::new();
-                        if reader.read_line(&mut d).await.unwrap_or(0) == 0 || d == ".\r\n" {
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            let mut saw_size = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"250-mock.local\r\n250-SIZE 1048576\r\n250 AUTH PLAIN LOGIN\r\n").await.unwrap();
+                } else if line.starts_with("AUTH PLAIN ") {
+                    write.write_all(b"235 Authenticated\r\n").await.unwrap();
+                } else if line.starts_with("MAIL FROM:") {
+                    saw_size = line.contains(" SIZE=");
+                    write.write_all(b"250 OK\r\n").await.unwrap();
+                } else if line == "RCPT TO:<bad@example.test>" {
+                    write.write_all(b"550 5.1.1 User unknown\r\n").await.unwrap();
+                } else if line.starts_with("RCPT TO:") {
+                    write.write_all(b"250 OK\r\n").await.unwrap();
+                } else if line == "DATA" {
+                    write.write_all(b"354 Go ahead\r\n").await.unwrap();
+                    while let Ok(Some(body_line)) = lines.next_line().await {
+                        if body_line == "." {
                             break;
                         }
                     }
-                    let _ = reader.get_mut().write_all(b"250 Queued as abc123\r\n").await;
-                } else if cmd == "QUIT" {
-                    let _ = reader.get_mut().write_all(b"221 Bye\r\n").await;
+                    write.write_all(b"250 2.0.0 OK queued as Q12345\r\n").await.unwrap();
+                } else if line == "QUIT" {
+                    write.write_all(b"221 Bye\r\n").await.unwrap();
                     break;
                 }
             }
+            saw_size
         });
 
-        let target = Target::from_checked_ip("test.smtp", addr.port(), addr.ip());
         let mut client = Client::connect(
-            &target,
-            "localhost",
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
             &[Authenticator::Plain { username: "u".into(), password: "p".into() }],
             Encryption::None,
             Timeouts::default(),
@@ -611,24 +816,243 @@ mod tests {
         .await
         .unwrap();
 
-        let msg = Message::new(
-            Address::new("from@example.test", "Sender").unwrap(),
-            vec![Address::new("good@example.test", "Good").unwrap(), Address::new("bad@example.test", "Bad").unwrap()],
-            vec![],
-            vec![],
-            vec![],
-            "Hello",
-            Some("Hi".into()),
-            None,
-            vec![],
-            BTreeMap::new(),
-        )
-        .unwrap();
+        let msg = Message::builder(Address::new("sender@example.test", "Sender").unwrap())
+            .to(Address::bare("good@example.test").unwrap())
+            .to(Address::bare("bad@example.test").unwrap())
+            .subject("Hi")
+            .text("Hello")
+            .build()
+            .unwrap();
 
         let result = client.send(&msg).await.unwrap();
+        assert_eq!(result.message_id.as_deref(), Some("Q12345"));
         assert_eq!(result.accepted, vec!["good@example.test"]);
-        assert_eq!(result.rejected.get("bad@example.test").unwrap().code, 550);
-        assert_eq!(client.transactions(), 1);
+        assert!(result.rejected.contains_key("bad@example.test"));
         client.close().await;
+        assert!(server.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn blocks_starttls_trailing_byte_injection() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"250-mock.local\r\n250 STARTTLS\r\n").await.unwrap();
+                } else if line == "STARTTLS" {
+                    // Simulate CVE-2011-0411 MITM injecting extra plaintext after 220 Ready.
+                    write.write_all(b"220 Ready\r\n250 INJECTED\r\n").await.unwrap();
+                    break;
+                }
+            }
+        });
+
+        let err = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
+            &[],
+            Encryption::StartTls,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::Protocol(msg) if msg.contains("trailing plaintext")));
+    }
+
+    #[tokio::test]
+    async fn refuses_cleartext_auth_under_opportunistic_downgrade() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    // STARTTLS stripped by MITM; AUTH still advertised.
+                    write.write_all(b"250-mock.local\r\n250 AUTH PLAIN\r\n").await.unwrap();
+                    break;
+                }
+            }
+        });
+
+        let err = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
+            &[Authenticator::Plain { username: "u".into(), password: "secret".into() }],
+            Encryption::Opportunistic,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::Capability(msg) if msg.contains("unencrypted")));
+    }
+
+    #[tokio::test]
+    async fn resets_session_on_data_failure_and_reports_unconfirmed_after_dot() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+
+        let server = tokio::spawn(async move {
+            let (sock, _) = listener.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            let mut data_count = 0usize;
+            let mut saw_rset = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"250 mock.local\r\n").await.unwrap();
+                } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
+                    write.write_all(b"250 OK\r\n").await.unwrap();
+                } else if line == "RSET" {
+                    saw_rset = true;
+                    write.write_all(b"250 Reset OK\r\n").await.unwrap();
+                } else if line == "DATA" {
+                    data_count += 1;
+                    if data_count == 1 {
+                        write.write_all(b"451 Try later\r\n").await.unwrap();
+                    } else {
+                        write.write_all(b"354 Go ahead\r\n").await.unwrap();
+                        while let Ok(Some(body_line)) = lines.next_line().await {
+                            if body_line == "." {
+                                break;
+                            }
+                        }
+                        // Drop right after terminating dot -> Unconfirmed.
+                        break;
+                    }
+                }
+            }
+            saw_rset
+        });
+
+        let mut client = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
+            &[],
+            Encryption::None,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap();
+
+        let msg = Message::builder(Address::bare("a@example.test").unwrap())
+            .to(Address::bare("b@example.test").unwrap())
+            .text("Hi")
+            .build()
+            .unwrap();
+
+        // First DATA fails with 451 -> client issues RSET and remains ready.
+        let err1 = client.send(&msg).await.unwrap_err();
+        assert_eq!(err1.code(), 451);
+        assert!(err1.is_retryable());
+        assert!(client.is_ready());
+
+        // Second DATA drops after dot -> Unconfirmed (NOT retryable).
+        let err2 = client.send(&msg).await.unwrap_err();
+        assert!(err2.is_unconfirmed());
+        assert!(!err2.is_retryable());
+        assert!(server.await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn bounds_oversized_reply_line_and_supports_helo_fallback_and_auth_login() {
+        // 1. Oversized reply line (no newline) rejected cleanly without OOM.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.unwrap();
+            let giant = vec![b'A'; MAX_LINE_BYTES + 256];
+            let _ = sock.write_all(&giant).await;
+        });
+        let err = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port },
+            "client.local",
+            &[],
+            Encryption::None,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, Error::Protocol(msg) if msg.contains("maximum length")));
+
+        // 2. EHLO 500 -> HELO fallback.
+        let listener2 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port2 = listener2.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (sock, _) = listener2.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 old.local SMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"500 Unknown command\r\n").await.unwrap();
+                } else if line.starts_with("HELO ") {
+                    write.write_all(b"250 old.local\r\n").await.unwrap();
+                } else if line == "QUIT" {
+                    write.write_all(b"221 Bye\r\n").await.unwrap();
+                    break;
+                }
+            }
+        });
+        let mut client2 = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port: port2 },
+            "client.local",
+            &[],
+            Encryption::None,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap();
+        assert!(client2.is_ready());
+        client2.close().await;
+
+        // 3. AUTH LOGIN + two-step AUTH PLAIN (>512 bytes).
+        let listener3 = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port3 = listener3.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let (sock, _) = listener3.accept().await.unwrap();
+            let (read, mut write) = sock.into_split();
+            let mut lines = BufReader::new(read).lines();
+            write.write_all(b"220 mock.local ESMTP\r\n").await.unwrap();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.starts_with("EHLO ") {
+                    write.write_all(b"250-mock.local\r\n250 AUTH PLAIN LOGIN\r\n").await.unwrap();
+                } else if line == "AUTH PLAIN" {
+                    write.write_all(b"334 \r\n").await.unwrap();
+                    let _ = lines.next_line().await;
+                    write.write_all(b"235 OK\r\n").await.unwrap();
+                } else if line == "QUIT" {
+                    write.write_all(b"221 Bye\r\n").await.unwrap();
+                    break;
+                }
+            }
+        });
+        let mut client3 = Client::connect(
+            &Target::Host { host: "127.0.0.1".into(), port: port3 },
+            "client.local",
+            &[Authenticator::Plain { username: "u".into(), password: "x".repeat(450) }],
+            Encryption::None,
+            Timeouts::default(),
+            &Tls::default(),
+        )
+        .await
+        .unwrap();
+        assert!(client3.is_ready());
+        client3.close().await;
     }
 }

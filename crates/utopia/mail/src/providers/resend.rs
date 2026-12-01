@@ -1,5 +1,6 @@
-//! Resend HTTP email provider (`Utopia\Messaging\Adapter\Email\Resend`).
+//! Resend HTTP email provider (`POST /emails`).
 
+use std::fmt;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -11,24 +12,44 @@ use utopia_client::Client as HttpClient;
 use crate::message::Email;
 use crate::provider::{DeliveryFailure, Provider, ProviderError, SendOutcome};
 
-/// Maximum total raw attachment size allowed by Resend (40 MiB).
-const MAX_ATTACHMENT_BYTES: usize = 40 * 1024 * 1024;
+/// Maximum total Base64-encoded attachment payload size allowed by Resend (40 MiB).
+const MAX_ATTACHMENT_ENCODED_BYTES: usize = 40 * 1024 * 1024;
 const DEFAULT_BASE_URL: &str = "https://api.resend.com";
-const DEFAULT_USER_AGENT: &str = "Appwrite Resend Message Sender";
+const DEFAULT_USER_AGENT: &str = concat!("Utopia Mail/", env!("CARGO_PKG_VERSION"));
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Configuration for [`ResendProvider`].
-#[derive(Debug, Clone)]
+///
+/// Redacts `api_key` in [`fmt::Debug`].
+#[derive(Clone)]
 pub struct ResendConfig {
+    /// Resend API key (`re_...`, redacted in `Debug`).
     pub api_key: String,
+    /// Resend API base URL (defaults to `https://api.resend.com`).
     pub base_url: String,
+    /// HTTP `User-Agent` header value.
     pub user_agent: String,
+    /// Overall HTTP request timeout.
     pub timeout: Duration,
+    /// TCP/TLS connect timeout.
     pub connect_timeout: Duration,
 }
 
+impl fmt::Debug for ResendConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResendConfig")
+            .field("api_key", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("user_agent", &self.user_agent)
+            .field("timeout", &self.timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .finish()
+    }
+}
+
 impl ResendConfig {
+    /// Create a [`ResendConfig`] targeting `https://api.resend.com`.
     pub fn new(api_key: impl Into<String>) -> Self {
         Self {
             api_key: api_key.into(),
@@ -39,6 +60,7 @@ impl ResendConfig {
         }
     }
 
+    /// Override the Resend API base URL (e.g. for testing).
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
@@ -51,7 +73,14 @@ pub struct ResendProvider {
     config: ResendConfig,
 }
 
+impl fmt::Debug for ResendProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ResendProvider").field("config", &self.config).finish()
+    }
+}
+
 impl ResendProvider {
+    /// Construct a [`ResendProvider`] from `config`.
     pub fn new(config: ResendConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
@@ -65,13 +94,17 @@ impl Provider for ResendProvider {
     }
 
     async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        let attachment_bytes = email.attachment_bytes();
-        if attachment_bytes > MAX_ATTACHMENT_BYTES {
-            return Err(ProviderError::Delivery(DeliveryFailure::new(
-                format!("Total attachment size exceeds {MAX_ATTACHMENT_BYTES} bytes"),
-                false,
-                0,
+        let encoded_bytes = email.attachment_base64_bytes();
+        if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
+            return Err(ProviderError::ProviderRejected(format!(
+                "Encoded attachment size ({encoded_bytes} bytes) exceeds Resend limit ({MAX_ATTACHMENT_ENCODED_BYTES} bytes)"
             )));
+        }
+
+        let has_html = !email.html.is_empty();
+        let has_text = email.text.as_deref().is_some_and(|t| !t.is_empty());
+        if !has_html && !has_text {
+            return Err(ProviderError::ProviderRejected("Email must include an HTML or plain-text body".into()));
         }
 
         let mut payload = Map::new();
@@ -85,25 +118,21 @@ impl Provider for ResendProvider {
                 .insert("bcc".into(), Value::Array(email.bcc.iter().map(|r| Value::String(r.formatted())).collect()));
         }
         payload.insert("subject".into(), Value::String(email.subject.clone()));
-        if !email.html.is_empty() {
+        if has_html {
             payload.insert("html".into(), Value::String(email.html.clone()));
         }
-        if let Some(text) = &email.text {
-            payload.insert("text".into(), Value::String(text.clone()));
+        if let Some(text) = email.text.as_deref().filter(|t| !t.is_empty()) {
+            payload.insert("text".into(), Value::String(text.to_owned()));
         }
-
         if let Some(reply_to) = email.effective_reply_to() {
             payload.insert("reply_to".into(), json!([reply_to.formatted()]));
         }
-
         if !email.headers.is_empty() {
             let headers: Map<String, Value> =
                 email.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
             payload.insert("headers".into(), Value::Object(headers));
         }
-
-        let has_attachments = !email.attachments.is_empty();
-        if has_attachments {
+        if !email.attachments.is_empty() {
             let attachments: Vec<Value> = email
                 .attachments
                 .iter()
@@ -118,16 +147,11 @@ impl Provider for ResendProvider {
             payload.insert("attachments".into(), Value::Array(attachments));
         }
 
-        let base = self.config.base_url.trim_end_matches('/');
-        let (url, body_value) = if has_attachments {
-            (format!("{base}/emails"), Value::Object(payload))
-        } else {
-            (format!("{base}/emails/batch"), Value::Array(vec![Value::Object(payload)]))
-        };
+        let body_bytes = serde_json::to_vec(&Value::Object(payload))
+            .map_err(|e| ProviderError::ProviderRejected(format!("Failed to serialize Resend payload: {e}")))?;
 
-        let body_bytes = serde_json::to_vec(&body_value).map_err(|e| {
-            ProviderError::Delivery(DeliveryFailure::new(format!("Failed to serialize Resend payload: {e}"), false, 0))
-        })?;
+        let base = self.config.base_url.trim_end_matches('/');
+        let url = format!("{base}/emails");
 
         let response = self
             .http
@@ -141,50 +165,24 @@ impl Provider for ResendProvider {
             .map_err(|e| ProviderError::Delivery(DeliveryFailure::new(e.to_string(), false, 0)))?;
 
         let status = response.status().as_u16();
-        let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
-        let raw_text = String::from_utf8_lossy(response.body());
-
-        if status == 422 {
-            return Err(ProviderError::ProviderRejected(extract_error_message(
-                parsed.as_ref(),
-                &raw_text,
-                "Unprocessable request",
-            )));
-        }
-
-        if has_attachments {
-            if (200..300).contains(&status) {
-                return Ok(SendOutcome::success_for(email));
-            }
-            let default = if status >= 500 { "Server error" } else { "Unknown error" };
-            return Err(ProviderError::Delivery(DeliveryFailure::new(
-                extract_error_message(parsed.as_ref(), &raw_text, default),
-                false,
-                status,
-            )));
-        }
-
-        if status == 200 {
-            if let Some(errors) = parsed.as_ref().and_then(|v| v.get("errors")).and_then(Value::as_array)
-                && !errors.is_empty()
-            {
-                let msg = errors
-                    .iter()
-                    .find(|e| e.get("index").and_then(Value::as_u64) == Some(0))
-                    .and_then(|e| e.get("message"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("Unknown error");
-                return Err(ProviderError::Delivery(DeliveryFailure::new(msg, false, status)));
-            }
+        if (200..300).contains(&status) {
             return Ok(SendOutcome::success_for(email));
         }
 
-        let default = if status >= 500 { "Server error" } else { "Unknown error" };
-        Err(ProviderError::Delivery(DeliveryFailure::new(
-            extract_error_message(parsed.as_ref(), &raw_text, default),
-            false,
-            status,
-        )))
+        let parsed: Option<Value> = serde_json::from_slice(response.body()).ok();
+        let raw_text = String::from_utf8_lossy(response.body());
+        let message = extract_error_message(
+            parsed.as_ref(),
+            &raw_text,
+            if status >= 500 { "Server error" } else { "Unknown error" },
+        );
+
+        if status == 400 || status == 422 {
+            return Err(ProviderError::ProviderRejected(message));
+        }
+
+        let permanent = matches!(status, 401 | 403 | 404 | 413);
+        Err(ProviderError::Delivery(DeliveryFailure::new(message, permanent, status)))
     }
 }
 
@@ -211,8 +209,20 @@ mod tests {
     use super::*;
     use crate::message::Recipient;
 
+    #[test]
+    fn redacts_api_key_in_debug() {
+        let cfg = ResendConfig::new("re_super_secret_key");
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("re_super_secret_key"));
+        assert!(dbg.contains("<redacted>"));
+    }
+
     #[tokio::test]
-    async fn maps_resend_422_to_provider_rejected() {
+    async fn maps_resend_422_and_empty_body_to_provider_rejected() {
+        let provider = ResendProvider::new(ResendConfig::new("re_test"));
+        let empty = Email::single(Recipient::new("noreply@example.com"), Recipient::new("ada@example.test"), "Hi", "");
+        assert!(matches!(provider.send(&empty).await, Err(ProviderError::ProviderRejected(_))));
+
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {

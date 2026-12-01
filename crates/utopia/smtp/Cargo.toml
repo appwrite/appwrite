@@ -10,6 +10,7 @@ publish.workspace = true
 
 [dependencies]
 base64.workspace = true
+bytes.workspace = true
 getrandom.workspace = true
 rustls.workspace = true
 thiserror.workspace = true

@@ -8,16 +8,21 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+default = ["telemetry"]
+# Record `messaging.send` counters via the global OpenTelemetry meter.
+telemetry = ["dep:opentelemetry"]
+
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true
-getrandom.workspace = true
+bytes.workspace = true
 hmac.workspace = true
-opentelemetry.workspace = true
+opentelemetry = { workspace = true, optional = true }
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["time"] }
 utopia-client.workspace = true
 utopia-smtp.workspace = true
 

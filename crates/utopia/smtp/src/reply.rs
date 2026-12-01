@@ -1,56 +1,76 @@
-//! SMTP server replies (`Reply`, `Outcome`) and `EHLO` `Capabilities`.
+//! SMTP reply parsing (RFC 5321), enhanced status codes (RFC 3463), and EHLO capabilities.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
-/// Reply class by leading digit (RFC 5321 section 4.2.1).
+/// Broad RFC 5321 reply outcome class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
+    /// `2xx` positive completion.
     Positive,
+    /// `3xx` positive intermediate (more input expected).
     Intermediate,
+    /// `4xx` transient negative completion.
     Transient,
+    /// `5xx` permanent negative completion.
     Permanent,
 }
 
 impl Outcome {
-    pub fn from_code(code: u16) -> Self {
+    /// Map a 3-digit SMTP reply code to its RFC 5321 class.
+    pub fn from_code(code: u16) -> Option<Self> {
         match code / 100 {
-            2 => Self::Positive,
-            3 => Self::Intermediate,
-            4 => Self::Transient,
-            _ => Self::Permanent,
+            2 => Some(Self::Positive),
+            3 => Some(Self::Intermediate),
+            4 => Some(Self::Transient),
+            5 => Some(Self::Permanent),
+            _ => None,
         }
     }
 }
 
-/// One server response: three-digit code, lines, outcome, and optional RFC 3463 enhanced status.
+/// Parsed SMTP server reply, including optional RFC 3463 enhanced status code.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
+    /// Three-digit RFC 5321 reply code.
     pub code: u16,
+    /// Text lines following the code and separator.
     pub lines: Vec<String>,
-    pub outcome: Outcome,
-    pub status: Option<String>,
+    /// Optional RFC 3463 enhanced status code (`class.subject.detail`) when consistent with `code`.
+    pub enhanced: Option<String>,
 }
 
 impl Reply {
+    /// Construct a [`Reply`] and extract any valid RFC 3463 enhanced status code from the first line.
     pub fn new(code: u16, lines: Vec<String>) -> Self {
-        let status = lines.first().and_then(|line| parse_enhanced_status(line));
-        Self { code, lines, outcome: Outcome::from_code(code), status }
+        let enhanced = lines.first().and_then(|line| parse_enhanced_status(code, line));
+        Self { code, lines, enhanced }
     }
 
-    pub fn text(&self) -> String {
+    /// Classify this reply into [`Outcome`].
+    pub fn outcome(&self) -> Option<Outcome> {
+        Outcome::from_code(self.code)
+    }
+
+    /// Joined diagnostic text across all reply lines.
+    pub fn message(&self) -> String {
         self.lines.join(" ")
     }
 }
 
 impl fmt::Display for Reply {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.code, self.text())
+        if self.lines.is_empty() {
+            write!(f, "{}", self.code)
+        } else {
+            write!(f, "{} {}", self.code, self.lines.join(" "))
+        }
     }
 }
 
-fn parse_enhanced_status(line: &str) -> Option<String> {
-    let token = line.split(' ').next()?;
+/// Extract an RFC 3463 enhanced status code (`[245].subject.detail`) matching the reply class
+/// per RFC 2034 §4.
+fn parse_enhanced_status(code: u16, line: &str) -> Option<String> {
+    let token = line.split_ascii_whitespace().next()?;
     let mut parts = token.split('.');
     let class = parts.next()?;
     let subject = parts.next()?;
@@ -58,80 +78,95 @@ fn parse_enhanced_status(line: &str) -> Option<String> {
     if parts.next().is_some() {
         return None;
     }
-    if matches!(class, "2" | "4" | "5")
-        && (1..=3).contains(&subject.len())
-        && subject.bytes().all(|b| b.is_ascii_digit())
-        && (1..=3).contains(&detail.len())
-        && detail.bytes().all(|b| b.is_ascii_digit())
-    {
-        Some(token.to_owned())
-    } else {
-        None
+    let class_num: u16 = class.parse().ok()?;
+    if class.len() != 1 || !matches!(class_num, 2 | 4 | 5) || class_num != code / 100 {
+        return None;
     }
+    if !(1..=3).contains(&subject.len()) || !subject.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if !(1..=3).contains(&detail.len()) || !detail.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    Some(token.to_owned())
 }
 
-/// Server extensions advertised in an `EHLO` reply.
-#[derive(Debug, Clone, Default)]
+/// ESMTP extensions advertised in an `EHLO` `250` reply.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Capabilities {
-    keywords: BTreeMap<String, Vec<String>>,
+    /// `(UPPERCASE_KEYWORD, Vec<PARAM>)` preserving order without duplicate keywords.
+    entries: Vec<(String, Vec<String>)>,
 }
 
 impl Capabilities {
+    /// Empty capability set (e.g. after `HELO` fallback or prior to `STARTTLS`).
     pub fn none() -> Self {
         Self::default()
     }
 
-    /// Parse capabilities from an `EHLO` `Reply` (first line is the greeting, not a keyword).
+    /// Parse the extension lines (skipping line 0, the greeting) of an `EHLO` `250` reply.
+    ///
+    /// Legacy `AUTH=...` lines are normalized to `AUTH`, and repeated `AUTH` lines are merged
+    /// rather than overwriting earlier mechanisms.
     pub fn from_reply(reply: &Reply) -> Self {
-        let mut keywords = BTreeMap::new();
+        let mut caps = Self::none();
         for line in reply.lines.iter().skip(1) {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
             }
-            // Accept both `AUTH PLAIN LOGIN` and legacy `AUTH=PLAIN LOGIN`.
-            let split_at = trimmed.find([' ', '=']);
-            let (kw, rest) = match split_at {
-                Some(idx) => (&trimmed[..idx], trimmed[idx + 1..].trim()),
-                None => (trimmed, ""),
-            };
-            if kw.is_empty()
-                || !kw.as_bytes()[0].is_ascii_alphanumeric()
-                || !kw.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-            {
-                continue;
-            }
-            let params: Vec<String> = if rest.is_empty() {
-                Vec::new()
+
+            // RFC 4954 / legacy Sendmail: only `AUTH=` uses `=` as the keyword/param separator.
+            let (raw_keyword, rest) = if trimmed.as_bytes().get(..5).is_some_and(|p| p.eq_ignore_ascii_case(b"AUTH=")) {
+                ("AUTH", &trimmed[5..])
+            } else if let Some(idx) = trimmed.find(|c: char| c.is_ascii_whitespace()) {
+                (&trimmed[..idx], &trimmed[idx + 1..])
             } else {
-                rest.split_ascii_whitespace().map(|p| p.to_ascii_uppercase()).collect()
+                (trimmed, "")
             };
-            keywords.insert(kw.to_ascii_uppercase(), params);
+
+            let keyword = raw_keyword.to_ascii_uppercase();
+            let params: Vec<String> = rest
+                .split_ascii_whitespace()
+                .filter(|p| !p.is_empty())
+                .map(|p| if keyword == "AUTH" { p.to_ascii_uppercase() } else { p.to_owned() })
+                .collect();
+
+            if let Some((_, existing)) = caps.entries.iter_mut().find(|(k, _)| k == &keyword) {
+                if keyword == "AUTH" {
+                    for p in params {
+                        if !existing.contains(&p) {
+                            existing.push(p);
+                        }
+                    }
+                } else {
+                    *existing = params;
+                }
+            } else {
+                caps.entries.push((keyword, params));
+            }
         }
-        Self { keywords }
+        caps
     }
 
+    /// Whether the server advertised `keyword` (case-insensitive).
     pub fn has(&self, keyword: &str) -> bool {
-        self.keywords.contains_key(&keyword.to_ascii_uppercase())
+        self.entries.iter().any(|(k, _)| k.eq_ignore_ascii_case(keyword))
     }
 
+    /// Parameters advertised alongside `keyword` (case-insensitive).
     pub fn params(&self, keyword: &str) -> &[String] {
-        self.keywords.get(&keyword.to_ascii_uppercase()).map(Vec::as_slice).unwrap_or(&[])
+        self.entries.iter().find(|(k, _)| k.eq_ignore_ascii_case(keyword)).map(|(_, v)| v.as_slice()).unwrap_or(&[])
     }
 
-    /// Advertised `SIZE` limit (RFC 1870), or `None` when absent or zero.
+    /// Whether the server advertised `AUTH` with the given SASL mechanism (case-insensitive).
+    pub fn supports_auth(&self, mechanism: &str) -> bool {
+        self.params("AUTH").iter().any(|m| m.eq_ignore_ascii_case(mechanism))
+    }
+
+    /// Maximum message size in octets advertised via `SIZE <n>`, if nonzero.
     pub fn max_size(&self) -> Option<usize> {
-        let first = self.params("SIZE").first()?;
-        if !first.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let n: usize = first.parse().ok()?;
-        (n > 0).then_some(n)
-    }
-
-    /// Advertised `AUTH` mechanisms (e.g. `["PLAIN", "LOGIN"]`).
-    pub fn mechanisms(&self) -> &[String] {
-        self.params("AUTH")
+        self.params("SIZE").first().and_then(|s| s.parse::<usize>().ok()).filter(|&n| n > 0)
     }
 }
 
@@ -140,25 +175,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_enhanced_status_and_ehlo_capabilities() {
-        let reply = Reply::new(
+    fn parses_enhanced_status_and_validates_class_consistency() {
+        let reply = Reply::new(535, vec!["5.7.8 Authentication credentials invalid".into()]);
+        assert_eq!(reply.enhanced.as_deref(), Some("5.7.8"));
+        assert_eq!(reply.outcome(), Some(Outcome::Permanent));
+
+        // Mismatched class (2.x.x on a 535 reply) must be ignored per RFC 2034 §4.
+        let mismatched = Reply::new(535, vec!["2.0.0 Bogus".into()]);
+        assert_eq!(mismatched.enhanced, None);
+    }
+
+    #[test]
+    fn merges_duplicate_auth_lines_and_handles_legacy_auth_equals() {
+        let ehlo = Reply::new(
             250,
             vec![
-                "smtp.example.test Hello".into(),
-                "SIZE 10485760".into(),
+                "smtp.example.com".into(),
                 "STARTTLS".into(),
-                "AUTH=PLAIN LOGIN".into(),
+                "SIZE 26214400".into(),
+                "AUTH PLAIN".into(),
+                "AUTH=LOGIN PLAIN".into(),
                 "SMTPUTF8".into(),
+                "X-FOO=BAR".into(),
             ],
         );
-        let caps = Capabilities::from_reply(&reply);
+        let caps = Capabilities::from_reply(&ehlo);
         assert!(caps.has("STARTTLS"));
-        assert!(caps.has("SMTPUTF8"));
-        assert_eq!(caps.max_size(), Some(10_485_760));
-        assert_eq!(caps.mechanisms(), &["PLAIN", "LOGIN"]);
-
-        let auth_err = Reply::new(535, vec!["5.7.8 Invalid credentials".into()]);
-        assert_eq!(auth_err.outcome, Outcome::Permanent);
-        assert_eq!(auth_err.status.as_deref(), Some("5.7.8"));
+        assert!(caps.has("smtputf8"));
+        assert_eq!(caps.max_size(), Some(26_214_400));
+        assert!(caps.supports_auth("PLAIN"));
+        assert!(caps.supports_auth("LOGIN"));
+        assert_eq!(caps.params("AUTH").len(), 2);
+        // Non-AUTH keywords are not split on `=`.
+        assert!(caps.has("X-FOO=BAR"));
     }
 }

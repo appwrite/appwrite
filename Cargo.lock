@@ -4501,7 +4501,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "getrandom 0.3.4",
+ "bytes",
  "hmac 0.12.1",
  "opentelemetry",
  "serde_json",
@@ -4585,6 +4585,7 @@ name = "utopia-smtp"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bytes",
  "getrandom 0.3.4",
  "rustls",
  "thiserror 2.0.21",

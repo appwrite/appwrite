@@ -1,5 +1,6 @@
-//! SendGrid HTTP email provider (`Utopia\Messaging\Adapter\Email\Sendgrid`).
+//! SendGrid HTTP email provider (`POST /v3/mail/send`).
 
+use std::fmt;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -11,24 +12,44 @@ use utopia_client::Client as HttpClient;
 use crate::message::{Email, Recipient};
 use crate::provider::{DeliveryFailure, Provider, ProviderError, SendOutcome};
 
-/// Maximum total raw attachment size allowed by SendGrid (25 MiB).
-const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+/// Maximum total Base64-encoded attachment payload size allowed by SendGrid (25 MiB).
+const MAX_ATTACHMENT_ENCODED_BYTES: usize = 25 * 1024 * 1024;
 const DEFAULT_BASE_URL: &str = "https://api.sendgrid.com";
-const DEFAULT_USER_AGENT: &str = "Appwrite SendGrid Message Sender";
+const DEFAULT_USER_AGENT: &str = concat!("Utopia Mail/", env!("CARGO_PKG_VERSION"));
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Configuration for [`SendGridProvider`].
-#[derive(Debug, Clone)]
+///
+/// Redacts `api_key` in [`fmt::Debug`].
+#[derive(Clone)]
 pub struct SendGridConfig {
+    /// SendGrid API key (`SG....`, redacted in `Debug`).
     pub api_key: String,
+    /// SendGrid API base URL (defaults to `https://api.sendgrid.com`).
     pub base_url: String,
+    /// HTTP `User-Agent` header value.
     pub user_agent: String,
+    /// Overall HTTP request timeout.
     pub timeout: Duration,
+    /// TCP/TLS connect timeout.
     pub connect_timeout: Duration,
 }
 
+impl fmt::Debug for SendGridConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendGridConfig")
+            .field("api_key", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("user_agent", &self.user_agent)
+            .field("timeout", &self.timeout)
+            .field("connect_timeout", &self.connect_timeout)
+            .finish()
+    }
+}
+
 impl SendGridConfig {
+    /// Create a [`SendGridConfig`] targeting `https://api.sendgrid.com`.
     pub fn new(api_key: impl Into<String>) -> Self {
         Self {
             api_key: api_key.into(),
@@ -39,6 +60,7 @@ impl SendGridConfig {
         }
     }
 
+    /// Override the SendGrid API base URL (e.g. for testing).
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into();
         self
@@ -51,7 +73,14 @@ pub struct SendGridProvider {
     config: SendGridConfig,
 }
 
+impl fmt::Debug for SendGridProvider {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SendGridProvider").field("config", &self.config).finish()
+    }
+}
+
 impl SendGridProvider {
+    /// Construct a [`SendGridProvider`] from `config`.
     pub fn new(config: SendGridConfig) -> Self {
         let http = HttpClient::new().with_timeout(config.timeout).with_connect_timeout(config.connect_timeout);
         Self { http, config }
@@ -65,13 +94,24 @@ impl Provider for SendGridProvider {
     }
 
     async fn send(&self, email: &Email) -> Result<SendOutcome, ProviderError> {
-        let attachment_bytes = email.attachment_bytes();
-        if attachment_bytes > MAX_ATTACHMENT_BYTES {
-            return Err(ProviderError::Delivery(DeliveryFailure::new(
-                format!("Total attachment size exceeds {MAX_ATTACHMENT_BYTES} bytes"),
-                false,
-                0,
+        let encoded_bytes = email.attachment_base64_bytes();
+        if encoded_bytes > MAX_ATTACHMENT_ENCODED_BYTES {
+            return Err(ProviderError::ProviderRejected(format!(
+                "Encoded attachment size ({encoded_bytes} bytes) exceeds SendGrid limit ({MAX_ATTACHMENT_ENCODED_BYTES} bytes)"
             )));
+        }
+
+        let mut content = Vec::new();
+        if let Some(text) = email.text.as_deref().filter(|t| !t.is_empty()) {
+            content.push(json!({ "type": "text/plain", "value": text }));
+        }
+        if !email.html.is_empty() {
+            content.push(json!({ "type": "text/html", "value": email.html }));
+        }
+        if content.is_empty() {
+            return Err(ProviderError::ProviderRejected(
+                "Email must include a non-empty HTML or plain-text body".into(),
+            ));
         }
 
         let mut personalization = Map::new();
@@ -82,23 +122,10 @@ impl Provider for SendGridProvider {
         if !email.bcc.is_empty() {
             personalization.insert("bcc".into(), Value::Array(email.bcc.iter().map(recipient_json).collect()));
         }
-        personalization.insert("subject".into(), Value::String(email.subject.clone()));
-
         if !email.headers.is_empty() {
             let headers: Map<String, Value> =
                 email.headers.iter().map(|(k, v)| (k.clone(), Value::String(v.clone()))).collect();
             personalization.insert("headers".into(), Value::Object(headers));
-        }
-
-        let mut content = Vec::new();
-        if let Some(text) = &email.text {
-            content.push(json!({ "type": "text/plain", "value": text }));
-        }
-        if !email.html.is_empty() {
-            content.push(json!({ "type": "text/html", "value": email.html }));
-        }
-        if content.is_empty() {
-            content.push(json!({ "type": "text/plain", "value": "" }));
         }
 
         let mut payload = Map::new();
@@ -126,13 +153,8 @@ impl Provider for SendGridProvider {
             payload.insert("attachments".into(), Value::Array(attachments));
         }
 
-        let body_bytes = serde_json::to_vec(&Value::Object(payload)).map_err(|e| {
-            ProviderError::Delivery(DeliveryFailure::new(
-                format!("Failed to serialize SendGrid payload: {e}"),
-                false,
-                0,
-            ))
-        })?;
+        let body_bytes = serde_json::to_vec(&Value::Object(payload))
+            .map_err(|e| ProviderError::ProviderRejected(format!("Failed to serialize SendGrid payload: {e}")))?;
 
         let base = self.config.base_url.trim_end_matches('/');
         let url = format!("{base}/v3/mail/send");
@@ -171,14 +193,31 @@ impl Provider for SendGridProvider {
             return Err(ProviderError::ProviderRejected(message));
         }
 
-        Err(ProviderError::Delivery(DeliveryFailure::new(message, false, status)))
+        let permanent = matches!(status, 401 | 403 | 404 | 413);
+        Err(ProviderError::Delivery(DeliveryFailure::new(message, permanent, status)))
     }
 }
 
 fn recipient_json(r: &Recipient) -> Value {
-    if r.name.is_empty() || r.name == "0" {
-        json!({ "email": r.email })
-    } else {
-        json!({ "email": r.email, "name": r.name })
+    if r.name.is_empty() { json!({ "email": r.email }) } else { json!({ "email": r.email, "name": r.name }) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_api_key_in_debug() {
+        let cfg = SendGridConfig::new("SG.super_secret");
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("SG.super_secret"));
+        assert!(dbg.contains("<redacted>"));
+    }
+
+    #[tokio::test]
+    async fn rejects_empty_body_instead_of_sending_invalid_sendgrid_payload() {
+        let provider = SendGridProvider::new(SendGridConfig::new("SG.test"));
+        let empty = Email::single(Recipient::new("sender@example.com"), Recipient::new("ada@example.com"), "Hi", "");
+        assert!(matches!(provider.send(&empty).await, Err(ProviderError::ProviderRejected(_))));
     }
 }
