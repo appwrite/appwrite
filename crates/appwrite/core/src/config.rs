@@ -42,10 +42,13 @@ pub struct RedisDsn {
 }
 
 impl RedisDsn {
+    /// The `redis://` URL, credentials percent-encoded: a password with `/`,
+    /// `?`, `#` or `@` stays the password (the client decodes it).
     pub fn url(&self) -> String {
+        let encode = |s: &str| php_std::encoding::rawurlencode(s.as_bytes());
         let auth = match (&self.user, &self.password) {
-            (Some(u), Some(p)) => format!("{u}:{p}@"),
-            (None, Some(p)) => format!(":{p}@"),
+            (Some(u), Some(p)) => format!("{}:{}@", encode(u), encode(p)),
+            (None, Some(p)) => format!(":{}@", encode(p)),
             _ => String::new(),
         };
         format!("redis://{auth}{}:{}/", self.host, self.port)
@@ -393,6 +396,29 @@ fn platform() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redis_url_encodes_credentials() {
+        let dsn = |user: Option<&str>, password: Option<&str>| RedisDsn {
+            host: "redis".to_owned(),
+            port: 6379,
+            user: user.map(str::to_owned),
+            password: password.map(str::to_owned),
+        };
+        assert_eq!(dsn(None, None).url(), "redis://redis:6379/");
+        assert_eq!(dsn(None, Some("p/a?s#s@")).url(), "redis://:p%2Fa%3Fs%23s%40@redis:6379/");
+        assert_eq!(dsn(Some("us:er"), Some("pass")).url(), "redis://us%3Aer:pass@redis:6379/");
+        let info = redis_info(&dsn(Some("us:er"), Some("p/a?s#s@")).url());
+        assert_eq!(info, (Some("us:er".to_owned()), Some("p/a?s#s@".to_owned())));
+    }
+
+    /// The user and password the Redis client reads from `url`.
+    fn redis_info(url: &str) -> (Option<String>, Option<String>) {
+        use utopia_cache::redis::IntoConnectionInfo;
+        let info = url.into_connection_info().unwrap();
+        let redis = info.redis_settings();
+        (redis.username().map(str::to_owned), redis.password().map(str::to_owned))
+    }
 
     fn main_dsn() -> DatabaseDsn {
         DatabaseDsn {

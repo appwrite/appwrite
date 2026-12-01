@@ -76,7 +76,8 @@ impl State {
                     dsn.name, dsn.scheme
                 )
             })?;
-            let server = format!("{}:{}/{}@{}", dsn.host, dsn.port, dsn.database, dsn.user);
+            // The scheme too: a pool keeps the engine it was made with.
+            let server = format!("{}://{}:{}/{}@{}", dsn.scheme, dsn.host, dsn.port, dsn.database, dsn.user);
             let connections = match by_server.get(&server) {
                 Some(c) => c.clone(),
                 None => {
