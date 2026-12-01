@@ -536,3 +536,121 @@ async fn proxy_routes_by_domain_and_domain_type() {
     assert_eq!(net_client.requests().len(), 1);
     assert_eq!(custom_client.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn fastly_tls_validates_and_lowercases_domains_across_provider_methods() {
+    let client = MockClient::new(vec![
+        MockClient::json(200, r#"{"data":[]}"#),
+        MockClient::json(201, r#"{"data":{"id":"sub-1","type":"tls_subscription","attributes":{"state":"pending"}}}"#),
+        MockClient::json(200, r#"{"data":[]}"#),
+        MockClient::json(200, r#"{"data":[]}"#),
+        MockClient::json(200, r#"{"data":[]}"#),
+        MockClient::json(200, r#"{"data":[]}"#),
+    ]);
+    let tls = FastlyTls::new("tok", "cfg-1").with_api_base("https://fastly.test").with_client(client.clone());
+
+    for bad in ["https://shop.example.com", "shop.example.com/path", "shop.example.com:443", ""] {
+        assert!(matches!(tls.issue_certificate("c", bad, None).await, Err(Error::InvalidArgument(_))));
+        assert!(matches!(tls.is_instant_generation(bad, None).await, Err(Error::InvalidArgument(_))));
+        assert!(matches!(tls.certificate_status(bad, None).await, Err(Error::InvalidArgument(_))));
+        assert!(matches!(tls.certificate_expiry(bad, None).await, Err(Error::InvalidArgument(_))));
+        assert!(matches!(tls.is_renew_required(bad, None).await, Err(Error::InvalidArgument(_))));
+        assert!(matches!(tls.delete_certificate(bad, None).await, Err(Error::InvalidArgument(_))));
+    }
+    assert!(client.requests().is_empty(), "invalid domains must be rejected before any HTTP call");
+
+    assert_eq!(tls.issue_certificate("c", "Shop.Example.COM", None).await.unwrap(), None);
+    assert!(!tls.is_instant_generation("Shop.Example.COM", None).await.unwrap());
+    assert_eq!(tls.certificate_status("Shop.Example.COM", None).await.unwrap(), Status::Unknown);
+    assert_eq!(tls.certificate_expiry("Shop.Example.COM", None).await.unwrap(), None);
+    assert!(tls.is_renew_required("Shop.Example.COM", None).await.unwrap());
+    tls.delete_certificate("Shop.Example.COM", None).await.unwrap();
+
+    let reqs = client.requests();
+    assert_eq!(reqs.len(), 6);
+    assert!(reqs[0].uri.contains("shop.example.com") && !reqs[0].uri.contains("Shop"));
+    assert!(reqs[1].body.contains(r#""id":"shop.example.com""#));
+    for req in &reqs[2..] {
+        assert!(req.uri.contains("shop.example.com") && !req.uri.contains("Shop"));
+    }
+}
+
+#[tokio::test]
+async fn fastly_classic_delete_clones_removes_activates_polls_then_deletes_tls() {
+    let client = MockClient::new(vec![
+        // Domain record has no service_id -> classic path.
+        MockClient::json(200, r#"{"data":[{"id":"domain_1","fqdn":"example.com"}]}"#),
+        // Service details: active version 3 holds example.com.
+        MockClient::json(200, r#"{"active_version":{"number":3,"domains":[{"name":"example.com"}]}}"#),
+        // Clone version 3 -> 4.
+        MockClient::json(200, r#"{"number":4}"#),
+        // Delete domain from version 4.
+        MockClient::json(200, r#"{}"#),
+        // Activate version 4.
+        MockClient::json(200, r#"{}"#),
+        // Poll deployment: first inactive, second active.
+        MockClient::json(200, r#"{"active":false}"#),
+        MockClient::json(200, r#"{"active":true}"#),
+        // Find TLS subscription, then force-delete it.
+        MockClient::json(200, r#"{"data":[{"id":"sub_1","attributes":{"state":"issued"}}]}"#),
+        MockClient::empty(204),
+    ]);
+
+    let provider = CertFastly::new("tok", "service_1")
+        .with_api_base("https://fastly.test")
+        .with_deployment_polling(2, 0)
+        .unwrap()
+        .with_client(client.clone());
+
+    provider.delete_certificate("Example.COM", None).await.unwrap();
+
+    let reqs = client.requests();
+    assert_eq!(reqs.len(), 9);
+    assert_eq!(reqs[1].method, "GET");
+    assert_eq!(reqs[1].uri, "https://fastly.test/service/service_1/details");
+    assert_eq!(reqs[2].method, "PUT");
+    assert_eq!(reqs[2].uri, "https://fastly.test/service/service_1/version/3/clone");
+    assert_eq!(reqs[3].method, "DELETE");
+    assert_eq!(reqs[3].uri, "https://fastly.test/service/service_1/version/4/domain/example.com");
+    assert_eq!(reqs[4].method, "PUT");
+    assert_eq!(reqs[4].uri, "https://fastly.test/service/service_1/version/4/activate");
+    assert_eq!(reqs[5].method, "GET");
+    assert_eq!(reqs[5].uri, "https://fastly.test/service/service_1/version/4");
+    assert_eq!(reqs[6].method, "GET");
+    assert_eq!(reqs[6].uri, "https://fastly.test/service/service_1/version/4");
+    assert_eq!(reqs[8].method, "DELETE");
+    assert_eq!(reqs[8].uri, "https://fastly.test/tls/subscriptions/sub_1?force=true");
+}
+
+#[tokio::test]
+async fn fastly_classic_delete_conflict_stops_before_activation_and_tls_deletion() {
+    let client = MockClient::new(vec![
+        MockClient::json(200, r#"{"data":[{"id":"domain_1","fqdn":"example.com"}]}"#),
+        MockClient::json(200, r#"{"active_version":{"number":3,"domains":[{"name":"example.com"}]}}"#),
+        MockClient::json(200, r#"{"number":4}"#),
+        MockClient::json(409, r#"{"msg":"version is locked"}"#),
+    ]);
+
+    let provider = CertFastly::new("tok", "service_1")
+        .with_api_base("https://fastly.test")
+        .with_deployment_polling(2, 0)
+        .unwrap()
+        .with_client(client.clone());
+
+    let err = provider.delete_certificate("example.com", None).await.unwrap_err();
+    assert!(matches!(err, Error::Runtime(ref msg) if msg.contains("remove classic Fastly domain")));
+    assert_eq!(client.requests().len(), 4);
+}
+
+#[tokio::test]
+async fn fastly_classic_delete_owned_by_another_service_leaves_tls_untouched() {
+    let client = MockClient::new(vec![
+        MockClient::json(200, r#"{"data":[{"id":"domain_1","fqdn":"example.com"}]}"#),
+        MockClient::json(200, r#"{"active_version":{"number":3,"domains":[{"name":"other.example.com"}]}}"#),
+    ]);
+
+    let provider = CertFastly::new("tok", "service_1").with_api_base("https://fastly.test").with_client(client.clone());
+
+    provider.delete_certificate("example.com", None).await.unwrap();
+    assert_eq!(client.requests().len(), 2);
+}

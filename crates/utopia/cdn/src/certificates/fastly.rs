@@ -428,10 +428,13 @@ impl<C: Client> Provider for Fastly<C> {
     /// Never: Fastly issues asynchronously.
     fn is_instant_generation<'a>(
         &'a self,
-        _domain: &'a str,
+        domain: &'a str,
         _domain_type: Option<&'a str>,
     ) -> BoxFuture<'a, Result<bool, Error>> {
-        Box::pin(async { Ok(false) })
+        Box::pin(async move {
+            domain::validate(domain)?;
+            Ok(false)
+        })
     }
 
     /// The subscription's status (see [`FastlyTls`]).

@@ -8,7 +8,7 @@ use utopia_client::Adapter as Client;
 
 use crate::api::{self, DefaultClient, Reply};
 use crate::certificates::{Challenge, Provider, Status};
-use crate::{BoxFuture, Error};
+use crate::{BoxFuture, Error, domain};
 
 /// The source file PHP names in a `TypeError` raised inside the provider:
 /// where the dev image has the package.
@@ -171,12 +171,13 @@ impl<C: Client> FastlyTls<C> {
     }
 
     pub(crate) async fn issue(&self, domain: &str) -> Result<Option<String>, Error> {
-        let subscription = match self.find_subscription(domain).await? {
-            None => self.create_subscription(domain).await?,
+        let domain = domain::validate(domain)?;
+        let subscription = match self.find_subscription(&domain).await? {
+            None => self.create_subscription(&domain).await?,
             // Fastly refuses to retry a processing subscription, so start a new one.
             Some(subscription) if is_abandoned(&subscription) => {
                 self.delete_subscription(&subscription).await?;
-                self.create_subscription(domain).await?
+                self.create_subscription(&domain).await?
             }
             Some(subscription) if state(&subscription.resource, 61)? == Status::Failed || is_lapsed(&subscription) => {
                 let id = argument(api::get(&subscription.resource, "id"), "retrySubscription", "subscriptionId", 62)?;
@@ -186,13 +187,14 @@ impl<C: Client> FastlyTls<C> {
         };
         let renew_date = extract_renew_date(&subscription)?;
         if renew_date.is_some() {
-            self.ensure_activated(&subscription, domain).await?;
+            self.ensure_activated(&subscription, &domain).await?;
         }
         Ok(renew_date)
     }
 
     pub(crate) async fn status(&self, domain: &str) -> Result<Status, Error> {
-        let Some(subscription) = self.find_subscription(domain).await? else {
+        let domain = domain::validate(domain)?;
+        let Some(subscription) = self.find_subscription(&domain).await? else {
             return Ok(Status::Unknown);
         };
         // An expired certificate Fastly stopped renewing is not issued,
@@ -202,7 +204,7 @@ impl<C: Client> FastlyTls<C> {
         } else {
             state(&subscription.resource, 92)?
         };
-        if status == Status::Issued && !self.ensure_activated(&subscription, domain).await? {
+        if status == Status::Issued && !self.ensure_activated(&subscription, &domain).await? {
             return Ok(Status::Processing);
         }
         // Fastly marks a subscription failed only days after its certificate
@@ -216,9 +218,9 @@ impl<C: Client> FastlyTls<C> {
         }
         // Fastly keeps the subscription pending while an authorization is
         // blocked on a record only the domain owner can add.
-        let authorizations = find_authorizations(&subscription, domain);
+        let authorizations = find_authorizations(&subscription, &domain);
         if status != Status::Failed && !is_blocked(&authorizations) {
-            if status == Status::Renewing && !self.ensure_activated(&subscription, domain).await? {
+            if status == Status::Renewing && !self.ensure_activated(&subscription, &domain).await? {
                 return Ok(Status::Processing);
             }
             return Ok(if expiring { Status::Expiring } else { status });
@@ -226,7 +228,7 @@ impl<C: Client> FastlyTls<C> {
         let status = if status == Status::Failed { Status::Failed } else { Status::Blocked };
         let challenges = extract_challenges(&authorizations);
         let warnings = extract_warnings(&authorizations);
-        Err(Error::certificate(describe(domain, status, &challenges, &warnings), status, challenges, warnings))
+        Err(Error::certificate(describe(&domain, status, &challenges, &warnings), status, challenges, warnings))
     }
 
     /// The newest certificate's expiry (`Y-m-d H:i:s.v`, UTC): the one
@@ -235,7 +237,8 @@ impl<C: Client> FastlyTls<C> {
     ///
     /// PHP: `getCertificateExpiry($domain, $domainType)`.
     pub(crate) async fn expiry(&self, domain: &str) -> Result<Option<String>, Error> {
-        let Some(subscription) = self.find_subscription(domain).await? else {
+        let domain = domain::validate(domain)?;
+        let Some(subscription) = self.find_subscription(&domain).await? else {
             return Ok(None);
         };
         let Some((_, expiry)) = newest_certificate(&subscription) else {
@@ -245,7 +248,8 @@ impl<C: Client> FastlyTls<C> {
     }
 
     pub(crate) async fn renew_required(&self, domain: &str) -> Result<bool, Error> {
-        match self.find_subscription(domain).await? {
+        let domain = domain::validate(domain)?;
+        match self.find_subscription(&domain).await? {
             None => Ok(true),
             Some(subscription) => Ok(is_abandoned(&subscription)
                 || is_lapsed(&subscription)
@@ -254,7 +258,8 @@ impl<C: Client> FastlyTls<C> {
     }
 
     pub(crate) async fn delete(&self, domain: &str) -> Result<(), Error> {
-        let Some(subscription) = self.find_subscription(domain).await? else {
+        let domain = domain::validate(domain)?;
+        let Some(subscription) = self.find_subscription(&domain).await? else {
             return Ok(());
         };
         self.delete_subscription(&subscription).await
@@ -809,10 +814,13 @@ impl<C: Client> Provider for FastlyTls<C> {
     /// Never: Fastly issues asynchronously.
     fn is_instant_generation<'a>(
         &'a self,
-        _domain: &'a str,
+        domain: &'a str,
         _domain_type: Option<&'a str>,
     ) -> BoxFuture<'a, Result<bool, Error>> {
-        Box::pin(async { Ok(false) })
+        Box::pin(async move {
+            domain::validate(domain)?;
+            Ok(false)
+        })
     }
 
     /// The subscription's state; [`Status::Processing`] while an issued
