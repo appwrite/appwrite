@@ -184,6 +184,8 @@ tokio-postgres = { version = "0.7.12", default-features = false, features = ["ru
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
 hmac = "0.12"
+# XML parsing for utopia-cdn's CloudFront responses.
+quick-xml = "0.41"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
 
