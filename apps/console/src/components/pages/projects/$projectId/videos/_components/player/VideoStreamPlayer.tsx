@@ -112,6 +112,11 @@ export interface VideoStreamPlayerProps {
    */
   seekPreviews?: boolean
   /**
+   * An app user's JWT (`?jwt=` on the embed URL): the stream is requested as
+   * that user, and never falls back to Console access.
+   */
+  jwt?: string | null
+  /**
    * Where keyboard shortcuts listen: the whole page (the player page and
    * dialogs), or only while focus is in the player (a player inside a page,
    * where Space and the arrows must keep scrolling). Follows `layout` by default.
@@ -178,6 +183,7 @@ export function VideoStreamPlayer({
   controls = true,
   accentColor,
   seekPreviews,
+  jwt = null,
   shortcuts,
 }: VideoStreamPlayerProps) {
   const t = useT()
@@ -404,12 +410,14 @@ export function VideoStreamPlayer({
   }, [hasNewRenditions, outputReadyKey])
 
   const { state, setLevel, setSubtitleTrack, setAudioTrack, clearEvents } =
-    useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess)
+    useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess, jwt)
 
   // While the visitor stream is refused and the Console retry is about to
-  // start, keep the video mounted and show no error.
+  // start, keep the video mounted and show no error. A JWT names the app's
+  // user, so a refusal stands.
   const memberRetryPending =
     embed &&
+    !jwt &&
     embedAccess === 'end-user' &&
     (state.fatalStatus === 401 ||
       state.fatalStatus === 403 ||

@@ -16,14 +16,17 @@ import {
   keepPreviousData,
 } from '@tanstack/react-query'
 import {
+  AppwriteException,
+  Client,
   ID,
   Query,
   VideoCodecId,
   VideoOutput,
+  Videos,
   type Models,
 } from '@appwrite.io/console'
 import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
-import { sdk } from '@/lib/appwrite/sdk'
+import { getProjectApiEndpoint, sdk } from '@/lib/appwrite/sdk'
 import {
   publicHlsPlayback,
   type PublicHlsPlayback,
@@ -93,7 +96,11 @@ export function getVideoEncodingStatus(
  * report an empty status; treat those as possibly ready.
  */
 export type VideoTimelineState =
-  'processing' | 'ready' | 'skipped' | 'error' | 'unknown'
+  | 'processing'
+  | 'ready'
+  | 'skipped'
+  | 'error'
+  | 'unknown'
 
 export function getVideoTimelineState(
   video: Pick<Models.Video, 'timelineStatus'> | null | undefined,
@@ -144,6 +151,11 @@ export const videoKeys = {
     projectId: string | null | undefined,
     videoId: string | null | undefined,
   ) => ['video-public-playback', 'project', projectId, videoId] as const,
+  userPlayback: (
+    projectId: string | null | undefined,
+    videoId: string | null | undefined,
+    jwt: string | null | undefined,
+  ) => ['video-user-playback', 'project', projectId, videoId, jwt] as const,
   profiles: (projectId: string | null | undefined) =>
     ['video-profiles', 'project', projectId] as const,
   codecs: (projectId: string | null | undefined) =>
@@ -409,7 +421,9 @@ export function videoRenditionsQueryOptions(
 
 /**
  * A visitor's playback when the video document is refused: the ready HLS
- * renditions from the public master playlist, or null when that is refused too.
+ * renditions from the public master playlist. A video with no HLS output has
+ * no master playlist, so its document and renditions are read as a visitor.
+ * Null when both are refused.
  */
 export async function fetchPublicHlsPlayback(
   projectId: string,
@@ -420,8 +434,56 @@ export async function fetchPublicHlsPlayback(
   )
   url.searchParams.delete('mode')
   const response = await fetch(url, { credentials: 'include' })
-  if (!response.ok) return null
-  return publicHlsPlayback(videoId, await response.text())
+  const playback = response.ok
+    ? publicHlsPlayback(videoId, await response.text())
+    : null
+  if (playback) return playback
+  try {
+    return await fetchUserPlayback(projectId, videoId)
+  } catch (error) {
+    if (error instanceof AppwriteException) return null
+    throw error
+  }
+}
+
+/**
+ * The video and its renditions as one of the project's own users reads them,
+ * not the Console: no admin mode and no cookies. A Console session in admin
+ * mode is refused by a project its account is not a member of, even when the
+ * video grants read to anyone. A JWT names the user, as an app passes its
+ * signed-in user's to the player; without one this is a visitor.
+ */
+export async function fetchUserPlayback(
+  projectId: string,
+  videoId: string,
+  jwt?: string | null,
+): Promise<PublicHlsPlayback> {
+  const client = new Client()
+    .setEndpoint(getProjectApiEndpoint(projectId))
+    .setProject(projectId)
+    .setCredentials('omit')
+  if (jwt) client.setJWT(jwt)
+  const videos = new Videos(client)
+  const [video, list] = await Promise.all([
+    videos.get({ videoId }),
+    videos.listRenditions({ videoId }),
+  ])
+  return { video, renditions: list.renditions }
+}
+
+/** The player's read as the app user a JWT names (`?jwt=`). */
+export function userPlaybackQueryOptions(
+  projectId: string | null | undefined,
+  videoId: string | null | undefined,
+  jwt: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: videoKeys.userPlayback(projectId, videoId, jwt),
+    queryFn: () => fetchUserPlayback(projectId!, videoId!, jwt),
+    enabled: !!projectId && !!videoId && !!jwt,
+    retry: false,
+    staleTime: DEFAULT_STALE_TIME,
+  })
 }
 
 export function publicHlsPlaybackQueryOptions(
@@ -435,6 +497,14 @@ export function publicHlsPlaybackQueryOptions(
     retry: false,
     staleTime: DEFAULT_STALE_TIME,
   })
+}
+
+export function useUserPlayback(
+  projectId: string | null | undefined,
+  videoId: string | null | undefined,
+  jwt: string | null | undefined,
+) {
+  return useQuery(userPlaybackQueryOptions(projectId, videoId, jwt))
 }
 
 export function usePublicHlsPlayback(
