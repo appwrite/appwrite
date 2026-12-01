@@ -145,12 +145,11 @@ fn unique(items: Vec<String>) -> Vec<String> {
     out
 }
 
-const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 16] = [
+const USER_EVENTS_WITHOUT_ACCESS_CHANGE: [&str; 15] = [
     "create",
     "update.name",
     "update.prefs",
     "update.avatar",
-    "update.mfa",
     "update.mfa.recovery-codes",
     "create.mfa.recovery-codes",
     "delete.mfa",
@@ -555,6 +554,11 @@ mod tests {
         );
         assert!(realtime_target("users.u1.update.email", None).unwrap().permissions_changed);
         assert!(!realtime_target("users.u1.targets.t1.create", None).unwrap().permissions_changed);
+        // Enabling MFA can leave an open session short of its factors: PHP revalidates it
+        // (0ec62a66220), while recovery codes and removing MFA change no access.
+        assert!(realtime_target("users.u1.update.mfa", None).unwrap().permissions_changed);
+        assert!(!realtime_target("users.u1.update.mfa.recovery-codes", None).unwrap().permissions_changed);
+        assert!(!realtime_target("users.u1.delete.mfa", None).unwrap().permissions_changed);
     }
 
     #[test]
