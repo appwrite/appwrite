@@ -216,6 +216,11 @@ class Messaging extends Action
             return;
         }
 
+        if ($status === MessageStatus::DRAFT) {
+            Span::add('message.skipped', 'draft');
+            return;
+        }
+
         $topicIds = $message->getAttribute('topics', []);
         $targetIds = $message->getAttribute('targets', []);
         $userIds = $message->getAttribute('users', []);
