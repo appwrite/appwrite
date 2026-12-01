@@ -153,12 +153,35 @@ export function canCreateSite(
   return whenOrgRoles(access, features, access.canWriteSites)
 }
 
-/** Create videos, renditions, subtitles, timelines, and profiles (`videos.write`). */
+/**
+ * Turning on a site's analytics updates the site and creates its property,
+ * so it needs both `sites.write` and what properties follow (see above).
+ */
+export function canEnableSiteAnalytics(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(
+    access,
+    features,
+    access.canWriteSites && access.canWriteProjects,
+  )
+}
+
+/** Create videos, renditions, and captions (`videos.write`). */
 export function canCreateVideo(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
   return whenOrgRoles(access, features, access.canWriteVideos)
+}
+
+/** Create, update, and delete encoding profiles (`project.videos.profiles.write`). */
+export function canManageVideoProfiles(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteVideoProfiles)
 }
 
 /** Turn code review on or off for a repository (`reviews.write`). */
@@ -338,6 +361,7 @@ export function canSeeProjectNavItem(
     case 'reviews':
       return access.canSeeReviews
     case 'usage':
+    case 'monitors':
     case 'playground':
     case 'analytics':
       return access.canSeeProjects
@@ -431,12 +455,32 @@ export function canShowOrgOAuthAppsSettings(
   return isCloudProfile() && canAccessOrgSettingsOAuthOrApiKeys(access)
 }
 
+/** Organization settings → Installed apps (any member can read; owners manage). */
+export function canShowOrgInstalledAppsSettings(
+  _access: ConsoleAccess,
+  _features: AccessCheckFeatures,
+): boolean {
+  return isCloudProfile()
+}
+
 /** Organization settings → Org API keys (console profile + owners/developers). */
 export function canShowOrgApiKeysSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
 ): boolean {
   return !!features.orgApiKeys && canAccessOrgSettingsOAuthOrApiKeys(access)
+}
+
+/**
+ * Organization settings → Single sign-on (Cloud + owners). Its identity
+ * providers add the people who sign in through them as members, with the
+ * provider's roles, so only owners see it, as only owners can invite.
+ */
+export function canShowOrgSsoSettings(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return !!features.sso && whenOrgRoles(access, features, access.isOwner)
 }
 
 /** Organization key metadata stays visible to developers; only owners manage keys. */
@@ -515,7 +559,10 @@ export function getFirstAllowedOrgSettingsPath(
     return `${basePath}/compliance`
   if (canShowOrgOAuthAppsSettings(access, features))
     return `${basePath}/oauth-apps`
+  if (canShowOrgInstalledAppsSettings(access, features))
+    return `${basePath}/installations`
   if (canShowOrgApiKeysSettings(access, features)) return `${basePath}/partners`
+  if (canShowOrgSsoSettings(access, features)) return `${basePath}/sso`
   return basePath
 }
 

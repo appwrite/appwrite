@@ -165,10 +165,14 @@ const LIVE_PRODUCTS = new Set([
   'storage',
   'functions',
   'messaging',
+  'videos',
   'realtime',
   'sites',
   'analytics',
+  'monitors',
+  'beep',
   'firewall',
+  'reviews',
 ])
 
 const CONSOLE_ACCOUNT_SECTIONS = new Set([

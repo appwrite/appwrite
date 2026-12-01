@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test'
+import {
+  resolveInitDayRevealDate,
+  resolveInitDayUnlockDate,
+} from '@/lib/init/dates'
 import { applyInitEventVisibility } from '@/lib/init/event-visibility'
 import { LAUNCH_EVENTS } from '@/lib/init/events'
+import { resolveInitBrowseDisplayCurrentDay } from '@/lib/init/init-event-browse'
+import { getInitMockCurrentDayDefault } from '@/lib/init/mock-current-day'
 import {
   formatInitScheduleTime,
   INIT_EVENT_TIME_ZONE,
@@ -50,5 +56,88 @@ describe('init schedule live state', () => {
     const ended = scheduleItem(1, 'sched-keynote', AFTER_KEYNOTE)
     expect(ended?.isLive).toBe(false)
     expect(ended?.isStartingSoon).toBe(false)
+  })
+})
+
+describe('init schedule titles', () => {
+  const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+  const titleOf = (currentDay: number, id: string) =>
+    applyInitEventVisibility(init5, { currentDay, nowMs: 0 }).schedule.find(
+      (item) => item.id === id,
+    )?.title
+
+  test('masks a launch session until its day unlocks', () => {
+    expect(titleOf(1, 'sched-nov5-videos')).toBe('Launch event')
+    expect(titleOf(2, 'sched-nov5-videos')).toBe(
+      'Appwrite Videos launch event',
+    )
+  })
+
+  test('keeps the titles of sessions after the launch week', () => {
+    expect(titleOf(0, 'sched-nov5-ama')).toBe('Init 5 AMA')
+    expect(titleOf(3, 'sched-nov5-ama')).toBe('Init 5 AMA')
+  })
+})
+
+describe('init default day', () => {
+  const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+  const init4 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-july-2026')!
+  const DURING_INIT_5 = new Date('2026-11-30T12:00:00Z')
+
+  test('reveals Init 5 day 1 with later days locked', () => {
+    const display = applyInitEventVisibility(init5)
+    expect(display.isRecapMode).toBe(false)
+    expect(display.currentDay).toBe(1)
+    expect(display.days.map((day) => 'isLocked' in day)).toEqual([
+      false,
+      true,
+      true,
+      true,
+      true,
+    ])
+  })
+
+  test('shows Init 5 on the default day, not a day from its dates', () => {
+    const currentDay = resolveInitBrowseDisplayCurrentDay(
+      init5,
+      getInitMockCurrentDayDefault(),
+      new Date('2026-12-02T12:00:00Z'),
+    )
+    expect(currentDay).toBe(1)
+  })
+
+  test('opens a past Init week as a recap from the default day', () => {
+    const currentDay = resolveInitBrowseDisplayCurrentDay(
+      init4,
+      getInitMockCurrentDayDefault(),
+      DURING_INIT_5,
+    )
+    expect(applyInitEventVisibility(init4, { currentDay }).isRecapMode).toBe(
+      true,
+    )
+  })
+})
+
+describe('init day reveal time', () => {
+  const init5 = LAUNCH_EVENTS.find((entry) => entry.id === 'init-nov-2026')!
+
+  test("counts down to each day's launch event, not midnight", () => {
+    const days = [1, 2, 3, 4, 5].map((day) =>
+      resolveInitDayRevealDate(init5, day).toISOString(),
+    )
+    expect(days).toEqual([
+      '2026-11-30T16:00:00.000Z',
+      '2026-12-01T16:00:00.000Z',
+      '2026-12-02T16:00:00.000Z',
+      '2026-12-03T16:00:00.000Z',
+      '2026-12-04T16:00:00.000Z',
+    ])
+  })
+
+  test('falls back to local midnight for a day without sessions', () => {
+    const noSessions = { startDate: init5.startDate, schedule: [] }
+    expect(resolveInitDayRevealDate(noSessions, 2).getTime()).toBe(
+      resolveInitDayUnlockDate(init5.startDate, 2).getTime(),
+    )
   })
 })

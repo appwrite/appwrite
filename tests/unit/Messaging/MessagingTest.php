@@ -909,6 +909,7 @@ final class MessagingTest extends TestCase
             'A query must have at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' values.' => [Query::equal('id', [...$values, 'one more'])->toString()],
             'A query must be at most ' . APP_LIMIT_ARRAY_ELEMENT_SIZE . ' characters long.' => [Query::equal('id', [\str_repeat('x', APP_LIMIT_ARRAY_ELEMENT_SIZE)])->toString()],
             'A subscription must have at most ' . APP_LIMIT_ARRAY_PARAMS_SIZE . ' queries, counting the ones nested in and/or.' => [...$nested, Query::equal('a', ['b'])->toString()],
+            'A query must be a string.' => [['equal', 'x']],
         ] as $message => $queries) {
             try {
                 Realtime::convertQueries($queries);
@@ -917,6 +918,13 @@ final class MessagingTest extends TestCase
                 $this->assertSame($message, $e->getMessage());
             }
         }
+    }
+
+    public function testConvertQueriesRejectsSelectOtherThanAll(): void
+    {
+        $this->expectException(QueryException::class);
+        $this->expectExceptionMessage('Only select("*") is allowed in Realtime queries.');
+        Realtime::convertQueries([Query::select(['name'])->toString()]);
     }
 
     public function testCountQueriesIncludesNested(): void
@@ -1413,6 +1421,89 @@ final class MessagingTest extends TestCase
         $this->assertNotContains('account.john.create', $create['channels']);
     }
 
+    public function testFromPayloadKeepsDottedTeamIdIntact(): void
+    {
+        // A team id may contain dots. The team role must carry the whole id, or a member of
+        // the team whose id is the part before the first dot receives this team's events.
+        $membershipCreate = Realtime::fromPayload(
+            event: 'teams.acme.eu.memberships.membership_id.create',
+            payload: new Document([
+                '$id' => Id::custom('membership_id'),
+                'teamId' => 'acme.eu',
+                'userId' => 'user_id',
+            ]),
+            teamId: 'acme.eu',
+            membershipId: 'membership_id',
+        );
+
+        $this->assertSame([Role::team(Id::custom('acme.eu'))->toString()], $membershipCreate['roles']);
+        $this->assertContains('memberships', $membershipCreate['channels']);
+        $this->assertContains('memberships.membership_id', $membershipCreate['channels']);
+        $this->assertContains('memberships.membership_id.create', $membershipCreate['channels']);
+        $this->assertNotContains('teams', $membershipCreate['channels']);
+        $this->assertNotContains('teams.acme', $membershipCreate['channels']);
+        $this->assertNotEmpty($membershipCreate['permissionsChanged']);
+
+        // A delete must re-resolve the removed member's connections and still reach them.
+        $membershipDelete = Realtime::fromPayload(
+            event: 'teams.acme.eu.memberships.membership_id.delete',
+            payload: new Document([
+                '$id' => Id::custom('membership_id'),
+                'teamId' => 'acme.eu',
+                'userId' => 'user_id',
+            ]),
+        );
+
+        $this->assertNotEmpty($membershipDelete['permissionsChanged']);
+        $this->assertContains(Role::team(Id::custom('acme.eu'))->toString(), $membershipDelete['roles']);
+        $this->assertContains(Role::user(Id::custom('user_id'))->toString(), $membershipDelete['roles']);
+        $this->assertNotContains(Role::team(Id::custom('acme'))->toString(), $membershipDelete['roles']);
+
+        // A dotted membership id is kept whole as well.
+        $dottedMembership = Realtime::fromPayload(
+            event: 'teams.acme.eu.memberships.m.1.update.status',
+            payload: new Document(['$id' => Id::custom('m.1'), 'teamId' => 'acme.eu']),
+        );
+
+        $this->assertContains('memberships.m.1', $dottedMembership['channels']);
+        $this->assertContains('memberships.m.1.update', $dottedMembership['channels']);
+        $this->assertNotContains('memberships.m', $dottedMembership['channels']);
+        $this->assertSame([Role::team(Id::custom('acme.eu'))->toString()], $dottedMembership['roles']);
+
+        // Team events: the id comes from the team payload, or from the param when the payload
+        // is not the team (preferences).
+        $teamCreate = Realtime::fromPayload(
+            event: 'teams.acme.eu.create',
+            payload: new Document(['$id' => Id::custom('acme.eu')]),
+        );
+
+        $this->assertSame([Role::team(Id::custom('acme.eu'))->toString()], $teamCreate['roles']);
+        $this->assertContains('teams.acme.eu', $teamCreate['channels']);
+        $this->assertContains('teams.acme.eu.create', $teamCreate['channels']);
+        $this->assertNotContains('teams.acme', $teamCreate['channels']);
+        $this->assertTrue($teamCreate['permissionsChanged']);
+
+        $prefs = Realtime::fromPayload(
+            event: 'teams.acme.eu.update.prefs',
+            payload: new Document(['theme' => 'dark']),
+            teamId: 'acme.eu',
+        );
+
+        $this->assertSame([Role::team(Id::custom('acme.eu'))->toString()], $prefs['roles']);
+        $this->assertContains('teams.acme.eu.update', $prefs['channels']);
+        $this->assertFalse($prefs['permissionsChanged']);
+
+        // An id the event name does not start with is ignored, so a mismatched payload cannot
+        // redirect the event to another team.
+        $mismatch = Realtime::fromPayload(
+            event: 'teams.team_id.update',
+            payload: new Document(['$id' => Id::custom('other')]),
+            teamId: 'other',
+        );
+
+        $this->assertSame([Role::team(Id::custom('team_id'))->toString()], $mismatch['roles']);
+    }
+
     public function testMembershipDeleteReachesSubjectAfterTeamRoleIsRevoked(): void
     {
         // Delete is published with permissionsChanged, and the realtime worker
@@ -1639,7 +1730,7 @@ final class MessagingTest extends TestCase
         yield 'attributes' => ['databases.database1.collections.collection1.attributes.attribute1.create'];
         yield 'columns' => ['tablesdb.database1.tables.table1.columns.column1.update'];
         yield 'indexes' => ['documentsdb.database1.collections.collection1.indexes.index1.delete'];
-        yield 'alerts' => ['monitors.monitor1.alerts.alert1.firing'];
+        yield 'alerts' => ['monitors.monitor1.alerts.alert1.create'];
     }
 
     #[DataProvider('consoleProjectEvents')]

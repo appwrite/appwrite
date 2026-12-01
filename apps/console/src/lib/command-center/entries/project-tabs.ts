@@ -414,24 +414,24 @@ const PROJECT_TABS: CommandEntry[] = [
     description: 'LDAP directory sign-in',
     icon: Server,
     keywords: ['identity', 'ldap', 'directory', 'active directory', 'sso'],
-    available: (ctx) => canShowProjectSettings(ctx.access, ctx.features),
+    available: (ctx) =>
+      isCloudProfile() && canShowProjectSettings(ctx.access, ctx.features),
     to: (ctx) => `/projects/${ctx.projectId}/settings/identity-servers/ldap`,
   },
 
+  // ── Security ────────────────────────────────────────────────────────────
   {
     id: 'project.tab.firewall',
     scopes: ['project'],
     kind: 'tab',
-    group: 'Settings',
-    label: 'Settings · Firewall',
+    group: 'Security',
+    label: 'Security · Firewall rules',
     description: 'IP allow/block lists and request rules',
     icon: Shield,
     keywords: ['firewall', 'rules', 'ip', 'allowlist', 'deny', 'rate limit'],
     available: () => isCloudProfile(),
-    to: (ctx) => `/projects/${ctx.projectId}/settings/firewall`,
+    to: (ctx) => `/projects/${ctx.projectId}/firewall`,
   },
-
-  // ── Security ────────────────────────────────────────────────────────────
   {
     id: 'project.create.firewall-rule',
     scopes: ['project'],

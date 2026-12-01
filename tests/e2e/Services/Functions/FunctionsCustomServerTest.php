@@ -3213,6 +3213,73 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testGetExecutionWaitingLongerThanTimeout(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test waiting execution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'events' => [],
+            'schedule' => '',
+            'timeout' => 5,
+        ]);
+        $this->setupDeployment($functionId, [
+            'code' => $this->packageFunction('timeout'),
+            'activate' => true,
+        ]);
+
+        // The function sleeps for a minute, so the execution stays waiting until the 5 second timeout ends it.
+        $execution = $this->createExecution($functionId, [
+            'async' => true,
+        ]);
+        $this->assertSame(202, $execution['headers']['status-code']);
+        $executionId = $execution['body']['$id'];
+        $createdAt = \strtotime($execution['body']['$createdAt']);
+
+        // A 1 second timeout makes the execution older than its timeout while it is still waiting, as a long
+        // wait in the queue does.
+        $function = $this->updateFunction($functionId, [
+            'name' => 'Test waiting execution',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 1,
+        ]);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertEventually(function () use ($createdAt) {
+            $this->assertGreaterThan(1, \time() - $createdAt);
+        }, 5_000, 250);
+
+        $execution = $this->getExecution($functionId, $executionId);
+        $this->assertSame(200, $execution['headers']['status-code']);
+        $this->assertSame('waiting', $execution['body']['status']);
+
+        $failed = $this->listExecutions($functionId, [
+            'queries' => [Query::equal('status', ['failed'])->toString()],
+        ]);
+        $this->assertSame(200, $failed['headers']['status-code']);
+        $this->assertSame(0, $failed['body']['total']);
+
+        $executions = $this->listExecutions($functionId);
+        $this->assertSame(200, $executions['headers']['status-code']);
+        $this->assertSame('waiting', $executions['body']['executions'][0]['status']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/functions/' . $functionId . '/executions/' . $executionId, \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+        $this->assertSame(400, $delete['headers']['status-code']);
+        $this->assertSame('execution_in_progress', $delete['body']['type']);
+
+        // Let the run end at its 5 second timeout, so no execution is left running for the next tests.
+        $this->assertEventually(function () use ($functionId, $executionId) {
+            $execution = $this->getExecution($functionId, $executionId);
+            $this->assertSame('failed', $execution['body']['status']);
+        }, 30_000, 500);
+
+        $this->cleanupFunction($functionId);
+    }
+
     public static function provideCustomExecutions(): \Iterator
     {
         // Most disabled to keep tests fast
@@ -3902,6 +3969,50 @@ final class FunctionsCustomServerTest extends Scope
         $this->cleanupFunction($functionId);
     }
 
+    public function testFunctionsDomainSizedResponse(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Test sized responses',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'timeout' => 30,
+            'execute' => ['any']
+        ]);
+
+        try {
+            $domain = $this->setupFunctionDomain($functionId);
+
+            $this->setupDeployment($functionId, [
+                'code' => $this->packageFunction('sized-response'),
+                'activate' => true
+            ]);
+
+            $proxyClient = new Client();
+            $proxyClient->setEndpoint('http://' . $domain);
+
+            // A small sized response is buffered and keeps its length
+            $small = $proxyClient->call(Client::METHOD_GET, '/small', [], [], false);
+            $this->assertSame(200, $small['headers']['status-code']);
+            $this->assertSame('1024', (string) $small['headers']['content-length']);
+            $this->assertSame(\str_repeat('a', 1024), $small['body']);
+
+            // A large one streams instead of being held in the API process whole
+            $large = $proxyClient->call(Client::METHOD_GET, '/large', [], [], false);
+            $this->assertSame(200, $large['headers']['status-code']);
+            $this->assertSame(12 * 1024 * 1024, \strlen($large['body']));
+            $this->assertSame('chunked', $large['headers']['transfer-encoding'] ?? '');
+            $this->assertArrayNotHasKey('content-length', $large['headers']);
+
+            // A HEAD response has no body, so it keeps the declared length
+            $head = $proxyClient->call(Client::METHOD_HEAD, '/large', [], [], false);
+            $this->assertSame(200, $head['headers']['status-code']);
+            $this->assertSame((string) (12 * 1024 * 1024), (string) $head['headers']['content-length']);
+        } finally {
+            $this->cleanupFunction($functionId);
+        }
+    }
+
     public function testFunctionsDomainBinaryRequest()
     {
         $functionId = $this->setupFunction([
@@ -4037,6 +4148,19 @@ final class FunctionsCustomServerTest extends Scope
 
     public function testFunctionLogging()
     {
+        $default = $this->client->call(Client::METHOD_POST, '/functions', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'functionId' => Id::unique(),
+            'runtime' => 'node-22',
+            'name' => 'Logging Default Test',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertEquals(201, $default['headers']['status-code']);
+        $this->assertFalse($default['body']['logging'], 'Functions are created with logging off unless asked.');
+        $this->cleanupFunction($default['body']['$id']);
+
         $function = $this->createFunction([
             'functionId' => Id::unique(),
             'runtime' => 'node-22',

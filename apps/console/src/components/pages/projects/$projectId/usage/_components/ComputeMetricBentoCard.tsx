@@ -5,6 +5,7 @@ import type { UsageChartAxisFormat } from '@/lib/usage/format-metric'
 import type { ComputeBreakdownResourceMap } from '@/lib/usage/resolve-compute-breakdown-resources'
 import type { UsageBreakdownItem } from '@/lib/usage/requests-breakdowns'
 import { UsageTimeSeriesChartCard } from './UsageTimeSeriesChartCard'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import { UsageMetricCardFooter, UsageMetricCardShell } from './UsageMetricCard'
@@ -41,6 +42,8 @@ type ComputeMetricBentoCardProps = {
   dateRange?: DateRange
   chartInterval?: UsageChartInterval
   onDateRangeChange?: (dateRange: DateRange | undefined) => void
+  /** Monitor metric the chart plots, project-wide; see `UsageTimeSeriesChartCard`. */
+  monitorMetric?: AlertMetric
 }
 
 export function ComputeMetricBentoCard({
@@ -67,6 +70,7 @@ export function ComputeMetricBentoCard({
   dateRange,
   chartInterval,
   onDateRangeChange,
+  monitorMetric,
 }: ComputeMetricBentoCardProps) {
   return (
     <UsageMetricCardShell>
@@ -83,6 +87,7 @@ export function ComputeMetricBentoCard({
             description={description}
             unitLabel={unitLabel}
             chartGradientId={chartGradientId}
+            monitorMetric={monitorMetric}
             total={total}
             changePercent={changePercent}
             chartPoints={chartPoints}
@@ -105,6 +110,7 @@ export function ComputeMetricBentoCard({
         {showBreakdown ? (
           <UsageResourceBreakdownCard
             embedded
+            monitorMetric={monitorMetric}
             description={description}
             items={breakdownItems}
             isLoading={isLoading}

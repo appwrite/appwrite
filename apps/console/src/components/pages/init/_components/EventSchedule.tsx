@@ -1,3 +1,4 @@
+import type { InitRevealSource } from '@/lib/init/dates'
 import type { InitDisplayEvent, LaunchEventDayView } from '@/lib/init/types'
 import { isLaunchEventDayLocked } from '@/lib/init/types'
 import { scrollToInitDayCard } from '@/lib/init/scroll-to-day-card'
@@ -18,12 +19,12 @@ interface EventScheduleProps {
 
 function LockedScheduleDayCard({
   day,
-  eventStartDate,
+  event,
   currentDay,
   fullWidth = false,
 }: {
   day: Extract<LaunchEventDayView, { isLocked: true }>
-  eventStartDate: string
+  event: InitRevealSource
   currentDay: number
   fullWidth?: boolean
 }) {
@@ -51,7 +52,7 @@ function LockedScheduleDayCard({
       </div>
       <p className="mt-3 text-[13px] font-medium text-muted-foreground">Coming soon</p>
       <InitDayCountdown
-        eventStartDate={eventStartDate}
+        event={event}
         dayNumber={day.day}
         size="sm"
         className="mt-2"
@@ -107,8 +108,19 @@ function ScheduleDayCard({
         ) : null}
       </div>
 
-      <h4 className="mt-3 text-[15px] font-semibold leading-none text-foreground">
-        {day.title}
+      {/* "Introducing" sits on its own line above the product name; every
+          title reserves two lines so the descriptions line up. */}
+      <h4 className="mt-3 min-h-[2lh] text-[15px] font-semibold leading-tight text-foreground">
+        {day.title.startsWith('Introducing ') ? (
+          <>
+            <span className="block">Introducing</span>
+            <span className="block">
+              {day.title.slice('Introducing '.length)}
+            </span>
+          </>
+        ) : (
+          day.title
+        )}
       </h4>
       <p className="mt-3 min-h-[2lh] line-clamp-2 text-[12px] leading-normal text-muted-foreground">
         {day.description}
@@ -119,13 +131,13 @@ function ScheduleDayCard({
 
 function DayPickerCard({
   day,
-  eventStartDate,
+  event,
   currentDay,
   isRecapMode = false,
   fullWidth = false,
 }: {
   day: LaunchEventDayView
-  eventStartDate: string
+  event: InitRevealSource
   currentDay: number
   isRecapMode?: boolean
   fullWidth?: boolean
@@ -134,7 +146,7 @@ function DayPickerCard({
     return (
       <LockedScheduleDayCard
         day={day}
-        eventStartDate={eventStartDate}
+        event={event}
         currentDay={currentDay}
         fullWidth={fullWidth}
       />
@@ -172,7 +184,7 @@ export function EventSchedule({ event, fullWidth = false }: EventScheduleProps) 
             <DayPickerCard
               key={day.day}
               day={day}
-              eventStartDate={event.startDate}
+              event={event}
               currentDay={event.currentDay}
               isRecapMode={event.isRecapMode}
               fullWidth
@@ -191,7 +203,7 @@ export function EventSchedule({ event, fullWidth = false }: EventScheduleProps) 
             <DayPickerCard
               key={day.day}
               day={day}
-              eventStartDate={event.startDate}
+              event={event}
               currentDay={event.currentDay}
               isRecapMode={event.isRecapMode}
             />

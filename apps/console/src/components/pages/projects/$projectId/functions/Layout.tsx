@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-router'
 import { useMutation, useQueryClient, useIsFetching } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../shared/ServiceHeader'
+import { MonitorMenu } from '../monitors/_components/MonitorMenu'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { DeploymentInfo } from '@/components/global/shared/DeploymentInfo'
 import type { Models } from '@appwrite.io/console'
@@ -54,6 +55,7 @@ import {
 import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { CreateExecutionDrawer } from './CreateExecutionDrawer'
+import { useReviewsAccess } from '../reviews/_components/useReviewsAccess'
 import { CreateDeploymentDropdown } from '../shared/CreateDeploymentDropdown'
 import { CreateGitDeploymentModal } from '../shared/CreateGitDeploymentModal'
 import { CreateCliDeploymentModal } from '../shared/CreateCliDeploymentModal'
@@ -113,7 +115,9 @@ function FunctionLayoutContent() {
           [
             'overview',
             'deployments',
+            'reviews',
             'executions',
+            'runtime-logs',
             'domains',
             'usage',
             'firewall',
@@ -157,6 +161,9 @@ function FunctionLayoutContent() {
   const showUsageTab = features.usageStats && canSeeUsageNav(access, features)
   const showFirewallTab =
     isCloudProfile() && canSeeProjectNavItem(access, features, 'firewall')
+  // Cloud only: self-hosted doesn't serve `/v1/logs`, even with the flag on.
+  const showRuntimeLogsTab = isCloudProfile() && features.runtimeLogs
+  const { visible: showReviewsTab } = useReviewsAccess(projectId)
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const functionFilterMap = useMemo(() => {
@@ -246,6 +253,19 @@ function FunctionLayoutContent() {
           functionId: functionId as string,
         },
       },
+      ...(showReviewsTab
+        ? [
+            {
+              id: 'reviews' as const,
+              label: t('Reviews'),
+              to: '/projects/$projectId/functions/$functionId/reviews',
+              params: {
+                projectId: projectId as string,
+                functionId: functionId as string,
+              },
+            },
+          ]
+        : []),
       {
         id: 'domains',
         label: t('Domains'),
@@ -264,6 +284,19 @@ function FunctionLayoutContent() {
           functionId: functionId as string,
         },
       },
+      ...(showRuntimeLogsTab
+        ? [
+            {
+              id: 'runtime-logs' as const,
+              label: t('Logs'),
+              to: '/projects/$projectId/functions/$functionId/runtime-logs',
+              params: {
+                projectId: projectId as string,
+                functionId: functionId as string,
+              },
+            },
+          ]
+        : []),
       ...(showUsageTab
         ? [
             {
@@ -328,6 +361,8 @@ function FunctionLayoutContent() {
     functionId,
     showUsageTab,
     showFirewallTab,
+    showRuntimeLogsTab,
+    showReviewsTab,
     showSecuritySettings,
     t,
   ])
@@ -560,7 +595,8 @@ function FunctionLayoutContent() {
       </div>
     ) : undefined
 
-  const isExecutionsTabLayout = activeTab === 'executions'
+  const isExecutionsTabLayout =
+    activeTab === 'executions' || activeTab === 'runtime-logs'
 
   return (
     <CreateDeploymentProvider
@@ -594,11 +630,20 @@ function FunctionLayoutContent() {
               }}
             />
           }
+          titleRightContent={
+            <MonitorMenu
+              projectId={projectId!}
+              resourceType="function"
+              resourceId={func.$id}
+              resourceName={func.name || func.$id}
+            />
+          }
           tabs={tabs}
           activeTab={activeTab}
           fullWidthBorder
           fullWidth={
             activeTab === 'executions' ||
+            activeTab === 'runtime-logs' ||
             activeTab === 'usage' ||
             activeTab === 'firewall'
           }

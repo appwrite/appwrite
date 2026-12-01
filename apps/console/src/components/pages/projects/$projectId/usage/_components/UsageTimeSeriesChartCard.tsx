@@ -24,10 +24,7 @@ import {
   OVERVIEW_CHART_HEIGHT,
   overviewChartPanelErrorClass,
 } from '../../overview/chart-panel'
-import {
-  USAGE_CHART_MARGIN,
-  USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
-} from '@/lib/usage/chart-layout'
+import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
 import {
   UsageChartXAxis,
   UsageChartYAxis,
@@ -51,6 +48,13 @@ import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
 import { UsageMetricCardFooter, UsageMetricCardShell } from './UsageMetricCard'
 import { UsageChartBrushReferenceArea } from './UsageChartBrushReferenceArea'
 import { UsageChartRefreshingOverlay } from './UsageChartRefreshingOverlay'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+  type MonitorResource,
+} from './UsageChartThreshold'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 
 const usageMetricHeaderClass =
   'mt-2 min-h-[52px] flex flex-wrap items-baseline gap-x-2 gap-y-1'
@@ -123,6 +127,13 @@ type UsageTimeSeriesChartCardProps = {
   onDateRangeChange?: (dateRange: DateRange | undefined) => void
   /** Shown when the chart has no points for the selected range (not loading/error). */
   emptyMessage?: string
+  /**
+   * Monitor metric this chart plots; draws a threshold that opens Create
+   * monitor where the page allows it.
+   */
+  monitorMetric?: AlertMetric
+  /** What that monitor watches; the whole project when not given. */
+  monitorResource?: MonitorResource
 }
 
 export function UsageTimeSeriesChartCard({
@@ -151,6 +162,8 @@ export function UsageTimeSeriesChartCard({
   chartInterval: chartIntervalProp,
   onDateRangeChange: onDateRangeChangeProp,
   emptyMessage = 'No data for this date range',
+  monitorMetric,
+  monitorResource,
 }: UsageTimeSeriesChartCardProps) {
   const t = useT()
   const usageFilters = useOptionalUsageFilters()
@@ -211,10 +224,17 @@ export function UsageTimeSeriesChartCard({
       : changePercent < 0
         ? `${changePercent}%`
         : '0%'
+  const threshold = useUsageChartThreshold({
+    metric: monitorMetric,
+    resource: monitorResource,
+    points: chartData,
+    chartInterval,
+  })
   const chartAxisMax = useMemo(() => getChartSeriesMax(chartData), [chartData])
+  const axisMax = threshold.axisMax ?? chartAxisMax
   const yAxisTickFormatter = useMemo(
-    () => createUsageChartAxisTickFormatter(axisFormat, chartAxisMax),
-    [axisFormat, chartAxisMax],
+    () => createUsageChartAxisTickFormatter(axisFormat, axisMax),
+    [axisFormat, axisMax],
   )
 
   const chartContent = (
@@ -323,7 +343,7 @@ export function UsageTimeSeriesChartCard({
                 <ResponsiveContainer {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}>
                   <AreaChart
                     data={chartData}
-                    margin={USAGE_CHART_MARGIN}
+                    margin={threshold.margin}
                     {...chartProps}
                   >
                     <defs>
@@ -348,7 +368,7 @@ export function UsageTimeSeriesChartCard({
                     </defs>
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke="hsl(var(--border))"
+                      stroke="var(--border)"
                       vertical={false}
                     />
                     <UsageChartXAxis
@@ -356,7 +376,10 @@ export function UsageTimeSeriesChartCard({
                       dateRange={dateRange}
                       chartInterval={chartInterval}
                     />
-                    <UsageChartYAxis tickFormatter={yAxisTickFormatter} />
+                    <UsageChartYAxis
+                      tickFormatter={yAxisTickFormatter}
+                      {...threshold.yAxis}
+                    />
                     <Tooltip
                       isAnimationActive={false}
                       cursor={!isSelecting}
@@ -396,9 +419,13 @@ export function UsageTimeSeriesChartCard({
                       left={brushLeft}
                       right={brushRight}
                     />
+                    {threshold.enabled ? (
+                      <UsageChartThresholdLine threshold={threshold} />
+                    ) : null}
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
+              <UsageChartThresholdHandle threshold={threshold} />
             </UsageChartRefreshingOverlay>
           </UsageChartArea>
         )}

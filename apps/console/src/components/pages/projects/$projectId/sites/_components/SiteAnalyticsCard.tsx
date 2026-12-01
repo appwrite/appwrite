@@ -1,20 +1,22 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { AnalyticsDimension, type Models } from '@appwrite.io/console'
-import { Area, AreaChart, ResponsiveContainer, Tooltip, YAxis } from 'recharts'
-import { Bot, Download, Globe, Plus, Users } from 'lucide-react'
+import { Bot, Download, Globe, Loader2, Plus, Users } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip as UiTooltip,
   TooltipContent,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
+import { UpgradePlanLink } from '@/components/global/shared/UpgradePlanLink'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { USAGE_CHART_FADE_IN_CLASS_NAME } from '@/lib/usage/usage-chart-loading'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { canCreateAnalyticsProperty } from '@/lib/console-access-checks'
+import { canEnableSiteAnalytics } from '@/lib/console-access-checks'
 import { isKnownBreakdownValue } from '@/lib/analytics/breakdown-values'
 import { equalFilterEntry } from '@/lib/analytics/analytics-filters'
 import { mapToQueryParam } from '@/lib/table-filters'
@@ -27,12 +29,19 @@ import {
   useAnalyticsStats,
   useOrganizationScopes,
   useProject,
+  useUpdateSiteAnalytics,
 } from '@/lib/react-query/hooks'
+import { useAnalyticsPropertiesPlanLimit } from '../../analytics/_components/useAnalyticsPropertiesPlanLimit'
 import {
   analyticsChangePercent,
   buildAnalyticsChartPoints,
 } from '../../analytics/_components/chart-series'
 import { ChangeBadge } from '../../analytics/_components/ChangeBadge'
+import { MiniStat } from '../../analytics/_components/MiniStat'
+import {
+  TrendChart,
+  type TrendPoint,
+} from '../../analytics/_components/TrendChart'
 import {
   formatDuration,
   formatNumber,
@@ -41,9 +50,6 @@ import {
 import { InstallTrackingDialog } from '../../analytics/_components/InstallTrackingDialog'
 import { LiveVisitors } from '../../analytics/_components/LiveVisitors'
 import { SourceFavicon } from '../../analytics/_components/BreakdownRow'
-
-/** Same series colour as the analytics overview chart. */
-const CHART_COLOR = 'var(--chart-brand)'
 
 // ─── Fixed geometry ─────────────────────────────────────────────────────────
 //
@@ -180,117 +186,6 @@ function sourceFilterQuery(source: string): string {
   return mapToQueryParam(new Map([[entry.key, entry.query]]))
 }
 
-type TrendPoint = { label: string; value: number }
-
-/**
- * Smooth area chart in the style of the analytics and usage charts
- * (monotone curve, brand gradient, hover tooltip), without axes. The latest
- * point carries a dot.
- */
-function TrendChart({
-  data,
-  valueLabel,
-  interactive = true,
-}: {
-  data: TrendPoint[]
-  valueLabel: string
-  interactive?: boolean
-}) {
-  const gradientId = useId().replace(/:/g, '')
-  const lastIndex = data.length - 1
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <AreaChart data={data} margin={{ top: 8, right: 6, bottom: 2, left: 6 }}>
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={CHART_COLOR} stopOpacity={0.28} />
-            <stop offset="100%" stopColor={CHART_COLOR} stopOpacity={0} />
-          </linearGradient>
-        </defs>
-        <YAxis hide domain={[0, (max: number) => Math.ceil(max * 1.15) || 1]} />
-        {interactive ? (
-          <Tooltip
-            isAnimationActive={false}
-            cursor={{ stroke: 'var(--border)' }}
-            content={({ active, payload }) => {
-              const point = payload?.[0]?.payload as TrendPoint | undefined
-              if (!active || !point) return null
-              return (
-                <div className="rounded-md border border-border bg-popover px-2.5 py-1.5 text-[11px]">
-                  <p className="text-muted-foreground">{point.label}</p>
-                  <p className="mt-0.5 font-medium tabular-nums text-foreground">
-                    {formatNumber(point.value)} {valueLabel}
-                  </p>
-                </div>
-              )
-            }}
-          />
-        ) : null}
-        <Area
-          type="monotone"
-          dataKey="value"
-          stroke={CHART_COLOR}
-          strokeWidth={2}
-          fill={`url(#${gradientId})`}
-          isAnimationActive={false}
-          activeDot={
-            interactive
-              ? { r: 4, fill: CHART_COLOR, stroke: 'var(--background)', strokeWidth: 2 }
-              : false
-          }
-          dot={(props: { cx?: number; cy?: number; index?: number }) =>
-            props.index === lastIndex && props.cx != null && props.cy != null ? (
-              <circle
-                key="last"
-                cx={props.cx}
-                cy={props.cy}
-                r={3.5}
-                fill={CHART_COLOR}
-                stroke="var(--background)"
-                strokeWidth={2}
-              />
-            ) : (
-              <g key={props.index} />
-            )
-          }
-        />
-      </AreaChart>
-    </ResponsiveContainer>
-  )
-}
-
-function MiniStat({
-  label,
-  value,
-  change,
-  invert,
-}: {
-  label: string
-  value: string | null
-  change?: number
-  invert?: boolean
-}) {
-  return (
-    <div className="flex h-[52px] min-w-0 items-center rounded-lg border border-border/60 bg-background/40 px-3">
-      <div className="min-w-0">
-        <p className="truncate text-[11px] text-muted-foreground">{label}</p>
-        <p className="flex h-5 items-baseline gap-1.5">
-          {value === null ? (
-            <span className="mt-1 h-3 w-10 animate-pulse rounded bg-muted" />
-          ) : (
-            <>
-              <span className="text-[13px] font-semibold tabular-nums text-foreground">
-                {value}
-              </span>
-              <ChangeBadge change={change} invert={invert} />
-            </>
-          )}
-        </p>
-      </div>
-    </div>
-  )
-}
-
 /** Faint dot grid behind the chart, like the product empty states. */
 const DOT_GRID_STYLE = {
   backgroundImage: 'radial-gradient(var(--border) 1px, transparent 1px)',
@@ -307,24 +202,39 @@ const PREVIEW_SERIES: TrendPoint[] = [
 /**
  * Analytics on the site's deployments page, for the last 24 hours.
  *
- * - Linked (a property tracks one of the site's domains): headline visitors
+ * - Linked (the property the site's analytics switch created, or else one
+ *   that tracks one of the site's domains): headline visitors
  *   with its trend, an hourly chart, live visitors, top sources, and "View
  *   analytics" or "Install" before the first event.
- * - Not linked: a preview of the same layout and "Add analytics", which opens
- *   the wizard prefilled with the site's name and primary domain.
+ * - Not linked: a preview of the same layout and "Enable analytics", which
+ *   turns on the site's analytics switch (as Settings does): Appwrite creates
+ *   a property named after the site and injects the tracker, so the card
+ *   flips to linked with nothing to install.
  *
  * Fixed geometry (see above): a skeleton holds the space while loading, so
  * nothing below the card moves.
  */
 export function SiteAnalyticsCard({
   projectId,
+  siteId,
   siteName,
   siteDomains,
   domainsLoading = false,
+  linkedPropertyId,
+  tracked = false,
 }: {
   projectId: string
+  siteId: string
   siteName: string
-  /** Every domain serving the site; the shortest is used to prefill. */
+  /**
+   * The property the site's analytics switch links (`site.analyticsPropertyId`).
+   * Its domain can be empty (analytics turned on before the site had a
+   * domain), so it wins over matching by domain.
+   */
+  linkedPropertyId?: string
+  /** The site's analytics switch is on: Appwrite injects the tracker itself. */
+  tracked?: boolean
+  /** Every domain serving the site; the shortest is named in the headline. */
   siteDomains: readonly string[]
   /** While the site's domains load, matching would flash "not linked". */
   domainsLoading?: boolean
@@ -333,8 +243,9 @@ export function SiteAnalyticsCard({
   const { features } = useConsoleProfile()
   const { project } = useProject(projectId)
   const { access } = useOrganizationScopes(project?.teamId)
-  const canCreate = canCreateAnalyticsProperty(access, features)
+  const canEnable = canEnableSiteAnalytics(access, features)
   const [installOpen, setInstallOpen] = useState(false)
+  const enableMutation = useUpdateSiteAnalytics(projectId, siteId)
 
   const enabled = features.analytics
   const {
@@ -343,9 +254,31 @@ export function SiteAnalyticsCard({
     error,
   } = useAnalyticsProperties(enabled ? projectId : null, 0, 100, '')
   const property = useMemo(
-    () => findPropertyForSite(properties, siteDomains),
-    [properties, siteDomains],
+    () =>
+      (linkedPropertyId
+        ? properties.find((entry) => entry.$id === linkedPropertyId)
+        : undefined) ?? findPropertyForSite(properties, siteDomains),
+    [properties, siteDomains, linkedPropertyId],
   )
+  // Enabling a site with no property creates one, so the plan's cap applies.
+  // Asked only once the card knows it offers "Enable analytics".
+  const notLinked =
+    enabled && !propertiesLoading && !domainsLoading && !property
+  const planLimit = useAnalyticsPropertiesPlanLimit(
+    notLinked ? projectId : undefined,
+  )
+  // Not while enabling: the new property counts before the list shows it.
+  const atPlanLimit =
+    notLinked && !enableMutation.isPending && planLimit.isAtLimit
+
+  const enableAnalytics = () =>
+    enableMutation.mutate(true, {
+      onSuccess: () => toast.success(t('Analytics enabled')),
+      onError: (enableError: unknown) =>
+        toast.error(
+          getErrorMessage(enableError, t('Failed to enable analytics')),
+        ),
+    })
 
   // 24 whole hours ending with the current one, fixed per mount so the query
   // keys stay stable.
@@ -398,6 +331,9 @@ export function SiteAnalyticsCard({
     .filter((row) => isKnownBreakdownValue(row.value))
     .slice(0, 3)
   const primaryDomain = [...siteDomains].sort((a, b) => a.length - b.length)[0]
+  const planLimitText = `${t('Your current plan includes up to')} ${planLimit.limit} ${
+    planLimit.limit === 1 ? t('analytics property') : t('analytics properties')
+  } ${t('per project.')}`
 
   const value = (format: (s: Models.AnalyticsMetric) => string) =>
     statsLoaded ? format(stats) : null
@@ -548,7 +484,9 @@ export function SiteAnalyticsCard({
                     {t('Waiting for the first visitor')}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    {t('Install tracking and load a page on the site.')}
+                    {tracked
+                      ? t('Load a page on the site’s production domain.')
+                      : t('Install tracking and load a page on the site.')}
                   </p>
                 </div>
               ) : null
@@ -587,7 +525,8 @@ export function SiteAnalyticsCard({
         ) : property ? (
           <>
             {/* Only once stats say there's no traffic: never flashes in. */}
-            {statsLoaded && !hasTraffic ? (
+            {/* The switch injects the tracker, so there is nothing to install. */}
+            {statsLoaded && !hasTraffic && !tracked ? (
               <Button
                 variant="secondary"
                 size="sm"
@@ -614,31 +553,44 @@ export function SiteAnalyticsCard({
           </>
         ) : (
           <>
-            <p className="me-auto hidden truncate text-[12px] text-muted-foreground sm:block">
-              {primaryDomain
-                ? t('Creates a property for this domain, then shows a one-line install.')
-                : t('Add a domain to this site first.')}
-            </p>
-            {canCreate && primaryDomain ? (
+            <div className="me-auto hidden min-w-0 flex-1 text-[12px] leading-4 sm:block">
+              {atPlanLimit ? (
+                <p className="truncate text-amber-600 dark:text-amber-400">
+                  {planLimitText} <UpgradePlanLink orgId={planLimit.orgId} />{' '}
+                  {t('to enable analytics on this site.')}
+                </p>
+              ) : (
+                <>
+                  <p className="truncate text-muted-foreground">
+                    {t(
+                      'Creates a property for this site and adds the tracker to its production pages.',
+                    )}
+                  </p>
+                  <p className="truncate text-muted-foreground/70">
+                    {t('Pageviews and events are billed as analytics usage.')}
+                  </p>
+                </>
+              )}
+            </div>
+            {canEnable && !atPlanLimit ? (
               <Button
                 variant="secondary"
                 size="sm"
-                className="h-9 text-[13px]"
-                asChild
+                className="h-9 shrink-0 text-[13px]"
+                disabled={enableMutation.isPending}
+                onClick={enableAnalytics}
               >
-                <Link
-                  to="/projects/$projectId/analytics/add"
-                  params={{ projectId }}
-                  search={{ name: siteName, domain: primaryDomain }}
-                >
+                {enableMutation.isPending ? (
+                  <Loader2 className="me-1.5 h-4 w-4 animate-spin" />
+                ) : (
                   <Plus className="me-1.5 h-4 w-4" />
-                  {t('Add analytics')}
-                </Link>
+                )}
+                {t('Enable analytics')}
               </Button>
             ) : (
               <UiTooltip>
                 <TooltipTrigger asChild>
-                  <span tabIndex={0}>
+                  <span tabIndex={0} className="shrink-0">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -646,14 +598,16 @@ export function SiteAnalyticsCard({
                       disabled
                     >
                       <Plus className="me-1.5 h-4 w-4" />
-                      {t('Add analytics')}
+                      {t('Enable analytics')}
                     </Button>
                   </span>
                 </TooltipTrigger>
                 <TooltipContent className="text-[12px]">
-                  {primaryDomain
-                    ? t("You don't have permission to create analytics properties.")
-                    : t('This site has no domain yet.')}
+                  {canEnable
+                    ? planLimitText
+                    : t(
+                        "You don't have permission to enable analytics on this site.",
+                      )}
                 </TooltipContent>
               </UiTooltip>
             )}

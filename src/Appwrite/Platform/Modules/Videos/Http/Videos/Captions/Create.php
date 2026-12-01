@@ -54,8 +54,6 @@ class Create extends Base
                 namespace: 'videos',
                 group: 'captions',
                 name: 'createCaption',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/create-caption.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -71,7 +69,7 @@ class Create extends Base
             // The name is rendered into HLS/DASH manifests, which are quote- and
             // line-delimited; the allowlist keeps structural characters out at the door.
             ->param('name', '', new Text(128, allowList: [...Text::ALPHABET_UPPER, ...Text::ALPHABET_LOWER, ...Text::NUMBERS, ' ', '-', '.', ',', '(', ')', '_', '\'']), 'Caption display name. Allowed characters: a-z, A-Z, 0-9, space, and - . , ( ) _ \'')
-            ->param('code', '', new WhiteList(\array_column(Config::getParam('locale-languages'), 'code2')), 'Caption ISO 639-2 three-letter language code.')
+            ->param('language', '', new WhiteList(\array_column(Config::getParam('locale-languages'), 'code2')), 'Caption ISO 639-2 three-letter language code.')
             ->param('default', false, new Boolean(true), 'Make this the default caption track for the video.', true)
             ->inject('response')
             ->inject('dbForProject')
@@ -89,7 +87,7 @@ class Create extends Base
         string $bucketId,
         string $fileId,
         string $name,
-        string $code,
+        string $language,
         bool $default,
         Response $response,
         Database $dbForProject,
@@ -143,7 +141,7 @@ class Create extends Base
             'fileId' => $file->getId(),
             'fileInternalId' => $file->getSequence(),
             'name' => $name,
-            'code' => $code,
+            'code' => $language,
             'default' => $default,
             'status' => self::STATUS_PENDING,
         ])));
@@ -161,6 +159,9 @@ class Create extends Base
             // track is irreversible and stays an explicit user action.
             $caption = $this->takeDefaultFromEmbedded($dbForProject, $authorization, $video, $caption);
         }
+
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         $publisherForVideos->enqueue(new VideoMessage(
             project: $project,
@@ -193,15 +194,15 @@ class Create extends Base
         Document $video,
         Document $caption
     ): Document {
-        $existing = $authorization->skip(fn () => $dbForProject->find('videosCaptions', [
-            Query::equal('videoInternalId', [$video->getSequence()]),
-            Query::equal('default', [true]),
-            Query::limit(1),
-        ]));
+        $current = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->findOne('videosCaptions', [
+                Query::equal('videoInternalId', [$video->getSequence()]),
+                Query::equal('default', [true]),
+            ]),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
-        $current = $existing[0] ?? null;
-
-        if ($current === null || !empty($current->getAttribute('fileId', ''))) {
+        if ($current->isEmpty() || !empty($current->getAttribute('fileId', ''))) {
             return $caption;
         }
 
@@ -212,16 +213,23 @@ class Create extends Base
             return $caption;
         }
 
-        $authorization->skip(fn () => $dbForProject->updateDocument(
-            'videosCaptions',
-            $current->getId(),
-            new Document(['default' => false])
+        // updateDocument re-reads the row forUpdate; keep the caption filters off.
+        $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument(
+                'videosCaptions',
+                $current->getId(),
+                new Document(['default' => false])
+            ),
+            APP_VIDEOS_SUBQUERIES,
         ));
 
-        return $authorization->skip(fn () => $dbForProject->updateDocument(
-            'videosCaptions',
-            $caption->getId(),
-            new Document(['default' => true])
+        return $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->updateDocument(
+                'videosCaptions',
+                $caption->getId(),
+                new Document(['default' => true])
+            ),
+            APP_VIDEOS_SUBQUERIES,
         ));
     }
 
@@ -240,7 +248,8 @@ class Create extends Base
         // lock through document ACL. API keys and privileged users are not on
         // the document's permission list, so they skip it. Caption rows have no
         // permissions; their writes stay skipped after the parent was authorized.
-        $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
+        // None of these reads uses a nested list, so the video filters are off.
+        $dbForProject->skipFilters(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $video, $captionId, $isAPIKey, $isPrivilegedUser): void {
             if ($isAPIKey || $isPrivilegedUser) {
                 $locked = $authorization->skip(fn () => $dbForProject->getDocument('videos', $video->getId(), forUpdate: true));
             } else {
@@ -272,6 +281,6 @@ class Create extends Base
                     $dbForProject->updateDocument('videosCaptions', $captionId, new Document(['default' => true]));
                 }
             });
-        });
+        }), APP_VIDEOS_SUBQUERIES);
     }
 }

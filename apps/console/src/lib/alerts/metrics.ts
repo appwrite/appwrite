@@ -24,7 +24,9 @@ export type MetricCategory =
   | 'messaging'
   | 'webhooks'
   | 'avatars'
+  | 'videos'
   | 'dedicatedDatabases'
+  | 'analytics'
 
 type MetricDefinition = {
   label: string
@@ -38,6 +40,8 @@ type MetricDefinition = {
   counter: boolean
   category: MetricCategory
   resourceTypes: AlertResourceType[]
+  /** Recorded only on Cloud, so self-hosted consoles offer no monitor on it. */
+  cloud?: true
 }
 
 export const RESOURCE_TYPES: { value: AlertResourceType; label: string }[] = [
@@ -61,7 +65,9 @@ export const METRIC_CATEGORIES: { value: MetricCategory; label: string }[] = [
   { value: 'messaging', label: 'Messaging' },
   { value: 'webhooks', label: 'Webhooks' },
   { value: 'avatars', label: 'Avatars' },
+  { value: 'videos', label: 'Videos' },
   { value: 'dedicatedDatabases', label: 'Dedicated databases' },
+  { value: 'analytics', label: 'Analytics' },
 ]
 
 /** MB-seconds in a GB-hour, as the usage page converts them. */
@@ -97,6 +103,14 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'bandwidth',
     resourceTypes: ['project'],
   },
+  // Inbound and outbound together, as the bandwidth chart stacks them.
+  'network.bandwidth': {
+    label: 'Bandwidth',
+    unit: 'bytes',
+    counter: true,
+    category: 'bandwidth',
+    resourceTypes: ['project'],
+  },
   executions: {
     label: 'Executions',
     unit: 'count',
@@ -112,11 +126,65 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'compute',
     resourceTypes: COMPUTE_RESOURCES,
   },
+  'functions.executions': {
+    label: 'Function executions',
+    unit: 'count',
+    suffix: 'executions',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+  },
+  'sites.executions': {
+    label: 'Site executions',
+    unit: 'count',
+    suffix: 'executions',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+  },
+  // GB-hours as the compute charts total them: executions and builds together.
+  'compute.mbSeconds': {
+    label: 'GB-hours',
+    unit: 'gbHours',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+  },
+  'functions.mbSeconds': {
+    label: 'Function GB-hours',
+    unit: 'gbHours',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+  },
+  'sites.mbSeconds': {
+    label: 'Site GB-hours',
+    unit: 'gbHours',
+    counter: true,
+    category: 'compute',
+    resourceTypes: ['project'],
+  },
   'realtime.connections': {
     label: 'Concurrent connections',
     unit: 'count',
     suffix: 'connections',
     counter: false,
+    category: 'realtime',
+    resourceTypes: ['project'],
+  },
+  'realtime.messages.sent': {
+    label: 'Realtime messages sent',
+    unit: 'count',
+    suffix: 'messages',
+    counter: true,
+    category: 'realtime',
+    resourceTypes: ['project'],
+  },
+  // Inbound and outbound together, as the realtime bandwidth chart stacks them.
+  'realtime.bandwidth': {
+    label: 'Realtime bandwidth',
+    unit: 'bytes',
+    counter: true,
     category: 'realtime',
     resourceTypes: ['project'],
   },
@@ -160,6 +228,22 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'databases',
     resourceTypes: ['project', 'database'],
   },
+  collections: {
+    label: 'Collections',
+    unit: 'count',
+    suffix: 'collections',
+    counter: false,
+    category: 'databases',
+    resourceTypes: ['project', 'database'],
+  },
+  documents: {
+    label: 'Documents',
+    unit: 'count',
+    suffix: 'documents',
+    counter: false,
+    category: 'databases',
+    resourceTypes: ['project', 'database'],
+  },
   'databases.storage': {
     label: 'Database storage',
     unit: 'bytes',
@@ -180,6 +264,15 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     counter: false,
     category: 'storage',
     resourceTypes: ['project'],
+  },
+  'files.imagesTransformed': {
+    label: 'Image transformations',
+    unit: 'count',
+    suffix: 'images',
+    counter: false,
+    category: 'storage',
+    resourceTypes: ['project', 'bucket'],
+    cloud: true,
   },
   'messages.sent': {
     label: 'Messages sent',
@@ -205,6 +298,14 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'messaging',
     resourceTypes: ['project'],
   },
+  topics: {
+    label: 'Topics',
+    unit: 'count',
+    suffix: 'topics',
+    counter: false,
+    category: 'messaging',
+    resourceTypes: ['project'],
+  },
   'webhooks.events.sent': {
     label: 'Webhook events sent',
     unit: 'count',
@@ -221,12 +322,58 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'webhooks',
     resourceTypes: ['project'],
   },
+  webhooks: {
+    label: 'Webhooks',
+    unit: 'count',
+    suffix: 'webhooks',
+    counter: false,
+    category: 'webhooks',
+    resourceTypes: ['project'],
+  },
   'avatars.screenshotsGenerated': {
     label: 'Screenshots generated',
     unit: 'count',
     suffix: 'screenshots',
     counter: true,
     category: 'avatars',
+    resourceTypes: ['project'],
+  },
+  'renditions.success': {
+    label: 'Renditions encoded',
+    unit: 'count',
+    suffix: 'renditions',
+    counter: true,
+    category: 'videos',
+    resourceTypes: ['project'],
+  },
+  'renditions.failed': {
+    label: 'Failed renditions',
+    unit: 'count',
+    suffix: 'renditions',
+    counter: true,
+    category: 'videos',
+    resourceTypes: ['project'],
+  },
+  'videos.mbSeconds': {
+    label: 'Video encoding GB-hours',
+    unit: 'gbHours',
+    counter: true,
+    category: 'videos',
+    resourceTypes: ['project'],
+  },
+  videos: {
+    label: 'Videos',
+    unit: 'count',
+    suffix: 'videos',
+    counter: false,
+    category: 'videos',
+    resourceTypes: ['project'],
+  },
+  'videos.storage': {
+    label: 'Video storage',
+    unit: 'bytes',
+    counter: false,
+    category: 'videos',
     resourceTypes: ['project'],
   },
   'dedicatedDatabases.cpu': {
@@ -281,6 +428,23 @@ export const METRICS: Partial<Record<AlertMetric, MetricDefinition>> = {
     category: 'dedicatedDatabases',
     resourceTypes: ['dedicatedDatabase'],
   },
+  // Project-wide across properties, bot traffic excluded, as billing meters them.
+  'analytics.events': {
+    label: 'Analytics events',
+    unit: 'count',
+    suffix: 'events',
+    counter: true,
+    category: 'analytics',
+    resourceTypes: ['project'],
+  },
+  'analytics.pageviews': {
+    label: 'Analytics pageviews',
+    unit: 'count',
+    suffix: 'pageviews',
+    counter: true,
+    category: 'analytics',
+    resourceTypes: ['project'],
+  },
 }
 
 /** A metric's definition; one this console does not know reads as a plain count. */
@@ -294,6 +458,33 @@ export function metricDefinition(metric: AlertMetric): MetricDefinition {
       resourceTypes: ['project'],
     }
   )
+}
+
+/** Series a project-wide chart totals that is recorded per resource under another name. */
+const PER_RESOURCE_METRIC: Partial<Record<AlertMetric, AlertMetric>> = {
+  'functions.executions': 'executions',
+  'sites.executions': 'executions',
+  'files.storage': 'storage',
+}
+
+/**
+ * What a monitor on one resource watches for a chart of `metric`: the chart's
+ * own metric where it is recorded for the resource, or the same series under
+ * its per-resource name; null where neither is.
+ */
+export function resourceMetric(
+  metric: AlertMetric,
+  resourceType: AlertResourceType,
+): AlertMetric | null {
+  const candidate = metricDefinition(metric).resourceTypes.includes(
+    resourceType,
+  )
+    ? metric
+    : PER_RESOURCE_METRIC[metric]
+  return candidate &&
+    metricDefinition(candidate).resourceTypes.includes(resourceType)
+    ? candidate
+    : null
 }
 
 /** Metrics the picker offers, in their usage page order. */

@@ -11,8 +11,8 @@ import {
 } from '@/components/ui/context-menu'
 import {
   FileText,
-  RefreshCw,
   Globe,
+  Pencil,
   Copy,
   Link2,
   FileJson,
@@ -27,7 +27,7 @@ import {
   openInNewTab,
   openInNewWindow,
 } from '@/lib/utils/context-menu'
-import { canRetryRule, canViewRuleLogs } from '@/lib/utils/proxy-domains'
+import { canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import { ContextMenuIcon } from '@/components/global/shared/ContextMenuIcon'
 import { useT } from '@/lib/i18n/translate'
 import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
@@ -38,7 +38,7 @@ interface ProxyRuleContextMenuProps {
   projectId: string
   rule: Models.ProxyRule
   onViewLogs: (rule: Models.ProxyRule) => void
-  onRetry: (rule: Models.ProxyRule) => void
+  onUpdate?: (rule: Models.ProxyRule) => void
   onRecords: (rule: Models.ProxyRule) => void
   onDelete: (rule: Models.ProxyRule) => void
   children: React.ReactNode
@@ -48,7 +48,7 @@ export function ProxyRuleContextMenu({
   projectId,
   rule,
   onViewLogs,
-  onRetry,
+  onUpdate,
   onRecords,
   onDelete,
   children,
@@ -61,6 +61,12 @@ export function ProxyRuleContextMenu({
     <ContextMenu>
       <ContextMenuTrigger asChild>{children}</ContextMenuTrigger>
       <ContextMenuContent className="w-56">
+        <ContextMenuItem
+          onSelect={() => openDialogAfterOverlayCloses(() => onRecords(rule))}
+        >
+          <ContextMenuIcon icon={Globe} />
+          {t('DNS Records')}
+        </ContextMenuItem>
         {canViewRuleLogs(rule) && (
           <ContextMenuItem
             onSelect={() =>
@@ -71,20 +77,14 @@ export function ProxyRuleContextMenu({
             {t('View logs')}
           </ContextMenuItem>
         )}
-        {canRetryRule(rule) && (
+        {onUpdate && (
           <ContextMenuItem
-            onSelect={() => openDialogAfterOverlayCloses(() => onRetry(rule))}
+            onSelect={() => openDialogAfterOverlayCloses(() => onUpdate(rule))}
           >
-            <ContextMenuIcon icon={RefreshCw} />
-            {t('Retry')}
+            <ContextMenuIcon icon={Pencil} />
+            {t('Update')}
           </ContextMenuItem>
         )}
-        <ContextMenuItem
-          onSelect={() => openDialogAfterOverlayCloses(() => onRecords(rule))}
-        >
-          <ContextMenuIcon icon={Globe} />
-          {t('DNS Records')}
-        </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuSub>
           <ContextMenuSubTrigger>

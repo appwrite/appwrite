@@ -55,6 +55,7 @@ import { TopicContextMenu } from './_components/TopicContextMenu'
 import { ProviderContextMenu } from './_components/ProviderContextMenu'
 import { MessagingCreateControls } from './_components/MessagingCreateControls'
 import { MessagingEmptyState } from './_components/MessagingEmptyState'
+import { MessageErrorDialog } from './_components/MessageErrorDialog'
 
 function formatDeliveryErrors(
   deliveryErrors: unknown,
@@ -1102,30 +1103,10 @@ export function View() {
           </DialogContent>
         </Dialog>
 
-        <Dialog
-          open={deliveryErrorLines !== null}
-          onOpenChange={(open) => !open && setDeliveryErrorLines(null)}
-        >
-          <DialogContent className="sm:max-w-lg p-0">
-            <DialogHeader className="px-6 pt-6 pb-4 text-start">
-              <DialogTitle>{t('Message error')}</DialogTitle>
-              <DialogDescription className="text-[13px] mt-2">
-                {t('The message failed to deliver. See the details below.')}
-              </DialogDescription>
-            </DialogHeader>
-            <div className="border-t border-border" />
-            <div className="px-6 pb-4 pt-0">
-              <pre className="mt-4 max-h-[min(360px,50dvh)] overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/30 p-4 text-[12px] text-foreground">
-                {(deliveryErrorLines ?? []).join('\n')}
-              </pre>
-            </div>
-            <div className="px-6 py-4 border-t border-border bg-muted/30 flex justify-end">
-              <Button variant="outline" onClick={() => setDeliveryErrorLines(null)}>
-                {t('Close')}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <MessageErrorDialog
+          errors={deliveryErrorLines}
+          onClose={() => setDeliveryErrorLines(null)}
+        />
       </div>
     </div>
   )

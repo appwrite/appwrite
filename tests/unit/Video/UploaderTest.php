@@ -78,6 +78,25 @@ final class UploaderTest extends TestCase
     }
 
     #[RunInSeparateProcess]
+    public function testASlowUploadStillReportsItsSpeed(): void
+    {
+        run(function (): void {
+            $store = new Store($this->root, delay: 0.05);
+            $uploader = new Uploader($store, $this->path);
+            $uploader->start();
+
+            foreach ($this->segments(3) as $written) {
+                $uploader->take($written);
+            }
+            $uploader->close();
+            $uploader->finish();
+
+            $this->assertGreaterThan(0.0, $uploader->speed());
+            $this->assertLessThan(600 / 0.15 / 1_000_000, $uploader->speed());
+        });
+    }
+
+    #[RunInSeparateProcess]
     public function testHandingOverNeverWaitsForASlowStore(): void
     {
         run(function (): void {
@@ -117,9 +136,13 @@ final class UploaderTest extends TestCase
 
             $segments = $this->segments(4);
             $uploader->take($segments[0]);
-            Coroutine::sleep(0.01);
             $uploader->take($segments[1]);
-            Coroutine::sleep(0.01);
+
+            $deadline = \microtime(true) + 5;
+            while (!$uploader->failed() && \microtime(true) < $deadline) {
+                Coroutine::sleep(0.001);
+            }
+            $this->assertTrue($uploader->failed(), 'the second upload never failed');
 
             $thrown = null;
             try {

@@ -19,8 +19,10 @@
 //! as PHP does, so this crate does not parse domains.
 //!
 //! The lists are embedded in the crate (`data/*-domains.txt`, exported from
-//! the PHP package's `data/*-domains.php` by `data/export.php`) and parsed
-//! once, on first use. The PHP validators, providers and import task are not
+//! the PHP package's `data/*-domains.php` by `data/export.php`) with hash
+//! tables of their lines built at compile time (`build.rs`), so a lookup
+//! allocates nothing and both live in the library's read-only pages, shared by
+//! every process. The PHP validators, providers and import task are not
 //! ported: `Email` is.
 
 #![warn(missing_docs)]
@@ -34,6 +36,17 @@ pub use canonicals::{Canonical, PROVIDERS, Provider};
 pub use email::{DOMAIN_MAX_LENGTH, Email, LOCAL_MAX_LENGTH};
 pub use error::Error;
 pub use lists::{DomainList, Lists};
+
+// Address parsing and the email validators as Rust values, for Appwrite's Rust services
+// (`service`). The PHP extension uses the classes above alone.
+#[cfg(feature = "service")]
+mod address;
+#[cfg(feature = "service")]
+mod validator;
+#[cfg(feature = "service")]
+pub use address::{Address, Format};
+#[cfg(feature = "service")]
+pub use validator::{EmailCorporate, EmailDomain, EmailLocal, EmailNotDisposable, EmailValidator};
 
 /// The README, compiled and run with the doctests.
 #[cfg(doctest)]

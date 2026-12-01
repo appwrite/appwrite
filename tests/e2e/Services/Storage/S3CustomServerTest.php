@@ -143,6 +143,18 @@ final class S3CustomServerTest extends Scope
             $this->assertSame("script-src 'none';", $head['headers']['content-security-policy'], $case['name']);
             $this->assertSame('nosniff', $head['headers']['x-content-type-options'], $case['name']);
             $this->assertStringStartsWith('attachment;', $head['headers']['content-disposition'], $case['name']);
+            $size = (string) \strlen($object['body']);
+            $this->assertSame($size, $head['headers']['content-length'], $case['name']);
+
+            // A proxy may forward HeadObject as a GET: the response has no body, so it
+            // must not declare the object's length, and completes instead of stalling.
+            $headOverGet = $this->call(Client::METHOD_GET, $path, ['x-id' => 'HeadObject']);
+            $this->assertSame(200, $headOverGet['headers']['status-code'], $case['name']);
+            $this->assertSame('', $headOverGet['body'], $case['name']);
+            $this->assertSame('0', $headOverGet['headers']['content-length'] ?? '0', $case['name']);
+            $this->assertSame($size, $headOverGet['headers']['x-amz-meta-content-length'], $case['name']);
+            $this->assertSame($object['headers']['etag'], $headOverGet['headers']['etag'], $case['name']);
+            $this->assertStringContainsStringIgnoringCase('x-amz-meta-content-length', $headOverGet['headers']['access-control-expose-headers'] ?? '', $case['name']);
 
             $override = $this->call(Client::METHOD_GET, $path, [
                 'response-content-type' => 'text/html',
@@ -301,6 +313,28 @@ final class S3CustomServerTest extends Scope
     }
 
     #[Group('s3')]
+    public function testCreateBucketGetsTheSamePerFileLimitAsREST(): void
+    {
+        $headers = \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        // The REST endpoint's default is the plan's per-file limit, or the platform's without a plan
+        $rest = $this->setupBucket();
+        $restBucket = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $rest, $headers);
+        $this->assertSame(200, $restBucket['headers']['status-code']);
+
+        $bucketId = Id::unique();
+        $create = $this->call(Client::METHOD_PUT, '/' . $bucketId);
+        $this->assertSame(200, $create['headers']['status-code'], (string) $create['body']);
+
+        $s3Bucket = $this->client->call(Client::METHOD_GET, '/storage/buckets/' . $bucketId, $headers);
+        $this->assertSame(200, $s3Bucket['headers']['status-code']);
+        $this->assertSame($restBucket['body']['maximumFileSize'], $s3Bucket['body']['maximumFileSize']);
+    }
+
+    #[Group('s3')]
     public function testCopyObjectRequiresSignedCopySource(): void
     {
         $bucketId = $this->setupBucket();
@@ -399,6 +433,45 @@ final class S3CustomServerTest extends Scope
         $this->uploadPart($bucketId, 'multipart.png', $uploadId, 2, $png);
         $part = $this->call(Client::METHOD_PUT, '/' . $bucketId . '/multipart.png', ['partNumber' => '1', 'uploadId' => $uploadId], \str_pad($pdf, self::PART_SIZE));
         $this->assertSame(400, $part['headers']['status-code'], $part['body']);
+    }
+
+    public function testObjectKeysAreExact(): void
+    {
+        $bucketId = $this->setupBucket();
+        $folder = Id::unique();
+        $lower = '/' . $bucketId . '/' . $folder . '/report.txt';
+        $upper = '/' . $bucketId . '/' . $folder . '/REPORT.txt';
+        $accented = '/' . $bucketId . '/' . $folder . '/r%C3%A9port.txt';
+
+        $put = $this->call(Client::METHOD_PUT, $lower, body: 'lower');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        // A key differing only by case or accent is another object, not the stored one
+        foreach ([$upper, $accented] as $variant) {
+            $get = $this->call(Client::METHOD_GET, $variant);
+            $this->assertSame(404, $get['headers']['status-code'], $variant);
+        }
+
+        $put = $this->call(Client::METHOD_PUT, $upper, body: 'upper');
+        $this->assertSame(200, $put['headers']['status-code'], $put['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('upper', $get['body']);
+
+        $delete = $this->call(Client::METHOD_DELETE, $upper);
+        $this->assertSame(204, $delete['headers']['status-code'], $delete['body']);
+
+        $get = $this->call(Client::METHOD_GET, $lower);
+        $this->assertSame(200, $get['headers']['status-code']);
+        $this->assertSame('lower', $get['body']);
+
+        $get = $this->call(Client::METHOD_GET, $upper);
+        $this->assertSame(404, $get['headers']['status-code']);
     }
 
     public function testListObjectsWithDuplicateNames(): void
