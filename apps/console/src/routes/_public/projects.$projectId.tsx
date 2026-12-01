@@ -71,6 +71,7 @@ import {
   setInitialLoaderShellGate,
 } from '@/lib/initial-loader/shell-gates'
 import { ProjectEnvironmentBanner } from '@/components/pages/projects/$projectId/shared/ProjectEnvironmentBanner'
+import { MonitorShortcutsProvider } from '@/components/pages/projects/$projectId/monitors/_components/MonitorShortcuts'
 import {
   getActiveEnvironmentId,
   restoreActiveEnvironment,
@@ -942,7 +943,9 @@ function ProjectLayout() {
             fixedLayout={isFixedLayoutView}
           >
             {/* Keep outlet mounted under the curtain (same as paused) so layout stays stable */}
-            <Outlet />
+            <MonitorShortcutsProvider projectId={projectId}>
+              <Outlet />
+            </MonitorShortcutsProvider>
           </ProjectCliShellLayout>
         </RealtimeProvider>
       </SessionMigrationsProvider>

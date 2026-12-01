@@ -51,6 +51,10 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
             href: '/docs/products/agent',
           },
           {
+            label: 'Appwrite Beep',
+            href: '/docs/tooling/beep',
+          },
+          {
             label: 'The Appwriter',
             href: '/docs/tooling/appwriter',
           },
@@ -278,6 +282,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Presences',
             href: '/docs/products/auth/presences',
+          },
+          {
+            label: 'Analytics',
+            href: '/docs/products/auth/analytics',
           },
           {
             label: 'OAuth2 server',
@@ -694,8 +702,8 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/analytics/web',
           },
           {
-            label: 'Track a Flutter app',
-            href: '/docs/products/analytics/flutter',
+            label: 'Track a mobile app',
+            href: '/docs/products/analytics/mobile',
           },
           {
             label: 'Send events over REST',
@@ -786,12 +794,84 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
         label: 'Guides',
         items: [
           {
+            label: 'Embed the player',
+            href: '/docs/products/videos/player',
+          },
+          {
             label: 'Play a video in your app',
             href: '/docs/products/videos/play',
           },
           {
             label: 'Inspect playback',
             href: '/docs/products/videos/inspector',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    prefix: 'products/reviews',
+    parent: {
+      href: '/docs',
+      label: 'Reviews',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/products/reviews',
+          },
+          {
+            label: 'Quick start',
+            href: '/docs/products/reviews/quick-start',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'How reviews work',
+            href: '/docs/products/reviews/how-it-works',
+          },
+          {
+            label: 'Review results',
+            href: '/docs/products/reviews/results',
+          },
+          {
+            label: 'Review strength',
+            href: '/docs/products/reviews/strength',
+          },
+          {
+            label: 'Credits and billing',
+            href: '/docs/products/reviews/billing',
+          },
+          {
+            label: 'Learnings',
+            href: '/docs/products/reviews/learnings',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Mention the reviewer',
+            href: '/docs/products/reviews/mentions',
+          },
+          {
+            label: 'Review functions and sites',
+            href: '/docs/products/reviews/functions-and-sites',
+          },
+          {
+            label: 'Track performance',
+            href: '/docs/products/reviews/performance',
+          },
+          {
+            label: 'Configure a repository',
+            href: '/docs/products/reviews/configuration',
           },
         ],
       },

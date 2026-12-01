@@ -17,11 +17,14 @@ parameters:
     - packages/emails/stubs/Email.php
     - packages/validators/stubs/Validators.php
     - packages/auth/stubs/Hash.php
+    # Classes the compat database driver declares with eval()
+    - tests/compat/database/Classes.stub
   scanDirectories:
     - vendor/swoole/ide-helper
     - packages/query/stubs
     - packages/detector/stubs
     - packages/compression/stubs
+    - packages/balancer/stubs
   excludePaths:
     - tests/resources
   ignoreErrors:
