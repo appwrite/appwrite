@@ -679,7 +679,8 @@ export function RuntimeLogsView({
             formatTime={formatTime}
             insetClassName={insetClassName}
             onOpen={openEntry}
-            onShowSource={isProject ? showSource : undefined}
+            filters={filters}
+            onFilter={updateFilters}
             onOpenSource={isProject ? openSource : undefined}
           />
         ))}
