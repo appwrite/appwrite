@@ -15,14 +15,21 @@ pub const DEFAULT_NAMESPACE: &str = "utopia-queue";
 /// Publishes jobs to Redis-backed queues.
 #[derive(Clone)]
 pub struct Publisher {
-    redis: ConnectionManager,
+    /// `Err` with the reason when the queues are not on Redis.
+    redis: Result<ConnectionManager, String>,
     namespace: String,
 }
 
 impl Publisher {
     /// A publisher on `redis`, for queues in [`DEFAULT_NAMESPACE`].
     pub fn new(redis: ConnectionManager) -> Self {
-        Self { redis, namespace: DEFAULT_NAMESPACE.to_owned() }
+        Self { redis: Ok(redis), namespace: DEFAULT_NAMESPACE.to_owned() }
+    }
+
+    /// A publisher whose every job fails with `reason`, for queues on a
+    /// broker this crate does not publish to.
+    pub fn unavailable(reason: String) -> Self {
+        Self { redis: Err(reason), namespace: DEFAULT_NAMESPACE.to_owned() }
     }
 
     /// `enqueue(new Queue($queue), $payload)`: pushes one job.
@@ -30,9 +37,9 @@ impl Publisher {
         if queue.is_empty() || queue == "0" {
             return Err("Cannot create queue with empty name.".to_owned());
         }
+        let mut redis = self.redis.clone()?;
         let bytes = encode(queue, payload, now(), &php_std::system::uniqid("", true))?;
         let key = format!("{}.queue.{queue}", self.namespace);
-        let mut redis = self.redis.clone();
         utopia_cache::redis::cmd("LPUSH")
             .arg(key)
             .arg(bytes)
@@ -90,5 +97,12 @@ mod tests {
         let bytes = encode("q", &serde_json::json!({}), 1, "x").unwrap();
         assert_eq!(String::from_utf8(bytes).unwrap(), r#"{"pid":"x","queue":"q","timestamp":1,"payload":[]}"#);
         assert!(encode("q", &1, 1, "x").unwrap_err().contains("must be an array"));
+    }
+
+    #[utopia_async::test]
+    async fn an_unavailable_publisher_refuses_every_job() {
+        let publisher = Publisher::unavailable("_APP_CONNECTIONS_QUEUE uses 'nats'".to_owned());
+        let error = publisher.publish("v1-audits", &serde_json::json!({})).await.unwrap_err();
+        assert_eq!(error, "_APP_CONNECTIONS_QUEUE uses 'nats'");
     }
 }
