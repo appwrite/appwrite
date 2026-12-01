@@ -10,7 +10,7 @@ import {
 export const QUALITY_ACCOUNT_LABEL = 'quality'
 
 export type Experiment = {
-  flag: 'alerts' | 'analytics' | 'reviews' | 'videos'
+  flag: 'alerts' | 'reviews' | 'videos'
   name: string
   description: string
   /** Day the experiment reached the popover, as `YYYY-MM-DD`. */
@@ -22,12 +22,6 @@ export type Experiment = {
  * Add a row here to expose another flag. Everything else stays in the debug menu.
  */
 export const EXPERIMENTS: readonly Experiment[] = [
-  {
-    flag: 'analytics',
-    name: 'Appwrite Analytics',
-    description: 'Visitor, page, and campaign tracking.',
-    introducedAt: '2026-10-23',
-  },
   {
     flag: 'alerts',
     name: 'Monitors and alerts',

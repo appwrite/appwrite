@@ -15,7 +15,7 @@
 //! | `Builder\ClickHouse\AsofOperator` | [`AsofOperator`] |
 //! | `Builder\ClickHouse\Format`, `Format::serialize()` | [`Format`], [`Format::serialize`] |
 //! | `Builder\ClickHouse\FormattedInsertStatement` | [`FormattedInsertStatement`] |
-//! | `bulkInsert()`, `insertFormat()` + `insert()` | [`Builder::bulk_insert`], [`Builder::insert_format`] + [`Builder::formatted_insert`] |
+//! | `bulkInsert()`, `bulkInsertSparse()`, `insertFormat()` + `insert()` | [`Builder::bulk_insert`], [`Builder::bulk_insert_sparse`], [`Builder::insert_format`] + [`Builder::formatted_insert`] |
 //! | `Feature\ClickHouse\LimitBy`, `ArrayJoins`, `AsofJoins`, `WithFill`, `ApproximateAggregates` | inherent methods of [`ClickHouse`] |
 //! | `prewhere()`, `final()`, `sample()`, `settings()` | [`Builder::prewhere`], [`Builder::final_`], [`Builder::sample`], [`Builder::settings`] |
 //! | `useNamedBindings()`, `withParamType()`, `withParamTypes()` | [`Builder::use_named_bindings`], [`Builder::with_param_type`], [`Builder::with_param_types`] |
@@ -890,6 +890,76 @@ impl Builder<ClickHouseDialect> {
         })
     }
 
+    /// A columnless `INSERT INTO table FORMAT format` envelope with each row
+    /// serialized independently, keeping only the keys that row carries.
+    ///
+    /// Unlike [`Builder::bulk_insert`], no column list is derived from the
+    /// first row and no keys are projected or filled with `null`, so rows in
+    /// the same batch may have different shapes and omitted keys take their
+    /// ClickHouse column defaults. Requires a self-describing format
+    /// ([`Format::JSONEachRow`]); positional formats such as
+    /// [`Format::TabSeparated`] are rejected.
+    ///
+    /// PHP: `bulkInsertSparse()`.
+    ///
+    /// ```
+    /// use utopia_query::builder::{ClickHouse, Format};
+    /// use utopia_query::{Array, Value};
+    ///
+    /// let mut first = Array::default();
+    /// first.set("id".into(), Value::Int(1));
+    /// let mut second = Array::default();
+    /// second.set("id".into(), Value::Int(2));
+    /// second.set("note".into(), "hi".into());
+    /// let insert = ClickHouse::new()
+    ///     .from("events", "")
+    ///     .bulk_insert_sparse(Format::JSONEachRow, [Value::Array(first), Value::Array(second)])?;
+    /// assert_eq!(insert.query, "INSERT INTO `events` FORMAT JSONEachRow");
+    /// assert!(insert.columns.is_empty());
+    /// assert_eq!(insert.body.as_deref(), Some("{\"id\":1}\n{\"id\":2,\"note\":\"hi\"}"));
+    /// # Ok::<(), utopia_query::Error>(())
+    /// ```
+    ///
+    /// ```php
+    /// use Utopia\Query\Builder\ClickHouse;
+    /// use Utopia\Query\Builder\ClickHouse\Format;
+    ///
+    /// $insert = (new ClickHouse())
+    ///     ->from('events')
+    ///     ->bulkInsertSparse(Format::JSONEachRow, [['id' => 1], ['id' => 2, 'note' => 'hi']]);
+    /// echo $insert->query, "\n", $insert->body, "\n";
+    /// // INSERT INTO `events` FORMAT JSONEachRow
+    /// // {"id":1}
+    /// // {"id":2,"note":"hi"}
+    /// ```
+    pub fn bulk_insert_sparse(
+        &mut self,
+        format: Format,
+        rows: impl IntoIterator<Item = Value>,
+    ) -> Result<FormattedInsertStatement> {
+        if !matches!(format, Format::JSONEachRow) {
+            return Err(Error::Validation(format!(
+                "bulkInsertSparse() requires a self-describing format; {} is positional.",
+                format.as_str()
+            )));
+        }
+        let mut materialized = Vec::new();
+        for row in rows {
+            match row {
+                Value::Array(row) => materialized.push(row),
+                _ => return Err(Error::Validation("bulkInsertSparse() rows must be associative arrays.".into())),
+            }
+        }
+        let sql = self.format_insert_envelope(format.as_str(), &[])?;
+        let body = format.serialize(&materialized, None)?;
+        Ok(FormattedInsertStatement {
+            statement: Statement::with_parts(sql, Vec::new(), false, self.core.executor.clone(), None),
+            columns: Vec::new(),
+            format: format.as_str().to_owned(),
+            body: Some(body),
+        })
+    }
+
     /// Makes [`Builder::insert`] (and [`Builder::formatted_insert`]) emit the
     /// `FORMAT format` envelope only, for a body sent separately; the columns
     /// default to the keys of the first row set.
@@ -1343,5 +1413,56 @@ mod tests {
         assert!(!is_clickhouse_type("DROP TABLE x; --"));
         assert!(!is_clickhouse_type("A(B(C(1)))"));
         assert!(!is_clickhouse_type("A(1))"));
+    }
+
+    #[test]
+    fn bulk_insert_sparse_keeps_each_rows_own_keys_without_column_list() {
+        let mut first = Array::default();
+        first.set("id".into(), Value::Int(1));
+        first.set("is_bot".into(), Value::Int(0));
+
+        let mut second = Array::default();
+        second.set("id".into(), Value::Int(2));
+        second.set("city".into(), "Berlin".into());
+
+        let mut third = Array::default();
+        third.set("id".into(), Value::Int(3));
+
+        let insert = ClickHouse::new()
+            .from("analytics.events", "")
+            .bulk_insert_sparse(Format::JSONEachRow, [Value::Array(first), Value::Array(second), Value::Array(third)])
+            .unwrap();
+
+        assert_eq!(insert.query, "INSERT INTO `analytics`.`events` FORMAT JSONEachRow");
+        assert!(insert.columns.is_empty());
+        assert_eq!(insert.format, "JSONEachRow");
+        assert!(insert.bindings.is_empty());
+        assert_eq!(insert.body.as_deref(), Some("{\"id\":1,\"is_bot\":0}\n{\"id\":2,\"city\":\"Berlin\"}\n{\"id\":3}"));
+    }
+
+    #[test]
+    fn bulk_insert_sparse_empty_rows_emits_bare_envelope_and_empty_body() {
+        let insert =
+            ClickHouse::new().from("events", "").bulk_insert_sparse(Format::JSONEachRow, Vec::<Value>::new()).unwrap();
+
+        assert_eq!(insert.query, "INSERT INTO `events` FORMAT JSONEachRow");
+        assert!(insert.columns.is_empty());
+        assert_eq!(insert.body.as_deref(), Some(""));
+    }
+
+    #[test]
+    fn bulk_insert_sparse_rejects_positional_formats_and_non_array_rows() {
+        let mut row = Array::default();
+        row.set("id".into(), Value::Int(1));
+
+        let positional = ClickHouse::new()
+            .from("events", "")
+            .bulk_insert_sparse(Format::TabSeparated, [Value::Array(row)])
+            .unwrap_err();
+        assert!(matches!(positional, Error::Validation(_)));
+
+        let scalar =
+            ClickHouse::new().from("events", "").bulk_insert_sparse(Format::JSONEachRow, [Value::Int(1)]).unwrap_err();
+        assert!(matches!(scalar, Error::Validation(_)));
     }
 }
