@@ -1120,6 +1120,12 @@ if (class_exists(\Utopia\System\System::class)) {
     }
 }
 
+if (class_exists(\Utopia\Http\Router::class)) {
+    class ExtendsUtopiaHttpRouter extends \Utopia\Http\Router
+    {
+    }
+}
+
 $extended = [];
 foreach ((new ReflectionExtension('utopia'))->getClassNames() as $name) {
     $class = new ReflectionClass($name);

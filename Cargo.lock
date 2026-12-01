@@ -4416,6 +4416,7 @@ version = "0.1.0"
 dependencies = [
  "ext-php-rs",
  "foldhash",
+ "indexmap",
  "libc",
  "mimalloc",
  "psm",
@@ -4428,6 +4429,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-http",
  "utopia-image",
  "utopia-locale",
  "utopia-php-std",
