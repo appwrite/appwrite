@@ -134,6 +134,7 @@ jobs:
 
   checks:
     name: Checks
+    timeout-minutes: 20
     needs: changes
     if: needs.changes.outputs.server == 'true'
     runs-on: >-
@@ -314,6 +315,7 @@ jobs:
 
   packages:
     name: Packages / Changed
+    timeout-minutes: 10
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
@@ -469,6 +471,7 @@ jobs:
 
   package:
     name: Packages / ${{ matrix.package }}
+    timeout-minutes: 30
     needs: [packages, package-extension]
     if: >-
       !cancelled() && needs.packages.result == 'success' && needs.packages.outputs.matrix != '[]'
@@ -619,7 +622,7 @@ jobs:
       # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
       # The published image (extension.yml) and Build keep them.
       # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
-      # utopia-queue's a real Redis server.
+      # utopia-queue's, utopia-lock's and utopia-abuse's a real Redis server.
       - name: Check crates and build the extension
         run: |
           mkdir -p "$RUNNER_TEMP/extension"
@@ -641,6 +644,8 @@ jobs:
             cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
             cargo test --locked --workspace --exclude utopia-extension --all-features &&
             cargo test --locked -p utopia-queue -- --ignored &&
+            cargo test --locked -p utopia-lock --test redis -- --ignored &&
+            cargo test --locked -p utopia-abuse --test redis -- --ignored &&
             cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
             cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
             cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
@@ -818,6 +823,75 @@ jobs:
       - name: Generate specs
         timeout-minutes: 10
         run: docker compose exec -T -e _APP_STORAGE_LIMIT=5368709120 appwrite specs --version=latest --git=no
+
+  database-compat:
+    name: Tests / Database / PHP and Rust (${{ matrix.engine }})
+    needs: [changes, build]
+    if: needs.changes.outputs.extension == 'true'
+    runs-on: >-
+      ${{ (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+      && format('gcrunner={0}/runner=e2e', github.run_id)
+      || 'ubuntu-24.04' }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, mysql]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Install toolchain
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "${HOME}/.cargo/bin" >> "${GITHUB_PATH}"
+            export PATH="${HOME}/.cargo/bin:${PATH}"
+          fi
+          rustup toolchain install
+
+      # The default filters' signatures are PHP closures' file and line numbers, which go into
+      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
+      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
+      # entries.
+      - name: Check the filter signatures against the image's utopia-php/database
+        if: matrix.engine == 'mariadb'
+        run: |
+          docker create --name database-source "${IMAGE}" >/dev/null
+          docker cp database-source:/usr/src/code/vendor/utopia-php/database/src/Database/Database.php \
+            "${RUNNER_TEMP}/Database.php"
+          docker rm database-source >/dev/null
+          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
+            cargo test --locked -p utopia-database --lib default_signatures_match_the_php_source
+
+      - name: Start the database servers
+        timeout-minutes: 10
+        run: |
+          docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
+          tests/compat/database/services.sh up
+
+      - name: Compare PHP and Rust
+        env:
+          COMPAT_SEED: ${{ github.run_number }}
+          ENGINE: ${{ matrix.engine }}
+        run: bin/compat ci "database@${ENGINE}"
+
+      - name: Stop the database servers
+        if: always()
+        run: tests/compat/database/services.sh down || true
 
   e2e_general:
     name: Tests / E2E / General
@@ -1481,6 +1555,7 @@ jobs:
       - extension
       - build
       - unit
+      - database-compat
       - e2e_general
       - e2e_security
       - e2e_service

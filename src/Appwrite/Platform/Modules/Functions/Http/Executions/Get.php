@@ -88,12 +88,12 @@ class Get extends Base
             throw new Exception(Exception::EXECUTION_NOT_FOUND);
         }
 
-        // Override status in response if the execution is stuck in waiting/processing beyond the function timeout.
+        // Override status in response if the execution is stuck in waiting/processing beyond the function timeout and the queue allowance.
         $status = $execution->getAttribute('status', '');
         if ($status === 'waiting' || $status === 'processing') {
             $timeout = $function->getAttribute('timeout', 900);
             $elapsed = \time() - \strtotime($execution->getCreatedAt());
-            if ($elapsed >= $timeout) {
+            if ($elapsed >= $timeout + APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE) {
                 $execution->setAttribute('status', 'failed');
             }
         }

@@ -1088,6 +1088,12 @@ if (class_exists(\Utopia\Database\Validator\UID::class)) {
     }
 }
 
+if (class_exists(\Utopia\System\System::class)) {
+    class ExtendsUtopiaSystemSystem extends \Utopia\System\System
+    {
+    }
+}
+
 $extended = [];
 foreach ((new ReflectionExtension('utopia'))->getClassNames() as $name) {
     $class = new ReflectionClass($name);
