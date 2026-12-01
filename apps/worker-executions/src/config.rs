@@ -2,7 +2,7 @@
 //! install name it, and from the YAML file it is started with, if any.
 
 use utopia_config::Secret;
-use utopia_validators::{Float, Range, Text};
+use utopia_validators::{Range, Text};
 
 /// Everything the worker is configured with. The README's table lists each key.
 #[derive(utopia_config::Config, Debug)]
@@ -28,9 +28,6 @@ pub struct Config {
     /// The spans' `region`.
     #[key(env = "_APP_REGION", path = "region")]
     pub region: Option<String>,
-    /// Seconds from which an insert is slow, and its span is written.
-    #[key(env = "_APP_SLOW_REQUEST_THRESHOLD_SECONDS", path = "slow", Float, default = 15.0)]
-    pub slow: f64,
 }
 
 /// The queue the worker reads.

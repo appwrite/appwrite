@@ -1,5 +1,11 @@
 # Change Log
 
+## 28.18.1
+
+* Fixed: a request that cannot connect no longer prints its query, so `zero status` keeps the claim code private
+* Fixed: `zero` in a region without Appwrite Zero suggests `--region` and lists the regions to try
+* Updated: `analytics` `--date-range` help lists the `h`, `d`, `w`, `m`, `mo` and `all` shorthands
+
 ## 28.18.0
 
 * Added: `videos` commands to create, list, get, update and delete videos, renditions and captions, and to get manifests, thumbnails and timelines

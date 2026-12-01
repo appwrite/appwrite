@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# Process shutdown signal helper (`utopia_queue::shutdown`): SIGTERM on Unix and Ctrl-C.
+signal = ["tokio/signal"]
+
 [dependencies]
 async-nats.workspace = true
 getrandom.workspace = true
@@ -15,7 +19,6 @@ redis.workspace = true
 bytes.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
 php-std.workspace = true

@@ -557,6 +557,15 @@ async function pickStream(page: Page, stream: string) {
   await page.keyboard.press('Escape')
 }
 
+/** Right-clicks the line, opens its Filters submenu and picks `item`. */
+async function quickFilter(page: Page, line: RegExp, item: string) {
+  await page.getByRole('log').getByRole('button', { name: line }).click({
+    button: 'right',
+  })
+  await page.getByRole('menuitem', { name: 'Filters' }).click()
+  await page.getByRole('menuitem', { name: item, exact: true }).click()
+}
+
 async function expectRuntimeLogs(page: Page) {
   const logs = page.getByRole('log')
 
@@ -690,6 +699,47 @@ test.describe('runtime logs', () => {
     await expect(
       page.getByRole('button', { name: 'Wrap lines' }),
     ).toHaveAttribute('aria-pressed', 'true', { timeout: 30_000 })
+  })
+
+  test("a line's menu filters by its level and stream", async ({ page }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(
+      `/projects/${PROJECT.$id}/functions/${FUNCTION.$id}/runtime-logs`,
+      { waitUntil: 'domcontentloaded' },
+    )
+    const logs = page.getByRole('log')
+    await expect(logs).toContainText('payment failed', { timeout: 30_000 })
+
+    // Only the line's level, then every level again
+    await quickFilter(page, /payment failed/, 'Level: Error')
+    await expect(page).toHaveURL(/level=error/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText('request completed')
+    await quickFilter(page, /payment failed/, 'Remove filter: Level')
+    await expect(logs).toContainText('request completed')
+    await expect(page).not.toHaveURL(/level=/)
+
+    // ...or hide it, which keeps the other levels checked
+    await quickFilter(page, /cache miss/, 'Exclude this value: Debug')
+    await expect(logs).not.toContainText('cache miss')
+    await expect(logs).toContainText('request completed')
+    await expect(page.getByText('Error, Warning, Info')).toBeVisible()
+    await page.getByRole('button', { name: 'Remove filter' }).click()
+    await expect(logs).toContainText('cache miss')
+
+    // The stream goes to the API, to show or to hide
+    await quickFilter(page, /request completed/, 'Stream: stdout')
+    await expect(page).toHaveURL(/stream=stdout/)
+    await expect(logs).toContainText(STDOUT)
+    await expect(logs).not.toContainText(STDERR)
+    await quickFilter(page, /request completed/, 'Remove filter: Stream')
+    await expect(page).not.toHaveURL(/stream=/)
+    await quickFilter(page, /request completed/, 'Exclude this value: stdout')
+    await expect(page).toHaveURL(/stream=stderr/)
+    await expect(logs).toContainText(STDERR)
+    await expect(logs).not.toContainText(STDOUT)
   })
 
   test('the volume chart counts lines and zooms into a dragged window', async ({
@@ -879,6 +929,37 @@ test.describe('runtime logs', () => {
       ),
       { timeout: 30_000 },
     )
+  })
+
+  test("a line's menu filters the project Logs page by its resource", async ({
+    page,
+  }) => {
+    await enableRuntimeLogs(page)
+    await mockAppwriteApi(page)
+
+    await page.goto(`/projects/${PROJECT.$id}/logs`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const logs = page.getByRole('log')
+    const resource = page.getByRole('combobox', { name: 'Resource' })
+    const siteLine = new RegExp(SITE_LINE)
+    await expect(logs).toContainText(SITE_LINE, { timeout: 30_000 })
+
+    // Its kind of resource, as the picker names it...
+    await quickFilter(page, siteLine, 'Resource type: Sites')
+    await expect(page).toHaveURL(/resource=sites(&|$)/)
+    await expect(resource).toContainText('All sites')
+    await expect(logs).not.toContainText(FUNCTION_LINE)
+
+    // ...then the resource itself
+    await quickFilter(page, siteLine, `Resource: ${SITE.name}`)
+    await expect(page).toHaveURL(new RegExp(`resource=sites(%3A|:)${SITE.$id}`))
+    await expect(resource).toContainText(SITE.name)
+
+    // A picked resource only clears, back to every resource
+    await quickFilter(page, siteLine, 'Remove filter: Resource')
+    await expect(page).not.toHaveURL(/resource=/)
+    await expect(logs).toContainText(FUNCTION_LINE)
   })
 
   test('the project Logs page opens on its product empty state', async ({

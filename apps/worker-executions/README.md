@@ -20,7 +20,6 @@ The worker reads the environment, as the PHP workers of an install name it. Star
 | `_APP_MAINTENANCE_RETENTION_EXECUTION` | `retention` | `1209600` | Seconds a snapshot is kept |
 | `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | none | Where utopia-queue's metrics are exported, OTLP over HTTP as service `executions` |
 | `_APP_REGION` | `region` | | The spans' `region`, as the PHP workers' |
-| `_APP_SLOW_REQUEST_THRESHOLD_SECONDS` | `slow` | `15` | Seconds from which an insert's span is written |
 
 The schema is [`src/config.rs`](src/config.rs), loaded with [`utopia-config`](../../crates/utopia/config).
 

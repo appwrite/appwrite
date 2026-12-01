@@ -14,7 +14,6 @@ publish = false
 [workspace]
 
 [dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
 # Queue metrics, exported as analytics' are: OTLP over HTTP. The blocking client: the SDK's reader
 # is a plain thread.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
@@ -26,12 +25,12 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
 # key order PHP's json_decode gives it.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
-tokio = { version = "1", features = ["macros", "rt", "signal", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
 utopia-config = { path = "../../crates/utopia/config" }
 utopia-database = { path = "../../crates/utopia/database", default-features = false }
 utopia-query = { path = "../../crates/utopia/query" }
-utopia-queue = { path = "../../crates/utopia/queue" }
+utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 # Without its Sentry transport: the worker writes its spans to stdout.
 utopia-span = { path = "../../crates/utopia/span", default-features = false }
 utopia-validators = { path = "../../crates/utopia/validators" }

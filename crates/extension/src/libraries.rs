@@ -30,7 +30,7 @@ const SETTING: &CStr = c"utopia.libraries";
 
 /// Every library, by the name of its package (`packages/<name>`), which is also the name
 /// `_APP_EXTENSION_LIBRARIES` takes.
-const NAMES: [&str; 16] = [
+const NAMES: [&str; 17] = [
     "dsn",
     "domains",
     "emails",
@@ -47,6 +47,7 @@ const NAMES: [&str; 16] = [
     "database-validators",
     "emails-validators",
     "system",
+    "http-router",
 ];
 
 /// Names the validators were switched on by, one group at a time, before they all became one
@@ -78,7 +79,7 @@ unsafe extern "C" {
 /// What `utopia.libraries` names.
 struct Selection {
     /// One bit per entry of [`NAMES`].
-    libraries: u16,
+    libraries: u32,
     /// The entries that name no library, in the order given.
     unknown: Vec<String>,
 }
