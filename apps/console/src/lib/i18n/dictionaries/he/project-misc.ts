@@ -2178,6 +2178,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'לא ניתן היה לטעון נתוני שימוש של Realtime',
   "Couldn't load storage usage": 'לא ניתן היה לטעון נתוני שימוש של אחסון',
   "Couldn't load webhooks usage": 'לא ניתן היה לטעון נתוני שימוש של webhooks',
+  installs: 'התקנות',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
+  "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
+  'OAuth2 apps registered in your project.':
+    'אפליקציות OAuth2 הרשומות בפרויקט שלך.',
+  'Installs and registered apps for your OAuth2 server.':
+    'התקנות ואפליקציות רשומות בשרת OAuth2 שלך.',
   "Couldn't load agent usage": 'לא ניתן היה לטעון נתוני שימוש של Agent',
   Conversations: 'שיחות',
   'Tool calls': 'קריאות לכלים',
@@ -3439,6 +3450,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'התוכנית שלכם כוללת',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     'ימים של היסטוריית שימוש. בחרו טווח תאריכים קצר יותר או שדרגו לשמירה ארוכה יותר.',
+  'Too much data for this interval': 'יותר מדי נתונים למרווח הזה',
+  'Choose a coarser interval or a shorter date range.':
+    'בחרו מרווח גס יותר או טווח תאריכים קצר יותר.',
+  'Too many resources to chart': 'יותר מדי משאבים להצגה בתרשים',
+  'This chart sums more resources per interval than one usage read returns.':
+    'התרשים הזה מסכם יותר משאבים בכל מרווח ממה שקריאת שימוש אחת מחזירה.',
+  'Too many usage requests': 'יותר מדי בקשות שימוש',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'קריאות השימוש בפרויקט הזה מוגבלות בקצב. נסו שוב בעוד דקה.',
   'days of usage history. Use a shorter range or upgrade for more.':
     'ימים של היסטוריית שימוש. השתמשו בטווח קצר יותר או שדרגו לעוד.',
   'Use shorter range': 'טווח קצר יותר',
