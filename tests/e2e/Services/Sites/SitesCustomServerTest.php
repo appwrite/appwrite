@@ -512,12 +512,12 @@ final class SitesCustomServerTest extends Scope
         $sites = $this->client->call(Client::METHOD_GET, '/sites', $headers);
         $this->assertSame(200, $sites['headers']['status-code']);
         $this->assertSame(1, $sites['body']['total']);
-        $this->assertNotContains('FUNCTION_ONLY', \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable');
+        $this->assertSame(['SITE_ONLY'], \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable or dropped its own');
 
         $functions = $this->client->call(Client::METHOD_GET, '/functions', $headers);
         $this->assertSame(200, $functions['headers']['status-code']);
         $this->assertSame(1, $functions['body']['total']);
-        $this->assertNotContains('SITE_ONLY', \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable');
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable or dropped its own');
     }
 
     public function testVariables(): void
