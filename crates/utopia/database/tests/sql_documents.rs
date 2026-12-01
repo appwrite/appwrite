@@ -2630,30 +2630,32 @@ mod postgres_statement {
         }
     }
 
+    /// An increment past the column's range fails on the server (22003),
+    /// which the adapter reports as a limit; 22008 maps the same way
+    /// (`errors.rs`).
     #[utopia_async::test]
     async fn an_out_of_range_write_is_a_limit_error() {
         let Some(fx) = fx(Engine::Postgres, "bdocs_pg_limit", false).await else { return };
         fx.create_table("scores", &[("value", Col::Int)]).await;
-        let c = collection("scores", vec![]);
-        for (state, message, expected) in [
-            ("22003", "integer out of range", "Numeric value out of range"),
-            ("22008", "timestamp out of range", "Datetime field overflow"),
-        ] {
-            support::fail_next(&fx.adapter, "UPDATE", engine_error(state, 7, message));
-            let error = fx
-                .adapter
-                .update_documents(
-                    &c,
-                    &doc(vec![("value", op(Operator::increment(1, None)))]),
-                    vec![doc(vec![("$id", s("first")), ("$sequence", s("1"))])],
-                    &[],
-                )
-                .await
-                .unwrap_err();
-            assert_eq!(error.kind(), utopia_database::Kind::Limit);
-            assert_eq!(error.message(), expected);
-            assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
-        }
+        let c = collection("scores", vec![Attribute::integer("value")]);
+        let created = fx
+            .adapter
+            .create_document(&c, support::document("first", vec![("value", Value::Int(i64::from(i32::MAX)))]))
+            .await
+            .unwrap();
+        let error = fx
+            .adapter
+            .update_documents(
+                &c,
+                &doc(vec![("value", op(Operator::increment(1, None)))]),
+                vec![doc(vec![("$id", s("first")), ("$sequence", created.get("$sequence").cloned().unwrap())])],
+                &[],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), utopia_database::Kind::Limit, "{}", error.message());
+        assert_eq!(error.message(), "Numeric value out of range");
+        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
     }
 }
 

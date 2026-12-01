@@ -382,6 +382,10 @@ mod tests {
         assert_eq!(mapped(&mysql, driver("22S02", 3617, "Latitude 100 is out of range")), spatial);
         let postgres = adapter(Engine::Postgres).await;
         assert_eq!(
+            mapped(&postgres, driver("22008", 7, "timestamp out of range")),
+            (Kind::Limit, "Datetime field overflow".to_owned())
+        );
+        assert_eq!(
             mapped(&postgres, driver("2201B", 7, "invalid regular expression: parentheses () not balanced")),
             regex
         );
