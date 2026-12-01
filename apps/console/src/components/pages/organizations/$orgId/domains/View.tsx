@@ -559,9 +559,9 @@ export function View() {
     <div className="flex h-full flex-col">
       {/* Toolbar: Search + Filters + View Toggle (start) | Buy + Add (end) */}
       {!showsFirstRunEmptyState && (
-      <div className="mb-4 flex items-center gap-3">
-        <div className="flex items-center gap-2">
-          <div className="relative w-64">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="flex min-w-0 basis-full items-center gap-2 sm:basis-auto">
+          <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
             <Search className="absolute start-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder={t('Search domains...')}
@@ -607,7 +607,7 @@ export function View() {
             teamId={orgId}
           />
         </div>
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
           <TooltipProvider delayDuration={0}>
             {showBuyAndTransfer ? (
               <>
@@ -615,7 +615,8 @@ export function View() {
                   <TooltipTrigger asChild>
                     <span className="inline-flex">
                       <Button
-                        variant="outline"
+                        variant="ghost"
+                        aria-label={t('Transfer in')}
                         disabled={isDomainLimitReached}
                         onClick={() =>
                           navigate({
@@ -626,7 +627,9 @@ export function View() {
                         className="h-9 gap-1.5 text-[13px] font-medium"
                       >
                         <ArrowLeftRight className="h-4 w-4" />
-                        {t('Transfer in')}
+                        <span className="hidden sm:inline">
+                          {t('Transfer in')}
+                        </span>
                       </Button>
                     </span>
                   </TooltipTrigger>
@@ -636,11 +639,35 @@ export function View() {
                     </TooltipContent>
                   ) : null}
                 </Tooltip>
+              </>
+            ) : null}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Button
+                    variant="outline"
+                    onClick={() => setCreateDialogOpen(true)}
+                    disabled={isDomainLimitReached}
+                    className="h-9 gap-1.5 text-[13px] font-medium"
+                    {...analyticsAttrs('add-org-domain')}
+                  >
+                    <Plus className="h-4 w-4" />
+                    {t('Add domain')}
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              {domainLimitTooltip ? (
+                <TooltipContent className="max-w-xs text-xs">
+                  {domainLimitTooltip}
+                </TooltipContent>
+              ) : null}
+            </Tooltip>
+            {showBuyAndTransfer ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-flex">
                       <Button
-                        variant="outline"
+                        variant="brandCta"
                         disabled={isDomainLimitReached}
                         onClick={() =>
                           navigate({
@@ -662,29 +689,7 @@ export function View() {
                     </TooltipContent>
                   ) : null}
                 </Tooltip>
-              </>
             ) : null}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span className="inline-flex">
-                  <Button
-                    variant="brandCta"
-                    onClick={() => setCreateDialogOpen(true)}
-                    disabled={isDomainLimitReached}
-                    className="h-9 gap-1.5 text-[13px] font-medium"
-                    {...analyticsAttrs('add-org-domain')}
-                  >
-                    <Plus className="h-4 w-4" />
-                    {t('Add domain')}
-                  </Button>
-                </span>
-              </TooltipTrigger>
-              {domainLimitTooltip ? (
-                <TooltipContent className="max-w-xs text-xs">
-                  {domainLimitTooltip}
-                </TooltipContent>
-              ) : null}
-            </Tooltip>
           </TooltipProvider>
         </div>
       </div>
