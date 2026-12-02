@@ -2989,11 +2989,6 @@ class Deletes extends Action
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
 
-        // A project not yet migrated to code review has no reviews collection to sweep.
-        if ($dbForProject->getCollection('reviews')->isEmpty()) {
-            return;
-        }
-
         $date = DateTime::addSeconds(new \DateTime(), -self::REVIEW_STUCK_RETENTION_SECONDS);
         $reason = 'The review did not finish within ' . (self::REVIEW_STUCK_RETENTION_SECONDS / 3600) . ' hours.';
 
