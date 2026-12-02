@@ -44,6 +44,8 @@ zeroize.workspace = true
 [dev-dependencies]
 # The reference src/argon2.rs is tested against.
 argon2.workspace = true
+# The allocator the server runs with, for examples/igbinary_bench.rs.
+mimalloc.workspace = true
 
 [build-dependencies]
 # PCRE2 10.44 with its JIT, from the sources PHP 8.5 bundles (pcre2/): the
