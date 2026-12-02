@@ -132,6 +132,19 @@ final class GeneratorTest extends TestCase
         ], $postgresql['services']['redis']['command']);
     }
 
+    public function testPinsAnExecutorThatAuthenticatesCommands(): void
+    {
+        $compose = $this->render();
+        $image = $compose['services']['openruntimes-executor']['image'];
+
+        $this->assertIsString($image);
+        $this->assertStringStartsWith('openruntimes/executor:', $image);
+
+        $tag = \substr($image, \strrpos($image, ':') + 1);
+
+        $this->assertTrue(\version_compare($tag, '0.25.5', '>='), 'Executor image tag ' . $tag . ' is older than 0.25.5');
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
