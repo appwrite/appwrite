@@ -241,7 +241,6 @@ mod tests {
             Pool::new(pool.clone()).warm().await.unwrap();
             pools.insert(name.to_owned(), Connections { pool });
         }
-        let _registry = filters::tests::registry();
         Databases::new(
             pools,
             cache,
@@ -256,74 +255,80 @@ mod tests {
     /// cache (`$cache->withNamespace('v2:')`): `withNamespace` puts the
     /// namespace before the database's key, so PHP stores
     /// `v2:default-cache-console:appwrite:console15x::collection:projects:p1`.
-    #[utopia_async::test]
-    async fn cloud_namespaces_match_php() {
-        let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
-        let cache = Arc::new(backing.with_namespace("v2:"));
-        let databases = databases_with(cache.clone(), "console15x").await;
-        let platform = databases.platform(Databases::unchecked()).unwrap();
-        assert_eq!(platform.namespace(), "console15x");
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn cloud_namespaces_match_php() {
+        filters::tests::serial(async {
+            let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
+            let cache = Arc::new(backing.with_namespace("v2:"));
+            let databases = databases_with(cache.clone(), "console15x").await;
+            let platform = databases.platform(Databases::unchecked()).unwrap();
+            assert_eq!(platform.namespace(), "console15x");
 
-        let (_, document, _) = platform.cache_keys("projects", Some("p1"), &[]).await.unwrap();
-        assert_eq!(document, "default-cache-console:appwrite:console15x::collection:projects:p1");
-        // What PHP's `Cache::key()` stores: `strtolower($namespace . $key)`.
-        let stored = "v2:default-cache-console:appwrite:console15x::collection:projects:p1";
-        let value = php_std::Value::from("cached by PHP");
-        assert!(backing.save(stored, &value, "h", 0).await.unwrap());
-        assert_eq!(cache.load(&document, 60, "h").await.unwrap(), Some(value.clone()));
-        assert!(cache.save(&document, &value, "rust", 0).await.unwrap());
-        assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
-        assert!(cache.purge(&document, "").await.unwrap());
-        assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
+            let (_, document, _) = platform.cache_keys("projects", Some("p1"), &[]).await.unwrap();
+            assert_eq!(document, "default-cache-console:appwrite:console15x::collection:projects:p1");
+            // What PHP's `Cache::key()` stores: `strtolower($namespace . $key)`.
+            let stored = "v2:default-cache-console:appwrite:console15x::collection:projects:p1";
+            let value = php_std::Value::from("cached by PHP");
+            assert!(backing.save(stored, &value, "h", 0).await.unwrap());
+            assert_eq!(cache.load(&document, 60, "h").await.unwrap(), Some(value.clone()));
+            assert!(cache.save(&document, &value, "rust", 0).await.unwrap());
+            assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
+            assert!(cache.purge(&document, "").await.unwrap());
+            assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
+        });
     }
 
     /// The keys PHP's `Factory` databases give (`getCacheKeys()` and
     /// `getQueryCacheKey()` with Appwrite's filters): the cache is shared, so
     /// they must be the same. The hashes cover the filters' signatures, which
     /// `filters::tests::signatures_match_the_php_source` pins to PHP's source.
-    #[utopia_async::test]
-    async fn cache_keys_match_php() {
-        let databases = databases().await;
-        let authorization = Databases::unchecked();
-        let platform = databases.platform(authorization.clone()).unwrap();
-        let mut project = Project::empty();
-        project.id = "p1".to_owned();
-        project.sequence = "7".to_owned();
-        project.database = "database_db_main".to_owned();
-        let db = databases.project(&project, authorization).unwrap();
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn cache_keys_match_php() {
+        filters::tests::serial(async {
+            let databases = databases().await;
+            let authorization = Databases::unchecked();
+            let platform = databases.platform(authorization.clone()).unwrap();
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, authorization).unwrap();
 
-        let keys = |k: (String, String, String)| [k.0, k.1, k.2];
-        assert_eq!(
-            keys(platform.cache_keys("projects", Some("p1"), &[]).await.unwrap()),
-            [
-                "default-cache-console:appwrite:_console::collection:projects",
-                "default-cache-console:appwrite:_console::collection:projects:p1",
-                "default-cache-console:appwrite:_console::collection:projects:p1:d054b9e27abe35cb96a482a515106fa7",
-            ]
-        );
-        assert_eq!(
-            keys(db.cache_keys("users", Some("u1"), &[]).await.unwrap()),
-            [
-                "default-cache-database_db_main:appwrite:_7::collection:users",
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1",
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:d054b9e27abe35cb96a482a515106fa7",
-            ]
-        );
-        let selects = ["name".to_owned(), "$id".to_owned()];
-        assert_eq!(
-            db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
-            "default-cache-database_db_main:appwrite:_7::collection:users:u1:5d15d4c2c0bee345155810abb7ee6ec5"
-        );
-        assert_eq!(
-            db.query_cache_key("users", None).await.unwrap(),
-            "default-cache-database_db_main:appwrite:_7::collection:users:query"
-        );
-        let skipped = filters::names(filters::USERS_SUBQUERIES);
-        let (_, _, hash) =
-            db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
-        assert_eq!(
-            hash,
-            "default-cache-database_db_main:appwrite:_7::collection:users:u1:14c7a19a007d7775f9d4fd8840d3ae0d"
-        );
+            let keys = |k: (String, String, String)| [k.0, k.1, k.2];
+            assert_eq!(
+                keys(platform.cache_keys("projects", Some("p1"), &[]).await.unwrap()),
+                [
+                    "default-cache-console:appwrite:_console::collection:projects",
+                    "default-cache-console:appwrite:_console::collection:projects:p1",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:d054b9e27abe35cb96a482a515106fa7",
+                ]
+            );
+            assert_eq!(
+                keys(db.cache_keys("users", Some("u1"), &[]).await.unwrap()),
+                [
+                    "default-cache-database_db_main:appwrite:_7::collection:users",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:d054b9e27abe35cb96a482a515106fa7",
+                ]
+            );
+            let selects = ["name".to_owned(), "$id".to_owned()];
+            assert_eq!(
+                db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:5d15d4c2c0bee345155810abb7ee6ec5"
+            );
+            assert_eq!(
+                db.query_cache_key("users", None).await.unwrap(),
+                "default-cache-database_db_main:appwrite:_7::collection:users:query"
+            );
+            let skipped = filters::names(filters::USERS_SUBQUERIES);
+            let (_, _, hash) =
+                db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
+            assert_eq!(
+                hash,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:14c7a19a007d7775f9d4fd8840d3ae0d"
+            );
+        });
     }
 }

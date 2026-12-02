@@ -655,25 +655,25 @@ pub(crate) mod tests {
     /// Where Cloud's image installs server-ce's `filters.php`.
     const VENDOR: &str = "/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php";
 
-    /// Serializes the tests that register the filters under another path
-    /// with the tests that register them, as the registry is the process's.
-    pub(crate) fn registry() -> std::sync::MutexGuard<'static, ()> {
+    /// Runs `test` to its end on its own runtime, serialized with every
+    /// other test that registers the filters or reads the keys their
+    /// signatures change: the registry is the process's, and
+    /// [`cache_keys_match_php`] registers them under another path.
+    pub(crate) fn serial<F: std::future::Future>(test: F) -> F::Output {
         static LOCK: Mutex<()> = Mutex::new(());
-        LOCK.lock().unwrap_or_else(|e| e.into_inner())
+        let _registry = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        utopia_async::Builder::current_thread().build().unwrap().block_on(test)
     }
 
     /// The document cache key of `users`/`u1` on a database named
     /// `appwrite` under namespace `_1`, with the filters registered under
     /// `path`.
-    fn cache_key(path: &str) -> String {
+    async fn cache_key(path: &str) -> String {
         register(path);
-        let runtime = utopia_async::Builder::current_thread().build().unwrap();
-        runtime.block_on(async {
-            let db = test_database();
-            db.set_database("appwrite");
-            db.set_namespace("_1");
-            db.cache_keys("users", Some("u1"), &[]).await.unwrap().2
-        })
+        let db = test_database();
+        db.set_database("appwrite");
+        db.set_namespace("_1");
+        db.cache_keys("users", Some("u1"), &[]).await.unwrap().2
     }
 
     /// A document's cache key with every filter registered, as PHP
@@ -684,12 +684,13 @@ pub(crate) mod tests {
     /// the signatures.
     #[test]
     fn cache_keys_match_php() {
-        let _registry = registry();
-        let ce = "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7";
-        let vendor = "default-cache-:appwrite:_1::collection:users:u1:587e11645fcb649a8d29190efb96709a";
-        assert_eq!(cache_key(FILTERS_PHP), ce);
-        assert_eq!(cache_key(VENDOR), vendor);
-        assert_eq!(cache_key(FILTERS_PHP), ce);
+        serial(async {
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:587e11645fcb649a8d29190efb96709a";
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+            assert_eq!(cache_key(VENDOR).await, vendor);
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+        });
     }
 
     #[utopia_async::test]
