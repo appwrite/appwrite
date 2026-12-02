@@ -265,6 +265,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
       premiumGeoDBOrg: false,
       sso: false,
       ssoOrg: false,
+      ldap: false,
     },
     backupPolicies: 0,
     // Alerting caps: 0 is uncapped, as these fields read when they were absent.
@@ -1137,7 +1138,7 @@ export async function updateOrganizationPaymentMethod(params: {
 
   let result: Awaited<
     ReturnType<typeof sdk.forConsole.organizations.setDefaultPaymentMethod>
-  > | void
+  > | void = undefined
 
   // Apply primary first so promoting a backup card does not clear it before reassignment
   if (updatePrimary) {
@@ -1221,6 +1222,15 @@ export async function updateOrganizationBillingAddress(params: {
   })
 }
 
+/** Plan methods the generated Console SDK does not declare. */
+type BillingService = {
+  updatePlan?: (...args: unknown[]) => Promise<Models.Organization>
+  updateSelectedProjects?: (
+    organizationId: string,
+    projectIds: string[],
+  ) => Promise<Models.Organization>
+}
+
 /**
  * Mutation function to update organization billing plan
  *
@@ -1239,8 +1249,9 @@ export async function updateOrganizationPlan(params: {
 }) {
   try {
     // Try billing service first (if it exists)
-    if ((sdk.forConsole as unknown).billing?.updatePlan) {
-      return await (sdk.forConsole as unknown).billing.updatePlan(
+    const billing = (sdk.forConsole as { billing?: BillingService }).billing
+    if (billing?.updatePlan) {
+      return await billing.updatePlan(
         params.organizationId,
         params.billingPlan,
         params.paymentMethodId,
@@ -1283,17 +1294,17 @@ export async function updateSelectedProjects(
   }
   try {
     // Try billing service first (if it exists)
-    if ((sdk.forConsole as unknown).billing?.updateSelectedProjects) {
-      return await (sdk.forConsole as unknown).billing.updateSelectedProjects(
+    const billing = (sdk.forConsole as { billing?: BillingService }).billing
+    if (billing?.updateSelectedProjects) {
+      return await billing.updateSelectedProjects(organizationId, projectIds)
+    }
+    // Fallback to organizations service
+    const organizations = sdk.forConsole.organizations as BillingService
+    if (organizations.updateSelectedProjects) {
+      return await organizations.updateSelectedProjects(
         organizationId,
         projectIds,
       )
-    }
-    // Fallback to organizations service
-    if ((sdk.forConsole.organizations as unknown).updateSelectedProjects) {
-      return await (
-        sdk.forConsole.organizations as unknown
-      ).updateSelectedProjects(organizationId, projectIds)
     }
     throw new Error('updateSelectedProjects method not available')
   } catch (error) {
