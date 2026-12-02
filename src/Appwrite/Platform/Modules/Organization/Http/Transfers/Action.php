@@ -68,6 +68,18 @@ class Action extends AppwriteAction
     }
 
     /**
+     * Whether the transfer was claimed: its project now belongs to the recipient a claim records on it.
+     */
+    protected function isAccepted(Document $transfer, Document $project): bool
+    {
+        $recipientInternalId = $transfer->getAttribute('recipientInternalId', '');
+
+        return $recipientInternalId !== ''
+            && $project->getAttribute('teamInternalId') === $recipientInternalId
+            && $recipientInternalId !== $transfer->getAttribute('senderInternalId');
+    }
+
+    /**
      * Add the resource and organization names, so the response describes what is being transferred and between whom.
      *
      * @param array<string, Document> $organizations by internal ID
@@ -80,6 +92,7 @@ class Action extends AppwriteAction
         return $transfer
             ->setAttribute('resourceName', $project->getAttribute('name', ''))
             ->setAttribute('senderName', $sender->getAttribute('name', ''))
-            ->setAttribute('recipientName', $recipient->getAttribute('name', ''));
+            ->setAttribute('recipientName', $recipient->getAttribute('name', ''))
+            ->setAttribute('status', $this->isAccepted($transfer, $project) ? 'accepted' : 'pending');
     }
 }

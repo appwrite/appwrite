@@ -77,7 +77,11 @@ class Get extends Action
             throw new Exception(Exception::TRANSFER_NOT_FOUND);
         }
 
-        if ($transfer->getAttribute('senderInternalId') !== $team->getSequence()) {
+        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
+        $accepted = $this->isAccepted($transfer, $project);
+
+        $isSender = $transfer->getAttribute('senderInternalId') === $team->getSequence();
+        if (!$isSender) {
             if ($secret === '') {
                 throw new Exception(Exception::TRANSFER_NOT_FOUND);
             }
@@ -86,7 +90,8 @@ class Get extends Action
                 throw new Exception(Exception::TRANSFER_INVALID_SECRET);
             }
 
-            if (DateTime::formatTz($transfer->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
+            // A claim expires the transfer, so the link keeps answering as accepted rather than expired
+            if (!$accepted && DateTime::formatTz($transfer->getAttribute('expire')) < DateTime::formatTz(DateTime::now())) {
                 throw new Exception(Exception::TRANSFER_EXPIRED);
             }
 
@@ -98,15 +103,22 @@ class Get extends Action
             $transfer->setAttribute('secret', '');
         }
 
-        $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $transfer->getAttribute('resourceId')));
-
         // The project was deleted or moved some other way after the transfer was created
-        if ($project->isEmpty() || $project->getAttribute('teamInternalId') !== $transfer->getAttribute('senderInternalId')) {
+        if (!$accepted && ($project->isEmpty() || $project->getAttribute('teamInternalId') !== $transfer->getAttribute('senderInternalId'))) {
             throw new Exception(Exception::TRANSFER_NOT_FOUND);
         }
 
         $organizations = $this->getOrganizations([$transfer], $dbForPlatform, $authorization);
 
-        $response->dynamic($this->present($transfer, $project, $organizations), Response::MODEL_TRANSFER);
+        $this->present($transfer, $project, $organizations);
+
+        // Whoever else holds the link learns it was used, not who claimed it
+        if ($accepted && !$isSender && $transfer->getAttribute('recipientInternalId') !== $team->getSequence()) {
+            $transfer
+                ->setAttribute('recipientId', '')
+                ->setAttribute('recipientName', '');
+        }
+
+        $response->dynamic($transfer, Response::MODEL_TRANSFER);
     }
 }
