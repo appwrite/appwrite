@@ -17,7 +17,7 @@ In this quick start you create a monitor that alerts your team when your project
 ![Monitors tab with no monitors yet, and Create monitor and Read the docs buttons](/images/docs/monitors/open-monitors.avif)
 {% /only_light %}
 
-Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar, click **Create monitor**, and choose **Usage** as the type.
+Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar and click **Create monitor**. If the dialog asks for a type, choose **Usage**.
 
 # Set the condition {% #set-the-condition %}
 

@@ -48,7 +48,7 @@ describe('beep docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('are open on Cloud, where monitors and alerts are generally available', () => {
+  test('are open on Cloud, where Beep is available', () => {
     expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(false)
     expect(
       isFeatureGatedDocsSlugHidden('tooling/beep', { deferBeepOnServer: true }),
@@ -60,8 +60,8 @@ describe('beep docs', () => {
     ).toBe(true)
   })
 
-  test('hide once the alerts flag is turned off', () => {
-    setExperimentEnabled('alerts', false)
+  test('hide once the beep flag is turned off', () => {
+    setExperimentEnabled('beep', false)
 
     expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(true)
     expect(
@@ -75,7 +75,7 @@ describe('beep docs', () => {
       getDocsSitemapEntries().some((entry) => isBeepPath(entry.path)),
     ).toBe(false)
 
-    setExperimentEnabled('alerts', true)
+    setExperimentEnabled('beep', true)
     expect(isFeatureGatedDocsSlugHidden('tooling/beep')).toBe(false)
   })
 })

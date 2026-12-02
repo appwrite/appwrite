@@ -5233,7 +5233,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/monitors/quick-start",
     "title": "Start with Monitors",
     "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
-    "excerpt": "In this quick start you create a monitor that alerts your team when your project sends more than 1 GB of data in an hour. Open Monitors Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar, click **Create monitor**, and choose **Usage** as the type. Set the condition 1. Under **Condition**, set the **Metric** to **Outbound bandwidth** and leave **Applies to** on **The whole project**. 2. Set **Alert when the value is**…",
+    "excerpt": "In this quick start you create a monitor that alerts your team when your project sends more than 1 GB of data in an hour. Open Monitors Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar and click **Create monitor**. If the dialog asks for a type, choose **Usage**. Set the condition 1. Under **Condition**, set the **Metric** to **Outbound bandwidth** and leave **Applies to** on **The whole project**. 2. Set **Alert…",
     "breadcrumbs": [
       "Monitors",
       "Getting started",
