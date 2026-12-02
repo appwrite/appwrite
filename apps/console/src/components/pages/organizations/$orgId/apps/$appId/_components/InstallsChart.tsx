@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { subHours } from 'date-fns'
-import { AppwriteException, UsageRange } from '@appwrite.io/console'
+import { UsageRange } from '@appwrite.io/console'
 import { APPS_DOCS_HREF, formatAppsCount } from '@/lib/usage/apps-usage'
 import { useOrganizationAppUsage } from '@/lib/react-query/hooks'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
@@ -32,10 +32,6 @@ export function InstallsChart({ appId }: { appId: string }) {
   const query = useOrganizationAppUsage(appId, range)
   const points = query.isError ? [] : (query.data?.chartPoints ?? [])
   const loading = getUsageChartLoadingProps(query, points)
-  // Only one region records app usage, so retrying elsewhere never helps.
-  const regionUnsupported =
-    query.error instanceof AppwriteException &&
-    query.error.type === 'app_usage_region_unsupported'
 
   return (
     <div className="space-y-3">
@@ -80,19 +76,11 @@ export function InstallsChart({ appId }: { appId: string }) {
         isRefreshing={loading.isRefreshing}
         isError={query.isError}
         error={query.error}
-        errorTitle={
-          regionUnsupported
-            ? "Installs aren't available in this region"
-            : "Couldn't load installs"
-        }
-        errorMessage={
-          regionUnsupported
-            ? 'App usage is only available in the Frankfurt region.'
-            : "We couldn't fetch usage data from the server. Check your connection and try again."
-        }
+        errorTitle="Couldn't load installs"
+        errorMessage="We couldn't fetch usage data from the server. Check your connection and try again."
         formatTotal={formatAppsCount}
         formatValue={formatAppsCount}
-        onRetry={regionUnsupported ? undefined : () => void query.refetch()}
+        onRetry={() => void query.refetch()}
         docsHref={APPS_DOCS_HREF}
         dateRange={dateRange}
         chartInterval={range === UsageRange.TwentyFourHours ? '1h' : '1d'}
