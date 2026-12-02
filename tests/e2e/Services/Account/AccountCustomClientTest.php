@@ -2652,10 +2652,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotEmpty($tokens['secret']);
         $this->assertNotFalse($response['body']['secret']);
 
-        // User ID check
+        // User ID check: the emailed link carries the account's ID, the response must not
         $this->assertArrayHasKey('userId', $tokens);
         $this->assertNotEmpty($tokens['userId']);
-        $this->assertNotFalse($response['body']['userId']);
+        $this->assertNotSame($tokens['userId'], $response['body']['userId']);
 
         // Expire check
         $this->assertArrayHasKey('expire', $tokens);
@@ -11528,6 +11528,9 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(201, $tokenResponse['headers']['status-code']);
+        // The response must not reveal the account: it carries the token's ID, which updateRecoveryOTP resolves
+        $this->assertNotSame($userId, $tokenResponse['body']['userId']);
+        $this->assertSame($tokenResponse['body']['$id'], $tokenResponse['body']['userId']);
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail);
@@ -11571,14 +11574,14 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_invalid_token', $response['body']['type']);
 
         /**
-         * Test for SUCCESS
+         * Test for SUCCESS - with the userId createRecoveryOTP returned, as a client has no other
          */
         $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'userId' => $tokenResponse['body']['userId'],
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);
@@ -11628,6 +11631,49 @@ final class AccountCustomClientTest extends Scope
         // An unknown user answers like a wrong secret, so the route doesn't reveal which accounts exist
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // A token ID redeems only its own code, while the account's ID still redeems any of the account's codes
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $codeOf = function (array $mail): string {
+            foreach (\explode(' ', \str_replace(["\r", "\n", "\t"], ' ', $mail['text'])) as $word) {
+                $word = \trim($word, '.,:;()');
+                if (\strlen($word) === 6 && \ctype_digit($word)) {
+                    return $word;
+                }
+            }
+            return '';
+        };
+        $seen = [$otp];
+        $ids = [];
+        $codes = [];
+        for ($i = 0; $i < 2; $i++) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/recovery/otp', $headers, ['email' => $email]);
+            $this->assertEquals(201, $token['headers']['status-code']);
+            $ids[] = $token['body']['userId'];
+            $code = $codeOf($this->getLastEmailByAddress($email, function (array $mail) use ($codeOf, $seen) {
+                $this->assertNotContains($codeOf($mail), $seen);
+            }));
+            $seen[] = $code;
+            $codes[] = $code;
+        }
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+            'userId' => $ids[1],
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+            'userId' => $userId,
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
     }
 
     public function testCreateIdTokenSessionGoogleShapedClaims(): void
