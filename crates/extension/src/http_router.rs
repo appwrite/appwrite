@@ -1,5 +1,5 @@
-//! `Utopia\Http\Router` of `packages/http` over [`utopia_http::Router`], switched on by
-//! `http-router` (off by default: see the README).
+//! `Utopia\Http\Router` of `packages/http` over [`utopia_http::Router`], registered by default
+//! (`http-router`; `Router.php` stays as the rollback: see the README).
 //!
 //! Built by hand ([`crate::classes`]): the class `Router.php` declares, with its public static
 //! methods (names, parameters, defaults, return types), its two constants and its four protected

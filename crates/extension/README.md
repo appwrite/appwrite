@@ -121,12 +121,14 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its package; today that is `emails-validators`
-(`packages/emails`' validators, apart from `emails`) and `http-router` (`Utopia\Http\Router`).
+(`packages/emails`' validators, apart from `emails`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
 [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime) and
-[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid).)
+[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid). So is
+`Utopia\Http\Router`, whose PHP stays in `packages/http`: see
+[Utopia\Http\Router](#utopiahttprouter).)
 
 ```sh
 _APP_EXTENSION_LIBRARIES=<package>,<package>   # those packages' classes from the extension
@@ -482,10 +484,17 @@ Known differences from the PHP class:
 ## Utopia\Http\Router
 
 Over `crates/utopia/http`'s `Router` (the crate without its `server` feature: the routing table
-alone, no hyper or Tokio), registered only when `http-router` is switched on
-(`_APP_EXTENSION_LIBRARIES=http-router`, or named in `utopia.libraries`); Composer loads
-`packages/http/src/Router.php` whenever the switch is off. `Router::match()` runs on every API
-request. Built by hand in `src/http_router.rs`: every public static method with `Router.php`'s name,
+alone, no hyper or Tokio), always registered: Composer never loads `packages/http/src/Router.php`.
+`Router::match()` runs on every API request. The default since it ran in every Cloud region
+(2026-12-01). Unlike the other packages here, `packages/http` keeps its PHP `Router`: the
+`utopia-php/http` mirror is the HTTP framework of services that do not load the extension (the
+Open Runtimes executor, geo, pwned), so it does not require `ext-utopia`. `utopia.libraries`
+without `http-router` brings `Router.php` back, and the corpus below still runs against it. A
+service that loads the extension with an older `utopia-php/http` in `vendor/` should leave
+`http-router` out of `utopia.libraries`: the class works with this repository's `Route` and
+`RouteMatch`.
+
+Built by hand in `src/http_router.rs`: every public static method with `Router.php`'s name,
 parameters, return type and exceptions (`\Exception` with the same messages, and the
 `TypeError`s and `ArgumentCountError`s of a userland method), the typed constants
 `PLACEHOLDER_TOKEN` and `WILDCARD_TOKEN`, and the four protected static properties with their types
@@ -511,7 +520,7 @@ and defaults.
   own method (`resolveParams()` calling `match()`) works.
 
 `packages/http/tests`' `RouterTest`, `RouteTest` and `HttpTest` run on the extension.
-`tests/http-router.php` is identical on both (`run.sh`, the switchable libraries): reflection of the
+`tests/http-router.php` is identical on both (`run.sh`, "http-router (against PHP)"): reflection of the
 class, its constants, methods and static properties; argument coercion and errors (missing, extra and
 named arguments, callables); a generated table (placeholder precedence, overlapping templates, root,
 prefix and param wildcards, aliases on added and unadded routes, overrides on and off, every refused

@@ -1,7 +1,7 @@
 <?php
 
-// Parity corpus for packages/http's Router: diff its stdout on the extension (`http-router`
-// switched on) and on the PHP class (off, the default). Appwrite's real route table
+// Parity corpus for packages/http's Router: diff its stdout on the extension (the default) and on
+// the PHP class (utopia.libraries without http-router). Appwrite's real route table
 // (fixtures/http-router/appwrite.json, made by record.php) and any other table HTTP_ROUTER_TABLES
 // names (colon separated, such as Cloud's) are registered call by call as the server registers
 // them, then matched against every route's path filled with generated params, its neighbours and
@@ -18,10 +18,9 @@ $internal = (new ReflectionClass(Router::class))->isInternal();
 fwrite(STDERR, 'Utopia\\Http\\Router: ' . ($internal ? 'utopia extension' : 'PHP') . PHP_EOL);
 // A run meant for the extension that gets the PHP class would compare PHP with PHP and pass.
 $libraries = array_filter(array_map(trim(...), explode(',', (string) ini_get('utopia.libraries'))), fn (string $name): bool => $name !== '');
-$switched = array_map(trim(...), explode(',', (string) getenv('_APP_EXTENSION_LIBRARIES')));
-$requested = $libraries === [] ? in_array('http-router', $switched, true) : in_array('http-router', $libraries, true);
+$requested = $libraries === [] || in_array('http-router', $libraries, true);
 if ($internal !== $requested) {
-    fwrite(STDERR, 'http-router is ' . ($requested ? '' : 'not ') . 'switched on, but the other implementation loaded' . PHP_EOL);
+    fwrite(STDERR, 'utopia.libraries ' . ($requested ? 'is unset or names' : 'does not name') . ' http-router, but the other implementation loaded' . PHP_EOL);
     exit(1);
 }
 

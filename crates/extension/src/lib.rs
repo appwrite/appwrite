@@ -13,13 +13,16 @@
 //! (`if stable("<package>")`): they have no PHP implementation. So are `Utopia\Database\Id`,
 //! `Role`, `Permission` and `DateTime`, and `Utopia\Database\Validator\Key`, `Label` and `UID`:
 //! utopia-php/database still ships them in `vendor/`, where Composer loads them only when
-//! `utopia.libraries` leaves `database` (or `database-validators`) out.
+//! `utopia.libraries` leaves `database` (or `database-validators`) out. And so is
+//! `Utopia\Http\Router`: packages/http keeps its PHP `Router` for the `utopia-php/http` mirror's
+//! users without the extension, which Composer loads only when `utopia.libraries` leaves
+//! `http-router` out.
 //!
 //! A library that still has one registers its classes only when `_APP_EXTENSION_LIBRARIES` names
 //! its package (`if enabled("<package>")` in [`startup`] or [`get_module`]), so it can be canaried
 //! and switched back to PHP with a restart, not a deploy: `emails-validators`
 //! (`Utopia\Emails\Validator\*`; apart from `emails`, whose class is the default, so either goes
-//! back to PHP alone) and `http-router` (`Utopia\Http\Router`).
+//! back to PHP alone).
 //!
 //! The `utopia.libraries` php.ini setting, when set, replaces both: only the libraries it names
 //! register (see [`libraries`]).
@@ -157,7 +160,7 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
 
 /// Registers the classes built by hand rather than with `#[php_class]`: `Locale`, `UserAgent`, the
 /// validators, the password hashes, the detector, compression, balancer, the four database classes,
-/// database's key validators, `System` and, when switched on, the email validators and `Router`.
+/// database's key validators, `System`, `Router` and, when switched on, the email validators.
 /// Runs in MINIT, before the `#[php_class]` classes are registered. Also registers
 /// `utopia.libraries`.
 fn startup(_kind: i32, module: i32) -> i32 {
@@ -206,7 +209,7 @@ fn startup(_kind: i32, module: i32) -> i32 {
         if stable("system") {
             system::register()?;
         }
-        if enabled("http-router") {
+        if stable("http-router") {
             http_router::register()?;
         }
         Ok(())
