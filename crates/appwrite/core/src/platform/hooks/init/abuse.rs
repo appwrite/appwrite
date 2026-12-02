@@ -19,7 +19,8 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// it when a limit is exceeded. A key or a privileged caller is trusted:
 /// the limits that only pace legitimate work are read for its headers
 /// (`peek`) and never counted, while a limit declared for everyone still
-/// counts. With `_APP_OPTIONS_ABUSE=disabled` nothing counts.
+/// counts. With `_APP_OPTIONS_ABUSE=disabled` nothing counts, and in shadow
+/// mode limits are only read (`peek`): nothing counts or is reserved.
 ///
 /// A failure limit's hit is reserved here, and given back by the shutdown
 /// hook when the request succeeds; a refused request gives back the hits
@@ -33,7 +34,7 @@ pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
     let mut closest: Option<i64> = None;
     let mut reserved: Vec<&Limit> = Vec::new();
     for limit in limits {
-        let check = ctx.state.config.abuse && limit.counts(trusted);
+        let check = ctx.state.config.abuse && limit.counts(trusted) && !ctx.state.is_shadow();
         let key = limit.key(&ctx.abuse_params);
         let verdict =
             match TimeLimit::new(key, limit.limit * multiplier, limit.seconds, Redis::new(ctx.state.abuse.clone())) {

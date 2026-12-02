@@ -20,8 +20,12 @@ pub(super) enum KeyOwner {
 
 /// Updates `accessedAt` / `sdks` of a stored key (once per 24h or new SDK),
 /// before the action as in PHP: the update and its cache purges are done
-/// by the time the response is sent.
+/// by the time the response is sent. Not in shadow mode: neither the
+/// update, its lock nor its purges.
 pub(super) async fn track_key_usage(ctx: &Context, owner: KeyOwner, key: crate::database::project::Key) {
+    if ctx.state.is_shadow() {
+        return;
+    }
     const SERVERS: [&str; 13] = [
         "node.js",
         "php",

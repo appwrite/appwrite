@@ -5,9 +5,13 @@
 //! payload}`, where `pid` is `uniqid('', true)`. A PHP worker on the same Redis takes it as
 //! if PHP had published it.
 
+use std::sync::Arc;
+
 use php_std::json::{self, Flags};
 use php_std::{Array, Never, Value};
 use utopia_cache::redis::aio::ConnectionManager;
+
+use crate::shadow::{Blocked, Shadow};
 
 /// The namespace `Utopia\Queue\Queue` puts its keys under unless given another.
 pub const DEFAULT_NAMESPACE: &str = "utopia-queue";
@@ -18,22 +22,34 @@ pub struct Publisher {
     /// `Err` with the reason when the queues are not on Redis.
     redis: Result<ConnectionManager, String>,
     namespace: String,
+    /// Shadow mode: every job is refused.
+    shadow: Option<Arc<Shadow>>,
 }
 
 impl Publisher {
     /// A publisher on `redis`, for queues in [`DEFAULT_NAMESPACE`].
     pub fn new(redis: ConnectionManager) -> Self {
-        Self { redis: Ok(redis), namespace: DEFAULT_NAMESPACE.to_owned() }
+        Self { redis: Ok(redis), namespace: DEFAULT_NAMESPACE.to_owned(), shadow: None }
     }
 
     /// A publisher whose every job fails with `reason`, for queues on a
     /// broker this crate does not publish to.
     pub fn unavailable(reason: String) -> Self {
-        Self { redis: Err(reason), namespace: DEFAULT_NAMESPACE.to_owned() }
+        Self { redis: Err(reason), namespace: DEFAULT_NAMESPACE.to_owned(), shadow: None }
+    }
+
+    /// The publisher of a shadow process, which refuses every job.
+    pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        self.shadow = shadow;
+        self
     }
 
     /// `enqueue(new Queue($queue), $payload)`: pushes one job.
     pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), String> {
+        if let Some(shadow) = &self.shadow {
+            shadow.block(Blocked::Publish, queue);
+            return Err("Shadow mode publishes no jobs.".to_owned());
+        }
         if queue.is_empty() || queue == "0" {
             return Err("Cannot create queue with empty name.".to_owned());
         }

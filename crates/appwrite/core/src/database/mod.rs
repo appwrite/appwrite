@@ -23,6 +23,7 @@ use utopia_database::event::Event;
 use utopia_database::hook::{Permissions, Tenancy};
 use utopia_database::{Adapter, Authorization, Database, Value};
 
+use crate::shadow::{Shadow, WriteGuard};
 use crate::{Error, ErrorType, Result};
 
 pub use project::Project;
@@ -72,6 +73,8 @@ pub struct Databases {
     timeout: i64,
     /// `gethostname()`, the `host` of every database's metadata.
     hostname: String,
+    /// Shadow mode: every database refuses writes.
+    guard: Option<Arc<WriteGuard>>,
 }
 
 impl Databases {
@@ -92,7 +95,15 @@ impl Databases {
             shared_tables,
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
+            guard: None,
         }
+    }
+
+    /// The databases of a shadow process: each refuses every write
+    /// ([`WriteGuard`]).
+    pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
+        self
     }
 
     /// A database on pool `name`, with the settings every Appwrite database
@@ -118,8 +129,15 @@ impl Databases {
     }
 
     /// `applyHooks()` (without relationships): permissions, and the tenant
-    /// of rows under shared tables.
-    fn hooks(database: Database) -> Result<Database> {
+    /// of rows under shared tables. In shadow mode, the write guard.
+    fn hooks(&self, database: Database) -> Result<Database> {
+        if let Some(guard) = &self.guard {
+            // The adapter refuses whatever is not a read, raw statements
+            // included; every refusal is counted and logged.
+            database.set_read_only(Some(guard.refused()));
+            database.add_hook(Hook::transform(guard.clone()))?;
+            database.add_hook(Hook::write(guard.clone()))?;
+        }
         database.add_hook(Hook::write(Arc::new(Permissions::new())))?;
         if database.shared_tables() && !matches!(database.tenant(), Value::Null) {
             database.add_hook(Hook::write(Arc::new(Tenancy::default())))?;
@@ -137,7 +155,7 @@ impl Databases {
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
         let database = self.database("console", authorization, Project::CONSOLE)?;
         database.set_namespace(&self.platform_namespace);
-        Self::hooks(database)
+        self.hooks(database)
     }
 
     /// `dbForProject` (`getProjectDB`): the platform database for the
@@ -168,7 +186,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
-        Self::hooks(database)
+        self.hooks(database)
     }
 
     pub fn cache(&self) -> &Arc<Cache> {

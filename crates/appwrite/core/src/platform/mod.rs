@@ -31,7 +31,7 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
-pub use state::State;
+pub use state::{Backends, BootError, State};
 
 use crate::Result;
 use crate::database::Project;
@@ -288,8 +288,9 @@ impl Platform {
         &self.routes.paths
     }
 
-    /// The platform with its layers, outermost first: the `OPTIONS`
-    /// preflight, the shutdown hooks (scheduled with the size sent),
+    /// The platform with its layers, outermost first: shadow mode's 405 for
+    /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
+    /// hooks (scheduled with the size sent),
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -302,6 +303,7 @@ impl Platform {
             supported: Vec::new(),
         };
         ServiceBuilder::new()
+            .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state))
             .layer(layers::ShutdownLayer)
             .layer(CompressionLayer::new(compression))

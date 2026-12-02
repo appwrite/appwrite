@@ -18,6 +18,7 @@ use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
 use crate::geo::Geo;
 use crate::locale::Translations;
+use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -40,29 +41,34 @@ pub struct State {
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
+    /// Shadow mode (`_APP_RUST_SHADOW=enabled`): reads only, nothing
+    /// written, published or scheduled ([`crate::shadow`]).
+    pub shadow: Option<Arc<Shadow>>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
+
+/// The connected backends a [`State`] is made of.
+pub struct Backends {
+    /// The cache's adapter, without the cache namespace
+    /// ([`State::with_backends`] applies it).
+    pub cache: Arc<dyn utopia_cache::DynAdapter>,
+    /// Redis for the abuse limits.
+    pub abuse: ConnectionManager,
+    /// Redis for locks.
+    pub locks: ConnectionManager,
+    /// Redis for realtime pub/sub.
+    pub pubsub: ConnectionManager,
+    /// Redis for the queues, `None` when they are on another broker.
+    pub queue: Option<ConnectionManager>,
+    /// Database pools by name (`console`, `database_<name>`).
+    pub pools: HashMap<String, Connections>,
+}
 
 impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
-        let cache = Arc::new(shared_cache(redis.cache, &config.cache_namespace));
-        let pubsub = redis.pubsub;
-        let publisher = match redis.queue {
-            Some(queue) => crate::queue::Publisher::new(queue),
-            None => {
-                let reason = format!(
-                    "{} uses '{}'; the Rust API publishes to Redis queues only",
-                    config.redis.queue.source, config.redis.queue.scheme
-                );
-                tracing::warn!("{reason}: jobs are not published");
-                crate::queue::Publisher::unavailable(reason)
-            }
-        };
-        let lock = crate::locking::Locking::new(redis.locks);
-        let abuse = redis.abuse;
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -94,6 +100,49 @@ impl State {
         let console = console.ok_or("no database configured")?;
         pools.insert("console".to_owned(), console);
 
+        let backends = Backends {
+            cache: redis_cache(redis.cache),
+            abuse: redis.abuse,
+            locks: redis.locks,
+            pubsub: redis.pubsub,
+            queue: redis.queue,
+            pools,
+        };
+        Self::with_backends(config, hooks, Shadow::from_env(), backends).await
+    }
+
+    /// The state over connected backends: shadow mode (when `shadow` is
+    /// given) wraps the cache adapter (under the cache namespace), the
+    /// databases and the publisher, then the static data is loaded.
+    pub async fn with_backends(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        shadow: Option<Arc<Shadow>>,
+        backends: Backends,
+    ) -> Result<Self, BootError> {
+        let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
+        if shadow.is_some() {
+            tracing::warn!("shadow mode: serving GET and HEAD only, with every write refused");
+        }
+        let cache = match &shadow {
+            Some(shadow) => Arc::new(ReadOnlyCache::new(cache, shadow.clone())),
+            None => cache,
+        };
+        let cache = Arc::new(shared_cache(cache, &config.cache_namespace));
+        let publisher = match queue {
+            Some(queue) => crate::queue::Publisher::new(queue),
+            None => {
+                let reason = format!(
+                    "{} uses '{}'; the Rust API publishes to Redis queues only",
+                    config.redis.queue.source, config.redis.queue.scheme
+                );
+                tracing::warn!("{reason}: jobs are not published");
+                crate::queue::Publisher::unavailable(reason)
+            }
+        };
+        let publisher = publisher.with_shadow(shadow.clone());
+        let lock = crate::locking::Locking::new(locks);
+
         // The email domain lists are embedded in utopia-emails: parse them
         // now rather than on the first request that needs them.
         let _ = utopia_emails::Lists::global();
@@ -109,7 +158,8 @@ impl State {
                 &config.platform_namespace,
                 config.shared_tables.clone(),
                 config.statement_timeout,
-            ),
+            )
+            .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -122,21 +172,44 @@ impl State {
             pwned,
             hooks,
             certified: std::sync::Mutex::default(),
+            shadow,
             config,
         })
     }
+
+    /// Whether this process runs in shadow mode.
+    pub fn is_shadow(&self) -> bool {
+        self.shadow.is_some()
+    }
+
+    /// In shadow mode, counts and logs the side effect `what` as refused and
+    /// returns `true`: the caller skips it.
+    pub fn refuse_in_shadow(&self, kind: Blocked, what: &str) -> bool {
+        match &self.shadow {
+            Some(shadow) => {
+                shadow.block(kind, what);
+                true
+            }
+            None => false,
+        }
+    }
 }
 
-/// The cache shared with PHP over `connection`. Entries PHP shares are in
-/// PHP's codec (app/init/registers.php: igbinary); one that does not decode,
-/// such as a JSON entry, is a miss. Rust-only entries use the native codec
-/// (`Cache::save_native`). A `namespace` prefixes every key, PHP's and Rust's
-/// own, as `$cache->withNamespace()` does.
-fn shared_cache<C>(connection: C, namespace: &str) -> Cache
+/// The cache adapter shared with PHP over `connection`. Entries PHP shares
+/// are in PHP's codec (app/init/registers.php: igbinary); one that does not
+/// decode, such as a JSON entry, is a miss. Rust-only entries use the
+/// native codec (`Cache::save_native`).
+fn redis_cache<C>(connection: C) -> Arc<dyn utopia_cache::DynAdapter>
 where
     C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
 {
-    let cache = Cache::from_dyn(Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary)));
+    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary))
+}
+
+/// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
+/// Rust's own, as `$cache->withNamespace()` does.
+fn shared_cache(adapter: Arc<dyn utopia_cache::DynAdapter>, namespace: &str) -> Cache {
+    let cache = Cache::from_dyn(adapter);
     if namespace.is_empty() { cache } else { cache.with_namespace(namespace) }
 }
 
@@ -353,7 +426,7 @@ mod tests {
     #[utopia_async::test]
     async fn an_entry_in_another_codec_is_a_miss() {
         let redis = Hashes::default();
-        let cache = shared_cache(redis.clone(), "");
+        let cache = shared_cache(redis_cache(redis.clone()), "");
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
         assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
@@ -371,9 +444,14 @@ mod tests {
     async fn the_cache_namespace_prefixes_redis_keys() {
         let redis = Hashes::default();
         let value = php_std::Value::from("x");
-        assert!(shared_cache(redis.clone(), "v2:").save("Default-Cache-Console:k", &value, "h", 0).await.unwrap());
+        assert!(
+            shared_cache(redis_cache(redis.clone()), "v2:")
+                .save("Default-Cache-Console:k", &value, "h", 0)
+                .await
+                .unwrap()
+        );
         assert!(redis.get("v2:default-cache-console:k", "h").is_some());
-        assert!(shared_cache(redis.clone(), "").save("k", &value, "h", 0).await.unwrap());
+        assert!(shared_cache(redis_cache(redis.clone()), "").save("k", &value, "h", 0).await.unwrap());
         assert!(redis.get("k", "h").is_some());
     }
 

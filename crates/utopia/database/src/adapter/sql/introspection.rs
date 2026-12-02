@@ -381,7 +381,8 @@ impl Sql {
         let by_id = self.fulltext_tables_by_index_id(collection).await?;
         let mut indexes = Vec::with_capacity(tables.len());
         for table in tables {
-            let mut prepared = self.sqlite_prepare(&format!("PRAGMA table_info(`{table}`)"), None).await?;
+            let mut prepared =
+                self.sqlite_prepare(&format!("PRAGMA table_info(`{table}`)"), Some(Event::CollectionRead)).await?;
             {
                 self.run(&mut prepared).await?;
             }
