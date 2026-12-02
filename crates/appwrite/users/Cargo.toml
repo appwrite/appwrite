@@ -23,3 +23,10 @@ utopia-query.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
 utopia-http.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+
+[dev-dependencies]
+http-body-util.workspace = true
+tower.workspace = true
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["pool", "sqlite"] }
+utopia-pools.workspace = true

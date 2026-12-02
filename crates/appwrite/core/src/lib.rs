@@ -16,6 +16,7 @@
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
 //! | [`platform`]  | `Appwrite\Platform`: modules, routes, request lifecycle   |
+//! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
@@ -38,6 +39,7 @@ pub mod platform;
 pub mod queue;
 pub mod request;
 pub mod response;
+pub mod shadow;
 pub mod template;
 pub mod validators;
 

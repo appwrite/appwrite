@@ -23,6 +23,7 @@ use utopia_database::event::Event;
 use utopia_database::hook::{Permissions, Tenancy};
 use utopia_database::{Adapter, Authorization, Database, Value};
 
+use crate::shadow::{Shadow, WriteGuard};
 use crate::{Error, ErrorType, Result};
 
 pub use project::Project;
@@ -65,19 +66,24 @@ impl Connections {
 pub struct Databases {
     pools: HashMap<String, Connections>,
     cache: Arc<Cache>,
+    /// The platform database's namespace (`Factory`'s `$platformNamespace`).
+    platform_namespace: String,
     shared_tables: Vec<String>,
     /// `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
     timeout: i64,
     /// `gethostname()`, the `host` of every database's metadata.
     hostname: String,
+    /// Shadow mode: every database refuses writes.
+    guard: Option<Arc<WriteGuard>>,
 }
 
 impl Databases {
-    /// `pools` by name (`console`, `database_<name>`); registers Appwrite's
-    /// filters.
+    /// `pools` by name (`console`, `database_<name>`), the platform database
+    /// under `platform_namespace` (`_console`); registers Appwrite's filters.
     pub fn new(
         pools: HashMap<String, Connections>,
         cache: Arc<Cache>,
+        platform_namespace: &str,
         shared_tables: Vec<String>,
         timeout: std::time::Duration,
     ) -> Self {
@@ -85,10 +91,19 @@ impl Databases {
         Self {
             pools,
             cache,
+            platform_namespace: platform_namespace.to_owned(),
             shared_tables,
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
+            guard: None,
         }
+    }
+
+    /// The databases of a shadow process: each refuses every write
+    /// ([`WriteGuard`]).
+    pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
+        self
     }
 
     /// A database on pool `name`, with the settings every Appwrite database
@@ -114,8 +129,15 @@ impl Databases {
     }
 
     /// `applyHooks()` (without relationships): permissions, and the tenant
-    /// of rows under shared tables.
-    fn hooks(database: Database) -> Result<Database> {
+    /// of rows under shared tables. In shadow mode, the write guard.
+    fn hooks(&self, database: Database) -> Result<Database> {
+        if let Some(guard) = &self.guard {
+            // The adapter refuses whatever is not a read, raw statements
+            // included; every refusal is counted and logged.
+            database.set_read_only(Some(guard.refused()));
+            database.add_hook(Hook::transform(guard.clone()))?;
+            database.add_hook(Hook::write(guard.clone()))?;
+        }
         database.add_hook(Hook::write(Arc::new(Permissions::new())))?;
         if database.shared_tables() && !matches!(database.tenant(), Value::Null) {
             database.add_hook(Hook::write(Arc::new(Tenancy::default())))?;
@@ -132,8 +154,8 @@ impl Databases {
     /// `dbForPlatform`.
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
         let database = self.database("console", authorization, Project::CONSOLE)?;
-        database.set_namespace("_console");
-        Self::hooks(database)
+        database.set_namespace(&self.platform_namespace);
+        self.hooks(database)
     }
 
     /// `dbForProject` (`getProjectDB`): the platform database for the
@@ -164,7 +186,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
-        Self::hooks(database)
+        self.hooks(database)
     }
 
     pub fn cache(&self) -> &Arc<Cache> {
@@ -184,6 +206,12 @@ mod tests {
     /// name the pool, which a database reads once it knows its adapter has
     /// a connection.
     async fn databases() -> Databases {
+        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        databases_with(cache, "_console").await
+    }
+
+    /// [`databases`] over `cache`, the platform database under `platform_namespace`.
+    async fn databases_with(cache: Arc<Cache>, platform_namespace: &str) -> Databases {
         use utopia_database::adapter::sql::{Engine, Sql};
         let mut pools = HashMap::new();
         for name in ["console", "database_db_main"] {
@@ -202,8 +230,32 @@ mod tests {
             Pool::new(pool.clone()).warm().await.unwrap();
             pools.insert(name.to_owned(), Connections { pool });
         }
-        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-        Databases::new(pools, cache, Vec::new(), std::time::Duration::from_secs(15))
+        Databases::new(pools, cache, platform_namespace, Vec::new(), std::time::Duration::from_secs(15))
+    }
+
+    /// Cloud's platform database (`platformNamespace: 'console15x'`) and its
+    /// cache (`$cache->withNamespace('v2:')`): `withNamespace` puts the
+    /// namespace before the database's key, so PHP stores
+    /// `v2:default-cache-console:appwrite:console15x::collection:projects:p1`.
+    #[utopia_async::test]
+    async fn cloud_namespaces_match_php() {
+        let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
+        let cache = Arc::new(backing.with_namespace("v2:"));
+        let databases = databases_with(cache.clone(), "console15x").await;
+        let platform = databases.platform(Databases::unchecked()).unwrap();
+        assert_eq!(platform.namespace(), "console15x");
+
+        let (_, document, _) = platform.cache_keys("projects", Some("p1"), &[]).await.unwrap();
+        assert_eq!(document, "default-cache-console:appwrite:console15x::collection:projects:p1");
+        // What PHP's `Cache::key()` stores: `strtolower($namespace . $key)`.
+        let stored = "v2:default-cache-console:appwrite:console15x::collection:projects:p1";
+        let value = php_std::Value::from("cached by PHP");
+        assert!(backing.save(stored, &value, "h", 0).await.unwrap());
+        assert_eq!(cache.load(&document, 60, "h").await.unwrap(), Some(value.clone()));
+        assert!(cache.save(&document, &value, "rust", 0).await.unwrap());
+        assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
+        assert!(cache.purge(&document, "").await.unwrap());
+        assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
     }
 
     /// The keys PHP's `Factory` databases give (`getCacheKeys()` and

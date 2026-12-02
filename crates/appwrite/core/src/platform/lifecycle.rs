@@ -157,10 +157,11 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
 /// goes with the response to [`super::layers::ShutdownLayer`], which
 /// schedules it once the response is compressed and its size known.
 /// `action`: the action answered, rather than an init hook
-/// (`$response->send()`).
+/// (`$response->send()`). A shadow process has no shutdown work: no usage,
+/// audits, events, realtime, queues, deletes, abuse resets or onboarding.
 fn send(ctx: Context, mut response: Response, api: bool, action: bool) -> Response {
     let is_error = response.status().as_u16() >= 400;
-    if !is_error && api && !ctx.failed {
+    if !is_error && api && !ctx.failed && !ctx.state.is_shadow() {
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(ctx, response.status(), response.content_type().to_owned(), body, action);

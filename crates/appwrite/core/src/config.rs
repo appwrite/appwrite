@@ -35,6 +35,11 @@ pub struct DatabaseDsn {
 /// Redis connection settings.
 #[derive(Debug, Clone)]
 pub struct RedisDsn {
+    /// The variable the settings come from, for boot errors.
+    pub source: String,
+    /// The DSN's scheme; empty when the variable is not a DSN. `redis` and
+    /// `redis-multiplexing` are both a multiplexed connection here.
+    pub scheme: String,
     pub host: String,
     pub port: u16,
     pub user: Option<String>,
@@ -52,6 +57,75 @@ impl RedisDsn {
             _ => String::new(),
         };
         format!("redis://{auth}{}:{}/", self.host, self.port)
+    }
+
+    /// The first `name=dsn` entry of a connection list such as
+    /// `_APP_CONNECTIONS_CACHE`, as Cloud's `app/init/registers.php` reads
+    /// one (`explode(',', ...)[0]`). An empty user or password is none.
+    fn from_connections(source: &str, list: &str) -> Self {
+        let entry = list.split(',').next().unwrap_or("");
+        let dsn = entry.split_once('=').map_or("", |(_, dsn)| dsn.trim());
+        let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
+        match utopia_dsn::Dsn::parse(dsn) {
+            Ok(parsed) => RedisDsn {
+                source: source.to_owned(),
+                scheme: parsed.scheme().to_owned(),
+                host: parsed.host().to_owned(),
+                port: parsed.port().unwrap_or(6379),
+                user: text(parsed.user()),
+                password: text(parsed.password()),
+            },
+            Err(_) => RedisDsn {
+                source: source.to_owned(),
+                scheme: String::new(),
+                host: String::new(),
+                port: 6379,
+                user: None,
+                password: None,
+            },
+        }
+    }
+
+    /// Whether the scheme is a Redis server this process can connect to.
+    pub fn is_redis(&self) -> bool {
+        matches!(self.scheme.as_str(), "redis" | "redis-multiplexing")
+    }
+}
+
+/// The Redis servers of each concern. Each is `_APP_REDIS_*` unless Cloud's
+/// connection variable for it is set (`app/init/registers.php` in Cloud).
+#[derive(Debug, Clone)]
+pub struct RedisServers {
+    /// `_APP_CONNECTIONS_CACHE`: the cache the databases share.
+    pub cache: RedisDsn,
+    /// `_APP_CONNECTIONS_TIMELIMIT`, else the cache's: the abuse limits.
+    pub abuse: RedisDsn,
+    /// `_APP_CONNECTIONS_LOCKS`.
+    pub locks: RedisDsn,
+    /// `_APP_CONNECTIONS_PUBSUB`: realtime fan-out.
+    pub pubsub: RedisDsn,
+    /// `_APP_CONNECTIONS_QUEUE`: the queues PHP workers consume. A broker
+    /// other than Redis (Cloud's `nats`) leaves the publisher off.
+    pub queue: RedisDsn,
+}
+
+impl RedisServers {
+    /// Each concern's server: `var(name)` for each connection variable,
+    /// `fallback` (`_APP_REDIS_*`) for those unset.
+    fn new(fallback: RedisDsn, var: impl Fn(&str) -> Option<String>) -> Self {
+        let server = |names: &[&str]| {
+            names
+                .iter()
+                .find_map(|name| var(name).map(|list| RedisDsn::from_connections(name, &list)))
+                .unwrap_or_else(|| fallback.clone())
+        };
+        RedisServers {
+            cache: server(&["_APP_CONNECTIONS_CACHE"]),
+            abuse: server(&["_APP_CONNECTIONS_TIMELIMIT", "_APP_CONNECTIONS_CACHE"]),
+            locks: server(&["_APP_CONNECTIONS_LOCKS"]),
+            pubsub: server(&["_APP_CONNECTIONS_PUBSUB"]),
+            queue: server(&["_APP_CONNECTIONS_QUEUE"]),
+        }
     }
 }
 
@@ -112,7 +186,13 @@ pub struct Config {
     pub response_format: Option<String>,
     pub databases: Vec<DatabaseDsn>,
     pub shared_tables: Vec<String>,
-    pub redis: RedisDsn,
+    pub redis: RedisServers,
+    /// `_APP_DATABASE_PLATFORM_NAMESPACE`: the platform database's table
+    /// prefix (`_console`; Cloud's is `console15x`).
+    pub platform_namespace: String,
+    /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
+    /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
+    pub cache_namespace: String,
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
@@ -178,13 +258,11 @@ fn default_port(scheme: &str) -> u16 {
     }
 }
 
-/// The database DSNs: `main` (from `_APP_DB_*`) first, then the named project databases of
-/// `_APP_CONNECTIONS_DATABASE` ("name=scheme://user:pass@host:port/db,..."). The first is the
-/// `console` pool, so it is always the primary database, as PHP's `console` pool is; an entry
-/// named like `main` replaces it as a project database only.
-fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
-    let mut databases = vec![main];
-    for entry in connections.unwrap_or("").split(',') {
+/// The named databases of a connection list ("name=scheme://user:pass@host:port/db,...");
+/// entries that are not a DSN are skipped.
+fn named_databases(connections: &str) -> Vec<DatabaseDsn> {
+    let mut databases = Vec::new();
+    for entry in connections.split(',') {
         let Some((name, dsn)) = entry.split_once('=') else { continue };
         let Ok(parsed) = utopia_dsn::Dsn::parse(dsn.trim()) else { continue };
         let text = |b: Option<&[u8]>| b.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
@@ -199,6 +277,21 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
         });
     }
     databases
+}
+
+/// The database DSNs: `main` (from `_APP_DB_*`) first, then the named project databases of
+/// `connections`. The first is the `console` pool, so it is always the primary database, as
+/// PHP's `console` pool is; an entry named like `main` replaces it as a project database only.
+fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
+    let mut databases = vec![main];
+    databases.extend(named_databases(connections.unwrap_or("")));
+    databases
+}
+
+/// The console database: the first entry of `console` (Cloud's
+/// `_APP_CONNECTIONS_DB_CONSOLE`) when it has one, else `main`.
+fn console_database(main: DatabaseDsn, console: Option<&str>) -> DatabaseDsn {
+    console.and_then(|c| named_databases(c).into_iter().next()).unwrap_or(main)
 }
 
 fn list(value: Option<String>) -> Vec<String> {
@@ -226,7 +319,10 @@ impl Config {
             password: env_or("_APP_DB_PASS", "").into_owned(),
             database: env_or("_APP_DB_SCHEMA", "appwrite").into_owned(),
         };
-        let databases = databases(main, env("_APP_CONNECTIONS_DATABASE").as_deref());
+        // Cloud names its databases in `_APP_CONNECTIONS_DB_CONSOLE` and `_APP_CONNECTIONS_DB_PROJECT`.
+        let main = console_database(main, env("_APP_CONNECTIONS_DB_CONSOLE").as_deref());
+        let projects = env("_APP_CONNECTIONS_DB_PROJECT").or_else(|| env("_APP_CONNECTIONS_DATABASE"));
+        let databases = databases(main, projects.as_deref());
 
         let cpus = cpus();
         Self {
@@ -255,12 +351,19 @@ impl Config {
             response_format: env("_APP_SYSTEM_RESPONSE_FORMAT"),
             databases,
             shared_tables: list(env("_APP_DATABASE_SHARED_TABLES")),
-            redis: RedisDsn {
-                host: env_or("_APP_REDIS_HOST", "redis").into_owned(),
-                port: env_int("_APP_REDIS_PORT", 6379) as u16,
-                user: env("_APP_REDIS_USER"),
-                password: env("_APP_REDIS_PASS"),
-            },
+            redis: RedisServers::new(
+                RedisDsn {
+                    source: "_APP_REDIS_HOST".to_owned(),
+                    scheme: "redis".to_owned(),
+                    host: env_or("_APP_REDIS_HOST", "redis").into_owned(),
+                    port: env_int("_APP_REDIS_PORT", 6379) as u16,
+                    user: env("_APP_REDIS_USER"),
+                    password: env("_APP_REDIS_PASS"),
+                },
+                env,
+            ),
+            platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
+            cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
@@ -395,11 +498,15 @@ fn platform() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     #[test]
     fn redis_url_encodes_credentials() {
         let dsn = |user: Option<&str>, password: Option<&str>| RedisDsn {
+            source: "_APP_REDIS_HOST".to_owned(),
+            scheme: "redis".to_owned(),
             host: "redis".to_owned(),
             port: 6379,
             user: user.map(str::to_owned),
@@ -457,5 +564,100 @@ mod tests {
         let all = databases(main_dsn(), Some("db_main=mysql://u:p@elsewhere/appwrite"));
         assert_eq!(all[0].host, "primary", "the console keeps the primary database");
         assert_eq!((all[1].name.as_str(), all[1].host.as_str()), ("db_main", "elsewhere"));
+    }
+
+    fn fallback() -> RedisDsn {
+        RedisDsn {
+            source: "_APP_REDIS_HOST".to_owned(),
+            scheme: "redis".to_owned(),
+            host: "redis".to_owned(),
+            port: 6379,
+            user: None,
+            password: Some("secret".to_owned()),
+        }
+    }
+
+    fn servers(vars: &[(&str, &str)]) -> RedisServers {
+        let vars: HashMap<String, String> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        RedisServers::new(fallback(), |name| utopia_system::env_value(vars.get(name).cloned()))
+    }
+
+    #[test]
+    fn without_connection_variables_every_concern_uses_app_redis() {
+        let servers = servers(&[("_APP_CONNECTIONS_CACHE", ""), ("_APP_CONNECTIONS_LOCKS", "0")]);
+        for dsn in [&servers.cache, &servers.abuse, &servers.locks, &servers.pubsub, &servers.queue] {
+            assert_eq!(dsn.url(), "redis://:secret@redis:6379/");
+            assert_eq!(dsn.source, "_APP_REDIS_HOST");
+            assert!(dsn.is_redis());
+        }
+    }
+
+    /// Cloud's production values (application-configuration
+    /// `cloud/production/cloud/default.yaml`).
+    #[test]
+    fn cloud_connection_variables_pick_each_server() {
+        let servers = servers(&[
+            (
+                "_APP_CONNECTIONS_CACHE",
+                "cache=redis-multiplexing://:p%2Fa%2Bss@cache:6379?readTimeout=0.1&connectTimeout=0.5",
+            ),
+            (
+                "_APP_CONNECTIONS_TIMELIMIT",
+                "timelimit=redis://:p%2Fa%2Bss@cache:6379?readTimeout=0.5&connectTimeout=0.5",
+            ),
+            ("_APP_CONNECTIONS_LOCKS", "lock=redis://:p%2Fa%2Bss@locks:6379?readTimeout=0.5&connectTimeout=0.5"),
+            ("_APP_CONNECTIONS_PUBSUB", "pubsub=redis://:p%2Fa%2Bss@pubsub-dragonfly:6379?readTimeout=-1"),
+            (
+                "_APP_CONNECTIONS_QUEUE",
+                "queue=nats://appwrite:n@nats.cloud:4222?replicas=3&deadMaxAge=604800&discard=new",
+            ),
+        ]);
+        assert_eq!(servers.cache.scheme, "redis-multiplexing");
+        assert!(servers.cache.is_redis());
+        assert_eq!((servers.cache.host.as_str(), servers.cache.port), ("cache", 6379));
+        assert_eq!(servers.cache.user, None, "an empty user is none");
+        assert_eq!(servers.cache.password.as_deref(), Some("p/a+ss"));
+        assert_eq!(servers.cache.url(), "redis://:p%2Fa%2Bss@cache:6379/");
+        assert_eq!(
+            (servers.abuse.source.as_str(), servers.abuse.host.as_str()),
+            ("_APP_CONNECTIONS_TIMELIMIT", "cache")
+        );
+        assert_eq!(servers.locks.url(), "redis://:p%2Fa%2Bss@locks:6379/");
+        assert_eq!(servers.pubsub.url(), "redis://:p%2Fa%2Bss@pubsub-dragonfly:6379/");
+        assert_eq!(servers.queue.scheme, "nats");
+        assert!(!servers.queue.is_redis());
+    }
+
+    #[test]
+    fn the_abuse_limits_follow_the_cache_without_a_timelimit_connection() {
+        let servers = servers(&[("_APP_CONNECTIONS_CACHE", "a=redis://cache-1:6380,b=redis://cache-2")]);
+        assert_eq!(servers.cache.url(), "redis://cache-1:6380/", "the first entry");
+        assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
+        assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
+        assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
+    }
+
+    #[test]
+    fn a_connection_that_is_not_a_dsn_has_no_scheme() {
+        let servers = servers(&[("_APP_CONNECTIONS_LOCKS", "lock=not a dsn"), ("_APP_CONNECTIONS_PUBSUB", "no-name")]);
+        assert_eq!((servers.locks.scheme.as_str(), servers.locks.source.as_str()), ("", "_APP_CONNECTIONS_LOCKS"));
+        assert!(!servers.locks.is_redis());
+        assert_eq!(servers.pubsub.scheme, "");
+    }
+
+    #[test]
+    fn the_console_database_comes_from_its_connection_when_set() {
+        assert_eq!(console_database(main_dsn(), None).host, "primary");
+        assert_eq!(console_database(main_dsn(), Some("no-equals-sign")).host, "primary");
+        let console =
+            console_database(main_dsn(), Some("db_fra1_v14x_01=mysql://u:p%40ss@mysql-console:3306/appwrite"));
+        assert_eq!(
+            (console.name.as_str(), console.scheme.as_str(), console.host.as_str(), console.password.as_str()),
+            ("db_fra1_v14x_01", "mysql", "mysql-console", "p@ss")
+        );
+        assert_eq!(console.database, "appwrite");
+        let all = databases(console, Some("selfhosted_fra1_1=mysql://u:p@mysql-console:3306/appwrite"));
+        let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
+        assert_eq!(names, ["db_fra1_v14x_01", "selfhosted_fra1_1"]);
     }
 }
