@@ -11631,6 +11631,44 @@ final class AccountCustomClientTest extends Scope
         // An unknown user answers like a wrong secret, so the route doesn't reveal which accounts exist
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertSame('user_invalid_token', $response['body']['type']);
+
+        // A token ID redeems only its own code, while the account's ID still redeems any of the account's codes
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $codeOf = function (array $mail): string {
+            preg_match("/\b\d{6}\b/", $mail['text'], $match);
+            return $match[0] ?? '';
+        };
+        $seen = [$otp];
+        $ids = [];
+        $codes = [];
+        for ($i = 0; $i < 2; $i++) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/recovery/otp', $headers, ['email' => $email]);
+            $this->assertEquals(201, $token['headers']['status-code']);
+            $ids[] = $token['body']['userId'];
+            $code = $codeOf($this->getLastEmailByAddress($email, function (array $mail) use ($codeOf, $seen) {
+                $this->assertNotContains($codeOf($mail), $seen);
+            }));
+            $seen[] = $code;
+            $codes[] = $code;
+        }
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+            'userId' => $ids[1],
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+            'userId' => $userId,
+            'secret' => $codes[0],
+            'password' => 'newer-password-otp',
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
     }
 
     public function testCreateIdTokenSessionGoogleShapedClaims(): void

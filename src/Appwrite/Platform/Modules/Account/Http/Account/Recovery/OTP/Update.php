@@ -90,7 +90,6 @@ class Update extends Base
             ->inject('mqtt')
             ->inject('queueForRealtime')
             ->inject('bus')
-            ->inject('timelimit')
             ->callback($this->action(...));
     }
 
@@ -111,7 +110,6 @@ class Update extends Base
         Mqtt $mqtt,
         Realtime $queueForRealtime,
         Bus $bus,
-        callable $timelimit,
     ): void {
         /** @var User $profile */
         $profile = $dbForProject->getDocument('users', $userId);
@@ -120,7 +118,7 @@ class Update extends Base
 
         // createRecoveryOTP hands callers the token's ID in place of the account's, so the response can't tell which accounts exist
         if (!$verifiedToken) {
-            [$profile, $verifiedToken] = $this->verifyFiledToken($userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization, $project, $timelimit);
+            [$profile, $verifiedToken] = $this->verifyFiledToken($userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
         }
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
