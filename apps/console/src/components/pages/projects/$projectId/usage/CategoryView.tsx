@@ -8,6 +8,7 @@ import { AuthSection } from './AuthSection'
 import { AvatarsSection } from './AvatarsSection'
 import { MessagingSection } from './MessagingSection'
 import { WebhooksSection } from './WebhooksSection'
+import { AppsSection } from './AppsSection'
 import { ComputeSection } from './ComputeSection'
 import { FunctionsSection } from './FunctionsSection'
 import { SitesSection } from './SitesSection'
@@ -130,6 +131,16 @@ export function UsageCategoryView({
   if (categoryId === 'messaging') {
     return (
       <MessagingSection
+        projectId={projectId}
+        dateRange={dateRange}
+        chartInterval={chartInterval}
+      />
+    )
+  }
+
+  if (categoryId === 'apps') {
+    return (
+      <AppsSection
         projectId={projectId}
         dateRange={dateRange}
         chartInterval={chartInterval}

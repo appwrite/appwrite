@@ -14,6 +14,7 @@ import type {
 } from '@/lib/appwrite/monitors'
 import { USAGE_API_MAX_LIMIT } from '@/lib/usage/breakdown-limits'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
+import { scaleGaugeList } from '@/lib/usage/gauge-scale'
 
 export type AlertPoint = { time: number; value: number }
 
@@ -408,7 +409,7 @@ export async function fetchAlertSeries(
         }
         return from.kind === 'counter'
           ? usage.listEvents(request)
-          : usage.listGauges(request)
+          : usage.listGauges(request).then(scaleGaugeList)
       }),
     )
 
