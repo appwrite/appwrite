@@ -3,7 +3,7 @@ import type { MarketingStatItem } from '@/components/pages/marketing/MarketingSe
 import type { ProductFeatureContent } from '@/lib/products/features/types'
 import type { ProductId } from '@/lib/products/types'
 
-export const ZERO_COMMAND = 'npx appwrite zero'
+export const ZERO_COMMAND = 'npx appwrite-cli@latest zero'
 export const ZERO_CURL = `curl -X POST \\
   https://cloud.appwrite.io/v1/zero \\
   -H 'X-Appwrite-Project: console'`
@@ -96,10 +96,10 @@ export const zeroAgents = {
   custom: {
     site: 'my-app',
     step: 'Created the tables it needs',
-    detail: 'npx appwrite push tables',
+    detail: 'npx appwrite-cli@latest push tables',
   },
   created: { label: 'Created a Zero project', detail: ZERO_COMMAND },
-  deployed: { label: 'Deployed the site', detail: 'npx appwrite push sites' },
+  deployed: { label: 'Deployed the site', detail: 'npx appwrite-cli@latest push sites' },
   reply:
     'It is live. Open the site link to see it, then claim the project to keep it.',
   claimLink: 'cloud.appwrite.io/transfer?transferId=6721f0c5…',
@@ -205,7 +205,7 @@ export const zeroEntries: ZeroEntry[] = [
     id: 'cli',
     label: 'CLI',
     summary:
-      'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite push deploys straight into it.',
+      'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite-cli@latest push deploys straight into it.',
     call: ZERO_COMMAND,
   },
   {
@@ -269,7 +269,7 @@ export const zeroFeatures: ProductFeatureContent[] = [
   },
 ]
 
-/** What `npx appwrite zero` prints for a project created a moment ago. */
+/** What `npx appwrite-cli@latest zero` prints for a project created a moment ago. */
 export const ZERO_CLI_OUTPUT = [
   '✓ Your Appwrite Zero project is live → ./appwrite.config.json',
   '',
@@ -353,7 +353,7 @@ export const zeroFaqItems: MarketingFaqItem[] = [
   {
     question: 'Can my coding agent use it?',
     answer:
-      'Yes, that is what it is for. An agent can run npx appwrite zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.',
+      'Yes, that is what it is for. An agent can run npx appwrite-cli@latest zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.',
   },
   {
     question: 'What if it says to try again later?',
