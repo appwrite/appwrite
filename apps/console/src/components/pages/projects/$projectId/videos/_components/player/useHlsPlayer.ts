@@ -7,6 +7,7 @@ import {
   playbackFatalMessage,
 } from '@/lib/videos/embed-player-errors'
 import { eventTime, watchFirstFrame } from '@/lib/videos/first-frame'
+import { mediaReleased } from '@/lib/videos/media-release'
 import {
   readDownlinkMbps,
   readSavedBandwidth,
@@ -320,16 +321,24 @@ export function useHlsPlayer(
         })
     }
 
+    // A DASH player this source replaces may still hold the element: see
+    // `mediaReleased`.
+    const released = mediaReleased(video)
+
     if (sourceType === 'file') {
       video.addEventListener('loadedmetadata', onLoadedMetadata)
-      setState((prev) => ({
-        ...prev,
-        engine: 'native',
-        requestedAt: wallClock(performance.now()),
-      }))
-      video.src = applyVideoStreamAccess(src, access)
-      pushEvent({ kind: 'info', name: 'LOAD_FILE', detail: src })
+      void released.then(() => {
+        if (cancelled) return
+        setState((prev) => ({
+          ...prev,
+          engine: 'native',
+          requestedAt: wallClock(performance.now()),
+        }))
+        video.src = applyVideoStreamAccess(src, access)
+        pushEvent({ kind: 'info', name: 'LOAD_FILE', detail: src })
+      })
       return () => {
+        cancelled = true
         stopWatchingFrame()
         video.removeEventListener('loadedmetadata', onLoadedMetadata)
         video.removeAttribute('src')
@@ -337,7 +346,8 @@ export function useHlsPlayer(
       }
     }
 
-    void import('hls.js').then(({ default: HlsClass }) => {
+    void import('hls.js').then(async ({ default: HlsClass }) => {
+      await released
       if (cancelled) return
 
       if (!HlsClass.isSupported()) {
