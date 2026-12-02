@@ -105,6 +105,7 @@ const VIDEO = {
   audioSampleRate: 48000,
   timelineStatus: VideoTimelineStatus.Ready,
   timelineError: '',
+  renditions: [],
 } satisfies Models.Video
 
 /** Values of a `Query.equal('codec', [...])`; the SDK sends `queries[0]`, `queries[1]`, … */
