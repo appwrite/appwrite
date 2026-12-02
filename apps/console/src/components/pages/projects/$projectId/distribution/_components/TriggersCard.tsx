@@ -1,25 +1,25 @@
 import { toast } from 'sonner'
+import type { Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { InputTags } from '@/components/ui/input-tags'
 import { Label } from '@/components/ui/label'
 import { useSyncStateFromServer } from '@/hooks/use-sync-state-from-server'
-import type {
-  DistributionApp,
-  UpdateDistributionAppParams,
-} from '@/lib/appwrite/distribution'
 import {
   normalizeTriggerPatterns,
   triggerPatternsEqual,
   validateTriggerPatterns,
 } from '@/lib/git-build-triggers'
 import { isRepositorySaved } from '@/lib/distribution/repository'
-import { useUpdateDistributionApp } from '@/lib/react-query/hooks'
+import {
+  type UpdateDistributionAppParams,
+  useUpdateDistributionApp,
+} from '@/lib/react-query/hooks'
 import { useT } from '@/lib/i18n/translate'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 
 interface TriggersCardProps {
   projectId: string
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 type TriggerField = 'providerBranches' | 'providerPaths' | 'providerTags'

@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router'
+import type { Models } from '@appwrite.io/console'
 import {
   RESOURCE_CARD_GRID_4_COL_CLASSNAME,
   RESOURCE_CARD_MEDIA_SHELL_CLASSNAME,
   RESOURCE_CARD_METADATA_DIVIDER_CLASSNAME,
 } from '../../shared/ResourceCard'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import { cn } from '@/lib/utils'
 import { AppLatestBuild, AppRepository } from './AppDetails'
 import { AppFrameworkIcon } from './AppFrameworkIcon'
@@ -16,7 +16,7 @@ export function AppsGrid({
   apps,
 }: {
   projectId: string
-  apps: DistributionApp[]
+  apps: Models.DistributionApp[]
 }) {
   return (
     <div className={RESOURCE_CARD_GRID_4_COL_CLASSNAME}>

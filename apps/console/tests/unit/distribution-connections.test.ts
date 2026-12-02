@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test'
-import type { DistributionConnection } from '@/lib/appwrite/distribution'
+import { DistributionProvider } from '@appwrite.io/console'
+import type { Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import { fetchAllDistributionConnections } from '@/lib/react-query/hooks/distribution'
 
@@ -7,12 +8,12 @@ const STORED_CONNECTIONS = 250
 
 type Query = { method: string; attribute?: string; values?: unknown[] }
 
-function connection(index: number): DistributionConnection {
+function connection(index: number): Models.DistributionConnection {
   return {
     $id: `connection${index}`,
-    provider: 'apple',
+    provider: DistributionProvider.Apple,
     name: `Team ${index}`,
-  } as DistributionConnection
+  } as Models.DistributionConnection
 }
 
 describe('fetchAllDistributionConnections', () => {
@@ -51,7 +52,7 @@ describe('fetchAllDistributionConnections', () => {
   test('returns every connection past the first page', async () => {
     const connections = await fetchAllDistributionConnections(
       'project',
-      'apple',
+      DistributionProvider.Apple,
     )
 
     expect(connections.map((item) => item.$id)).toEqual(
@@ -61,13 +62,13 @@ describe('fetchAllDistributionConnections', () => {
   })
 
   test('filters every page by provider', async () => {
-    await fetchAllDistributionConnections('project', 'apple')
+    await fetchAllDistributionConnections('project', DistributionProvider.Apple)
 
     for (const queries of requests) {
       expect(queries).toContainEqual({
         method: 'equal',
         attribute: 'provider',
-        values: ['apple'],
+        values: [DistributionProvider.Apple],
       })
     }
   })
@@ -82,9 +83,12 @@ describe('fetchAllDistributionConnections', () => {
       },
     } as unknown as ReturnType<typeof sdk.forProject>)
 
-    expect(await fetchAllDistributionConnections('project', 'apple')).toEqual(
-      [],
-    )
+    expect(
+      await fetchAllDistributionConnections(
+        'project',
+        DistributionProvider.Apple,
+      ),
+    ).toEqual([])
     expect(requests).toHaveLength(1)
   })
 })

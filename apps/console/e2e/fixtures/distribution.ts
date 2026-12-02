@@ -1,26 +1,24 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Locator, Page, Request, Route } from '@playwright/test'
-import type { Models } from '@appwrite.io/console'
-import type {
-  DistributionApp,
-  DistributionArtifact,
-  DistributionBuild,
-  DistributionCheck,
-  DistributionCheckIssue,
-  DistributionConnection,
-  DistributionGoogleServiceAccount,
-  DistributionLog,
+import {
+  DistributionArtifactSource,
+  DistributionArtifactStatus,
+  DistributionArtifactType,
+  DistributionBuildStatus,
+  DistributionBuildTrigger,
+  DistributionCheckSeverity,
+  DistributionConnectionStatus,
+  DistributionFramework,
   DistributionPlatform,
   DistributionProvider,
-  DistributionRelease,
   DistributionReleaseStatus,
-  DistributionSigningIdentity,
-  DistributionSigningIdentityDownload,
-  DistributionSubmission,
+  DistributionSigningIdentityStatus,
+  DistributionSigningMode,
   DistributionSubmissionStatus,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
+  DistributionVersionStrategy,
+  type Models,
+} from '@appwrite.io/console'
 import { expect, test } from '../fixtures'
 import { distributionEvents } from './distribution-events'
 import {
@@ -133,11 +131,11 @@ export const DISTRIBUTION_IDS = {
     fieldNotes: APP_FIELD_NOTES,
   },
   targets: {
-    shopIos: targetId(APP_SHOP, 'ios'),
-    shopAndroid: targetId(APP_SHOP, 'android'),
-    rewardsIos: targetId(APP_REWARDS, 'ios'),
-    rewardsAndroid: targetId(APP_REWARDS, 'android'),
-    fieldNotesAndroid: targetId(APP_FIELD_NOTES, 'android'),
+    shopIos: targetId(APP_SHOP, DistributionPlatform.Ios),
+    shopAndroid: targetId(APP_SHOP, DistributionPlatform.Android),
+    rewardsIos: targetId(APP_REWARDS, DistributionPlatform.Ios),
+    rewardsAndroid: targetId(APP_REWARDS, DistributionPlatform.Android),
+    fieldNotesAndroid: targetId(APP_FIELD_NOTES, DistributionPlatform.Android),
   },
   connections: {
     apple: CONNECTION_APPLE,
@@ -198,14 +196,14 @@ const IDENTIFIERS: Record<string, string> = {
 }
 
 const PROVIDERS: Record<DistributionPlatform, DistributionProvider> = {
-  ios: 'apple',
-  android: 'google',
+  ios: DistributionProvider.Apple,
+  android: DistributionProvider.Google,
 }
 
 function app(
-  overrides: Partial<DistributionApp> &
-    Pick<DistributionApp, '$id' | 'name' | 'framework'>,
-): DistributionApp {
+  overrides: Partial<Models.DistributionApp> &
+    Pick<Models.DistributionApp, '$id' | 'name' | 'framework'>,
+): Models.DistributionApp {
   return {
     $createdAt: NOW,
     $updatedAt: NOW,
@@ -229,13 +227,13 @@ function app(
   }
 }
 
-export function appsFixtures(): DistributionApp[] {
+export function appsFixtures(): Models.DistributionApp[] {
   return [
     app({
       $id: APP_SHOP,
       $createdAt: daysFromNow(-2),
       name: 'Acme Shop',
-      framework: 'flutter',
+      framework: DistributionFramework.Flutter,
       installationId: INSTALLATION_ID,
       providerRepositoryId: '1001',
       repositoryId: 'repository0001',
@@ -252,13 +250,13 @@ export function appsFixtures(): DistributionApp[] {
       $id: APP_REWARDS,
       $createdAt: daysFromNow(-5),
       name: 'Acme Rewards',
-      framework: 'react-native',
+      framework: DistributionFramework.Reactnative,
     }),
     app({
       $id: APP_FIELD_NOTES,
       $createdAt: daysFromNow(-9),
       name: 'Field Notes',
-      framework: 'android',
+      framework: DistributionFramework.Android,
       installationId: INSTALLATION_ID,
       providerRepositoryId: '1002',
       repositoryId: 'repository0002',
@@ -275,23 +273,26 @@ export function appsFixtures(): DistributionApp[] {
 
 export function targetsFixtures(
   appId: string,
-  platforms: DistributionPlatform[] = ['ios', 'android'],
-): DistributionTarget[] {
+  platforms: DistributionPlatform[] = [
+    DistributionPlatform.Ios,
+    DistributionPlatform.Android,
+  ],
+): Models.DistributionTarget[] {
   const identifier = IDENTIFIERS[appId] ?? `com.example.${appId}`
-  const targets: Record<DistributionPlatform, DistributionTarget> = {
+  const targets: Record<DistributionPlatform, Models.DistributionTarget> = {
     ios: {
-      $id: targetId(appId, 'ios'),
+      $id: targetId(appId, DistributionPlatform.Ios),
       $createdAt: NOW,
       $updatedAt: NOW,
       appId,
-      platform: 'ios',
+      platform: DistributionPlatform.Ios,
       identifier,
       connectionId: CONNECTION_APPLE,
       signingIdentityId: SIGNING_IOS_IMPORTED,
       storeAppId: '6740000001',
       track: 'testflight',
       automatic: true,
-      versionStrategy: 'automatic',
+      versionStrategy: DistributionVersionStrategy.Automatic,
       versionCode: 42,
       installCommand: '',
       buildCommand: '',
@@ -305,18 +306,18 @@ export function targetsFixtures(
       timeout: 1800,
     },
     android: {
-      $id: targetId(appId, 'android'),
+      $id: targetId(appId, DistributionPlatform.Android),
       $createdAt: NOW,
       $updatedAt: NOW,
       appId,
-      platform: 'android',
+      platform: DistributionPlatform.Android,
       identifier,
       connectionId: CONNECTION_GOOGLE,
       signingIdentityId: SIGNING_ANDROID_MANAGED,
       storeAppId: '',
       track: 'internal',
       automatic: false,
-      versionStrategy: 'manual',
+      versionStrategy: DistributionVersionStrategy.Manual,
       versionCode: 17,
       installCommand: '',
       buildCommand: '',
@@ -356,13 +357,13 @@ export function variablesFixtures(appId: string): Models.Variable[] {
   ]
 }
 
-export function connectionsFixtures(): DistributionConnection[] {
+export function connectionsFixtures(): Models.DistributionConnection[] {
   return [
     {
       $id: CONNECTION_APPLE,
       $createdAt: daysFromNow(-30),
       $updatedAt: daysFromNow(-1),
-      provider: 'apple',
+      provider: DistributionProvider.Apple,
       name: 'Acme App Store Connect',
       account: {
         teamId: APPLE_TEAM_ID,
@@ -370,7 +371,7 @@ export function connectionsFixtures(): DistributionConnection[] {
         issuerId: '69a6de7e-0b3c-47e3-e053-5b8c7c11a4d1',
         keyId: '2X9R4HXF34',
       },
-      status: 'active',
+      status: DistributionConnectionStatus.Active,
       error: '',
       checkedAt: daysFromNow(-1),
     },
@@ -378,13 +379,13 @@ export function connectionsFixtures(): DistributionConnection[] {
       $id: CONNECTION_GOOGLE,
       $createdAt: daysFromNow(-28),
       $updatedAt: daysFromNow(-1),
-      provider: 'google',
+      provider: DistributionProvider.Google,
       name: 'Acme Google Play',
       account: {
         clientEmail: 'distribution@acme-mobile.iam.gserviceaccount.com',
         projectId: 'acme-mobile',
       },
-      status: 'active',
+      status: DistributionConnectionStatus.Active,
       error: '',
       checkedAt: daysFromNow(-1),
     },
@@ -392,13 +393,13 @@ export function connectionsFixtures(): DistributionConnection[] {
       $id: CONNECTION_GOOGLE_INVALID,
       $createdAt: daysFromNow(-90),
       $updatedAt: daysFromNow(-6),
-      provider: 'google',
+      provider: DistributionProvider.Google,
       name: 'Legacy Play account',
       account: {
         clientEmail: 'publisher@acme-legacy.iam.gserviceaccount.com',
         projectId: 'acme-legacy',
       },
-      status: 'invalid',
+      status: DistributionConnectionStatus.Invalid,
       error:
         'The service account has no access to the Google Play Console developer account.',
       checkedAt: daysFromNow(-6),
@@ -406,15 +407,15 @@ export function connectionsFixtures(): DistributionConnection[] {
   ]
 }
 
-export function signingFixtures(): DistributionSigningIdentity[] {
+export function signingFixtures(): Models.DistributionSigningIdentity[] {
   return [
     {
       $id: SIGNING_IOS_IMPORTED,
       $createdAt: daysFromNow(-60),
       $updatedAt: daysFromNow(-60),
-      platform: 'ios',
+      platform: DistributionPlatform.Ios,
       name: 'Acme Distribution 2026',
-      mode: 'imported',
+      mode: DistributionSigningMode.Imported,
       fingerprint:
         '3f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a19',
       teamId: APPLE_TEAM_ID,
@@ -422,15 +423,15 @@ export function signingFixtures(): DistributionSigningIdentity[] {
       connectionId: '',
       externalId: '',
       expiresAt: daysFromNow(300),
-      status: 'active',
+      status: DistributionSigningIdentityStatus.Active,
     },
     {
       $id: SIGNING_IOS_MANAGED,
       $createdAt: daysFromNow(-353),
       $updatedAt: daysFromNow(-1),
-      platform: 'ios',
+      platform: DistributionPlatform.Ios,
       name: 'Managed by Appwrite',
-      mode: 'managed',
+      mode: DistributionSigningMode.Managed,
       fingerprint:
         '9b8a7f6e5d4c3b2a193f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c',
       teamId: APPLE_TEAM_ID,
@@ -438,15 +439,15 @@ export function signingFixtures(): DistributionSigningIdentity[] {
       connectionId: CONNECTION_APPLE,
       externalId: 'R7K2M9P4Q1',
       expiresAt: daysFromNow(12),
-      status: 'expiring',
+      status: DistributionSigningIdentityStatus.Expiring,
     },
     {
       $id: SIGNING_ANDROID_MANAGED,
       $createdAt: daysFromNow(-40),
       $updatedAt: daysFromNow(-40),
-      platform: 'android',
+      platform: DistributionPlatform.Android,
       name: 'Upload key',
-      mode: 'managed',
+      mode: DistributionSigningMode.Managed,
       fingerprint:
         'c5b4a3f2e1d0c9b8a7f6e5d4c3b2a193f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6',
       teamId: '',
@@ -454,15 +455,15 @@ export function signingFixtures(): DistributionSigningIdentity[] {
       connectionId: '',
       externalId: '',
       expiresAt: daysFromNow(30 * 365),
-      status: 'active',
+      status: DistributionSigningIdentityStatus.Active,
     },
     {
       $id: SIGNING_ANDROID_IMPORTED,
       $createdAt: daysFromNow(-800),
       $updatedAt: daysFromNow(-20),
-      platform: 'android',
+      platform: DistributionPlatform.Android,
       name: 'Legacy keystore',
-      mode: 'imported',
+      mode: DistributionSigningMode.Imported,
       fingerprint:
         'e1d0c9b8a7f6e5d4c3b2a193f2a9c1d8e7b6a5f4e3d2c1b0a9f8e7d6c5b4a3f2',
       teamId: '',
@@ -470,7 +471,7 @@ export function signingFixtures(): DistributionSigningIdentity[] {
       connectionId: '',
       externalId: '',
       expiresAt: daysFromNow(-20),
-      status: 'expired',
+      status: DistributionSigningIdentityStatus.Expired,
     },
   ]
 }
@@ -480,9 +481,9 @@ export type SigningDownloadOptions = {
 }
 
 export function signingDownloadFixture(
-  signingIdentity: DistributionSigningIdentity,
+  signingIdentity: Models.DistributionSigningIdentity,
   { uploadCertificate = false }: SigningDownloadOptions = {},
-): DistributionSigningIdentityDownload {
+): Models.DistributionSigningIdentityDownload {
   const content = (text: string) => Buffer.from(text).toString('base64')
   if (signingIdentity.platform === 'ios') {
     return {
@@ -528,7 +529,7 @@ function commit(
   branch: string,
   hash: string,
   message: string,
-): Partial<DistributionBuild> {
+): Partial<Models.DistributionBuild> {
   const url = `https://github.com/${ORGANIZATION_LOGIN}/${repository}`
   return {
     providerCommitHash: hash,
@@ -545,16 +546,16 @@ function commit(
 }
 
 function build(
-  overrides: Partial<DistributionBuild> &
+  overrides: Partial<Models.DistributionBuild> &
     Pick<
-      DistributionBuild,
+      Models.DistributionBuild,
       '$id' | 'appId' | 'targetId' | 'platform' | 'status'
     >,
-): DistributionBuild {
+): Models.DistributionBuild {
   return {
     $createdAt: NOW,
     $updatedAt: NOW,
-    type: 'manual',
+    type: DistributionBuildTrigger.Manual,
     stage: '',
     attempt: 1,
     providerCommitHash: '',
@@ -590,16 +591,16 @@ function build(
   }
 }
 
-export function buildsFixtures(): DistributionBuild[] {
+export function buildsFixtures(): Models.DistributionBuild[] {
   return [
     build({
       $id: BUILD_SHOP_ACTIVE,
       $createdAt: minutesFromNow(-6),
       $updatedAt: minutesFromNow(-1),
       appId: APP_SHOP,
-      targetId: targetId(APP_SHOP, 'android'),
-      platform: 'android',
-      status: 'building',
+      targetId: targetId(APP_SHOP, DistributionPlatform.Android),
+      platform: DistributionPlatform.Android,
+      status: DistributionBuildStatus.Building,
       stage: 'build',
       ...commit(
         REPOSITORY_SHOP,
@@ -625,10 +626,10 @@ export function buildsFixtures(): DistributionBuild[] {
       $createdAt: daysFromNow(-1),
       $updatedAt: daysFromNow(-1),
       appId: APP_SHOP,
-      targetId: targetId(APP_SHOP, 'ios'),
-      platform: 'ios',
-      type: 'vcs',
-      status: 'ready',
+      targetId: targetId(APP_SHOP, DistributionPlatform.Ios),
+      platform: DistributionPlatform.Ios,
+      type: DistributionBuildTrigger.Vcs,
+      status: DistributionBuildStatus.Ready,
       stage: 'sign',
       ...commit(
         REPOSITORY_SHOP,
@@ -657,10 +658,10 @@ export function buildsFixtures(): DistributionBuild[] {
       $createdAt: daysFromNow(-3),
       $updatedAt: daysFromNow(-3),
       appId: APP_FIELD_NOTES,
-      targetId: targetId(APP_FIELD_NOTES, 'android'),
-      platform: 'android',
-      type: 'vcs',
-      status: 'failed',
+      targetId: targetId(APP_FIELD_NOTES, DistributionPlatform.Android),
+      platform: DistributionPlatform.Android,
+      type: DistributionBuildTrigger.Vcs,
+      status: DistributionBuildStatus.Failed,
       stage: 'build',
       ...commit(
         REPOSITORY_FIELD_NOTES,
@@ -704,7 +705,7 @@ const LOG_LINES = [
 export function logsFixtures(
   buildId: string,
   count: number,
-): DistributionLog[] {
+): Models.DistributionLog[] {
   return Array.from({ length: count }, (_, index) => ({
     $id: `${buildId.slice(-4)}log${String(index + 1).padStart(6, '0')}`,
     $createdAt: new Date(
@@ -719,19 +720,19 @@ export function logsFixtures(
 }
 
 function artifact(
-  overrides: Partial<DistributionArtifact> &
+  overrides: Partial<Models.DistributionArtifact> &
     Pick<
-      DistributionArtifact,
+      Models.DistributionArtifact,
       '$id' | 'type' | 'source' | 'status' | 'name' | 'size'
     >,
-): DistributionArtifact {
-  const chunksTotal = Math.ceil(overrides.size / ARTIFACT_CHUNK_SIZE)
+): Models.DistributionArtifact {
+  const chunksTotal = Math.ceil(Number(overrides.size) / ARTIFACT_CHUNK_SIZE)
   return {
     $createdAt: NOW,
     $updatedAt: NOW,
     appId: APP_SHOP,
     targetId: '',
-    platform: '',
+    platform: '' as DistributionPlatform,
     buildId: '',
     chunksTotal,
     chunksUploaded: chunksTotal,
@@ -750,15 +751,15 @@ function artifact(
   }
 }
 
-export function artifactsFixtures(): DistributionArtifact[] {
+export function artifactsFixtures(): Models.DistributionArtifact[] {
   return [
     artifact({
       $id: ARTIFACT_PROCESSING,
       $createdAt: minutesFromNow(-2),
       $updatedAt: minutesFromNow(-2),
-      type: 'aab',
-      source: 'upload',
-      status: 'processing',
+      type: DistributionArtifactType.Aab,
+      source: DistributionArtifactSource.Upload,
+      status: DistributionArtifactStatus.Processing,
       name: 'app-release.aab',
       size: 22_020_096,
     }),
@@ -766,12 +767,12 @@ export function artifactsFixtures(): DistributionArtifact[] {
       $id: ARTIFACT_SHOP_IOS,
       $createdAt: daysFromNow(-1),
       $updatedAt: daysFromNow(-1),
-      targetId: targetId(APP_SHOP, 'ios'),
-      platform: 'ios',
-      type: 'ipa',
-      source: 'build',
+      targetId: targetId(APP_SHOP, DistributionPlatform.Ios),
+      platform: DistributionPlatform.Ios,
+      type: DistributionArtifactType.Ipa,
+      source: DistributionArtifactSource.Build,
       buildId: BUILD_SHOP_READY,
-      status: 'ready',
+      status: DistributionArtifactStatus.Ready,
       name: 'Runner.ipa',
       size: 48_234_496,
       digest:
@@ -789,10 +790,10 @@ export function artifactsFixtures(): DistributionArtifact[] {
       $id: ARTIFACT_INVALID,
       $createdAt: daysFromNow(-4),
       $updatedAt: daysFromNow(-4),
-      platform: 'ios',
-      type: 'ipa',
-      source: 'upload',
-      status: 'invalid',
+      platform: DistributionPlatform.Ios,
+      type: DistributionArtifactType.Ipa,
+      source: DistributionArtifactSource.Upload,
+      status: DistributionArtifactStatus.Invalid,
       name: 'Unknown.ipa',
       size: 12_582_912,
       identifier: 'com.acme.unknown',
@@ -807,11 +808,11 @@ export function artifactsFixtures(): DistributionArtifact[] {
       $id: ARTIFACT_SHOP_ANDROID,
       $createdAt: daysFromNow(-14),
       $updatedAt: daysFromNow(-14),
-      targetId: targetId(APP_SHOP, 'android'),
-      platform: 'android',
-      type: 'aab',
-      source: 'upload',
-      status: 'ready',
+      targetId: targetId(APP_SHOP, DistributionPlatform.Android),
+      platform: DistributionPlatform.Android,
+      type: DistributionArtifactType.Aab,
+      source: DistributionArtifactSource.Upload,
+      status: DistributionArtifactStatus.Ready,
       name: 'app-production-release.aab',
       size: 31_457_280,
       digest:
@@ -830,9 +831,9 @@ export function artifactsFixtures(): DistributionArtifact[] {
 }
 
 function release(
-  overrides: Partial<DistributionRelease> &
-    Pick<DistributionRelease, '$id' | 'version' | 'status'>,
-): DistributionRelease {
+  overrides: Partial<Models.DistributionRelease> &
+    Pick<Models.DistributionRelease, '$id' | 'version' | 'status'>,
+): Models.DistributionRelease {
   return {
     $createdAt: NOW,
     $updatedAt: NOW,
@@ -842,14 +843,14 @@ function release(
   }
 }
 
-export function releasesFixtures(): DistributionRelease[] {
+export function releasesFixtures(): Models.DistributionRelease[] {
   return [
     release({
       $id: RELEASE_DRAFT,
       $createdAt: minutesFromNow(-90),
       $updatedAt: minutesFromNow(-90),
       version: '1.5.0',
-      status: 'draft',
+      status: DistributionReleaseStatus.Draft,
     }),
     release({
       $id: RELEASE_ACTIVE,
@@ -857,7 +858,7 @@ export function releasesFixtures(): DistributionRelease[] {
       $updatedAt: daysFromNow(-1),
       version: '1.4.0',
       notes: { 'en-US': 'Faster checkout and a redesigned cart.' },
-      status: 'active',
+      status: DistributionReleaseStatus.Active,
     }),
     release({
       $id: RELEASE_PUBLISHED,
@@ -868,7 +869,7 @@ export function releasesFixtures(): DistributionRelease[] {
         'en-US': 'Track your orders.',
         'de-DE': 'Bestellungen verfolgen.',
       },
-      status: 'published',
+      status: DistributionReleaseStatus.Published,
     }),
     release({
       $id: RELEASE_ATTENTION,
@@ -876,15 +877,15 @@ export function releasesFixtures(): DistributionRelease[] {
       $updatedAt: daysFromNow(-27),
       version: '1.2.0',
       notes: { 'en-US': 'Bug fixes.' },
-      status: 'attention',
+      status: DistributionReleaseStatus.Attention,
     }),
   ]
 }
 
 function submission(
-  overrides: Partial<DistributionSubmission> &
+  overrides: Partial<Models.DistributionSubmission> &
     Pick<
-      DistributionSubmission,
+      Models.DistributionSubmission,
       | '$id'
       | 'releaseId'
       | 'targetId'
@@ -893,7 +894,7 @@ function submission(
       | 'track'
       | 'status'
     >,
-): DistributionSubmission {
+): Models.DistributionSubmission {
   const platform: DistributionPlatform = overrides.platform
   return {
     $createdAt: NOW,
@@ -917,16 +918,16 @@ function submission(
   }
 }
 
-export function submissionsFixtures(): DistributionSubmission[] {
+export function submissionsFixtures(): Models.DistributionSubmission[] {
   const ios = {
-    targetId: targetId(APP_SHOP, 'ios'),
+    targetId: targetId(APP_SHOP, DistributionPlatform.Ios),
     artifactId: ARTIFACT_SHOP_IOS,
-    platform: 'ios',
+    platform: DistributionPlatform.Ios,
   } as const
   const android = {
-    targetId: targetId(APP_SHOP, 'android'),
+    targetId: targetId(APP_SHOP, DistributionPlatform.Android),
     artifactId: ARTIFACT_SHOP_ANDROID,
-    platform: 'android',
+    platform: DistributionPlatform.Android,
   } as const
   return [
     submission({
@@ -936,7 +937,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       $updatedAt: minutesFromNow(-18 * 60),
       releaseId: RELEASE_ACTIVE,
       track: 'testflight',
-      status: 'published',
+      status: DistributionSubmissionStatus.Published,
       storeStatus: 'IN_BETA_TESTING',
       step: 'settled',
       external: { buildId: 'a8c1e2f4-7b3d-4c5e-9f6a-0b1c2d3e4f50' },
@@ -951,7 +952,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       releaseId: RELEASE_ACTIVE,
       track: 'production',
       automatic: false,
-      status: 'approved',
+      status: DistributionSubmissionStatus.Approved,
       storeStatus: 'PENDING_DEVELOPER_RELEASE',
       step: 'processed',
       submittedAt: minutesFromNow(-19 * 60),
@@ -964,7 +965,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       $updatedAt: minutesFromNow(-17 * 60),
       releaseId: RELEASE_ACTIVE,
       track: 'production',
-      status: 'reviewing',
+      status: DistributionSubmissionStatus.Reviewing,
       storeStatus: 'inReview',
       step: 'processed',
       submittedAt: minutesFromNow(-19 * 60),
@@ -977,7 +978,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       releaseId: RELEASE_PUBLISHED,
       track: 'production',
       rollout: 0.2,
-      status: 'published',
+      status: DistributionSubmissionStatus.Published,
       storeStatus: 'inProgress',
       step: 'released',
       submittedAt: daysFromNow(-13),
@@ -992,7 +993,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       releaseId: RELEASE_ATTENTION,
       track: 'production',
       rollout: 0.5,
-      status: 'halted',
+      status: DistributionSubmissionStatus.Halted,
       storeStatus: 'halted',
       step: 'released',
       submittedAt: daysFromNow(-29),
@@ -1006,7 +1007,7 @@ export function submissionsFixtures(): DistributionSubmission[] {
       $updatedAt: daysFromNow(-27),
       releaseId: RELEASE_ATTENTION,
       track: 'production',
-      status: 'rejected',
+      status: DistributionSubmissionStatus.Rejected,
       storeStatus: 'REJECTED',
       step: 'processed',
       submittedAt: daysFromNow(-29),
@@ -1019,8 +1020,8 @@ export function submissionsFixtures(): DistributionSubmission[] {
 }
 
 export function checkFixture(
-  issues: DistributionCheckIssue[] = [],
-): DistributionCheck {
+  issues: Models.DistributionCheckIssue[] = [],
+): Models.DistributionCheck {
   return {
     ready: !issues.some((issue) => issue.severity === 'error'),
     issues,
@@ -1078,22 +1079,22 @@ export function vcsFixtures(): {
 }
 
 export type DistributionSeed = {
-  apps?: DistributionApp[]
-  targets?: DistributionTarget[]
+  apps?: Models.DistributionApp[]
+  targets?: Models.DistributionTarget[]
   variables?: Models.Variable[]
-  connections?: DistributionConnection[]
-  signingIdentities?: DistributionSigningIdentity[]
+  connections?: Models.DistributionConnection[]
+  signingIdentities?: Models.DistributionSigningIdentity[]
   installations?: Models.Installation[]
   repositories?: DistributionRepository[]
   branches?: string[]
   directories?: string[]
-  downloads?: Record<string, DistributionSigningIdentityDownload>
-  builds?: DistributionBuild[]
-  logs?: DistributionLog[]
-  artifacts?: DistributionArtifact[]
-  releases?: DistributionRelease[]
-  submissions?: DistributionSubmission[]
-  checks?: Record<string, DistributionCheck>
+  downloads?: Record<string, Models.DistributionSigningIdentityDownload>
+  builds?: Models.DistributionBuild[]
+  logs?: Models.DistributionLog[]
+  artifacts?: Models.DistributionArtifact[]
+  releases?: Models.DistributionRelease[]
+  submissions?: Models.DistributionSubmission[]
+  checks?: Record<string, Models.DistributionCheck>
 }
 
 export type DistributionRole = 'owner' | 'readonly'
@@ -1141,7 +1142,7 @@ export type DistributionMock = {
     buildId: string,
     content: string,
     options?: DistributionLogOptions,
-  ): DistributionLog[]
+  ): Models.DistributionLog[]
 }
 
 export const OWNER_SCOPES = [
@@ -1174,7 +1175,7 @@ function initialStore(
       : [
           ...targetsFixtures(APP_SHOP),
           ...targetsFixtures(APP_REWARDS),
-          ...targetsFixtures(APP_FIELD_NOTES, ['android']),
+          ...targetsFixtures(APP_FIELD_NOTES, [DistributionPlatform.Android]),
         ],
     variables: empty ? [] : variablesFixtures(APP_SHOP),
     connections: empty ? [] : connectionsFixtures(),
@@ -1473,7 +1474,10 @@ function distributionRoutes(
   }
 
   const withRepository = (
-    current: Pick<DistributionApp, 'installationId' | 'providerRepositoryId'>,
+    current: Pick<
+      Models.DistributionApp,
+      'installationId' | 'providerRepositoryId'
+    >,
   ) =>
     current.installationId && current.providerRepositoryId
       ? `repository${current.providerRepositoryId}`
@@ -1493,12 +1497,12 @@ function distributionRoutes(
         conflict('distribution_app_already_exists', 'App already exists.')
       }
       const created = app({
-        ...(definedEntries(body, APP_KEYS) as Partial<DistributionApp>),
+        ...(definedEntries(body, APP_KEYS) as Partial<Models.DistributionApp>),
         $id: appId,
         $createdAt: timestamp(),
         $updatedAt: timestamp(),
         name: String(body.name ?? ''),
-        framework: body.framework as DistributionApp['framework'],
+        framework: body.framework as Models.DistributionApp['framework'],
       })
       created.repositoryId = withRepository(created)
       store.apps.unshift(created)
@@ -1555,7 +1559,7 @@ function distributionRoutes(
         )
       }
       checkTargetReferences(platform, body)
-      const created: DistributionTarget = {
+      const created: Models.DistributionTarget = {
         $id: String(body.targetId ?? ''),
         $createdAt: timestamp(),
         $updatedAt: timestamp(),
@@ -1567,7 +1571,7 @@ function distributionRoutes(
         storeAppId: '',
         track: '',
         automatic: false,
-        versionStrategy: 'automatic',
+        versionStrategy: DistributionVersionStrategy.Automatic,
         versionCode: 0,
         installCommand: '',
         buildCommand: '',
@@ -1575,7 +1579,10 @@ function distributionRoutes(
         configuration: {},
         specification: '',
         timeout: 0,
-        ...(definedEntries(body, TARGET_KEYS) as Partial<DistributionTarget>),
+        ...(definedEntries(
+          body,
+          TARGET_KEYS,
+        ) as Partial<Models.DistributionTarget>),
       }
       store.targets.push(created)
       return ok(created, 201)
@@ -1662,14 +1669,16 @@ function distributionRoutes(
   }
 
   if (resource === 'connections') {
-    const provider = id === 'apple' || id === 'google' ? id : undefined
+    const provider = Object.values(DistributionProvider).find(
+      (value) => value === id,
+    )
     if (!id && method === 'GET') {
       const { total, rows } = paginate(store.connections, url, (item) => [
         item.$id,
         item.name,
         item.provider,
-        item.account.clientEmail ?? '',
-        item.account.teamName ?? '',
+        (item.account as ConnectionAccount).clientEmail ?? '',
+        (item.account as ConnectionAccount).teamName ?? '',
       ])
       return ok({ total, connections: rows })
     }
@@ -1686,14 +1695,14 @@ function distributionRoutes(
             'Connection already exists.',
           )
         }
-        const created: DistributionConnection = {
+        const created: Models.DistributionConnection = {
           $id: connectionId,
           $createdAt: timestamp(),
           $updatedAt: timestamp(),
           provider,
           name: String(body.name ?? ''),
           account: credentials ?? {},
-          status: 'active',
+          status: DistributionConnectionStatus.Active,
           error: '',
           checkedAt: timestamp(),
         }
@@ -1745,8 +1754,11 @@ function distributionRoutes(
       ])
       return ok({ total, signingIdentities: rows })
     }
-    if ((id === 'ios' || id === 'android') && method === 'POST') {
-      const created = createSigningIdentity(store, id, body)
+    const platform = Object.values(DistributionPlatform).find(
+      (value) => value === id,
+    )
+    if (platform && method === 'POST') {
+      const created = createSigningIdentity(store, platform, body)
       store.signingIdentities.unshift(created)
       return ok(created, 201)
     }
@@ -1821,56 +1833,72 @@ const SUBMISSION_TRANSITIONS: Record<
   DistributionSubmissionStatus[]
 > = {
   waiting: [
-    'validating',
-    'uploading',
-    'processing',
-    'pending',
-    'reviewing',
-    'approved',
-    'published',
-    'failed',
-    'canceled',
+    DistributionSubmissionStatus.Validating,
+    DistributionSubmissionStatus.Uploading,
+    DistributionSubmissionStatus.Processing,
+    DistributionSubmissionStatus.Pending,
+    DistributionSubmissionStatus.Reviewing,
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
   ],
   validating: [
-    'uploading',
-    'processing',
-    'pending',
-    'reviewing',
-    'approved',
-    'published',
-    'failed',
-    'canceled',
+    DistributionSubmissionStatus.Uploading,
+    DistributionSubmissionStatus.Processing,
+    DistributionSubmissionStatus.Pending,
+    DistributionSubmissionStatus.Reviewing,
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
   ],
   uploading: [
-    'processing',
-    'pending',
-    'reviewing',
-    'approved',
-    'published',
-    'failed',
-    'canceled',
+    DistributionSubmissionStatus.Processing,
+    DistributionSubmissionStatus.Pending,
+    DistributionSubmissionStatus.Reviewing,
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
   ],
   processing: [
-    'pending',
-    'reviewing',
-    'approved',
-    'published',
-    'rejected',
-    'failed',
-    'canceled',
+    DistributionSubmissionStatus.Pending,
+    DistributionSubmissionStatus.Reviewing,
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Rejected,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
   ],
   pending: [
-    'reviewing',
-    'approved',
-    'published',
-    'rejected',
-    'failed',
-    'canceled',
+    DistributionSubmissionStatus.Reviewing,
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Rejected,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
   ],
-  reviewing: ['approved', 'published', 'rejected', 'failed', 'canceled'],
-  approved: ['published', 'failed', 'canceled'],
-  published: ['halted', 'failed'],
-  halted: ['published', 'failed'],
+  reviewing: [
+    DistributionSubmissionStatus.Approved,
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Rejected,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
+  ],
+  approved: [
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Failed,
+    DistributionSubmissionStatus.Canceled,
+  ],
+  published: [
+    DistributionSubmissionStatus.Halted,
+    DistributionSubmissionStatus.Failed,
+  ],
+  halted: [
+    DistributionSubmissionStatus.Published,
+    DistributionSubmissionStatus.Failed,
+  ],
   rejected: [],
   failed: [],
   canceled: [],
@@ -1901,7 +1929,7 @@ const PUBLISHABLE_SUBMISSION_STATUSES: readonly string[] = [
 const SUBMISSION_STATUS_DELAY = 100
 
 function isSubmissionActive(
-  submission: Pick<DistributionSubmission, 'status' | 'rollout'>,
+  submission: Pick<Models.DistributionSubmission, 'status' | 'rollout'>,
 ): boolean {
   return (
     ACTIVE_SUBMISSION_STATUSES.includes(submission.status) ||
@@ -1911,7 +1939,7 @@ function isSubmissionActive(
 
 function canRequest(
   submission: Pick<
-    DistributionSubmission,
+    Models.DistributionSubmission,
     'status' | 'rollout' | 'provider' | 'step'
   >,
   requested: DistributionSubmissionStatus,
@@ -1939,15 +1967,15 @@ function canRequest(
 }
 
 function releaseStatus(
-  submissions: DistributionSubmission[],
+  submissions: Models.DistributionSubmission[],
 ): DistributionReleaseStatus {
-  if (!submissions.length) return 'draft'
+  if (!submissions.length) return DistributionReleaseStatus.Draft
   if (
     submissions.some(
       (item) => item.status === 'rejected' || item.status === 'failed',
     )
   ) {
-    return 'attention'
+    return DistributionReleaseStatus.Attention
   }
   const targets = new Set(submissions.map((item) => item.targetId))
   const published = [...targets].every((target) =>
@@ -1958,7 +1986,9 @@ function releaseStatus(
         item.status === 'published',
     ),
   )
-  return published ? 'published' : 'active'
+  return published
+    ? DistributionReleaseStatus.Published
+    : DistributionReleaseStatus.Active
 }
 
 function publishRow(
@@ -2033,9 +2063,9 @@ function uploadedFile(request: Request): UploadedFile | undefined {
 
 function createBuild(
   store: DistributionStore,
-  app: DistributionApp,
+  app: Models.DistributionApp,
   body: Record<string, unknown>,
-): DistributionBuild {
+): Models.DistributionBuild {
   if (!app.installationId || !app.providerRepositoryId) {
     invalid(
       'distribution_repository_missing',
@@ -2079,7 +2109,7 @@ function createBuild(
     appId: app.$id,
     targetId: target.$id,
     platform: target.platform,
-    status: 'waiting',
+    status: DistributionBuildStatus.Waiting,
     ...commit(
       repository,
       type === 'branch' ? reference : '',
@@ -2099,7 +2129,7 @@ function createBuild(
 function uploadArtifact(
   store: DistributionStore,
   flow: Flow,
-  app: DistributionApp,
+  app: Models.DistributionApp,
 ): Reply {
   const file = flow.file ?? invalid('storage_file_empty', 'No file sent')
   const extension = file.name
@@ -2146,9 +2176,12 @@ function uploadArtifact(
       $createdAt: timestamp(),
       $updatedAt: timestamp(),
       appId: app.$id,
-      type: extension === 'ipa' ? 'ipa' : 'aab',
-      source: 'upload',
-      status: 'uploading',
+      type:
+        extension === 'ipa'
+          ? DistributionArtifactType.Ipa
+          : DistributionArtifactType.Aab,
+      source: DistributionArtifactSource.Upload,
+      status: DistributionArtifactStatus.Uploading,
       name: file.name,
       size: range.size,
       chunksUploaded: 0,
@@ -2163,7 +2196,7 @@ function uploadArtifact(
     $updatedAt: timestamp(),
   })
   if (current.chunksUploaded === current.chunksTotal) {
-    current.status = 'processing'
+    current.status = DistributionArtifactStatus.Processing
     publishRow(flow.publish, 'artifacts', current, 'create')
   }
   return ok(current, 202)
@@ -2199,9 +2232,9 @@ function releaseNotes(value: unknown): Record<string, string> {
 
 function createSubmission(
   store: DistributionStore,
-  app: DistributionApp,
+  app: Models.DistributionApp,
   body: Record<string, unknown>,
-): { submission: DistributionSubmission; created: boolean } {
+): { submission: Models.DistributionSubmission; created: boolean } {
   const owned = <T extends { $id: string; appId: string }>(
     rows: T[],
     id: unknown,
@@ -2285,7 +2318,7 @@ function createSubmission(
       track,
       rollout,
       automatic: body.automatic !== false,
-      status: 'waiting',
+      status: DistributionSubmissionStatus.Waiting,
       key: key || `${target.$id}:${track}:${version || selected.$id}`,
     }),
   }
@@ -2293,23 +2326,23 @@ function createSubmission(
 
 function targetIssues(
   store: DistributionStore,
-  target: DistributionTarget,
-): DistributionCheckIssue[] {
+  target: Models.DistributionTarget,
+): Models.DistributionCheckIssue[] {
   const issue = (
     code: string,
     field: string,
     message: string,
     remediation: string,
-  ): DistributionCheckIssue => ({
+  ): Models.DistributionCheckIssue => ({
     code,
-    severity: 'error',
+    severity: DistributionCheckSeverity.Error,
     platform: target.platform,
     field,
     message,
     remediation,
     manualActionRequired: false,
   })
-  const issues: DistributionCheckIssue[] = []
+  const issues: Models.DistributionCheckIssue[] = []
   const connection = store.connections.find(
     (item) => item.$id === target.connectionId,
   )
@@ -2353,7 +2386,7 @@ function flowRoutes(
   store: DistributionStore,
   flow: Flow,
   method: string,
-  app: DistributionApp,
+  app: Models.DistributionApp,
   [child, childId, grandchild]: string[],
   url: URL,
   body: Record<string, unknown>,
@@ -2486,7 +2519,7 @@ function flowRoutes(
         appId: app.$id,
         version,
         notes: releaseNotes(body.notes ?? {}),
-        status: 'draft',
+        status: DistributionReleaseStatus.Draft,
       })
       store.releases.unshift(created)
       publishRow(flow.publish, 'releases', created, 'create')
@@ -2665,7 +2698,7 @@ function flowRoutes(
 function appleAccount(
   request: Record<string, unknown>,
   required: boolean,
-): DistributionConnection['account'] | undefined {
+): Models.DistributionConnection['account'] | undefined {
   const changed = ['keyId', 'issuerId', 'privateKey'].some(
     (key) => request[key] !== undefined,
   )
@@ -2682,13 +2715,27 @@ function appleAccount(
   return { keyId, issuerId }
 }
 
+type ConnectionAccount = {
+  teamId?: string
+  teamName?: string
+  issuerId?: string
+  keyId?: string
+  clientEmail?: string
+  projectId?: string
+}
+
+type ServiceAccount = {
+  client_email: string
+  private_key: string
+  project_id?: string
+}
+
 function googleAccount(
   request: Record<string, unknown>,
   required: boolean,
-): DistributionConnection['account'] | undefined {
+): Models.DistributionConnection['account'] | undefined {
   if (!required && request.serviceAccount === undefined) return undefined
-  const serviceAccount = (request.serviceAccount ??
-    {}) as DistributionGoogleServiceAccount
+  const serviceAccount = (request.serviceAccount ?? {}) as ServiceAccount
   if (!serviceAccount.client_email || !serviceAccount.private_key) {
     invalid(
       'distribution_connection_invalid',
@@ -2705,7 +2752,7 @@ function createSigningIdentity(
   store: DistributionStore,
   platform: DistributionPlatform,
   body: Record<string, unknown>,
-): DistributionSigningIdentity {
+): Models.DistributionSigningIdentity {
   const signingIdentityId = String(body.signingIdentityId ?? '')
   if (store.signingIdentities.some((item) => item.$id === signingIdentityId)) {
     conflict(
@@ -2720,7 +2767,7 @@ function createSigningIdentity(
     platform,
     name: String(body.name ?? ''),
     fingerprint: fingerprint(),
-    status: 'active' as const,
+    status: DistributionSigningIdentityStatus.Active,
   }
   const identifiers = Array.isArray(body.identifiers)
     ? body.identifiers.map(String)
@@ -2739,8 +2786,9 @@ function createSigningIdentity(
       }
       return {
         ...base,
-        mode: 'managed',
-        teamId: connection.account.teamId ?? APPLE_TEAM_ID,
+        mode: DistributionSigningMode.Managed,
+        teamId:
+          (connection.account as ConnectionAccount).teamId ?? APPLE_TEAM_ID,
         identifiers,
         connectionId,
         externalId: 'R7K2M9P4Q9',
@@ -2756,7 +2804,7 @@ function createSigningIdentity(
     }
     return {
       ...base,
-      mode: 'imported',
+      mode: DistributionSigningMode.Imported,
       teamId: APPLE_TEAM_ID,
       identifiers: identifiers.length ? identifiers : ['com.acme.imported'],
       connectionId: '',
@@ -2773,7 +2821,9 @@ function createSigningIdentity(
   }
   return {
     ...base,
-    mode: imported ? 'imported' : 'managed',
+    mode: imported
+      ? DistributionSigningMode.Imported
+      : DistributionSigningMode.Managed,
     teamId: '',
     identifiers: [],
     connectionId: '',
@@ -2954,7 +3004,11 @@ export async function mockDistributionApi(
     Object.assign(row, { $updatedAt: timestamp() }, changes)
     publishRow(publish, kind, row, 'update')
     if (kind === 'submissions') {
-      refreshRelease(store, publish, (row as DistributionSubmission).releaseId)
+      refreshRelease(
+        store,
+        publish,
+        (row as Models.DistributionSubmission).releaseId,
+      )
     }
     return row as DistributionStore[K][number]
   }
@@ -2963,7 +3017,7 @@ export async function mockDistributionApi(
     buildId: string,
     content: string,
     { stage, chunks = 1 }: DistributionLogOptions = {},
-  ): DistributionLog[] => {
+  ): Models.DistributionLog[] => {
     const current = store.builds.find((item) => item.$id === buildId)
     if (!current) throw new Error(`No build has the ID ${buildId}.`)
     const count = Math.max(1, Math.floor(chunks))
@@ -2976,7 +3030,7 @@ export async function mockDistributionApi(
       )
     const sequence = (latest + LOG_SEQUENCE_STEP).toString()
     const size = Math.ceil(content.length / count)
-    const rows: DistributionLog[] = Array.from(
+    const rows: Models.DistributionLog[] = Array.from(
       { length: count },
       (_, chunk) => ({
         $id: uniqueId(),

@@ -1,9 +1,13 @@
+import type { Models } from '@appwrite.io/console'
 import { Badge } from '@/components/ui/badge'
-import type { DistributionCheckIssue } from '@/lib/appwrite/distribution'
 import { useT } from '@/lib/i18n/translate'
 import { CheckSeverityBadge } from './status-badges'
 
-export function CheckIssues({ issues }: { issues: DistributionCheckIssue[] }) {
+export function CheckIssues({
+  issues,
+}: {
+  issues: Models.DistributionCheckIssue[]
+}) {
   const t = useT()
   if (issues.length === 0) return null
   return (

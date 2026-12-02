@@ -1,4 +1,7 @@
+import { DistributionArtifactStatus } from '@appwrite.io/console'
 import { isArtifactPending } from './status'
+
+export type ReleaseNotes = Record<string, string>
 
 export const RELEASE_VERSION_MAX_LENGTH = 64
 
@@ -21,14 +24,14 @@ export function noteRow(locale: string, text: string): NoteRow {
   return { key: nextKey, locale, text }
 }
 
-export function notesToRows(notes: Record<string, string>): NoteRow[] {
+export function notesToRows(notes: ReleaseNotes): NoteRow[] {
   const rows = Object.entries(notes).map(([locale, text]) =>
     noteRow(locale, text),
   )
   return rows.length > 0 ? rows : [noteRow(RELEASE_NOTES_LOCALE, '')]
 }
 
-export function rowsToNotes(rows: NoteRow[]): Record<string, string> {
+export function rowsToNotes(rows: NoteRow[]): ReleaseNotes {
   return Object.fromEntries(
     rows
       .filter((row) => row.locale.trim() && row.text.trim())
@@ -48,10 +51,7 @@ export function notesError(rows: NoteRow[]): string | null {
   return null
 }
 
-export function sameNotes(
-  left: Record<string, string>,
-  right: Record<string, string>,
-): boolean {
+export function sameNotes(left: ReleaseNotes, right: ReleaseNotes): boolean {
   const leftKeys = Object.keys(left)
   return (
     leftKeys.length === Object.keys(right).length &&
@@ -117,7 +117,7 @@ export function buildSubmissionBlocker({
 }: BuildSubmission): string | null {
   if (!allowed) return "You don't have permission to manage submissions."
   if (!targetExists) return "This build's target no longer exists."
-  if (artifactStatus === 'ready') return null
+  if (artifactStatus === DistributionArtifactStatus.Ready) return null
   if (artifactStatus === null || isArtifactPending(artifactStatus)) {
     return "This build's artifact is still processing."
   }

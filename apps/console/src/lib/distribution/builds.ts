@@ -1,30 +1,28 @@
-import type {
-  CreateDistributionBuildParams,
-  DistributionApp,
-  DistributionBuild,
-  DistributionBuildReferenceType,
-  DistributionTarget,
-} from '@/lib/appwrite/distribution'
+import {
+  DistributionBuildTrigger,
+  DistributionReferenceType,
+  DistributionVersionStrategy,
+} from '@appwrite.io/console'
+import type { Distribution, Models } from '@appwrite.io/console'
+import type { MethodParams } from '@/lib/appwrite/sdk'
 import { isBuildActive } from '@/lib/distribution/status'
 
 export const REFERENCE_TYPES = [
-  'branch',
-  'tag',
-  'commit',
-] as const satisfies readonly DistributionBuildReferenceType[]
+  DistributionReferenceType.Branch,
+  DistributionReferenceType.Tag,
+  DistributionReferenceType.Commit,
+] as const
 
-export const REFERENCE_TYPE_LABELS: Record<
-  DistributionBuildReferenceType,
-  string
-> = {
-  branch: 'Branch',
-  tag: 'Tag',
-  commit: 'Commit',
-}
+export const REFERENCE_TYPE_LABELS: Record<DistributionReferenceType, string> =
+  {
+    [DistributionReferenceType.Branch]: 'Branch',
+    [DistributionReferenceType.Tag]: 'Tag',
+    [DistributionReferenceType.Commit]: 'Commit',
+  }
 
-const TRIGGER_LABELS: Record<string, string> = {
-  manual: 'Manual',
-  vcs: 'Git push',
+const TRIGGER_LABELS: Record<DistributionBuildTrigger, string> = {
+  [DistributionBuildTrigger.Manual]: 'Manual',
+  [DistributionBuildTrigger.Vcs]: 'Git push',
 }
 
 const STAGE_LABELS: Record<string, string> = {
@@ -57,18 +55,18 @@ export type BuildPermissions = {
 }
 
 export type BuildSource = {
-  type: DistributionBuildReferenceType
+  type: DistributionReferenceType
   name: string
   url: string
 }
 
 export function hasRepository(
-  app: Pick<DistributionApp, 'installationId' | 'providerRepositoryId'>,
+  app: Pick<Models.DistributionApp, 'installationId' | 'providerRepositoryId'>,
 ): boolean {
   return app.installationId !== '' && app.providerRepositoryId !== ''
 }
 
-export function triggerLabel(type: string): string | null {
+export function triggerLabel(type: DistributionBuildTrigger): string | null {
   return TRIGGER_LABELS[type] ?? null
 }
 
@@ -80,20 +78,26 @@ export function shortCommit(hash: string): string {
   return hash.slice(0, COMMIT_LENGTH)
 }
 
-export function buildSource(build: DistributionBuild): BuildSource | null {
+export function buildSource(
+  build: Models.DistributionBuild,
+): BuildSource | null {
   if (build.providerTag) {
-    return { type: 'tag', name: build.providerTag, url: '' }
+    return {
+      type: DistributionReferenceType.Tag,
+      name: build.providerTag,
+      url: '',
+    }
   }
   if (build.providerBranch) {
     return {
-      type: 'branch',
+      type: DistributionReferenceType.Branch,
       name: build.providerBranch,
       url: build.providerBranchUrl,
     }
   }
   if (build.providerCommitHash) {
     return {
-      type: 'commit',
+      type: DistributionReferenceType.Commit,
       name: shortCommit(build.providerCommitHash),
       url: build.providerCommitUrl,
     }
@@ -101,18 +105,21 @@ export function buildSource(build: DistributionBuild): BuildSource | null {
   return null
 }
 
-export function buildNumber(build: DistributionBuild): string {
+export function buildNumber(build: Models.DistributionBuild): string {
   if (build.buildNumber) return build.buildNumber
   return build.versionCode > 0 ? String(build.versionCode) : ''
 }
 
-export function buildVersion(build: DistributionBuild): string {
+export function buildVersion(build: Models.DistributionBuild): string {
   const number = buildNumber(build)
   if (build.versionName && number) return `${build.versionName} (${number})`
   return build.versionName || number
 }
 
-export function buildDuration(build: DistributionBuild, now: number): number {
+export function buildDuration(
+  build: Models.DistributionBuild,
+  now: number,
+): number {
   if (build.duration > 0) return build.duration
   if (!build.startedAt) return 0
   const started = Date.parse(build.startedAt)
@@ -136,15 +143,15 @@ export function formatDuration(seconds: number): string {
 }
 
 export function retryBuildParams(
-  build: DistributionBuild,
-  target: DistributionTarget | undefined,
-): CreateDistributionBuildParams | null {
+  build: Models.DistributionBuild,
+  target: Models.DistributionTarget | undefined,
+): MethodParams<Distribution['createBuild']> | null {
   if (!build.providerCommitHash) return null
-  const manual = target?.versionStrategy === 'manual'
+  const manual = target?.versionStrategy === DistributionVersionStrategy.Manual
   return {
     appId: build.appId,
     targetId: build.targetId,
-    type: 'commit',
+    type: DistributionReferenceType.Commit,
     reference: build.providerCommitHash,
     ...(manual && build.versionCode > 0
       ? { versionCode: build.versionCode }
@@ -164,8 +171,8 @@ export function parseVersionCode(value: string): number | null {
 }
 
 export function createBlocker(
-  app: DistributionApp | undefined,
-  targets: readonly DistributionTarget[],
+  app: Models.DistributionApp | undefined,
+  targets: readonly Models.DistributionTarget[],
   { canWrite, hasRepository }: BuildPermissions,
 ): string | null {
   if (!canWrite) return NO_PERMISSION
@@ -176,7 +183,7 @@ export function createBlocker(
 }
 
 export function retryBlocker(
-  build: DistributionBuild,
+  build: Models.DistributionBuild,
   { canWrite, hasRepository }: BuildPermissions,
 ): string | null {
   if (!canWrite) return NO_PERMISSION
@@ -186,7 +193,7 @@ export function retryBlocker(
 }
 
 export function deleteBlocker(
-  build: DistributionBuild,
+  build: Models.DistributionBuild,
   { canWrite }: BuildPermissions,
 ): string | null {
   if (!canWrite) return NO_PERMISSION

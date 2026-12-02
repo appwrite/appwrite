@@ -7,6 +7,7 @@ import {
   useRouterState,
 } from '@tanstack/react-router'
 import { AlertCircle, ArrowLeft, Package, Rocket } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
 import { ServiceHeader, type Tab } from '../../shared/ServiceHeader'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { EmptyState } from '@/components/global/shared/EmptyState'
@@ -14,7 +15,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import type { DistributionApp } from '@/lib/appwrite/distribution'
 import {
   canPublishDistributionApp,
   canWriteDistributionApp,
@@ -39,6 +39,7 @@ const APP_TABS = [
   'releases',
   'artifacts',
   'targets',
+  'listings',
   'settings',
   'variables',
 ] as const
@@ -50,7 +51,7 @@ function isAppTab(segment: string | undefined): segment is AppTabId {
 }
 
 export type LayoutInitialData = {
-  app: DistributionApp
+  app: Models.DistributionApp
 }
 
 type LayoutProps = {
@@ -137,6 +138,12 @@ export function Layout({ initialData }: LayoutProps = {}) {
         id: 'targets',
         label: t('Targets'),
         to: '/projects/$projectId/distribution/$appId/targets',
+        params,
+      },
+      {
+        id: 'listings',
+        label: t('Listings'),
+        to: '/projects/$projectId/distribution/$appId/listings',
         params,
       },
       ...(showSettings

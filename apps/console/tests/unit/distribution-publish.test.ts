@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { DistributionCheckIssue } from '@/lib/appwrite/distribution'
+import { DistributionCheckSeverity, type Models } from '@appwrite.io/console'
 import {
   artifactVersion,
   checkKey,
@@ -17,9 +17,14 @@ import {
   type TargetSource,
 } from '@/lib/distribution/publish'
 
-function issue(severity: 'error' | 'warning'): DistributionCheckIssue {
+function issue(
+  severity: DistributionCheckSeverity,
+): Models.DistributionCheckIssue {
   return {
-    code: severity === 'error' ? 'signing_missing' : 'store_review_in_progress',
+    code:
+      severity === DistributionCheckSeverity.Error
+        ? 'signing_missing'
+        : 'store_review_in_progress',
     severity,
     platform: 'ios',
     field: '',
@@ -29,7 +34,7 @@ function issue(severity: 'error' | 'warning'): DistributionCheckIssue {
   }
 }
 
-function done(...severities: ('error' | 'warning')[]): TargetCheck {
+function done(...severities: DistributionCheckSeverity[]): TargetCheck {
   const issues = severities.map(issue)
   return {
     status: 'done',
@@ -71,11 +76,21 @@ describe('targetsState', () => {
 
   test('blocks on error issues and allows warnings', () => {
     const checks = {
-      [checkKey('ios', 'testflight')]: done('warning'),
-      [checkKey('android', 'internal')]: done('error', 'warning'),
+      [checkKey('ios', 'testflight')]: done(DistributionCheckSeverity.Warning),
+      [checkKey('android', 'internal')]: done(
+        DistributionCheckSeverity.Error,
+        DistributionCheckSeverity.Warning,
+      ),
     }
     expect(targetsState([IOS, ANDROID], checks)).toBe('blocked')
     expect(targetsState([IOS], checks)).toBe('ready')
+  })
+
+  test('is ready when the check omits its issues', () => {
+    const check: TargetCheck = { status: 'done', check: { ready: true } }
+    expect(
+      targetsState([IOS], { [checkKey('ios', 'testflight')]: check }),
+    ).toBe('ready')
   })
 })
 
