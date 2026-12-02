@@ -451,7 +451,7 @@ trait TransfersBase
         $this->assertSame(409, $response['headers']['status-code']);
         $this->assertSame(Exception::TRANSFER_ALREADY_ACCEPTED, $response['body']['type']);
 
-        // Its link still answers, as accepted, and names the recipient only to the recipient
+        // Its link still answers, as accepted, and names the recipient only to its members
         $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $claimer['headers'], ['secret' => $secret]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('accepted', $response['body']['status']);
@@ -459,6 +459,24 @@ trait TransfersBase
         $this->assertSame($claimer['teamId'], $response['body']['recipientId']);
         $this->assertSame('Transfer Claimer', $response['body']['recipientName']);
         $this->assertSame('', $response['body']['secret']);
+
+        // A member of the claiming organization sees where it went from any of their organizations
+        $elsewhere = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], ['cookie' => $claimer['headers']['cookie']]), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Claimer Elsewhere',
+        ]);
+        $this->assertSame(200, $elsewhere['headers']['status-code']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, array_merge($claimer['headers'], [
+            'x-appwrite-organization' => $elsewhere['body']['$id'],
+        ]), ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame($claimer['teamId'], $response['body']['recipientId']);
+        $this->assertSame('Transfer Claimer', $response['body']['recipientName']);
 
         $bystander = $this->createTeamFixture(array_merge([
             'content-type' => 'application/json',

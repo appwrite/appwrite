@@ -12,6 +12,7 @@ use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
@@ -112,8 +113,14 @@ class Get extends Action
 
         $this->present($transfer, $project, $organizations);
 
-        // Whoever else holds the link learns it was used, not who claimed it
-        if ($accepted && !$isSender && $transfer->getAttribute('recipientInternalId') !== $team->getSequence()) {
+        // Whoever else holds the link learns it was used, not who claimed it; members of the claiming organization see it
+        $isRecipientMember = $accepted && !$authorization->skip(fn () => $dbForPlatform->findOne('memberships', [
+            Query::equal('teamInternalId', [$transfer->getAttribute('recipientInternalId')]),
+            Query::equal('userInternalId', [$targetUser->getSequence() ?? '']),
+            Query::equal('confirm', [true]),
+        ]))->isEmpty();
+
+        if ($accepted && !$isSender && !$isRecipientMember) {
             $transfer
                 ->setAttribute('recipientId', '')
                 ->setAttribute('recipientName', '');

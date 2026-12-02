@@ -114,20 +114,15 @@ export function ClaimProjectTransfer({
     (check) => check.organization.$id === teamId,
   )
 
-  const previewQuery = (organizationId: string) => ({
-    queryKey: ['projectTransferPreview', transferId, organizationId],
-    queryFn: () =>
-      sdk.forConsole.organization(organizationId).getProjectTransfer({
-        transferId,
-        secret,
-      }) as Promise<TransferPreview>,
-    retry: false,
-  })
-
   // The preview runs as the selected organization, so it reports whether that organization may claim it
   const preview = useQuery({
-    ...previewQuery(teamId),
+    queryKey: ['projectTransferPreview', transferId, teamId],
+    queryFn: () =>
+      sdk.forConsole
+        .organization(teamId)
+        .getProjectTransfer({ transferId, secret }) as Promise<TransferPreview>,
     enabled: hasLink && teamId !== '',
+    retry: false,
     // Keeps the details while the recipient is selected, so the picker doesn't flicker
     placeholderData: keepPreviousData,
   })
@@ -191,31 +186,8 @@ export function ClaimProjectTransfer({
     !organizationsLoading &&
     !isRecipientMember
 
-  // An accepted transfer names its recipient only to the recipient, so ask as each of the user's other organizations
-  const acceptedPreviews = useQueries({
-    queries:
-      isAccepted && recipientId === ''
-        ? organizations
-            .filter((organization) => organization.$id !== teamId)
-            .map((organization) => previewQuery(organization.$id))
-        : [],
-  })
-  const claimedIntoId =
-    recipientId ||
-    acceptedPreviews.find((query) => query.data?.recipientId)?.data
-      ?.recipientId ||
-    ''
-  const claimedInto = acceptedPreviews.find(
-    (query) => query.data?.recipientId === claimedIntoId,
-  )?.data
-  const isClaimedHere =
-    claimedIntoId !== '' &&
-    organizations.some((organization) => organization.$id === claimedIntoId)
-  const claimedIntoName =
-    (recipientId !== '' ? preview.data?.recipientName : undefined) ??
-    claimedInto?.recipientName ??
-    ''
-  const checkingClaim = acceptedPreviews.some((query) => query.isPending)
+  // An accepted transfer names its recipient only to members of the organization that claimed it
+  const isClaimedHere = isAccepted && recipientId !== '' && isRecipientMember
 
   const pickedId = pickTransferOrganization(transferOrganizations, teamId)
 
@@ -366,7 +338,7 @@ export function ClaimProjectTransfer({
                     </span>{' '}
                     {t('was claimed into')}{' '}
                     <span className="text-foreground font-medium break-words">
-                      {claimedIntoName || claimedIntoId}
+                      {preview.data?.recipientName || recipientId}
                     </span>{' '}
                     {preview.data && <DateTooltip date={preview.data.expire} />}
                     . {t('Claim links work once.')}
@@ -416,7 +388,6 @@ export function ClaimProjectTransfer({
                 <Button
                   variant="brandCta"
                   className="w-full"
-                  disabled={checkingClaim}
                   onClick={() => void switchAccount()}
                 >
                   {t('Use a different account')}
