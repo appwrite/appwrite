@@ -53,6 +53,16 @@ function getInitLockedDayActivityPool(day: number): string[] {
   return LOCKED_DAY_ACTIVITY_TEMPLATES.map((template) => template(day))
 }
 
+/** A named day ("One more thing") is awaited by its name, not its number. */
+export function getInitNamedDayWaitingActivities(label: string): string[] {
+  const name = label.toLowerCase()
+  return [
+    `Waiting for ${name}`,
+    `Curious about ${name}`,
+    `Counting down to ${name}`,
+  ]
+}
+
 export function getAllInitWaitingActivities(maxDay = 5): string[] {
   const activities = new Set<string>(INIT_PRE_EVENT_HYPE_ACTIVITIES)
 
@@ -100,7 +110,7 @@ export function buildInitPreEventBaselineActivity(seed: string): string {
 
 export function buildInitWaitingForDayActivity(
   day: number,
-  options?: { currentDay?: number; seed?: string },
+  options?: { currentDay?: number; seed?: string; label?: string },
 ): string {
   const currentDay = options?.currentDay ?? day
   const seed = options?.seed ?? `waiting:${day}`
@@ -109,39 +119,64 @@ export function buildInitWaitingForDayActivity(
     return pickInitPresenceActivity(INIT_PRE_EVENT_HYPE_ACTIVITIES, seed)
   }
 
-  return pickInitPresenceActivity(getInitLockedDayActivityPool(day), seed)
+  return pickInitPresenceActivity(
+    options?.label
+      ? getInitNamedDayWaitingActivities(options.label)
+      : getInitLockedDayActivityPool(day),
+    seed,
+  )
 }
 
-export function buildInitViewingDayActivity(day: number, title?: string): string {
-  if (title) return `Viewing Day ${day}: ${title}`
-  return `Viewing day ${day}`
+export function buildInitViewingDayActivity(
+  day: number,
+  title?: string,
+  label?: string,
+): string {
+  if (title) return `Viewing ${label ?? `Day ${day}`}: ${title}`
+  return `Viewing ${label?.toLowerCase() ?? `day ${day}`}`
 }
 
 export function buildInitReadingDayActivity(
   day: number,
-  options?: { locked?: boolean; title?: string; currentDay?: number; seed?: string },
+  options?: {
+    locked?: boolean
+    title?: string
+    label?: string
+    currentDay?: number
+    seed?: string
+  },
 ): string {
   if (options?.locked) {
     return buildInitWaitingForDayActivity(day, {
       currentDay: options.currentDay,
       seed: options.seed,
+      label: options.label,
     })
   }
-  if (options?.title) return `Reading Day ${day}: ${options.title}`
-  return `Reading day ${day}`
+  if (options?.title) {
+    return `Reading ${options.label ?? `Day ${day}`}: ${options.title}`
+  }
+  return `Reading ${options?.label?.toLowerCase() ?? `day ${day}`}`
 }
 
 export function buildInitPreviewingDayActivity(
   day: number,
-  options: { locked: boolean; title?: string; currentDay?: number; seed?: string },
+  options: {
+    locked: boolean
+    title?: string
+    label?: string
+    currentDay?: number
+    seed?: string
+  },
 ): string {
   if (options.locked) {
     return buildInitWaitingForDayActivity(day, {
       currentDay: options.currentDay,
       seed: options.seed,
+      label: options.label,
     })
   }
-  return buildInitViewingDayActivity(day, options.title)
+  return buildInitViewingDayActivity(day, options.title, options.label)
 }
 
 export function buildInitViewingTicketActivity(): string {

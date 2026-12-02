@@ -40,10 +40,18 @@ describe('Init org promo banner', () => {
     expect(banner?.badgeLabel).toBe('Live')
   })
 
-  test('switches to the recap after the last launch day', () => {
+  test('names "One more thing" instead of day 6', () => {
+    const banner = init5Banner(6)
+    expect(banner?.phase).toBe('during')
+    expect(banner?.day).toBe(6)
+    expect(banner?.dayLabel).toBe('One more thing')
+    expect(banner?.message).toBe("What's next for TablesDB")
+  })
+
+  test('switches to the recap after One more thing', () => {
     const banner = getInitOrgPromoBannerContent({
       now: new Date('2026-12-06T12:00:00Z'),
-      currentDay: 6,
+      currentDay: 7,
       activeEventId: INIT_5,
     })
     expect(banner?.phase).toBe('after')
@@ -54,6 +62,10 @@ describe('Init org promo banner', () => {
   })
 
   test('shows the recap when "after the event" is picked before the dates', () => {
-    expect(init5Banner(6)?.phase).toBe('after')
+    expect(init5Banner(7)?.phase).toBe('after')
+  })
+
+  test('hides the banner a day after the recap starts', () => {
+    expect(init5Banner(8)).toBeNull()
   })
 })

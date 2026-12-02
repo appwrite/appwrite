@@ -26,15 +26,13 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists alerts, Videos and Reviews', () => {
+  test('lists alerts and Reviews', () => {
     expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
       'alerts',
-      'videos',
       'reviews',
     ])
     expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Videos')
-    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Reviews')
+    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Reviews')
     for (const experiment of EXPERIMENTS) {
       expect(experiment.description.length).toBeGreaterThan(0)
     }
@@ -91,10 +89,15 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Videos is off in every profile until the experiment turns it on', () => {
-    for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.videos).toBe(false)
-    }
+  test('Appwrite Videos is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(false)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'videos',
+      ),
+    ).toBe(false)
   })
 
   test('Reviews is off in every profile until the experiment turns it on', () => {

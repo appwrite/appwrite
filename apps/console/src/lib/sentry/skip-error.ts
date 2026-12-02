@@ -12,9 +12,19 @@ function getErrorCode(error: unknown): number | undefined {
   return withCode.code ?? withCode.status
 }
 
+/** Link scanners (Outlook SafeLinks and similar) reject with this string while crawling public pages. */
+function isLinkScannerError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : error
+  return (
+    typeof message === 'string' &&
+    message.startsWith('Object Not Found Matching Id:')
+  )
+}
+
 /** Errors we intentionally do not send to Sentry (auth redirects, deploy churn, etc.). */
 export function shouldSkipSentryError(error: unknown): boolean {
   if (getErrorCode(error) === 401) return true
+  if (isLinkScannerError(error)) return true
   if (isStaleChunkLoadError(error)) return true
   if (isIndexedDBMutationError(error)) return true
   if (isWebGLContextError(error)) return true
