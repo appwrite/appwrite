@@ -71,6 +71,13 @@ class Deletes extends Action
 
     private const DEPLOYMENT_BATCH_SIZE = 50; // Deployments carry build logs, a default batch of full rows exceeds the worker memory limit
 
+    /**
+     * How long a review may stay queued or processing without a report before maintenance fails
+     * it. A review takes minutes; one this old was lost by the review service, whose worker died
+     * under it on every delivery the queue allowed.
+     */
+    private const REVIEW_STUCK_RETENTION_SECONDS = 12 * 60 * 60; // 12 hours
+
     public static function getName(): string
     {
         return 'deletes';
@@ -452,6 +459,7 @@ class Deletes extends Action
                 $this->updateProcessingMigrations($project, $getProjectDB);
                 $this->abortStaleRenditions($project, $getProjectDB, $telemetry);
                 $this->abortStaleCaptions($project, $getProjectDB, $telemetry);
+                $this->failStaleReviews($project, $getProjectDB, $publisherForUsage);
                 break;
             case DELETE_TYPE_REPORT:
                 $this->deleteReport($dbForPlatform, $project, $document);
@@ -3234,5 +3242,90 @@ class Deletes extends Action
                 metrics: $usage->getMetrics(),
             ));
         }
+    }
+
+    /**
+     * Fail reviews the review service never finished. A worker that dies under a review on every
+     * delivery leaves its message dead-lettered by the queue and the review queued or processing
+     * for good. Failed reviews are not billed, so this only ends them; they count as failed
+     * like any other.
+     */
+    private function failStaleReviews(Document $project, callable $getProjectDB, UsagePublisher $publisherForUsage): void
+    {
+        if ($project->getId() === 'console') {
+            return;
+        }
+
+        Console::info('Fail stale reviews');
+
+        /** @var Database $dbForProject */
+        $dbForProject = $getProjectDB($project);
+
+        $date = DateTime::addSeconds(new \DateTime(), -self::REVIEW_STUCK_RETENTION_SECONDS);
+        $reason = 'The review did not finish within ' . (self::REVIEW_STUCK_RETENTION_SECONDS / 3600) . ' hours.';
+
+        $queries = [
+            Query::select([...$this->selects, 'repositoryId', 'repositoryInternalId']),
+            Query::equal('status', ['queued', 'processing']),
+            Query::lessThan('$updatedAt', $date),
+        ];
+
+        /** @var array<string, array{internalId: string, count: int}> $failed by repository */
+        $failed = [];
+
+        $sweep = function (Document $review) use ($dbForProject, $project, $date, $reason, &$failed) {
+            try {
+                // Re-read under a row lock: a report that landed after the list query wins.
+                $ended = $dbForProject->withTransaction(function () use ($dbForProject, $review, $date, $reason): bool {
+                    $current = $dbForProject->getDocument('reviews', $review->getId(), forUpdate: true);
+                    if (
+                        !\in_array($current->getAttribute('status'), ['queued', 'processing'], true)
+                        || \strtotime((string) $current->getUpdatedAt()) >= \strtotime($date)
+                    ) {
+                        return false;
+                    }
+
+                    $dbForProject->updateDocument('reviews', $review->getId(), new Document([
+                        'status' => 'failed',
+                        'reason' => $reason,
+                        'completedAt' => DateTime::now(),
+                    ]));
+
+                    return true;
+                });
+            } catch (Throwable $th) {
+                Console::error("Failed to fail stale review {$review->getId()} for project {$project->getId()}: " . $th->getMessage());
+
+                return;
+            }
+
+            if (!$ended) {
+                return;
+            }
+
+            Console::info("Failed stale review {$review->getId()} for project {$project->getId()}");
+
+            $repositoryId = $review->getAttribute('repositoryId', '');
+            $failed[$repositoryId] ??= ['internalId' => $review->getAttribute('repositoryInternalId', ''), 'count' => 0];
+            $failed[$repositoryId]['count']++;
+        };
+
+        $this->listByGroup('reviews', $queries, $dbForProject, $sweep);
+
+        foreach ($failed as $repositoryId => $repository) {
+            $usage = (new UsageContext())
+                ->setService('reviews')
+                ->setResource('repository')
+                ->setResourceId($repositoryId)
+                ->setResourceInternalId($repository['internalId'])
+                ->addMetric(METRIC_REVIEWS_FAILED, $repository['count']);
+
+            $publisherForUsage->enqueue(new Usage(
+                project: $project,
+                metrics: $usage->getMetrics(),
+            ));
+        }
+
+        Span::add('reviews.stale.failed', \array_sum(\array_column($failed, 'count')));
     }
 }

@@ -3,7 +3,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
-  clearConsoleAccountCache,
   fetchAccountIdentities,
   syncConsoleAccountAfterMutation,
   useAccountIdentities,
@@ -21,7 +20,6 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog'
 import {
   Table,
@@ -69,6 +67,7 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
 import { ClaimToUnlock } from '@/components/global/shared/ClaimToUnlock'
+import { DeleteAccount } from './_components/DeleteAccount'
 
 // Dependencies for query invalidation
 const Dependencies = {
@@ -1827,30 +1826,7 @@ function CopyButton({ text }: { text: string }) {
 export function DeleteAccountSection() {
   const t = useT()
   const { account } = useAuth()
-  const queryClient = useQueryClient()
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const deleteAccountMutation = useMutation({
-    mutationFn: async () => {
-      return await sdk.forConsole.account.delete()
-    },
-    onSuccess: () => {
-      clearConsoleAccountCache()
-      queryClient.removeQueries({ queryKey: Dependencies.ACCOUNT })
-      toast.success(t('Account was deleted'))
-      // User will be logged out by backend
-      window.location.href = '/sign-in'
-    },
-    onError: (error: Error) => {
-      setError(error.message || t('Failed to delete account'))
-    },
-  })
-
-  const handleDelete = () => {
-    setError(null)
-    deleteAccountMutation.mutate()
-  }
 
   return (
     <>
@@ -1892,81 +1868,20 @@ export function DeleteAccountSection() {
         </div>
 
         <div className="px-6 py-4 border-t border-red-500/20 bg-red-500/5">
-          <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-            <DialogTrigger asChild>
-              <Button
-                variant="destructive"
-                size="sm"
-                className="h-9 text-[13px]"
-              >
-                {t('Delete account')}
-              </Button>
-            </DialogTrigger>
-            <DialogContent className="sm:max-w-md p-0">
-              <DialogHeader className="px-6 pt-6 text-start">
-                <DialogTitle>{t('Delete account')}</DialogTitle>
-                <DialogDescription className="text-[13px] mt-2">
-                  {t(
-                    'Are you sure you want to delete your account? This action cannot be undone.',
-                  )}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="border-t border-border" />
-              <div className="px-6 pb-4 pt-0">
-                {account && (
-                  <div className="rounded-lg border border-border bg-muted/50 p-3 mb-4 mt-2">
-                    <div className="flex items-center gap-3">
-                      <PhotoAvatar
-                        userId={account.$id}
-                        name={account.name || account.email || t('User')}
-                        isCurrentUser
-                        size="sm"
-                      />
-                      <div>
-                        <p className="text-[13px] font-medium text-foreground">
-                          {account.name || t('User')}
-                        </p>
-                        {account.email && (
-                          <p className="text-[11px] text-muted-foreground">
-                            {account.email}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-                {error && (
-                  <div className="rounded-md bg-destructive/10 border border-destructive/20 p-3 mb-4">
-                    <p className="text-[13px] text-destructive">{error}</p>
-                  </div>
-                )}
-              </div>
-              <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-9 text-[13px]"
-                  onClick={() => {
-                    setDeleteDialogOpen(false)
-                    setError(null)
-                  }}
-                >
-                  {t('Cancel')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  size="sm"
-                  className="h-9 text-[13px]"
-                  disabled={deleteAccountMutation.isPending}
-                  onClick={handleDelete}
-                >
-                  {t('Delete account')}
-                </Button>
-              </div>
-            </DialogContent>
-          </Dialog>
+          <Button
+            variant="destructive"
+            size="sm"
+            className="h-9 text-[13px]"
+            onClick={() => setDeleteDialogOpen(true)}
+          >
+            {t('Delete account')}
+          </Button>
         </div>
       </div>
+      <DeleteAccount
+        open={deleteDialogOpen}
+        onOpenChange={setDeleteDialogOpen}
+      />
     </>
   )
 }

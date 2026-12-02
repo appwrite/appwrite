@@ -146,6 +146,14 @@ class Create extends Action
             'expire' => $expire,
         ])));
 
+        // A claim marks its transfer by expiring it as it was created (see isAccepted()), so a link that lapsed
+        // before it was saved would read as claimed
+        if (DateTime::formatTz($transfer->getAttribute('expire')) <= DateTime::formatTz($transfer->getCreatedAt())) {
+            $authorization->skip(fn () => $dbForPlatform->deleteDocument('transfers', $transfer->getId()));
+
+            throw new Exception(Exception::TRANSFER_EXPIRED);
+        }
+
         $this->present($transfer, $project, \array_filter([
             $team->getSequence() => $team,
             $recipient->getSequence() => $recipient,

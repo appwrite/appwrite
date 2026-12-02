@@ -1,13 +1,12 @@
 //! JWT verification: the signature checks and the verifier of registered claims.
 
-use hmac::{Hmac, Mac};
 use php_std::json::{self, Flags};
 use php_std::value::{Number, compare_numbers, numeric_str};
 use php_std::{Array, ArrayKey, Str, Value};
 use sha2::{Digest, Sha256};
 
 use super::key::{self, Public, Rsa};
-use super::{Claim, Header, base64url_decode};
+use super::{Claim, Header, Hs256, base64url_decode, hs256};
 use crate::Error;
 use crate::hash::hash_equals;
 use crate::options::to_long;
@@ -44,28 +43,6 @@ pub trait SignatureCheck {
     fn verify_signature(&self, input: &[u8], signature: &[u8]) -> Result<bool, Error>;
 }
 
-/// Checks HS256 signatures with a shared secret.
-///
-/// PHP: `Utopia\Auth\Verifiers\Symmetric`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hs256 {
-    secret: Vec<u8>,
-}
-
-impl Hs256 {
-    /// A check with `secret`.
-    ///
-    /// Fails with [`Error::Exception`] when the secret is empty or `"0"`.
-    ///
-    /// PHP: `new Verifiers\Symmetric($secret)`.
-    pub fn new(secret: &[u8]) -> Result<Self, Error> {
-        if secret.is_empty() || secret == b"0" {
-            return Err(Error::Exception("A signing secret is required".into()));
-        }
-        Ok(Self { secret: secret.to_vec() })
-    }
-}
-
 impl SignatureCheck for Hs256 {
     /// Always `HS256`.
     fn algorithm(&self) -> &str {
@@ -74,9 +51,7 @@ impl SignatureCheck for Hs256 {
 
     /// Whether `signature` is the HMAC-SHA256 of `input`, compared in constant time.
     fn verify_signature(&self, input: &[u8], signature: &[u8]) -> Result<bool, Error> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).expect("HMAC takes any key length");
-        mac.update(input);
-        Ok(hash_equals(&mac.finalize().into_bytes(), signature))
+        Ok(hash_equals(&hs256(self.secret(), input), signature))
     }
 }
 
