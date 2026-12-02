@@ -441,7 +441,7 @@ export function SdkPath({
               <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <code
                 dir="ltr"
-                className="min-w-0 flex-1 truncate font-mono text-[13px] text-[var(--brand-cta)]"
+                className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground"
               >
                 {revealed ? secret : maskSecret(secret)}
               </code>

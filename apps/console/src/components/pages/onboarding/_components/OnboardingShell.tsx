@@ -74,11 +74,8 @@ function StepBadge({ badge }: { badge: OnboardingStepBadge }) {
   return (
     <span
       className={cn(
-        'shrink-0 rounded-md border px-2 py-1',
+        'shrink-0 rounded-md border border-border bg-muted/60 px-2 py-1 text-muted-foreground',
         ONBOARDING_MONO_LABEL_CLASS,
-        badge === 'final'
-          ? 'border-[color-mix(in_oklch,var(--brand-cta)_45%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)] text-[var(--brand-cta)]'
-          : 'border-border bg-muted/60 text-muted-foreground',
       )}
     >
       {badge === 'final' ? t('Final step') : t('Optional')}
