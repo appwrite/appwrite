@@ -294,7 +294,7 @@ extern "C" fn to_array(ex: &mut ExecuteData, retval: &mut Zval) {
 /// `string $value`.
 const VALUE_PARAM: &[leaf::Param] = &[("value", MAY_BE_STRING, None)];
 
-/// The methods, in `UserAgent.php`'s order. A return of 0 is a class, set by [`register_class`].
+/// The methods, in `UserAgent.php`'s order. A return of `CLASS` is a class, set by [`register_class`].
 const METHODS: &[Method] = &[
     Method { name: "__construct", handler: construct, flags: PRIVATE, params: VALUE_PARAM, returns: 0 },
     Method { name: "parse", handler: parse, flags: PUBLIC_STATIC, params: VALUE_PARAM, returns: CLASS },
