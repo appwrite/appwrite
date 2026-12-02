@@ -104,6 +104,8 @@ type UsageTimeSeriesChartCardProps = {
   chartGradientId: string
   total: number
   changePercent: number
+  /** What `changePercent` compares against. */
+  changeComparison?: string
   chartPoints: { date: string; day: Date; total: number }[]
   isLoading: boolean
   isRefreshing?: boolean
@@ -143,6 +145,7 @@ export function UsageTimeSeriesChartCard({
   chartGradientId,
   total,
   changePercent,
+  changeComparison = 'vs previous period',
   chartPoints,
   isLoading,
   isRefreshing = false,
@@ -275,14 +278,14 @@ export function UsageTimeSeriesChartCard({
                         changePercent === 0 && 'text-muted-foreground',
                       )}
                     >
-                      {changeLabel} {t('vs previous period')}
+                      {changeLabel} {t(changeComparison)}
                     </span>
                   ) : (
                     <span
                       className="invisible text-[12px] font-medium tabular-nums"
                       aria-hidden
                     >
-                      0% {t('vs previous period')}
+                      0% {t(changeComparison)}
                     </span>
                   )}
                 </>

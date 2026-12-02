@@ -14,15 +14,6 @@ import type { Models } from '@appwrite.io/console'
 
 export type ProductNavCategoryId = 'build' | 'deploy' | 'observe' | 'protect'
 
-/** SDK method keys tracked for registering an app platform. */
-export const ONBOARDING_PLATFORM_SDK_KEYS = [
-  'project.createWebPlatform',
-  'project.createAndroidPlatform',
-  'project.createApplePlatform',
-  'project.createWindowsPlatform',
-  'project.createLinuxPlatform',
-] as const
-
 /** SDK method keys tracked for creating a database (any DB API). */
 export const ONBOARDING_DATABASE_SDK_KEYS = [
   'tablesDB.create',
@@ -146,7 +137,7 @@ export interface OnboardingSubStepDef {
 export type OnboardingConnectDialogTab = 'cli' | 'mcp'
 
 export interface OnboardingConnectStepDef {
-  id: 'app' | 'apiKey' | 'cli' | 'mcp'
+  id: 'apiKey' | 'cli' | 'mcp'
   label: string
   hint: string
   cta: string
@@ -196,16 +187,6 @@ export const ONBOARDING_CONNECT: OnboardingConnectStepDef[] = [
       'Done when `mcp.install` is completed (first successful MCP API request) or skipped.',
     sdkKeys: ['mcp.install'],
     gatesProductSections: false,
-  },
-  {
-    id: 'app',
-    label: 'Register your app platform',
-    hint: "Map your app's hostname or bundle ID so the SDK can reach this project.",
-    cta: 'Add platform',
-    ctaDone: 'Manage apps',
-    to: '/projects/$projectId/apps',
-    debug: `Done when any of: ${ONBOARDING_PLATFORM_SDK_KEYS.join(', ')}.`,
-    sdkKeys: ONBOARDING_PLATFORM_SDK_KEYS,
   },
   {
     id: 'apiKey',
@@ -729,7 +710,7 @@ export type OnboardingProductBreakdownRow = {
 }
 
 /**
- * Per-product progress: Connect (platform + API key) plus each product group
+ * Per-product progress: Connect (MCP, API key, CLI) plus each product group
  * shown in `categories`, using the same tracked-step rules as
  * {@link computeOnboardingProgress}.
  */

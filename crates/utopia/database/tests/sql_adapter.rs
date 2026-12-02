@@ -10,7 +10,7 @@ use utopia_database::event::Event;
 use utopia_database::hook::Transform;
 
 async fn sqlite() -> Sql {
-    let adapter = Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await.unwrap();
+    let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await.unwrap();
     adapter.set_database("db");
     adapter.set_namespace("ns");
     adapter
@@ -68,13 +68,14 @@ async fn statements_carry_metadata_comments() {
 
 /// The compat servers: (engine, DSN).
 const SERVERS: [(Engine, &str); 3] = [
-    (Engine::Postgres, "pgsql:host=localhost;port=16432;dbname=root"),
-    (Engine::MariaDb, "mysql:host=localhost;port=16306;charset=utf8mb4"),
-    (Engine::MySql, "mysql:host=localhost;port=16307;charset=utf8mb4"),
+    (Engine::Postgres, "postgres://root@localhost:16432/root"),
+    (Engine::MariaDb, "mysql://root@localhost:16306"),
+    (Engine::MySql, "mysql://root@localhost:16307"),
 ];
 
-async fn server(engine: Engine, dsn: &str) -> Option<Sql> {
-    match Sql::connect(engine, dsn, Some("root"), Some("password")).await {
+async fn server(engine: Engine, url: &str) -> Option<Sql> {
+    let config = utopia_database::adapter::sql::driver::Config::from_url(url).unwrap().password("password");
+    match Sql::connect(engine, config).await {
         Ok(adapter) => Some(adapter),
         Err(e) => {
             eprintln!("skipping {engine:?}: {}", e.message());
@@ -85,8 +86,8 @@ async fn server(engine: Engine, dsn: &str) -> Option<Sql> {
 
 #[utopia_async::test]
 async fn servers_create_rename_and_delete_databases() {
-    for (engine, dsn) in SERVERS {
-        let Some(adapter) = server(engine, dsn).await else { continue };
+    for (engine, url) in SERVERS {
+        let Some(adapter) = server(engine, url).await else { continue };
         let name = format!("l3a_db_{}", std::process::id());
         let renamed = format!("{name}_r");
         let _ = adapter.delete(&name).await;
@@ -107,8 +108,8 @@ async fn servers_create_rename_and_delete_databases() {
 
 #[utopia_async::test]
 async fn servers_nest_transactions() {
-    for (engine, dsn) in SERVERS {
-        let Some(adapter) = server(engine, dsn).await else { continue };
+    for (engine, url) in SERVERS {
+        let Some(adapter) = server(engine, url).await else { continue };
         let value = with_transaction(&adapter, || async {
             assert!(adapter.in_transaction());
             let inner: utopia_database::Result<i64> =
@@ -120,6 +121,46 @@ async fn servers_nest_transactions() {
         .unwrap();
         assert_eq!(value, 3, "{engine:?}");
         assert!(!adapter.in_transaction());
-        assert!(!adapter.pdo().lock().await.in_transaction(), "{engine:?}");
+        assert!(!adapter.driver_connection().lock().await.in_transaction(), "{engine:?}");
+    }
+}
+
+/// A statement that loses its connection outside a transaction reconnects
+/// and runs again; inside one, it fails, and the connection refuses every
+/// statement until the caller rolls the lost transaction back
+/// (`Utopia\Database\PDO`).
+#[utopia_async::test]
+async fn servers_recover_a_lost_connection() {
+    use utopia_database::adapter::sql::driver::{Config, Connection, LOST_TRANSACTION};
+    for (engine, url) in SERVERS {
+        let config = Config::from_url(url).unwrap().password("password");
+        let Ok(mut victim) = Connection::connect(config.clone()).await else { continue };
+        let mut killer = Connection::connect(config).await.unwrap();
+        let mut lose = async |victim: &mut Connection| {
+            let id = if engine == Engine::Postgres { "SELECT pg_backend_pid()" } else { "SELECT CONNECTION_ID()" };
+            let rows = victim.query(id, &[]).await.unwrap();
+            let id = utopia_database::value::to_text(&rows.rows[0][0]);
+            let kill = if engine == Engine::Postgres {
+                format!("SELECT pg_terminate_backend({id})")
+            } else {
+                format!("KILL {id}")
+            };
+            killer.batch(&kill).await.unwrap();
+        };
+
+        lose(&mut victim).await;
+        let rows = victim.query("SELECT 1 AS one", &[]).await.unwrap();
+        assert_eq!(utopia_database::value::to_text(&rows.rows[0][0]), "1", "{engine:?}");
+
+        victim.begin().await.unwrap();
+        lose(&mut victim).await;
+        let lost = victim.query("SELECT 1 AS one", &[]).await.unwrap_err();
+        assert!(utopia_database::connection::is_lost(&lost), "{engine:?}: {}", lost.message());
+        assert!(victim.in_transaction(), "{engine:?}");
+        let refused = victim.query("SELECT 1 AS one", &[]).await.unwrap_err();
+        assert_eq!(refused.message(), LOST_TRANSACTION, "{engine:?}");
+        victim.rollback().await.unwrap();
+        assert!(!victim.in_transaction(), "{engine:?}");
+        assert!(victim.query("SELECT 1 AS one", &[]).await.is_ok(), "{engine:?}");
     }
 }
