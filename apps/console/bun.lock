@@ -135,18 +135,10 @@
     },
   },
   "overrides": {
-    "@tanstack/react-store": "^0.11.2",
-    "@tanstack/store": "^0.11.2",
     "dompurify": "^3.4.17",
     "glob": "^14.0.6",
-    "ip-address": "^10.7.4",
-    "react": "19.1.1",
-    "react-dom": "19.1.1",
-    "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11",
     "sharp": "^0.35.5",
     "tar": "^8.0.2",
-    "use-sync-external-store": "^1.6.0",
   },
   "packages": {
     "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@35067b8f0497535992f152e6a3fc58c6f15ced7f", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.16.1" } }, "sha512-u8EF/MkGke889X0z2sWdSQ8gof4Cg5OV3UYrcPYgNq2nK9DUk2PwJHtzKF2jd0wfzPB3H4h+cGFPtZ97/WbbAg=="],

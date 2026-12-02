@@ -148,17 +148,9 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "react": "19.1.1",
-    "react-dom": "19.1.1",
-    "use-sync-external-store": "^1.6.0",
-    "@tanstack/react-store": "^0.11.2",
-    "@tanstack/store": "^0.11.2",
     "dompurify": "^3.4.17",
     "sharp": "^0.35.5",
     "glob": "^14.0.6",
-    "ip-address": "^10.7.4",
-    "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11",
     "tar": "^8.0.2"
   },
   "pnpm": {
