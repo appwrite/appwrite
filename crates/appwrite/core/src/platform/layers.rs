@@ -11,8 +11,66 @@ use http::Method;
 use tower::{Layer, Service};
 use utopia_http::{Request, Response};
 
-use super::hooks::{preflight, shutdown};
+use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
+
+/// In shadow mode, answers any method but `GET` and `HEAD` with a 405
+/// before anything else runs ([`crate::shadow`]); otherwise the inner
+/// service answers.
+#[derive(Clone)]
+pub(super) struct ShadowLayer {
+    state: Arc<State>,
+}
+
+impl ShadowLayer {
+    pub(super) fn new(state: Arc<State>) -> Self {
+        Self { state }
+    }
+}
+
+impl<S> Layer<S> for ShadowLayer {
+    type Service = ShadowOnly<S>;
+
+    fn layer(&self, inner: S) -> ShadowOnly<S> {
+        ShadowOnly { inner, state: self.state.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct ShadowOnly<S> {
+    inner: S,
+    state: Arc<State>,
+}
+
+impl<S> Service<Request> for ShadowOnly<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<Ready<Result<Response, Infallible>>, S::Future>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        if self.state.is_shadow() && !crate::shadow::serves(request.method()) {
+            let error = crate::Error::with_message(
+                crate::ErrorType::GeneralNotImplemented,
+                "Shadow mode serves GET and HEAD requests only.",
+            );
+            let mut response = error::error_response(&self.state, &error);
+            response.set("allow", "GET, HEAD");
+            // As [`NoCacheLayer`] marks every error: this one never reaches it.
+            response.set("cache-control", "no-cache, no-store, must-revalidate");
+            response.set("expires", "0");
+            response.set("pragma", "no-cache");
+            return Either::Left(ready(Ok(response)));
+        }
+        Either::Right(self.inner.call(request))
+    }
+}
 
 /// Answers `OPTIONS` with the CORS preflight alone; any other request goes
 /// to the inner service.

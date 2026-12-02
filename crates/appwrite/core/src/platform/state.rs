@@ -13,11 +13,12 @@ use utopia_database::adapter::sql::{Engine, Sql};
 
 use super::Hooks;
 use super::pwned::Pwned;
-use crate::config::{Config, DatabaseDsn};
+use crate::config::{Config, DatabaseDsn, RedisDsn, RedisServers};
 use crate::database::project::ProjectStore;
 use crate::database::{Connections, Databases};
 use crate::geo::Geo;
 use crate::locale::Translations;
+use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -25,13 +26,16 @@ pub struct State {
     pub databases: Databases,
     pub projects: ProjectStore,
     pub cache: Arc<Cache>,
-    /// Publishes onto the Redis queues PHP workers consume.
+    /// Publishes onto the queues the workers consume, through [`Hooks::broker`]'s broker or
+    /// CE's Redis one.
     pub publisher: crate::queue::Publisher,
-    /// Redis pub/sub for realtime fan-out (`PUBLISH realtime`).
-    pub pubsub: ConnectionManager,
+    /// Redis pub/sub for realtime fan-out (`PUBLISH realtime`); `None` for
+    /// a `none://` connection, which publishes nothing ([`State::publish`]).
+    pub pubsub: Option<ConnectionManager>,
     pub lock: crate::locking::Locking,
-    /// Redis for the abuse limits (PHP's `abuse` pool).
-    pub abuse: ConnectionManager,
+    /// Redis for the abuse limits (PHP's `timelimit` pool); `None` for a
+    /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
+    pub abuse: Option<ConnectionManager>,
     pub translations: Translations,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
@@ -40,29 +44,35 @@ pub struct State {
     /// The hostnames whose certificate this process has seen to, or found
     /// it need not (PHP's `certifiedDomains` table).
     pub certified: std::sync::Mutex<HashSet<String>>,
+    /// Shadow mode (`_APP_RUST_SHADOW=enabled`): reads only, nothing
+    /// written, published or scheduled ([`crate::shadow`]).
+    pub shadow: Option<Arc<Shadow>>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
 
+/// The connected backends a [`State`] is made of.
+pub struct Backends {
+    /// The cache's adapter, without the cache namespace
+    /// ([`State::with_backends`] applies it).
+    pub cache: Arc<dyn utopia_cache::DynAdapter>,
+    /// Redis for the abuse limits, `None` when they count nothing.
+    pub abuse: Option<ConnectionManager>,
+    /// Redis for locks.
+    pub locks: ConnectionManager,
+    /// Redis for realtime pub/sub, `None` when nothing is published.
+    pub pubsub: Option<ConnectionManager>,
+    /// Redis for the queues, `None` when they are on another broker. Unused when
+    /// [`Hooks::broker`] supplies one.
+    pub queue: Option<ConnectionManager>,
+    /// Database pools by name (`console`, `database_<name>`).
+    pub pools: HashMap<String, Connections>,
+}
+
 impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
-        // Redis: a few multiplexed connections shared by cache, queues and locks.
-        let client = utopia_cache::redis::Client::open(config.redis.url())?;
-        let mut redis = Vec::with_capacity(config.redis_connections.max(1));
-        for _ in 0..config.redis_connections.max(1) {
-            redis.push(ConnectionManager::new(client.clone()).await?);
-        }
-        // PHP's codec (app/init/registers.php): entries PHP shares are igbinary.
-        // Rust-only entries use the native codec (`Cache::save_native`).
-        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Redis::with_codec(
-            redis[0].clone(),
-            utopia_cache::Igbinary,
-        ))));
-        let pubsub = redis[redis.len() - 1].clone();
-        let publisher = crate::queue::Publisher::new(pubsub.clone());
-        let lock = crate::locking::Locking::new(redis[0].clone());
-        let abuse = redis[0].clone();
+        let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -94,6 +104,53 @@ impl State {
         let console = console.ok_or("no database configured")?;
         pools.insert("console".to_owned(), console);
 
+        let backends = Backends {
+            cache: match redis.cache {
+                Some(connection) => redis_cache(connection),
+                None => Arc::new(utopia_cache::None),
+            },
+            abuse: redis.abuse,
+            locks: redis.locks,
+            pubsub: redis.pubsub,
+            queue: redis.queue,
+            pools,
+        };
+        Self::with_backends(config, hooks, Shadow::from_env(), backends).await
+    }
+
+    /// The state over connected backends: shadow mode (when `shadow` is
+    /// given) wraps the cache adapter (under the cache namespace), the
+    /// databases and the publisher, then the static data is loaded.
+    pub async fn with_backends(
+        config: Config,
+        hooks: Arc<dyn Hooks>,
+        shadow: Option<Arc<Shadow>>,
+        backends: Backends,
+    ) -> Result<Self, BootError> {
+        let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
+        if shadow.is_some() {
+            tracing::warn!("shadow mode: serving GET and HEAD only, with every write refused");
+        }
+        let cache = match &shadow {
+            Some(shadow) => Arc::new(ReadOnlyCache::new(cache, shadow.clone())),
+            None => cache,
+        };
+        let cache = Arc::new(shared_cache(cache, &config.cache_namespace));
+        let publisher = match (hooks.broker(&config).await?, queue) {
+            (Some(broker), _) => crate::queue::Publisher::with_broker(broker),
+            (None, Some(queue)) => crate::queue::Publisher::new(queue),
+            (None, None) => {
+                let reason = format!(
+                    "{} uses '{}'; the Rust API publishes to Redis queues only",
+                    config.redis.queue.source, config.redis.queue.scheme
+                );
+                tracing::warn!("{reason}: jobs are not published");
+                crate::queue::Publisher::unavailable(reason)
+            }
+        };
+        let publisher = publisher.with_shadow(shadow.clone());
+        let lock = crate::locking::Locking::new(locks);
+
         // The email domain lists are embedded in utopia-emails: parse them
         // now rather than on the first request that needs them.
         let _ = utopia_emails::Lists::global();
@@ -103,7 +160,15 @@ impl State {
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
         Ok(Self {
-            databases: Databases::new(pools, cache.clone(), config.shared_tables.clone(), config.statement_timeout),
+            databases: Databases::new(
+                pools,
+                cache.clone(),
+                &config.platform_namespace,
+                &config.filters_path,
+                config.shared_tables.clone(),
+                config.statement_timeout,
+            )
+            .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -116,8 +181,132 @@ impl State {
             pwned,
             hooks,
             certified: std::sync::Mutex::default(),
+            shadow,
             config,
         })
+    }
+
+    /// `PUBLISH <channel> <message>` on the pub/sub connection; nothing
+    /// with a `none://` one (PHP's `PubSub\Adapter\None`).
+    pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
+        utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
+    /// Whether this process runs in shadow mode.
+    pub fn is_shadow(&self) -> bool {
+        self.shadow.is_some()
+    }
+
+    /// In shadow mode, counts and logs the side effect `what` as refused and
+    /// returns `true`: the caller skips it.
+    pub fn refuse_in_shadow(&self, kind: Blocked, what: &str) -> bool {
+        match &self.shadow {
+            Some(shadow) => {
+                shadow.block(kind, what);
+                true
+            }
+            None => false,
+        }
+    }
+}
+
+/// The cache adapter shared with PHP over `connection`. Entries PHP shares
+/// are in PHP's codec (app/init/registers.php: igbinary); one that does not
+/// decode, such as a JSON entry, is a miss. Rust-only entries use the
+/// native codec (`Cache::save_native`).
+fn redis_cache<C>(connection: C) -> Arc<dyn utopia_cache::DynAdapter>
+where
+    C: utopia_cache::redis::aio::ConnectionLike + Clone + Send + Sync + 'static,
+{
+    Arc::new(utopia_cache::Redis::with_codec(connection, utopia_cache::Igbinary))
+}
+
+/// The cache over `adapter`. A `namespace` prefixes every key, PHP's and
+/// Rust's own, as `$cache->withNamespace()` does.
+fn shared_cache(adapter: Arc<dyn utopia_cache::DynAdapter>, namespace: &str) -> Cache {
+    let cache = Cache::from_dyn(adapter);
+    if namespace.is_empty() { cache } else { cache.with_namespace(namespace) }
+}
+
+/// The Redis connection of each concern; `None` for one that is `none://`.
+struct RedisConnections {
+    cache: Option<ConnectionManager>,
+    abuse: Option<ConnectionManager>,
+    locks: ConnectionManager,
+    pubsub: Option<ConnectionManager>,
+    /// `None` when the queues are on a broker other than Redis.
+    queue: Option<ConnectionManager>,
+}
+
+impl RedisConnections {
+    /// Connects to each server once. A server that holds the cache, locks or
+    /// abuse limits and also pub/sub or the queues gets `count` multiplexed
+    /// connections: the former use the first, the latter the last (one
+    /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
+    /// variables split them).
+    ///
+    /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
+    /// no connection is opened for them.
+    async fn open(servers: &RedisServers, count: usize) -> Result<Self, BootError> {
+        for dsn in [&servers.cache, &servers.abuse, &servers.pubsub] {
+            if !dsn.is_none() {
+                redis_scheme(dsn)?;
+            }
+        }
+        redis_scheme(&servers.locks)?;
+        if servers.queue.scheme.is_empty() {
+            redis_scheme(&servers.queue)?;
+        }
+        let queue = servers.queue.is_redis().then_some(&servers.queue);
+        let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
+            .into_iter()
+            .flatten()
+            .map(RedisDsn::url)
+            .collect();
+        let last: Vec<String> =
+            [unless_none(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
+
+        let mut opened: HashMap<String, Vec<ConnectionManager>> = HashMap::new();
+        for url in first.iter().chain(&last) {
+            if opened.contains_key(url) {
+                continue;
+            }
+            let shared = first.contains(url) && last.contains(url);
+            let client = utopia_cache::redis::Client::open(url.as_str())?;
+            let mut connections = Vec::new();
+            for _ in 0..if shared { count.max(1) } else { 1 } {
+                connections.push(ConnectionManager::new(client.clone()).await?);
+            }
+            opened.insert(url.clone(), connections);
+        }
+        let pick = |dsn: &RedisDsn, last: bool| {
+            let connections = &opened[&dsn.url()];
+            connections[if last { connections.len() - 1 } else { 0 }].clone()
+        };
+        Ok(Self {
+            cache: unless_none(&servers.cache).map(|dsn| pick(dsn, false)),
+            abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
+            locks: pick(&servers.locks, false),
+            pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
+            queue: queue.map(|dsn| pick(dsn, true)),
+        })
+    }
+}
+
+/// `dsn` unless it is `none://`.
+fn unless_none(dsn: &RedisDsn) -> Option<&RedisDsn> {
+    (!dsn.is_none()).then_some(dsn)
+}
+
+/// Fails unless `dsn` is a Redis server this process can connect to.
+fn redis_scheme(dsn: &RedisDsn) -> Result<(), BootError> {
+    match dsn.scheme.as_str() {
+        _ if dsn.is_redis() => Ok(()),
+        "" => Err(format!("{} is not a valid DSN", dsn.source).into()),
+        scheme => {
+            Err(format!("{} uses '{scheme}'; the Rust API supports redis and redis-multiplexing", dsn.source).into())
+        }
     }
 }
 
@@ -193,6 +382,144 @@ mod tests {
             password: "password".to_owned(),
             database: "appwrite".to_owned(),
         }
+    }
+
+    fn redis(source: &str, scheme: &str) -> RedisDsn {
+        RedisDsn {
+            source: source.to_owned(),
+            scheme: scheme.to_owned(),
+            host: "cache".to_owned(),
+            port: 6379,
+            user: None,
+            password: None,
+        }
+    }
+
+    /// A Redis server of hashes, in memory: `HGET`, and `HMSET` of one field.
+    #[derive(Clone, Default)]
+    struct Hashes(Arc<std::sync::Mutex<HashMap<Field, Vec<u8>>>>);
+
+    /// A hash's key and field.
+    type Field = (Vec<u8>, Vec<u8>);
+
+    impl utopia_cache::redis::aio::ConnectionLike for Hashes {
+        fn req_packed_command<'a>(
+            &'a mut self,
+            cmd: &'a utopia_cache::redis::Cmd,
+        ) -> utopia_cache::redis::RedisFuture<'a, utopia_cache::redis::Value> {
+            use utopia_cache::redis::{Arg, Value};
+            let args: Vec<Vec<u8>> = cmd
+                .args_iter()
+                .filter_map(|a| match a {
+                    Arg::Simple(a) => Some(a.to_vec()),
+                    _ => None,
+                })
+                .collect();
+            let mut hashes = self.0.lock().unwrap();
+            let reply = match args.first().map(Vec::as_slice) {
+                Some(b"HGET") => {
+                    hashes.get(&(args[1].clone(), args[2].clone())).map_or(Value::Nil, |v| Value::BulkString(v.clone()))
+                }
+                Some(b"HMSET") => {
+                    hashes.insert((args[1].clone(), args[2].clone()), args[3].clone());
+                    Value::Okay
+                }
+                _ => Value::Nil,
+            };
+            Box::pin(async move { Ok(reply) })
+        }
+
+        fn req_packed_commands<'a>(
+            &'a mut self,
+            _: &'a utopia_cache::redis::Pipeline,
+            _: usize,
+            _: usize,
+        ) -> utopia_cache::redis::RedisFuture<'a, Vec<utopia_cache::redis::Value>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn get_db(&self) -> i64 {
+            0
+        }
+    }
+
+    impl Hashes {
+        fn set(&self, key: &str, field: &str, value: &[u8]) {
+            self.0.lock().unwrap().insert((key.into(), field.into()), value.to_vec());
+        }
+
+        fn get(&self, key: &str, field: &str) -> Option<Vec<u8>> {
+            self.0.lock().unwrap().get(&(key.as_bytes().to_vec(), field.as_bytes().to_vec())).cloned()
+        }
+    }
+
+    /// An entry the reader cannot decode (JSON, written before the cache
+    /// moved to igbinary) is a miss, not an error; an igbinary one is read.
+    #[utopia_async::test]
+    async fn an_entry_in_another_codec_is_a_miss() {
+        let redis = Hashes::default();
+        let cache = shared_cache(redis_cache(redis.clone()), "");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        redis.set("users:u1", "h", format!(r#"{{"time":{now},"data":"json"}}"#).as_bytes());
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
+        redis.set("users:u1", "h", b"not a payload at all");
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), None);
+
+        let value = php_std::Value::from("igbinary");
+        assert!(cache.save("users:u1", &value, "h", 0).await.unwrap());
+        assert_eq!(&redis.get("users:u1", "h").unwrap()[..4], b"\0\0\0\x02", "igbinary's header");
+        assert_eq!(cache.load("users:u1", 60, "h").await.unwrap(), Some(value));
+    }
+
+    /// `_APP_CACHE_NAMESPACE` prefixes the Redis keys as PHP's `withNamespace()` does.
+    #[utopia_async::test]
+    async fn the_cache_namespace_prefixes_redis_keys() {
+        let redis = Hashes::default();
+        let value = php_std::Value::from("x");
+        assert!(
+            shared_cache(redis_cache(redis.clone()), "v2:")
+                .save("Default-Cache-Console:k", &value, "h", 0)
+                .await
+                .unwrap()
+        );
+        assert!(redis.get("v2:default-cache-console:k", "h").is_some());
+        assert!(shared_cache(redis_cache(redis.clone()), "").save("k", &value, "h", 0).await.unwrap());
+        assert!(redis.get("k", "h").is_some());
+    }
+
+    #[test]
+    fn only_redis_servers_boot() {
+        assert!(redis_scheme(&redis("_APP_REDIS_HOST", "redis")).is_ok());
+        assert!(redis_scheme(&redis("_APP_CONNECTIONS_CACHE", "redis-multiplexing")).is_ok());
+        assert_eq!(
+            redis_scheme(&redis("_APP_CONNECTIONS_CACHE", "redis-cluster")).unwrap_err().to_string(),
+            "_APP_CONNECTIONS_CACHE uses 'redis-cluster'; the Rust API supports redis and redis-multiplexing"
+        );
+        assert_eq!(
+            redis_scheme(&redis("_APP_CONNECTIONS_LOCKS", "")).unwrap_err().to_string(),
+            "_APP_CONNECTIONS_LOCKS is not a valid DSN"
+        );
+    }
+
+    /// The cache, the abuse limits and pub/sub may be `none://`, as PHP's
+    /// `app/init/registers.php` allows; the locks may not.
+    #[utopia_async::test]
+    async fn none_turns_off_the_cache_abuse_and_pubsub_but_not_the_locks() {
+        let none = |source: &str| redis(source, "none");
+        let servers = |locks: RedisDsn| RedisServers {
+            cache: none("_APP_CONNECTIONS_CACHE"),
+            abuse: none("_APP_CONNECTIONS_TIMELIMIT"),
+            locks,
+            pubsub: none("_APP_CONNECTIONS_PUBSUB"),
+            queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
+        };
+        let Err(e) = RedisConnections::open(&servers(none("_APP_CONNECTIONS_LOCKS")), 1).await else {
+            panic!("locks on none://");
+        };
+        assert_eq!(
+            e.to_string(),
+            "_APP_CONNECTIONS_LOCKS uses 'none'; the Rust API supports redis and redis-multiplexing"
+        );
     }
 
     #[test]

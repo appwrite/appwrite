@@ -292,8 +292,37 @@ impl Sql {
     }
 
     /// `prepareStatement()`: the SQL with the metadata comments ahead of
-    /// it and, for an event, through the transforms, ready to bind.
+    /// it and, for an event, through the transforms, ready to bind. A
+    /// read-only adapter refuses it unless a read event labels it.
     pub(crate) async fn prepare_statement(&self, sql: &str, event: Option<Event>) -> Result<Prepared> {
+        // The transforms first: one may refuse the statement itself.
+        let prepared = self.prepare_unchecked(sql, event).await?;
+        if !event.is_some_and(Event::reads) {
+            self.require_writable(event)?;
+        }
+        Ok(prepared)
+    }
+
+    /// [`Sql::prepare_statement`] for a statement of this adapter's own, no
+    /// event labels, that only reads (a ping, an introspection `PRAGMA`) or
+    /// controls a transaction: a read-only adapter runs it too. Never for
+    /// SQL a caller wrote.
+    pub(crate) async fn prepare_read(&self, sql: &str) -> Result<Prepared> {
+        self.prepare_unchecked(sql, None).await
+    }
+
+    /// Fails when the adapter is read-only ([`Adapter::set_read_only`]),
+    /// after reporting the refusal of a statement of `event`.
+    pub(crate) fn require_writable(&self, event: Option<Event>) -> Result<()> {
+        let refused = self.state().lock().read_only.clone();
+        if let Some(refused) = refused {
+            refused(event);
+            return Err(Error::new(Kind::Database, "The database is read-only: only reads may run"));
+        }
+        Ok(())
+    }
+
+    async fn prepare_unchecked(&self, sql: &str, event: Option<Event>) -> Result<Prepared> {
         let mut sql = self.comments() + sql;
         if let Some(event) = event {
             sql = self.state().transform(event, sql)?;
@@ -309,7 +338,9 @@ impl Sql {
     /// Runs a statement of the caller's as written (no comments, transforms,
     /// timeouts or profiling) and returns its rows as the adapter reads
     /// them.
+    /// A read-only adapter refuses it: nothing says it only reads.
     pub async fn select(&self, sql: &str) -> Result<Vec<Array>> {
+        self.require_writable(None)?;
         let mut prepared = Prepared::new(sql.to_owned());
         self.run(&mut prepared).await?;
         Ok(prepared.all())

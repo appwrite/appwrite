@@ -2,8 +2,9 @@
 //! init hook reading the `abuse` label; hooks.json `abuse`).
 
 use serde_json::Value;
-use utopia_abuse::TimeLimit;
-use utopia_abuse::time_limit::Redis;
+use utopia_abuse::time_limit::{self, Redis, Store};
+use utopia_abuse::{TimeLimit, Verdict};
+use utopia_cache::redis::aio::ConnectionManager;
 
 use crate::auth::roles;
 use crate::error::{Error, ErrorType};
@@ -19,7 +20,10 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// it when a limit is exceeded. A key or a privileged caller is trusted:
 /// the limits that only pace legitimate work are read for its headers
 /// (`peek`) and never counted, while a limit declared for everyone still
-/// counts. With `_APP_OPTIONS_ABUSE=disabled` nothing counts.
+/// counts. With `_APP_OPTIONS_ABUSE=disabled` nothing counts, and in shadow
+/// mode limits are only read (`peek`): nothing counts or is reserved. With
+/// a `none://` timelimit connection every limit passes, as PHP's
+/// `TimeLimit\None` does.
 ///
 /// A failure limit's hit is reserved here, and given back by the shutdown
 /// hook when the request succeeds; a refused request gives back the hits
@@ -33,19 +37,9 @@ pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
     let mut closest: Option<i64> = None;
     let mut reserved: Vec<&Limit> = Vec::new();
     for limit in limits {
-        let check = ctx.state.config.abuse && limit.counts(trusted);
+        let check = ctx.state.config.abuse && limit.counts(trusted) && !ctx.state.is_shadow();
         let key = limit.key(&ctx.abuse_params);
-        let verdict =
-            match TimeLimit::new(key, limit.limit * multiplier, limit.seconds, Redis::new(ctx.state.abuse.clone())) {
-                Ok(time_limit) => {
-                    if check {
-                        time_limit.check_at(now).await
-                    } else {
-                        time_limit.peek_at(now).await
-                    }
-                }
-                Err(e) => Err(e),
-            };
+        let verdict = verdict(ctx.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, check, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -73,14 +67,35 @@ pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
     Ok(())
 }
 
+/// The verdict of a limit of `limit` hits per `seconds` on `key` at `now`:
+/// counted (`check`) or only read, on `abuse` or on nothing.
+async fn verdict(
+    abuse: Option<&ConnectionManager>,
+    key: String,
+    limit: i64,
+    seconds: i64,
+    check: bool,
+    now: i64,
+) -> utopia_abuse::Result<Verdict> {
+    async fn on<S: Store>(time_limit: TimeLimit<S>, check: bool, now: i64) -> utopia_abuse::Result<Verdict> {
+        if check { time_limit.check_at(now).await } else { time_limit.peek_at(now).await }
+    }
+    match abuse {
+        Some(redis) => on(TimeLimit::new(key, limit, seconds, Redis::new(redis.clone()))?, check, now).await,
+        None => on(TimeLimit::new(key, limit, seconds, time_limit::None)?, check, now).await,
+    }
+}
+
 /// Gives back one hit of `limit` (with its unmultiplied limit, as PHP does)
-/// in the window `now` falls in; an outage is only logged.
+/// in the window `now` falls in; an outage is only logged. Nothing to give
+/// back without a connection.
 pub(in crate::platform) async fn release_limit(
-    abuse: &utopia_cache::redis::aio::ConnectionManager,
+    abuse: Option<&ConnectionManager>,
     limit: &Limit,
     values: &[(String, String)],
     now: i64,
 ) {
+    let Some(abuse) = abuse else { return };
     let result = match TimeLimit::new(limit.key(values), limit.limit, limit.seconds, Redis::new(abuse.clone())) {
         Ok(time_limit) => time_limit.release_at(now).await,
         Err(e) => Err(e),
@@ -91,7 +106,7 @@ pub(in crate::platform) async fn release_limit(
 }
 
 async fn release(ctx: &Context, limit: &Limit, now: i64) {
-    release_limit(&ctx.state.abuse, limit, &ctx.abuse_params, now).await;
+    release_limit(ctx.state.abuse.as_ref(), limit, &ctx.abuse_params, now).await;
 }
 
 /// `Limit::values()`: every part a limit can be kept per, for this request:
@@ -142,3 +157,23 @@ fn values(ctx: &Context) -> Vec<(String, String)> {
 
 /// The characters PHP's `trim()` strips.
 const TRIM: &[char] = &[' ', '\t', '\n', '\r', '\0', '\x0B'];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `none://` timelimit connection: every hit passes and nothing is
+    /// counted, with the limit's headers as PHP's `TimeLimit\None` gives them.
+    #[utopia_async::test]
+    async fn without_a_connection_every_limit_passes() {
+        let now = 1_700_000_000;
+        for _ in 0..5 {
+            let checked = verdict(None, "k".to_owned(), 2, 60, true, now).await.unwrap();
+            assert!(!checked.limited);
+            assert_eq!((checked.limit, checked.remaining, checked.reset), (2, 1, now - now % 60 + 60));
+        }
+        let peeked = verdict(None, "k".to_owned(), 2, 60, false, now).await.unwrap();
+        assert!(!peeked.limited);
+        assert_eq!((peeked.limit, peeked.remaining), (2, 1), "the count stays at zero");
+    }
+}

@@ -9,7 +9,9 @@ import { Query, type Models } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
 import {
   fillRuntimeLogVolume,
+  RUNTIME_LOG_DEPLOYMENT_METRICS,
   RUNTIME_LOG_METRICS,
+  type RuntimeLogMetrics,
   runtimeLogUsageInterval,
   type RuntimeLogUsageBucket,
 } from '@/lib/runtime-log-usage'
@@ -254,7 +256,7 @@ export function runtimeLogsUsageQueryOptions(
       const scope = requestScope(resourceType, resourceId, filter)
       const buckets = await listRuntimeLogVolume(
         projectId!,
-        volumeQueries(scope.resourceType, scope.resourceId, filter),
+        volumeRequest(scope.resourceType, scope.resourceId, filter),
         filter.stream,
         interval,
         from,
@@ -419,44 +421,50 @@ export function runtimeLogSourcesQueryOptions(
 /**
  * The usage endpoint has no path resource, so the resource the list names in
  * its path becomes a filter. A database is still named by its own ID; the API
- * resolves the compute it files its lines under. Usage has no deployment or
- * stream dimension, so the chart counts the whole resource and splits streams
- * from the stderr metric.
+ * resolves the compute it files its lines under. A selected deployment is its
+ * own resource under the deployments metrics, and streams split from the
+ * stderr metric.
  */
-function volumeQueries(
+function volumeRequest(
   resourceType: RuntimeLogScope,
   resourceId: string | null | undefined,
   filter: RuntimeLogsFilter,
-): string[] {
+): { metrics: RuntimeLogMetrics; queries: string[] } {
   if (resourceType === null) {
-    // A function or site deployment's lines are also recorded as their own
-    // resource; leave them out so the project total counts each line once.
-    if (!filter.resourceType) {
-      return [Query.notEqual('resourceType', 'deployments')]
+    return {
+      metrics: RUNTIME_LOG_METRICS,
+      queries: filter.resourceType
+        ? [
+            Query.equal('resourceType', [filter.resourceType]),
+            ...(filter.resourceId
+              ? [Query.equal('resourceId', [filter.resourceId])]
+              : []),
+          ]
+        : [],
     }
-    return [
-      Query.equal('resourceType', [filter.resourceType]),
-      ...(filter.resourceId
-        ? [Query.equal('resourceId', [filter.resourceId])]
-        : []),
-    ]
   }
   if (resourceType !== 'databases' && filter.deploymentId) {
-    return [
-      Query.equal('resourceType', ['deployments']),
-      Query.equal('resourceId', [filter.deploymentId]),
-    ]
+    return {
+      metrics: RUNTIME_LOG_DEPLOYMENT_METRICS,
+      queries: [
+        Query.equal('resourceType', ['deployments']),
+        Query.equal('resourceId', [filter.deploymentId]),
+      ],
+    }
   }
-  return [
-    Query.equal('resourceType', [resourceType]),
-    Query.equal('resourceId', [resourceId!]),
-  ]
+  return {
+    metrics: RUNTIME_LOG_METRICS,
+    queries: [
+      Query.equal('resourceType', [resourceType]),
+      Query.equal('resourceId', [resourceId!]),
+    ],
+  }
 }
 
 /** Log lines, and the stderr share of them, per bucket from the usage endpoint. */
 async function listRuntimeLogVolume(
   projectId: string,
-  queries: string[],
+  { metrics, queries }: { metrics: RuntimeLogMetrics; queries: string[] },
   stream: RuntimeLogsFilter['stream'],
   interval: UsageChartInterval,
   from: Date | null,
@@ -465,7 +473,7 @@ async function listRuntimeLogVolume(
   assertProjectUsageReadable(projectId)
 
   const response = await sdk.forProject(projectId).usage.listEvents({
-    metrics: [RUNTIME_LOG_METRICS.lines, RUNTIME_LOG_METRICS.stderr],
+    metrics: [metrics.lines, metrics.stderr],
     interval,
     queries,
     startAt: from?.toISOString(),
@@ -476,12 +484,9 @@ async function listRuntimeLogVolume(
   const series = (metric: string) =>
     response.metrics?.find((entry) => entry.metric === metric)?.points ?? []
   const stderr = new Map(
-    series(RUNTIME_LOG_METRICS.stderr).map((point) => [
-      point.time ?? '',
-      point.value,
-    ]),
+    series(metrics.stderr).map((point) => [point.time ?? '', point.value]),
   )
-  return series(RUNTIME_LOG_METRICS.lines).map((point) => {
+  return series(metrics.lines).map((point) => {
     const errors = stderr.get(point.time ?? '') ?? 0
     if (stream === 'stderr') {
       return { date: point.time ?? '', total: errors, stderr: errors }

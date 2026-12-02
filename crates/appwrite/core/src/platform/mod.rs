@@ -31,11 +31,13 @@ use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Rout
 
 pub use context::{Context, EventState, Mode, Store};
 pub use hooks::resources::resource_token::ResourceToken;
-pub use state::State;
+pub use state::{Backends, BootError, State};
 
 use crate::Result;
+use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::User;
+use crate::queue::Broker;
 
 /// Boxed future returned by actions.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -209,8 +211,10 @@ pub trait Module: Send + Sync {
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
-    /// Plan flags for a project (`$plan`); `None` means no plan restrictions.
-    fn plan(&self, _project: &Project) -> Option<Map<String, Value>> {
+    /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
+    /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
+    /// CE's own hooks read it before [`Hooks::init`] runs.
+    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
         None
     }
 
@@ -224,9 +228,31 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs once the request's project is resolved, before the mode, the user, the key and
+    /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
+    /// (Cloud's region and resource blocks), whose refusal wins over CE's.
+    fn project<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
     /// Runs after authentication, before the action.
     fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// Edits a request's usage message before it is published: `message` is
+    /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
+    /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
+    fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
+    /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
+    /// broker. Shadow mode refuses every job before it reaches the broker returned here.
+    fn broker<'a>(
+        &'a self,
+        _config: &'a Config,
+    ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
+        Box::pin(async { Ok(None) })
     }
 }
 
@@ -288,8 +314,9 @@ impl Platform {
         &self.routes.paths
     }
 
-    /// The platform with its layers, outermost first: the `OPTIONS`
-    /// preflight, the shutdown hooks (scheduled with the size sent),
+    /// The platform with its layers, outermost first: shadow mode's 405 for
+    /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
+    /// hooks (scheduled with the size sent),
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -302,6 +329,7 @@ impl Platform {
             supported: Vec::new(),
         };
         ServiceBuilder::new()
+            .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state))
             .layer(layers::ShutdownLayer)
             .layer(CompressionLayer::new(compression))

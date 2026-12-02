@@ -95,12 +95,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   // pragma: allowlist secret
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'רשמו היכן האפליקציה שלכם פועלת והוסיפו פרטי גישה ל-API כדי שהקוד שלכם יוכל לקרוא ל-Appwrite.', // pragma: allowlist secret
-  'Register your app platform': 'רישום פלטפורמת האפליקציה',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'מפו את שם המארח או מזהה החבילה של האפליקציה כדי שה-SDK יוכל להגיע לפרויקט הזה.',
   'Add platform': 'הוספת פלטפורמה',
   Manage: 'ניהול',
-  'Manage apps': 'ניהול אפליקציות',
   'Create a server API key': 'יצירת מפתח API לשרת',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'הוסיפו סוד עם היקף מוגדר לשרתים ול-CI; אפליקציות לקוח משתמשות בסשנים במקום.',
@@ -1918,8 +1914,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'פתיחת MCP',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API וחברו סוכן פיתוח עם MCP.',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API, והתקינו CLI או MCP כשאתם מוכנים.',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'חברו סוכן פיתוח עם MCP, הוסיפו פרטי גישה ל-API, והתקינו את ה-CLI כשאתם מוכנים.',
   'Install the Appwrite CLI': 'התקנת Appwrite CLI',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'השתמשו ב-CLI מהטרמינל כדי לנהל את הפרויקט, לפרוס פונקציות ולהריץ אוטומציה.',
@@ -2122,6 +2118,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   requests: 'בקשות',
   used: 'בשימוש',
   'vs previous period': 'לעומת התקופה הקודמת',
+  'since start of range': 'מתחילת הטווח',
   'Monthly active users': 'משתמשים פעילים חודשיים',
   'OTP attempts': 'ניסיונות OTP',
   'Sign-ups': 'הרשמות',
@@ -2182,6 +2179,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Organizations that installed this app plus users who authorized it, over the last 30 days.':
     'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
   "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  'Organizations that installed this app plus users who authorized it.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה.',
   "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
@@ -2267,6 +2266,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     'הודעות SMS שנשלחו במהלך התקופה שנבחרה. כל מקטע SMS שנמסר ליעד טלפון נספר כהודעה אחת.', // pragma: allowlist secret
   '24h': '24 שעות',
+  '30d': '30 יום',
+  '90d': '90 יום',
   'Delivery rate': 'שיעור מסירה',
   'Deliveries': 'מסירות',
   'No messages sent yet': 'עדיין לא נשלחו הודעות',
@@ -3947,6 +3948,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': 'לארגון שתבחרו.',
   'Only this organization can claim this link.':
     'רק ארגון זה יכול לקבל את הקישור הזה.',
+  'You can rename it anytime.': 'אפשר לשנות את השם בכל עת.',
+  'Already claimed': 'הפרויקט כבר התקבל',
+  'was claimed into': 'התקבל בארגון',
+  'Claim links work once.': 'קישורי העברה פועלים פעם אחת בלבד.',
+  'Open project': 'פתיחת הפרויקט',
+  'This project was already claimed': 'הפרויקט הזה כבר התקבל',
+  'The link was used': 'נעשה שימוש בקישור',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'והוא לא יפעל שוב. אם קיבלתם את הפרויקט עם חשבון אחר, היכנסו עם החשבון הזה.',
   'This transfer is reserved for an organization you are not part of:':
     'ההעברה הזו שמורה לארגון שאינכם חברים בו:',
   "Resolve this organization's billing issues before transferring.":

@@ -15,6 +15,6 @@ pub(super) async fn abuse_reset(state: &State, labels: Labels, trusted: bool, va
     }
     let now = datetime::unix(&datetime::now());
     for limit in labels.abuse.iter().filter(|limit| limit.failures && limit.counts(trusted)) {
-        release_limit(&state.abuse, limit, values, now).await;
+        release_limit(state.abuse.as_ref(), limit, values, now).await;
     }
 }

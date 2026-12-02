@@ -11,9 +11,12 @@ use crate::platform::context::Context;
 /// `general.php`'s certificate hook: the first request to one of the
 /// platform's own hostnames (a known, non-test domain) creates its `rules`
 /// document and queues a certificate for it. Each hostname is looked at
-/// once per process.
+/// once per process. Never in shadow mode, which creates no rules.
 pub(in crate::platform) async fn certify(ctx: &Context) -> Result<()> {
     let state = &ctx.state;
+    if state.is_shadow() {
+        return Ok(());
+    }
     let hostname = ctx.request.hostname();
     let seen = |name: &str| state.certified.lock().unwrap_or_else(|e| e.into_inner()).contains(name);
     let remember = |name: &str| {

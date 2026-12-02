@@ -34,7 +34,7 @@ impl Sql {
         // `execute()`, so the profiler does not log it (PHP
         // `SQLite::startTransaction()`, `commitTransaction()`,
         // `rollbackTransaction()`).
-        let mut prepared = self.prepare_statement(sql, None).await?;
+        let mut prepared = self.prepare_read(sql).await?;
         self.run(&mut prepared).await
     }
 
@@ -59,7 +59,7 @@ impl Sql {
                     self.connection.lock().await.rollback().await
                 } else {
                     async {
-                        let mut prepared = self.prepare_statement("ROLLBACK", None).await?;
+                        let mut prepared = self.prepare_read("ROLLBACK").await?;
                         self.run(&mut prepared).await.map(|_| ())
                     }
                     .await

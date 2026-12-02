@@ -28,6 +28,9 @@ Utopia\Database\DateTime
 Utopia\Database\Id
 Utopia\Database\Permission
 Utopia\Database\Role
+Utopia\Database\Validator\Key
+Utopia\Database\Validator\Label
+Utopia\Database\Validator\UID
 Utopia\Detector\Detection
 Utopia\Detector\Detection\Framework
 Utopia\Detector\Detection\Framework\Analog

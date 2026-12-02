@@ -8,6 +8,8 @@ use crate::platform::context::Context;
 #[derive(Clone)]
 pub(in crate::platform) struct RequestInfo {
     pub(in crate::platform) path: String,
+    /// The raw query string, `""` without one.
+    pub(in crate::platform) query: String,
     pub(in crate::platform) method: String,
     pub(in crate::platform) user_agent: String,
     pub(in crate::platform) hostname: String,
@@ -32,6 +34,7 @@ impl RequestInfo {
         let origin_host = request.header("origin").and_then(crate::network::url_host);
         RequestInfo {
             path: request.path().to_owned(),
+            query: request.query_string().unwrap_or_default().to_owned(),
             method: request.method().to_owned(),
             user_agent: request.header_or_empty("user-agent").to_owned(),
             hostname: origin_host.unwrap_or_else(|| ctx.hostname.clone()),

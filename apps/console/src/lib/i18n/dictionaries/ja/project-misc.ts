@@ -53,10 +53,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Not counted in overall progress': '全体の進捗には含まれません',
   'Collapse all': 'すべて折りたたむ',
   'Expand all': 'すべて展開',
-  'Register your app platform': 'アプリプラットフォームを登録',
   'Add platform': 'プラットフォームの追加',
   Manage: '管理',
-  'Manage apps': 'アプリの管理',
   'Create a server API key': 'サーバー API キーを作成',
   'Add API key': 'API キーの追加',
   'Manage keys': 'キーの管理',
@@ -1412,8 +1410,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'MCP を開く',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'アプリの実行環境を登録し、API 認証情報を追加して、MCP でコーディングエージェントを接続します。',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'アプリの実行環境を登録し、API 認証情報を追加します。準備ができたら CLI または MCP をインストールしてください。',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'MCP でコーディングエージェントを接続し、API 認証情報を追加します。準備ができたら CLI をインストールしてください。',
   'Install the Appwrite CLI': 'Appwrite CLI をインストール',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'ターミナルから CLI を使い、このプロジェクトの管理、Functions のデプロイ、ワークフローの自動化を行います。',
@@ -1603,6 +1601,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   requests: 'リクエスト',
   used: '使用済み',
   'vs previous period': '前期比',
+  'since start of range': '期間の開始から',
   'Monthly active users': '月間アクティブユーザー',
   'OTP attempts': 'OTP 試行',
   'Sign-ups': 'サインアップ',
@@ -1662,6 +1661,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Organizations that installed this app plus users who authorized it, over the last 30 days.':
     '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
   "Couldn't load installs": 'インストール数を読み込めませんでした',
+  'Organizations that installed this app plus users who authorized it.':
+    'このアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
   "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
@@ -1746,6 +1747,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
   '24h': '24時間',
+  '30d': '30日',
+  '90d': '90日',
   'Delivery rate': '配信率',
   'Deliveries': '配信',
   'No messages sent yet': '送信されたメッセージはまだありません',
@@ -2889,8 +2892,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '私たちは Appwriters に愛されるプロダクトづくりに集中しています。成長の最善の道は、コミュニティが口コミで広めてくれることです。',
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'アプリの実行場所を登録し、コードから Appwrite を呼び出せるように API 認証情報を追加します。',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'SDK がこのプロジェクトに到達できるように、アプリのホスト名またはバンドル ID を紐付けます。',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'サーバーと CI 用にスコープ付きシークレットを追加します。クライアントアプリでは代わりにセッションを使用します。',
   'Sign users in, organize teams, and control who can access each part of your product.':
@@ -4017,6 +4018,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': '移動先は選択した組織です。',
   'Only this organization can claim this link.':
     'このリンクを受け取れるのはこの組織だけです。',
+  'You can rename it anytime.': '名前はいつでも変更できます。',
+  'Already claimed': 'すでに受け取り済みです',
+  'was claimed into': 'は次の組織に受け取られました:',
+  'Claim links work once.': '転送リンクは 1 回しか使用できません。',
+  'Open project': 'プロジェクトを開く',
+  'This project was already claimed': 'このプロジェクトはすでに受け取られています',
+  'The link was used': 'このリンクは使用済みです。使用日時:',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'もう一度使用することはできません。別のアカウントで受け取った場合は、そのアカウントでサインインしてください。',
   'This transfer is reserved for an organization you are not part of:':
     'この転送は、あなたが所属していない組織専用です:',
   "Resolve this organization's billing issues before transferring.":

@@ -68,7 +68,8 @@ impl Job {
         if !self.disabled_metrics.is_empty() {
             metrics.retain(|m| !self.disabled_metrics.iter().any(|p| m.key.ends_with(p.as_str())));
         }
-        let message = event::usage_message(self.project.trimmed_payload(), &metrics);
+        let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
+        self.state.hooks.usage(&self.project, &self.request.query, &mut message);
         self.publish(&self.state.config.queue_usage, &message).await;
     }
 }

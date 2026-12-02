@@ -126,6 +126,9 @@ pub struct Context {
     pub resource_token: Option<super::ResourceToken>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
+    /// What an edition's hooks resolve for the request and read again later (Cloud's team and
+    /// plan), by type.
+    pub extensions: http::Extensions,
     db: Option<Database>,
     platform_db: OnceLock<Database>,
 }
@@ -176,6 +179,7 @@ impl Context {
             sent: None,
             resource_token: None,
             sent_secured: false,
+            extensions: http::Extensions::new(),
             mode: Mode::Default,
             locale,
             format: None,
@@ -352,15 +356,15 @@ impl Context {
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
+        if self.state.refuse_in_shadow(crate::shadow::Blocked::Publish, "realtime") {
+            return;
+        }
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
         let message = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload);
-        let mut pubsub = self.state.pubsub.clone();
-        let sent: std::result::Result<i64, _> =
-            utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-        if let Err(e) = sent {
+        if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
     }
@@ -381,7 +385,6 @@ impl Context {
             return;
         }
         self.metric("users.presence", -(deleted.len() as i64));
-        let mut pubsub = self.state.pubsub.clone();
         for mut presence in deleted {
             for attribute in ["$collection", "$tenant", "hostname", "permissionsHash", "userInternalId", "connections"]
             {
@@ -396,9 +399,7 @@ impl Context {
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
             let Ok(payload) = serde_json::value::RawValue::from_string(crate::json::to_string(&json)) else { continue };
             let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
-            let sent: std::result::Result<i64, _> =
-                utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-            if let Err(e) = sent {
+            if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
             }
         }
@@ -552,7 +553,7 @@ impl Context {
         if self.project.is_console() {
             return true;
         }
-        match self.state.hooks.plan(&self.project) {
+        match self.state.hooks.plan(self) {
             None => true,
             Some(plan) if plan.is_empty() => true,
             Some(plan) => plan.get(flag).map(php::truthy).unwrap_or(false),
@@ -588,15 +589,15 @@ fn request_hostname(request: &Request, trusted_proxies: &[String]) -> String {
 
 /// `$mqtt->revoke($projectId, $userId)`, for hooks without a [`Context`].
 pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) {
+    if state.refuse_in_shadow(crate::shadow::Blocked::Publish, "mqtt") {
+        return;
+    }
     let message = crate::json::to_string(&serde_json::json!({
         "action": "revoke",
         "project": project_id,
         "userId": user_id,
     }));
-    let mut pubsub = state.pubsub.clone();
-    let sent: std::result::Result<i64, _> =
-        utopia_cache::redis::cmd("PUBLISH").arg("mqtt").arg(message).query_async(&mut pubsub).await;
-    if let Err(e) = sent {
+    if let Err(e) = state.publish("mqtt", message.as_bytes()).await {
         tracing::error!(error = %e, "Failed to revoke MQTT connections");
     }
 }

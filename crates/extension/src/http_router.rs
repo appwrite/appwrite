@@ -42,7 +42,7 @@ use crate::classes::engine::{
     self, Callee, Key, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_NULL, MAY_BE_STRING, MethodCache, bool_arg,
     call_method_cached, has_exception, too_few,
 };
-use crate::classes::leaf::{self, Method, stored};
+use crate::classes::leaf::{self, CLASS, Method, stored};
 
 const NAME: &str = "Utopia\\Http\\Router";
 const ROUTE: &str = "Utopia\\Http\\Route";
@@ -54,8 +54,6 @@ const WILDCARD_TOKEN: &str = "*";
 
 /// `MAY_BE_VOID`: a `void` return.
 const MAY_BE_VOID: u32 = 1 << 14;
-/// A parameter or return typed as a class, set after registration ([`class_types`]).
-const CLASS: u32 = 0;
 
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);
 

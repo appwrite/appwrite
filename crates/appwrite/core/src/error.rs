@@ -10,22 +10,25 @@ macro_rules! error_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum ErrorType {
             $( $variant, )*
+            /// A type an edition built on CE defines (Cloud's `project_paused`), as its PHP
+            /// extends `Appwrite\Extend\Exception` with types of its own.
+            Custom(&'static CustomType),
         }
 
         impl ErrorType {
             /// Wire `type` string.
             pub const fn name(self) -> &'static str {
-                match self { $( ErrorType::$variant => $name, )* }
+                match self { $( ErrorType::$variant => $name, )* ErrorType::Custom(t) => t.name }
             }
 
             /// Default HTTP status code.
             pub const fn code(self) -> u16 {
-                match self { $( ErrorType::$variant => $code, )* }
+                match self { $( ErrorType::$variant => $code, )* ErrorType::Custom(t) => t.code }
             }
 
             /// Default message.
             pub const fn description(self) -> &'static str {
-                match self { $( ErrorType::$variant => $description, )* }
+                match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
         }
     };
@@ -49,6 +52,7 @@ error_types! {
     GeneralBadRequest => ("general_bad_request", 400, "There was an error processing your request. Please check the inputs and try again."),
     GeneralInvalidEmail => ("general_invalid_email", 400, "Value must be a valid email address."),
     GeneralInvalidPhone => ("general_invalid_phone", 400, "Value must be a valid phone number. Format this number with a leading '+' and a country code, e.g., +16175551212."),
+    GeneralNotImplemented => ("general_not_implemented", 405, "This method was not fully implemented yet. If you believe this is a mistake, please upgrade your Appwrite server version."),
     GeneralPwnedPasswordsUnavailable => ("general_pwned_passwords_unavailable", 503, "The breached password service could not be reached, so the password could not be verified. Please try again later."),
     ProjectNotFound => ("project_not_found", 404, "Project with the requested ID could not be found. Please check the value of the X-Appwrite-Project header to ensure the correct project ID is being used."),
     ProjectKeyExpired => ("project_key_expired", 401, "The project key has expired. Please generate a new key using the Appwrite console."),
@@ -152,6 +156,15 @@ error_types! {
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
+}
+
+/// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
+/// code and description.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CustomType {
+    pub name: &'static str,
+    pub code: u16,
+    pub description: &'static str,
 }
 
 /// Status codes that pass through to clients; everything else becomes 500.
@@ -268,5 +281,17 @@ mod tests {
         let e = Error::new(ErrorType::UserNotFound);
         assert_eq!(e.status(), 404);
         assert_eq!(e.kind.name(), "user_not_found");
+    }
+
+    #[test]
+    fn a_custom_type_carries_its_own_name_code_and_description() {
+        static PAUSED: CustomType =
+            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        let e = Error::new(ErrorType::Custom(&PAUSED));
+        assert_eq!(e.kind.name(), "project_paused");
+        assert_eq!(e.status(), 403);
+        assert_eq!(e.public_message(), "The project has been paused.");
+        assert_eq!(e.kind, ErrorType::Custom(&PAUSED));
+        assert_ne!(e.kind, ErrorType::ProjectNotFound);
     }
 }

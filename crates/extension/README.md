@@ -119,13 +119,14 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
 extension. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today that is `database-validators`
-(utopia-php/database's `Key`, `Label` and `UID`, apart from `database`), `emails-validators`
+`_APP_EXTENSION_LIBRARIES` names its package; today that is `emails-validators`
 (`packages/emails`' validators, apart from `emails`), `system` (`Utopia\System\System`) and
 `http-router` (`Utopia\Http\Router`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
-`DateTime` of `utopia-php/database` are registered by default too, but their PHP stays in
-`vendor/`: see [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime).)
+`DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
+default too, but their PHP stays in `vendor/`: see
+[Utopia\Database](#utopiadatabase-id-role-permission-and-datetime) and
+[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid).)
 
 ```sh
 _APP_EXTENSION_LIBRARIES=<package>,<package>   # those packages' classes from the extension
@@ -396,11 +397,12 @@ Known differences from the PHP classes:
 
 ## Utopia\Database\Validator: Key, Label and UID
 
-Over `crates/utopia/database`'s `validator` module, registered only when `database-validators` is
-switched on (`_APP_EXTENSION_LIBRARIES=database-validators`, or named in `utopia.libraries`): the
-`Key`, `Label` and `UID` validators of utopia-php/database 10.2. They are kept apart from `database`
-(whose classes are the default) so they can be canaried and rolled back alone; Composer loads
-the PHP classes from `vendor/` whenever the switch is off. `database-validators` brings `validators`,
+Over `crates/utopia/database`'s `validator` module, always registered as `database-validators`:
+the `Key`, `Label` and `UID` validators of utopia-php/database 10.2. The default since they ran in
+every Cloud region (2026-11-29). They are kept apart from `database` so either can be rolled back
+alone: the PHP classes are utopia-php/database's and cannot be deleted here, so `utopia.libraries`
+without `database-validators` still brings them back from `vendor/`, and the corpus below still runs
+against them. `database-validators` brings `validators`,
 since the classes extend `Utopia\Validator\Validator`. Structure, the query validators and
 `IndexDefinition` stay PHP: they read PHP `Document`, `Attribute`, `Profile` and `Query` objects and
 call PHP validators, closures and subclasses throughout (appwrite-labs/cloud#7823).
@@ -414,8 +416,8 @@ made without a constructor, a second `__construct()`, `var_dump()`, `serialize()
 reflection all behave as on the PHP classes.
 
 The package's own `KeyTest`, `LabelTest`, `UIDTest`, `RolesTest` and `PermissionsTest` run on the
-extension. `tests/database-validators.php` is identical on both (`run.sh`, the switchable
-libraries). It covers reflection of the three classes; 17 validators over 120 strings, 13 values that
+extension. `tests/database-validators.php` is identical on both (`run.sh`, "database-validators
+(against vendor/)"). It covers reflection of the three classes; 17 validators over 120 strings, 13 values that
 are not strings and 3,000 seeded random strings; constructor coercion and errors in weak and strict
 mode, named arguments and extra arguments; uninitialized, unset and reflection-written properties;
 seven PHP subclasses; and the package's `Permissions`, `Roles` and `Query\Cursor`, which build the

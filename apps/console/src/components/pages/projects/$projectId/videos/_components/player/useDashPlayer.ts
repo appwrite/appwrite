@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import shaka from 'shaka-player'
 import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
 import { watchFirstFrame } from '@/lib/videos/first-frame'
+import { mediaReleased, releaseMediaAfter } from '@/lib/videos/media-release'
 import {
   applyVideoStreamAccess,
   videoStreamRequest,
@@ -302,144 +303,158 @@ export function useDashPlayer(
       return stopWatchingFrame
     }
 
-    player = new shaka.Player(video)
-    playerRef.current = player
-    setState((prev) => ({
-      ...prev,
-      engine: 'shaka',
-      playerVersion: shaka.Player.version,
-    }))
-
-    const net = player.getNetworkingEngine()
-    const RequestType = shaka.net.NetworkingEngine.RequestType
-
-    const { credentials, headers } = videoStreamRequest(jwt)
-    net?.registerRequestFilter((_type, request) => {
-      request.uris = request.uris.map((uri) =>
-        applyVideoStreamAccess(uri, access),
-      )
-      request.allowCrossSiteCredentials = credentials === 'include'
-      Object.assign(request.headers, headers)
-    })
-
-    net?.registerResponseFilter((type, response, context) => {
-      // Shaka filters a response once all of it has arrived. A `HEAD` request
-      // only sniffs the manifest's type.
-      if (
-        type === RequestType.MANIFEST &&
-        response.originalRequest.method !== 'HEAD'
-      ) {
-        const manifestLoadedAt = wallClock(performance.now())
-        setState((prev) =>
-          prev.manifestLoadedAt == null ? { ...prev, manifestLoadedAt } : prev,
-        )
-        return
-      }
-      if (type !== RequestType.SEGMENT) return
-      const bytes =
-        response.data instanceof ArrayBuffer
-          ? response.data.byteLength
-          : response.data.byteLength
-      const segment = context?.segment
-      const start = segment?.getStartTime() ?? 0
-      const duration =
-        segment != null ? segment.getEndTime() - segment.getStartTime() : 0
-      const active = variantTracks(player!).find((t) => t.active)
-      const levelIdx = levelIndexForTrack(levelsRef.current, active)
-      segmentCounterRef.current += 1
-      const entry: StreamSegmentInfo = {
-        sn: segmentCounterRef.current,
-        level: levelIdx,
-        type: String(context?.type ?? 'segment'),
-        mediaKind: inferSegmentMediaKindForUrl(response.uri, context?.type),
-        start,
-        duration,
-        bytes,
-        loadMs: response.timeMs ?? 0,
-        firstByteMs: response.originalRequest.timeToFirstByte ?? 0,
-        url: response.uri,
-        at: Date.now(),
-      }
+    // The element may still be held by the player this one replaces: see
+    // `mediaReleased`.
+    const start = () => {
+      if (cancelled) return
+      const created = new shaka.Player(video)
+      player = created
+      playerRef.current = created
       setState((prev) => ({
         ...prev,
-        fragments: [entry, ...prev.fragments].slice(0, MAX_FRAGMENTS),
+        engine: 'shaka',
+        playerVersion: shaka.Player.version,
       }))
-    })
 
-    player.addEventListener('error', (event) => {
-      const error = (event as unknown as { detail: shaka.util.Error }).detail
-      const detail = describeShakaError(error)
-      pushEvent({
-        kind:
-          error.severity === shaka.util.Error.Severity.CRITICAL
-            ? 'error'
-            : 'warning',
-        name: 'PLAYER_ERROR',
-        detail,
+      const net = created.getNetworkingEngine()
+      const RequestType = shaka.net.NetworkingEngine.RequestType
+
+      const { credentials, headers } = videoStreamRequest(jwt)
+      net?.registerRequestFilter((_type, request) => {
+        request.uris = request.uris.map((uri) =>
+          applyVideoStreamAccess(uri, access),
+        )
+        request.allowCrossSiteCredentials = credentials === 'include'
+        Object.assign(request.headers, headers)
       })
-      if (error.severity === shaka.util.Error.Severity.CRITICAL) {
-        const status = error.data?.[1]
+
+      net?.registerResponseFilter((type, response, context) => {
+        // Shaka filters a response once all of it has arrived. A `HEAD` request
+        // only sniffs the manifest's type.
+        if (
+          type === RequestType.MANIFEST &&
+          response.originalRequest.method !== 'HEAD'
+        ) {
+          const manifestLoadedAt = wallClock(performance.now())
+          setState((prev) =>
+            prev.manifestLoadedAt == null
+              ? { ...prev, manifestLoadedAt }
+              : prev,
+          )
+          return
+        }
+        if (type !== RequestType.SEGMENT) return
+        const bytes =
+          response.data instanceof ArrayBuffer
+            ? response.data.byteLength
+            : response.data.byteLength
+        const segment = context?.segment
+        const start = segment?.getStartTime() ?? 0
+        const duration =
+          segment != null ? segment.getEndTime() - segment.getStartTime() : 0
+        const active = variantTracks(created).find((t) => t.active)
+        const levelIdx = levelIndexForTrack(levelsRef.current, active)
+        segmentCounterRef.current += 1
+        const entry: StreamSegmentInfo = {
+          sn: segmentCounterRef.current,
+          level: levelIdx,
+          type: String(context?.type ?? 'segment'),
+          mediaKind: inferSegmentMediaKindForUrl(response.uri, context?.type),
+          start,
+          duration,
+          bytes,
+          loadMs: response.timeMs ?? 0,
+          firstByteMs: response.originalRequest.timeToFirstByte ?? 0,
+          url: response.uri,
+          at: Date.now(),
+        }
         setState((prev) => ({
           ...prev,
-          fatalError: playbackFatalMessage(
-            typeof status === 'number' ? status : undefined,
-            detail,
-          ),
-          fatalStatus: typeof status === 'number' ? status : null,
+          fragments: [entry, ...prev.fragments].slice(0, MAX_FRAGMENTS),
         }))
-      }
-    })
-
-    player.addEventListener('adaptation', () => {
-      const active = variantTracks(player!).find((t) => t.active)
-      pushEvent({
-        kind: 'info',
-        name: 'ADAPTATION',
-        detail: active
-          ? `#${levelIndexForTrack(levelsRef.current, active)} ${active.width}×${active.height} @ ${Math.round(active.bandwidth / 1000)} kbps`
-          : undefined,
       })
-      syncTracks(player!)
-    })
 
-    player.addEventListener('trackschanged', () => {
-      syncTracks(player!)
-    })
+      created.addEventListener('error', (event) => {
+        const error = (event as unknown as { detail: shaka.util.Error }).detail
+        const detail = describeShakaError(error)
+        pushEvent({
+          kind:
+            error.severity === shaka.util.Error.Severity.CRITICAL
+              ? 'error'
+              : 'warning',
+          name: 'PLAYER_ERROR',
+          detail,
+        })
+        if (error.severity === shaka.util.Error.Severity.CRITICAL) {
+          const status = error.data?.[1]
+          setState((prev) => ({
+            ...prev,
+            fatalError: playbackFatalMessage(
+              typeof status === 'number' ? status : undefined,
+              detail,
+            ),
+            fatalStatus: typeof status === 'number' ? status : null,
+          }))
+        }
+      })
 
-    const manifestUrl = applyVideoStreamAccess(src, access)
-    pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
-
-    setState((prev) => ({ ...prev, requestedAt: wallClock(performance.now()) }))
-    void player
-      .load(manifestUrl)
-      .then(() => {
-        if (cancelled) return
-        syncTracks(player!)
-        const variants = variantTracks(player!)
+      created.addEventListener('adaptation', () => {
+        const active = variantTracks(created).find((t) => t.active)
         pushEvent({
           kind: 'info',
-          name: 'MANIFEST_LOADED',
-          detail: `${variants.length} variant(s), ${player!.getTextTracks().length} text track(s)`,
+          name: 'ADAPTATION',
+          detail: active
+            ? `#${levelIndexForTrack(levelsRef.current, active)} ${active.width}×${active.height} @ ${Math.round(active.bandwidth / 1000)} kbps`
+            : undefined,
         })
+        syncTracks(created)
       })
-      .catch((err: shaka.util.Error | Error) => {
-        if (cancelled) return
-        const detail =
-          err instanceof Error ? err.message : describeShakaError(err)
-        const status =
-          err instanceof Error ? undefined : (err as shaka.util.Error).data?.[1]
-        setState((prev) => ({
-          ...prev,
-          fatalError: detail,
-          fatalStatus: typeof status === 'number' ? status : null,
-        }))
-        pushEvent({ kind: 'error', name: 'LOAD_FAILED', detail })
+
+      created.addEventListener('trackschanged', () => {
+        syncTracks(created)
       })
+
+      const manifestUrl = applyVideoStreamAccess(src, access)
+      pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
+
+      setState((prev) => ({
+        ...prev,
+        requestedAt: wallClock(performance.now()),
+      }))
+      void created
+        .load(manifestUrl)
+        .then(() => {
+          if (cancelled) return
+          syncTracks(created)
+          const variants = variantTracks(created)
+          pushEvent({
+            kind: 'info',
+            name: 'MANIFEST_LOADED',
+            detail: `${variants.length} variant(s), ${created.getTextTracks().length} text track(s)`,
+          })
+        })
+        .catch((err: shaka.util.Error | Error) => {
+          if (cancelled) return
+          const detail =
+            err instanceof Error ? err.message : describeShakaError(err)
+          const status =
+            err instanceof Error
+              ? undefined
+              : (err as shaka.util.Error).data?.[1]
+          setState((prev) => ({
+            ...prev,
+            fatalError: detail,
+            fatalStatus: typeof status === 'number' ? status : null,
+          }))
+          pushEvent({ kind: 'error', name: 'LOAD_FAILED', detail })
+        })
+    }
+    void mediaReleased(video).then(start)
 
     return () => {
       cancelled = true
       stopWatchingFrame()
-      void player?.destroy()
+      if (player) releaseMediaAfter(video, player.destroy())
       playerRef.current = null
       levelsRef.current = []
       video.removeAttribute('src')

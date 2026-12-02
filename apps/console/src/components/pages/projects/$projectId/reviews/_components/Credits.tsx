@@ -129,7 +129,7 @@ export function Credits({ projectId, organizationId }: CreditsProps) {
                         'Reviews stop when the included credits are used, so you are never billed for extra credits.',
                       )
                     : t(
-                        'A normal review costs 50 credits. Answers to comments are free.',
+                        'A normal review costs 50 credits, and an answer to a question costs 1.',
                       )}
           </p>
         </div>

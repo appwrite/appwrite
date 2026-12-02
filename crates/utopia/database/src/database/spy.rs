@@ -369,6 +369,14 @@ impl Adapter for Spy {
         self.inner.reset_metadata()
     }
 
+    fn set_read_only(&self, refused: Option<crate::adapter::Refused>) {
+        self.inner.set_read_only(refused)
+    }
+
+    fn read_only(&self) -> bool {
+        self.inner.read_only()
+    }
+
     fn set_locks(&self, locks: bool) {
         self.inner.set_locks(locks)
     }

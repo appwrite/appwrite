@@ -9,8 +9,6 @@
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
 
-mod health;
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -24,7 +22,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 fn main() {
     let command = std::env::args().nth(1).unwrap_or_default();
     match command.as_str() {
-        "health" => std::process::exit(health::probe()),
+        "health" => std::process::exit(appwrite_health::probe()),
         "routes" => {
             for (method, path) in routes() {
                 println!("{method} {path}");
@@ -39,7 +37,7 @@ fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
     let mut out: Vec<(String, &'static str)> =
         appwrite_users::Users.routes().into_iter().map(|r| (r.method.to_string(), r.path)).collect();
-    out.extend(health::Health.routes().into_iter().map(|r| (r.method.to_string(), r.path)));
+    out.extend(appwrite_health::Health.routes().into_iter().map(|r| (r.method.to_string(), r.path)));
     out
 }
 
@@ -73,7 +71,7 @@ fn serve() {
                 std::process::exit(1);
             }
         };
-        let platform = Platform::new(state).module(&appwrite_users::Users).module(&health::Health);
+        let platform = Platform::new(state).module(&appwrite_users::Users).module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
         let max_body = 12 * 1024 * 1024;

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b44fcdc631b5066fa7ee27dc3f27cc49",
+    "content-hash": "1678c6eb03acbded1e2b8d90dcbe449f",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.6",
+            "version": "10.3.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "4c8d7de700cb50f514ab7ebcbf8dbef5bef8650f"
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/4c8d7de700cb50f514ab7ebcbf8dbef5bef8650f",
-                "reference": "4c8d7de700cb50f514ab7ebcbf8dbef5bef8650f",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
                 "shasum": ""
             },
             "require": {
@@ -4479,10 +4479,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.6"
+                "source": "https://github.com/utopia-php/database/tree/10.3.9"
             },
-            "time": "2026-12-01T03:56:24+00:00",
-            "published-time": "2026-12-01T03:56:35+00:00"
+            "time": "2026-12-02T08:57:04+00:00",
+            "published-time": "2026-12-02T08:58:22+00:00"
         },
         {
             "name": "utopia-php/mongo",

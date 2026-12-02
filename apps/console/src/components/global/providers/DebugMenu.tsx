@@ -40,6 +40,7 @@ import {
   Info,
   MapPin,
   FileText,
+  Rocket,
 } from 'lucide-react'
 import {
   Popover,
@@ -131,6 +132,7 @@ import { DebugMenuLocalePanel } from '@/components/global/providers/DebugMenuLoc
 import { DebugMenuDemosPanel } from '@/components/global/providers/DebugMenuDemosPanel'
 import { DebugMenuAgentSetupPanel } from '@/components/global/providers/DebugMenuAgentSetupPanel'
 import { DebugMenuTargetPanel } from '@/components/global/providers/DebugMenuTargetPanel'
+import { DebugMenuOnboardingPanel } from '@/components/global/providers/DebugMenuOnboardingPanel'
 import {
   useInitLowPowerAnimationDecision,
   type InitLowPowerAnimationDecision,
@@ -236,6 +238,7 @@ interface MenuItem {
     | 'demos'
     | 'agentSetup'
     | 'targetPicker'
+    | 'onboarding'
   /** Extra classes on submenu row buttons (e.g. separator above reset actions). */
   rowClassName?: string
   /** Feature flags submenu: group label for categorized lists. */
@@ -704,7 +707,8 @@ function isDebugPanelSubmenuVariant(
     variant === 'localeStatus' ||
     variant === 'demos' ||
     variant === 'agentSetup' ||
-    variant === 'targetPicker'
+    variant === 'targetPicker' ||
+    variant === 'onboarding'
   )
 }
 
@@ -829,7 +833,8 @@ function menuItemHasSubmenu(item: MenuItem): boolean {
     item.submenuVariant === 'localeStatus' ||
     item.submenuVariant === 'demos' ||
     item.submenuVariant === 'agentSetup' ||
-    item.submenuVariant === 'targetPicker'
+    item.submenuVariant === 'targetPicker' ||
+    item.submenuVariant === 'onboarding'
   )
 }
 
@@ -1746,6 +1751,13 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
             icon: <Boxes className="h-3 w-3" />,
             submenuVariant: 'seedResources',
           },
+          {
+            label: 'Onboarding',
+            description:
+              'Pick the onboarding new accounts get, and simulate or replay the sign-up flow.',
+            icon: <Rocket className="h-3 w-3" />,
+            submenuVariant: 'onboarding',
+          },
           ...(features.init
             ? [
                 {
@@ -2371,6 +2383,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
       const isEditableTarget =
         target?.tagName === 'TEXTAREA' ||
         target?.tagName === 'INPUT' ||
+        // Selects use the arrow keys and Enter to pick an option.
+        target?.tagName === 'SELECT' ||
         Boolean(target?.isContentEditable)
 
       // Panel UIs (prefs, env, etc.) keep native typing; Escape still navigates back.
@@ -2589,7 +2603,9 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ? 'w-[min(92vw,720px)]'
               : currentSubmenu?.submenuVariant === 'targetPicker'
                 ? 'w-[min(92vw,520px)]'
-                : 'w-80',
+                : currentSubmenu?.submenuVariant === 'onboarding'
+                  ? 'w-[min(92vw,440px)]'
+                  : 'w-80',
           )}
           onWheelCapture={(event) => {
             event.stopPropagation()
@@ -2733,6 +2749,8 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 <DebugMenuDemosPanel onLaunchDemo={() => setIsOpen(false)} />
               ) : currentSubmenu.submenuVariant === 'agentSetup' ? (
                 <DebugMenuAgentSetupPanel />
+              ) : currentSubmenu.submenuVariant === 'onboarding' ? (
+                <DebugMenuOnboardingPanel onLaunch={() => setIsOpen(false)} />
               ) : currentSubmenu.submenuVariant === 'targetPicker' ? (
                 <DebugMenuTargetPanel
                   onApply={applyOverrideAndGoHome}

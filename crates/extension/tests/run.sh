@@ -28,12 +28,10 @@ vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php packages/i
 for library in $libraries; do
     echo "== $library" >&2
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
-    # database-validators has no package here: utopia-php/database's tests of the classes (and of
-    # Roles and Permissions, which build them) run from vendor/. emails-validators' classes are
-    # packages/emails' validators. System's CgroupMemoryTest replaces php_uname() and
-    # file_get_contents() with functions of the class's namespace, which only PHP code calls.
+    # emails-validators' classes are packages/emails' validators. System's CgroupMemoryTest
+    # replaces php_uname() and file_get_contents() with functions of the class's namespace, which
+    # only PHP code calls.
     case $library in
-        database-validators) suite=$(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions) ;;
         emails-validators) suite=packages/emails/tests/Validator ;;
         system) suite=packages/system/tests/SystemTest.php ;;
         # Router's own tests, and Route's and Http's, which register and match routes through it.
@@ -65,6 +63,22 @@ php "$tests/query-coroutines.php" | tail -n 1 | grep -q '"crossed":0}$' ||
 for with in "" ${libraries:+"$all"}; do
     echo "== opcache (${with:-no switches})" >&2
     _APP_EXTENSION_LIBRARIES=$with php -d opcache.enable_cli=1 "$tests/opcache.php"
+done
+
+# Every declared type as reflection reads it (Rector and PHPStan read the classes this way):
+# ReflectionNamedType::getName() crashes on a type the engine cannot name.
+for with in "" ${libraries:+"$all"}; do
+    echo "== reflection (${with:-no switches})" >&2
+    _APP_EXTENSION_LIBRARIES=$with php -r '
+        foreach ((new ReflectionExtension("utopia"))->getClasses() as $class) {
+            foreach ($class->getMethods() as $method) {
+                $types = array_map(fn ($parameter) => $parameter->getType(), $method->getParameters());
+                $types[] = $method->getReturnType() ?? $method->getTentativeReturnType();
+                foreach (array_filter($types) as $type) {
+                    (string) $type !== "" || exit(1);
+                }
+            }
+        }'
 done
 
 # utopia.libraries (README, "Using it outside Appwrite"). Unset or empty, the extension registers
@@ -116,14 +130,14 @@ php -d utopia.libraries=emails -r 'new Utopia\Emails\Email("a@example.com");'
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' +'Utopia\Database\Role' +'Utopia\Database\Permission' +'Utopia\Database\DateTime' \
     -'Utopia\Database\PermissionType' -'Utopia\Balancer\Balancer' -'Utopia\Validator\Validator' > /dev/null
-# database-validators is off unless named, apart from database, and brings validators (the base).
+# database-validators is the default, apart from database, and brings validators (the base).
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=database-validators "$gate" \
     +'Utopia\Database\Validator\Key' +'Utopia\Database\Validator\Label' +'Utopia\Database\Validator\UID' \
     +'Utopia\Validator\Validator' +'Utopia\Validator\Text' -'Utopia\Database\Id' -'Utopia\Database\Validator\Roles' > /dev/null
 _APP_EXTENSION_LIBRARIES=database-validators php "$gate" +'Utopia\Database\Validator\Key' +'Utopia\Database\Id' > /dev/null
 _APP_EXTENSION_LIBRARIES=database-validators php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\UID' > /dev/null
-_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\Label' -'Utopia\Database\Validator\UID' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" +'Utopia\Database\Validator\Key' +'Utopia\Database\Validator\Label' +'Utopia\Database\Validator\UID' > /dev/null
 # emails-validators is off unless named, apart from emails, and brings validators (the base).
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=emails-validators "$gate" \
     +'Utopia\Emails\Validator\Email' +'Utopia\Emails\Validator\EmailCorporate' +'Utopia\Emails\Validator\EmailDomain' \
@@ -171,6 +185,20 @@ _APP_EXTENSION_LIBRARIES=$all php "$tests/database.php" > "$output/database.all.
 diff "$output/database.php.jsonl" "$output/database.rust.jsonl"
 diff "$output/database.php.jsonl" "$output/database.all.jsonl"
 [ -s "$output/database.rust.jsonl" ] || { echo "database corpus printed nothing" >&2; exit 1; }
+# Database's Key, Label and UID likewise, with the package's tests of them and of Roles and
+# Permissions, which build them; utopia.libraries without database-validators brings the PHP back.
+echo "== database-validators (against vendor/)" >&2
+# shellcheck disable=SC2046
+vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
+    $(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions)
+php -d utopia.libraries="$(echo "$every" | sed 's/,database-validators,/,/')" "$tests/database-validators.php" \
+    > "$output/database-validators.php.jsonl"
+php "$tests/database-validators.php" > "$output/database-validators.rust.jsonl"
+_APP_EXTENSION_LIBRARIES=$all php "$tests/database-validators.php" > "$output/database-validators.all.jsonl"
+diff "$output/database-validators.php.jsonl" "$output/database-validators.rust.jsonl"
+diff "$output/database-validators.php.jsonl" "$output/database-validators.all.jsonl"
+[ -s "$output/database-validators.rust.jsonl" ] ||
+    { echo "database-validators corpus printed nothing" >&2; exit 1; }
 # packages/query/tests/E2E needs MySQL, PostgreSQL, ClickHouse and MongoDB servers.
 echo "== query (no PHP)" >&2
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php --exclude-filter '\\E2E\\' packages/query/tests

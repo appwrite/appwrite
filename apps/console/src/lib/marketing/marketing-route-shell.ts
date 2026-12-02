@@ -21,6 +21,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'agent',
   'upgrade',
   'transfer',
+  'onboarding',
 ])
 
 const CONSOLE_AUTH_EXACT_PATHS = new Set([
