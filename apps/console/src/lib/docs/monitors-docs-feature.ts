@@ -20,7 +20,7 @@ export function isMonitorsDocsHref(href: string): boolean {
   )
 }
 
-/** Monitors docs follow the `alerts` flag, which the quality team turns on from the header Previews menu as Monitors and alerts. */
+/** Monitors docs follow the `alerts` flag: on for Cloud and self-hosted. */
 export function isMonitorsDocsEnabled(): boolean {
   return getActiveProfileFeatures().alerts
 }
@@ -28,7 +28,7 @@ export function isMonitorsDocsEnabled(): boolean {
 /**
  * Whether monitors docs should be treated as unavailable for route guards.
  *
- * The `alerts` flag defaults to off and is turned on through a debug profile
+ * When the `alerts` flag is off, it can be turned on through a debug profile
  * override, which lives in localStorage. This helper can't see it on the
  * server, so it doesn't block there; the docs route reads the override's
  * cookie mirror instead. The docs sidebar still enforces the real flag.

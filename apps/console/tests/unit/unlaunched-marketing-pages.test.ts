@@ -51,10 +51,10 @@ describe('Zero release gate', () => {
 })
 
 describe('Init 5 product pages', () => {
-  test('Monitors, Beep, and Reviews pages are unlaunched marketing pages', () => {
-    for (const path of ['/products/monitors', '/products/beep', '/products/reviews']) {
-      expect(UNLAUNCHED_MARKETING_PATHS).toContain(path)
-    }
+  test('Monitors and Beep pages are launched, Reviews is not', () => {
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/monitors')
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/beep')
+    expect(UNLAUNCHED_MARKETING_PATHS).toContain('/products/reviews')
   })
 
   test('each follows its own launch flag', () => {

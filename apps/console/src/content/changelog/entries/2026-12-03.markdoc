@@ -1,0 +1,19 @@
+---
+layout: changelog
+title: "Introducing Appwrite Monitors"
+date: 2026-12-03
+cover: /images/blog/introducing-appwrite-monitors/cover.avif
+tags: monitors, alerts, console
+---
+
+Appwrite Monitors is now available. It watches your project's usage or your endpoints on a schedule and opens an alert the moment something is off, then resolves it on its own when things recover.
+
+Set a threshold on a usage metric Appwrite already records, such as requests, bandwidth, storage, or function executions, for the whole project or a single resource. On paid Cloud plans, endpoint checks also test HTTP, DNS, TCP, and SMTP endpoints and warn you before a certificate expires. Your team hears about each alert by email, in the Console, and on their phones, and escalations keep notifying people in steps until someone acknowledges it.
+
+{% arrow_link href="/blog/post/introducing-appwrite-monitors" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/products/monitors" %}
+Read the docs
+{% /arrow_link %}

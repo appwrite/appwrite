@@ -51,7 +51,38 @@ describe('monitors docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('stay hidden while the alerts flag is off', () => {
+  test('are open on Cloud, where Monitors is generally available', () => {
+    expect(isFeatureGatedDocsSlugHidden('products/monitors')).toBe(false)
+    expect(isFeatureGatedDocsSlugHidden('products/monitors/alerts')).toBe(false)
+    expect(
+      isFeatureGatedDocsSlugHidden('products/monitors', {
+        deferMonitorsOnServer: true,
+      }),
+    ).toBe(false)
+    expect(hrefs(getDocsGlobalNav('developers'))).toContain(
+      '/docs/products/monitors',
+    )
+    expect(
+      getAllDocsSectionNavs().some(
+        (config) => config.prefix === 'products/monitors',
+      ),
+    ).toBe(true)
+    expect(searchDocs('monitors').map((page) => page.slug)).toContain(
+      'products/monitors',
+    )
+  })
+
+  test('are listed in the anonymous sitemap and llms.txt', () => {
+    globals.window = undefined
+    expect(
+      getDocsSitemapEntries().some((entry) => isMonitorsPath(entry.path)),
+    ).toBe(true)
+    expect(buildDocsLlmsTxt(DOCS_PAGES)).toContain('/docs/products/monitors')
+  })
+
+  test('hide once the alerts flag is turned off', () => {
+    setExperimentEnabled('alerts', false)
+
     expect(isFeatureGatedDocsSlugHidden('products/monitors')).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('products/monitors/usage')).toBe(true)
     expect(
@@ -61,7 +92,6 @@ describe('monitors docs', () => {
     ).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('products/messaging')).toBe(false)
     expect(isFeatureGatedDocsSlugHidden('products/monitors-guide')).toBe(false)
-
     expect(hrefs(getDocsGlobalNav('developers')).some(isMonitorsPath)).toBe(false)
     expect(
       getAllDocsSectionNavs().some(
@@ -74,44 +104,8 @@ describe('monitors docs', () => {
     expect(
       getDocsSitemapEntries().some((entry) => isMonitorsPath(entry.path)),
     ).toBe(false)
-  })
 
-  test('open once the Monitors and alerts experiment turns the flag on', () => {
     setExperimentEnabled('alerts', true)
-
     expect(isFeatureGatedDocsSlugHidden('products/monitors')).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('products/monitors/alerts')).toBe(false)
-    expect(hrefs(getDocsGlobalNav('developers'))).toContain(
-      '/docs/products/monitors',
-    )
-    expect(
-      getAllDocsSectionNavs().some(
-        (config) => config.prefix === 'products/monitors',
-      ),
-    ).toBe(true)
-    expect(searchDocs('monitors').map((page) => page.slug)).toContain(
-      'products/monitors',
-    )
-
-    setExperimentEnabled('alerts', false)
-    expect(isFeatureGatedDocsSlugHidden('products/monitors')).toBe(true)
-  })
-
-  test('the server does not block a reload before the browser applies the flag', () => {
-    globals.window = undefined
-    expect(
-      isFeatureGatedDocsSlugHidden('products/monitors', {
-        deferMonitorsOnServer: true,
-      }),
-    ).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('products/monitors')).toBe(true)
-  })
-
-  test('stay out of the anonymous sitemap and llms.txt', () => {
-    globals.window = undefined
-    expect(
-      getDocsSitemapEntries().some((entry) => isMonitorsPath(entry.path)),
-    ).toBe(false)
-    expect(buildDocsLlmsTxt(DOCS_PAGES)).not.toContain('/docs/products/monitors')
   })
 })

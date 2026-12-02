@@ -1,6 +1,5 @@
 import {
   FlaskConical,
-  Gauge,
   GitPullRequest,
   type LucideIcon,
 } from 'lucide-react'
@@ -29,7 +28,6 @@ import { useMarkExperimentsSeen } from '@/lib/react-query/hooks'
 import { parseExperimentsSeenAt, type UserPrefs } from '@/lib/user-prefs-keys'
 
 const EXPERIMENT_ICONS = {
-  alerts: Gauge,
   reviews: GitPullRequest,
 } as const satisfies Record<Experiment['flag'], LucideIcon>
 

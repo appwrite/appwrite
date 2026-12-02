@@ -86,7 +86,12 @@ export type ConsoleProfileFeatures = {
    * API for it.
    */
   sso: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Usage monitors and the alerts they raise: the Usage sidebar's Monitors and Alerts pages, their quick actions, budget monitors in billing, and the alert events in the webhook event picker. */
+  /**
+   * Usage monitors and the alerts they raise: the Usage sidebar's Monitors
+   * and Alerts pages, their quick actions, budget monitors in billing, the
+   * alert events in the webhook event picker, and the Monitors and Beep docs.
+   * Generally available on Cloud and self-hosted.
+   */
   alerts: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
@@ -129,8 +134,8 @@ export type ConsoleProfileFeatures = {
   zero: boolean
   /**
    * Appwrite Beep marketing page (`/products/beep`), the Beep mobile app's
-   * Products menu and footer links. Off until launch: the page returns 404
-   * while this is off. Enable from Debug → Feature flags; at launch, default it on.
+   * Products menu and footer links. On for Cloud; off on self-hosted, where
+   * the page returns 404.
    */
   beep: boolean
 }
@@ -227,7 +232,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       alertCtas: false,
       reviews: false,
       sso: true,
-      alerts: false,
+      alerts: true,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
@@ -239,7 +244,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
       zero: false,
-      beep: false,
+      beep: true,
     },
   },
   'self-hosted': {
@@ -275,7 +280,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       alertCtas: false,
       reviews: false,
       sso: false,
-      alerts: false,
+      alerts: true,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,

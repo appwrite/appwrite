@@ -5202,8 +5202,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Watch project usage and check endpoint availability with Appwrite Monitors. Configure alerts, choose who to notify, and track recovery in the Console.",
     "excerpt": "Appwrite **Monitors** checks your project usage or an endpoint on a schedule. A monitor opens an alert when a usage condition is met or an endpoint check fails. You can choose who gets notified, escalate to more people until someone responds, and review when each alert fired and recovered. You manage monitors and their alerts under **Observe** > **Monitors** in your project. Monitor types | Type | What it checks | Where to use it | | --- | ---…",
     "breadcrumbs": [
-      "products",
-      "Monitors"
+      "Monitors",
+      "Getting started",
+      "Overview"
     ]
   },
   {
@@ -5212,8 +5213,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
     "excerpt": "An alert records one period during which a monitor's condition is met or an endpoint check is failing. Appwrite opens the alert as **Firing** and marks it **Resolved** when a check passes again. If the monitor fires again after it recovers, Appwrite opens a new alert. Review and acknowledge alerts 1. In your project, open **Observe** > **Monitors** and select the **Alerts** tab. 2. Filter by **All**, **Firing**, or **Resolved**, then select an alert to see when it started, the…",
     "breadcrumbs": [
-      "products",
       "Monitors",
+      "Guides",
       "Alerts and notifications"
     ]
   },
@@ -5223,8 +5224,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Check HTTP, DNS, TCP, and SMTP endpoints on a schedule with Appwrite Cloud synthetic checks, and set the rules that open an alert.",
     "excerpt": "Endpoint checks, called synthetic checks in the Console, are available on paid Appwrite Cloud plans. Appwrite connects to your target on a schedule and opens an alert when the check fails. Synthetic checks count toward one allowance for the whole organization, across all of its projects. Pro includes 10 checks, and each additional check costs $2 per month. The shortest check interval is 1 minute on Pro and 30 seconds on Enterprise. Synthetic checks aren't available on the Free plan,…",
     "breadcrumbs": [
-      "products",
       "Monitors",
+      "Guides",
       "Endpoint checks"
     ]
   },
@@ -5234,9 +5235,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
     "excerpt": "In this quick start you create a monitor that alerts your team when your project sends more than 1 GB of data in an hour. Open Monitors Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar, click **Create monitor**, and choose **Usage** as the type. Set the condition 1. Under **Condition**, set the **Metric** to **Outbound bandwidth** and leave **Applies to** on **The whole project**. 2. Set **Alert when the value is**…",
     "breadcrumbs": [
-      "products",
       "Monitors",
-      "Start with Monitors"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
@@ -5245,8 +5246,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
     "excerpt": "Usage monitors compare a metric with a threshold. In your project, open **Observe** > **Monitors** and click **Create monitor**. On Appwrite Cloud, choose **Usage** as the type. Under **Condition**, choose a **Metric**, what it **Applies to**, a comparator, and a threshold. **Applies to** only lists the scopes that metric supports. You can also create a monitor from a usage chart by dragging a threshold onto it, or start from a function, site, bucket, or database. Choose a metric and scope…",
     "breadcrumbs": [
-      "products",
       "Monitors",
+      "Guides",
       "Usage monitors"
     ]
   },
@@ -7040,6 +7041,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Appwrite Beep is the Appwrite Cloud app for your phone. It sends a push when one of your monitors fires, shows what is firing across your organizations, and keeps project usage and the Appwrite changelog one tap away. Beep is built for reading and triage. Acknowledging an alert, snoozing pushes, and adjusting a threshold happen in the app, and anything else opens the Appwrite Console. - Download on the App Store for iPhone and iPad - Get it on Google…",
     "breadcrumbs": [
       "Tooling",
+      "Tools",
       "Appwrite Beep"
     ]
   },
