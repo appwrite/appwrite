@@ -630,6 +630,46 @@ trait TransfersBase
             'x-appwrite-project' => 'console',
         ], $this->getOwnerHeaders()));
         $this->assertSame(200, $project['headers']['status-code']);
+
+        // An expired link the project then reaches its recipient by another way stays expired, not accepted
+        $recipient = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getConsoleHeaders()), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Late Recipient',
+        ]);
+        $this->assertSame(200, $recipient['headers']['status-code']);
+        $recipientHeaders = array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $recipient['body']['$id'],
+        ]);
+
+        $reserved = $this->createTransfer($projectId, [
+            'recipientId' => $recipient['body']['$id'],
+            'expire' => DateTime::addSeconds(new \DateTime(), 2),
+        ]);
+        $this->assertSame(201, $reserved['headers']['status-code']);
+
+        $this->assertEventually(function () use ($reserved, $recipientHeaders) {
+            $response = $this->callTransfers(Client::METHOD_GET, '/' . $reserved['body']['$id'], $recipientHeaders, [
+                'secret' => $reserved['body']['secret'],
+            ]);
+            $this->assertSame(410, $response['headers']['status-code']);
+        }, 10_000, 500);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()), [
+            'teamId' => $recipient['body']['$id'],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $reserved['body']['$id'], $recipientHeaders, [
+            'secret' => $reserved['body']['secret'],
+        ]);
+        $this->assertSame(410, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_EXPIRED, $response['body']['type']);
     }
 
     public function testProjectTransferRequiresOwner(): void

@@ -32,8 +32,8 @@ trait Move
             '$permissions' => $permissions,
         ]));
 
-        // Links to claim it from the organization it left stop working. What survives is a claim's record of
-        // being accepted into this team: addressed to it and already expired (see the transfer status update).
+        // Links to claim it from the organization it left stop working. What survives is addressed to this team
+        // and expired: a claim's record of being accepted into it, or a link that can't be used anyway.
         $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->deleteDocuments('transfers', [
             Query::equal('resourceType', ['projects']),
             Query::equal('resourceInternalId', [$project->getSequence()]),

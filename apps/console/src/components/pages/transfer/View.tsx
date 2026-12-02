@@ -336,7 +336,9 @@ export function ClaimProjectTransfer({
                     <span className="text-foreground font-medium break-words">
                       {preview.data?.recipientName || recipientId}
                     </span>{' '}
-                    {preview.data && <DateTooltip date={preview.data.expire} />}
+                    {preview.data && (
+                      <DateTooltip date={preview.data.$updatedAt} />
+                    )}
                     . {t('Claim links work once.')}
                   </AuthFlowDescription>
                 </div>
@@ -373,7 +375,9 @@ export function ClaimProjectTransfer({
                   </AuthFlowTitle>
                   <AuthFlowDescription>
                     {t('The link was used')}{' '}
-                    {preview.data && <DateTooltip date={preview.data.expire} />}{' '}
+                    {preview.data && (
+                      <DateTooltip date={preview.data.$updatedAt} />
+                    )}{' '}
                     {t(
                       "and won't work again. If you claimed it with another account, sign in with that one.",
                     )}

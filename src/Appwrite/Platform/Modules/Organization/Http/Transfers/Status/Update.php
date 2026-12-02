@@ -210,13 +210,13 @@ class Update extends Action
             Query::notEqual('$id', $transfer->getId()),
         ]);
 
-        // This one records who accepted it, so its link answers as accepted. Expired from now on, it can't
-        // move the project again if the project returns to the sender some other way
+        // This one records who accepted it, so its link answers as accepted. It expires as it was created, which
+        // no link can be made with, so nothing else reads as accepted and it can't move the project again
         $dbForPlatform->updateDocument('transfers', $transfer->getId(), new Document([
             'recipientType' => 'teams',
             'recipientId' => $team->getId(),
             'recipientInternalId' => $team->getSequence(),
-            'expire' => DateTime::now(),
+            'expire' => $transfer->getCreatedAt(),
         ]));
     }
 }
