@@ -18,6 +18,7 @@ use crate::auth::{ApiKey, roles};
 use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Session, User};
+use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
 
@@ -129,6 +130,9 @@ pub struct Context {
     /// What an edition's hooks resolve for the request and read again later (Cloud's team and
     /// plan), by type.
     pub extensions: http::Extensions,
+    /// The `geo` resource when an edition resolves the request's IPs elsewhere than the
+    /// state's (Cloud's premium geo database); `None` is the state's. See [`Context::geo`].
+    pub geo: Option<Arc<Geo>>,
     db: Option<Database>,
     platform_db: OnceLock<Database>,
 }
@@ -180,6 +184,7 @@ impl Context {
             resource_token: None,
             sent_secured: false,
             extensions: http::Extensions::new(),
+            geo: None,
             mode: Mode::Default,
             locale,
             format: None,
@@ -224,6 +229,11 @@ impl Context {
         }
         self.db = Some(db.clone());
         Ok(db)
+    }
+
+    /// The `geo` resource: where the request looks IPs up.
+    pub fn geo(&self) -> &Geo {
+        self.geo.as_deref().unwrap_or(&self.state.geo)
     }
 
     /// `dbForPlatform`.

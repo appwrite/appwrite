@@ -38,6 +38,7 @@ use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::database::documents::User;
 use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
@@ -50,6 +51,8 @@ use crate::platform::{Finished, Route, State};
 pub(in crate::platform) struct Job {
     state: Arc<State>,
     authorization: Arc<Authorization>,
+    /// The request's `geo` ([`Context::geo`]): the state's when `None`.
+    geo: Option<Arc<Geo>>,
     project: Arc<Project>,
     route: Arc<Route>,
     mode: Mode,
@@ -153,6 +156,7 @@ pub(in crate::platform) fn prepare(
     Job {
         state: ctx.state.clone(),
         authorization: ctx.authorization.clone(),
+        geo: ctx.geo.clone(),
         project: ctx.project.clone(),
         route: ctx.route.clone(),
         mode: ctx.mode,

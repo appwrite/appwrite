@@ -76,6 +76,8 @@ pub struct Geo {
     secret: String,
     client: Client<Connector, Empty<Bytes>>,
     cache: Mutex<HashMap<String, Arc<GeoRecord>>>,
+    /// How long a lookup may take before the IP is unknown.
+    timeout: Duration,
 }
 
 impl Geo {
@@ -90,7 +92,14 @@ impl Geo {
             secret: secret.unwrap_or_default(),
             client,
             cache: Mutex::new(HashMap::new()),
+            timeout: Duration::from_secs(3),
         }
+    }
+
+    /// The same lookups, given up after `timeout` (3s by default).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     /// Upper-case ISO country code, or `--` when unknown.
@@ -123,7 +132,7 @@ impl Geo {
                 _ => None,
             }
         };
-        match utopia_async::timeout(Duration::from_secs(3), lookup).await {
+        match utopia_async::timeout(self.timeout, lookup).await {
             Ok(Some(record)) => {
                 let record = Arc::new(record);
                 if let Ok(mut cache) = self.cache.lock() {
