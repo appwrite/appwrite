@@ -14,9 +14,9 @@ path = "src/main.rs"
 
 [dependencies]
 appwrite-core.workspace = true
+appwrite-health.workspace = true
 appwrite-users.workspace = true
 mimalloc.workspace = true
-serde_json.workspace = true
 utopia-async.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
