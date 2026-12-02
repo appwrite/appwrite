@@ -923,7 +923,8 @@ services:
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
       - _APP_CPU_NUM
-      - _APP_POOL_SIZE_DATABASE
+      - _APP_CONNECTIONS_MAX
+      - _APP_POOL_CLIENTS
 
 configs:
   redisinsight-connections.json:
