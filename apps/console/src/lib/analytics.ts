@@ -72,6 +72,7 @@ export type AnalyticsEventName =
   | 'Pagination Changed'
   | 'Resource Created'
   | 'Resource Creation Failed'
+  | 'Resource Deleted'
   | 'Search Performed'
   | 'Sort Changed'
   | 'Tab Changed'

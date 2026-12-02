@@ -3636,6 +3636,117 @@ export function mergeCommunitySupportPrefsIntoPrefs(
   }
 }
 
+/** Onboarding flow after sign-up (`/onboarding`): progress and answers (JSON). */
+export const USER_PREFS_KEY_ONBOARDING = 'console.onboarding'
+
+/** Longest free-text answer kept (a pasted prompt or an "Other" source). */
+export const ONBOARDING_DETAIL_MAX_LENGTH = 500
+
+/**
+ * Stored as plain strings: `@/lib/onboarding/flow` validates step, option and
+ * path ids, so an id retired from the flow never breaks parsing.
+ */
+export type OnboardingPrefs = {
+  startedAt: string | null
+  completedAt: string | null
+  dismissedAt: string | null
+  /** Step to resume on. */
+  step: string | null
+  /** Community actions taken (GitHub, Discord, ...). */
+  community: string[]
+  /** How the account first heard about Appwrite. */
+  source: string | null
+  /** Optional prompt or "Other" text for the source. */
+  sourceDetail: string | null
+  role: string | null
+  /** What the account is building (several allowed). */
+  building: string[]
+  /** Project picked or created during the flow. */
+  projectId: string | null
+  /** `agent` or `sdk`. */
+  path: string | null
+  /** Platform picked on the SDK path (`web`, `flutter`, `node`, ...). */
+  sdk: string | null
+}
+
+export const EMPTY_ONBOARDING_PREFS: OnboardingPrefs = {
+  startedAt: null,
+  completedAt: null,
+  dismissedAt: null,
+  step: null,
+  community: [],
+  source: null,
+  sourceDetail: null,
+  role: null,
+  building: [],
+  projectId: null,
+  path: null,
+  sdk: null,
+}
+
+function parseOptionalString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+function parseStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string => typeof item === 'string' && !!item.trim(),
+      ),
+    ),
+  ]
+}
+
+export function parseOnboardingPrefs(
+  prefs: UserPrefs | null | undefined,
+): OnboardingPrefs {
+  const raw = prefs?.[USER_PREFS_KEY_ONBOARDING]
+  if (typeof raw !== 'string' || !raw.trim()) {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    const detail = parseOptionalString(parsed.sourceDetail)
+    return {
+      startedAt: parseOptionalString(parsed.startedAt),
+      completedAt: parseOptionalString(parsed.completedAt),
+      dismissedAt: parseOptionalString(parsed.dismissedAt),
+      step: parseOptionalString(parsed.step),
+      community: parseStringList(parsed.community),
+      source: parseOptionalString(parsed.source),
+      sourceDetail: detail
+        ? detail.slice(0, ONBOARDING_DETAIL_MAX_LENGTH)
+        : null,
+      role: parseOptionalString(parsed.role),
+      building: parseStringList(parsed.building),
+      projectId: parseOptionalString(parsed.projectId),
+      path: parseOptionalString(parsed.path),
+      sdk: parseOptionalString(parsed.sdk),
+    }
+  } catch {
+    return { ...EMPTY_ONBOARDING_PREFS }
+  }
+}
+
+export function mergeOnboardingPrefsIntoPrefs(
+  prefs: UserPrefs,
+  value: OnboardingPrefs,
+): UserPrefs {
+  return {
+    ...prefs,
+    [USER_PREFS_KEY_ONBOARDING]: JSON.stringify(value),
+  }
+}
+
+/** Prefs without the onboarding flow, so it can open again (debug replay). */
+export function removeOnboardingPrefsFromPrefs(prefs: UserPrefs): UserPrefs {
+  const next = { ...prefs }
+  delete next[USER_PREFS_KEY_ONBOARDING]
+  return next
+}
+
 /** @deprecated Migrated to account prefs; cleared after first sync. */
 export const LEGACY_LOCAL_STORAGE_BUILD_NOTIFICATIONS_OPTED_OUT =
   'appwrite.buildNotifications.optedOut' // pragma: allowlist secret

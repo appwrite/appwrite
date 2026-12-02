@@ -3166,7 +3166,8 @@
         ],
         "organization.updateProjectTransferStatus": [
             "transferId",
-            "secret"
+            "secret",
+            "name"
         ],
         "ping.get": [],
         "presences.delete": [

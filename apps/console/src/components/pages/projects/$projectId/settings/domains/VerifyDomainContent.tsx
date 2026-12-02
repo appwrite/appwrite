@@ -5,8 +5,6 @@ import {
   getLaggingRegions,
   isDnsUnverified,
   isWaitingForDns,
-  regionStatus,
-  type RegionStatus,
 } from '@/lib/utils/status-badge'
 import {
   getRecordName,
@@ -218,7 +216,7 @@ function RecordType({ type }: { type: string }) {
  * amber, not red: it only needs time. Red is for a lookup that failed.
  */
 const REGION_STATUS: Record<
-  RegionStatus,
+  string,
   { Icon: typeof Check; className: string; label: string }
 > = {
   verified: {
@@ -252,19 +250,21 @@ function RegionList({ regions }: { regions: Models.ProxyRuleRecordRegion[] }) {
     <ul className="grid grid-cols-[auto_auto_minmax(0,1fr)] items-baseline gap-x-2.5 gap-y-1.5 text-start">
       {regions.map((region) => {
         // A status a newer server adds reads as not there yet
-        const status = regionStatus(region) ?? 'missing'
-        const { Icon, className, label } = REGION_STATUS[status]
+        const { Icon, className, label } =
+          REGION_STATUS[region.status] ?? REGION_STATUS.missing
         let seen: ReactNode
-        if (status === 'failed') {
+        if (region.status === 'failed') {
           seen = <span className={muted}>{t('lookup failed')}</span>
         } else if (region.current.length === 0) {
           // An ALIAS keeps no values: they are addresses the developer never set.
           seen = (
             <span className={muted}>
-              {status === 'verified' ? t('sees it') : t('not visible yet')}
+              {region.status === 'verified'
+                ? t('sees it')
+                : t('not visible yet')}
             </span>
           )
-        } else if (status === 'mismatch') {
+        } else if (region.status === 'mismatch') {
           // Split around the value so each language places it in its order.
           const [before = '', after = ''] =
             t('still sees {value}').split('{value}')
@@ -339,10 +339,7 @@ function RecordStatus({
     const seen = t('{n} of {total} regions see your record')
       .replace(
         '{n}',
-        String(
-          regions.filter((region) => regionStatus(region) === 'verified')
-            .length,
-        ),
+        String(regions.filter((r) => r.status === 'verified').length),
       )
       .replace('{total}', String(regions.length))
     return (
@@ -755,9 +752,7 @@ function getDnsBanners(
       : pointing.find((check) => getLaggingRegions(check).length > 0)
   if (propagating) {
     const regions = propagating.regions ?? []
-    const seen = regions.filter(
-      (region) => regionStatus(region) === 'verified',
-    ).length
+    const seen = regions.filter((r) => r.status === 'verified').length
     return [
       {
         tone: 'warning',

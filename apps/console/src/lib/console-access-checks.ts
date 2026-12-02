@@ -153,6 +153,21 @@ export function canCreateSite(
   return whenOrgRoles(access, features, access.canWriteSites)
 }
 
+/**
+ * Turning on a site's analytics updates the site and creates its property,
+ * so it needs both `sites.write` and what properties follow (see above).
+ */
+export function canEnableSiteAnalytics(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(
+    access,
+    features,
+    access.canWriteSites && access.canWriteProjects,
+  )
+}
+
 /** Create videos, renditions, and captions (`videos.write`). */
 export function canCreateVideo(
   access: ConsoleAccess,

@@ -311,22 +311,6 @@ export function isWaitingForDns(
   )
 }
 
-export const REGION_STATUSES = [
-  'verified',
-  'missing',
-  'mismatch',
-  'failed',
-] as const
-
-export type RegionStatus = (typeof REGION_STATUSES)[number]
-
-/** What a region sees of a record, or null for a status a newer server adds. */
-export function regionStatus(
-  region: Pick<Models.ProxyRuleRecordRegion, 'status'>,
-): RegionStatus | null {
-  return REGION_STATUSES.find((status) => status === region.status) ?? null
-}
-
 /**
  * The regions that do not see a record yet, when other regions already do.
  * Empty when the regions agree, the record is not set anywhere, the only
@@ -337,12 +321,11 @@ export function getLaggingRegions(
 ): NonNullable<Models.ProxyRuleRecord['regions']> {
   const regions = check.regions ?? []
   // A region whose lookup failed says nothing about the record, so it is not behind
-  const lagging = regions.filter((region) => {
-    const status = regionStatus(region)
-    return status === 'missing' || status === 'mismatch'
-  })
+  const lagging = regions.filter(
+    (region) => region.status === 'missing' || region.status === 'mismatch',
+  )
   return lagging.length > 0 &&
-    regions.some((region) => regionStatus(region) === 'verified')
+    regions.some((region) => region.status === 'verified')
     ? lagging
     : []
 }
@@ -495,7 +478,7 @@ export function getRuleStatusBadgeConfig(
     logs?: string
     $createdAt?: string
     domain?: string
-    /** The stored DNS checks, see Models.ProxyRuleRecord */
+    /** The stored DNS checks, see ProxyRuleRecord */
     records?:
       | Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[]
       | null

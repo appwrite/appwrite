@@ -82,6 +82,9 @@ pub struct Response {
     stream: Option<Stream>,
     /// The incremental encoder a streamed body was negotiated to.
     encoder: Option<compression::Encoder>,
+    /// Typed values an application passes along with the response, from
+    /// the service that made it to the layers around it.
+    extensions: http::Extensions,
 }
 
 impl Clone for Response {
@@ -106,6 +109,7 @@ impl Clone for Response {
             staged_body: None,
             stream: None,
             encoder: None,
+            extensions: self.extensions.clone(),
         }
     }
 }
@@ -149,6 +153,7 @@ impl Response {
             staged_body: None,
             stream: None,
             encoder: None,
+            extensions: http::Extensions::new(),
         }
     }
 
@@ -541,6 +546,17 @@ impl Response {
         &self.wire
     }
 
+    /// The response's extensions: values the layers around the service
+    /// that made it read. The hyper response keeps them.
+    pub fn extensions(&self) -> &http::Extensions {
+        &self.extensions
+    }
+
+    /// The response's extensions, to insert or take values.
+    pub fn extensions_mut(&mut self) -> &mut http::Extensions {
+        &mut self.extensions
+    }
+
     /// Takes what has been sent.
     pub fn take_wire(&mut self) -> Wire {
         std::mem::take(&mut self.wire)
@@ -865,7 +881,17 @@ impl Response {
             Some((body, _)) => body,
             None => http_body_util::Full::new(Bytes::from(wire.body)).map_err(|never| match never {}).boxed(),
         };
-        head_response(wire.status.unwrap_or(200), &wire.headers, &wire.cookies, body)
+        let mut response = head_response(wire.status.unwrap_or(200), &wire.headers, &wire.cookies, body);
+        *response.extensions_mut() = self.extensions;
+        response
+    }
+}
+
+impl From<Response> for http::Response<Body> {
+    /// [`Response::into_http`]: what a service answering with a [`Response`]
+    /// gives the server.
+    fn from(response: Response) -> Self {
+        response.into_http()
     }
 }
 

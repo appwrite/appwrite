@@ -7,13 +7,21 @@
 //! PHP: issuers are `Utopia\Auth\Issuer` and `Issuers\*`, verifiers
 //! `Utopia\Auth\Verifier` and `Verifiers\*`; `now` replaces `time()`.
 
+mod hs256;
+#[cfg(feature = "service")]
 mod issuer;
+#[cfg(feature = "service")]
 pub(crate) mod key;
+#[cfg(feature = "service")]
 mod verifier;
 
+pub use hs256::Hs256;
+#[cfg(feature = "service")]
 pub use issuer::{AccessToken, Asymmetric, IdToken, Jwt, RefreshToken, Symmetric};
+#[cfg(feature = "service")]
 pub use key::{KeyPair, Rsa, generate_key_pair};
-pub use verifier::{Audience, Hs256, Rs256, SignatureCheck, Verifier};
+#[cfg(feature = "service")]
+pub use verifier::{Audience, Rs256, SignatureCheck, Verifier};
 
 use php_std::encoding::{base64_decode, base64_encode};
 
@@ -149,6 +157,7 @@ pub fn hs256(secret: &[u8], input: &[u8]) -> Vec<u8> {
 /// cannot be read or cannot sign.
 ///
 /// PHP: `openssl_sign($input, $signature, $privateKey, OPENSSL_ALGO_SHA256)`.
+#[cfg(feature = "service")]
 pub fn rs256(private_key: &[u8], input: &[u8]) -> Result<Vec<u8>, crate::Error> {
     let key = key::private_key(private_key)?
         .ok_or_else(|| crate::Error::Exception("Unable to parse the private key".into()))?;
