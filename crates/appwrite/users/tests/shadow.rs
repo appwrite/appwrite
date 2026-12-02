@@ -3,7 +3,8 @@
 //! and any other method is a 405. The same read without shadow mode writes
 //! (a key's access time, its lock, the usage job), which shows the counting
 //! sees writes when there are some. A broker the binary supplies
-//! ([`Hooks::broker`]) gets nothing from a shadow read either.
+//! ([`Hooks::broker`]) gets nothing from a shadow read either, and neither do an edition's
+//! database and shutdown hooks ([`Hooks::database`], [`Hooks::shutdown`]), which see a live write.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,7 +14,9 @@ use std::sync::{Arc, Mutex};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BootError, BoxFuture, DefaultHooks, Hooks, Platform, State};
+use appwrite_core::platform::{
+    Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
+};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
@@ -526,4 +529,76 @@ async fn a_shadow_read_sees_a_key_created_after_the_project_was_read() {
     let (status, body) = send_with_key(&shadowed, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
     assert_eq!(status, 200, "{body}");
     remove_databases("fresh-key");
+}
+
+/// What an edition's database and shutdown hooks saw.
+#[derive(Default)]
+struct Seen {
+    /// `collection/id` of each document the request's project database updated.
+    updated: Mutex<Vec<String>>,
+    /// `event userId` of each request the shutdown hook ran for.
+    finished: Mutex<Vec<String>>,
+}
+
+/// Records the project database's updates through a hook it adds there, as Cloud adds its change
+/// capture, and the requests its shutdown hook runs for.
+struct Watching(Arc<Seen>);
+
+struct Updates(Arc<Seen>);
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Updates {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentUpdated { collection, document } = event {
+            self.0.updated.lock().unwrap().push(format!("{collection}/{}", document.id()));
+        }
+        Ok(())
+    }
+}
+
+impl Hooks for Watching {
+    fn database(&self, _ctx: &Context, db: &Database) -> appwrite_core::Result<()> {
+        db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(Updates(self.0.clone()))))
+            .map(drop)
+            .map_err(|e| appwrite_core::Error::internal(e.to_string()))
+    }
+
+    fn shutdown<'a>(&'a self, request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let event = request.event.clone().unwrap_or_default();
+            let user = request.param("userId").unwrap_or_default();
+            self.0.finished.lock().unwrap().push(format!("{event} {user}"));
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_of_a_shadow_one() {
+    let pools = pools("edition").await;
+    seed(&pools).await;
+    let port = fake_redis(Commands::default());
+    let seen = Arc::new(Seen::default());
+    let hooks = Arc::new(Watching(seen.clone()));
+
+    let shadowed =
+        with_hooks(&pools, Arc::new(CountingCache::default()), port, Some(Arc::new(Shadow::default())), hooks.clone())
+            .await;
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert!(seen.finished.lock().unwrap().is_empty(), "the shutdown hook ran for a shadow read");
+
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
+    let (status, body) = send(&live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert_eq!(*seen.updated.lock().unwrap(), ["users/u1"], "the database hook missed the write");
+    assert_eq!(*seen.finished.lock().unwrap(), ["users.[userId].update.name u1"]);
+
+    // A failed write has no shutdown work.
+    let (status, _) = send(&live, "PATCH", "/v1/users/missing/name", r#"{"name":"Bob"}"#).await;
+    assert_eq!(status, 404);
+    settle().await;
+    assert_eq!(seen.finished.lock().unwrap().len(), 1, "the shutdown hook ran for a failed write");
+    remove_databases("edition");
 }
