@@ -269,7 +269,11 @@ export const zeroFeatures: ProductFeatureContent[] = [
   },
 ]
 
-/** What `npx appwrite-cli@latest zero` prints for a project created a moment ago. */
+/**
+ * What `npx appwrite-cli@latest zero` prints for a project created a moment
+ * ago. Its next steps are left out: they name the installed `appwrite`
+ * command, which isn't on the PATH after an `npx` run.
+ */
 export const ZERO_CLI_OUTPUT = [
   '✓ Your Appwrite Zero project is live → ./appwrite.config.json',
   '',
@@ -279,10 +283,6 @@ export const ZERO_CLI_OUTPUT = [
   '',
   '  You have 60 min to build. Claim it within 25h to keep it:',
   `    ${sample.claimUrl}`,
-  '',
-  '  Next steps',
-  "    appwrite push                Deploy this directory's resources",
-  "    appwrite zero status         Check the time left and get each domain's owner link",
 ].join('\n')
 
 /** What the MCP server's `appwrite_create_zero_project` tool returns, shortened. */
