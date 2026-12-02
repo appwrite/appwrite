@@ -25,7 +25,7 @@ use crate::classes::engine::{
     self, Declared, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_NULL, MAY_BE_STRING, Property, PropertyType, get, has_exception,
     initialize, set, str_zval_arg, too_few,
 };
-use crate::classes::leaf::{self, Method, PRIVATE, PUBLIC, stored, this};
+use crate::classes::leaf::{self, CLASS, Method, PRIVATE, PUBLIC, stored, this};
 
 /// A public static method.
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);
@@ -297,12 +297,12 @@ const VALUE_PARAM: &[leaf::Param] = &[("value", MAY_BE_STRING, None)];
 /// The methods, in `UserAgent.php`'s order. A return of 0 is a class, set by [`register_class`].
 const METHODS: &[Method] = &[
     Method { name: "__construct", handler: construct, flags: PRIVATE, params: VALUE_PARAM, returns: 0 },
-    Method { name: "parse", handler: parse, flags: PUBLIC_STATIC, params: VALUE_PARAM, returns: 0 },
+    Method { name: "parse", handler: parse, flags: PUBLIC_STATIC, params: VALUE_PARAM, returns: CLASS },
     Method { name: "raw", handler: raw, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "operatingSystem", handler: operating_system, flags: PUBLIC, params: &[], returns: 0 },
-    Method { name: "client", handler: client, flags: PUBLIC, params: &[], returns: 0 },
-    Method { name: "device", handler: device, flags: PUBLIC, params: &[], returns: 0 },
-    Method { name: "bot", handler: bot, flags: PUBLIC, params: &[], returns: 0 },
+    Method { name: "operatingSystem", handler: operating_system, flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "client", handler: client, flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "device", handler: device, flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "bot", handler: bot, flags: PUBLIC, params: &[], returns: CLASS },
     Method { name: "isBot", handler: is_bot, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
     Method { name: "toArray", handler: to_array, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
 ];
