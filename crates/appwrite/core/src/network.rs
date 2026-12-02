@@ -138,6 +138,21 @@ pub fn cors_headers(origin: &str, allowed_hosts: &[String]) -> Vec<(&'static str
     headers
 }
 
+/// The CORS headers for a request a bearer credential authenticates, from an origin
+/// [`cors_headers`] did not allow: the origin's host is allowed, without credentials (Cloud's
+/// `cors` with a bearer key). An origin with no host keeps `headers`.
+pub fn bearer_cors_headers(origin: &str, headers: Vec<(&'static str, String)>) -> Vec<(&'static str, String)> {
+    if url_host(origin).is_none() {
+        return headers;
+    }
+    let mut headers: Vec<(&'static str, String)> = headers
+        .into_iter()
+        .map(|(k, v)| if k == "access-control-allow-credentials" { (k, "false".to_owned()) } else { (k, v) })
+        .collect();
+    headers.push(("access-control-allow-origin", origin.trim().to_lowercase()));
+    headers
+}
+
 const WEB_SCHEMES: [&str; 8] = [
     "http",
     "https",

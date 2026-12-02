@@ -8,9 +8,10 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
+use appwrite_core::auth::{ApiKey, KeyType};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BoxFuture, Context, Hooks, Mode, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, Credential, Hooks, Mode, Platform, State};
 use appwrite_core::{CustomType, Error, ErrorType, Result};
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -30,6 +31,8 @@ static SERVED: CustomType =
 
 /// What signs ephemeral keys (`_APP_OPENSSL_KEY_V1`) in these tests.
 const OPENSSL_KEY: &str = "hooks-test-openssl-key";
+static REACHED: CustomType = CustomType { name: "reached", code: 409, description: "The request reached init." };
+static KEY_REFUSED: CustomType = CustomType { name: "key_refused", code: 401, description: "No key resolved." };
 
 const KEY: &str = "standard_0123456789abcdef";
 
@@ -187,6 +190,13 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
         Attribute::string("sdks", 128).array(true),
     ];
     platform.create_collection(collection("keys", attributes)).await.unwrap();
+    // Custom domain rules, which a request with an `Origin` is looked up in.
+    let attributes = vec![
+        Attribute::string("domain", 256),
+        Attribute::string("projectId", 64),
+        Attribute::string("projectInternalId", 64),
+    ];
+    platform.create_collection(collection("rules", attributes)).await.unwrap();
     for (id, status) in [("active", "active"), ("paused", "paused"), ("env", "active")] {
         let mut project = Document::default();
         project.put("$id", Value::from(id));
@@ -311,4 +321,143 @@ async fn the_project_hook_refuses_before_ce_s_own_checks() {
     assert_eq!(list(&edition, "active", KEY).await, refused(409, "plan_kept"));
 
     remove_files("refuses");
+}
+
+/// Credentials of its own: `X-Test-Key` is a bearer whose OAuth2 key holds the scopes it lists,
+/// with role `X-Test-Role` (`robot` by default), `X-Test-User` is the user it speaks for,
+/// `X-Test-Admin` raises the mode, and a key header that resolves to no key is refused with its
+/// own type. `init` answers with the role and mode it sees, and whether document permissions
+/// are checked.
+struct Credentials;
+
+impl Hooks for Credentials {
+    fn credentials<'a>(&'a self, ctx: &'a mut Context, step: Credential) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let scopes = ctx.request.header("x-test-key").map(str::to_owned);
+            match step {
+                Credential::Mode if ctx.request.header("x-test-admin").is_some() => ctx.mode = Mode::Admin,
+                Credential::User if ctx.request.header("x-test-user").is_some() => {
+                    let mut user = Document::default();
+                    user.put("$id", Value::from(ctx.request.header_or_empty("x-test-user")));
+                    user.put("status", Value::Bool(true));
+                    ctx.user = Some(appwrite_core::database::documents::User::from(&user));
+                }
+                Credential::Key if scopes.is_some() => {
+                    let scopes = scopes.unwrap_or_default();
+                    ctx.key = Some(ApiKey {
+                        kind: KeyType::OAuth2,
+                        role: ctx.request.header("x-test-role").unwrap_or("robot").to_owned(),
+                        scopes: scopes.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect(),
+                        name: "Robot".to_owned(),
+                        project_id: String::new(),
+                        user_id: String::new(),
+                        team_id: String::new(),
+                        expired: false,
+                        disabled_metrics: Vec::new(),
+                        stored: None,
+                    });
+                }
+                Credential::KeyResolved
+                    if ctx.key.is_none() && !ctx.request.header_or_empty("x-appwrite-key").is_empty() =>
+                {
+                    return Err(Error::new(ErrorType::Custom(&KEY_REFUSED)));
+                }
+                _ => {}
+            }
+            Ok(())
+        })
+    }
+
+    fn bearer(&self, ctx: &Context) -> bool {
+        ctx.request.header("x-test-key").is_some()
+    }
+
+    fn role_label(&self, role: &str) -> Option<&'static str> {
+        (role == "robot").then_some("Robot")
+    }
+
+    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let mode = if ctx.mode == Mode::Admin { "admin" } else { "default" };
+            let permissions = if ctx.authorization.status() { "checked" } else { "skipped" };
+            let seen = format!("{} {mode} {permissions}", ctx.role);
+            Err(Error::with_message(ErrorType::Custom(&REACHED), seen))
+        })
+    }
+}
+
+/// `GET /v1/users` in project `active` with `headers`: the status, the error's type and message,
+/// and the response's headers.
+async fn call(platform: &Platform, headers: &[(&str, &str)]) -> (u16, String, String, HashMap<String, String>) {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    let mut all = vec![("host", "localhost"), ("x-appwrite-project", "active")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    let status = response.status().as_u16();
+    let response_headers = response
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or_default().to_owned()))
+        .collect();
+    let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+    let body: Json = serde_json::from_slice(&body).unwrap_or_default();
+    let text = |k: &str| body[k].as_str().unwrap_or_default().to_owned();
+    (status, text("type"), text("message"), response_headers)
+}
+
+#[utopia_async::test]
+async fn an_edition_s_credentials_resolve_around_ce_s() {
+    let pools = pools("credentials").await;
+    let ce = platform(&pools, Arc::new(appwrite_core::platform::DefaultHooks)).await;
+    let edition = platform(&pools, Arc::new(Credentials)).await;
+
+    // A key the edition resolves replaces CE's: it holds its scopes, with its role.
+    let (status, kind, message, _) = call(&edition, &[("x-test-key", "users.read")]).await;
+    assert_eq!((status, kind.as_str(), message.as_str()), (409, "reached", "robot default checked"));
+
+    // The mode step runs before the user and the key.
+    let (_, kind, message, _) = call(&edition, &[("x-test-key", "users.read"), ("x-test-admin", "1")]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("reached", "robot admin checked"));
+
+    // An OAuth2 key of the project's owner, for a user, in admin mode, skips document permissions
+    // as the console's owner does (`shared/api.php`), and only then.
+    let owner = [("x-test-key", "users.read"), ("x-test-role", "owner"), ("x-test-user", "u1")];
+    let (_, _, message, _) = call(&edition, &[owner[0], owner[1], owner[2], ("x-test-admin", "1")]).await;
+    assert_eq!(message, "owner admin skipped");
+    let (_, _, message, _) = call(&edition, &owner).await;
+    assert_eq!(message, "owner default checked");
+    let (_, _, message, _) = call(&edition, &[owner[0], owner[1], ("x-test-admin", "1")]).await;
+    assert_eq!(message, "owner admin checked");
+    let (_, _, message, _) = call(&edition, &[owner[0], owner[2], ("x-test-admin", "1")]).await;
+    assert_eq!(message, "robot admin checked");
+
+    // The scope error names a role CE does not have by the edition's label.
+    let (status, kind, message, _) = call(&edition, &[("x-test-key", "")]).await;
+    assert_eq!((status, kind.as_str()), (401, "general_unauthorized_scope"));
+    assert!(message.contains("(role: robot)"), "{message}");
+
+    // A key header that resolves to no key: CE refuses it in `auth`, the edition first.
+    let (status, kind, _, _) = call(&ce, &[("x-appwrite-key", "standard_unknown")]).await;
+    assert_eq!((status, kind.as_str()), (401, "user_unauthorized"));
+    let (status, kind, _, _) = call(&edition, &[("x-appwrite-key", "standard_unknown")]).await;
+    assert_eq!((status, kind.as_str()), (401, "key_refused"));
+    // CE still decodes a key header the edition leaves alone.
+    let (status, kind, _, _) = call(&edition, &[("x-appwrite-key", KEY)]).await;
+    assert_eq!((status, kind.as_str()), (409, "reached"));
+
+    // A bearer passes the origin check from any URL, and its origin reads the response without
+    // credentials; CE refuses an origin no platform allows.
+    let origin = [("origin", "https://elsewhere.example")];
+    let (status, kind, _, _) = call(&ce, &origin).await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    let (status, kind, _, headers) = call(&edition, &[origin[0], ("x-test-key", "users.read")]).await;
+    assert_eq!((status, kind.as_str()), (409, "reached"));
+    assert_eq!(headers["access-control-allow-origin"], "https://elsewhere.example");
+    assert_eq!(headers["access-control-allow-credentials"], "false");
+    let (_, kind, message, _) = call(&edition, &[("origin", "not a url"), ("x-test-key", "users.read")]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("general_unknown_origin", "Value must be a valid URL"));
+
+    remove_files("credentials");
 }

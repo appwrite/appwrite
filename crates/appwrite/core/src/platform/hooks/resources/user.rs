@@ -9,6 +9,7 @@ use crate::auth;
 use crate::database::project;
 use crate::database::{Project, documents};
 use crate::error::{Error, ErrorType};
+use crate::platform::Credential;
 use crate::platform::context::{Context, Mode, Store};
 use crate::{Result, datetime};
 
@@ -44,12 +45,12 @@ pub(in crate::platform) fn session_store(data: &str) -> (String, String) {
 pub(in crate::platform) fn session_from_request(ctx: &mut Context) -> (String, String) {
     let cookie_name =
         if ctx.mode == Mode::Admin { "a_session_console".to_owned() } else { format!("a_session_{}", ctx.project.id) };
-    let mut store = ctx
-        .request
-        .cookie(&cookie_name)
-        .or_else(|| ctx.request.cookie(&format!("{cookie_name}_legacy")))
-        .map(session_store)
-        .unwrap_or_default();
+    let cookie = if ctx.state.hooks.session_cookie(ctx) {
+        ctx.request.cookie(&cookie_name).or_else(|| ctx.request.cookie(&format!("{cookie_name}_legacy")))
+    } else {
+        None
+    };
+    let mut store = cookie.map(session_store).unwrap_or_default();
     if store.0.is_empty()
         && store.1.is_empty()
         && let Some(h) = ctx.request.header("x-appwrite-session")
@@ -80,7 +81,8 @@ async fn load(ctx: &mut Context) -> Result<()> {
     // fallback headers above are already sent, and an account key still
     // names its user.
     if !ctx.project_found && ctx.mode != Mode::Admin {
-        return account_key_user(ctx).await;
+        account_key_user(ctx).await?;
+        return state.hooks.credentials(ctx, Credential::User).await;
     }
     let users_db = if ctx.mode == Mode::Admin || ctx.project.is_console() { ctx.platform_db()? } else { ctx.db()? };
 
@@ -120,6 +122,7 @@ async fn load(ctx: &mut Context) -> Result<()> {
     }
 
     account_key_user(ctx).await?;
+    state.hooks.credentials(ctx, Credential::User).await?;
 
     super::impersonation::resolve(ctx, &users_db).await?;
     Ok(())

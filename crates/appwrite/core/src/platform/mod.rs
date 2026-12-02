@@ -239,6 +239,30 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
+    /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
+    /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
+    fn credentials<'a>(&'a self, _ctx: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Whether the `user` resource reads the session cookie (CE always does).
+    fn session_cookie(&self, _ctx: &Context) -> bool {
+        true
+    }
+
+    /// Whether a bearer credential the edition resolved authenticates the request: any URL
+    /// passes the origin check, and an origin no platform allows reads the response without
+    /// credentials (Cloud's `originValidator` and `cors`).
+    fn bearer(&self, _ctx: &Context) -> bool {
+        false
+    }
+
+    /// The label of a role CE does not have (`roles.php`'s `label`), for the scope error.
+    fn role_label(&self, _role: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Runs after authentication, before the action.
     fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
@@ -293,6 +317,20 @@ impl Finished {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
+}
+
+/// Where [`Hooks::credentials`] runs, in PHP's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credential {
+    /// After CE's `mode`, before the `user` resource: a credential that raises the mode.
+    Mode,
+    /// At the end of the `user` resource, after the account key's user and before the
+    /// impersonation: the user a credential speaks for.
+    User,
+    /// Before CE's `apiKey`: a key set here replaces CE's decoding of `X-Appwrite-Key`.
+    Key,
+    /// After CE's `apiKey`, before the `auth` hook refuses a key header that resolved no key.
+    KeyResolved,
 }
 
 /// CE hooks (no-ops).
