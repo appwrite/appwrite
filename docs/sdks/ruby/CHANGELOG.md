@@ -1,5 +1,11 @@
 # Change Log
 
+## 30.8.0
+
+* Removed: `ProjectKeyScopes::VIDEOS_PLAY`; video playback is covered by the `videos.read` scope
+* Added: `renditions` to the `Video` model, listing the video's ready renditions
+* Updated: `videos` method docs to describe guest playback under `videos.read`
+
 ## 30.7.0
 
 * Added: `analytics` service to create, list, get, update and delete analytics properties

@@ -7,9 +7,9 @@
 use utopia_query::schema::{ColumnType, IndexOptions, IndexType};
 
 use super::attribute::{each_table, interpolate};
+use super::exec::ParamType;
 use super::fts::FTS_TABLE_SUFFIX;
 use super::index::escape_like_pattern;
-use super::pdo::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::Adapter;
 use crate::attribute::Attribute;
@@ -623,8 +623,8 @@ impl Sql {
         let size = async {
             self.execute(&mut collection).await?;
             self.execute(&mut permissions).await?;
-            let a = collection.statement.fetch_column(0)?;
-            let b = permissions.statement.fetch_column(0)?;
+            let a = collection.scalar(0)?;
+            let b = permissions.scalar(0)?;
             Ok::<_, Error>(numeric(a) + numeric(b))
         }
         .await;
@@ -655,7 +655,7 @@ impl Sql {
                 let mut statement = self.execute_result(&result, Some(Event::CollectionRead), "").await?;
                 let size = async {
                     self.execute(&mut statement).await?;
-                    statement.statement.fetch_column(0)
+                    statement.scalar(0)
                 }
                 .await
                 .map_err(|e| Error::database(format!("Failed to get collection size: {}", e.message())))?;
@@ -699,7 +699,7 @@ impl Sql {
         statement.bind_value(":fts_pattern", string(pattern), ParamType::Str)?;
         async {
             self.execute(&mut statement).await?;
-            let result = statement.statement.fetch_column(0)?;
+            let result = statement.scalar(0)?;
             let size = match result {
                 Some(Value::Int(i)) => i,
                 Some(Value::Str(s)) if php_std::value::numeric_bytes_ex(s.as_bytes()).is_some() => {
@@ -707,7 +707,6 @@ impl Sql {
                 }
                 _ => return Ok(Err(Error::database("Failed to get collection size: invalid database result"))),
             };
-            statement.statement.close_cursor();
             Ok::<_, Error>(Ok(size))
         }
         .await
@@ -735,7 +734,7 @@ impl Sql {
         let estimate = async {
             let mut statement = self.execute_result(&result, Some(Event::CollectionRead), "").await?;
             self.execute(&mut statement).await?;
-            statement.statement.fetch_column(0)
+            statement.scalar(0)
         }
         .await
         .map_err(|e| Error::database(format!("Failed to estimate collection count: {}", e.message())))?;
@@ -794,8 +793,8 @@ impl Sql {
                 let size = async {
                     self.execute(&mut first).await?;
                     self.execute(&mut second).await?;
-                    let a = first.statement.fetch_column(0)?;
-                    let b = second.statement.fetch_column(0)?;
+                    let a = first.scalar(0)?;
+                    let b = second.scalar(0)?;
                     Ok::<_, Error>(numeric(a) + numeric(b))
                 }
                 .await;

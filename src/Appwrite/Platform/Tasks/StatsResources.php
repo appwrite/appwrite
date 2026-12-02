@@ -4,7 +4,7 @@ namespace Appwrite\Platform\Tasks;
 
 use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
 use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
-use Appwrite\Schedule\Source;
+use Appwrite\Schedule\Source\Stats;
 use Appwrite\Usage\Concurrency;
 use Appwrite\Usage\Connection;
 use Utopia\Console\Console;
@@ -12,6 +12,7 @@ use Utopia\Database\Database;
 use Utopia\Platform\Action;
 use Utopia\Schedule\Occurrence;
 use Utopia\Schedule\Scheduler;
+use Utopia\Schedule\Source;
 use Utopia\Span\Span;
 use Utopia\System\System;
 use Utopia\Telemetry\Adapter as Telemetry;
@@ -49,7 +50,7 @@ class StatsResources extends Action
         // legitimately run short intervals (Cloud CI uses 2s).
         $interval = max(1, (int) System::getEnv('_APP_STATS_RESOURCES_INTERVAL', 3600));
 
-        $source = new Source\Stats($dbForPlatform, $interval, $this->subqueries());
+        $source = $this->source($dbForPlatform, $interval);
 
         $scheduler = new Scheduler(
             source: $source,
@@ -66,6 +67,14 @@ class StatsResources extends Action
 
         Span::init('schedule.stats.stopped');
         Span::current()?->finish(error: new \RuntimeException('Scheduler loop returned'));
+    }
+
+    /**
+     * What the task schedules. Editions that sample more than projects extend this.
+     */
+    protected function source(Database $dbForPlatform, int $interval): Source
+    {
+        return new Stats($dbForPlatform, $interval, $this->subqueries());
     }
 
     /**
@@ -129,7 +138,7 @@ class StatsResources extends Action
                 Span::add('occurrence.batch', $batch);
                 Span::add('occurrence.index', $index);
 
-                if ($occurrence->id === Source\Stats::CONCURRENCY) {
+                if ($occurrence->id === Stats::CONCURRENCY) {
                     $this->concurrency->sample($usageConnection->getUsage());
                     continue;
                 }

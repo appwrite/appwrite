@@ -2416,4 +2416,6 @@
 ["assigned properties",{"value":[[7,7],["7","7"],[7,7],[true,true],[null,null],["he-IL","he-IL"],[["x"],["x"]],["seven","Hello"],["שלום","d"]]}]
 ["constant",{"value":["[[defaultDynamicKey]]","[[defaultDynamicKey]]"]}]
 ["methods",{"value":[["__construct",false,1,1],["getLanguages",true,0,0],["getText",false,3,1],["getTranslations",false,0,0],["setDefault",false,1,1],["setFallback",false,1,1],["setLanguageFromArray",true,2,2],["setLanguageFromJSON",true,2,2]]}]
+["return types",{"value":[["__construct",null],["getLanguages","array"],["getText",null],["getTranslations","array"],["setDefault","self"],["setFallback","self"],["setLanguageFromArray","void"],["setLanguageFromJSON","void"]]}]
+["overridden getText",{"value":["untyped","string"]}]
 ["static exceptions",{"value":[true,true]}]

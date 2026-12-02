@@ -1235,7 +1235,6 @@ export const heProductPagesDictionary: Record<string, string> = {
   Encode: 'קידוד',
   Stream: 'סטרים',
   'Probed metadata': 'מטא-דאטה שזוהתה',
-  'Welcome to the launch': 'ברוכים הבאים להשקה',
   '3 outputs': '3 פלטים',
   'HLS, DASH, and CMAF': 'HLS, DASH ו-CMAF',
   Adaptive: 'אדפטיבי',
@@ -1256,7 +1255,6 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Same sprites, same index': 'אותם ספרייטים, אותו אינדקס',
   'Master manifest URL': 'כתובת המניפסט הראשי',
   Excerpt: 'קטע',
-  'Demo video by McPix22': 'סרטון הדגמה של McPix22',
   'Inspect quality as viewers play': 'בדקו את איכות הניגון',
   'Pop the inspector out beside any video in the Console. Watch a live experience score for that session, then drill into buffer, bitrate, dropped frames, and diagnostics when a stream misses the sub 100 ms first frame.':
     'פתחו את הבודק לצד כל סרטון בקונסולה. עקבו אחרי ציון חוויה חי לסשן הזה, ואז בדקו באפר, קצב סיביות, פריימים שנפלו ואבחון כשסטרים מפספס את הפריים הראשון מתחת ל-100 ms.',
@@ -1281,8 +1279,8 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Flutter · React Native': 'Flutter · React Native',
   'First frame under 100 ms': 'פריים ראשון מתחת ל-100 ms',
   'Press play, see picture in under 100 ms': 'לוחצים Play, רואים תמונה תוך פחות מ-100 ms',
-  'No waiting on the whole file. Streams open from a few kilobytes and one short segment, so picture lands before anyone notices.':
-    'בלי לחכות לכל הקובץ. סטרימים נפתחים מכמה קילובייטים וסגמנט קצר אחד, כך שהתמונה מופיעה לפני שמישהו שם לב.',
+  'No waiting on the whole file. Manifests are built from metadata held in memory, and every segment comes from the nearest of 120+ CDN PoPs, so picture lands before anyone notices.':
+    'בלי לחכות לכל הקובץ. המניפסטים נבנים ממטא-דאטה שנשמרת בזיכרון, וכל סגמנט מגיע מה-PoP הקרוב מתוך יותר מ-120 נקודות CDN, כך שהתמונה מופיעה לפני שמישהו שם לב.',
   'Master manifest': 'מניפסט ראשי',
   'First segment': 'סגמנט ראשון',
   'Under 100 ms': 'מתחת ל-100 ms',
@@ -1293,11 +1291,31 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Still downloading, no picture yet': 'עדיין מוריד, עוד אין תמונה',
   budget: 'תקציב',
   'to spare': 'מרווח',
-  'Manifest to map the stream': 'מניפסט שממפה את הסטרים',
-  'Starting rung, 1080p next': 'שלב פתיחה, ואחריו 1080p',
   'Segment to paint a frame': 'סגמנט עד לפריים',
   'Picture on screen': 'תמונה על המסך',
   'Climbs the ladder': 'מטפס בסולם',
+  'Demo video by McPix22': 'סרטון הדגמה של McPix22',
+  '[Water rushing]': '[מים זורמים]',
+  'Appwrite player': 'נגן Appwrite',
+  'Manifests, from memory': 'מניפסטים, מהזיכרון',
+  'Segments, from the nearest PoP': 'סגמנטים, מה-PoP הקרוב',
+  'Manifest, built from metadata in memory': 'מניפסט שנבנה ממטא-דאטה בזיכרון',
+  'CDN PoPs keep every segment close to viewers':
+    'נקודות CDN שומרות כל סגמנט קרוב לצופים',
+  'Encode on CPU, or on dedicated GPUs': 'קידוד על CPU, או על GPU ייעודיים',
+  'Every plan encodes renditions on CPU in the background. On Enterprise, dedicated GPUs get long and 4K videos ready in a fraction of the time.':
+    'בכל תוכנית, גרסאות הקידוד מקודדות על CPU ברקע. ב-Enterprise, מעבדי GPU ייעודיים מכינים סרטונים ארוכים וסרטוני 4K בחלק קטן מהזמן.',
+  'CPU encoding': 'קידוד על CPU',
+  'Every plan': 'כל תוכנית',
+  'Renditions encode in the background on every plan and report status and progress until each one is ready to stream.':
+    'גרסאות הקידוד מקודדות ברקע בכל תוכנית ומדווחות סטטוס והתקדמות עד שכל אחת מוכנה לסטרימינג.',
+  'Any profile, any output': 'כל פרופיל, כל פלט',
+  'Status and progress on every rendition': 'סטטוס והתקדמות לכל גרסת קידוד',
+  'GPU encoding': 'קידוד על GPU',
+  'Encode on dedicated GPUs to get long and 4K videos ready in a fraction of the time, with no queue behind other uploads.':
+    'קודדו על מעבדי GPU ייעודיים כדי שסרטונים ארוכים וסרטוני 4K יהיו מוכנים בחלק קטן מהזמן, בלי לחכות בתור אחרי העלאות אחרות.',
+  'Dedicated GPUs for your organization': 'מעבדי GPU ייעודיים לארגון שלכם',
+  'Built for long and 4K sources': 'בנוי למקורות ארוכים ו-4K',
   'Built for coding agents':
     'בנוי לסוכני קוד',
   'Connect the Appwrite MCP server and your agent can create a database, install pgvector, branch it to test a migration, and run SQL without leaving the chat. Every change carries the agent\'s reason into your project\'s Activity log, so you can see what it did and why.':

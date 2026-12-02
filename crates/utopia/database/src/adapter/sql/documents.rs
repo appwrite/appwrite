@@ -206,11 +206,11 @@ impl Sql {
                 // the insert drew: the session may never have drawn one.
                 if document.get(document::SEQUENCE).is_none_or(empty_value) {
                     let last = self.connection.lock().await.last_insert_id().await?;
-                    document.set(document::SEQUENCE, Value::Str(last))?;
+                    document.set(document::SEQUENCE, super::exec::fetched(&last))?;
                 }
             } else {
                 let last = self.connection.lock().await.last_insert_id().await?;
-                document.set(document::SEQUENCE, Value::Str(last))?;
+                document.set(document::SEQUENCE, super::exec::fetched(&last))?;
                 if document.get(document::SEQUENCE).is_none_or(empty_value) {
                     return Err(Error::database(format!("Error creating document empty \"{}\"", document::SEQUENCE)));
                 }
@@ -227,7 +227,7 @@ impl Sql {
             }
             if let Err(e) = outcome {
                 let orphaned = self.engine.is_mariadb_family()
-                    && e.kind() == Kind::Pdo
+                    && e.kind() == Kind::Driver
                     && e.state() == Some("23000")
                     && e.driver_code() == Some(1062)
                     && e.message().contains(storage::INDEX_1);
@@ -398,8 +398,7 @@ impl Sql {
         };
         let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
         self.execute(&mut statement).await?;
-        let rows = statement.statement.fetch_all_num();
-        statement.statement.close_cursor();
+        let rows = statement.lists();
         let written = self.row_keys(&rows);
         Ok(documents.into_iter().filter(|d| written.contains(&self.document_key(d))).collect())
     }
@@ -425,8 +424,7 @@ impl Sql {
         let insert = self.insert_or_ignore(&mut builder)?;
         let mut statement = self.execute_result(&insert, Some(Event::DocumentsCreate), "").await?;
         self.execute(&mut statement).await?;
-        let written = statement.statement.row_count();
-        statement.statement.close_cursor();
+        let written = statement.row_count();
         if written == candidates.len() as i64 {
             return Ok(candidates);
         }
@@ -481,8 +479,7 @@ impl Sql {
         let result = builder.build().map_err(crate::query::query_error)?;
         let mut statement = self.execute_result(&result, Some(Event::DocumentRead), "").await?;
         self.execute(&mut statement).await?;
-        let rows = statement.statement.fetch_exactly(|s| s.fetch_all_num());
-        statement.statement.close_cursor();
+        let rows = statement.lists();
         Ok(rows)
     }
 
@@ -545,18 +542,13 @@ impl Sql {
             }
             let read = async {
                 let mut statement = self.prepare_statement(&sql, Some(Event::DocumentRead)).await?;
-                let outcome = async {
-                    for (parameter, value) in bindings.iter() {
-                        let (value, ty) = self.bindable(value.clone())?;
-                        statement.bind_value(key_string(&parameter.to_owned()), value, ty)?;
-                    }
-                    self.describe_statement(&mut statement, bindings.clone(), &name);
-                    self.execute(&mut statement).await?;
-                    Ok::<_, Error>(statement.statement.fetch_exactly(|s| s.fetch_assoc()))
+                for (parameter, value) in bindings.iter() {
+                    let (value, ty) = self.bindable(value.clone())?;
+                    statement.bind_value(key_string(&parameter.to_owned()), value, ty)?;
                 }
-                .await;
-                statement.statement.close_cursor();
-                outcome
+                self.describe_statement(&mut statement, bindings.clone(), &name);
+                self.execute(&mut statement).await?;
+                Ok::<_, Error>(statement.first())
             };
             let row = read.await.map_err(|e| self.process_exception(e))?;
             let Some(mut row) = row.filter(|r| !r.is_empty()) else {
@@ -723,7 +715,7 @@ impl Sql {
         let result = builder.update().map_err(crate::query::query_error)?;
         let mut statement = self.execute_result(&result, Some(Event::DocumentsUpdate), "").await?;
         self.execute(&mut statement).await.map_err(|e| self.process_exception(e))?;
-        let affected = statement.statement.row_count();
+        let affected = statement.row_count();
 
         let context = self.write_context(skip_permissions);
         for hook in self.write_hooks() {
@@ -782,7 +774,7 @@ impl Sql {
         let mut statement = self.execute_result(&result, Some(event), "").await?;
         self.execute(&mut statement).await.map_err(|e| self.process_exception(e))?;
         // False when the bounds left the row unchanged (8.3.6).
-        Ok(statement.statement.row_count() > 0)
+        Ok(statement.row_count() > 0)
     }
 
     /// `deleteDocument()`.
@@ -797,7 +789,7 @@ impl Sql {
             if !self.execute(&mut statement).await? {
                 return Err(Error::database("Failed to delete document"));
             }
-            let deleted = statement.statement.row_count();
+            let deleted = statement.row_count();
             let context = self.write_context(&[]);
             for hook in self.write_hooks() {
                 hook.after_document_delete(&name, &[id.to_owned()], &context).await?;
@@ -838,7 +830,7 @@ impl Sql {
                 return Err(Error::database("Failed to delete documents"));
             }
 
-            let deleted = statement.statement.row_count();
+            let deleted = statement.row_count();
             let mut permission_ids = permission_ids;
             if !filters.is_empty() && deleted < sequences.len() as i64 {
                 permission_ids = self.without_stored_documents(&name, permission_ids).await?;
@@ -921,18 +913,17 @@ impl Sql {
         };
         let mut sequences: Vec<(String, Value)> = Vec::new();
         if keyed {
-            for row in statement.statement.fetch_all_assoc() {
+            for row in statement.all() {
                 let k = sequence_key(row.get_str(storage::TENANT), row.get_str(storage::UID));
                 let v = row.get_str(storage::SEQUENCE).cloned().unwrap_or(Value::Null);
                 sequences.retain(|(s, _)| *s != k);
                 sequences.push((k, v));
             }
         } else {
-            for (k, v) in statement.statement.fetch_all_key_pair()? {
+            for (k, v) in statement.pairs()? {
                 sequences.push((key_string(&k), v));
             }
         }
-        statement.statement.close_cursor();
 
         for document in &mut documents {
             let k = if keyed {
@@ -962,14 +953,9 @@ impl Sql {
             self.execute(&mut statement).await
         };
         run.await.map_err(|e| self.process_exception(e))?;
-        let rows = statement.statement.fetch_exactly(|s| s.fetch_all())?;
-        statement.statement.close_cursor();
+        let rows = statement.all();
         let mut documents = Vec::with_capacity(rows.len());
-        for row in rows.values().cloned() {
-            let row = match row {
-                Value::Array(row) => row,
-                _ => Array::new(),
-            };
+        for row in rows {
             documents.push(Document::from_row(row)?);
         }
         Ok(documents)
@@ -987,8 +973,7 @@ impl Sql {
             self.execute(&mut statement).await
         };
         run.await.map_err(|e| self.process_exception(e))?;
-        let count = statement.statement.row_count();
-        statement.statement.close_cursor();
+        let count = statement.row_count();
         Ok(count)
     }
 }

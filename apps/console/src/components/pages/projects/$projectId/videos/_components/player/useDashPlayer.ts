@@ -4,6 +4,7 @@ import { playbackFatalMessage } from '@/lib/videos/embed-player-errors'
 import { watchFirstFrame } from '@/lib/videos/first-frame'
 import {
   applyVideoStreamAccess,
+  videoStreamRequest,
   type VideoStreamAccess,
 } from '@/lib/videos/video-stream-access'
 
@@ -228,6 +229,7 @@ export function useDashPlayer(
   source: DashPlayerSource | null,
   reloadToken: number,
   access: VideoStreamAccess = 'console',
+  jwt: string | null = null,
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
@@ -311,11 +313,13 @@ export function useDashPlayer(
     const net = player.getNetworkingEngine()
     const RequestType = shaka.net.NetworkingEngine.RequestType
 
+    const { credentials, headers } = videoStreamRequest(jwt)
     net?.registerRequestFilter((_type, request) => {
       request.uris = request.uris.map((uri) =>
         applyVideoStreamAccess(uri, access),
       )
-      request.allowCrossSiteCredentials = true
+      request.allowCrossSiteCredentials = credentials === 'include'
+      Object.assign(request.headers, headers)
     })
 
     net?.registerResponseFilter((type, response, context) => {
@@ -441,7 +445,16 @@ export function useDashPlayer(
       video.removeAttribute('src')
       video.load()
     }
-  }, [videoRef, src, sourceType, reloadToken, pushEvent, syncTracks, access])
+  }, [
+    videoRef,
+    src,
+    sourceType,
+    reloadToken,
+    pushEvent,
+    syncTracks,
+    access,
+    jwt,
+  ])
 
   useEffect(() => {
     if (!src) return
