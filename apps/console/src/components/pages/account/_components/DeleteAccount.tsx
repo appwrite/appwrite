@@ -84,12 +84,15 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
   const { features } = useConsoleProfile()
   const collectFeedback = isCloudProfile()
 
-  const { organizations, isLoading: organizationsLoading } = useOrganizations()
-  const { data: organizationsData } = useQuery(organizationsQueryOptions())
+  const { organizations } = useOrganizations()
+  const organizationsQuery = useQuery(organizationsQueryOptions())
+  const organizationsData = organizationsQuery.data
+  // Owners are only looked up while the dialog is open.
   const ownerQueries = useQueries({
-    queries: organizations.map((org) =>
-      organizationOwnersQueryOptions(org.$id),
-    ),
+    queries: organizations.map((org) => ({
+      ...organizationOwnersQueryOptions(org.$id),
+      enabled: open,
+    })),
   })
 
   const ownership = useMemo(() => {
@@ -116,8 +119,22 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     })
   }, [organizations, organizationsData, ownerQueries, account, features])
 
+  // The server leaves organizations untouched when an account is deleted,
+  // so this check is the only guard: continue only on fresh, complete data.
   const checkingOwnership =
-    organizationsLoading || ownerQueries.some((query) => query.isLoading)
+    organizationsQuery.isFetching ||
+    ownerQueries.some((query) => query.isFetching)
+  const ownershipFailed =
+    !organizationsQuery.data ||
+    organizationsQuery.isError ||
+    ownerQueries.some((query) => query.isError || !query.data)
+  const ownershipKnown = !checkingOwnership && !ownershipFailed
+  const checkOwnership = () => {
+    void organizationsQuery.refetch()
+    void queryClient.invalidateQueries({
+      queryKey: ['organization', 'owners'],
+    })
+  }
   const onlyOwnerOf = ownership.filter((entry) => entry.onlyOwner)
   const blocking = onlyOwnerOf.filter((entry) => entry.paying)
 
@@ -144,6 +161,8 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
     setStepIndex(0)
     setConfirmation('')
     setError(null)
+    checkOwnership()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   const deleteMutation = useMutation({
@@ -194,7 +213,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
   const confirmationValue = account?.email || account?.name || ''
   const confirmed = !!confirmationValue && confirmation === confirmationValue
   const canContinue =
-    (step === 'impact' && !checkingOwnership && blocking.length === 0) ||
+    (step === 'impact' && ownershipKnown && blocking.length === 0) ||
     (step === 'feedback' && isDeletionFeedbackReady(feedback))
   const isLastStep = stepIndex === steps.length - 1
 
@@ -263,7 +282,25 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
                 </div>
               )}
 
-              {!checkingOwnership && onlyOwnerOf.length > 0 && (
+              {!checkingOwnership && ownershipFailed && (
+                <WarningAlert title={t("Couldn't check your organizations")}>
+                  <p>
+                    {t(
+                      'Your account can only be deleted once we know no paid organization is left without an owner.',
+                    )}
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-2 h-8 text-[13px]"
+                    onClick={checkOwnership}
+                  >
+                    {t('Try again')}
+                  </Button>
+                </WarningAlert>
+              )}
+
+              {ownershipKnown && onlyOwnerOf.length > 0 && (
                 <div>
                   <p className="text-[13px] font-medium text-foreground">
                     {t("Organizations you're the only owner of")}
@@ -339,7 +376,7 @@ export function DeleteAccount({ open, onOpenChange }: DeleteAccountProps) {
                 </div>
               )}
 
-              {!checkingOwnership && blocking.length > 0 && (
+              {ownershipKnown && blocking.length > 0 && (
                 <WarningAlert
                   title={t('Downgrade or delete paid organizations first')}
                 >
