@@ -111,8 +111,8 @@ utopia.libraries = "validators,dsn,domains"
 ## Switching a class on
 
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
-`Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email`, the validators
-of `packages/validators`, the password hashes of `packages/auth`, every class of
+`Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email` and its validators
+(`Utopia\Emails\Validator\*`), the validators of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/detector`, `packages/compression` and `packages/balancer`, `Utopia\System\System` and the 104 classes of
 `packages/query` listed under [Utopia\Query](#utopiaquery-the-classifiers-the-tokenizers-query-the-ast-and-the-schemas) are registered unless
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
@@ -120,8 +120,7 @@ of `packages/validators`, the password hashes of `packages/auth`, every class of
 `packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
 CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
 (`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today that is `emails-validators`
-(`packages/emails`' validators, apart from `emails`).
+`_APP_EXTENSION_LIBRARIES` names its package; today there is none.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -557,11 +556,11 @@ Known differences from the PHP class:
 
 ## Utopia\Emails\Validator: Email, EmailCorporate, EmailDomain, EmailLocal and EmailNotDisposable
 
-Over `crates/utopia/emails`' validators (its `service` feature), registered only when
-`emails-validators` is switched on (`_APP_EXTENSION_LIBRARIES=emails-validators`, or named in
-`utopia.libraries`); Composer loads `packages/emails/src/Validator/*.php` whenever the switch is off.
-They are kept apart from `emails` (whose `Email` is the default) so they can be canaried and rolled
-back alone. `emails-validators` brings `validators`, since the classes extend
+Over `crates/utopia/emails`' validators (its `service` feature), always registered. The PHP
+sources (`packages/emails/src/Validator`) were removed once it ran in every Cloud region
+(2026-12-01, appwrite-labs/cloud#8128); their signatures are in `packages/emails/stubs/Validator/`,
+for PHPStan and editors. They stay a library of their own, `emails-validators`, apart from `emails`,
+so `utopia.libraries` can leave them out; it brings `validators`, since the classes extend
 `Utopia\Validator\Validator`. `Email` is the one Appwrite uses: account creation, email updates,
 recovery, email and magic-URL tokens, users, messaging providers and the `email` attribute format.
 
@@ -575,8 +574,9 @@ The PHP classes parse the value with `new Utopia\Emails\Email()`, whose `Utopia\
 answers `isKnown()`, `isTest()` and `getRegisterable()`; both are the extension's, over the same
 crates, so the classes here call the crate's `Address` directly and build no PHP objects.
 
-`packages/emails/tests/Validator` runs on the extension. `tests/emails-validators.php` is identical
-on both (`run.sh`, the switchable libraries). It covers reflection of the five classes; eight
+`packages/emails/tests/Validator` runs on the extension, and so does `tests/emails-validators.php`,
+diffed against `tests/emails-validators.expected.jsonl`: what it printed on the PHP classes before
+they were removed (it was identical on both). It covers reflection of the five classes; eight
 validators over 528 strings (local parts with every special character, quoted, commented, unicode
 and 64/65 characters long; free, disposable, corporate, test, unknown, IDN and punycode domains, IP
 literals, URLs and 253/254-character domains; leading, trailing and inner whitespace, NUL, control
@@ -693,9 +693,8 @@ checks, the free and disposable lists and the canonical forms of `packages/email
 extension had served it in every Cloud region (appwrite-labs/cloud#7503), the PHP class
 (`src/Email.php`) was removed from `packages/emails`, which now requires `ext-utopia` like
 `packages/image`; 0.8.x on Packagist is the last release that parses in PHP. The `Canonicals`
-provider classes stay PHP. The validators are PHP too unless `emails-validators` is switched on (see
-[Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable));
-in PHP they make `Email`s, so they use the extension's.
+provider classes stay PHP. The validators are the extension's too (see
+[Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable)).
 The crate embeds the lists as `crates/utopia/emails/data/{free,disposable}-domains.txt`, exported from
 the package's `data/*-domains.php` (which `import.php` refreshes, and which stay the lists' source)
 by `data/export.php`.

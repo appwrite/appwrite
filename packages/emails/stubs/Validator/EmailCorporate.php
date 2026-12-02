@@ -1,16 +1,18 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Emails\Validator;
 
-use Utopia\Emails\Email;
 use Utopia\Validator\Validator;
 
 /**
- * EmailDomain
+ * EmailCorporate
  *
- * Validate that an email address has a valid domain
+ * Validate that an email address is from a corporate domain (not free or disposable)
  */
-class EmailDomain extends Validator
+class EmailCorporate extends Validator
 {
     /**
      * Get Description
@@ -19,29 +21,17 @@ class EmailDomain extends Validator
      */
     public function getDescription(): string
     {
-        return 'Value must be a valid email address with a valid domain';
     }
 
     /**
      * Is valid
      *
-     * Validation will pass when $value is a valid email address with a valid domain
+     * Validation will pass when $value is a valid email address from a corporate domain
      *
      * @param  mixed  $value
      */
     public function isValid($value): bool
     {
-        if (! is_string($value)) {
-            return false;
-        }
-
-        try {
-            $email = new Email($value);
-
-            return $email->isValid() && $email->hasValidDomain();
-        } catch (\Exception $e) {
-            return false;
-        }
     }
 
     /**
@@ -51,7 +41,6 @@ class EmailDomain extends Validator
      */
     public function isArray(): bool
     {
-        return false;
     }
 
     /**
@@ -61,6 +50,5 @@ class EmailDomain extends Validator
      */
     public function getType(): string
     {
-        return self::TYPE_STRING;
     }
 }

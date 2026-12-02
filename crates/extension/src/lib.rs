@@ -8,8 +8,9 @@
 //! and its leaves), the password hashes of `utopia-php/auth` (`Utopia\Auth\Hash` and
 //! `Hashes\*`), the classes of `utopia-php/query` it serves and every class of
 //! `utopia-php/detector` (`Utopia\Detector\*`), `utopia-php/compression`
-//! (`Utopia\Compression\*`), `utopia-php/balancer` (`Utopia\Balancer\*`) and `utopia-php/system`
-//! (`Utopia\System\System`) are registered by default
+//! (`Utopia\Compression\*`), `utopia-php/balancer` (`Utopia\Balancer\*`), `utopia-php/system`
+//! (`Utopia\System\System`) and the validators of `utopia-php/emails` (`Utopia\Emails\Validator\*`)
+//! are registered by default
 //! (`if stable("<package>")`): they have no PHP implementation. So are `Utopia\Database\Id`,
 //! `Role`, `Permission` and `DateTime`, and `Utopia\Database\Validator\Key`, `Label` and `UID`:
 //! utopia-php/database still ships them in `vendor/`, where Composer loads them only when
@@ -20,9 +21,7 @@
 //!
 //! A library that still has one registers its classes only when `_APP_EXTENSION_LIBRARIES` names
 //! its package (`if enabled("<package>")` in [`startup`] or [`get_module`]), so it can be canaried
-//! and switched back to PHP with a restart, not a deploy: `emails-validators`
-//! (`Utopia\Emails\Validator\*`; apart from `emails`, whose class is the default, so either goes
-//! back to PHP alone).
+//! and switched back to PHP with a restart, not a deploy. None does today.
 //!
 //! The `utopia.libraries` php.ini setting, when set, replaces both: only the libraries it names
 //! register (see [`libraries`]).
@@ -60,6 +59,7 @@ const LIBRARIES: &str = "_APP_EXTENSION_LIBRARIES";
 
 /// Whether a library that still has a PHP implementation registers: when `utopia.libraries` names
 /// `package`, or, with that unset, when `_APP_EXTENSION_LIBRARIES` does.
+#[allow(dead_code)]
 fn enabled(package: &str) -> bool {
     libraries::selected(package).unwrap_or_else(|| {
         std::env::var(LIBRARIES).is_ok_and(|list| list.split(',').any(|name| name.trim() == package))
@@ -160,7 +160,7 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
 
 /// Registers the classes built by hand rather than with `#[php_class]`: `Locale`, `UserAgent`, the
 /// validators, the password hashes, the detector, compression, balancer, the four database classes,
-/// database's key validators, `System`, `Router` and, when switched on, the email validators.
+/// database's key validators, the email validators, `System` and `Router`.
 /// Runs in MINIT, before the `#[php_class]` classes are registered. Also registers
 /// `utopia.libraries`.
 fn startup(_kind: i32, module: i32) -> i32 {
@@ -203,7 +203,7 @@ fn startup(_kind: i32, module: i32) -> i32 {
         if stable("database-validators") && stable("validators") {
             database_validators::register()?;
         }
-        if enabled("emails-validators") && stable("validators") {
+        if stable("emails-validators") && stable("validators") {
             emails_validators::register()?;
         }
         if stable("system") {
