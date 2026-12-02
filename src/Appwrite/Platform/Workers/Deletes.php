@@ -38,7 +38,6 @@ use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Exception as DatabaseException;
 use Utopia\Database\Exception\Conflict;
-use Utopia\Database\Exception\NotFound as DatabaseNotFound;
 use Utopia\Database\Exception\Restricted;
 use Utopia\Database\Exception\Structure;
 use Utopia\Database\Query;
@@ -3039,12 +3038,7 @@ class Deletes extends Action
             $failed[$repositoryId]['count']++;
         };
 
-        try {
-            $this->listByGroup('reviews', $queries, $dbForProject, $sweep);
-        } catch (DatabaseNotFound) {
-            // A project created before code review has no reviews collection.
-            return;
-        }
+        $this->listByGroup('reviews', $queries, $dbForProject, $sweep);
 
         foreach ($failed as $repositoryId => $repository) {
             $usage = (new UsageContext())
