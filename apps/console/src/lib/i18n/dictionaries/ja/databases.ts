@@ -2238,4 +2238,38 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'インストール済みの拡張機能が対象バージョンに対応しているか確認してください。',
   'You cannot downgrade afterwards.':
     'アップグレード後にダウングレードすることはできません。',
+  'Database safeguards':
+    'データベースの保護',
+  'This database is not fully protected':
+    'このデータベースは十分に保護されていません',
+  'No read replicas, so a primary failure takes it offline.':
+    '読み取りレプリカがないため、プライマリに障害が起きるとオフラインになります。',
+  'Point-in-time recovery is off.':
+    'ポイントインタイムリカバリが無効です。',
+  'No scheduled backups.':
+    'スケジュールされたバックアップがありません。',
+  'Add replicas':
+    'レプリカを追加',
+  'Add daily backup':
+    '日次バックアップを追加',
+  'Add read replicas':
+    '読み取りレプリカの追加',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'レプリカは、このデータベースのコピーを別のノードに保持します。プライマリに障害が起きるとレプリカが引き継ぎ、読み取りトラフィックも処理します。',
+  'Price per replica':
+    'レプリカあたりの料金',
+  'Additional cost':
+    '追加料金',
+  'Enable point-in-time recovery':
+    'ポイントインタイムリカバリの有効化',
+  'Add a daily backup policy':
+    '日次バックアップポリシーの追加',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'このデータベースを毎日 02:00 UTC にバックアップし、各バックアップを 7 日間保持します。',
+  'Daily backup policy created':
+    '日次バックアップポリシーを作成しました',
+  'Some dedicated databases are not fully protected':
+    '一部の専用データベースが十分に保護されていません',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
 }

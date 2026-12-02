@@ -3,7 +3,9 @@
 namespace Appwrite\Platform\Modules\Messaging\Http\Messages;
 
 use Appwrite\Extend\Exception;
+use Appwrite\Messaging\Status as MessageStatus;
 use Appwrite\Utopia\Request;
+use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Platform\Action as UtopiaAction;
 
@@ -53,5 +55,21 @@ class Action extends UtopiaAction
         }
 
         throw new Exception(Exception::GENERAL_UNAUTHORIZED_SCOPE, 'Attachments require the files.read scope.');
+    }
+
+    protected function saveUnclaimed(Database $dbForProject, Document $message): Document
+    {
+        return $dbForProject->withTransaction(function () use ($dbForProject, $message): Document {
+            $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
+
+            match ($current->getAttribute('status')) {
+                MessageStatus::PROCESSING => throw new Exception(Exception::MESSAGE_ALREADY_PROCESSING),
+                MessageStatus::SENT => throw new Exception(Exception::MESSAGE_ALREADY_SENT),
+                MessageStatus::FAILED => throw new Exception(Exception::MESSAGE_ALREADY_FAILED),
+                default => null,
+            };
+
+            return $dbForProject->updateDocument('messages', $message->getId(), $message);
+        });
     }
 }
