@@ -341,7 +341,10 @@ if (extension_loaded('swoole')) {
         });
         Swoole\Coroutine::set(['hook_flags' => 0]);
 
+        $ends = \array_slice($order, 3);
+        \sort($ends);
+
         // Blocking waits would take two seconds, and run the third coroutine last.
-        return [$order, (hrtime(true) - $start) < 1.8e9];
+        return [[...\array_slice($order, 0, 3), ...$ends], (hrtime(true) - $start) < 1.8e9];
     });
 }

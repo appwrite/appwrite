@@ -2969,31 +2969,25 @@ final class VideosCustomServerTest extends Scope
      */
     public function testSegmentUnavailableUntilRenditionReady(): void
     {
-        $create = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
-            'videoId' => Id::unique(),
-            'bucketId' => $this->getVideoBucket()['$id'],
-            'fileId' => $this->getVideoFile()['$id'],
-        ]);
-        $this->assertEquals(201, $create['headers']['status-code']);
-        $videoId = $create['body']['$id'];
+        $videoId = $this->createVideo();
+        // Wait for the worker to settle the rendition: it never writes the row
+        // again, so the park below is the last word on its status.
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
 
-        $rendition = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
-            'profileId' => $this->profile('360p')['$id'],
-            'output' => 'hls',
-        ]);
-        $this->assertEquals(202, $rendition['headers']['status-code']);
+        $playlists = $this->renditionPlaylists($videoId, $renditionId);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) \reset($playlists));
+        $this->assertNotSame('', $segmentUri, 'Playlist did not reference a segment');
+        $segmentPath = $this->manifestRequestPath($segmentUri);
 
-        // Park off the encode path so the worker cannot settle the row to ready
-        // between this write and the playback request.
-        $this->timeTravelRendition($this->getProject()['$id'], $rendition['body']['$id'], status: 'aborted');
+        $segment = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(200, $segment['headers']['status-code']);
 
-        $response = $this->client->call(
-            Client::METHOD_GET,
-            '/videos/' . $videoId . '/outputs/hls/renditions/' . $rendition['body']['$id'] . '/segments/nope',
-            $this->headers()
-        );
-        $this->assertEquals(404, $response['headers']['status-code']);
-        $this->assertEquals('video_rendition_not_found', $response['body']['type']);
+        // `ended` is the state where segment rows and bytes exist but the rendition is not yet `ready`.
+        $this->timeTravelRendition($this->getProject()['$id'], $renditionId, status: 'ended');
+
+        $response = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('video_rendition_not_found', $response['body']['type']);
     }
 
     /**

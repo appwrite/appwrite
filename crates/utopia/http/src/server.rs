@@ -1,5 +1,12 @@
 //! The HTTP/1.1 server on hyper: serves an application on a TCP socket.
 //!
+//! The application is a [`tower::Service`] from [`Request`] to anything that
+//! converts into a hyper response ([`Response`], or the `http::Response`
+//! [`App`] streams), that never fails (`Error = Infallible`). hyper's
+//! connection loop, the body limits and the drain on shutdown stay here;
+//! what an application adds around its requests is its own `Layer`s
+//! ([`CompressionLayer`] is one).
+//!
 //! It caps the requests in flight server-wide (503 past the cap), drains
 //! in-flight requests on shutdown up to a deadline, disables Nagle, leaves
 //! compression to the application, sends header names in `Title-Case`, and
@@ -10,7 +17,7 @@
 //! Swoole adapter defines (`max_concurrency`, `max_wait_time`).
 
 mod app;
-mod handler;
+mod compression_layer;
 mod in_flight;
 mod mode;
 mod server_options;
@@ -28,6 +35,7 @@ use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
+use tower::Service;
 use utopia_async::hyper::{Io, Timer};
 use utopia_async::net::TcpListener;
 use utopia_async::sync::watch;
@@ -36,32 +44,39 @@ use crate::response::Body;
 use crate::{Request, Response};
 
 pub use app::App;
-pub use handler::Handler;
+pub use compression_layer::{Compressed, CompressionLayer};
 use in_flight::InFlight;
 pub use mode::Mode;
 pub use server_options::ServerOptions;
 pub use settings::Settings;
 
-/// Serves `handler` on `addr` until `shutdown` resolves.
-pub async fn serve<H, S>(addr: SocketAddr, handler: Arc<H>, options: ServerOptions, shutdown: S) -> std::io::Result<()>
+/// Serves `service` on `addr` until `shutdown` resolves.
+pub async fn serve<A, S>(addr: SocketAddr, service: A, options: ServerOptions, shutdown: S) -> std::io::Result<()>
 where
-    H: Handler,
+    A: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
     S: Future<Output = ()> + Send,
 {
     let listener = TcpListener::bind(addr).await?;
     tracing::info!(%addr, "http server listening");
-    serve_listener(listener, handler, options, shutdown).await
+    serve_listener(listener, service, options, shutdown).await
 }
 
-/// Serves `handler` on a bound listener until `shutdown` resolves.
-pub async fn serve_listener<H, S>(
+/// Serves `service` on a bound listener until `shutdown` resolves.
+///
+/// Each request gets its own clone of `service`, called once it is ready
+/// (tower's contract: `poll_ready`, then `call`).
+pub async fn serve_listener<A, S>(
     listener: TcpListener,
-    handler: Arc<H>,
+    service: A,
     options: ServerOptions,
     shutdown: S,
 ) -> std::io::Result<()>
 where
-    H: Handler,
+    A: Service<Request, Error = Infallible> + Clone + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
     S: Future<Output = ()> + Send,
 {
     let (stop_tx, stop_rx) = watch::channel(false);
@@ -83,7 +98,7 @@ where
             _ = &mut shutdown => break,
         };
         let _ = stream.set_nodelay(true);
-        let handler = handler.clone();
+        let app = service.clone();
         let options = options.clone();
         let in_flight = in_flight.clone();
         let buffered = buffered.clone();
@@ -92,11 +107,11 @@ where
             let keep_alive = options.keep_alive;
             let header_read_timeout = options.header_read_timeout;
             let service = service_fn(move |req: hyper::Request<Incoming>| {
-                let handler = handler.clone();
+                let app = app.clone();
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                async move { Ok::<_, Infallible>(dispatch(&handler, req, remote, &options, &in_flight, &buffered).await) }
+                async move { Ok::<_, Infallible>(dispatch(app, req, remote, &options, &in_flight, &buffered).await) }
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
@@ -128,14 +143,18 @@ where
     Ok(())
 }
 
-async fn dispatch<H: Handler>(
-    handler: &Arc<H>,
+async fn dispatch<A>(
+    mut app: A,
     req: hyper::Request<Incoming>,
     remote: SocketAddr,
     options: &ServerOptions,
     in_flight: &AtomicUsize,
     buffered: &AtomicUsize,
-) -> http::Response<Body> {
+) -> http::Response<Body>
+where
+    A: Service<Request, Error = Infallible>,
+    A::Response: Into<http::Response<Body>>,
+{
     let current = in_flight.fetch_add(1, Ordering::SeqCst);
     let _guard = InFlight(in_flight);
     let (parts, mut body) = req.into_parts();
@@ -167,7 +186,15 @@ async fn dispatch<H: Handler>(
         Collected::Failed => return closed(),
     };
     let request = Request::from_http(&parts, body, Some(remote)).with_trusted(options.trusted.clone());
-    handler.respond(request).await
+    let ready = std::future::poll_fn(|cx| app.poll_ready(cx)).await;
+    let response = match ready {
+        Ok(()) => app.call(request).await,
+        Err(never) => match never {},
+    };
+    match response {
+        Ok(response) => response.into(),
+        Err(never) => match never {},
+    }
 }
 
 /// The 503 of a busy server.

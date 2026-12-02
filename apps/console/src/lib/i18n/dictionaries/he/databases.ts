@@ -2303,4 +2303,38 @@ export const heDatabasesDictionary: Record<string, string> = {
     'ודאו שההרחבות המותקנות תומכות בגרסת היעד.',
   'You cannot downgrade afterwards.':
     'לא ניתן לחזור לגרסה קודמת אחר כך.',
+  'Database safeguards':
+    'אמצעי הגנה למסד הנתונים',
+  'This database is not fully protected':
+    'מסד הנתונים הזה אינו מוגן במלואו',
+  'No read replicas, so a primary failure takes it offline.':
+    'אין רפליקות קריאה, ולכן תקלה בשרת הראשי תשבית אותו.',
+  'Point-in-time recovery is off.':
+    'שחזור לנקודת זמן כבוי.',
+  'No scheduled backups.':
+    'אין גיבויים מתוזמנים.',
+  'Add replicas':
+    'הוספת רפליקות',
+  'Add daily backup':
+    'הוספת גיבוי יומי',
+  'Add read replicas':
+    'הוספת רפליקות קריאה',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'רפליקות שומרות עותק של מסד הנתונים על שרתים נפרדים. אחת מהן נכנסת לפעולה אם השרת הראשי נופל, והן מטפלות גם בתעבורת קריאה.',
+  'Price per replica':
+    'מחיר לרפליקה',
+  'Additional cost':
+    'עלות נוספת',
+  'Enable point-in-time recovery':
+    'הפעלת שחזור לנקודת זמן',
+  'Add a daily backup policy':
+    'הוספת מדיניות גיבוי יומית',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'גיבוי של מסד הנתונים בכל יום ב-02:00 UTC, וכל גיבוי נשמר 7 ימים.',
+  'Daily backup policy created':
+    'מדיניות הגיבוי היומית נוצרה',
+  'Some dedicated databases are not fully protected':
+    'חלק ממסדי הנתונים הייעודיים אינם מוגנים במלואם',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    'חסרות בהם רפליקות קריאה או שחזור לנקודת זמן. פתחו מסד נתונים כדי להוסיף אותם.',
 }

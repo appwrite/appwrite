@@ -587,6 +587,8 @@ class Alerts extends Action
                     'List-Unsubscribe' => '<' . $endpoint . '/console/alerts/unsubscribe?project=console&token=' . \urlencode($token) . '>',
                     'List-Unsubscribe-Post' => 'List-Unsubscribe=One-Click',
                 ],
+                // The resolution replies to the firing in the member's inbox.
+                thread: $alert->isEmpty() ? [] : $email->thread($alert->getId()),
                 // What the member's devices show; the resolved push replaces the firing one by its tag.
                 push: [
                     'title' => static::pushTitle($status, (string) $alert->getAttribute('severity'), (string) $monitor->getAttribute('name'), $projectName),

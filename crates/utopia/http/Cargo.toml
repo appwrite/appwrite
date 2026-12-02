@@ -8,25 +8,51 @@ license.workspace = true
 repository = "https://github.com/utopia-rs/http"
 publish.workspace = true
 
-[dependencies]
-brotli.workspace = true
-bytes.workspace = true
-futures-util.workspace = true
-http.workspace = true
-http-body-util.workspace = true
-hyper.workspace = true
-indexmap.workspace = true
-libz-sys.workspace = true
-php-std.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-utopia-async = { workspace = true, features = ["hyper"] }
-tracing.workspace = true
-utopia-compression.workspace = true
-utopia-system.workspace = true
-utopia-validators = { workspace = true, features = ["object"] }
+[features]
+default = ["server"]
+# Everything but the routing table: the application, hooks, requests, responses and the
+# server on hyper. Without it the crate is `Router` and `Error` alone, which the PHP
+# extension serves `Utopia\Http\Router` with, so it brings in no hyper or Tokio.
+server = [
+    "dep:brotli",
+    "dep:bytes",
+    "dep:futures-util",
+    "dep:http-body-util",
+    "dep:hyper",
+    "dep:libz-sys",
+    "dep:php-std",
+    "dep:serde_json",
+    "dep:tower",
+    "dep:tracing",
+    "dep:utopia-async",
+    "dep:utopia-compression",
+    "dep:utopia-system",
+    "dep:utopia-validators",
+]
 
+[dependencies]
+brotli = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+futures-util = { workspace = true, optional = true }
+http.workspace = true
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+indexmap.workspace = true
+libz-sys = { workspace = true, optional = true }
+php-std = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+thiserror.workspace = true
+tower = { workspace = true, optional = true }
+utopia-async = { workspace = true, features = ["hyper"], optional = true }
+tracing = { workspace = true, optional = true }
+utopia-compression = { workspace = true, optional = true }
+utopia-system = { workspace = true, optional = true }
+utopia-validators = { workspace = true, features = ["object"], optional = true }
 
 [package.metadata.utopia]
 category = "servers"
 php-sync = "88ab2cbc5ccc09d3b12934caecc625851ffe5ea4"
+
+[[test]]
+name = "server"
+required-features = ["server"]
