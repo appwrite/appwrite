@@ -234,6 +234,23 @@ const STREAM: Record<string, { body: Buffer; type: string }> = {
     body: fixture('stream.m3u8'),
     type: 'application/vnd.apple.mpegurl',
   },
+  // The same two files as a DASH presentation.
+  'master.mpd': {
+    body: Buffer.from(`<?xml version="1.0" encoding="utf-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-main:2011" type="static" mediaPresentationDuration="PT1S" minBufferTime="PT1S">
+  <Period id="0" start="PT0S">
+    <AdaptationSet id="0" contentType="video">
+      <Representation id="0" mimeType="video/mp4" codecs="vp09.00.10.08" bandwidth="30000" width="96" height="54">
+        <SegmentList timescale="1000" duration="1000">
+          <Initialization sourceURL="init.mp4"/>
+          <SegmentURL media="segment0.m4s"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>`),
+    type: 'application/dash+xml',
+  },
   'init.mp4': { body: fixture('init.mp4'), type: 'video/mp4' },
   'segment0.m4s': { body: fixture('segment0.m4s'), type: 'video/iso.segment' },
 }
@@ -1320,5 +1337,68 @@ test.describe('videos (mocked API)', () => {
     await page.screenshot({
       path: test.info().outputPath('videos-captions.png'),
     })
+  })
+
+  // Shaka lets go of the `<video>` asynchronously. A stream loaded into it
+  // before that finished lost its source and stayed loading, with no error.
+  const DASH_RENDITIONS = [{ ...RENDITIONS[0], output: VideoOutput.Dash }]
+  const readyState = (video: Locator) =>
+    video.evaluate((element: HTMLVideoElement) => element.readyState)
+
+  test('lets a project member watch a private DASH video on the player page', async ({
+    page,
+  }) => {
+    await enableVideos(page)
+    const calls = await mockAppwriteApi(
+      page,
+      VIDEO,
+      DASH_RENDITIONS,
+      PROFILES,
+      true,
+    )
+    await page.goto(`/player/${VIDEO_ID}?project=${PROJECT_ID}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(
+      page.getByText(
+        'Visitors get an error here. You can watch because you are a project member.',
+      ),
+    ).toBeVisible({ timeout: 60_000 })
+    // The Console stream loads after the refused one, and plays.
+    await expect
+      .poll(() => readyState(page.locator('video')), { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2)
+    expect(
+      calls.manifests.some(
+        (url) =>
+          url.pathname.endsWith('/master.mpd') &&
+          url.searchParams.get('mode') === 'admin',
+      ),
+    ).toBe(true)
+  })
+
+  test('reloads a DASH stream', async ({ page }) => {
+    await enableVideos(page)
+    await mockAppwriteApi(page, VIDEO, DASH_RENDITIONS, PROFILES, true)
+    await open(page, `/${VIDEO_ID}`, (page) =>
+      page.getByRole('button', { name: 'Settings', exact: true }),
+    )
+    const video = page.locator('video')
+    const source = () =>
+      video.evaluate((element: HTMLVideoElement) => element.currentSrc)
+    await expect
+      .poll(() => readyState(video), { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2)
+    const loaded = await source()
+
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Reload stream' }).click()
+
+    // A new media source replaces the first one, and plays.
+    await expect.poll(source).not.toBe(loaded)
+    await expect
+      .poll(() => readyState(video), { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2)
   })
 })
