@@ -570,6 +570,11 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('pull_request_review_comment', $agentPullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE', pullRequestAuthor: 'cursor[bot]');
         $this->assertSame(204, $this->createChatUsage($repositoryId, $agentPullRequest, $agent)['headers']['status-code']);
 
+        // Anyone whose approval would count may ask, not only the pull request's author
+        $approver = $reply + 12;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $approver, 'Is this safe to merge?', replyTo: $reply - 1, pullRequestAuthor: 'appwrite-contributor');
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $approver)['headers']['status-code']);
+
         // An answer that resolved or dismissed a finding is not counted, so it costs no credit
         $dismissal = $reply + 11;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $dismissal, 'This is intended.', replyTo: $reply - 1);
@@ -581,7 +586,7 @@ final class ReviewsConsoleClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['usage.read']),
         ];
-        $answered = $handle !== '' ? 3 : 2;
+        $answered = $handle !== '' ? 4 : 3;
         $this->assertEventually(function () use ($usageHeaders, $repositoryId, $answered) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
                 'metrics' => ['reviews.chats'],
@@ -600,8 +605,8 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('issue_comment', $pullRequest, $plain, 'Looks good to me.');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $plain);
 
-        // Edits, the reviewer itself, anyone but the pull request's author, an author without
-        // write association and the first comment of a thread without a mention queue nothing
+        // Edits, the reviewer itself, another app on a pull request it did not open, anyone
+        // without write access and the first comment of a thread without a mention queue nothing
         $edited = $reply + 3;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $edited, 'Why?', replyTo: $reply - 1, action: 'edited');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $edited);
@@ -616,19 +621,20 @@ final class ReviewsConsoleClientTest extends Scope
             $this->assertChatNotQueued($repositoryId, $pullRequest, $quoted);
         }
 
-        $member = $reply + 9;
-        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $member, 'Why?', replyTo: $reply - 1, author: 'appwrite-member', association: 'MEMBER');
-        $this->assertChatNotQueued($repositoryId, $pullRequest, $member);
-
         $agentElsewhere = $reply + 10;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $agentElsewhere, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $agentElsewhere);
 
-        // The author's permission on the repository is read when the delivery does not trust
-        // them, so the outsider is an account that is no collaborator on it.
+        // The author's permission on the repository is read when the delivery does not settle
+        // it, so the outsider is an account that is no collaborator on it: opening the pull
+        // request (from a fork) does not let them ask, and neither does commenting on another's.
         $outsider = $reply + 8;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $outsider, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR', pullRequestAuthor: 'octocat');
         $this->assertChatNotQueued($repositoryId, $pullRequest, $outsider);
+
+        $bystander = $reply + 9;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $bystander, 'Why?', replyTo: $reply - 1, author: 'octocat', association: 'CONTRIBUTOR');
+        $this->assertChatNotQueued($repositoryId, $pullRequest, $bystander);
 
         $threadStart = $reply + 5;
         $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $threadStart, 'Why?');
