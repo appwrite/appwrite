@@ -113,6 +113,7 @@ return [
         'indexes' => [
             Index::key(key: '_key_user', attributes: ['userInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),
             Index::key(key: '_key_type_expire', attributes: ['type', 'expire'], orders: [OrderDirection::Asc, OrderDirection::Asc]),
+            Index::key(key: '_key_expire', attributes: ['expire'], orders: [OrderDirection::Asc]),
         ],
     ],
 
