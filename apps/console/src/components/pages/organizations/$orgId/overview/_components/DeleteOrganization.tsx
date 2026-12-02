@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
-import { CreditCard, FolderX, Lock, Users } from 'lucide-react'
+import { CreditCard, FolderX, Loader2, Lock, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
-import type { Models } from '@appwrite.io/console'
+import { Query, type Models } from '@appwrite.io/console'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
+import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import {
   Dialog,
   DialogContent,
@@ -18,11 +19,11 @@ import {
 } from '@/components/ui/dialog'
 import { InitialsAvatar } from '@/components/global/shared/Avatar'
 import { DeletionFeedback } from '@/components/global/shared/DeletionFeedback'
+import { WarningAlert } from '@/components/global/shared/WarningAlert'
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import {
   deleteOrganization,
   formatProjectNameForDisplay,
-  organizationProjectsQueryOptions,
   organizationQueryOptions,
   organizationsQueryOptions,
   useOrganizationPlan,
@@ -81,9 +82,24 @@ export function DeleteOrganization({
   const { organizations } = useOrganizations()
   const organization = organizations.find((org) => org.$id === organizationId)
   const { plan } = useOrganizationPlan(features.billing ? organizationId : null)
-  const { data: projectsData } = useQuery(
-    organizationProjectsQueryOptions(organizationId),
-  )
+  // Its own query: the shared project list reports a failed request as an
+  // empty organization, and this dialog must never say there is nothing to lose.
+  const projectsQuery = useQuery({
+    queryKey: ['organization', 'deletion-projects', organizationId],
+    queryFn: () =>
+      listConsoleProjects({
+        queries: [
+          Query.equal('teamId', organizationId),
+          Query.limit(PROJECT_PREVIEW_LIMIT),
+        ],
+      }),
+    enabled: open && !!organizationId,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  })
+  const projectsData = projectsQuery.data
+  const projectsReady = !!projectsData && !projectsQuery.isFetching
 
   const projects = projectsData?.projects ?? []
   const projectsTotal = projectsData?.total ?? projects.length
@@ -194,7 +210,7 @@ export function DeleteOrganization({
   }
 
   const canContinue =
-    step === 'impact' ||
+    (step === 'impact' && projectsReady) ||
     (step === 'feedback' && isDeletionFeedbackReady(feedback))
   const confirmed = !!name && confirmation === name
   const isLastStep = stepIndex === steps.length - 1
@@ -279,7 +295,30 @@ export function DeleteOrganization({
 
               <ul className="space-y-3">
                 <Consequence icon={FolderX}>
-                  {projectsTotal > 0 ? (
+                  {projectsQuery.isFetching ? (
+                    <span className="flex items-center gap-2 text-muted-foreground">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {t('Checking projects...')}
+                    </span>
+                  ) : !projectsData ? (
+                    <WarningAlert
+                      title={t("Couldn't load this organization's projects")}
+                    >
+                      <p>
+                        {t(
+                          'Check which projects are deleted before you continue.',
+                        )}
+                      </p>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="mt-2 h-8 text-[13px]"
+                        onClick={() => void projectsQuery.refetch()}
+                      >
+                        {t('Try again')}
+                      </Button>
+                    </WarningAlert>
+                  ) : projectsTotal > 0 ? (
                     <>
                       {projectsTotal === 1
                         ? t(
