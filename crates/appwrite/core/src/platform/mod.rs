@@ -232,6 +232,9 @@ pub trait Hooks: Send + Sync + 'static {
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
+    /// It may serve another project in place of the one named by setting `ctx.project` (Cloud's
+    /// environments): the user, the key and the action then act in it, while the mode and the
+    /// key's project check still compare the request against the project it named.
     fn project<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
