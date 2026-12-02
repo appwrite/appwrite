@@ -912,6 +912,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初のプロジェクトを作成してください',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'クレジットは各コードに表示された日付に失効します。未使用のクレジットはその日付以降繰り越されません。',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'これらのクレジットは有料プランにアップグレードすると適用されます。各クレジットは表示された日付まで有効です。',
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.':
     '個別交渉した上限、コンプライアンス、プレミアムサポート、カスタム請求が必要なチーム向けのカスタムプラン。',
   'Databases, storage, users, functions. One project per key.':

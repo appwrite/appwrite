@@ -350,6 +350,18 @@ test('a new account goes through onboarding and lands in its first project', asy
   })
   // No reward was claimed twice along the way.
   expect(api.claims).toEqual(['github'])
+
+  // The organization lists the new project without a reload, though the
+  // console cached its overview at sign-in, before the project existed.
+  await page
+    .locator(`header a[href$="/organizations/${ORGANIZATION_ID}"]`)
+    .first()
+    .click()
+  await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}$`))
+  await expect(page.getByText('My first project')).toBeVisible()
+  await expect(
+    page.getByRole('dialog', { name: 'Create your first project' }),
+  ).toHaveCount(0)
 })
 
 test('rewards the organization already holds are not claimed again', async ({

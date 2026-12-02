@@ -1770,6 +1770,16 @@ export function useCreateProject(teamId: string | null | undefined) {
       queryClient.invalidateQueries({
         queryKey: ['projects'],
       })
+      // The team's project lists never refetch on mount, so one no page shows
+      // right now (the overview prefetched at sign-in, before onboarding made
+      // the first project) would come back without the new project. Fetch
+      // those again too; the invalidation above covers the ones on screen.
+      for (const queryKey of [
+        ['projects', 'active', teamId],
+        ['projects', 'active', 'total', teamId],
+      ]) {
+        queryClient.refetchQueries({ queryKey, type: 'inactive' })
+      }
     },
   })
 }
