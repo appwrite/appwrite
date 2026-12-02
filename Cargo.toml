@@ -25,6 +25,7 @@ publish = true
 # The version is what a published crate asks crates.io for; this checkout uses the path.
 # Appwrite's Rust services (crates/appwrite), not published.
 appwrite-core = { path = "crates/appwrite/core" }
+appwrite-health = { path = "crates/appwrite/health" }
 appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0" }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }

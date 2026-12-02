@@ -148,13 +148,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-health"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "serde_json",
+ "utopia-http",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-health",
  "appwrite-users",
  "mimalloc",
- "serde_json",
  "tracing",
  "tracing-subscriber",
  "utopia-async",
