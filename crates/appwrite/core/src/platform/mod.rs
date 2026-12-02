@@ -207,6 +207,43 @@ pub trait Module: Send + Sync {
     fn routes(&self) -> Vec<Route>;
 }
 
+/// Inputs available to an edition after project resolution and before authentication.
+/// A refusal here takes precedence over subsequent authentication and route checks.
+pub struct ProjectPhase<'a> {
+    pub request: &'a Request,
+    pub route: &'a Route,
+    pub region: &'a str,
+    pub platform_db: &'a Database,
+    pub extensions: &'a mut http::Extensions,
+    projects: &'a crate::database::project::ProjectStore,
+    project: &'a mut Arc<Project>,
+    found: &'a mut bool,
+}
+
+impl ProjectPhase<'_> {
+    /// The project to serve. Its edition-specific attributes are in [`Project::document`],
+    /// which is empty for both the console and an unknown project.
+    pub fn project(&self) -> &Project {
+        self.project
+    }
+
+    /// Whether the project to serve exists, including the console.
+    pub fn project_found(&self) -> bool {
+        *self.found
+    }
+
+    /// Resolve another project through the same platform store as the named project.
+    pub async fn lookup_project(&self, id: &str) -> Result<Option<Arc<Project>>> {
+        self.projects.get(self.platform_db, id).await
+    }
+
+    /// Serve this project for the rest of the request. Mode and key checks retain the named ID.
+    pub fn serve_project(&mut self, project: Arc<Project>) {
+        *self.project = project;
+        *self.found = true;
+    }
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
@@ -232,10 +269,10 @@ pub trait Hooks: Send + Sync + 'static {
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
-    /// It may serve another project in place of the one named by setting `ctx.project` (Cloud's
+    /// It may serve another project in place of the one named with [`ProjectPhase::serve_project`] (Cloud's
     /// environments): the user, the key and the action then act in it, while the mode and the
     /// key's project check still compare the request against the project it named.
-    fn project<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn project<'a>(&'a self, _phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 

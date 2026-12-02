@@ -18,7 +18,7 @@ use super::hooks::init::{
 };
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
-use super::{Credential, Platform};
+use super::{Credential, Platform, ProjectPhase};
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
@@ -76,7 +76,19 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
     // another project in place of the one named (`projectId`, which the mode and the key's
     // project check read in PHP).
     let named = ctx.project.id.clone();
-    state.hooks.project(ctx).await?;
+    state
+        .hooks
+        .project(ProjectPhase {
+            request: &ctx.request,
+            route: &ctx.route,
+            region: &state.config.region,
+            platform_db: &platform_db,
+            extensions: &mut ctx.extensions,
+            projects: &state.projects,
+            project: &mut ctx.project,
+            found: &mut ctx.project_found,
+        })
+        .await?;
     resources::mode::resolve(ctx, &supplied_project, &named);
     state.hooks.credentials(ctx, Credential::Mode).await?;
     admin_console::admin_console(ctx)?;

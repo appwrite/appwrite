@@ -11,7 +11,7 @@ use std::sync::Arc;
 use appwrite_core::auth::{ApiKey, KeyType};
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BoxFuture, Context, Credential, Hooks, Mode, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, Credential, Hooks, Mode, Platform, ProjectPhase, State};
 use appwrite_core::{CustomType, Error, ErrorType, Result};
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -49,14 +49,14 @@ impl Hooks for Edition {
         ctx.extensions.get::<Plan>().map(|plan| plan.0.clone())
     }
 
-    fn project<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn project<'a>(&'a self, phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if ctx.project.document.get("status") == Some(&Value::from("paused")) {
+            if phase.project().document.get("status") == Some(&Value::from("paused")) {
                 return Err(Error::new(ErrorType::Custom(&PAUSED)));
             }
             let mut plan = Map::new();
             plan.insert("name".to_owned(), "Pro".into());
-            ctx.extensions.insert(Plan(plan));
+            phase.extensions.insert(Plan(plan));
             Ok(())
         })
     }
@@ -76,11 +76,11 @@ impl Hooks for Edition {
 struct Environments;
 
 impl Hooks for Environments {
-    fn project<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn project<'a>(&'a self, mut phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if ctx.request.header_or_empty("x-environment") == "env" {
-                let platform = ctx.platform_db()?;
-                ctx.project = ctx.state.projects.get(&platform, "env").await?.expect("env");
+            if phase.request.header_or_empty("x-environment") == "env" {
+                let env = phase.lookup_project("env").await?.expect("env");
+                phase.serve_project(env);
             }
             Ok(())
         })
