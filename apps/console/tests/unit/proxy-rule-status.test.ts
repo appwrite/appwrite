@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { ProxyRuleRecordRegion } from '@/lib/appwrite/proxy-rules'
+import type { Models } from '@appwrite.io/console'
 import { canRetryRule, canViewRuleLogs } from '@/lib/utils/proxy-domains'
 import {
   getDomainStatusBadgeConfig,
@@ -21,8 +21,8 @@ function expiresIn(ms: number): string {
 
 function region(
   id: string,
-  status: ProxyRuleRecordRegion['status'],
-): ProxyRuleRecordRegion {
+  status: Models.ProxyRuleRecordRegion['status'],
+): Models.ProxyRuleRecordRegion {
   return { id, name: id, status, current: [] }
 }
 

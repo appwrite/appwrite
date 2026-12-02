@@ -30,7 +30,7 @@ const SETTING: &CStr = c"utopia.libraries";
 
 /// Every library, by the name of its package (`packages/<name>`), which is also the name
 /// `_APP_EXTENSION_LIBRARIES` takes.
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 17] = [
     "dsn",
     "domains",
     "emails",
@@ -45,7 +45,9 @@ const NAMES: [&str; 15] = [
     "balancer",
     "database",
     "database-validators",
+    "emails-validators",
     "system",
+    "http-router",
 ];
 
 /// Names the validators were switched on by, one group at a time, before they all became one
@@ -59,8 +61,9 @@ const ALIASES: [(&str, &str); 4] = [
 
 /// A library whose classes need another library's, and that library: `Email::__construct` builds
 /// a `Utopia\Domains\Domain`, so naming `emails` registers `domains` too; database's key
-/// validators extend `Utopia\Validator\Validator`.
-const NEEDS: [(&str, &str); 2] = [("emails", "domains"), ("database-validators", "validators")];
+/// validators and the email validators extend `Utopia\Validator\Validator`.
+const NEEDS: [(&str, &str); 3] =
+    [("emails", "domains"), ("database-validators", "validators"), ("emails-validators", "validators")];
 
 /// The setting, so `ini_get()` and `php --ri utopia` show it. System-wide: it is read once, when
 /// PHP loads the module, so a later change could not take effect.
@@ -76,7 +79,7 @@ unsafe extern "C" {
 /// What `utopia.libraries` names.
 struct Selection {
     /// One bit per entry of [`NAMES`].
-    libraries: u16,
+    libraries: u32,
     /// The entries that name no library, in the order given.
     unknown: Vec<String>,
 }

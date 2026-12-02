@@ -216,6 +216,11 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
             }
         }
 
+        // A rule can outlive its project; an empty project would resolve to the platform database.
+        if ($project->isEmpty()) {
+            throw new AppwriteException(AppwriteException::RULE_NOT_FOUND, 'This domain is not connected to any Appwrite resources. Visit domains tab under function/site settings to configure it.', view: $errorView);
+        }
+
         /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
 

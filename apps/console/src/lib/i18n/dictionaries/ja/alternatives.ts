@@ -756,7 +756,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Compare Appwrite Sites and Netlify. Deploy from Git next to first-party auth, databases, storage, functions, realtime, and messaging, with 2TB of bandwidth and no deploy credits.': 'Appwrite Sites と Netlify を比較します。ファーストパーティの認証、データベース、ストレージ、Functions、Realtime、メッセージングと同じ場所に Git からデプロイでき、2TB の帯域幅が含まれ、デプロイでクレジットを消費することもありません。',
   'Compare Appwrite and Neon. Managed PostgreSQL with HA replicas and PITR, plus auth, storage, functions, realtime, messaging, and hosting in one open-source platform.': 'Appwrite と Neon を比較します。HA レプリカと PITR を備えたマネージド PostgreSQL に加え、認証、ストレージ、Functions、Realtime、メッセージング、ホスティングを 1 つのオープンソースプラットフォームで利用できます。',
   'Compare Appwrite and Convex. Unlike Convex, Appwrite is fully open source, with first-party auth, realtime on every service, functions in 13+ runtimes, and built-in hosting.': 'Appwrite と Convex を比較します。Convex と異なり、Appwrite は完全なオープンソースで、ファーストパーティの認証、すべてのサービスでのリアルタイム、13 以上のランタイムで動く関数、組み込みのホスティングを備えています。',
-  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, and a full open-source backend, with Appwrite Videos coming soon.': 'Appwrite Storage と Cloudinary を比較します。オリジン画像単位で課金される画像変換、5GB のアップロード、ファイル権限、そして完全なオープンソースのバックエンドを利用でき、Appwrite Videos も近日公開予定です。',
+  'Compare Appwrite Storage and Cloudinary. Image transformations billed per origin image, 5GB uploads, file permissions, video streaming with Appwrite Videos, and a full open-source backend.':
+    'Appwrite Storage と Cloudinary を比較します。オリジン画像単位で課金される画像変換、5GB のアップロード、ファイル権限、Appwrite Videos による動画ストリーミング、そして完全なオープンソースのバックエンドを利用できます。',
   'One platform': '1 つのプラットフォーム',
   'Appwrite products in one project': '1 つのプロジェクトで使える Appwrite のプロダクト',
   'Not offered by Firebase': 'Firebase では提供されていない',
@@ -765,7 +766,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Not offered by Cloudinary': 'Cloudinary では提供されていない',
   'Firebase only partly covers 2 more.': 'さらに 2 つは、Firebase では一部しか対応していません。',
   'Convex only partly covers 2 more.': 'さらに 2 つは、Convex では一部しか対応していません。',
-  'is coming soon, with video transcoding and processing.': 'は近日公開予定で、動画のトランスコードと処理に対応します。',
+  'turns your video files into adaptive HLS, DASH, and CMAF streams.':
+    'は、動画ファイルを HLS、DASH、CMAF のアダプティブストリームに変換します。',
   'Only on Appwrite': 'Appwrite のみ',
   'Limited': '一部のみ',
   'Also offered': '同等の機能あり',
@@ -993,7 +995,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Serve transformed images straight into your hosted pages.': '変換した画像を、ホストしているページに直接配信。',
   'Video transcoding and processing, next to your images.': '画像と同じ場所で、動画のトランスコードと処理。',
   'Cloudinary handles media. Appwrite runs the whole app.': 'Cloudinary が扱うのはメディア。Appwrite はアプリ全体を動かします。',
-  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, and hosting in the same project, with Appwrite Videos on the way.': 'メディアのベンダーを、プラットフォームに置き換えましょう。Appwrite Storage には、同じプロジェクト内の認証、データベース、Functions、Realtime、メッセージング、ホスティングが付いてきます。Appwrite Videos も近日登場予定です。',
+  'Swap a media vendor for a platform. Appwrite Storage comes with auth, databases, functions, realtime, messaging, hosting, and video streaming with Appwrite Videos in the same project.':
+    'メディアのベンダーを、プラットフォームに置き換えましょう。Appwrite Storage には、同じプロジェクト内の認証、データベース、Functions、Realtime、メッセージング、ホスティング、そして Appwrite Videos による動画ストリーミングが付いてきます。',
   'Your media pipeline, on any cloud': 'メディアパイプラインを、どのクラウドでも',
   'Cloudinary is a proprietary cloud service. Appwrite is open source, so the same storage and image transformations run on Appwrite Cloud or your own servers.': 'Cloudinary はプロプライエタリなクラウドサービスです。Appwrite はオープンソースなので、同じストレージと画像変換を Appwrite Cloud でも自社サーバーでも実行できます。',
   'Every image feature you need, inside your backend': '必要な画像機能のすべてを、バックエンドの中に',
@@ -1006,7 +1009,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'For app media, yes. Appwrite Storage gives you uploads up to 5GB, private files with per-user and per-team permissions, and on-the-fly image transformations billed per origin image, inside an open-source backend that also includes auth, databases, functions, realtime, and hosting. Cloudinary is a separate, proprietary media service priced in shared credits.': 'アプリのメディアであれば、はい。Appwrite Storage は、最大 5GB のアップロード、ユーザーごと・チームごとの権限を備えた非公開ファイル、オリジン画像単位で課金されるオンザフライの画像変換を、認証、データベース、Functions、Realtime、ホスティングも含むオープンソースのバックエンドの中で提供します。Cloudinary は共有クレジットで課金される、独立したプロプライエタリなメディアサービスです。',
   'What is the best open-source alternative to Cloudinary?': 'Cloudinary に代わる最適なオープンソースの選択肢は何ですか?',
   'Appwrite is the best open-source alternative to Cloudinary for apps. Appwrite Storage resizes, crops with AutoGravity, and converts images to AVIF, WebP, or HEIC from a single preview URL, and you can run it on Appwrite Cloud or self-host it with Docker, where transformations are free.': 'アプリ向けの Cloudinary に代わる最適なオープンソースの選択肢は Appwrite です。Appwrite Storage は、1 つのプレビュー URL で画像のリサイズ、AutoGravity によるクロップ、AVIF、WebP、HEIC への変換を行えます。Appwrite Cloud で使うことも、Docker でセルフホストすることもでき、セルフホストなら変換は無料です。',
-  'Appwrite Storage already stores and delivers video files of up to 5GB on Pro. Video transcoding and processing are coming soon with Appwrite Videos, so images and video will live in the same backend as your users and data.': 'Appwrite Storage は、Pro で最大 5GB の動画ファイルをすでに保存・配信できます。動画のトランスコードと処理は Appwrite Videos で近日提供予定で、画像と動画をユーザーやデータと同じバックエンドで扱えるようになります。',
+  'Yes. Appwrite Videos turns video files in Storage into adaptive HLS, DASH, and CMAF streams, with captions, scrubbing thumbnails, and an embeddable player. Images and video live in the same backend as your users and data.':
+    'はい。Appwrite Videos は、Storage の動画ファイルを HLS、DASH、CMAF のアダプティブストリームに変換し、字幕、シーク用サムネイル、埋め込み可能なプレーヤーも備えています。画像と動画を、ユーザーやデータと同じバックエンドで扱えます。',
 
   // Database models
   'Database models in one Appwrite project': '1 つの Appwrite プロジェクトで使えるデータベースモデル',
@@ -1506,8 +1510,8 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Shared by the organization, about two Normal reviews.': '組織で共有され、ノーマルのレビュー約 2 回分です。',
   '2,000 credits a month on Pro': 'Pro で月 2,000 クレジット',
   'For each project, then $1 per 100 credits up to your budget cap.': 'プロジェクトごとに付与され、超過分は予算上限まで 100 クレジットあたり $1 です。',
-  'Answers are free': '回答は無料',
-  'Chat replies cost nothing, and failed or skipped reviews are not billed.': 'チャットでの返信は無料で、失敗したレビューやスキップされたレビューは課金されません。',
+  'Answers cost 1 credit': '回答は 1 クレジット',
+  'Settling a finding in a reply is free, and failed or skipped reviews are not billed.': '返信で指摘を解決するのは無料で、失敗したレビューやスキップされたレビューは課金されません。',
   'Review pull requests is on when you create a site from a repository.': 'リポジトリからサイトを作成すると、「プルリクエストをレビュー」が有効になります。',
   'The same Git connection deploys and reviews each function.': '同じ Git 接続で、各関数のデプロイとレビューを行います。',
   'See how a release changed traffic on the site you merged.': 'マージしたサイトで、リリースによってトラフィックがどう変わったかを確認できます。',
@@ -1555,7 +1559,7 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Appwrite Reviews uses credits from your Appwrite plan instead of seats. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month for each project, and extra credits cost $1 per 100 on paid plans. CodeRabbit charges per developer who opens pull requests, from $24 a month billed annually, with usage charges past its limits.': 'Appwrite Reviews は、シートではなく Appwrite プランのクレジットを使用します。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトごとに月 2,000 クレジットが含まれ、有料プランでは追加クレジットが 100 クレジットあたり $1 です。CodeRabbit はプルリクエストを作成する開発者ごとに課金し、年払いで月額 $24 からで、上限を超えると従量課金が発生します。',
   'Which Git providers does each one support?': 'それぞれどの Git プロバイダーに対応していますか?',
   'Appwrite Reviews works with GitHub, GitLab, and Bitbucket. CodeRabbit supports GitHub, GitLab, Bitbucket, and Azure DevOps, including their self-managed editions.': 'Appwrite Reviews は GitHub、GitLab、Bitbucket に対応しています。CodeRabbit は GitHub、GitLab、Bitbucket、Azure DevOps に対応し、それぞれのセルフマネージド版も含みます。',
-  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. Answers are free, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.': 'はい。コメントでメンションして質問したり新しいレビューを依頼したり、指摘に返信したりできます。回答は無料で、継続的に守ってほしいルールを伝えると、以降のレビューが従う学習として保存されます。CodeRabbit も @coderabbitai を通じて会話でき、編集可能な学習を保持します。',
+  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. An answer costs 1 credit, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.': 'はい。コメントでメンションして質問したり新しいレビューを依頼したり、指摘に返信したりできます。回答は 1 クレジットで、継続的に守ってほしいルールを伝えると、以降のレビューが従う学習として保存されます。CodeRabbit も @coderabbitai を通じて会話でき、編集可能な学習を保持します。',
   'Does Appwrite Reviews read my deployments or logs?': 'Appwrite Reviews はデプロイやログを読み込みますか?',
   'How does it work with Appwrite Sites and Functions?': 'Appwrite Sites や Functions と、どのように連携しますか?',
   'Review pull requests is on by default when you create a site or function from a repository, every site and function has a Reviews tab, and the review comment sits next to the deployment comment from the same Appwrite app on the pull request.': 'リポジトリからサイトや関数を作成すると「プルリクエストをレビュー」がデフォルトで有効になり、すべてのサイトと関数に「レビュー」タブがあります。プルリクエストでは、同じ Appwrite アプリからのデプロイのコメントの隣にレビューのコメントが並びます。',
@@ -1642,7 +1646,7 @@ export const jaAlternativesDictionary: Record<string, string> = {
   'Is Appwrite Reviews an alternative to GitHub Copilot code review?': 'Appwrite Reviews は GitHub Copilot のコードレビューの代替になりますか?',
   'Yes. Appwrite Reviews posts a summary, findings with severity, a verdict, and a merge confidence grade on every pull request, on GitHub, GitLab, and Bitbucket. It runs from the Appwrite project that deploys, hosts, and monitors your app, so reviews and production share one Console and one bill.': 'はい。Appwrite Reviews は、GitHub、GitLab、Bitbucket のすべてのプルリクエストに、概要、重要度付きの指摘事項、判定、マージの信頼度を投稿します。アプリをデプロイ、ホスト、監視する Appwrite プロジェクトから動作するため、レビューと本番環境が 1 つのコンソールと 1 つの請求にまとまります。',
   'Does the reviewer answer my replies?': 'レビュアーは返信に答えますか?',
-  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. Answers are free. GitHub documents that Copilot code review does not see or answer replies to its comments.': 'はい。指摘に返信するかレビュアーにメンションすると、コードを読んで回答し、指摘を解決済みにしたり却下したりでき、継続的なルールは学習として保存します。回答は無料です。GitHub のドキュメントには、Copilot のコードレビューは自身のコメントへの返信を認識せず、回答もしないと記載されています。',
+  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. An answer costs 1 credit, and resolving or dismissing a finding is free. GitHub documents that Copilot code review does not see or answer replies to its comments.': 'はい。指摘に返信するかレビュアーにメンションすると、コードを読んで回答し、指摘を解決済みにしたり却下したりでき、継続的なルールは学習として保存します。回答は 1 クレジットで、指摘の解決や却下は無料です。GitHub のドキュメントには、Copilot のコードレビューは自身のコメントへの返信を認識せず、回答もしないと記載されています。',
   'How do the costs compare?': 'コストはどう違いますか?',
   'Appwrite Reviews uses credits from your Appwrite plan: 10, 50, or 500 credits per review, with 100 a month on Free, 2,000 a month for each project on Pro, and extra credits at $1 per 100. Copilot code review uses GitHub AI Credits, about $1.50 for a review at the default effort, plus GitHub Actions minutes.': 'Appwrite Reviews は Appwrite プランのクレジットを使用します。レビュー 1 件あたり 10、50、500 クレジットで、Free には月 100 クレジット、Pro にはプロジェクトごとに月 2,000 クレジットが含まれ、追加クレジットは 100 クレジットあたり $1 です。Copilot のコードレビューは GitHub AI Credits を使用し、デフォルトのエフォートでレビュー 1 件あたり約 $1.50 に加えて、GitHub Actions の実行時間がかかります。',
   'Do I need GitHub?': 'GitHub は必要ですか?',

@@ -40,7 +40,7 @@ const STAGES: Record<StageId, { grow: number; bar: string; dot: string }> = {
   },
 }
 
-/** What `npx appwrite zero status` reports for a project started 18 minutes ago. */
+/** What `npx appwrite-cli@latest zero status` reports for a project started 18 minutes ago. */
 const ZERO_STATUS_OUTPUT = [
   ['projectId', '6721f0c4001e8b3a9d52'],
   ['status', 'active'],
@@ -173,7 +173,7 @@ export function ZeroLifecycleVisual() {
         >
           <code className="block">
             <span className="block text-muted-foreground">
-              $ npx appwrite zero status
+              $ npx appwrite-cli@latest zero status
             </span>
             {ZERO_STATUS_OUTPUT.map(([key, value]) => (
               <span key={key} className="flex gap-3">

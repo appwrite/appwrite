@@ -4,9 +4,9 @@
 //! PHP: COSE keys as web-auth/cose-lib reads them from a normalized CBOR
 //! map, with cose-lib's checks and messages.
 
-use openssl::bn::BigNum;
 use php_std::types::KeyRef;
 use php_std::{Array, ArrayKey, Str, Value};
+use rsa::BoxedUint;
 
 use super::cbor::{self, Stream};
 use crate::jwt::{self, key::RsaPublicKey};
@@ -231,9 +231,7 @@ impl PublicKey {
         if n.iter().all(|b| *b == 0) {
             return Err("Invalid RSA key. The modulus shall not be zero".into());
         }
-        let key = BigNum::from_slice(n)
-            .and_then(|n| Ok((n, BigNum::from_slice(e)?)))
-            .and_then(|(n, e)| RsaPublicKey::from_public_components(n, e));
+        let key = RsaPublicKey::new(BoxedUint::from_be_slice_vartime(n), BoxedUint::from_be_slice_vartime(e));
         Ok(key.is_ok_and(|key| jwt::key::verify(key, data, signature)))
     }
 }
@@ -323,4 +321,31 @@ fn from_asn1(signature: &[u8], length: usize) -> Result<Vec<u8>, Vec<u8>> {
     let mut out = der.integer(length)?;
     out.extend_from_slice(&der.integer(length)?);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use php_std::{Array, ArrayKey, Str, Value};
+    use rsa::pkcs8::DecodePrivateKey as _;
+
+    use super::{ALG, E, N, PublicKey, TYPE};
+    use crate::jwt::key::{Rsa, generate_key_pair};
+
+    #[test]
+    fn verify_rs256_accepts_valid_and_rejects_tampered() {
+        let pair = generate_key_pair(1024).unwrap();
+        let priv_key = rsa::PrivateKey::from_pkcs8_pem(&pair.private_key).unwrap();
+        let pub_key = priv_key.to_public_key();
+        let sig = priv_key.pkcs1v15_sign::<rsa::sha2::Sha256>(b"webauthn-payload").unwrap();
+
+        let mut data = Array::new();
+        data.set(ArrayKey::Int(TYPE), Value::Int(3));
+        data.set(ArrayKey::Int(ALG), Value::Int(-257));
+        data.set(ArrayKey::Int(N), Value::Str(Str::from(Rsa::modulus(&pub_key))));
+        data.set(ArrayKey::Int(E), Value::Str(Str::from(Rsa::exponent(&pub_key))));
+
+        let cose_key = PublicKey { data };
+        assert_eq!(cose_key.verify(b"webauthn-payload", &sig), Ok(true));
+        assert_eq!(cose_key.verify(b"tampered-payload", &sig), Ok(false));
+    }
 }

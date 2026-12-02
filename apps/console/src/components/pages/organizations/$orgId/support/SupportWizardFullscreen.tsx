@@ -35,6 +35,7 @@ import {
 import { cn } from '@/lib/utils'
 import { APPWRITE_SUPPORT_EMAIL } from '@/lib/utils/error-formatting'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
+import { EnterpriseBadge } from '@/components/global/shared/EnterpriseBadge'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
 
@@ -240,9 +241,12 @@ export function SupportWizardFullscreen() {
       {/* Enterprise / 24/7 CTA */}
       <div className="rounded-xl border border-border bg-card overflow-hidden">
         <div className="px-6 py-4">
-          <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
-            {t('Need 24/7 or enterprise support?')}
-          </h3>
+          <div className="flex items-center gap-2">
+            <h3 className="text-[15px] font-semibold text-foreground tracking-tight">
+              {t('Need 24/7 or enterprise support?')}
+            </h3>
+            <EnterpriseBadge />
+          </div>
           <p className="text-[13px] text-muted-foreground mt-2 leading-relaxed">
             {t('Get dedicated support and SLAs for your organization.')}
           </p>

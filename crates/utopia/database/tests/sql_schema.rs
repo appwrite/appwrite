@@ -48,13 +48,19 @@ impl Transform for Recorder {
 }
 
 async fn connect(engine: Engine) -> Option<Sql> {
-    let (dsn, user, pass) = match engine {
-        Engine::Sqlite => ("sqlite::memory:", None, None),
-        Engine::Postgres => ("pgsql:host=localhost;port=16432;dbname=root", Some("root"), Some("password")),
-        Engine::MariaDb => ("mysql:host=localhost;port=16306;charset=utf8mb4", Some("root"), Some("password")),
-        Engine::MySql => ("mysql:host=localhost;port=16307;charset=utf8mb4", Some("root"), Some("password")),
+    let config = match engine {
+        Engine::Sqlite => utopia_database::adapter::sql::driver::Config::memory(),
+        Engine::Postgres => utopia_database::adapter::sql::driver::Config::postgres("localhost", 16432)
+            .user("root")
+            .password("password"),
+        Engine::MariaDb => {
+            utopia_database::adapter::sql::driver::Config::mysql("localhost", 16306).user("root").password("password")
+        }
+        Engine::MySql => {
+            utopia_database::adapter::sql::driver::Config::mysql("localhost", 16307).user("root").password("password")
+        }
     };
-    match Sql::connect(engine, dsn, user, pass).await {
+    match Sql::connect(engine, config).await {
         Ok(adapter) => Some(adapter),
         Err(e) => {
             eprintln!("skipping {engine:?}: {}", e.message());
@@ -461,7 +467,7 @@ async fn replay_metadata(engine: Engine, shared: bool, expected: &Json) {
     a.create_collection("people", &[Attribute::string("name", 64)], &[]).await.unwrap();
     a.create_collection("_1_2", &[Attribute::string("fans", 255), Attribute::string("liked", 255)], &[]).await.unwrap();
     for sql in expected["seed"].as_array().unwrap() {
-        a.pdo().lock().await.exec(sql.as_str().unwrap()).await.unwrap();
+        a.driver_connection().lock().await.batch(sql.as_str().unwrap()).await.unwrap();
     }
 
     let expected_steps = expected["steps"].as_array().unwrap();
@@ -591,7 +597,7 @@ mod env {
         pub fn fail(&self, prefix: impl Into<String>, state: &'static str, code: i64, info: &'static str) {
             self.recorder.failures.lock().unwrap().push((
                 prefix.into(),
-                Box::new(move || utopia_database::adapter::sql::pdo::PdoError::driver(state, code, info).into_error()),
+                Box::new(move || utopia_database::adapter::sql::driver::error(state, Some(code), info)),
             ));
         }
 
@@ -606,7 +612,7 @@ mod env {
 
         /// Runs raw SQL on the connection, unrecorded.
         pub async fn raw(&self, sql: &str) {
-            self.adapter.pdo().lock().await.exec(sql).await.unwrap();
+            self.adapter.driver_connection().lock().await.batch(sql).await.unwrap();
         }
 
         /// Stores the definition of `collection` in the metadata collection
@@ -948,14 +954,14 @@ mod sql_child_side_relationship_rename_test {
 mod spatial_codec_test {
     use super::*;
     use utopia_database::adapter::Spatial;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
     use utopia_database::value::Value;
     use utopia_query::schema::ColumnType;
 
     async fn adapters() -> Vec<Sql> {
         let mut adapters = Vec::new();
         for engine in [Engine::MariaDb, Engine::MySql, Engine::Postgres] {
-            adapters.push(Sql::new(engine, Pdo::connect("sqlite::memory:", None, None).await.unwrap()));
+            adapters.push(Sql::new(engine, Connection::connect(Config::memory()).await.unwrap()));
         }
         adapters
     }
@@ -1036,11 +1042,11 @@ mod spatial_codec_test {
 /// PHP: `tests/unit/Adapter/AddTableColumnTest.php`.
 mod add_table_column_test {
     use super::*;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
 
     #[utopia_async::test]
     async fn test_vector_on_my_sql_table_throws_database_exception() {
-        let adapter = Sql::new(Engine::MariaDb, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
+        let adapter = Sql::new(Engine::MariaDb, Connection::connect(Config::memory()).await.unwrap());
         adapter.set_database("database");
         adapter.set_namespace("namespace");
         let error = adapter.create_attribute("movies", &Attribute::vector("embedding", 3)).await.unwrap_err();
@@ -1257,15 +1263,11 @@ mod postgres_rename_index_test {
     }
 
     async fn indexes(e: &Env) -> Vec<String> {
-        let mut pdo = e.adapter.pdo().lock().await;
-        let mut statement = pdo
-            .query(&format!(
+        let rows = e.adapter.select(&format!(
                 "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = '{}' AND c.relkind = 'i' AND c.relname LIKE 'namespace\\_%users\\_by%' ORDER BY c.relname",
                 e.db
-            ))
-            .await
-            .unwrap();
-        statement.fetch_all_column(0).unwrap().iter().map(utopia_database::value::to_text).collect()
+            )).await.unwrap();
+        rows.iter().filter_map(|row| row.values().next()).map(utopia_database::value::to_text).collect()
     }
 
     fn rename(e: &Env) -> String {
@@ -1505,7 +1507,7 @@ mod postgres_create_collection_cleanup_test {
         let error =
             e.adapter.create_collection("books", &[Attribute::string("title", 64)], &title_index()).await.unwrap_err();
         assert!(error.is_a(Kind::Duplicate));
-        assert_eq!(error.previous().map(|p| p.kind()), Some(Kind::Pdo));
+        assert_eq!(error.previous().map(|p| p.kind()), Some(Kind::Driver));
         let statements = e.take();
         assert_eq!(statements.len(), 3);
         assert!(statements.iter().all(|s| !s.contains("DROP TABLE")));
@@ -1562,12 +1564,8 @@ mod sqlite_create_collection_cleanup_test {
     use utopia_database::Kind;
 
     async fn tables(e: &Env) -> Vec<String> {
-        let mut pdo = e.adapter.pdo().lock().await;
-        let mut statement = pdo
-            .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'namespace\\_%' ESCAPE '\\' ORDER BY name")
-            .await
-            .unwrap();
-        statement.fetch_all_column(0).unwrap().iter().map(utopia_database::value::to_text).collect()
+        let rows = e.adapter.select("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'namespace\\_%' ESCAPE '\\' ORDER BY name").await.unwrap();
+        rows.iter().filter_map(|row| row.values().next()).map(utopia_database::value::to_text).collect()
     }
 
     #[utopia_async::test]
@@ -1585,7 +1583,7 @@ mod sqlite_create_collection_cleanup_test {
         assert_eq!(failure.kind(), Kind::NotFound);
         assert_eq!(failure.message(), "Attribute not found");
         let previous = failure.previous().unwrap();
-        assert_eq!(previous.kind(), Kind::Pdo);
+        assert_eq!(previous.kind(), Kind::Driver);
         assert!(previous.message().contains("missing"));
         assert!(tables(&e).await.is_empty());
         assert!(
@@ -1645,7 +1643,7 @@ mod postgres_collection_size_test {
             assert_eq!(error.kind(), utopia_database::Kind::Database);
             assert!(
                 error.message().starts_with(&format!(
-                    "Failed to get collection size: SQLSTATE[42P01]: Undefined table: 7 ERROR:  relation \"{}.namespace_books\" does not exist",
+                    "Failed to get collection size: SQLSTATE[42P01]: Undefined table: ERROR:  relation \"{}.namespace_books\" does not exist",
                     e.db
                 )),
                 "{}",
@@ -2468,9 +2466,9 @@ mod schema_introspection_test {
 
     #[utopia_async::test]
     async fn test_postgres_reports_a_fulltext_index_as_the_key_it_stores() {
-        use utopia_database::adapter::sql::pdo::Pdo;
-        let postgres = Sql::new(Engine::Postgres, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
-        let mariadb = Sql::new(Engine::MariaDb, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
+        use utopia_database::adapter::sql::driver::{Config, Connection};
+        let postgres = Sql::new(Engine::Postgres, Connection::connect(Config::memory()).await.unwrap());
+        let mariadb = Sql::new(Engine::MariaDb, Connection::connect(Config::memory()).await.unwrap());
         assert_eq!(postgres.schema_index_type(IndexType::Fulltext), IndexType::Key);
         assert_eq!(postgres.schema_index_type(IndexType::Unique), IndexType::Unique);
         assert_eq!(mariadb.schema_index_type(IndexType::Fulltext), IndexType::Fulltext);
@@ -2481,12 +2479,12 @@ mod schema_introspection_test {
 /// SQL column type parts).
 mod big_integer_test {
     use super::*;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
 
     #[utopia_async::test]
     async fn test_sql_column_types_map_big_integer_and_legacy_metadata() {
-        let mariadb = Sql::new(Engine::MariaDb, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
-        let postgres = Sql::new(Engine::Postgres, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
+        let mariadb = Sql::new(Engine::MariaDb, Connection::connect(Config::memory()).await.unwrap());
+        let postgres = Sql::new(Engine::Postgres, Connection::connect(Config::memory()).await.unwrap());
         let mut data = utopia_database::value::Array::new();
         for (key, value) in [
             ("$id", utopia_database::value::string("total")),
@@ -2524,10 +2522,10 @@ mod big_integer_test {
 mod timeouts_feature_test {
     use super::*;
     use utopia_database::adapter::Timeouts;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
 
     async fn adapter(engine: Engine) -> Sql {
-        Sql::new(engine, Pdo::connect("sqlite::memory:", None, None).await.unwrap())
+        Sql::new(engine, Connection::connect(Config::memory()).await.unwrap())
     }
 
     #[utopia_async::test]
@@ -2612,12 +2610,12 @@ mod hostname_test {
 mod adapter_database_rename_test {
     use super::env::env;
     use super::*;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
 
     #[utopia_async::test]
     async fn test_shared_tables_refuse_the_rename() {
         for engine in [Engine::MariaDb, Engine::MySql, Engine::Postgres] {
-            let adapter = Sql::new(engine, Pdo::connect("sqlite::memory:", None, None).await.unwrap());
+            let adapter = Sql::new(engine, Connection::connect(Config::memory()).await.unwrap());
             adapter.set_shared_tables(true);
             let error = adapter.update("library", "archive").await.unwrap_err();
             assert_eq!(error.message(), "Cannot rename a database while shared tables are enabled");
@@ -2641,9 +2639,8 @@ mod adapter_database_rename_test {
 
 /// The declared type of a column of a SQLite table (`PRAGMA table_info`).
 async fn sqlite_column_type(e: &env::Env, table: &str, column: &str) -> Option<String> {
-    let mut pdo = e.adapter.pdo().lock().await;
-    let mut statement = pdo.query(&format!("PRAGMA table_info(`namespace_{table}`)")).await.unwrap();
-    statement.fetch_all_assoc().into_iter().find_map(|row| {
+    let rows = e.adapter.select(&format!("PRAGMA table_info(`namespace_{table}`)")).await.unwrap();
+    rows.into_iter().find_map(|row| {
         (row.get_str("name").map(utopia_database::value::to_text).as_deref() == Some(column))
             .then(|| row.get_str("type").map(utopia_database::value::to_text).unwrap_or_default())
     })
@@ -2714,15 +2711,13 @@ mod sqlite_tenant_index_test {
     }
 
     async fn indexes(e: &Env) -> Vec<String> {
-        let mut pdo = e.adapter.pdo().lock().await;
-        let mut statement = pdo
-            .query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'namespace_profiles'")
+        let rows = e
+            .adapter
+            .select("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'namespace_profiles'")
             .await
             .unwrap();
-        statement
-            .fetch_all_column(0)
-            .unwrap()
-            .iter()
+        rows.iter()
+            .filter_map(|row| row.values().next())
             .map(utopia_database::value::to_text)
             .filter(|name| name.ends_with("_email"))
             .collect()
@@ -2848,20 +2843,14 @@ mod documents {
 
     /// The columns of a SQLite table.
     pub async fn columns(e: &Env, table: &str) -> Vec<String> {
-        let mut pdo = e.adapter.pdo().lock().await;
-        let mut statement = pdo.query(&format!("PRAGMA table_info(`namespace_{table}`)")).await.unwrap();
-        statement
-            .fetch_all_assoc()
-            .iter()
-            .filter_map(|row| row.get_str("name").map(utopia_database::value::to_text))
-            .collect()
+        let rows = e.adapter.select(&format!("PRAGMA table_info(`namespace_{table}`)")).await.unwrap();
+        rows.iter().filter_map(|row| row.get_str("name").map(utopia_database::value::to_text)).collect()
     }
 
     /// The first column of the rows of a raw SQLite query.
     pub async fn column(e: &Env, sql: &str) -> Vec<String> {
-        let mut pdo = e.adapter.pdo().lock().await;
-        let mut statement = pdo.query(sql).await.unwrap();
-        statement.fetch_all_column(0).unwrap().iter().map(utopia_database::value::to_text).collect()
+        let rows = e.adapter.select(sql).await.unwrap();
+        rows.iter().filter_map(|row| row.values().next()).map(utopia_database::value::to_text).collect()
     }
 }
 

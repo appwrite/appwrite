@@ -203,11 +203,12 @@ class InstallationTokens
         }
 
         // The provider has already rotated the family, so persist before anything else can fail.
-        $installation = $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+        // Webhooks refresh as a guest, who may not update the installation: the write is the system's.
+        $installation = $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
             'personalAccessToken' => $accessToken,
             'personalRefreshToken' => $oauth2->getRefreshToken(''),
             'personalAccessTokenExpiry' => DateTime::addSeconds(new \DateTime(), (int)$oauth2->getAccessTokenExpiry('')),
-        ]));
+        ])));
 
         if (empty($oauth2->getUserID($accessToken))) {
             throw new Exception(Exception::GENERAL_PROVIDER_FAILURE, 'Failed to refresh OAuth2 access token. Please reconnect the installation.');
@@ -227,11 +228,11 @@ class InstallationTokens
             return;
         }
 
-        $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
+        $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->updateDocument('installations', $installation->getId(), new Document([
             'personalAccessToken' => '',
             'personalRefreshToken' => '',
             'personalAccessTokenExpiry' => null,
-        ]));
+        ])));
     }
 
     /**
@@ -261,7 +262,7 @@ class InstallationTokens
     protected function getCurrentInstallation(Database $dbForPlatform, Document $installation): Document
     {
         try {
-            return $dbForPlatform->getDocument('installations', $installation->getId());
+            return $dbForPlatform->getAuthorization()->skip(fn () => $dbForPlatform->getDocument('installations', $installation->getId()));
         } catch (\Throwable) {
             return new Document();
         }
