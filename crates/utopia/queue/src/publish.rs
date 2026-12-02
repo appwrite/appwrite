@@ -1,6 +1,11 @@
 //! [`Publisher`]: enqueues messages onto the queues the PHP and Rust workers consume, as
 //! `Broker\Nats::publish()` and `Broker\Redis::enqueue()` write them with the JSON codec.
 //!
+//! A message is the envelope `{pid, queue, timestamp, payload}` the PHP brokers write, encoded as
+//! JSON by serde_json. PHP's consumers only decode it, so it decodes to what PHP's encoder would
+//! have written, though not always to the same bytes: PHP escapes `/` and non-ASCII characters,
+//! writes `1.0` as `1` and has no empty object, all of which `json_decode()` reads alike.
+//!
 //! On NATS JetStream a message goes to the work subject `q.<name>.normal` with two headers:
 //! `Content-Type: application/json`, as `Broker\Nats` names its codec, and `Nats-Msg-Id` set to
 //! the envelope's `pid`, so a republish inside the stream's duplicate window is stored once. The
@@ -18,9 +23,8 @@ use std::time::{Duration, Instant};
 use async_nats::HeaderMap;
 use async_nats::jetstream::context::{GetStreamErrorKind, PublishErrorKind};
 use async_nats::jetstream::{Context, ErrorCode};
-use php_std::json::{self, Flags};
-use php_std::{Array, Never, Value};
 use redis::aio::ConnectionManager;
+use serde_json::Value;
 use utopia_dsn::Dsn;
 
 use crate::nats::{CONTENT_TYPE, nats, token};
@@ -92,10 +96,9 @@ impl Publisher {
 
     /// `publish(new Queue($queue), $payload)`: enqueues one message and returns its `pid`.
     ///
-    /// The payload must serialize to a JSON object (a PHP array); `{}` is written as `[]`, as
-    /// PHP writes an empty array.
-    pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<String> {
-        let pid = php_std::system::uniqid("", true);
+    /// The payload is a PHP array: a JSON object or list.
+    pub async fn publish(&self, queue: &str, payload: &Value) -> Result<String> {
+        let pid = crate::id::uniqid();
         let data = encode(queue, payload, now(), &pid)?;
         match &self.broker {
             Broker::Nats(broker) => broker.publish(queue, vec![(pid.clone(), data)]).await?,
@@ -108,11 +111,11 @@ impl Publisher {
     }
 
     /// `publishMany()`: enqueues every payload in one round trip, each under its own `pid`.
-    pub async fn publish_many<T: serde::Serialize>(&self, queue: &str, payloads: &[T]) -> Result<Vec<String>> {
+    pub async fn publish_many(&self, queue: &str, payloads: &[Value]) -> Result<Vec<String>> {
         let timestamp = now();
         let mut messages = Vec::with_capacity(payloads.len());
         for payload in payloads {
-            let pid = php_std::system::uniqid("", true);
+            let pid = crate::id::uniqid();
             let data = encode(queue, payload, timestamp, &pid)?;
             messages.push((pid, data));
         }
@@ -271,27 +274,18 @@ pub(crate) fn identity(queue: &str) -> String {
     format!("{}:{NAMESPACE}:{queue}", NAMESPACE.len())
 }
 
-/// The envelope `Broker\Nats` and `Broker\Redis` write, `{pid, queue, timestamp, payload}`,
-/// encoded as `Codec\Json` encodes it: PHP's `json_encode()`, byte for byte.
-pub fn encode<T: serde::Serialize + ?Sized>(queue: &str, payload: &T, timestamp: i64, pid: &str) -> Result<Vec<u8>> {
+/// The envelope `Broker\Nats` and `Broker\Redis` write, `{pid, queue, timestamp, payload}`, as
+/// JSON.
+pub fn encode(queue: &str, payload: &Value, timestamp: i64, pid: &str) -> Result<Vec<u8>> {
     // `new Queue('')` throws, as does a name PHP reads as empty.
     if queue.is_empty() || queue == "0" {
         return Err(Error::Payload("Cannot create queue with empty name.".to_owned()));
     }
-    let json = serde_json::to_value(payload).map_err(|error| Error::Payload(error.to_string()))?;
-    let payload = match Value::<Never>::from_json(&json) {
-        Value::Array(array) => array,
-        Value::Object(object) if object.is_empty() => Array::new(),
-        other => return Err(Error::Payload(format!("A payload must be an array, {} given", other.debug_type()))),
-    };
-    let mut envelope = Array::with_capacity(4);
-    envelope.set("pid".into(), Value::from(pid));
-    envelope.set("queue".into(), Value::from(queue));
-    envelope.set("timestamp".into(), Value::Int(timestamp));
-    envelope.set("payload".into(), Value::Array(payload));
-    json::encode(&Value::<Never>::Array(envelope), Flags::THROW_ON_ERROR, json::DEFAULT_DEPTH)
-        .map(String::into_bytes)
-        .map_err(|error| Error::Payload(error.message().to_owned()))
+    if !(payload.is_object() || payload.is_array()) {
+        return Err(Error::Payload(format!("A payload must be an array, {payload} given")));
+    }
+    let envelope = serde_json::json!({ "pid": pid, "queue": queue, "timestamp": timestamp, "payload": payload });
+    serde_json::to_vec(&envelope).map_err(|error| Error::Payload(error.to_string()))
 }
 
 /// `time()`.
@@ -313,7 +307,9 @@ mod tests {
     fn refuses_an_empty_queue_and_a_payload_that_is_not_an_array() {
         assert!(matches!(encode("", &serde_json::json!({}), 1, "x"), Err(Error::Payload(_))));
         assert!(matches!(encode("0", &serde_json::json!({}), 1, "x"), Err(Error::Payload(_))));
-        let Err(Error::Payload(message)) = encode("q", &1, 1, "x") else { panic!("a scalar payload was accepted") };
-        assert_eq!(message, "A payload must be an array, int given");
+        let Err(Error::Payload(message)) = encode("q", &serde_json::json!(1), 1, "x") else {
+            panic!("a scalar payload was accepted")
+        };
+        assert_eq!(message, "A payload must be an array, 1 given");
     }
 }

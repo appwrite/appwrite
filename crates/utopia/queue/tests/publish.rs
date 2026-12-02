@@ -2,7 +2,9 @@
 //!
 //! `fixtures/broker_nats.json` holds messages PHP's `Broker\Nats` stored, with the codec Cloud
 //! runs (`Compat` over `Json`), recorded by `fixtures/record.php`: their subject, headers and
-//! bytes. The byte tests run by default. The rest need servers, so they do not:
+//! bytes. What this writes decodes to the same values as PHP's bytes, which is all a consumer
+//! reads; the bytes can differ (PHP escapes `/` and non-ASCII characters). That test runs by
+//! default. The rest need servers, so they do not:
 //!
 //! ```sh
 //! docker run -d --rm -p 4222:4222 nats:2.12-alpine --jetstream
@@ -38,25 +40,17 @@ fn parts(data: &[u8]) -> (String, i64, Value) {
 }
 
 #[test]
-fn encodes_each_recorded_message_to_the_bytes_php_stored() {
+fn encodes_each_recorded_message_to_what_php_stored() {
     for fixture in fixtures() {
         let (pid, timestamp, payload) = parts(fixture.data.as_bytes());
         let bytes = encode(&fixture.queue, &payload, timestamp, &pid).unwrap();
-        assert_eq!(String::from_utf8(bytes).unwrap(), fixture.data, "queue {}", fixture.queue);
+        let ours: Value = serde_json::from_slice(&bytes).unwrap();
+        let php: Value = serde_json::from_str(&fixture.data).unwrap();
+        assert_eq!(ours, php, "queue {}", fixture.queue);
+        // The envelope's keys in PHP's order.
+        let keys: Vec<&String> = ours.as_object().unwrap().keys().collect();
+        assert_eq!(keys, ["pid", "queue", "timestamp", "payload"]);
     }
-}
-
-#[test]
-fn encodes_floats_and_escapes_as_json_encode_does() {
-    // What the audits fixture's payload was before json_decode() flattened its floats.
-    let payload = json!({ "n": [1.0, 1.5, -0.0, 1e25], "ctl": "\u{1}\t\n/\u{2028}", "list": [], "object": {} });
-    let bytes = encode("q", &payload, 1, "x").unwrap();
-    // A nested empty object stays `{}`, where PHP has only an empty array to write. Both
-    // decode to `[]` with json_decode(assoc: true), as every PHP consumer reads them.
-    assert_eq!(
-        String::from_utf8(bytes).unwrap(),
-        r#"{"pid":"x","queue":"q","timestamp":1,"payload":{"n":[1,1.5,-0,1.0e+25],"ctl":"\u0001\t\n\/\u2028","list":[],"object":{}}}"#
-    );
 }
 
 async fn js() -> Context {
@@ -104,6 +98,8 @@ async fn stores_each_recorded_message_as_broker_nats_does_and_a_worker_reads_it(
         let (stored_pid, timestamp, stored_payload) = parts(&stored.payload);
         assert_eq!(stored_pid, pid);
         assert_eq!(stored.payload.as_ref(), encode(&queue, &payload, timestamp, &pid).unwrap().as_slice());
+        let php: Value = serde_json::from_str(&fixture.data).unwrap();
+        assert_eq!(php["payload"], stored_payload, "decodes to what PHP stored");
         assert_eq!(stored_payload, payload);
 
         let worker = Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();

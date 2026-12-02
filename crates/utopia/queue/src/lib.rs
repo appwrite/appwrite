@@ -28,6 +28,7 @@
 
 mod batch;
 mod consume;
+mod id;
 mod metrics;
 mod nats;
 mod provision;

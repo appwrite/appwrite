@@ -81,8 +81,8 @@ impl Provision {
         let mut ack_wait = None;
         for pair in dsn.query().unwrap_or_default().split('&').filter(|pair| !pair.is_empty()) {
             let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
-            let name = String::from_utf8_lossy(&php_std::encoding::urldecode(name.as_bytes())).into_owned();
-            let value = String::from_utf8_lossy(&php_std::encoding::urldecode(value.as_bytes())).into_owned();
+            let name = String::from_utf8_lossy(&crate::id::urldecode(name.as_bytes())).into_owned();
+            let value = String::from_utf8_lossy(&crate::id::urldecode(value.as_bytes())).into_owned();
             if seen.contains(&name) {
                 return Err(invalid(format!("parameter '{name}' is given more than once in the NATS broker DSN")));
             }
