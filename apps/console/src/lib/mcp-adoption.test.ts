@@ -13,7 +13,7 @@ describe('buildConnectMcpPrompt', () => {
     })
 
     expect(prompt).toContain(
-      `Install Appwrite MCP, the Appwrite skills, the latest CLI, and the matching official SDK by following ${AGENT_SETUP_URL}`,
+      `Install Appwrite MCP, the latest CLI, and the matching official SDK by following ${AGENT_SETUP_URL}`,
     )
     expect(prompt).toContain('`proj_123`')
     expect(prompt).toContain('Acme')
@@ -58,22 +58,11 @@ describe('generateAgentSetupMarkdown', () => {
     expect(markdown).toContain('codex mcp add appwrite')
   })
 
-  test('installs the skills non-interactively for agents without a plugin', () => {
+  test('sets up MCP, the CLI and the SDK without a separate skills install', () => {
     const markdown = generateAgentSetupMarkdown()
-    for (const agent of [
-      'cursor',
-      'github-copilot',
-      'windsurf',
-      'antigravity',
-      'zed',
-      'opencode',
-      'grok',
-      'pi',
-    ]) {
-      expect(markdown).toContain(
-        `npx --yes skills add appwrite/skills -g -a ${agent} -s '*' -y`,
-      )
-    }
+    expect(markdown).toContain('## 3. Connect Appwrite MCP')
+    expect(markdown).not.toContain('skills add')
+    expect(markdown).not.toContain('install the skills')
   })
 
   test('keeps sign-ins from blocking the agent', () => {
@@ -110,11 +99,8 @@ describe('generateAgentSetupMarkdown', () => {
     expect(markdown).toContain('## 7. Verify and hand off')
   })
 
-  test('still installs the skills when MCP is already connected', () => {
+  test('skips the MCP setup when MCP is already connected', () => {
     const markdown = generateAgentSetupMarkdown()
-    expect(markdown).toContain(
-      'skip the plugin and server setup, but still install the skills if they are missing',
-    )
-    expect(markdown).not.toContain('MCP is connected. Skip step 3.')
+    expect(markdown).toContain('MCP is connected. Skip step 3.')
   })
 })

@@ -53,17 +53,23 @@ export function resolveInitReveal(event: InitDisplayEvent): Reveal | null {
 
   const latest = revealed[revealed.length - 1]!
   const films = getLaunchEventDayFilms(latest)
+  // Today's card, even on a day whose launch has no film yet.
+  const today =
+    event.days.find(
+      (day): day is LaunchEventDay =>
+        day.day === event.currentDay && !isLaunchEventDayLocked(day),
+    ) ?? latest
   return {
     label:
       latest.day === event.currentDay
         ? "Watch today's reveal"
-        : `Watch the day ${latest.day} reveal`,
+        : `Watch the ${latest.label ?? `day ${latest.day}`} reveal`,
     detail: films.map((film) => film.label).join(' & '),
     title: latest.title,
     films,
     poweredBy: isFilmPlayerRevealed(event),
-    day: latest.day,
-    dayLabel: `Go to day ${latest.day}`,
+    day: today.day,
+    dayLabel: `Go to ${today.label ?? `day ${today.day}`}`,
   }
 }
 

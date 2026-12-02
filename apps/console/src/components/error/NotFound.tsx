@@ -33,6 +33,7 @@ const CONSOLE_AREA_PREFIXES = new Set([
   'assistant',
   'agent',
   'upgrade',
+  'onboarding',
 ])
 
 function isConsoleAreaPath(pathname: string): boolean {

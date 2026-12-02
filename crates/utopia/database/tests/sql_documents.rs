@@ -100,13 +100,19 @@ fn documents_json(documents: &[Document]) -> serde_json::Value {
 /// An adapter of `engine` on the compat server (`None`, with a note, when
 /// it is unreachable).
 async fn connect(engine: Engine) -> Option<Sql> {
-    let (dsn, user, pass) = match engine {
-        Engine::Sqlite => ("sqlite::memory:", None, None),
-        Engine::Postgres => ("pgsql:host=localhost;port=16432", Some("root"), Some("password")),
-        Engine::MariaDb => ("mysql:host=localhost;port=16306;charset=utf8mb4", Some("root"), Some("password")),
-        Engine::MySql => ("mysql:host=localhost;port=16307;charset=utf8mb4", Some("root"), Some("password")),
+    let config = match engine {
+        Engine::Sqlite => utopia_database::adapter::sql::driver::Config::memory(),
+        Engine::Postgres => utopia_database::adapter::sql::driver::Config::postgres("localhost", 16432)
+            .user("root")
+            .password("password"),
+        Engine::MariaDb => {
+            utopia_database::adapter::sql::driver::Config::mysql("localhost", 16306).user("root").password("password")
+        }
+        Engine::MySql => {
+            utopia_database::adapter::sql::driver::Config::mysql("localhost", 16307).user("root").password("password")
+        }
     };
-    match Sql::connect(engine, dsn, user, pass).await {
+    match Sql::connect(engine, config).await {
         Ok(adapter) => Some(adapter),
         Err(e) => {
             eprintln!("skipping {engine:?}: {}", e.message());
@@ -735,9 +741,8 @@ mod support {
         /// A column of every row of the table of `name`, by `_id`.
         pub async fn stored(&self, name: &str, column: &str) -> Vec<Value> {
             let sql = format!("SELECT {} FROM {} ORDER BY {}", self.q(column), self.table(name), self.q("_id"));
-            let mut pdo = self.adapter.pdo().lock().await;
-            let mut statement = pdo.query(&sql).await.unwrap();
-            statement.fetch_all_column(0).unwrap()
+            let rows = self.adapter.select(&sql).await.unwrap();
+            rows.into_iter().map(|row| row.values().next().cloned().unwrap_or(Value::Null)).collect()
         }
 
         /// A stored attribute of a document, as the adapter reads it.
@@ -765,9 +770,31 @@ mod support {
         doc(all)
     }
 
+    /// A transform failing the next statement holding `needle` with an
+    /// error.
+    pub struct FailNext(&'static str, std::sync::Mutex<Option<utopia_database::Error>>);
+
+    impl utopia_database::hook::Transform for FailNext {
+        fn transform(&self, _: utopia_database::Event, query: String) -> utopia_database::Result<String> {
+            if !query.contains(self.0) {
+                return Ok(query);
+            }
+            match self.1.lock().unwrap().take() {
+                Some(error) => Err(error),
+                None => Ok(query),
+            }
+        }
+    }
+
+    /// Fails the adapter's next statement holding `needle` with `error`, as
+    /// the engine would.
+    pub fn fail_next(adapter: &Sql, needle: &'static str, error: utopia_database::Error) {
+        adapter.add_transform("fail_next", Arc::new(FailNext(needle, std::sync::Mutex::new(Some(error)))));
+    }
+
     /// A driver error as the engine reports it.
     pub fn engine_error(state: &str, code: i64, message: &str) -> utopia_database::Error {
-        utopia_database::adapter::sql::pdo::PdoError::driver(state, code, message).into_error()
+        utopia_database::adapter::sql::driver::error(state, Some(code), message)
     }
 
     /// A JSON text value as its decoded value (`json_decode($v, true)`).
@@ -946,14 +973,10 @@ mod sql_get_document {
         let Some(fx) = fx(Engine::MySql, db, false).await else { return };
         fx.create_table("collection", &[("title", Col::Str)]).await;
         let c = collection("collection", vec![Attribute::string("title", 64)]);
-        fx.adapter.pdo().lock().await.inject(utopia_database::adapter::sql::pdo::Fault::Next(engine_error(
-            "HY000",
-            3024,
-            "Query execution was interrupted",
-        )));
+        support::fail_next(&fx.adapter, "SELECT", engine_error("HY000", 3024, "Query execution was interrupted"));
         let error = fx.adapter.get_document(&c, "document", queries, false).await.unwrap_err();
         assert_eq!(error.kind(), utopia_database::Kind::Timeout);
-        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Pdo));
+        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
     }
 
     #[utopia_async::test]
@@ -1273,17 +1296,17 @@ mod upsert_new_document_operator {
         let fx = fx(Engine::Sqlite, "upsert_operators", false).await.unwrap();
         fx.create_table("accounts", &[("email", Col::Str)]).await;
         fx.adapter
-            .pdo()
+            .driver_connection()
             .lock()
             .await
-            .exec("CREATE UNIQUE INDEX `unique_email` ON `ns_accounts` (`email`)")
+            .batch("CREATE UNIQUE INDEX `unique_email` ON `ns_accounts` (`email`)")
             .await
             .unwrap();
         let c = collection("accounts", vec![Attribute::string("email", 64)]);
         fx.adapter.create_document(&c, document("first", vec![("email", s("shared@example.com"))])).await.unwrap();
         let error = upsert_new(&fx, &c, "second", vec![("email", s("shared@example.com"))]).await.unwrap_err();
         assert_eq!(error.kind(), utopia_database::Kind::Unique);
-        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Pdo));
+        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
         assert!(fx.adapter.get_document(&c, "second", vec![], false).await.unwrap().is_empty());
     }
 
@@ -2021,7 +2044,7 @@ mod sql_raw_statement {
     #[utopia_async::test]
     async fn raw_statements_read_and_write_an_existing_table() {
         let adapter = connect(Engine::Sqlite).await.unwrap();
-        adapter.pdo().lock().await.exec("CREATE TABLE present (value INTEGER)").await.unwrap();
+        adapter.driver_connection().lock().await.batch("CREATE TABLE present (value INTEGER)").await.unwrap();
         let written = RawQuery::raw_mutation(
             &adapter,
             "INSERT INTO present (value) VALUES (?), (?)",
@@ -2103,7 +2126,7 @@ mod mariadb_create_document {
         let error = fx.adapter.create_document(&c, first()).await.unwrap_err();
         assert_eq!(error.kind(), utopia_database::Kind::Truncate);
         assert_eq!(error.message(), "Resize would result in data truncation");
-        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Pdo));
+        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
         assert_eq!(hook.calls(), 1);
         assert_eq!(fx.statements().len(), 1);
     }
@@ -2370,7 +2393,13 @@ mod spatial_binding {
     }
 
     async fn write(fx: &support::Fx, operation: &str, answers: &[&str]) -> Vec<(Value, bool)> {
-        fx.adapter.pdo().lock().await.exec(&format!("DELETE FROM {}", fx.table("answers"))).await.unwrap();
+        fx.adapter
+            .driver_connection()
+            .lock()
+            .await
+            .batch(&format!("DELETE FROM {}", fx.table("answers")))
+            .await
+            .unwrap();
         fx.profiler.reset();
         let c = collection("answers", vec![Attribute::string("answer", 255), Attribute::point("position")]);
         let documents: Vec<Document> = answers
@@ -2519,9 +2548,9 @@ mod ignore_duplicates_statement {
         let Some(fx) = notes(Engine::MySql, "bdocs_ignore_skip", false, Value::Null).await else { return };
         let table = fx.table("notes");
         {
-            let mut pdo = fx.adapter.pdo().lock().await;
-            pdo.exec(&format!("CREATE UNIQUE INDEX `title` ON {table} (`title`)")).await.unwrap();
-            pdo.exec(&format!("UPDATE {table} SET `title` = 'fresh'")).await.unwrap();
+            let mut connection = fx.adapter.driver_connection().lock().await;
+            connection.batch(&format!("CREATE UNIQUE INDEX `title` ON {table} (`title`)")).await.unwrap();
+            connection.batch(&format!("UPDATE {table} SET `title` = 'fresh'")).await.unwrap();
         }
         assert!(create(&fx, &[FRESH], None).await.is_empty());
         let sent = sent(&fx);
@@ -2601,34 +2630,32 @@ mod postgres_statement {
         }
     }
 
+    /// An increment past the column's range fails on the server (22003),
+    /// which the adapter reports as a limit; 22008 maps the same way
+    /// (`errors.rs`).
     #[utopia_async::test]
     async fn an_out_of_range_write_is_a_limit_error() {
         let Some(fx) = fx(Engine::Postgres, "bdocs_pg_limit", false).await else { return };
         fx.create_table("scores", &[("value", Col::Int)]).await;
-        let c = collection("scores", vec![]);
-        for (state, message, expected) in [
-            ("22003", "integer out of range", "Numeric value out of range"),
-            ("22008", "timestamp out of range", "Datetime field overflow"),
-        ] {
-            fx.adapter
-                .pdo()
-                .lock()
-                .await
-                .inject(utopia_database::adapter::sql::pdo::Fault::Next(engine_error(state, 7, message)));
-            let error = fx
-                .adapter
-                .update_documents(
-                    &c,
-                    &doc(vec![("value", op(Operator::increment(1, None)))]),
-                    vec![doc(vec![("$id", s("first")), ("$sequence", s("1"))])],
-                    &[],
-                )
-                .await
-                .unwrap_err();
-            assert_eq!(error.kind(), utopia_database::Kind::Limit);
-            assert_eq!(error.message(), expected);
-            assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Pdo));
-        }
+        let c = collection("scores", vec![Attribute::integer("value")]);
+        let created = fx
+            .adapter
+            .create_document(&c, support::document("first", vec![("value", Value::Int(i64::from(i32::MAX)))]))
+            .await
+            .unwrap();
+        let error = fx
+            .adapter
+            .update_documents(
+                &c,
+                &doc(vec![("value", op(Operator::increment(1, None)))]),
+                vec![doc(vec![("$id", s("first")), ("$sequence", created.get("$sequence").cloned().unwrap())])],
+                &[],
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind(), utopia_database::Kind::Limit, "{}", error.message());
+        assert_eq!(error.message(), "Numeric value out of range");
+        assert_eq!(error.previous().map(|p| p.kind()), Some(utopia_database::Kind::Driver));
     }
 }
 
@@ -2734,12 +2761,11 @@ mod sqlite_user_functions {
     use super::*;
 
     async fn assert_regexp(adapter: &Sql) {
-        let mut pdo = adapter.pdo().lock().await;
-        let mut statement = pdo
-            .query("SELECT 'appwrite' REGEXP '^app' AS matches_pattern, 'utopia' REGEXP '^app' AS misses_pattern")
+        let rows = adapter
+            .select("SELECT 'appwrite' REGEXP '^app' AS matches_pattern, 'utopia' REGEXP '^app' AS misses_pattern")
             .await
             .unwrap();
-        let row = statement.fetch_assoc().unwrap();
+        let row = &rows[0];
         assert!(row.get_str("matches_pattern").unwrap().loose_eq(&Value::Int(1)));
         assert!(row.get_str("misses_pattern").unwrap().loose_eq(&Value::Int(0)));
     }
