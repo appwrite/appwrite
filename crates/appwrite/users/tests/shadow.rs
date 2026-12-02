@@ -446,10 +446,16 @@ impl Broker for Recording {
     }
 }
 
-/// Hooks that supply [`Recording`] as the broker, as an edition supplies its own.
+/// Hooks that supply [`Recording`] as the broker, as an edition supplies its own, and add to
+/// the usage message, as Cloud adds its team ids.
 struct Supplying(Arc<Recording>);
 
 impl Hooks for Supplying {
+    fn usage(&self, project: &appwrite_core::database::Project, query: &str, message: &mut serde_json::Value) {
+        message["project"]["teamInternalId"] = project.team_internal_id.clone().into();
+        message["query"] = query.into();
+    }
+
     fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
@@ -473,12 +479,13 @@ async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from
     assert!(broker.0.lock().unwrap().is_empty(), "a shadow read handed a job to the supplied broker");
 
     let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
-    let (status, body) = send(&live, "GET", "/v1/users/u1", "").await;
+    let (status, body) = send(&live, "GET", "/v1/users/u1?queries%5B%5D=x", "").await;
     assert_eq!(status, 200, "{body}");
     settle().await;
     let jobs = broker.0.lock().unwrap().clone();
     let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
     assert_eq!(usage.1["project"]["$id"], "p1");
+    assert_eq!(usage.1["query"], "queries%5B%5D=x", "the usage hook saw the request's query string");
     // The supplied broker took the jobs: nothing went to the Redis queues.
     assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
     remove_databases("broker");

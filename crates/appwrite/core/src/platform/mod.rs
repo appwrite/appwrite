@@ -231,6 +231,11 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Edits a request's usage message before it is published: `message` is
+    /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
+    /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
+    fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
     /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
     /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
     /// broker. Shadow mode refuses every job before it reaches the broker returned here.
