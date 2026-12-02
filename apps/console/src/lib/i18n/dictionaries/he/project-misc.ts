@@ -95,12 +95,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   // pragma: allowlist secret
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'רשמו היכן האפליקציה שלכם פועלת והוסיפו פרטי גישה ל-API כדי שהקוד שלכם יוכל לקרוא ל-Appwrite.', // pragma: allowlist secret
-  'Register your app platform': 'רישום פלטפורמת האפליקציה',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'מפו את שם המארח או מזהה החבילה של האפליקציה כדי שה-SDK יוכל להגיע לפרויקט הזה.',
   'Add platform': 'הוספת פלטפורמה',
   Manage: 'ניהול',
-  'Manage apps': 'ניהול אפליקציות',
   'Create a server API key': 'יצירת מפתח API לשרת',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'הוסיפו סוד עם היקף מוגדר לשרתים ול-CI; אפליקציות לקוח משתמשות בסשנים במקום.',
@@ -1918,8 +1914,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'פתיחת MCP',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API וחברו סוכן פיתוח עם MCP.',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API, והתקינו CLI או MCP כשאתם מוכנים.',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'חברו סוכן פיתוח עם MCP, הוסיפו פרטי גישה ל-API, והתקינו את ה-CLI כשאתם מוכנים.',
   'Install the Appwrite CLI': 'התקנת Appwrite CLI',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'השתמשו ב-CLI מהטרמינל כדי לנהל את הפרויקט, לפרוס פונקציות ולהריץ אוטומציה.',
