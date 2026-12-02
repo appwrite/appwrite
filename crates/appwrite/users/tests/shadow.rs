@@ -313,6 +313,10 @@ async fn send(platform: &Platform, method: &str, target: &str, body: &str) -> (u
     let request = utopia_http::Request::new(method, target, headers, Bytes::from(body.to_owned()));
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
+    if status >= 400 {
+        let cache_control = response.headers().get("cache-control").and_then(|v| v.to_str().ok());
+        assert_eq!(cache_control, Some("no-cache, no-store, must-revalidate"), "{method} {target}");
+    }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     (status, String::from_utf8_lossy(&body).into_owned())
 }

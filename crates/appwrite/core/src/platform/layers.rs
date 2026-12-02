@@ -62,6 +62,10 @@ where
             );
             let mut response = error::error_response(&self.state, &error);
             response.set("allow", "GET, HEAD");
+            // As [`NoCacheLayer`] marks every error: this one never reaches it.
+            response.set("cache-control", "no-cache, no-store, must-revalidate");
+            response.set("expires", "0");
+            response.set("pragma", "no-cache");
             return Either::Left(ready(Ok(response)));
         }
         Either::Right(self.inner.call(request))
