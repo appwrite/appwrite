@@ -482,13 +482,25 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('pull_request_review_comment', $agentPullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE', pullRequestAuthor: 'cursor[bot]');
         $this->assertSame(204, $this->createChatUsage($repositoryId, $agentPullRequest, $agent)['headers']['status-code']);
 
+        // A reply that settled a finding is recorded but not charged
+        $settled = $reply + 11;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $settled, 'This is intended, dismiss it.', replyTo: $reply - 1);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $settled, billable: false)['headers']['status-code']);
+
+        // An answer whose first attempt failed is charged with the report of the attempt that answered
+        $retried = $reply + 12;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $retried, 'Why not a map?', replyTo: $reply - 1);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $retried, billable: false)['headers']['status-code']);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $retried)['headers']['status-code']);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $retried)['headers']['status-code']);
+
         // Each answered comment is counted once, however many usage reports it sends
         $usageHeaders = [
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-appwrite-key' => $this->getNewKey(['usage.read']),
         ];
-        $answered = $handle !== '' ? 3 : 2;
+        $answered = $handle !== '' ? 4 : 3;
         $this->assertEventually(function () use ($usageHeaders, $repositoryId, $answered) {
             $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usageHeaders, [
                 'metrics' => ['reviews.chats'],
@@ -1351,12 +1363,13 @@ final class ReviewsConsoleClientTest extends Scope
         return $reviews;
     }
 
-    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null): array
+    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null, bool $billable = true): array
     {
         return $this->callService(Client::METHOD_POST, '/reviews/repositories/' . $repositoryId . '/usage', [
             'projectId' => $this->getProject()['$id'],
             'pullNumber' => $pullRequest,
             'commentId' => $commentId,
+            'billable' => $billable,
             'usage' => $usage ?? [
                 ['role' => 'chat', 'provider' => 'anthropic', 'model' => 'claude', 'inputTokens' => 800, 'outputTokens' => 120, 'durationMs' => 2100],
             ],

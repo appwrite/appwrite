@@ -9,13 +9,13 @@ use Appwrite\Platform\Modules\Reviews\Base;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Database\Database;
-use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\AnyOf;
 use Utopia\Validator\ArrayList;
 use Utopia\Validator\Assoc;
+use Utopia\Validator\Boolean;
 use Utopia\Validator\Range;
 use Utopia\Validator\Text;
 
@@ -49,6 +49,7 @@ class Create extends Base
             ->param('pullNumber', 0, new Range(1, PHP_INT_MAX), 'Pull request number.')
             ->param('commentId', 0, new AnyOf([new Range(1, PHP_INT_MAX), new Text(64)]), 'Provider ID of the comment that was answered: a number, or a string on providers whose IDs are strings.')
             ->param('usage', [], new ArrayList(new Assoc(), APP_LIMIT_ARRAY_PARAMS_SIZE), 'Model calls, each with role, provider, model, inputTokens, outputTokens, durationMs and optional cachedInputTokens and reasoningTokens.')
+            ->param('billable', true, new Boolean(), 'Whether the calls answered a question. False when they settled a finding or the answer failed: they are recorded, but the chat is not charged.', true)
             ->inject('request')
             ->inject('response')
             ->inject('dbForPlatform')
@@ -64,6 +65,7 @@ class Create extends Base
         int $pullNumber,
         int|string $commentId,
         array $usage,
+        bool $billable,
         Request $request,
         Response $response,
         Database $dbForPlatform,
@@ -89,25 +91,28 @@ class Create extends Base
         $documents = $this->prepareUsage($usage, 'reviewChats', $chat);
 
         if (!empty($documents)) {
-            // A chat is counted once, with its first usage: the service reports it only once a
-            // model ran, so a comment it chose not to answer without asking one costs nothing.
-            // The chat row is locked so concurrent reports for it cannot both count it.
-            $answered = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents) {
+            // A chat is charged once, with its first billable report: the service marks a report
+            // billable only when it posted an answer to a question, so a comment it chose not to
+            // answer, a reply that settled a finding and an answer that failed cost nothing. The
+            // report that charges the chat stores its first row under the chat's id, which no
+            // other row can take, so a later report sees it was charged. The chat row is locked
+            // so concurrent reports for it cannot both charge it.
+            $charged = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $chat, $documents, $billable) {
                 $dbForProject->getDocument('reviewChats', $chat->getId(), forUpdate: true);
 
-                $answered = !$dbForProject->findOne('reviewUsage', [
-                    Query::equal('resourceType', ['reviewChats']),
-                    Query::equal('resourceInternalId', [(string) $chat->getSequence()]),
-                ])->isEmpty();
+                $charged = $billable && $dbForProject->getDocument('reviewUsage', $chat->getId())->isEmpty();
+                if ($charged) {
+                    $documents[0]->setAttribute('$id', $chat->getId());
+                }
 
                 $dbForProject->createDocuments('reviewUsage', $documents);
 
-                return $answered;
+                return $charged;
             }));
 
             $this->publishTokens($project, $chat, $documents, $publisherForUsage);
 
-            if (!$answered) {
+            if ($charged) {
                 $this->publishUsage($project, $this->getRepositoryUsage($chat)->addMetric(METRIC_REVIEWS_CHATS, 1), $publisherForUsage);
             }
         }
