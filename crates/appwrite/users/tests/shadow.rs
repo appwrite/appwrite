@@ -314,13 +314,17 @@ async fn with_hooks(
 }
 
 async fn send(platform: &Platform, method: &str, target: &str, body: &str) -> (u16, String) {
+    send_with_key(platform, method, target, body, KEY).await
+}
+
+async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
     let headers = [
         ("host", "localhost"),
         ("content-type", "application/json"),
         ("x-appwrite-project", "p1"),
-        ("x-appwrite-key", KEY),
+        ("x-appwrite-key", key),
         ("x-sdk-name", "Node.js"),
     ];
     let request = utopia_http::Request::new(method, target, headers, Bytes::from(body.to_owned()));
@@ -491,4 +495,35 @@ async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from
     // The supplied broker took the jobs: nothing went to the Redis queues.
     assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
     remove_databases("broker");
+}
+
+/// Shadow mode's cache keeps no versions, so a shadow process cannot tell that PHP purged a
+/// project: it reads the project, and the keys with it, from the database on every request
+/// rather than keeping a copy that would miss the key PHP just created.
+#[utopia_async::test]
+async fn a_shadow_read_sees_a_key_created_after_the_project_was_read() {
+    let pools = pools("fresh-key").await;
+    let (platform_db, _) = seed(&pools).await;
+    let port = fake_redis(Commands::default());
+    let shadowed = platform(&pools, Arc::new(CountingCache::default()), port, Some(Arc::new(Shadow::default()))).await;
+
+    let (status, body) = send(&shadowed, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+
+    // PHP creates a second key, as a test's getNewKey() does, and uses it at once.
+    let project = platform_db.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut key = Document::default();
+    key.put("$id", Value::from("k2"));
+    key.put("resourceType", Value::from("projects"));
+    key.put("resourceInternalId", Value::from(sequence.as_str()));
+    key.put("name", Value::from("Sessions"));
+    key.put("secret", Value::from("standard_fedcba9876543210"));
+    key.put("scopes", strings(&["users.read"]));
+    key.put("sdks", strings(&[]));
+    platform_db.create_document("keys", key).await.unwrap();
+
+    let (status, body) = send_with_key(&shadowed, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 200, "{body}");
+    remove_databases("fresh-key");
 }
