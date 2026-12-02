@@ -23,7 +23,12 @@ Init in your application:
 
 require_once __DIR__ . '/../../vendor/autoload.php';
 
+use Utopia\Detector\Detection\Mobile\Android;
+use Utopia\Detector\Detection\Mobile\Flutter;
+use Utopia\Detector\Detection\Mobile\Ios;
+use Utopia\Detector\Detection\Mobile\ReactNative;
 use Utopia\Detector\Detector\Framework;
+use Utopia\Detector\Detector\Mobile;
 use Utopia\Detector\Detector\Packager;
 use Utopia\Detector\Detector\Rendering;
 use Utopia\Detector\Detector\Runtime;
@@ -94,7 +99,27 @@ $detector
 
 $detectedRendering = $detector->detect();
 $rendering = $detectedRendering->getName();
+
+// Initialise Mobile Detection
+$pubspec = file_get_contents('./pubspec.yaml'); // or package.json
+$gradle = file_get_contents('./android/app/build.gradle'); // or build.gradle.kts, settings.gradle(.kts), gradle/libs.versions.toml
+$detector = new Mobile();
+$detector
+    ->addInput('pubspec.yaml', Mobile::INPUT_FILE)
+    ->addInput('ios/Runner.xcodeproj/project.pbxproj', Mobile::INPUT_FILE)
+    ->addInput($pubspec, Mobile::INPUT_PACKAGES)
+    ->addInput($gradle, Mobile::INPUT_GRADLE)
+    ->addOption(new Flutter())
+    ->addOption(new ReactNative())
+    ->addOption(new Android())
+    ->addOption(new Ios());
+
+$detectedMobile = $detector->detect();
+$mobile = $detectedMobile->getName(); // flutter, react-native, android or ios
+$platforms = $detectedMobile->getPlatforms(); // ['android', 'ios']
 ```
+
+Mobile detection reads runtime `dependencies` only (Flutter, React Native), Gradle scripts that apply or declare `com.android.application` outside comments (Android), and a `Podfile` or a path with an `*.xcodeproj` or `*.xcworkspace` component (iOS). When several options match, the one covering the most platforms wins, so a Flutter or React Native project is not reported as its embedded native project.
 
 ### Supported Adapters
 
@@ -106,6 +131,7 @@ Detector Adapters:
 | Framework | ✅ |
 | Packager | ✅ |
 | Rendering | ✅ |
+| Mobile | ✅ |
 
 Runtime Adapters:
 
@@ -152,6 +178,15 @@ Rendering Adapters:
 |---------|---------|
 | SSR | ✅ |
 | Static | ✅ |
+
+Mobile Adapters:
+
+| Adapter | Status |
+|---------|---------|
+| Android | ✅ |
+| Flutter | ✅ |
+| Ios | ✅ |
+| ReactNative | ✅ |
 
 `✅  - supported, 🛠  - work in progress`
 
