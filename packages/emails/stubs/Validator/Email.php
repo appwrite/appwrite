@@ -1,8 +1,10 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Emails\Validator;
 
-use Utopia\Emails\Email as EmailParser;
 use Utopia\Validator\Validator;
 
 /**
@@ -16,7 +18,6 @@ class Email extends Validator
 
     public function __construct(bool $allowEmpty = false)
     {
-        $this->allowEmpty = $allowEmpty;
     }
 
     /**
@@ -26,7 +27,6 @@ class Email extends Validator
      */
     public function getDescription(): string
     {
-        return 'Value must be a valid email address';
     }
 
     /**
@@ -38,27 +38,6 @@ class Email extends Validator
      */
     public function isValid($value): bool
     {
-        if (! is_string($value)) {
-            return false;
-        }
-
-        if ($this->allowEmpty && \strlen($value) === 0) {
-            return true;
-        }
-
-        // EmailParser trims before it checks, but callers store the value they were given: 'dev@x.com ' or
-        // "dev@x.com\0" would pass as dev@x.com and be stored as a second, distinct address.
-        if ($value !== \trim($value) || ! \ctype_print($value)) {
-            return false;
-        }
-
-        try {
-            $email = new EmailParser($value);
-
-            return $email->isValid();
-        } catch (\Exception $e) {
-            return false;
-        }
     }
 
     /**
@@ -68,7 +47,6 @@ class Email extends Validator
      */
     public function isArray(): bool
     {
-        return false;
     }
 
     /**
@@ -78,6 +56,5 @@ class Email extends Validator
      */
     public function getType(): string
     {
-        return self::TYPE_STRING;
     }
 }

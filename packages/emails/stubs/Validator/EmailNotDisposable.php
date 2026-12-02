@@ -1,8 +1,10 @@
 <?php
 
+// Registered by the utopia PHP extension (crates/extension in appwrite/appwrite). This file only
+// declares the class for static analysis and editors; it is never loaded.
+
 namespace Utopia\Emails\Validator;
 
-use Utopia\Emails\Email;
 use Utopia\Validator\Validator;
 
 /**
@@ -19,7 +21,6 @@ class EmailNotDisposable extends Validator
      */
     public function getDescription(): string
     {
-        return 'Value must be a valid email address that is not from a disposable email service';
     }
 
     /**
@@ -31,17 +32,6 @@ class EmailNotDisposable extends Validator
      */
     public function isValid($value): bool
     {
-        if (! is_string($value)) {
-            return false;
-        }
-
-        try {
-            $email = new Email($value);
-
-            return $email->isValid() && ! $email->isDisposable();
-        } catch (\Exception $e) {
-            return false;
-        }
     }
 
     /**
@@ -51,7 +41,6 @@ class EmailNotDisposable extends Validator
      */
     public function isArray(): bool
     {
-        return false;
     }
 
     /**
@@ -61,6 +50,5 @@ class EmailNotDisposable extends Validator
      */
     public function getType(): string
     {
-        return self::TYPE_STRING;
     }
 }
