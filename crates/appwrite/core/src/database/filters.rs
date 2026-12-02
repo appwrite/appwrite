@@ -413,7 +413,7 @@ impl Filter for Sub {
                 let resource_types: Vec<&str> = match document.collection() {
                     "functions" => vec!["function"],
                     "sites" => vec!["site"],
-                    _ => vec!["function", "site"],
+                    _ => return Ok(Value::Array(Array::new())),
                 };
                 find_skipping(
                     database,

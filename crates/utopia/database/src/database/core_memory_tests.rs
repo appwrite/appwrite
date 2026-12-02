@@ -354,6 +354,51 @@ fn guards_without_a_relationship_hook() {
     });
 }
 
+/// A global filter reading back the collection of the document it decodes.
+struct CollectionProbe;
+
+#[async_trait]
+impl super::Filter for CollectionProbe {
+    async fn encode(&self, value: Value, _document: &Document, _database: &Database) -> Result<Value> {
+        Ok(value)
+    }
+
+    async fn decode(
+        &self,
+        _value: Value,
+        document: &Document,
+        _database: &Database,
+        _attribute: &str,
+    ) -> Result<Value> {
+        Ok(string(document.collection()))
+    }
+
+    fn signature(&self) -> String {
+        "collectionProbe:collectionProbe".to_owned()
+    }
+}
+
+#[test]
+fn a_decode_filter_sees_the_collection_on_every_read() {
+    let _filters = super::fixtures::global_filters();
+    block_on(async {
+        let name = "collectionProbe";
+        Database::add_filter(name, Arc::new(CollectionProbe));
+        let _restore = super::Finally::new(|| super::filters::remove_global_filter(name));
+        let db = created(Arc::new(Memory::new()), no_cache(), "filters", "collection", false).await;
+        let mut probe = Attribute::string("probe", 64);
+        probe.filters = vec![name.to_owned()];
+        db.create_collection(definition("resources", vec![probe], any(&["create", "read"]), false)).await.unwrap();
+        db.create_document("resources", doc(vec![("$id", string("one")), ("probe", string(""))])).await.unwrap();
+
+        let read = db.get_document("resources", "one", Vec::new(), false).await.unwrap();
+        assert_eq!(read.get("probe"), Some(&string("resources")), "getDocument() decoded without the collection");
+        let found = db.find_one("resources", vec![Query::equal("$id", ["one"])]).await.unwrap();
+        assert_eq!(found.get("probe"), Some(&string("resources")), "find() decoded without the collection");
+        assert_eq!(found.collection(), "resources");
+    });
+}
+
 // ---- Filter/CodecTest ------------------------------------------------------
 
 /// `Reversed`: reverses strings.
