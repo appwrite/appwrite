@@ -578,6 +578,26 @@ trait TransfersBase
         ]), ['secret' => $transfer['body']['secret']]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame($third['body']['$id'], $response['body']['teamId']);
+
+        // A project moved straight to the recipient takes its pending link with it, rather than reading as claimed
+        $projectId = $this->createOwnerProject();
+        $transfer = $this->createTransfer($projectId, ['recipientId' => $third['body']['$id']]);
+        $this->assertSame(201, $transfer['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getOwnerHeaders()), [
+            'teamId' => $third['body']['$id'],
+        ]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame($third['body']['$id'], $response['body']['teamId']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transfer['body']['$id'], array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $third['body']['$id'],
+        ]), ['secret' => $transfer['body']['secret']]);
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
     }
 
     public function testProjectTransferExpired(): void
