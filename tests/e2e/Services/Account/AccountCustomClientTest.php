@@ -2652,10 +2652,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotEmpty($tokens['secret']);
         $this->assertNotFalse($response['body']['secret']);
 
-        // User ID check
+        // User ID check: the emailed link carries the account's ID, the response must not
         $this->assertArrayHasKey('userId', $tokens);
         $this->assertNotEmpty($tokens['userId']);
-        $this->assertNotFalse($response['body']['userId']);
+        $this->assertNotSame($tokens['userId'], $response['body']['userId']);
 
         // Expire check
         $this->assertArrayHasKey('expire', $tokens);
@@ -11528,6 +11528,9 @@ final class AccountCustomClientTest extends Scope
         ]);
 
         $this->assertEquals(201, $tokenResponse['headers']['status-code']);
+        // The response must not reveal the account: it carries the token's ID, which updateRecoveryOTP resolves
+        $this->assertNotSame($userId, $tokenResponse['body']['userId']);
+        $this->assertSame($tokenResponse['body']['$id'], $tokenResponse['body']['userId']);
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail);
@@ -11571,14 +11574,14 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_invalid_token', $response['body']['type']);
 
         /**
-         * Test for SUCCESS
+         * Test for SUCCESS - with the userId createRecoveryOTP returned, as a client has no other
          */
         $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'userId' => $tokenResponse['body']['userId'],
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);

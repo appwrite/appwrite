@@ -19,6 +19,8 @@ use Appwrite\Platform\Action;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Abuse\Adapter\TimeLimit;
+use Utopia\Auth\Proof;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -85,6 +87,56 @@ abstract class Base extends Action
 
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
+
+    /**
+     * The account behind a token filed under $userId, and the pending token $secret matches. While the account's
+     * budget lasts, any of its pending tokens counts, so a code sent before a resend still signs in under the resend's
+     * ID; each attempt reserves a hit on arrival and a match gives it back. Once the budget is spent only the token
+     * filed under $userId counts, so spreading guesses over many IDs buys no more than the per-ID limit, and spending
+     * the budget on purpose does not lock out the owner holding their latest code.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyFiledToken(string $userId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization, Document $project, callable $timelimit): array
+    {
+        $token = $authorization->skip(fn () => $dbForProject->getDocument('tokens', $userId));
+        /** @var User $owner */
+        $owner = $token->isEmpty() ? new User() : $authorization->skip(fn () => $dbForProject->getDocument('users', $token->getAttribute('userId')));
+        if ($owner->isEmpty()) {
+            return [$owner, false];
+        }
+
+        $enabled = System::getEnv('_APP_OPTIONS_ABUSE', 'enabled') !== 'disabled';
+        $budget = fn (bool $reserve): bool => $timelimit('projectId:{projectId},url:{url},userId:{userId}', 10, 3600, function (TimeLimit $timeLimit) use ($project, $owner, $reserve): bool {
+            $timeLimit = $timeLimit->withParams([
+                '{projectId}' => (string) $project->getId(),
+                '{url}' => 'filed-token',
+                '{userId}' => $owner->getId(),
+            ]);
+
+            if (!$reserve) {
+                $timeLimit->release();
+                return false;
+            }
+
+            return $timeLimit->check()->limited;
+        });
+
+        $anyToken = !$enabled || !$budget(true);
+
+        foreach ($proofs as $proof) {
+            $verified = $owner->tokenVerify($type, $secret, $proof);
+            if ($verified && ($anyToken || $verified->getId() === $token->getId())) {
+                if ($enabled && $anyToken) {
+                    $budget(false);
+                }
+                return [$owner, $verified];
+            }
+        }
+
+        return [$owner, false];
+    }
 
     protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
