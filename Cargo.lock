@@ -4894,6 +4894,7 @@ dependencies = [
  "indexmap",
  "md-5 0.10.6",
  "md2",
+ "mimalloc",
  "ripemd",
  "rustix",
  "ryu",
