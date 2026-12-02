@@ -76,6 +76,7 @@ Utopia\Detector\Detector\Runtime
 Utopia\Detector\Detector\Strategy
 Utopia\Domains\Domain
 Utopia\Emails\Email
+Utopia\Http\Router
 Utopia\Image\Canvas
 Utopia\Image\Font
 Utopia\Locale\Locale

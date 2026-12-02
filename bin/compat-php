@@ -16,11 +16,12 @@ mkdir -p /tmp/compat-fs
 # (cases reach the host's published ports through it).
 # PHP is the oracle, so the utopia extension registers only the libraries that have no PHP
 # implementation left: those crates/extension/src/lib.rs registers with `stable(...)`, less
-# `database` and `database-validators`, whose classes utopia-php/database still ships in vendor/.
+# `database` and `database-validators`, whose classes utopia-php/database still ships in vendor/,
+# and `http-router`, whose Router.php packages/http keeps.
 # The opt-in ones (`enabled(...)`) still ship their PHP, which runs here whatever
 # _APP_EXTENSION_LIBRARIES the image sets. tests/compat/database/Adapter.php checks the result.
 LIBRARIES=$(grep -oE 'stable\("[a-z-]+"\)' crates/extension/src/lib.rs | sed -E 's/stable\("([a-z-]+)"\)/\1/' |
-    grep -vxE 'database|database-validators' | sort -u | paste -sd, -)
+    grep -vxE 'database|database-validators|http-router' | sort -u | paste -sd, -)
 exec docker run --rm -i \
     --user "$(id -u):$(id -g)" \
     --add-host=host.docker.internal:host-gateway \
