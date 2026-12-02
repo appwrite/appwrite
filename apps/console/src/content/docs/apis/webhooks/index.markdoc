@@ -1504,7 +1504,7 @@ To verify the signature:
 3. Generate an HMAC-SHA256 hash of that string using your webhook's **signature key**, as a hex string.
 4. Prepend `sha256=` and compare the result to the `X-Appwrite-Webhook-Signature-256` header value using a constant-time comparison. If they match, the payload is authentic and fresh.
 
-The delivery ID stays the same on every retry of a delivery and is covered by the signature, so you can use it as an idempotency key. Store the IDs you have already processed, for at least the 5 minute tolerance window, and ignore a repeated one. Only record an ID after you have processed the delivery successfully, so a retry after a failure is still handled.
+The delivery ID stays the same on every retry and on every redelivery of a delivery, and it is covered by the signature, so you can use it as an idempotency key. Each retry gets a fresh timestamp, so the 5 minute tolerance does not limit how late a repeated delivery can arrive. Keep the IDs you have already processed for as long as retries or redeliveries can still happen, not only for the tolerance window (for example, store the ID together with the processed event), and ignore a repeated one. Only record an ID after you have processed the delivery successfully, so a retry after a failure is still handled.
 
 The other `X-Appwrite-Webhook-*` headers (Id, Events, Name, User-Id and Project-Id) are not signed, so they can be changed without invalidating the signature. Treat them as informational only and do not use them for authorization or other security decisions.
 
