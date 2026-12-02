@@ -756,7 +756,7 @@ final class NotificationsTest extends TestCase
         $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
         $this->assertStringContainsString('alt="Appwrite logo"', $body);
         $this->assertStringContainsString('width="25"', $body);
-        $this->assertStringContainsString('height="28"', $body);
+        $this->assertStringContainsString('height="24"', $body);
         $this->assertStringNotContainsString('display:none', $body);
         $this->assertStringContainsString('http://api.example.test/v1/notifications/logos/appwrite?jwt=', \html_entity_decode($body));
         $this->assertStringNotContainsString('console.example.test/v1/notifications/logos/appwrite', \html_entity_decode($body));
