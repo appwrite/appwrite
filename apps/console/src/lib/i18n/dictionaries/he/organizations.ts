@@ -1917,4 +1917,13 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'לא הצלחנו לטעון את הפרויקטים של הארגון',
   'Check which projects are deleted before you continue.':
     'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
+  '{amount} in credits expire today.':
+    'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.':
+    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire in {days} days.':
+    'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
+  'View credits': 'צפייה בקרדיטים',
 }

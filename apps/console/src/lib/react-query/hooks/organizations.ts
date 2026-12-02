@@ -30,6 +30,7 @@ import {
 } from '@/lib/pricing/start-plan'
 import { confirmPayment, confirmSetup } from '@/lib/utils/stripe'
 import { resolveStripeProviderMethodId } from '@/lib/billing/addons'
+import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
 import {
@@ -2192,6 +2193,38 @@ export function organizationCreditsQueryOptions(
     refetchOnReconnect: false, // Prevent refetch on network reconnect
     // Don't keep disabled queries in cache
     gcTime: organizationId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
+ * Credits about to expire, for the Free-plan header alert. Only ever fetched in
+ * the background after first paint: never in a route loader, never part of the
+ * initial loader, and cached for an hour so navigation does not refetch it.
+ * Shares the `['credits', 'organization', id]` prefix, so redeeming a coupon
+ * refreshes it.
+ */
+export function organizationExpiringCreditsQueryOptions(
+  organizationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['credits', 'organization', organizationId, 'expiring'],
+    queryFn: async () => {
+      const response = await sdk.forConsole.organizations.listCredits({
+        organizationId: organizationId!,
+        queries: expiringCreditsQueries(new Date()),
+      })
+      return response.credits ?? []
+    },
+    enabled: !!organizationId,
+    staleTime: 60 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: {
+      skipInitialLoader: true,
+    },
   })
 }
 

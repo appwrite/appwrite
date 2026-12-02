@@ -226,7 +226,10 @@ export function AvailableCreditsSection({
   }
 
   return (
-    <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
+    <div
+      id="available-credits"
+      className="scroll-mt-24 rounded-xl border border-border bg-card/50 overflow-hidden"
+    >
       {/* Header */}
       <div className="px-6 py-4">
         <div className="flex items-center justify-between">
