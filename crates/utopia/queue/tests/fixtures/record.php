@@ -1,4 +1,5 @@
 <?php
+
 // Records what Utopia\Queue\Broker\Nats (packages/queue) stores for a publish, with the
 // codec Cloud runs (Compat over Json), as fixtures for utopia-queue's Publisher.
 // Re-record from the repository root, with a JetStream server and a PHP image that has Swoole:
