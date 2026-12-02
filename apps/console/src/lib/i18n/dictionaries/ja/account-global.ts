@@ -1526,4 +1526,8 @@ export const jaAccountGlobalDictionary: Record<string, string> = {
     '先に有料の組織をダウングレードまたは削除してください',
   'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
     'あなたは有料プランの組織の唯一のオーナーです。アカウントを削除すると、誰もサインインして停止できないまま請求が続きます。',
+  "Couldn't check your organizations":
+    '組織を確認できませんでした',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'オーナーのいない有料の組織が残らないことを確認できるまで、アカウントは削除できません。',
 }

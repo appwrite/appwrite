@@ -1525,4 +1525,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'שנמכו או מחקו קודם את הארגונים בתשלום',
   'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
     'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
+  "Couldn't check your organizations":
+    'לא הצלחנו לבדוק את הארגונים שלכם',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
 }
