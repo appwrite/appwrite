@@ -60,12 +60,23 @@ pub fn names(filters: &[&str]) -> Vec<String> {
     filters.iter().map(|f| (*f).to_owned()).collect()
 }
 
-/// Where PHP's closures live in the PHP image.
-const FILTERS_PHP: &str = "/usr/src/code/app/init/database/filters.php";
+/// Where PHP's closures live in CE's PHP image.
+pub const FILTERS_PHP: &str = "/usr/src/code/app/init/database/filters.php";
+
+/// `_APP_RUST_FILTERS_PATH`, else [`FILTERS_PHP`]: the path PHP's
+/// `ReflectionFunction::getFileName()` gives this file's closures, read once.
+/// An image that installs server-ce elsewhere sets it: Cloud's PHP loads it
+/// from `/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php`.
+pub fn filters_php() -> &'static str {
+    static PATH: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| utopia_system::env_or("_APP_RUST_FILTERS_PATH", FILTERS_PHP).into_owned());
+    &PATH
+}
 
 /// `"<encode>:<decode>"` of two closures of `filters.php`.
 fn signature(encode: u32, decode: u32) -> String {
-    format!("{FILTERS_PHP}:{encode}:{FILTERS_PHP}:{decode}")
+    let path = filters_php();
+    format!("{path}:{encode}:{path}:{decode}")
 }
 
 /// Registers every filter of `app/init/database/filters.php` (once).
@@ -636,6 +647,24 @@ mod tests {
         }
         let ours: Vec<(String, String)> = all().into_iter().map(|(n, f)| (n.to_owned(), f.signature())).collect();
         assert_eq!(ours, php);
+    }
+
+    /// A document's cache key with every filter registered, as CE's PHP
+    /// (utopia-php/database 10.3.9) computes it in its image: recorded from
+    /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
+    /// from `/usr/src/code/app/init/database/filters.php`. A changed
+    /// signature changes the key. Cloud's path is `tests/filters_path.rs`.
+    #[utopia_async::test]
+    async fn cache_keys_match_php() {
+        if filters_php() != FILTERS_PHP {
+            return;
+        }
+        register();
+        let db = test_database();
+        db.set_database("appwrite");
+        db.set_namespace("_1");
+        let (_, _, key) = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
+        assert_eq!(key, "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7");
     }
 
     #[utopia_async::test]
