@@ -323,6 +323,18 @@ impl Span {
         *EXPORTERS.write().unwrap_or_else(|e| e.into_inner()) = exporters;
     }
 
+    /// Waits up to `timeout` across all registered exporters for any asynchronous exports (such
+    /// as Sentry HTTP envelopes) to finish. Call before process exit so startup failures and
+    /// shutdown-time errors are not dropped.
+    pub fn flush(timeout: std::time::Duration) {
+        let deadline = std::time::Instant::now() + timeout;
+        let exporters = EXPORTERS.read().unwrap_or_else(|e| e.into_inner()).clone();
+        for exporter in &exporters {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            exporter.flush(remaining);
+        }
+    }
+
     /// Starts a span of `action` and makes it the current span.
     ///
     /// A valid W3C `traceparent` header (`00-<32 hex>-<16 hex>-<2 hex>`)
