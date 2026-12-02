@@ -58,7 +58,7 @@ function StepProgress({ step }: { step: OnboardingStepId }) {
           className={cn(
             'h-1.5 rounded-full transition-[width,background-color] duration-300',
             index === current
-              ? 'w-8 bg-[var(--brand-cta)]'
+              ? 'w-8 bg-emerald-500 dark:bg-emerald-400'
               : index < current
                 ? 'w-1.5 bg-foreground/35'
                 : 'w-1.5 bg-foreground/12',
