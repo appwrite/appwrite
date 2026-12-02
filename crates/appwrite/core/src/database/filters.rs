@@ -13,7 +13,7 @@
 //! through. Only the `attributes` collection of user databases uses them,
 //! which no Rust service reads.
 
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use php_std::json::{self, Flags};
@@ -60,33 +60,33 @@ pub fn names(filters: &[&str]) -> Vec<String> {
     filters.iter().map(|f| (*f).to_owned()).collect()
 }
 
-/// Where PHP's closures live in CE's PHP image.
+/// Where PHP's closures live in CE's PHP image: the default of
+/// [`crate::config::Config::filters_path`].
 pub const FILTERS_PHP: &str = "/usr/src/code/app/init/database/filters.php";
 
-/// `_APP_RUST_FILTERS_PATH`, else [`FILTERS_PHP`]: the path PHP's
-/// `ReflectionFunction::getFileName()` gives this file's closures, read once.
-/// An image that installs server-ce elsewhere sets it: Cloud's PHP loads it
-/// from `/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php`.
-pub fn filters_php() -> &'static str {
-    static PATH: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| utopia_system::env_or("_APP_RUST_FILTERS_PATH", FILTERS_PHP).into_owned());
-    &PATH
-}
-
-/// `"<encode>:<decode>"` of two closures of `filters.php`.
-fn signature(encode: u32, decode: u32) -> String {
-    let path = filters_php();
+/// `"<encode>:<decode>"` of two closures of the `filters.php` at `path`.
+fn signature(path: &str, encode: u32, decode: u32) -> String {
     format!("{path}:{encode}:{path}:{decode}")
 }
 
-/// Registers every filter of `app/init/database/filters.php` (once).
-pub fn register() {
-    static REGISTERED: Once = Once::new();
-    REGISTERED.call_once(|| {
-        for (name, filter) in all() {
-            Database::add_filter(name, filter);
-        }
-    });
+/// The path the registered filters' signatures carry.
+static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Registers every filter of `app/init/database/filters.php`, with the
+/// signatures PHP gives them when it loads that file from `path` (what
+/// `ReflectionFunction::getFileName()` returns: [`FILTERS_PHP`] in CE's
+/// image). The registry is the process's (PHP's static `$filters`): a call
+/// with the path already registered does nothing, one with another path
+/// replaces the filters in place.
+pub fn register(path: &str) {
+    let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    if registered.as_deref() == Some(path) {
+        return;
+    }
+    for (name, filter) in all(path) {
+        Database::add_filter(name, filter);
+    }
+    *registered = Some(path.to_owned());
 }
 
 /// The value sub-query filter `name` gives `document` when it is read (its
@@ -94,25 +94,26 @@ pub fn register() {
 /// For a document read with the filter skipped, to run it once where a
 /// write would run it on both its locked read and its result.
 pub async fn sub_query(database: &Database, name: &str, document: &Document) -> Result<Value> {
-    static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> = std::sync::LazyLock::new(all);
+    static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
+        std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
         Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
 
-/// The filters, in PHP's registration order.
-fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
+/// The filters, in PHP's registration order, with their signatures under `path`.
+fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
     let sub = |name: &'static str, kind: SubQuery, encode: u32, decode: u32| -> (&'static str, Arc<dyn Filter>) {
-        (name, Arc::new(Sub { kind, signature: signature(encode, decode) }))
+        (name, Arc::new(Sub { kind, signature: signature(path, encode, decode) }))
     };
     let search = |name: &'static str, kind: Search, encode: u32, decode: u32| -> (&'static str, Arc<dyn Filter>) {
-        (name, Arc::new(Searchable { kind, signature: signature(encode, decode) }))
+        (name, Arc::new(Searchable { kind, signature: signature(path, encode, decode) }))
     };
     vec![
-        ("casting", Arc::new(Casting)),
-        ("enum", Arc::new(Passthrough(signature(28, 35)))),
-        ("range", Arc::new(Passthrough(signature(50, 60)))),
+        ("casting", Arc::new(Casting(signature(path, 14, 17)))),
+        ("enum", Arc::new(Passthrough(signature(path, 28, 35)))),
+        ("range", Arc::new(Passthrough(signature(path, 50, 60)))),
         sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
         sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
         sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
@@ -127,7 +128,7 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
         sub("subQueryVariables", SubQuery::Variables, 289, 292),
-        ("encrypt", Arc::new(Encrypt)),
+        ("encrypt", Arc::new(Encrypt(signature(path, 312, 329)))),
         sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
         search("userSearch", Search::User, 356, 372),
         sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
@@ -150,8 +151,8 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
     ]
 }
 
-/// `casting`: values stored as `{"value": ...}`.
-struct Casting;
+/// `casting`: values stored as `{"value": ...}`; its signature.
+struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
@@ -182,7 +183,7 @@ impl Filter for Casting {
     }
 
     fn signature(&self) -> String {
-        signature(14, 17)
+        self.0.clone()
     }
 }
 
@@ -210,8 +211,9 @@ impl Filter for Passthrough {
     }
 }
 
-/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>` ([`crypto`]).
-struct Encrypt;
+/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
+/// ([`crypto`]); its signature.
+struct Encrypt(String);
 
 #[async_trait]
 impl Filter for Encrypt {
@@ -239,7 +241,7 @@ impl Filter for Encrypt {
     }
 
     fn signature(&self) -> String {
-        signature(312, 329)
+        self.0.clone()
     }
 }
 
@@ -613,7 +615,7 @@ impl Filter for Searchable {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The signatures against `app/init/database/filters.php`: each
@@ -641,30 +643,54 @@ mod tests {
                 if lines.len() == 2
                     && let Some(n) = name.take()
                 {
-                    php.push((n, signature(lines[0], lines[1])));
+                    php.push((n, signature(FILTERS_PHP, lines[0], lines[1])));
                 }
             }
         }
-        let ours: Vec<(String, String)> = all().into_iter().map(|(n, f)| (n.to_owned(), f.signature())).collect();
+        let ours: Vec<(String, String)> =
+            all(FILTERS_PHP).into_iter().map(|(n, f)| (n.to_owned(), f.signature())).collect();
         assert_eq!(ours, php);
     }
 
-    /// A document's cache key with every filter registered, as CE's PHP
-    /// (utopia-php/database 10.3.9) computes it in its image: recorded from
-    /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
-    /// from `/usr/src/code/app/init/database/filters.php`. A changed
-    /// signature changes the key. Cloud's path is `tests/filters_path.rs`.
-    #[utopia_async::test]
-    async fn cache_keys_match_php() {
-        if filters_php() != FILTERS_PHP {
-            return;
-        }
-        register();
+    /// Where Cloud's image installs server-ce's `filters.php`.
+    const VENDOR: &str = "/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php";
+
+    /// Runs `test` to its end on its own runtime, serialized with every
+    /// other test that registers the filters or reads the keys their
+    /// signatures change: the registry is the process's, and
+    /// [`cache_keys_match_php`] registers them under another path.
+    pub(crate) fn serial<F: std::future::Future>(test: F) -> F::Output {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _registry = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        utopia_async::Builder::current_thread().build().unwrap().block_on(test)
+    }
+
+    /// The document cache key of `users`/`u1` on a database named
+    /// `appwrite` under namespace `_1`, with the filters registered under
+    /// `path`.
+    async fn cache_key(path: &str) -> String {
+        register(path);
         let db = test_database();
         db.set_database("appwrite");
         db.set_namespace("_1");
-        let (_, _, key) = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
-        assert_eq!(key, "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7");
+        db.cache_keys("users", Some("u1"), &[]).await.unwrap().2
+    }
+
+    /// A document's cache key with every filter registered, as PHP
+    /// (utopia-php/database 10.3.9) computes it: recorded from
+    /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
+    /// from CE's path ([`FILTERS_PHP`]) and from Cloud's ([`VENDOR`]). A
+    /// changed signature changes the key; registering another path replaces
+    /// the signatures.
+    #[test]
+    fn cache_keys_match_php() {
+        serial(async {
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:587e11645fcb649a8d29190efb96709a";
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+            assert_eq!(cache_key(VENDOR).await, vendor);
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+        });
     }
 
     #[utopia_async::test]

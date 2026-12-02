@@ -164,6 +164,7 @@ impl State {
                 pools,
                 cache.clone(),
                 &config.platform_namespace,
+                &config.filters_path,
                 config.shared_tables.clone(),
                 config.statement_timeout,
             )
