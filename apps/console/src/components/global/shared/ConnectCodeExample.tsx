@@ -83,6 +83,8 @@ type ConnectCodeExampleProps = {
   actions?: ReactNode
   /** Omit outer border when nested inside another framed container. */
   headless?: boolean
+  /** Wrap long lines (prose prompts) instead of scrolling sideways. */
+  wrapLines?: boolean
 }
 
 /** Toolbar (optional language selector + copy) and code - connect modal SDK code panel. */
@@ -98,6 +100,7 @@ export function ConnectCodeExample({
   className,
   actions,
   headless = false,
+  wrapLines = false,
 }: ConnectCodeExampleProps) {
   const t = useT()
   const displayCode = normalizeCodeBlockContent(code)
@@ -222,6 +225,7 @@ export function ConnectCodeExample({
         headless
         fixedHeight={fixedHeight ? '100%' : undefined}
         className="min-h-0 flex-1"
+        wrapLines={wrapLines}
       />
     </div>
   )

@@ -21,9 +21,11 @@
 //!
 //! The verdict (state, when it opened, probe counts) can be shared between
 //! processes through an [`Adapter`] ([`Redis`], or a [`Table`] in one
-//! process); the window is always measured per process. Breakers report
-//! their calls, fallbacks and transitions to a [`Telemetry`] backend, and
-//! their state as observable gauges.
+//! process). By default the rolling window is measured per process; set
+//! [`Options::shared_window`] to share the time-slotted window through the
+//! store as well, and [`Options::ttl`] to expire state keys for dynamic
+//! per-tenant circuits. Breakers report their calls, fallbacks and transitions
+//! to a [`Telemetry`] backend, and their state as observable gauges.
 //!
 //! ```
 //! use utopia_circuit_breaker::{CircuitBreaker, Options, State};
@@ -225,13 +227,24 @@ pub struct Options {
     /// at `minimum_throughput` regardless. While half open, this many slow
     /// probes in one period open the circuit again.
     pub slow_minimum_throughput: Option<i64>,
+    /// Seconds shared store state keys stay alive before expiring, or `None`
+    /// to keep them until overwritten or deleted. Set this for dynamic
+    /// per-tenant keys so idle circuits do not accumulate in Redis (typically
+    /// at least `timeout`, or `timeout + window` to allow half-open probing).
+    pub ttl: Option<i64>,
+    /// Share the rolling call, failure, and slow window across processes
+    /// through the store instead of keeping it only in this process. Window
+    /// bucket keys always expire after `2 * window` seconds. Requires an
+    /// [`Adapter`] via [`CircuitBreaker::with_cache`].
+    pub shared_window: bool,
 }
 
 impl Default for Options {
     /// Open for 30 s, closed after 2 successful probes, judged over 10 s
     /// once 20 calls were made, opening at a 50% failure rate, one probe at a
-    /// time, named `default`, without a metric prefix, and no slow error
-    /// types (a slow ratio of 1, the slow minimum the failure minimum).
+    /// time, named `default`, without a metric prefix, no slow error types (a
+    /// slow ratio of 1, the slow minimum the failure minimum), no state TTL,
+    /// and a process-local rolling window.
     fn default() -> Self {
         Options {
             timeout: 30,
@@ -245,6 +258,8 @@ impl Default for Options {
             slow: Vec::new(),
             slow_ratio: 1.0,
             slow_minimum_throughput: None,
+            ttl: None,
+            shared_window: false,
         }
     }
 }
@@ -294,6 +309,26 @@ impl Tally {
         self.previous_failures = 0;
         self.previous_slow = 0;
         self.previous_calls = 0;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn set_window(
+        &mut self,
+        slot: i64,
+        calls: i64,
+        failures: i64,
+        slow: i64,
+        prev_calls: i64,
+        prev_failures: i64,
+        prev_slow: i64,
+    ) {
+        self.slot = slot;
+        self.window_calls = calls;
+        self.window_failures = failures;
+        self.window_slow = slow;
+        self.previous_calls = prev_calls;
+        self.previous_failures = prev_failures;
+        self.previous_slow = prev_slow;
     }
 
     /// Adds one outcome (a success when neither `failed` nor `slow`) to the
@@ -460,6 +495,12 @@ impl CircuitBreaker {
         }
         if options.slow_minimum_throughput.is_some_and(|m| m < 1) {
             return invalid("Slow minimum throughput must be at least 1.");
+        }
+        if options.ttl.is_some_and(|ttl| ttl < 1) {
+            return invalid("TTL must be at least 1 second.");
+        }
+        if options.shared_window && cache.is_none() {
+            return invalid("A cache adapter is required when shared_window is enabled.");
         }
         Ok(CircuitBreaker {
             shared: Arc::new(Shared {
@@ -741,6 +782,7 @@ impl CircuitBreaker {
     /// PHP: `getFailureCount()`.
     pub async fn failures(&self) -> Result<i64, Error> {
         self.shared.sync_from_cache().await?;
+        self.shared.sync_window_from_cache().await?;
         let tally = lock(&self.shared.tally);
         Ok(if tally.state() == State::HalfOpen { tally.failures } else { tally.window_failure_count() })
     }
@@ -750,6 +792,7 @@ impl CircuitBreaker {
     /// PHP: `getSlowCount()`.
     pub async fn slow(&self) -> Result<i64, Error> {
         self.shared.sync_from_cache().await?;
+        self.shared.sync_window_from_cache().await?;
         Ok(lock(&self.shared.tally).window_slow_count())
     }
 
@@ -778,16 +821,16 @@ fn observe(telemetry: &dyn Telemetry, prefix: &str, breakers: &Arc<Mutex<Vec<Wea
     let prefix = prefix.trim_matches('.');
     let name = |n: &str| if prefix.is_empty() { n.to_owned() } else { format!("{prefix}.{n}") };
     type Read = fn(&Tally) -> i64;
-    let gauges: [(&str, Option<&str>, bool, Read); 5] = [
-        ("breaker.active_calls", Some("{call}"), false, |t| t.active_calls),
-        ("breaker.state", None, true, |t| t.state().gauge()),
-        ("breaker.failures", Some("{failure}"), true, |t| {
+    let gauges: [(&str, Option<&str>, bool, bool, Read); 5] = [
+        ("breaker.active_calls", Some("{call}"), false, false, |t| t.active_calls),
+        ("breaker.state", None, true, false, |t| t.state().gauge()),
+        ("breaker.failures", Some("{failure}"), true, true, |t| {
             if t.state() == State::HalfOpen { t.failures } else { t.window_failure_count() }
         }),
-        ("breaker.successes", Some("{success}"), true, |t| t.successes),
-        ("breaker.slow", Some("{call}"), false, |t| t.window_slow_count()),
+        ("breaker.successes", Some("{success}"), true, false, |t| t.successes),
+        ("breaker.slow", Some("{call}"), false, true, |t| t.window_slow_count()),
     ];
-    for (gauge, unit, sync, read) in gauges {
+    for (gauge, unit, sync, sync_window, read) in gauges {
         let breakers = breakers.clone();
         telemetry.observable_gauge(&name(gauge), unit, None).observe_async(move || {
             let live: Vec<Arc<Shared>> = lock(&breakers).iter().filter_map(Weak::upgrade).collect();
@@ -796,6 +839,9 @@ fn observe(telemetry: &dyn Telemetry, prefix: &str, breakers: &Arc<Mutex<Vec<Wea
                 for breaker in live {
                     if sync {
                         let _ = breaker.sync_from_cache().await;
+                    }
+                    if sync_window {
+                        let _ = breaker.sync_window_from_cache().await;
                     }
                     let value = read(&lock(&breaker.tally));
                     out.push(Observation {
@@ -829,6 +875,66 @@ impl Shared {
 
     fn field(&self, field: &str) -> String {
         format!("{}:{field}", self.options.key)
+    }
+
+    fn window_field(&self, slot: i64, metric: &str) -> String {
+        format!("{}:window:{slot}:{metric}", self.options.key)
+    }
+
+    fn window_ttl(&self) -> i64 {
+        self.options.window.saturating_mul(2)
+    }
+
+    async fn window_count(&self, cache: &dyn Adapter, slot: i64, metric: &str) -> Result<i64, Error> {
+        Ok(integer(cache.get(&self.window_field(slot, metric)).await?).map_or(0, |n| n.max(0)))
+    }
+
+    async fn sync_window_from_cache(&self) -> Result<(), Error> {
+        if !self.options.shared_window {
+            return Ok(());
+        }
+        let Some(cache) = &self.cache else { return Ok(()) };
+        let slot = now().div_euclid(self.options.window);
+        let cur_successes = self.window_count(cache.as_ref(), slot, "successes").await?;
+        let cur_failures = self.window_count(cache.as_ref(), slot, "failures").await?;
+        let cur_slow = self.window_count(cache.as_ref(), slot, "slow").await?;
+        let prev_successes = self.window_count(cache.as_ref(), slot - 1, "successes").await?;
+        let prev_failures = self.window_count(cache.as_ref(), slot - 1, "failures").await?;
+        let prev_slow = self.window_count(cache.as_ref(), slot - 1, "slow").await?;
+        lock(&self.tally).set_window(
+            slot,
+            cur_successes + cur_failures + cur_slow,
+            cur_failures,
+            cur_slow,
+            prev_successes + prev_failures + prev_slow,
+            prev_failures,
+            prev_slow,
+        );
+        Ok(())
+    }
+
+    async fn reset_window(&self) -> Result<(), Error> {
+        lock(&self.tally).reset_window(self.options.window);
+        if self.options.shared_window
+            && let Some(cache) = &self.cache
+        {
+            let slot = now().div_euclid(self.options.window);
+            for s in [slot, slot - 1] {
+                for metric in ["successes", "failures", "slow"] {
+                    cache.delete(&self.window_field(s, metric)).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn cache_set(&self, key: &str, value: Stored) -> Result<(), Error> {
+        let Some(cache) = &self.cache else { return Ok(()) };
+        cache.set(key, value, self.options.ttl).await
+    }
+
+    async fn cache_increment(&self, cache: &dyn Adapter, key: &str, by: i64) -> Result<i64, Error> {
+        cache.increment(key, by, self.options.ttl).await
     }
 
     async fn sync_from_cache(&self) -> Result<(), Error> {
@@ -877,11 +983,8 @@ impl Shared {
             let from = lock(&self.tally).state();
             self.set_failures(0).await?;
             self.set_successes(0).await?;
-            {
-                let mut tally = lock(&self.tally);
-                tally.reset_window(self.options.window);
-                tally.half_open_slow = 0;
-            }
+            self.reset_window().await?;
+            lock(&self.tally).half_open_slow = 0;
             self.set_state(State::HalfOpen).await?;
             self.record_transition(instruments, from, State::HalfOpen);
         }
@@ -898,6 +1001,12 @@ impl Shared {
                 }
             }
             State::Closed => {
+                if self.options.shared_window
+                    && let Some(cache) = &self.cache
+                {
+                    let slot = now().div_euclid(self.options.window);
+                    cache.increment(&self.window_field(slot, "successes"), 1, Some(self.window_ttl())).await?;
+                }
                 lock(&self.tally).record(self.options.window, false, false);
             }
             State::Open => {}
@@ -910,7 +1019,33 @@ impl Shared {
             self.increment_failures().await?;
             return self.transition_to_open(instruments).await;
         }
-        let opens = {
+        let opens = if self.options.shared_window
+            && let Some(cache) = &self.cache
+        {
+            let slot = now().div_euclid(self.options.window);
+            let ttl = Some(self.window_ttl());
+            // Each outcome increments a single disjoint counter (`successes`, `failures`, or
+            // `slow`), so `calls = successes + failures + slow` cannot drift under concurrency.
+            let cur_failures = cache.increment(&self.window_field(slot, "failures"), 1, ttl).await?;
+            let cur_successes = self.window_count(cache.as_ref(), slot, "successes").await?;
+            let prev_successes = self.window_count(cache.as_ref(), slot - 1, "successes").await?;
+            let prev_failures = self.window_count(cache.as_ref(), slot - 1, "failures").await?;
+            let (cur_slow, prev_slow) = if self.options.slow.is_empty() {
+                (0, 0)
+            } else {
+                (
+                    self.window_count(cache.as_ref(), slot, "slow").await?,
+                    self.window_count(cache.as_ref(), slot - 1, "slow").await?,
+                )
+            };
+            let cur_calls = cur_successes + cur_failures + cur_slow;
+            let prev_calls = prev_successes + prev_failures + prev_slow;
+            let mut tally = lock(&self.tally);
+            tally.set_window(slot, cur_calls, cur_failures, cur_slow, prev_calls, prev_failures, prev_slow);
+            let o = &self.options;
+            tally.exceeds_ratio(tally.window_failure_count(), o.failure_ratio, o.minimum_throughput)
+                || tally.exceeds_slow_rule(o)
+        } else {
             let mut tally = lock(&self.tally);
             tally.record(self.options.window, true, false);
             let o = &self.options;
@@ -927,15 +1062,33 @@ impl Shared {
     /// every call that did not succeed. A slow probe is neutral until the
     /// slow minimum of them in one half-open period opens the circuit.
     async fn on_slow(&self, instruments: Option<&Instruments>) -> Result<(), Error> {
-        let opens = {
-            let mut tally = lock(&self.tally);
-            match tally.state() {
-                State::HalfOpen => {
-                    tally.half_open_slow += 1;
-                    tally.half_open_slow >= self.options.slow_minimum()
-                }
-                State::Open => false,
-                State::Closed => {
+        let state = lock(&self.tally).state();
+        let opens = match state {
+            State::HalfOpen => {
+                let mut tally = lock(&self.tally);
+                tally.half_open_slow += 1;
+                tally.half_open_slow >= self.options.slow_minimum()
+            }
+            State::Open => false,
+            State::Closed => {
+                if self.options.shared_window
+                    && let Some(cache) = &self.cache
+                {
+                    let slot = now().div_euclid(self.options.window);
+                    let ttl = Some(self.window_ttl());
+                    let cur_slow = cache.increment(&self.window_field(slot, "slow"), 1, ttl).await?;
+                    let cur_successes = self.window_count(cache.as_ref(), slot, "successes").await?;
+                    let cur_failures = self.window_count(cache.as_ref(), slot, "failures").await?;
+                    let prev_successes = self.window_count(cache.as_ref(), slot - 1, "successes").await?;
+                    let prev_failures = self.window_count(cache.as_ref(), slot - 1, "failures").await?;
+                    let prev_slow = self.window_count(cache.as_ref(), slot - 1, "slow").await?;
+                    let cur_calls = cur_successes + cur_failures + cur_slow;
+                    let prev_calls = prev_successes + prev_failures + prev_slow;
+                    let mut tally = lock(&self.tally);
+                    tally.set_window(slot, cur_calls, cur_failures, cur_slow, prev_calls, prev_failures, prev_slow);
+                    tally.exceeds_slow_rule(&self.options)
+                } else {
+                    let mut tally = lock(&self.tally);
                     tally.record(self.options.window, false, true);
                     tally.exceeds_slow_rule(&self.options)
                 }
@@ -961,11 +1114,8 @@ impl Shared {
         let from = lock(&self.tally).state();
         self.set_failures(0).await?;
         self.set_successes(0).await?;
-        {
-            let mut tally = lock(&self.tally);
-            tally.reset_window(self.options.window);
-            tally.half_open_slow = 0;
-        }
+        self.reset_window().await?;
+        lock(&self.tally).half_open_slow = 0;
         self.set_opened_at(None).await?;
         self.set_state(State::Closed).await?;
         self.record_transition(instruments, from, State::Closed);
@@ -974,26 +1124,17 @@ impl Shared {
 
     async fn set_state(&self, state: State) -> Result<(), Error> {
         lock(&self.tally).state = Some(state);
-        match &self.cache {
-            Some(cache) => cache.set(&self.field(STATE), Stored::from(state.as_str())).await,
-            None => Ok(()),
-        }
+        self.cache_set(&self.field(STATE), Stored::from(state.as_str())).await
     }
 
     async fn set_failures(&self, failures: i64) -> Result<(), Error> {
         lock(&self.tally).failures = failures;
-        match &self.cache {
-            Some(cache) => cache.set(&self.field(FAILURES), Stored::Int(failures)).await,
-            None => Ok(()),
-        }
+        self.cache_set(&self.field(FAILURES), Stored::Int(failures)).await
     }
 
     async fn set_successes(&self, successes: i64) -> Result<(), Error> {
         lock(&self.tally).successes = successes;
-        match &self.cache {
-            Some(cache) => cache.set(&self.field(SUCCESSES), Stored::Int(successes)).await,
-            None => Ok(()),
-        }
+        self.cache_set(&self.field(SUCCESSES), Stored::Int(successes)).await
     }
 
     async fn increment_failures(&self) -> Result<i64, Error> {
@@ -1002,7 +1143,7 @@ impl Shared {
             tally.failures += 1;
             return Ok(tally.failures);
         };
-        let failures = cache.increment(&self.field(FAILURES), 1).await?;
+        let failures = self.cache_increment(cache.as_ref(), &self.field(FAILURES), 1).await?;
         lock(&self.tally).failures = failures;
         Ok(failures)
     }
@@ -1013,7 +1154,7 @@ impl Shared {
             tally.successes += 1;
             return Ok(tally.successes);
         };
-        let successes = cache.increment(&self.field(SUCCESSES), 1).await?;
+        let successes = self.cache_increment(cache.as_ref(), &self.field(SUCCESSES), 1).await?;
         lock(&self.tally).successes = successes;
         Ok(successes)
     }
@@ -1023,7 +1164,7 @@ impl Shared {
         let Some(cache) = &self.cache else { return Ok(()) };
         match opened_at {
             None => cache.delete(&self.field(OPENED_AT)).await,
-            Some(at) => cache.set(&self.field(OPENED_AT), Stored::Int(at)).await,
+            Some(at) => self.cache_set(&self.field(OPENED_AT), Stored::Int(at)).await,
         }
     }
 
@@ -1162,5 +1303,217 @@ mod tests {
     fn rejects_out_of_range_options() {
         let error = CircuitBreaker::new(Options { window: 0, ..Options::default() }).unwrap_err();
         assert_eq!(error.to_string(), "Window must be greater than 0 seconds.");
+        let error = CircuitBreaker::new(Options { ttl: Some(0), ..Options::default() }).unwrap_err();
+        assert_eq!(error.to_string(), "TTL must be at least 1 second.");
+        let error = CircuitBreaker::new(Options { shared_window: true, ..Options::default() }).unwrap_err();
+        assert_eq!(error.to_string(), "A cache adapter is required when shared_window is enabled.");
+    }
+
+    #[utopia_async::test]
+    async fn shared_window_counts_failures_across_instances() {
+        let table = SharedTable::default();
+        let make = || {
+            CircuitBreaker::with_cache(
+                Options {
+                    key: "smtp:proj:host".into(),
+                    window: 600,
+                    timeout: 900,
+                    minimum_throughput: 3,
+                    failure_ratio: 1.0,
+                    shared_window: true,
+                    ttl: Some(900),
+                    ..Options::default()
+                },
+                Arc::new(Table::new(table.clone(), "breaker:")),
+            )
+            .unwrap()
+        };
+
+        // Failures spread across separate instances (as across worker pods) accumulate in the store.
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().failures().await.unwrap(), 1);
+
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().failures().await.unwrap(), 2);
+
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Open);
+        assert_eq!(make().failures().await.unwrap(), 3);
+    }
+
+    #[utopia_async::test]
+    async fn shared_window_dilutes_failures_with_successes_across_instances() {
+        let table = SharedTable::default();
+        let make = || {
+            CircuitBreaker::with_cache(
+                Options {
+                    key: "smtp:mixed".into(),
+                    window: 600,
+                    minimum_throughput: 3,
+                    failure_ratio: 0.5,
+                    shared_window: true,
+                    ..Options::default()
+                },
+                Arc::new(Table::new(table.clone(), "breaker:")),
+            )
+            .unwrap()
+        };
+
+        make().call(|| "fallback", async { Ok::<_, &str>("ok") }).await.unwrap();
+        make().call(|| "fallback", async { Ok::<_, &str>("ok") }).await.unwrap();
+        make().call(|| "fallback", fail()).await.unwrap();
+        // 1/3 < 0.5 -> still closed.
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+
+        // 2/4 >= 0.5 -> opens.
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Open);
+    }
+
+    #[utopia_async::test]
+    async fn shared_window_tracks_slow_calls_across_instances() {
+        let table = SharedTable::default();
+        let make = || {
+            CircuitBreaker::with_cache(
+                Options { key: "slow:shared".into(), shared_window: true, ..slow_options(2, Some(2)) },
+                Arc::new(Table::new(table.clone(), "breaker:")),
+            )
+            .unwrap()
+        };
+
+        make().call(|| "fallback", async { Err::<&str, _>(Timeout) }).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().slow().await.unwrap(), 1);
+
+        make().call(|| "fallback", async { Err::<&str, _>(Timeout) }).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Open);
+        assert_eq!(make().slow().await.unwrap(), 2);
+    }
+
+    #[utopia_async::test]
+    async fn shared_window_resets_after_half_open_recovery() {
+        let table = SharedTable::default();
+        let make = || {
+            CircuitBreaker::with_cache(
+                Options {
+                    key: "recover:shared".into(),
+                    window: 600,
+                    timeout: 0,
+                    minimum_throughput: 2,
+                    failure_ratio: 1.0,
+                    success_threshold: 1,
+                    shared_window: true,
+                    ..Options::default()
+                },
+                Arc::new(Table::new(table.clone(), "breaker:")),
+            )
+            .unwrap()
+        };
+
+        for _ in 0..2 {
+            make().call(|| "fallback", fail()).await.unwrap();
+        }
+        // timeout=0 transitions immediately to half-open, and a probe closes the circuit and clears the shared window.
+        assert_eq!(make().call(|| "fallback", async { Ok::<_, &str>("ok") }).await.unwrap(), "ok");
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().failures().await.unwrap(), 0);
+
+        // A single new failure does not re-open using stale pre-recovery counts.
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().failures().await.unwrap(), 1);
+    }
+
+    #[utopia_async::test]
+    async fn ttl_expires_open_circuit_back_to_closed() {
+        let table = SharedTable::default();
+        let make = || {
+            CircuitBreaker::with_cache(
+                Options {
+                    key: "tenant:ttl".into(),
+                    timeout: 900,
+                    ttl: Some(900),
+                    minimum_throughput: 1,
+                    failure_ratio: 1.0,
+                    shared_window: true,
+                    ..Options::default()
+                },
+                Arc::new(Table::new(table.clone(), "breaker:")),
+            )
+            .unwrap()
+        };
+
+        make().call(|| "fallback", fail()).await.unwrap();
+        assert_eq!(make().state().await.unwrap(), State::Open);
+
+        table.expire_all();
+        assert_eq!(make().state().await.unwrap(), State::Closed);
+        assert_eq!(make().failures().await.unwrap(), 0);
+    }
+
+    #[cfg(feature = "redis")]
+    #[utopia_async::test]
+    async fn redis_applies_state_ttl_and_window_bucket_ttl() {
+        let mock = adapter::test_support::MockRedis::default();
+        let store = Arc::new(Redis::new(mock.clone(), "breaker:"));
+        let options = Options {
+            key: "smtp:proj1".into(),
+            window: 600,
+            timeout: 900,
+            minimum_throughput: 2,
+            failure_ratio: 0.5,
+            shared_window: true,
+            ttl: Some(900),
+            ..Options::default()
+        };
+
+        // Record one success first so the successes bucket is also exercised, then two failures.
+        CircuitBreaker::with_cache(options.clone(), store.clone())
+            .unwrap()
+            .call(|| "fallback", async { Ok::<_, &str>("ok") })
+            .await
+            .unwrap();
+        for _ in 0..2 {
+            CircuitBreaker::with_cache(options.clone(), store.clone())
+                .unwrap()
+                .call(|| "fallback", fail())
+                .await
+                .unwrap();
+        }
+        assert_eq!(CircuitBreaker::with_cache(options, store).unwrap().state().await.unwrap(), State::Open);
+
+        // State keys carry options.ttl (900s).
+        assert_eq!(mock.ttl("breaker:smtp:proj1:state"), Some(900));
+        assert_eq!(mock.ttl("breaker:smtp:proj1:opened_at"), Some(900));
+        assert_eq!(mock.ttl("breaker:smtp:proj1:successes"), Some(900));
+
+        // Window bucket keys carry 2 * window (1200s).
+        let slot = now().div_euclid(600);
+        assert_eq!(mock.ttl(&format!("breaker:smtp:proj1:window:{slot}:successes")), Some(1200));
+        assert_eq!(mock.ttl(&format!("breaker:smtp:proj1:window:{slot}:failures")), Some(1200));
+    }
+
+    #[utopia_async::test]
+    async fn shared_window_updates_telemetry_gauges_across_instances() {
+        use utopia_telemetry::MemoryTelemetry;
+
+        let table = SharedTable::default();
+        let options = Options { key: "telemetry:shared".into(), shared_window: true, ..slow_options(10, Some(10)) };
+        let writer = CircuitBreaker::with_cache(options.clone(), Arc::new(Table::new(table.clone(), "b:"))).unwrap();
+        let observer = CircuitBreaker::with_cache(options, Arc::new(Table::new(table, "b:"))).unwrap();
+
+        let telemetry = MemoryTelemetry::new();
+        observer.set_telemetry(Arc::new(telemetry.clone()));
+
+        writer.call(|| "fallback", fail()).await.unwrap();
+        writer.call(|| "fallback", async { Err::<&str, _>(Timeout) }).await.unwrap();
+        writer.call(|| "fallback", async { Err::<&str, _>(Timeout) }).await.unwrap();
+
+        let failures = telemetry.observe("breaker.failures").await.unwrap();
+        let slow = telemetry.observe("breaker.slow").await.unwrap();
+        assert_eq!(failures.iter().map(|o| o.value).collect::<Vec<_>>(), vec![Number::Int(1)]);
+        assert_eq!(slow.iter().map(|o| o.value).collect::<Vec<_>>(), vec![Number::Int(2)]);
     }
 }

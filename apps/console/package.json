@@ -171,10 +171,11 @@
     "@tanstack/store": "^0.11.2",
     "dompurify": "^3.4.17",
     "sharp": "^0.35.5",
-    "glob": "^14.0.2",
+    "glob": "^14.0.6",
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11"
+    "seroval-plugins": "^1.6.11",
+    "tar": "^8.0.2"
   },
   "pnpm": {
     "overrides": {
@@ -184,10 +185,11 @@
       "@tanstack/store": "^0.11.2",
       "dompurify": "^3.4.17",
       "sharp": "^0.35.5",
-      "glob": "^14.0.2",
+      "glob": "^14.0.6",
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
-      "seroval-plugins": "^1.6.11"
+      "seroval-plugins": "^1.6.11",
+      "tar": "^8.0.2"
     }
   },
   "devDependencies": {

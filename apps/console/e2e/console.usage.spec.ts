@@ -411,7 +411,11 @@ test.describe('project usage contract (mocked)', () => {
       })
 
       await expect(
-        page.getByText(/couldn't load|could not load|unavailable/i).first(),
+        page
+          .getByText(
+            /couldn't load|could not load|unavailable|too many usage requests/i,
+          )
+          .first(),
       ).toBeVisible()
       await expect.poll(() => requests.length).toBeGreaterThan(0)
       await attachUsageEvidence(
