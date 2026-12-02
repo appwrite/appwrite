@@ -53,10 +53,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Not counted in overall progress': '全体の進捗には含まれません',
   'Collapse all': 'すべて折りたたむ',
   'Expand all': 'すべて展開',
-  'Register your app platform': 'アプリプラットフォームを登録',
   'Add platform': 'プラットフォームの追加',
   Manage: '管理',
-  'Manage apps': 'アプリの管理',
   'Create a server API key': 'サーバー API キーを作成',
   'Add API key': 'API キーの追加',
   'Manage keys': 'キーの管理',
@@ -1397,8 +1395,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'MCP を開く',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'アプリの実行環境を登録し、API 認証情報を追加して、MCP でコーディングエージェントを接続します。',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'アプリの実行環境を登録し、API 認証情報を追加します。準備ができたら CLI または MCP をインストールしてください。',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'MCP でコーディングエージェントを接続し、API 認証情報を追加します。準備ができたら CLI をインストールしてください。',
   'Install the Appwrite CLI': 'Appwrite CLI をインストール',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'ターミナルから CLI を使い、このプロジェクトの管理、Functions のデプロイ、ワークフローの自動化を行います。',
@@ -1588,6 +1586,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   requests: 'リクエスト',
   used: '使用済み',
   'vs previous period': '前期比',
+  'since start of range': '期間の開始から',
   'Monthly active users': '月間アクティブユーザー',
   'OTP attempts': 'OTP 試行',
   'Sign-ups': 'サインアップ',
@@ -1643,6 +1642,18 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'Realtime 使用量を読み込めませんでした',
   "Couldn't load storage usage": 'ストレージ使用量を読み込めませんでした',
   "Couldn't load webhooks usage": 'Webhook 使用量を読み込めませんでした',
+  installs: 'インストール',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load installs": 'インストール数を読み込めませんでした',
+  'Organizations that installed this app plus users who authorized it.':
+    'このアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  'OAuth2 apps registered in your project.': 'プロジェクトに登録されている OAuth2 アプリです。',
+  'Installs and registered apps for your OAuth2 server.':
+    'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
   Conversations: '会話',
   'Tool calls': 'ツール呼び出し',
@@ -1720,6 +1731,78 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'プロジェクト内のメッセージングトピック。トピックはブロードキャストとターゲット通知用にサブスクライバーをグループ化します。',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
+  '24h': '24時間',
+  '30d': '30日',
+  '90d': '90日',
+  'Delivery rate': '配信率',
+  'Deliveries': '配信',
+  'No messages sent yet': '送信されたメッセージはまだありません',
+  "Couldn't load sent messages": '送信メッセージを読み込めませんでした',
+  'No failed deliveries': '配信の失敗はありません',
+  "Couldn't load failed deliveries": '失敗した配信を読み込めませんでした',
+  "Couldn't load deliveries": '配信を読み込めませんでした',
+  'View providers': 'プロバイダーを表示',
+  'No provider sent anything in the last 24 hours':
+    '過去 24 時間に送信したプロバイダーはありません',
+  'Recent messages': '最近のメッセージ',
+  'Last 24 hours, all {service} providers':
+    '過去 24 時間、すべての {service} プロバイダー',
+  'Failed messages': '失敗したメッセージ',
+  'Top messages': '上位のメッセージ',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    '選択した期間にターゲットへ届かなかった配信です。プロバイダーのエラー、無効なアドレス、期限切れのプッシュトークンなどが含まれます。',
+  'Sending': '送信中',
+  'so far': 'これまで',
+  'Scheduled delivery': '予約配信',
+  'This message goes out on {date}.': 'このメッセージは {date} に送信されます。',
+  'This message is scheduled.': 'このメッセージは予約済みです。',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    '日時を変更するか、予約をキャンセルして下書きに戻せます。',
+  'What the providers returned for the deliveries that failed.':
+    '失敗した配信についてプロバイダーが返したエラーです。',
+  'Waiting for the first deliveries': '最初の配信を待っています',
+  'No deliveries recorded for this message': 'このメッセージの配信は記録されていません',
+  'Past usage retention': '使用状況の保持期間外',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'このメッセージは {days} 日以上前に送信されました。ご利用のプランが使用状況を保持する期間を過ぎています。',
+  '{from} to {to}': '{from} 〜 {to}',
+  'Per minute': '1 分ごと',
+  'Per 15 minutes': '15 分ごと',
+  'Per hour': '1 時間ごと',
+  'Per day': '1 日ごと',
+  'Push notification': 'プッシュ通知',
+  'No subject': '件名なし',
+  'No title': 'タイトルなし',
+  'CC': 'CC',
+  'BCC': 'BCC',
+  'HTML': 'HTML',
+  'Plain text': 'プレーンテキスト',
+  'Custom data': 'カスタムデータ',
+  'Content available': 'Content available',
+  '1 character': '1 文字',
+  '{count} characters': '{count} 文字',
+  'No recipients': '受信者なし',
+  'This message has no topics, users or targets.':
+    'このメッセージにはトピック、ユーザー、ターゲットがありません。',
+  '1 topic': '1 件のトピック',
+  '{count} topics': '{count} 件のトピック',
+  '1 user': '1 人のユーザー',
+  '{count} users': '{count} 人のユーザー',
+  '1 target': '1 件のターゲット',
+  '{count} targets': '{count} 件のターゲット',
+  '1 subscriber': '1 件の購読者',
+  '{count} subscribers': '{count} 件の購読者',
+  'No provider data': 'プロバイダーのデータはありません',
+  'Push device': 'プッシュデバイス',
+  'Subscribed': '登録日時',
+    'Messages that reached the most targets during the selected period.':
+    '選択した期間に最も多くのターゲットへ届いたメッセージです。',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    '選択した期間のチャネル別の配信と、ターゲットに届いた割合です。',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    '選択した期間のプロバイダーサービス別の配信です。同じサービスのプロバイダーはまとめてカウントされます。',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'ユーザーがメッセージングのターゲットとして登録したメールアドレス、電話番号、プッシュデバイスです。',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     '選択期間中に正常に配信された Webhook イベント。エンドポイントに送信された各 HTTP リクエストが 1 イベントとしてカウントされます。',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -2794,8 +2877,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '私たちは Appwriters に愛されるプロダクトづくりに集中しています。成長の最善の道は、コミュニティが口コミで広めてくれることです。',
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'アプリの実行場所を登録し、コードから Appwrite を呼び出せるように API 認証情報を追加します。',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'SDK がこのプロジェクトに到達できるように、アプリのホスト名またはバンドル ID を紐付けます。',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'サーバーと CI 用にスコープ付きシークレットを追加します。クライアントアプリでは代わりにセッションを使用します。',
   'Sign users in, organize teams, and control who can access each part of your product.':
@@ -3405,6 +3486,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'ご利用中のプランには',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     '日分の利用履歴が含まれます。短い期間を選択するか、プランをアップグレードしてより長い保持期間をご利用ください。',
+  'Too much data for this interval': 'この間隔ではデータが多すぎます',
+  'Choose a coarser interval or a shorter date range.':
+    'より粗い間隔か、より短い期間を選択してください。',
+  'Too many resources to chart': 'グラフにするリソースが多すぎます',
+  'This chart sums more resources per interval than one usage read returns.':
+    'このグラフは、1 回の使用状況の読み取りで返される数より多いリソースを間隔ごとに合計します。',
+  'Too many usage requests': '使用状況のリクエストが多すぎます',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'このプロジェクトの使用状況の読み取りはレート制限されています。1 分後にもう一度お試しください。',
   'days of usage history. Use a shorter range or upgrade for more.':
     '日分の利用履歴が含まれます。短い期間を選ぶか、アップグレードで延長できます。',
   'Use shorter range': '期間を短くする',
@@ -3887,6 +3977,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': '移動先は選択した組織です。',
   'Only this organization can claim this link.':
     'このリンクを受け取れるのはこの組織だけです。',
+  'You can rename it anytime.': '名前はいつでも変更できます。',
+  'Already claimed': 'すでに受け取り済みです',
+  'was claimed into': 'は次の組織に受け取られました:',
+  'Claim links work once.': '転送リンクは 1 回しか使用できません。',
+  'Open project': 'プロジェクトを開く',
+  'This project was already claimed': 'このプロジェクトはすでに受け取られています',
+  'The link was used': 'このリンクは使用済みです。使用日時:',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'もう一度使用することはできません。別のアカウントで受け取った場合は、そのアカウントでサインインしてください。',
   'This transfer is reserved for an organization you are not part of:':
     'この転送は、あなたが所属していない組織専用です:',
   "Resolve this organization's billing issues before transferring.":

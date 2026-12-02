@@ -78,6 +78,7 @@ import type { CompactFilterKey } from '@/lib/table-filters'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import { DatabaseTypeFilterDropdown } from './_components/DatabaseTypeFilterDropdown'
 import { PlanLimitWarning } from '../shared/PlanLimitWarning'
+import { ProjectDedicatedDatabaseSafeguardsBanner } from './_components/ProjectDedicatedDatabaseSafeguardsBanner'
 
 import { useT } from '@/lib/i18n/translate'
 
@@ -549,24 +550,29 @@ export function View() {
         fullWidthBorder
         rightContent={hasNoDatabases ? undefined : <ViewToggle />}
         contentAfterBorder={
-          // Data is prefetched in route loader, only render if data exists
-          // PlanLimitWarning handles its own visibility logic
-          project &&
-          organizationPlan !== undefined &&
-          totalDatabasesData !== undefined ? (
-            <PlanLimitWarning
-              currentCount={totalDatabasesCount}
-              limit={databasesLimit}
-              planName={resolveOrganizationPlanDisplayLabel({
-                planName: organizationPlan?.name ?? null,
-                planId: organizationPlan?.$id,
-              })}
-              resourceName="databases"
-              resourceNameSingular="database"
-              orgId={project?.teamId}
-              fullWidth={false}
-            />
-          ) : undefined
+          <>
+            {/* Data is prefetched in route loader, only render if data exists.
+                PlanLimitWarning handles its own visibility logic. */}
+            {project &&
+            organizationPlan !== undefined &&
+            totalDatabasesData !== undefined ? (
+              <PlanLimitWarning
+                currentCount={totalDatabasesCount}
+                limit={databasesLimit}
+                planName={resolveOrganizationPlanDisplayLabel({
+                  planName: organizationPlan?.name ?? null,
+                  planId: organizationPlan?.$id,
+                })}
+                resourceName="databases"
+                resourceNameSingular="database"
+                orgId={project?.teamId}
+                fullWidth={false}
+              />
+            ) : null}
+            {projectId && isCloudDedicatedDatabasesEnabled() ? (
+              <ProjectDedicatedDatabaseSafeguardsBanner projectId={projectId} />
+            ) : null}
+          </>
         }
       />
 

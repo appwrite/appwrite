@@ -8,7 +8,7 @@
 use php_std::pcre;
 use utopia_query::schema::IndexType;
 
-use super::pdo::ParamType;
+use super::exec::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::Adapter;
 use crate::database;
@@ -82,8 +82,7 @@ impl Sql {
     /// Runs a prepared statement and reads every row (`FETCH_ASSOC`).
     async fn catalog_rows(&self, prepared: &mut super::Prepared) -> Result<Vec<Array>> {
         self.execute(prepared).await?;
-        let rows = prepared.statement.fetch_all_assoc();
-        prepared.statement.close_cursor();
+        let rows = prepared.all();
         Ok(rows)
     }
 
@@ -382,13 +381,12 @@ impl Sql {
         let by_id = self.fulltext_tables_by_index_id(collection).await?;
         let mut indexes = Vec::with_capacity(tables.len());
         for table in tables {
-            let mut prepared = self.sqlite_prepare(&format!("PRAGMA table_info(`{table}`)"), None).await?;
+            let mut prepared =
+                self.sqlite_prepare(&format!("PRAGMA table_info(`{table}`)"), Some(Event::CollectionRead)).await?;
             {
-                let mut pdo = self.connection.lock().await;
-                prepared.statement.execute(&mut pdo).await?;
+                self.run(&mut prepared).await?;
             }
-            let rows = prepared.statement.fetch_all_assoc();
-            prepared.statement.close_cursor();
+            let rows = prepared.all();
             let columns: Vec<String> =
                 rows.iter().filter_map(|row| scalar(row, "name")).filter(|name| !name.is_empty()).collect();
             // array_flip(): the last index naming a table wins.
@@ -424,8 +422,7 @@ impl Sql {
         prepared.bind_value(1, string(self.table(collection)), ParamType::Str)?;
         let columns = async {
             self.execute(&mut prepared).await?;
-            let columns = prepared.statement.fetch_all_column(0)?;
-            prepared.statement.close_cursor();
+            let columns = prepared.column(0)?;
             Ok::<_, Error>(columns)
         }
         .await

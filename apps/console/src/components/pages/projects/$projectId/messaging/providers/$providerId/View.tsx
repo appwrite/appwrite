@@ -42,6 +42,7 @@ import {
 import { AwsSesRegionSelect } from '../../_components/AwsSesRegionSelect'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import type { Models } from '@appwrite.io/console'
+import { ProviderDeliveriesCard } from '../../_components/ProviderDeliveriesCard'
 
 function formatJsonConfig(value: unknown) {
   try {
@@ -583,6 +584,10 @@ export function View({
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pb-4 pt-4 sm:px-6 sm:pb-6 sm:pt-6">
         {showOverview && (
         <div className="space-y-6">
+          {projectId ? (
+            <ProviderDeliveriesCard projectId={projectId} provider={provider} />
+          ) : null}
+
           {/* Update Name Section - First Card */}
           <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
             <div className="px-6 py-4">

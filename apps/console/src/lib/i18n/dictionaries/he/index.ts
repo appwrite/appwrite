@@ -16,6 +16,7 @@ import { heAlternativesDictionary } from './alternatives'
 import { heEnterpriseDictionary } from './enterprise'
 import { heSolutionsDictionary } from './solutions'
 import { heCampaignsDictionary } from './campaigns'
+import { heOnboardingDictionary } from './onboarding'
 
 /**
  * Merged Hebrew dictionary keyed by English source strings.
@@ -40,4 +41,5 @@ export const heDictionary: Record<string, string> = {
   ...heDatabasesDictionary,
   ...heVideosDictionary,
   ...heReviewsDictionary,
+  ...heOnboardingDictionary,
 }

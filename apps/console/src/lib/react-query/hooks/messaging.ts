@@ -269,6 +269,33 @@ export function messagesQueryOptions(
 }
 
 /**
+ * Messages by ID, for naming the rows of a usage breakdown. IDs of deleted
+ * messages simply come back missing.
+ */
+export function messagesByIdQueryOptions(
+  projectId: string | null | undefined,
+  messageIds: readonly string[],
+) {
+  const ids = [...new Set(messageIds)].sort()
+  return queryOptions({
+    queryKey: ['messages', 'project', projectId, 'by-id', ids],
+    queryFn: async () => {
+      const response = await sdk.forProject(projectId!).messaging.listMessages({
+        queries: [Query.equal('$id', ids), Query.limit(ids.length)],
+      })
+      return response.messages ?? []
+    },
+    enabled: !!projectId && ids.length > 0,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    placeholderData: keepPreviousData,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
  * Query options for a single message (detail + settings)
  *
  * Use in route loaders and `useMessage` so keys match exactly.
@@ -499,19 +526,33 @@ export async function prefetchMessageDetailData(
 
   await Promise.all(
     [...userIds].map((userId) =>
-      queryClient.prefetchQuery({
-        queryKey: ['user', 'project', projectId, userId],
-        queryFn: async (): Promise<Models.User | null> => {
-          try {
-            return await fetchUser(projectId, userId)
-          } catch {
-            return null
-          }
-        },
-        staleTime: DEFAULT_STALE_TIME,
-      }),
+      queryClient.prefetchQuery(
+        messageRecipientUserQueryOptions(projectId, userId),
+      ),
     ),
   )
+}
+
+/**
+ * A user a message is addressed to, directly or through a target. A user
+ * deleted since reads as null, not an error.
+ */
+export function messageRecipientUserQueryOptions(
+  projectId: string | null | undefined,
+  userId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['user', 'project', projectId, userId],
+    queryFn: async (): Promise<Models.User | null> => {
+      try {
+        return await fetchUser(projectId!, userId!)
+      } catch {
+        return null
+      }
+    },
+    enabled: !!projectId && !!userId,
+    staleTime: DEFAULT_STALE_TIME,
+  })
 }
 
 /**

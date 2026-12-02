@@ -166,6 +166,7 @@ export const ANALYTICS_ACTIONS = {
 
   // Upgrade / change-plan wizard
   'billing-change-plan': 'Billing Change Plan Clicked',
+  'delete-downgrade-instead': 'Delete Downgrade Instead Clicked',
   'upgrade-select-free': 'Upgrade Select Free Clicked',
   'upgrade-select-start': 'Upgrade Select Start Clicked',
   'upgrade-select-pro': 'Upgrade Select Pro Clicked',
