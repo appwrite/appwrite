@@ -11,7 +11,6 @@
 use http::Method;
 use utopia_http::{Request, Response};
 
-use super::Platform;
 use super::context::Context;
 use super::hooks::init::{
     abuse, admin_console, auth, auth_methods, certificates, console_forbidden, context, mfa_fresh, recent_session,
@@ -19,6 +18,7 @@ use super::hooks::init::{
 };
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
+use super::{Credential, Platform};
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
@@ -78,11 +78,18 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
     let named = ctx.project.id.clone();
     state.hooks.project(ctx).await?;
     resources::mode::resolve(ctx, &supplied_project, &named);
+    state.hooks.credentials(ctx, Credential::Mode).await?;
     admin_console::admin_console(ctx)?;
     request::formats(ctx);
     resources::user::resolve(ctx).await?;
     let key_header = ctx.request.header_or_empty("x-appwrite-key").to_owned();
-    let team_sequence = resources::key::resolve(ctx, &platform_db, &header_project, &named, &key_header).await?;
+    state.hooks.credentials(ctx, Credential::Key).await?;
+    let team_sequence = if ctx.key.is_some() {
+        String::new()
+    } else {
+        resources::key::resolve(ctx, &platform_db, &header_project, &named, &key_header).await?
+    };
+    state.hooks.credentials(ctx, Credential::KeyResolved).await?;
     request::filters(ctx).await?;
     request::force_https(ctx)?;
     security::security(ctx)?;
@@ -103,7 +110,12 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
 /// depend on the request's context, and prepares the shutdown work.
 pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
     let allowed = ctx.allowed_hostnames();
-    let cors = network::cors_headers(ctx.request.header_or_empty("origin"), &allowed);
+    let origin = ctx.request.header_or_empty("origin");
+    let mut cors = network::cors_headers(origin, &allowed);
+    // A bearer is a header credential: any origin reads what it returns, without credentials.
+    if ctx.state.hooks.bearer(&ctx) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
+        cors = network::bearer_cors_headers(origin, cors);
+    }
     let https = ctx
         .request
         .header("x-forwarded-proto")
