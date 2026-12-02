@@ -480,7 +480,10 @@ impl ProjectStore {
         // The generation is read before the document: a purge in between
         // changes it, so the copy kept below is never taken for current.
         let generation = match platform.cache().lease(&document_key).await {
-            Ok(generation) => Some(generation),
+            Ok(generation) if !generation.is_empty() => Some(generation),
+            // A cache that keeps no versions (shadow mode's read-only one) cannot tell a
+            // purge from the copy kept, so none is kept.
+            Ok(_) => None,
             Err(e) => {
                 tracing::warn!(error = %e, "project cache lookup failed");
                 None
