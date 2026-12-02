@@ -43,9 +43,12 @@ import {
   isOptionalAuthPage,
 } from '@/components/global/auth/RequireAuth'
 import { applyScreenshotModeAccount } from '@/lib/screenshot-mode'
+import { useScreenshotMode } from '@/components/global/providers/ScreenshotMode'
 import { getConsoleAccountUnauthenticatedError } from '@/lib/console-account-cache'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
 import { organizationsQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { consoleTeamQueryOptions } from '@/lib/react-query/hooks/teams'
+import { isSSORequiredError } from '@/lib/sso-required'
 import {
   getConsoleAccountFromCache,
   getConsoleAccountSync,
@@ -95,7 +98,9 @@ import { useKeyboardShortcutsContext } from '@/components/global/providers/keybo
 import { ThemeToggle } from '@/components/global/shared/ThemeToggle'
 import { SupportPopover } from '@/components/global/shared/SupportPopover'
 import { FeedbackPopover } from '@/components/global/shared/FeedbackPopover'
+import { ExperimentsPopover } from '@/components/global/shared/ExperimentsPopover'
 import { NotificationCenterPopover } from '@/components/global/shared/NotificationCenterPopover'
+import { hasQualityLabel } from '@/lib/experiments'
 import { useAgentChat } from '@/components/global/providers/AgentChat'
 import { isAgentPagePath } from '@/lib/assistant/agent-paths'
 import { Button } from '@/components/ui/button'
@@ -103,12 +108,15 @@ import { useOrganizationPlan } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useDebugOverrides } from '@/lib/debug-overrides'
 import { isPreLaunchModeEnabled } from '@/lib/pre-launch'
+import { ConsoleAccountSwitcherDialog } from '@/components/global/shared/ConsoleAccountSwitcherDialog'
 import { ImpersonateConsoleUserDialog } from '@/components/global/shared/ImpersonateConsoleUserDialog'
 import { isOperatorAccount, type OperatorAccount } from '@/lib/operator-account'
 import { openCreateOrganizationFlow } from '@/lib/open-create-organization-flow'
 import { useTheme } from 'next-themes'
 import { getConsoleHeaderLogoClass } from '@/lib/html-theme'
 import { ConsoleHeaderLogo } from '@/components/global/shared/ConsoleHeaderLogo'
+import { HalloweenCobwebs } from '@/components/global/shared/HalloweenCobwebs'
+import { useHalloween } from '@/hooks/use-halloween'
 import { AppwriteWordmark } from '@/components/global/shared/AppwriteWordmark'
 import { resolveInitHeaderNavCta } from '@/lib/init/events'
 import { resolveInitHref } from '@/lib/init/links'
@@ -135,7 +143,12 @@ import {
   MarketingSolutionsNavPopover,
 } from '@/components/pages/marketing/MarketingSolutionsNavMenu'
 import { MarketingGitHubStarsLink } from '@/components/pages/marketing/MarketingGitHubStarsLink'
+import { InitWordmark } from '@/components/pages/init/_components/InitWordmark'
+import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
+import { useT } from '@/lib/i18n/translate'
+import { useIsZeroAccount } from '@/hooks/use-zero-account'
+import { ClaimToUnlock } from '@/components/global/shared/ClaimToUnlock'
 
 type MarketingHeaderNavItem = {
   label: string
@@ -381,6 +394,27 @@ function MarketingMobileNavLink({
   )
 }
 
+/** Init week wordmark linking to `/init`; sits before the GitHub stars link. */
+function MarketingInitLink({ mobile = false }: { mobile?: boolean }) {
+  const link = (
+    <Link
+      to="/init"
+      aria-label="Appwrite Init"
+      {...analyticsAttrs('marketing-nav-init')}
+      className={
+        mobile
+          ? 'link-unstyled flex h-10 w-full items-center justify-start rounded-md px-3 text-foreground transition-colors hover:bg-accent'
+          : cn(MARKETING_NAV_LINK_CLASS, 'text-foreground')
+      }
+      activeProps={{ className: MARKETING_NAV_LINK_ACTIVE_CLASS }}
+    >
+      <InitWordmark className="h-3.5" />
+    </Link>
+  )
+
+  return mobile ? <SheetClose asChild>{link}</SheetClose> : link
+}
+
 interface ConsoleHeaderProps {
   onMenuClick?: () => void
   className?: string
@@ -439,6 +473,7 @@ export function ConsoleHeader({
   const params = useParams({ strict: false })
   const [copiedField, setCopiedField] = useState<string | null>(null)
   const [impersonateDialogOpen, setImpersonateDialogOpen] = useState(false)
+  const [switchAccountDialogOpen, setSwitchAccountDialogOpen] = useState(false)
   const projectConnectDialog = useProjectConnectDialog()
   const [themeMounted, setThemeMounted] = useState(false)
   const { theme, resolvedTheme } = useTheme()
@@ -486,6 +521,14 @@ export function ConsoleHeader({
       ? orgId
       : undefined
     : orgId
+  // The last organization may require single sign-on that this session did
+  // not come from: go back to the Console home instead, which opens one the
+  // person can use.
+  const { error: backOrganizationError } = useQuery({
+    ...consoleTeamQueryOptions(orgId),
+    enabled: shouldValidateBackOrganizationLink,
+  })
+  const backOrganizationRefused = isSSORequiredError(backOrganizationError)
   const { features, isCloud } = useConsoleProfile()
   const { catalog } = useI18n()
   const headerCopy = catalog.app.header
@@ -535,7 +578,10 @@ export function ConsoleHeader({
   const showNotifications =
     features.notifications && !showMarketingNav && !preLaunch
   const showConnectAndCreate = canShowConnectSection(access, features)
-  const canCreateProjectFlag = canCreateProject(access, features)
+  const t = useT()
+  const zeroAccount = useIsZeroAccount()
+  const canCreateProjectFlag =
+    canCreateProject(access, features) && !zeroAccount
   const canCreateDatabaseFlag = canCreateDatabase(access, features)
   const canCreateUserFlag = canCreateUser(access, features)
   const canCreateBucketFlag = canCreateBucket(access, features)
@@ -662,6 +708,9 @@ export function ConsoleHeader({
     pathname: location.pathname,
     showMarketingNav,
   })
+  const { isScreenshotModeActive } = useScreenshotMode()
+  const showExperiments =
+    !isScreenshotModeActive && hasQualityLabel(headerAccount?.labels)
   const showCenterSearch = centerSearch && !hideSearch && !preLaunch
   const showRightSearch = !hideSearch && !centerSearch && !preLaunch
   const { modKey: searchModKey, isMac } = usePlatform()
@@ -670,9 +719,10 @@ export function ConsoleHeader({
     isMac,
   )
   const logoColumnWidth = showMarketingNav ? 158 : 60
+  const halloween = useHalloween()
 
   return (
-    <div className="@container w-full overflow-visible">
+    <div className="@container relative w-full overflow-visible">
       <header
         className={cn(
           'h-14 min-h-14 items-center gap-1 overflow-visible border-b border-border bg-background @[640px]:gap-2',
@@ -754,6 +804,7 @@ export function ConsoleHeader({
                       />
                     ),
                   )}
+                  {isInitSurfaceEnabled() ? <MarketingInitLink mobile /> : null}
                   <MarketingGitHubStarsLink mobile />
                 </nav>
               </SheetContent>
@@ -864,13 +915,20 @@ export function ConsoleHeader({
               size="sm"
               className="hidden h-9 shrink-0 gap-1.5 px-2.5 text-[13px] @[850px]:inline-flex"
             >
-              <Link
-                to="/organizations/$orgId"
-                params={{ orgId: backToOrganizationOrgId }}
-              >
-                <ArrowLeft className="h-4 w-4" />
-                {headerCopy.actions.backToOrganization}
-              </Link>
+              {backOrganizationRefused ? (
+                <Link to="/">
+                  <ArrowLeft className="h-4 w-4" />
+                  {headerCopy.actions.backToOrganization}
+                </Link>
+              ) : (
+                <Link
+                  to="/organizations/$orgId"
+                  params={{ orgId: backToOrganizationOrgId }}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  {headerCopy.actions.backToOrganization}
+                </Link>
+              )}
             </Button>
           ) : null}
 
@@ -965,7 +1023,13 @@ export function ConsoleHeader({
                             </span>
                           </TooltipTrigger>
                           <TooltipContent>
-                            <p>{headerCopy.permissions.createProjects}</p>
+                            <p>
+                              {zeroAccount
+                                ? t(
+                                    'Claim this project to create more projects',
+                                  )
+                                : headerCopy.permissions.createProjects}
+                            </p>
                           </TooltipContent>
                         </Tooltip>
                       ) : (
@@ -994,7 +1058,23 @@ export function ConsoleHeader({
                           <span>{headerCopy.createMenu.newProject}</span>
                         </DropdownMenuItem>
                       )}
-                      {supportsMultiTenancy && (
+                      {supportsMultiTenancy && zeroAccount && (
+                        <ClaimToUnlock
+                          locked
+                          reason={t(
+                            'Claim this project to create organizations',
+                          )}
+                        >
+                          <DropdownMenuItem
+                            disabled
+                            className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[13px] text-muted-foreground"
+                          >
+                            <Building2 className="h-4 w-4" />
+                            <span>{headerCopy.createMenu.newOrganization}</span>
+                          </DropdownMenuItem>
+                        </ClaimToUnlock>
+                      )}
+                      {supportsMultiTenancy && !zeroAccount && (
                         <DropdownMenuItem
                           {...analyticsAttrs('create-organization')}
                           onClick={() => {
@@ -1094,7 +1174,7 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-user')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/auth',
+                                  to: '/projects/$projectId/auth/users',
                                   params: { projectId },
                                   search: { create: 'user' } as Record<
                                     string,
@@ -1350,6 +1430,7 @@ export function ConsoleHeader({
                   />
                 ),
               )}
+              {isInitSurfaceEnabled() ? <MarketingInitLink /> : null}
               <MarketingGitHubStarsLink />
             </nav>
           </div>
@@ -1592,6 +1673,12 @@ export function ConsoleHeader({
                 </>
               ) : null}
 
+              {showExperiments ? (
+                <div className="flex shrink-0">
+                  <ExperimentsPopover />
+                </div>
+              ) : null}
+
               {/* Notifications - gated by the notifications profile feature */}
               {showNotifications && (
                 <div className="flex shrink-0">
@@ -1809,7 +1896,7 @@ export function ConsoleHeader({
                       <p className="text-[11px] text-muted-foreground mb-1.5">
                         {headerCopy.accountMenu.accountStatus}
                       </p>
-                      <ul className="space-y-1.5">
+                      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                         <li className="flex items-center gap-2">
                           <span className="flex h-3.5 w-3.5 items-center justify-center">
                             <span
@@ -2047,6 +2134,18 @@ export function ConsoleHeader({
                         <Eye className="h-4 w-4" />
                         <span>{headerCopy.accountMenu.impersonate}</span>
                       </DropdownMenuItem>
+
+                      <DropdownMenuItem
+                        className={ACCOUNT_MENU_ITEM_CLASS}
+                        onSelect={() => {
+                          window.setTimeout(() => {
+                            setSwitchAccountDialogOpen(true)
+                          }, 0)
+                        }}
+                      >
+                        <Users className="h-4 w-4" />
+                        <span>{t('Switch account')}</span>
+                      </DropdownMenuItem>
                     </>
                   )}
 
@@ -2069,12 +2168,17 @@ export function ConsoleHeader({
                 open={impersonateDialogOpen}
                 onOpenChange={setImpersonateDialogOpen}
               />
+              <ConsoleAccountSwitcherDialog
+                open={switchAccountDialogOpen}
+                onOpenChange={setSwitchAccountDialogOpen}
+              />
             </>
           )}
             </div>
           )}
         </div>
       </header>
+      {halloween && !showMarketingNav && <HalloweenCobwebs />}
     </div>
   )
 }

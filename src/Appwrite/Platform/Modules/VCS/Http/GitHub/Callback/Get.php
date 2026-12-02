@@ -2,6 +2,7 @@
 
 namespace Appwrite\Platform\Modules\VCS\Http\GitHub\Callback;
 
+use Appwrite\Auth\EncryptionKey;
 use Appwrite\Auth\OAuth2\Github as OAuth2Github;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Permission as AppwritePermission;
@@ -25,6 +26,7 @@ use Utopia\Psr7\Method;
 use Utopia\Psr7\Request\Factory as RequestFactory;
 use Utopia\System\System;
 use Utopia\Validator\Text;
+use Utopia\VCS\Adapter\Git\GitHub;
 
 class Get extends Action
 {
@@ -81,13 +83,7 @@ class Get extends Action
         // This endpoint is public -- without verifying the signature the
         // Authorize action put in state, anyone could pass an arbitrary
         // projectId here and attach an installation to another project.
-        $signingKey = System::getEnv('_APP_OPENSSL_KEY_V1', '');
-
-        if (empty($signingKey)) {
-            throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Signing key is not configured. Please configure _APP_OPENSSL_KEY_V1 in .env file.');
-        }
-
-        $state = State::verify($state, $signingKey);
+        $state = State::verify($state, ...EncryptionKey::accepted());
 
         if ($state === null) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Invalid state parameter. Please restart the installation from the Appwrite Console.');
@@ -155,8 +151,16 @@ class Get extends Action
                 ]));
                 $owner = $vcs->getOwnerName($providerInstallationId);
                 $personal = $oauth2->getUserSlug($accessToken) === $owner;
+                $repositoryCount = $vcs instanceof GitHub ? $vcs->getInstallationRepositoryCount() : 0;
             } catch (\Throwable) {
                 $this->failure($response, $redirectFailure, 'Failed to read the installation details from GitHub. Please restart the installation from the Appwrite Console.');
+                return;
+            }
+
+            // The installation token reaches every repository the installation covers, so a user
+            // who does not own the account must administer all of them, as organization owners do.
+            if (!$personal && !$this->administersAll($clientForOAuth2, $accessToken, $providerInstallationId, $repositoryCount)) {
+                $this->failure($response, $redirectFailure, 'Only the owner of this GitHub installation\'s account, or an organization owner, can connect it. Please ask them to connect GitHub from the Appwrite Console.');
                 return;
             }
 
@@ -256,6 +260,59 @@ class Get extends Action
         } while (\count($installations) === 100);
 
         return false;
+    }
+
+    /**
+     * Whether the authorizing GitHub user holds admin on every repository the installation covers.
+     */
+    private function administersAll(Client $client, string $accessToken, string $providerInstallationId, int $repositoryCount): bool
+    {
+        if ($repositoryCount < 1) {
+            return false;
+        }
+
+        $factory = new RequestFactory();
+        $seen = 0;
+        $page = 1;
+
+        do {
+            try {
+                $response = $client->sendRequest($factory->query(Method::GET, 'https://api.github.com/user/installations/' . \rawurlencode($providerInstallationId) . '/repositories', [
+                    'per_page' => 100,
+                    'page' => $page,
+                ], [
+                    Header::ACCEPT => 'application/vnd.github+json',
+                    Header::AUTHORIZATION => 'Bearer ' . $accessToken,
+                    Header::USER_AGENT => 'Appwrite',
+                ]));
+            } catch (ClientExceptionInterface) {
+                return false;
+            }
+
+            if ($response->getStatusCode() !== 200) {
+                return false;
+            }
+
+            $body = \json_decode((string) $response->getBody(), true);
+
+            // The user sees only the repositories they can access, so a smaller total means some are hidden from them
+            if (!\is_array($body) || ($body['total_count'] ?? null) !== $repositoryCount) {
+                return false;
+            }
+
+            $repositories = \is_array($body['repositories'] ?? null) ? $body['repositories'] : [];
+
+            foreach ($repositories as $repository) {
+                if (($repository['permissions']['admin'] ?? false) !== true) {
+                    return false;
+                }
+                $seen++;
+            }
+
+            $page++;
+        } while (\count($repositories) === 100 && $seen < $repositoryCount);
+
+        return $seen === $repositoryCount;
     }
 
     /**

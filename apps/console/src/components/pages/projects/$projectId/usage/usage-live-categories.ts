@@ -386,6 +386,37 @@ export function buildWebhooksUsageCategoryMetrics(): UsageCategory['metrics'] {
   }))
 }
 
+export type AppsUsageCategory = {
+  id: 'apps'
+  label: 'Apps'
+  icon: 'AppWindow'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const APPS_USAGE_CATEGORY: AppsUsageCategory = {
+  id: 'apps',
+  label: 'Apps',
+  icon: 'AppWindow',
+  description: 'Installs and registered apps for your OAuth2 server.',
+  metrics: [
+    { id: 'installs', name: 'Installs' },
+    { id: 'apps', name: 'Apps' },
+  ],
+}
+
+export function buildAppsUsageCategoryMetrics(): UsageCategory['metrics'] {
+  return APPS_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: metric.id,
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
 export type StorageUsageCategory = {
   id: 'storage'
   label: 'Storage'
@@ -417,6 +448,53 @@ export function buildStorageUsageCategoryMetrics(): UsageCategory['metrics'] {
       metric.id === 'image-transformations'
         ? 'origin images'
         : 'bytes',
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
+export type VideosUsageCategory = {
+  id: 'videos'
+  label: 'Videos'
+  icon: 'Video'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const VIDEOS_USAGE_CATEGORY: VideosUsageCategory = {
+  id: 'videos',
+  label: 'Videos',
+  icon: 'Video',
+  description:
+    'Video streaming bandwidth and requests, rendition encodes, encoding compute, and video storage.',
+  metrics: [
+    { id: 'bandwidth', name: 'Streaming bandwidth' },
+    { id: 'requests', name: 'Requests' },
+    { id: 'renditions', name: 'Renditions encoded' },
+    { id: 'renditions-failed', name: 'Failed renditions' },
+    { id: 'gb-hours', name: 'Encoding GB-hours' },
+    { id: 'storage', name: 'Video storage' },
+    { id: 'videos', name: 'Videos' },
+  ],
+}
+
+export function buildVideosUsageCategoryMetrics(): UsageCategory['metrics'] {
+  const units: Record<string, string> = {
+    bandwidth: 'bytes',
+    requests: 'requests',
+    renditions: 'renditions',
+    'renditions-failed': 'renditions',
+    'gb-hours': 'GB-hours',
+    storage: 'bytes',
+    videos: 'videos',
+  }
+
+  return VIDEOS_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: units[metric.id] ?? 'count',
     currentValue: 0,
     quota: null,
     timeSeries: [],

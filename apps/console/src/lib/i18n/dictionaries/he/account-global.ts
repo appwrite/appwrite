@@ -427,6 +427,7 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Remember your password?': 'זוכרים את הסיסמה?',
   'Requested resources': 'משאבים מבוקשים',
   'Resend verification email': 'שליחה חוזרת של אימייל האימות',
+  'Resend email in {seconds}s': 'שליחה חוזרת בעוד {seconds} שניות',
   'Reset password': 'איפוס סיסמה',
   'Reset your password': 'איפוס הסיסמה שלכם',
   'Send recovery link': 'שליחת קישור שחזור',
@@ -1260,7 +1261,6 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Close panel': 'סגירת החלונית',
   'Switch to dark mode': 'מעבר למצב כהה',
   'Switch to light mode': 'מעבר למצב בהיר',
-  'Use system theme': 'שימוש בערכת הנושא של המערכת',
 
   // GitHub Education program sign-up flow (/education/join)
   'Appwrite and GitHub': 'Appwrite ו-GitHub',
@@ -1297,6 +1297,8 @@ export const heAccountGlobalDictionary: Record<string, string> = {
   'Signing you in': 'מחברים אתכם',
   'Please wait while we confirm your magic URL.':
     'המתינו בזמן שאנחנו מאמתים את ה-Magic URL שלכם.',
+  'Continue and sign in to this project instead?':
+    'להמשיך ולהתחבר לפרויקט הזה במקום זאת?',
   'Unable to sign you in': 'לא ניתן לחבר אתכם',
   'Go to sign in': 'מעבר להתחברות',
   'Access granted': 'הגישה אושרה',
@@ -1407,4 +1409,124 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'הדפדפן יבקש מכם ליצור מפתח גישה במכשיר הזה או במנהל הסיסמאות שלכם.',
   'You will no longer be able to sign in with this passkey. This action cannot be undone.':
     'לא תוכלו עוד להתחבר עם מפתח הגישה הזה. לא ניתן לבטל פעולה זו.',
+  'Set up auto-pay': 'הגדרת תשלום אוטומטי',
+  'Auto-pay is set up': 'התשלום האוטומטי הוגדר',
+  'Failed to set up auto-pay': 'הגדרת התשלום האוטומטי נכשלה',
+
+  // Zero projects
+  'Build window ended': 'חלון הבנייה הסתיים',
+  'Build window ended.': 'חלון הבנייה הסתיים.',
+  'Claim it to keep it': 'תבעו בעלות כדי לשמור עליו',
+  'Claim project': 'תביעת בעלות על הפרויקט',
+  'Claim this project to create more projects':
+    'תבעו בעלות על הפרויקט כדי ליצור פרויקטים נוספים',
+  'Claim this project to create organizations':
+    'תבעו בעלות על הפרויקט כדי ליצור ארגונים',
+  'Claim this project to set a password':
+    'תבעו בעלות על הפרויקט כדי להגדיר סיסמה',
+  'Claim this project to set an email':
+    'תבעו בעלות על הפרויקט כדי להגדיר אימייל',
+  'Claim within {time} or the project is deleted.':
+    'תבעו בעלות בתוך {time}, אחרת הפרויקט יימחק.',
+  'This project is paused and its data is kept until the claim deadline. Claim it to keep building.':
+    'הפרויקט מושהה והנתונים שלו נשמרים עד המועד האחרון לתביעת בעלות. תבעו בעלות כדי להמשיך לבנות.',
+  'Claim your project': 'תביעת בעלות על הפרויקט',
+  'Could not sign out. Try again.': 'לא ניתן היה להתנתק. נסו שוב.',
+  'Project deleted': 'הפרויקט נמחק',
+  'This is a temporary project. Open the claim link you were given to keep it.':
+    'זהו פרויקט זמני. פתחו את קישור תביעת הבעלות שקיבלתם כדי לשמור עליו.',
+  'This project was not claimed in time and has been deleted.':
+    'לא נתבעה בעלות על הפרויקט בזמן והוא נמחק.',
+  'This project was not claimed in time, so it and its data were deleted.':
+    'לא נתבעה בעלות על הפרויקט בזמן, ולכן הוא והנתונים שלו נמחקו.',
+  'Zero project': 'פרויקט Zero',
+  '{time} left to build': 'נותרו {time} לבנייה',
+  'A project moves into one of your organizations. Create one to receive it.':
+    'פרויקט עובר לאחד מהארגונים שלכם. צרו ארגון כדי לקבל אותו.',
+  'Could not create the organization': 'לא ניתן היה ליצור את הארגון',
+  'Create a free organization': 'יצירת ארגון חינמי',
+  'Create an account to keep this project, with everything already built in it.':
+    'צרו חשבון כדי לשמור את הפרויקט, עם כל מה שכבר בניתם בו.',
+  'Sign in or create an account to claim this project.':
+    'התחברו או צרו חשבון כדי לתבוע בעלות על הפרויקט.',
+  'The build window ended and the project is paused. Create an account to claim it and bring it back with all its data.':
+    'חלון הבנייה הסתיים והפרויקט מושהה. צרו חשבון כדי לתבוע בעלות עליו ולהחזיר אותו עם כל הנתונים שלו.',
+  'Project already claimed': 'כבר נתבעה בעלות על הפרויקט',
+  'This project now belongs to an account. Sign in to that account to open it.':
+    'הפרויקט שייך עכשיו לחשבון. התחברו לחשבון הזה כדי לפתוח אותו.',
+  'Owner role required': 'נדרש תפקיד בעלים',
+  'Only an owner of the organization can claim a project into it.':
+    'רק בעלים של הארגון יכולים לתבוע בעלות על פרויקט לתוכו.',
+  'Only an owner of the organization can claim a project into it. Create an organization you own to receive it.':
+    'רק בעלים של הארגון יכולים לתבוע בעלות על פרויקט לתוכו. צרו ארגון בבעלותכם כדי לקבל אותו.',
+  'Until the project is claimed, the site opens on any device under a Powered by Appwrite Zero banner.':
+    'עד שתתבעו בעלות על הפרויקט, האתר נפתח בכל מכשיר עם באנר Powered by Appwrite Zero.',
+  // Single sign-on (/sso)
+  'Sign in with SSO': 'התחברות עם SSO',
+  'This organization requires single sign-on. Sign in with SSO to continue.':
+    'הארגון הזה מחייב התחברות יחידה (SSO). כדי להמשיך, התחברו עם SSO.',
+  'Taking you to your identity provider...':
+    'מעבירים אתכם לספק הזהויות שלכם...',
+  'Taking you to {provider}...': 'מעבירים אתכם אל {provider}...',
+  'Finish signing in with your identity provider.':
+    'השלימו את ההתחברות אצל ספק הזהויות שלכם.',
+  'Choose how to sign in': 'בחרו איך להתחבר',
+  'Use a different email': 'שימוש באימייל אחר',
+  'Work email': 'אימייל בעבודה',
+  'Continuing...': 'ממשיכים...',
+  "Single sign-on isn't set up for {domain}.":
+    'התחברות יחידה (SSO) לא מוגדרת עבור {domain}.',
+  'Sign in with email and password': 'התחברות עם אימייל וסיסמה',
+  'Failed to look up single sign-on for this email':
+    'לא הצלחנו לבדוק התחברות יחידה (SSO) עבור האימייל הזה',
+  'Back to the Console': 'חזרה לקונסולה',
+  'Go to your account': 'מעבר לחשבון שלכם',
+  'Signed in as {email}.': 'מחוברים בתור {email}.',
+  "Single sign-on for your organization isn't set up correctly. Contact your administrator.":
+    'ההתחברות היחידה (SSO) של הארגון שלכם לא מוגדרת נכון. פנו למנהל המערכת.',
+  'This sign-in was started in another browser or took too long. Start again.':
+    'ההתחברות הזו התחילה בדפדפן אחר או נמשכה זמן רב מדי. התחילו מחדש.',
+  'Single sign-on could not finish. Start again, or contact your administrator if it keeps happening.':
+    'ההתחברות היחידה (SSO) לא הושלמה. התחילו מחדש, ואם זה חוזר על עצמו, פנו למנהל המערכת.',
+  'This identity provider is not available.': 'ספק הזהויות הזה אינו זמין.',
+  'Single sign-on could not finish. Start again from the sign-in page.':
+    'ההתחברות היחידה (SSO) לא הושלמה. התחילו מחדש מדף ההתחברות.',
+  'Single sign-on for your organization is not working right now. Contact your administrator.':
+    'ההתחברות היחידה (SSO) של הארגון שלכם לא עובדת כרגע. פנו למנהל המערכת.',
+  'Enter your work email to continue with single sign-on.':
+    'הזינו את האימייל שלכם בעבודה כדי להמשיך בהתחברות יחידה (SSO).',
+  "Your identity provider returned an email that isn't on a domain your organization verified. Sign in with your work email account.":
+    'ספק הזהויות שלכם החזיר אימייל שאינו בדומיין שהארגון שלכם אימת. התחברו עם חשבון האימייל שלכם בעבודה.',
+  "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
+    'ספק הזהויות שלכם לא שיתף את כתובת האימייל שלכם. בקשו ממנהל המערכת לאפשר את שיתוף האימייל עם Appwrite.',
+  'Why are you deleting your account?':
+    'למה אתם מוחקים את החשבון?',
+  'This permanently deletes your account. It cannot be undone.':
+    'פעולה זו מוחקת את החשבון שלכם לצמיתות. לא ניתן לבטל אותה.',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'הפרופיל, הסשנים ושיטות ההתחברות שלכם יימחקו.',
+  'You lose access to your organization.':
+    'תאבדו את הגישה לארגון שלכם.',
+  'You lose access to {count} organizations.':
+    'תאבדו את הגישה ל-{count} ארגונים.',
+  'Deleted accounts cannot be recovered.':
+    'לא ניתן לשחזר חשבונות שנמחקו.',
+  'Checking your organizations...':
+    'בודקים את הארגונים שלכם...',
+  'Organizations you\'re the only owner of':
+    'ארגונים שאתם הבעלים היחידים שלהם',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'מחיקת החשבון לא מוחקת אותם. הם יישארו ללא בעלים, ואף אחד לא יוכל לנהל אותם או את החיוב שלהם. מחקו אותם קודם, או הפכו חבר אחר לבעלים.',
+  'Keeps billing after your account is deleted.':
+    'החיוב ימשיך גם אחרי מחיקת החשבון.',
+  'Downgrade':
+    'שנמוך',
+  'Downgrade or delete paid organizations first':
+    'שנמכו או מחקו קודם את הארגונים בתשלום',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
+  "Couldn't check your organizations":
+    'לא הצלחנו לבדוק את הארגונים שלכם',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
 }

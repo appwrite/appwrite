@@ -12,6 +12,7 @@ import {
   refetchProjectRealtimeUsageQueries,
   refetchProjectRequestsUsageQueries,
   refetchProjectStorageUsageQueries,
+  useCountryLookups,
 } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
@@ -27,6 +28,7 @@ import {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   RefreshCw,
   AlertTriangle,
   ChevronRight,
@@ -35,6 +37,7 @@ import {
   Shield,
   type LucideIcon,
 } from '@/lib/icons'
+import { VIDEOS_PRODUCT_ICON } from '@/lib/videos/product-icon'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -87,11 +90,14 @@ import {
   type UsageNavGroup,
 } from './usage-nav'
 import { UsageFiltersProvider } from './usage-filters-context'
+import { MonitorShortcutsScope } from '../monitors/_components/MonitorShortcuts'
 import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
+import { ActiveFilterChips } from '@/components/global/shared/ActiveFilterChips'
 import {
   buildFilterQueryString,
   mapToQueryParam,
   queryParamToMap,
+  withFilter,
   type CompactFilterKey,
 } from '@/lib/table-filters'
 import {
@@ -135,7 +141,9 @@ const iconMap: Record<string, LucideIcon> = {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   Globe,
+  Video: VIDEOS_PRODUCT_ICON,
 }
 
 interface UsageLayoutProps {
@@ -398,8 +406,8 @@ function UsageLayoutContent({
     getUsageCategoryIdFromPathname(location.pathname),
     plan,
   )
-  const [filtersOpen, setFiltersOpen] = useState(false)
   const { features, isCloud, isSelfHosted } = useConsoleProfile()
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const filterAvailability = useMemo(
     () => ({ allowCity: !isSelfHosted }),
     [isSelfHosted],
@@ -425,6 +433,7 @@ function UsageLayoutContent({
     () => getUsageFilterColumnsForCategory(categoryId, filterAvailability),
     [categoryId, filterAvailability],
   )
+  const { lookups: countryLookups } = useCountryLookups()
   const usageEventFilterQueries = useMemo(
     () =>
       getUsageFilterQueriesForSurface(
@@ -449,13 +458,15 @@ function UsageLayoutContent({
   const { project } = useProject(projectId)
   const { plan: organizationPlan, isFetched: isOrganizationPlanFetched } =
     useOrganizationPlan(project?.teamId)
-  const usageLogRetentionReady =
-    !project?.teamId || isOrganizationPlanFetched
+  const usageLogRetentionReady = !project?.teamId || isOrganizationPlanFetched
   const showUsageFilters =
     categorySupportsUsageFilters(categoryId) &&
     canShowUsageCategoryFilters(categoryId, organizationPlan)
   const { access } = useOrganizationScopes(project?.teamId)
   const canWriteFirewallRules = canWriteRules(access, features)
+  // Charts draw monitor thresholds only while they show the whole project:
+  // a monitor cannot carry the filters applied here.
+  const showsWholeProject = !showUsageFilters || usageFilterMap.size === 0
   const canApplyFiltersAsFirewallRule =
     isCloud &&
     showUsageFilters &&
@@ -502,9 +513,7 @@ function UsageLayoutContent({
         )
       )
         return
-      const newMap = new Map(usageFilterMap)
-      if (replaceKey) newMap.delete(replaceKey)
-      newMap.set(key, queryStr)
+      const newMap = withFilter(usageFilterMap, key, queryStr, replaceKey)
       navigateUsageFilters(
         mapToQueryParam(
           sanitizeUsageFilterMap(newMap, categoryId, filterAvailability),
@@ -594,6 +603,17 @@ function UsageLayoutContent({
     usageFilterMap,
   ])
 
+  const openFirewallCreate = useCallback(
+    (query: string) => {
+      navigate({
+        to: '/projects/$projectId/firewall/create',
+        params: { projectId },
+        search: { query },
+      })
+    },
+    [navigate, projectId],
+  )
+
   const usageLogRetentionHours = useMemo(
     () => getUsageLogRetentionHoursFromPlan(organizationPlan),
     [organizationPlan],
@@ -640,7 +660,11 @@ function UsageLayoutContent({
   const { triggerRefresh, hasRefreshHandler, isRefreshing } = useRefresh()
 
   const categories = useMemo(() => getUsageCategories(plan), [plan])
-  const navGroups = useMemo(() => getUsageNavGroups(plan), [plan])
+  const showVideos = Boolean(features.videos)
+  const navGroups = useMemo(
+    () => getUsageNavGroups(plan, { videos: showVideos }),
+    [plan, showVideos],
+  )
   const activeCategoryData = findUsageCategory(categories, categoryId)
   const isRequestsCategory = categoryId === 'requests'
   const isBandwidthCategory = categoryId === 'bandwidth'
@@ -738,7 +762,7 @@ function UsageLayoutContent({
       <div className="sticky top-0 z-20 shrink-0 bg-background">
         <div className="border-b border-border">
           <div className="w-full px-4 py-4 sm:px-6">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-2 sm:min-h-9 sm:flex-row sm:items-center sm:justify-between">
               <h1 className="min-w-0 flex-1 text-[17px] font-semibold leading-tight text-foreground">
                 {t('Usage')}
               </h1>
@@ -827,6 +851,16 @@ function UsageLayoutContent({
             </div>
           </div>
         </div>
+        {showUsageFilters ? (
+          <ActiveFilterChips
+            filterMap={usageFilterMap}
+            columns={usageFilterColumns}
+            countryLookups={countryLookups}
+            onApplyFilter={applyUsageFilter}
+            onRemoveFilter={removeUsageFilter}
+            onClearAllFilters={clearAllUsageFilters}
+          />
+        ) : null}
         {showUsageHistoryLimitAlert &&
         hasFiniteUsageLogRetention(organizationPlan) ? (
           <UsageLogRetentionAlert
@@ -886,8 +920,12 @@ function UsageLayoutContent({
                     chartInterval,
                     onDateRangeChange: setUsageDateRange,
                     filterMap: usageFilterMap,
-                    eventFilterQueries: showUsageFilters ? usageEventFilterQueries : undefined,
-                    gaugeFilterQueries: showUsageFilters ? usageGaugeFilterQueries : undefined,
+                    eventFilterQueries: showUsageFilters
+                      ? usageEventFilterQueries
+                      : undefined,
+                    gaugeFilterQueries: showUsageFilters
+                      ? usageGaugeFilterQueries
+                      : undefined,
                     filterColumns: usageFilterColumns,
                     filterScope: usageFilterScope,
                     onApplyFilter: applyUsageFilter,
@@ -895,9 +933,15 @@ function UsageLayoutContent({
                     onClearAllFilters: clearAllUsageFilters,
                     onApplySavedFilterQuery: applySavedUsageFilterQuery,
                     onAddBreakdownFilter: addBreakdownUsageFilter,
+                    onCreateFirewallRule:
+                      isCloud && canWriteFirewallRules
+                        ? openFirewallCreate
+                        : undefined,
                   }}
                 >
-                  <Outlet />
+                  <MonitorShortcutsScope charts={showsWholeProject}>
+                    <Outlet />
+                  </MonitorShortcutsScope>
                 </UsageFiltersProvider>
               </>
             ) : null}

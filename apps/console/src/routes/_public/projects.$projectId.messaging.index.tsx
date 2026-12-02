@@ -2,52 +2,59 @@ import { createFileRoute } from '@tanstack/react-router'
 import { View } from '@/components/pages/projects/$projectId/messaging/View'
 import {
   messagesQueryOptions,
-  topicsQueryOptions,
+  messagingChartQueryOptions,
+  messagingDeliveryTotalsQueryOptions,
   providersQueryOptions,
-  fetchProject,
-  organizationPlanQueryOptions,
+  topicsQueryOptions,
 } from '@/lib/react-query/hooks'
-import { DEFAULT_PAGE_SIZE } from '@/lib/react-query/hooks/constants'
+import { getActiveProfileFeatures } from '@/lib/console-profiles'
+import { getStableUsageChartDateRange } from '@/lib/usage/usage-date-range'
+import { DEFAULT_USAGE_CHART_INTERVAL } from '@/lib/usage/chart-interval'
+import { DEFAULT_USAGE_LOG_RETENTION_HOURS } from '@/lib/usage/usage-log-retention'
 import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute('/_public/projects/$projectId/messaging/')(
   {
-    head: () => ({ meta: [{ title: pageTitle('Messaging') }] }),
+    head: () => ({ meta: [{ title: pageTitle('Overview', 'Messaging') }] }),
     loader: async ({ params, context }) => {
-      // Only run on client side (SDK requires browser environment)
-      if (typeof window === 'undefined') {
-        return
-      }
+      if (typeof window === 'undefined') return
 
-      const { projectId } = params
       const { queryClient } = context
+      const { projectId } = params
 
-      if (projectId) {
-        // Fetch project data (needed for header/sidebar) - blocks navigation
-        const projectData = await queryClient.ensureQueryData({
-          queryKey: ['project', projectId],
-          queryFn: () => fetchProject(projectId),
-          staleTime: 5 * 60 * 1000, // 5 minutes
-        })
+      // Same first pages the Messages, Topics and Providers tabs open on, so
+      // the overview and those tabs share one request each.
+      const recentMessages = queryClient.ensureQueryData(
+        messagesQueryOptions(projectId),
+      )
+      void queryClient.prefetchQuery(topicsQueryOptions(projectId))
+      void queryClient.prefetchQuery(providersQueryOptions(projectId))
+      await recentMessages
 
-        // Fetch critical data before rendering to prevent layout shifts
-        // ensureQueryData blocks navigation and uses cache if fresh, fetches if stale/missing
-        await Promise.all([
-          queryClient.ensureQueryData(
-            messagesQueryOptions(projectId, 0, DEFAULT_PAGE_SIZE, ''),
+      // Usage fills in after navigation, so a slow usage API never delays the
+      // overview.
+      if (getActiveProfileFeatures().usageStats) {
+        const usageDateRange = getStableUsageChartDateRange()
+        for (const kind of ['messages', 'failed', 'targets'] as const) {
+          void queryClient.prefetchQuery(
+            messagingChartQueryOptions(
+              kind,
+              projectId,
+              usageDateRange,
+              DEFAULT_USAGE_CHART_INTERVAL,
+              undefined,
+              DEFAULT_USAGE_LOG_RETENTION_HOURS,
+            ),
+          )
+        }
+        void queryClient.prefetchQuery(
+          messagingDeliveryTotalsQueryOptions(
+            projectId,
+            usageDateRange,
+            undefined,
+            DEFAULT_USAGE_LOG_RETENTION_HOURS,
           ),
-          queryClient.ensureQueryData(
-            topicsQueryOptions(projectId, 0, DEFAULT_PAGE_SIZE, ''),
-          ),
-          queryClient.ensureQueryData(
-            providersQueryOptions(projectId, 0, DEFAULT_PAGE_SIZE, ''),
-          ),
-          projectData?.teamId
-            ? queryClient.ensureQueryData(
-                organizationPlanQueryOptions(projectData.teamId),
-              )
-            : Promise.resolve(),
-        ])
+        )
       }
     },
     component: MessagingIndexPage,

@@ -1,0 +1,226 @@
+# Appwrite Rust workspace.
+#
+# Lives next to the PHP code in the appwrite/appwrite monorepo. Rust crates are
+# kept out of `packages/` (that directory is reserved for Composer packages and
+# is wired into the PHP CI, autoloader and Docker image).
+#
+#   crates/utopia/<name>    Generic Utopia libraries (Rust equivalents of packages/<name>), and
+#                           php-std, the PHP engine semantics they share.
+#   crates/extension        The `utopia` PHP extension: Utopia crates as the PHP classes of
+#                           packages/<name>, so PHP runs the Rust implementation.
+[workspace]
+resolver = "3"
+members = ["crates/utopia/*", "crates/appwrite/*", "crates/tools/*", "crates/extension"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+# The crates under crates/utopia are published to crates.io. See rfc/monorepo.md.
+publish = true
+
+[workspace.dependencies]
+# The version is what a published crate asks crates.io for; this checkout uses the path.
+# Appwrite's Rust services (crates/appwrite), not published.
+appwrite-core = { path = "crates/appwrite/core" }
+appwrite-health = { path = "crates/appwrite/health" }
+appwrite-users = { path = "crates/appwrite/users" }
+php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0" }
+utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
+utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
+utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
+utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
+utopia-cache = { path = "crates/utopia/cache", version = "0.1.0" }
+utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.0", default-features = false }
+utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
+utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
+utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
+utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
+utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
+utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
+utopia-emails = { path = "crates/utopia/emails", version = "0.1.0" }
+utopia-dsn = { path = "crates/utopia/dsn", version = "0.1.0" }
+utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
+utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
+utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
+utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
+utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
+utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
+utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
+utopia-span = { path = "crates/utopia/span", version = "0.1.0", default-features = false }
+utopia-system = { path = "crates/utopia/system", version = "0.1.0" }
+utopia-telemetry = { path = "crates/utopia/telemetry", version = "0.1.0", default-features = false }
+utopia-user-agent = { path = "crates/utopia/user-agent", version = "0.1.0" }
+utopia-validators = { path = "crates/utopia/validators", version = "0.1.1" }
+
+# 0.16.5: #[php(sensitive(...))] (extphprs/ext-php-rs#840), which `Utopia\DSN\DSN` needs to keep
+# credentials out of exception traces, and the clone of a PHP subclass (extphprs/ext-php-rs#838).
+ext-php-rs = "0.16.5"
+# Multi-needle substring search (utopia-user-agent: the bot table, in one pass).
+aho-corasick = "1"
+# JetStream for utopia-queue, which shares queues with utopia-php/queue's Broker\Nats.
+async-nats = "0.53"
+# Redis for utopia-queue, which shares queues with utopia-php/queue's Broker\Redis through its Lua scripts.
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
+argon2 = { version = "0.5", features = ["std"] }
+# BLAKE2b for php-std's Argon2, which fills lanes on scoped threads (the `argon2` crate, a test
+# reference, fills them one after the other).
+blake2 = "0.10"
+blowfish = { version = "0.9", features = ["bcrypt"] }
+# C brotli 1.2.1, built from source and linked statically: the library PHP's ext-brotli links.
+brotlic-sys = "0.2.5"
+bytes = "1"
+# The Sentry transport (utopia-span): HTTP/1.1 client over rustls with the WebPKI roots.
+http-body-util = "0.1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12", "webpki-roots"] }
+hyper-util = "0.1"
+cc = "1"
+foldhash = "0.2"
+getrandom = "0.3"
+gost94 = "0.10"
+hex = "0.4"
+hashbrown = { version = "0.17", default-features = false }
+indexmap = "2"
+md-5 = "0.10"
+md2 = "0.10"
+# Byte search (utopia-user-agent: case-insensitive token scans); pure Rust.
+memchr = "2"
+ripemd = "0.1"
+rustix = { version = "1", default-features = false, features = ["std", "fs", "system"] }
+ryu = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value", "preserve_order", "float_roundtrip"] }
+sha1 = "0.10"
+sha2 = "0.10"
+# Firebase's modified scrypt (utopia-auth): AES-256 in CTR mode, and wiping derived keys.
+aes = "0.8"
+zeroize = "1"
+sha3 = "0.10"
+# A stack sized for the work (the extension's Utopia\\Query AST: a tree as deep as PHP takes).
+stacker = "0.1"
+# A kept stack for the same work (crates/extension/src/classes/stack.rs): psm switches to it,
+# libc maps it with a guard page. Both are what stacker itself uses.
+psm = "0.1"
+libc = "0.2"
+unsafe-libyaml = "0.2"
+whirlpool = "0.10"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+fast_image_resize = { version = "6", default-features = false, features = ["std"] }
+gif = "0.14"
+# No `rayon`: it gives the AVIF encoder a process-wide thread pool, and a
+# process that forks after using it (Swoole workers do fork) leaves the child
+# waiting forever on threads it does not have. `avif` (the pure-Rust encoder)
+# is utopia-image's `ravif` feature.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+image-webp = "0.2"
+# JPEG output as ImageMagick (libjpeg) writes it: 4:2:0 chroma and optimized Huffman
+# tables, neither of which the `image` crate's encoder has. Pure Rust.
+jpeg-encoder = "0.7"
+kamadak-exif = "0.6"
+# The system zlib (no `static`): the library PHP itself links, so Deflate and GZIP write its bytes.
+libz-sys = { version = "1", default-features = false, features = ["libc"] }
+# libheif (a system library): AVIF and HEIC decoding, HEIC encoding. utopia-image's `libheif` feature.
+libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
+# Bounded LRU cache (utopia-geo: in-process IP record cache).
+lru = { version = "0.19", default-features = false }
+# LZ4 1.10.0, built from source and linked statically, as PHP's ext-lz4 links it.
+lz4-sys = "1.11.1"
+lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "encoder", "xz"] }
+# The extension's allocator: musl's, on the Alpine image, is slow. `local_dynamic_tls` is what a
+# library PHP loads with dlopen needs there.
+mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
+# Metrics through the OpenTelemetry API only: a library records into the global meter, and the
+# application that installs an SDK decides where they go. Without one, every instrument is a no-op.
+opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
+png = "0.18"
+# #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+thiserror = "2"
+tokio = { version = "1", features = ["time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+# libzstd 1.5.7, built from source and linked statically, as PHP's ext-zstd links it. No
+# `zstdmt`: multithreaded compression would start threads in a process that forks.
+zstd-safe = { version = "8", default-features = false, features = ["std"] }
+# libwebp, built from source and linked statically: lossy WebP. utopia-image's `libwebp` feature.
+webp = { version = "0.3", default-features = false }
+
+# Object-safe async traits (utopia-database's adapters and hooks, utopia-cache's adapters).
+async-trait = "0.1"
+crc32fast = "1"
+flate2 = "1"
+http = "1"
+# The MariaDB/MySQL client (utopia-database's MariaDB and MySQL adapters:
+# server-side prepared statements, text scripts, server status and errors);
+# pure Rust (no TLS, flate2's Rust backend).
+mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
+# Compact serde binary format for cache entries only Rust reads (utopia-cache's
+# Native codec); pure Rust, with a stable documented wire format.
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+# Safe pin projection for utopia-async's futures (its sleep, timeout and
+# interval wrap the engine's own).
+pin-project-lite = "0.2"
+# SQLite (utopia-database's opt-in SQLite adapter), with the SQLite library built in.
+# `.cargo/config.toml` builds it with the compile options of the dev image's SQLite.
+rusqlite = { version = "0.41", features = ["bundled", "functions"] }
+# Socket options std and tokio do not expose (TCP keepalive times, for
+# utopia-async's hyper connector).
+socket2 = { version = "0.6", features = ["all"] }
+# The connector trait hyper-rustls implements, to open single connections
+# (utopia-telemetry's OTLP transport keeps its own pool).
+tower-service = "0.3"
+# The service boundary of utopia-http's server and the layers Appwrite's API composes around
+# its request lifecycle: `Service`, `Layer` and `ServiceBuilder` only. No middleware features
+# (timeouts, limits, buffers): the server's own limits stay in `ServerOptions`.
+tower = { version = "0.5", default-features = false }
+tracing = "0.1"
+# Mozilla's root certificates (utopia-telemetry's OTLP transport).
+webpki-roots = "1"
+
+# The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the
+# dates it reads and writes.
+base64 = "0.22"
+time = "0.3"
+# The PostgreSQL client (utopia-database's Postgres adapter; the compat tester
+# snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
+tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
+
+# AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
+# writes with OpenSSL.
+aes-gcm = "0.10"
+# Logging for the appwrite-rust server.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
+
+# HMAC for utopia-auth's JWTs and utopia-abuse's keys.
+hmac = "0.12"
+# XML parsing for utopia-cdn's CloudFront responses.
+quick-xml = "0.41"
+# Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
+brotli = { version = "9", default-features = false, features = ["std"] }
+
+# utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
+# num-integer, rsa) and passkeys' P-256 signatures (p256).
+rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
+num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+num-integer = { version = "0.1", default-features = false, features = ["std"] }
+rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "getrandom", "pkcs1v15"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
+
+# No `panic = "abort"`: ext-php-rs catches a panic in a method and throws it
+# as a PHP `Error`; aborting would take the Swoole worker down instead.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
+# Per-pixel loops (rotation, masks, borders) on multi-megapixel images take
+# seconds unoptimised; tests use the dev profile.
+[profile.dev.package.utopia-image]
+opt-level = 2

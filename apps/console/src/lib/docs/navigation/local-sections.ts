@@ -51,6 +51,10 @@ const DOCS_TOOLING_SECTION_NAV: DocsNavTree = [
             href: '/docs/products/agent',
           },
           {
+            label: 'Appwrite Beep',
+            href: '/docs/tooling/beep',
+          },
+          {
             label: 'The Appwriter',
             href: '/docs/tooling/appwriter',
           },
@@ -280,6 +284,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/auth/presences',
           },
           {
+            label: 'Analytics',
+            href: '/docs/products/auth/analytics',
+          },
+          {
             label: 'OAuth2 server',
             href: '/docs/products/auth/oauth-server',
           },
@@ -317,6 +325,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/products/auth/passkeys',
           },
           {
+            label: 'LDAP login',
+            href: '/docs/products/auth/ldap',
+          },
+          {
             label: 'Sign in with Appwrite',
             href: '/docs/products/auth/sign-in-with-appwrite',
           },
@@ -343,6 +355,10 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Multi-factor authentication',
             href: '/docs/products/auth/mfa',
+          },
+          {
+            label: 'Account switching',
+            href: '/docs/products/auth/account-switching',
           },
           {
             label: 'Auth status check',
@@ -612,6 +628,250 @@ export const DOCS_LOCAL_SECTION_NAVS: DocsSectionNavConfig[] = [
           {
             label: 'Attack mode',
             href: '/docs/products/firewall/attack-mode',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    prefix: 'products/analytics',
+    parent: {
+      href: '/docs',
+      label: 'Analytics',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/products/analytics',
+          },
+          {
+            label: 'Quick start',
+            href: '/docs/products/analytics/quick-start',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'Properties',
+            href: '/docs/products/analytics/properties',
+          },
+          {
+            label: 'Events',
+            href: '/docs/products/analytics/events',
+          },
+          {
+            label: 'Dashboard',
+            href: '/docs/products/analytics/dashboard',
+          },
+          {
+            label: 'Metrics',
+            href: '/docs/products/analytics/metrics',
+          },
+          {
+            label: 'Visitors and sessions',
+            href: '/docs/products/analytics/visitors',
+          },
+          {
+            label: 'Traffic sources',
+            href: '/docs/products/analytics/sources',
+          },
+          {
+            label: 'Bots and AI traffic',
+            href: '/docs/products/analytics/bots',
+          },
+          {
+            label: 'Privacy',
+            href: '/docs/products/analytics/privacy',
+          },
+          {
+            label: 'Limits and retention',
+            href: '/docs/products/analytics/limits',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Track a website',
+            href: '/docs/products/analytics/web',
+          },
+          {
+            label: 'Track a mobile app',
+            href: '/docs/products/analytics/mobile',
+          },
+          {
+            label: 'Send events over REST',
+            href: '/docs/products/analytics/rest',
+          },
+          {
+            label: 'Track events from your server',
+            href: '/docs/products/analytics/server-side',
+          },
+          {
+            label: 'Track custom events',
+            href: '/docs/products/analytics/custom-events',
+          },
+          {
+            label: 'Serve tracking from your domain',
+            href: '/docs/products/analytics/own-domain',
+          },
+          {
+            label: 'Filter and compare traffic',
+            href: '/docs/products/analytics/filters',
+          },
+          {
+            label: 'Export a report',
+            href: '/docs/products/analytics/export',
+          },
+          {
+            label: 'Block traffic with Firewall',
+            href: '/docs/products/analytics/firewall',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    prefix: 'products/videos',
+    parent: {
+      href: '/docs',
+      label: 'Videos',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/products/videos',
+          },
+          {
+            label: 'Quick start',
+            href: '/docs/products/videos/quick-start',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'Videos',
+            href: '/docs/products/videos/videos',
+          },
+          {
+            label: 'Encoding profiles',
+            href: '/docs/products/videos/profiles',
+          },
+          {
+            label: 'Renditions',
+            href: '/docs/products/videos/renditions',
+          },
+          {
+            label: 'Outputs',
+            href: '/docs/products/videos/outputs',
+          },
+          {
+            label: 'Captions',
+            href: '/docs/products/videos/captions',
+          },
+          {
+            label: 'Timeline',
+            href: '/docs/products/videos/timeline',
+          },
+          {
+            label: 'Permissions',
+            href: '/docs/products/videos/permissions',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Embed the player',
+            href: '/docs/products/videos/player',
+          },
+          {
+            label: 'Play a video in your app',
+            href: '/docs/products/videos/play',
+          },
+          {
+            label: 'Inspect playback',
+            href: '/docs/products/videos/inspector',
+          },
+        ],
+      },
+    ],
+  },
+  {
+    prefix: 'products/reviews',
+    parent: {
+      href: '/docs',
+      label: 'Reviews',
+    },
+    navigation: [
+      {
+        label: 'Getting started',
+        items: [
+          {
+            label: 'Overview',
+            href: '/docs/products/reviews',
+          },
+          {
+            label: 'Quick start',
+            href: '/docs/products/reviews/quick-start',
+          },
+        ],
+      },
+      {
+        label: 'Concepts',
+        items: [
+          {
+            label: 'How reviews work',
+            href: '/docs/products/reviews/how-it-works',
+          },
+          {
+            label: 'Review results',
+            href: '/docs/products/reviews/results',
+          },
+          {
+            label: 'Review strength',
+            href: '/docs/products/reviews/strength',
+          },
+          {
+            label: 'Credits and billing',
+            href: '/docs/products/reviews/billing',
+          },
+          {
+            label: 'Learnings',
+            href: '/docs/products/reviews/learnings',
+          },
+        ],
+      },
+      {
+        label: 'Guides',
+        items: [
+          {
+            label: 'Mention the reviewer',
+            href: '/docs/products/reviews/mentions',
+          },
+          {
+            label: 'Review functions and sites',
+            href: '/docs/products/reviews/functions-and-sites',
+          },
+          {
+            label: 'Track performance',
+            href: '/docs/products/reviews/performance',
+          },
+          {
+            label: 'Configure a repository',
+            href: '/docs/products/reviews/configuration',
           },
         ],
       },

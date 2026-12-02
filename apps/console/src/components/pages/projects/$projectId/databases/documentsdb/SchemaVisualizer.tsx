@@ -132,21 +132,12 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
   }
 
   // Detect if dark mode is active (with state to trigger re-renders)
-  const [isDarkMode, setIsDarkMode] = useState(() => {
-    if (typeof window === 'undefined') return false
-    return (
-      isHtmlDarkChrome() ||
-      window.matchMedia('(prefers-color-scheme: dark)').matches
-    )
-  })
+  const [isDarkMode, setIsDarkMode] = useState(() => isHtmlDarkChrome())
 
   // Watch for theme changes
   useEffect(() => {
     const checkDarkMode = () => {
-      setIsDarkMode(
-        isHtmlDarkChrome() ||
-          window.matchMedia('(prefers-color-scheme: dark)').matches,
-      )
+      setIsDarkMode(isHtmlDarkChrome())
     }
 
     // Check on mount
@@ -159,13 +150,8 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
       attributeFilter: ['class'],
     })
 
-    // Watch for system preference changes
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-    mediaQuery.addEventListener('change', checkDarkMode)
-
     return () => {
       observer.disconnect()
-      mediaQuery.removeEventListener('change', checkDarkMode)
     }
   }, [])
 
@@ -564,9 +550,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
 
     try {
       // Detect if dark mode for proper color selection
-      const isDark =
-        isHtmlDarkChrome() ||
-        window.matchMedia('(prefers-color-scheme: dark)').matches
+      const isDark = isHtmlDarkChrome()
 
       // Get computed color values with fallbacks for better contrast
       const cardColor =
@@ -1216,7 +1200,9 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
     return (
       <div
         className="relative h-full w-full overflow-hidden"
-        style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+        style={{
+          backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+        }}
       >
         {/* Blueprint dot pattern */}
         <svg
@@ -1302,7 +1288,9 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
   return (
     <div
       className="relative h-full w-full overflow-hidden"
-      style={{ backgroundColor: 'hsl(var(--muted) / 0.3)' }}
+      style={{
+        backgroundColor: 'color-mix(in oklab, var(--muted) 30%, transparent)',
+      }}
     >
       {/* Top controls - Left side */}
       <div className="absolute top-4 start-4 z-10 flex items-center gap-2">
@@ -1525,7 +1513,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                 refY="3"
                 orient="auto"
               >
-                <polygon points="0 0, 10 3, 0 6" fill="hsl(var(--border))" />
+                <polygon points="0 0, 10 3, 0 6" fill="var(--border)" />
               </marker>
             </defs>
             <g>
@@ -1540,7 +1528,7 @@ export function SchemaVisualizer({ databaseId }: SchemaVisualizerProps) {
                     y1={fromPoint.y}
                     x2={toPoint.x}
                     y2={toPoint.y}
-                    stroke="hsl(var(--border))"
+                    stroke="var(--border)"
                     strokeWidth="2"
                     markerEnd="url(#arrowhead)"
                   />

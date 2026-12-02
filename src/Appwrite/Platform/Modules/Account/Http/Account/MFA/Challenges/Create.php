@@ -2,7 +2,9 @@
 
 namespace Appwrite\Platform\Modules\Account\Http\Account\MFA\Challenges;
 
+use Appwrite\Abuse\Limit;
 use Appwrite\Auth\MFA\Type;
+use Appwrite\Auth\OTPToken;
 use Appwrite\Detector\Detector;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Mail as MailMessage;
@@ -94,8 +96,7 @@ class Create extends Action
                     contentType: ContentType::JSON
                 )
             ])
-            ->label('abuse-limit', 10)
-            ->label('abuse-key', 'url:{url},userId:{userId}')
+            ->label('abuse', [Limit::attempts(['projectId', 'url', 'userId'], 10)])
             ->param('factor', '', new WhiteList([Type::EMAIL, Type::PHONE, Type::TOTP, Type::RECOVERY_CODE, Type::CUSTOM]), 'Factor used for verification. Must be one of following: `' . Type::EMAIL . '`, `' . Type::PHONE . '`, `' . Type::TOTP . '`, `' . Type::RECOVERY_CODE . '`, `' . Type::CUSTOM . '`.', enum: new Enum(name: 'AuthenticationFactor'))
             ->inject('response')
             ->inject('dbForProject')
@@ -131,6 +132,11 @@ class Create extends Action
         ProofsToken $proofForToken,
         ProofsCode $proofForCode
     ): void {
+        // The factor whitelist matches case-insensitively, so store the canonical spelling Update compares against
+        if (\strtolower($factor) === \strtolower(Type::RECOVERY_CODE)) {
+            $factor = Type::RECOVERY_CODE;
+        }
+
         $mfaFactors = $project->getAttribute('auths', [])['mfaFactors'] ?? [];
         $factorEnabled = match ($factor) {
             Type::TOTP => $mfaFactors['totp'] ?? true,
@@ -351,6 +357,7 @@ class Create extends Action
                     variables: $emailVariables,
                     customMailOptions: $smtpBaseTemplate === APP_BRANDED_EMAIL_BASE_TEMPLATE ? ['senderName' => $platform['emailSenderName']] : [],
                     platform: $platform,
+                    headers: OTPToken::from($code, $request->getOrigin())?->toHeaders() ?? [],
                 );
                 break;
         }

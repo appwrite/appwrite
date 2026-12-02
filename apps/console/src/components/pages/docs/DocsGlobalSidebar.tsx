@@ -5,9 +5,11 @@ import {
   ArrowUpRight,
   ArrowLeftRight,
   BarChart2,
+  BellRing,
   BookOpen,
   BotMessageSquare,
   Boxes,
+  ChartSpline,
   Building2,
   ChevronDown,
   ChevronLeft,
@@ -20,6 +22,8 @@ import {
   Database,
   FileText,
   Folder,
+  GitBranch,
+  GitPullRequest,
   Globe,
   Home,
   Key,
@@ -38,6 +42,7 @@ import {
   Type,
   UserCircle,
   Users,
+  Video,
   X,
   Zap,
   type LucideIcon,
@@ -67,8 +72,14 @@ import {
   docsNavLinkClassName,
 } from '@/lib/docs/nav-styles'
 import { isAgentDocsPathname } from '@/lib/docs/agent-docs-feature'
+import { isAnalyticsDocsPathname } from '@/lib/docs/analytics-docs-feature'
 import { isPartnersDocsPathname } from '@/lib/docs/partners-docs-feature'
+import { isReviewsDocsPathname } from '@/lib/docs/reviews-docs-feature'
+import { isVideosDocsPathname } from '@/lib/docs/videos-docs-feature'
+import { isBeepDocsPathname } from '@/lib/docs/beep-docs-feature'
+import { isZeroDocsPathname } from '@/lib/docs/zero-docs-feature'
 import { isDocsProductNavNew } from '@/lib/products/new-badge'
+import { ZERO_PRODUCT_ICON } from '@/lib/zero/product-icon'
 import { ProductNewBadge } from '@/components/global/shared/ProductNewBadge'
 import {
   getDocsAudienceFromPathname,
@@ -133,6 +144,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   folder: Folder,
   zap: Zap,
   send: Send,
+  video: Video,
   globe: Globe,
   link: Link2,
   key: Key,
@@ -145,12 +157,16 @@ const ICON_MAP: Record<string, LucideIcon> = {
   rest: ArrowUpDown,
   'arrow-start-right': ArrowLeftRight,
   'bar-chart-2': BarChart2,
+  'chart-spline': ChartSpline,
   billing: CreditCard,
   command: Command,
   text: Type,
   platform: Layers,
   refresh: RefreshCw,
+  environments: GitBranch,
+  'git-pull-request': GitPullRequest,
   radio: Radio,
+  bell: BellRing,
 }
 
 type DocsCustomNavIconProps = {
@@ -189,11 +205,17 @@ function DocsMcpNavIcon({ className, isActive }: DocsCustomNavIconProps) {
   return <McpNavIconWithStatus className={className} isActive={isActive} />
 }
 
+function DocsZeroNavIcon({ className }: DocsCustomNavIconProps) {
+  const ZeroIcon = ZERO_PRODUCT_ICON
+  return <ZeroIcon className={className} strokeWidth={DOCS_MENU_ICON_STROKE} />
+}
+
 const CUSTOM_ICON_MAP: Record<string, ComponentType<DocsCustomNavIconProps>> = {
   terraform: DocsTerraformNavIcon,
   graphql: DocsGraphqlNavIcon,
   oauth: DocsOAuthNavIcon,
   mcp: DocsMcpNavIcon,
+  zero: DocsZeroNavIcon,
 }
 
 function isDocsNavActive(
@@ -554,8 +576,39 @@ export function DocsGlobalSidebar({
     }
     if (!features.agent && isAgentDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
+      return
     }
-  }, [features.agent, features.partnersDocs, hasMounted, navigate, pathname])
+    if (!features.analytics && isAnalyticsDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
+    if (!features.videos && isVideosDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
+    if (!features.reviews && isReviewsDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
+    if (!features.alerts && isBeepDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
+    if (!features.zero && isZeroDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+    }
+  }, [
+    features.agent,
+    features.alerts,
+    features.analytics,
+    features.partnersDocs,
+    features.reviews,
+    features.videos,
+    features.zero,
+    hasMounted,
+    navigate,
+    pathname,
+  ])
 
   return (
     <TooltipProvider>

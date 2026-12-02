@@ -22,13 +22,15 @@ import {
 import type { Organization } from '@/lib/utils/mock-data'
 import { listConsoleProjects } from '@/lib/appwrite/console-projects'
 import { sdk } from '@/lib/appwrite/sdk'
+import type { BudgetUpdate } from '@/lib/appwrite/organization-budget'
 import { readMockLocaleCountryCookie } from '@/lib/locale/visitor-country'
 import {
   isStartPlanEligibleCountry,
   START_PLAN_ID,
 } from '@/lib/pricing/start-plan'
-import { confirmPayment } from '@/lib/utils/stripe'
+import { confirmPayment, confirmSetup } from '@/lib/utils/stripe'
 import { resolveStripeProviderMethodId } from '@/lib/billing/addons'
+import { expiringCreditsQueries } from '@/lib/billing/expiring-credits'
 import { fetchConsoleAccount } from '@/lib/console-account-get'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
 import {
@@ -46,6 +48,8 @@ import {
 
 const ESTIMATION_STALE_TIME = 5 * 60 * 1000
 const EMPTY_ESTIMATION_INVITES: string[] = []
+// One identity while the list is pending or failed: callers pass it to effects.
+const EMPTY_PROJECTS: Models.Project[] = []
 import { getActiveProfileFeatures } from '@/lib/console-profiles'
 import { resolveOrganizationCanonicalPlan } from '@/lib/utils/plan-filter'
 import {
@@ -59,6 +63,8 @@ import {
 } from '@/lib/screenshot-mode'
 
 type OrganizationListResponse = Models.TeamList
+
+const ORGANIZATIONS_PAGE_SIZE = 100
 type OrganizationRecord = Models.Organization
 type OrganizationPlan = Models.BillingPlan
 
@@ -99,6 +105,7 @@ export function isBudgetLimitReached(
 export {
   isPlanUsageLimitReached,
   isProjectLockedByPlanUsage,
+  isProjectLockedByProjectUsage,
 } from '@/lib/billing/billing-limits'
 
 /**
@@ -175,6 +182,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     storage: Number.MAX_SAFE_INTEGER,
     imageTransformations: Number.MAX_SAFE_INTEGER,
     screenshotsGenerated: Number.MAX_SAFE_INTEGER,
+    reviewCredits: 0,
     members: Number.MAX_SAFE_INTEGER,
     webhooks: Number.MAX_SAFE_INTEGER,
     wafRules: Number.MAX_SAFE_INTEGER,
@@ -200,6 +208,7 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
     topics: Number.MAX_SAFE_INTEGER,
     authPhone: Number.MAX_SAFE_INTEGER,
     domains: 0,
+    analyticsProperties: 0,
     activityLogs: Number.MAX_SAFE_INTEGER,
     usageLogs: Number.MAX_SAFE_INTEGER,
     usageLogsIntervals: ['15m', '1h', '1d'],
@@ -254,11 +263,25 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
       baa: false,
       premiumGeoDB: false,
       premiumGeoDBOrg: false,
+      sso: false,
+      ssoOrg: false,
+      ldap: false,
     },
     backupPolicies: 0,
+    // Alerting caps: 0 is uncapped, as these fields read when they were absent.
+    // Probes stay allowed, as alertingLimits() read the missing flag.
+    monitors: 0,
+    probes: 0,
+    monitorsAllowProbes: true,
+    alertInterval: 0,
+    probeInterval: 0,
+    escalations: 0,
+    escalationSteps: 0,
+    alertRetention: 0,
     deploymentSize: Number.MAX_SAFE_INTEGER,
     buildSize: Number.MAX_SAFE_INTEGER,
     functionsIntervalMinimum: 0,
+    functionsAllowCron: true,
     databasesAllowEncrypt: true,
     group: 'starter' as Models.BillingPlan['group'],
   }
@@ -275,18 +298,38 @@ function createSelfHostedOrganizationPlan(): OrganizationPlan {
  *
  * @returns Organizations list response from the API
  */
-export async function fetchOrganizations() {
-  if (isBillingEnabled()) {
-    const response = await sdk.forConsole.organizations.list({
-      queries: [Query.equal('platform', 'appwrite')],
-    })
-    return response as OrganizationListResponse
+export async function fetchOrganizations(): Promise<OrganizationListResponse> {
+  // One page holds 25 organizations by default, and a member of more would miss
+  // the rest: a project in one of them showed another organization's name.
+  const billing = isBillingEnabled()
+  const teams: OrganizationListResponse['teams'] = []
+  const seen = new Set<string>()
+  for (;;) {
+    const last = teams.at(-1)
+    const page = [
+      Query.limit(ORGANIZATIONS_PAGE_SIZE),
+      ...(last ? [Query.cursorAfter(last.$id)] : []),
+    ]
+    const response = (
+      billing
+        ? await sdk.forConsole.organizations.list({
+            queries: [Query.equal('platform', 'appwrite'), ...page],
+          })
+        : await sdk.forConsole.teams.list({ queries: page, total: true })
+    ) as OrganizationListResponse
+    const fresh = response.teams.filter((team) => !seen.has(team.$id))
+    fresh.forEach((team) => seen.add(team.$id))
+    teams.push(...fresh)
+    // Organizations hides draft organizations after reading a page, so a short
+    // page there can still have more after it: the end is a page that adds no
+    // organization, which also stops a list that ignores the cursor.
+    const end = billing
+      ? fresh.length === 0
+      : response.teams.length < ORGANIZATIONS_PAGE_SIZE
+    if (end) {
+      return { ...response, teams }
+    }
   }
-
-  const response = await sdk.forConsole.teams.list({
-    total: true,
-  })
-  return response as OrganizationListResponse
 }
 
 /**
@@ -529,40 +572,81 @@ export function useOrganizationBillingInvoicePresence(
   })
 }
 
-/**
- * Query function to fetch billing aggregation for an organization
- *
- * @param organizationId - The organization ID to fetch aggregation for
- * @param aggregationId - The billing aggregation ID from the organization
- * @param limit - Limit for project pagination (default: 10)
- * @param offset - Offset for project pagination (default: 0)
- * @returns Billing aggregation data or null if not found (404 handled gracefully)
- */
-export async function fetchOrganizationBillingAggregation(
-  organizationId: string,
-  aggregationId?: string | null,
-  limit: number = DEFAULT_PAGE_SIZE,
-  offset: number = 0,
+/** Recorded charges for the current cycle; a new organization may have no draft yet. */
+export function organizationInvoiceQueryOptions(
+  organizationId: string | null | undefined,
+  invoiceId: string | null | undefined,
 ) {
-  if (!organizationId || !aggregationId) {
-    return null
-  }
+  return queryOptions({
+    queryKey: ['invoices', 'organization', organizationId, 'detail', invoiceId],
+    queryFn: async () => {
+      try {
+        return await sdk.forConsole.organizations.getInvoice({
+          organizationId: organizationId!,
+          invoiceId: invoiceId!,
+        })
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 404) {
+          return null
+        }
+        throw error
+      }
+    },
+    enabled: !!organizationId && !!invoiceId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+  })
+}
 
-  try {
-    const response = await sdk.forConsole.organizations.getAggregation({
+/** Aggregation supplies usage and project names, never invoice prices. */
+export function organizationBillingAggregationQueryOptions(
+  organizationId: string | null | undefined,
+  aggregationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: [
+      'billing-aggregation',
+      'organization',
       organizationId,
       aggregationId,
-      limit,
-      offset,
-    })
-    return response
-  } catch (error: unknown) {
-    // Handle 404 gracefully - new organizations might not have aggregation yet
-    if (error?.code === 404 || error?.response?.code === 404) {
-      return null
-    }
-    throw error
-  }
+    ],
+    queryFn: async () => {
+      if (!organizationId || !aggregationId) return null
+      try {
+        const first = await sdk.forConsole.organizations.getAggregation({
+          organizationId,
+          aggregationId,
+          limit: 10,
+          offset: 0,
+        })
+        const breakdown = [...first.breakdown]
+        let page = first
+        while (page.breakdown.length === 10) {
+          page = await sdk.forConsole.organizations.getAggregation({
+            organizationId,
+            aggregationId,
+            limit: 10,
+            offset: breakdown.length,
+          })
+          breakdown.push(...page.breakdown)
+        }
+        return { ...first, breakdown }
+      } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 404)
+          return null
+        throw error
+      }
+    },
+    enabled: !!organizationId && !!aggregationId,
+    // Slow usage context must never keep the fullscreen initial loader up.
+    meta: { skipInitialLoader: true },
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+  })
 }
 
 /**
@@ -821,6 +905,39 @@ export async function fetchOrganizationProjects(
 }
 
 /**
+ * Confirmed owners of an organization. Two are enough to tell whether
+ * someone is its only owner, so only the first two are fetched.
+ */
+export async function fetchOrganizationOwners(organizationId: string) {
+  const response = await sdk.forConsole.teams.listMemberships({
+    teamId: organizationId,
+    queries: [
+      Query.contains('roles', ['owner']),
+      Query.equal('confirm', [true]),
+      Query.limit(2),
+    ],
+  })
+  return {
+    owners: response.memberships ?? [],
+    total: response.total ?? 0,
+  }
+}
+
+export function organizationOwnersQueryOptions(
+  organizationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['organization', 'owners', organizationId],
+    queryFn: () => fetchOrganizationOwners(organizationId!),
+    enabled: !!organizationId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+/**
  * Query function to get cost estimation for creating a new organization
  *
  * @param billingPlan - The billing plan
@@ -972,11 +1089,8 @@ export async function deleteOrganization(organizationId: string) {
  * @param params - Budget update parameters
  * @returns Updated organization
  */
-export async function updateOrganizationBudget(params: {
-  organizationId: string
-  budget?: number
-  alerts?: number[]
-}) {
+export async function updateOrganizationBudget(params: BudgetUpdate) {
+  // `notify` is left out unless the recipients change: editions without them reject it.
   return await sdk.forConsole.organizations.updateBudget(params)
 }
 
@@ -1024,7 +1138,7 @@ export async function updateOrganizationPaymentMethod(params: {
 
   let result: Awaited<
     ReturnType<typeof sdk.forConsole.organizations.setDefaultPaymentMethod>
-  > | void
+  > | void = undefined
 
   // Apply primary first so promoting a backup card does not clear it before reassignment
   if (updatePrimary) {
@@ -1108,6 +1222,15 @@ export async function updateOrganizationBillingAddress(params: {
   })
 }
 
+/** Plan methods the generated Console SDK does not declare. */
+type BillingService = {
+  updatePlan?: (...args: unknown[]) => Promise<Models.Organization>
+  updateSelectedProjects?: (
+    organizationId: string,
+    projectIds: string[],
+  ) => Promise<Models.Organization>
+}
+
 /**
  * Mutation function to update organization billing plan
  *
@@ -1126,8 +1249,9 @@ export async function updateOrganizationPlan(params: {
 }) {
   try {
     // Try billing service first (if it exists)
-    if ((sdk.forConsole as unknown).billing?.updatePlan) {
-      return await (sdk.forConsole as unknown).billing.updatePlan(
+    const billing = (sdk.forConsole as { billing?: BillingService }).billing
+    if (billing?.updatePlan) {
+      return await billing.updatePlan(
         params.organizationId,
         params.billingPlan,
         params.paymentMethodId,
@@ -1170,17 +1294,17 @@ export async function updateSelectedProjects(
   }
   try {
     // Try billing service first (if it exists)
-    if ((sdk.forConsole as unknown).billing?.updateSelectedProjects) {
-      return await (sdk.forConsole as unknown).billing.updateSelectedProjects(
+    const billing = (sdk.forConsole as { billing?: BillingService }).billing
+    if (billing?.updateSelectedProjects) {
+      return await billing.updateSelectedProjects(organizationId, projectIds)
+    }
+    // Fallback to organizations service
+    const organizations = sdk.forConsole.organizations as BillingService
+    if (organizations.updateSelectedProjects) {
+      return await organizations.updateSelectedProjects(
         organizationId,
         projectIds,
       )
-    }
-    // Fallback to organizations service
-    if ((sdk.forConsole.organizations as unknown).updateSelectedProjects) {
-      return await (
-        sdk.forConsole.organizations as unknown
-      ).updateSelectedProjects(organizationId, projectIds)
     }
     throw new Error('updateSelectedProjects method not available')
   } catch (error) {
@@ -1344,6 +1468,28 @@ export async function setPaymentMethodProvider(params: {
     name: params.name,
     state: params.state,
   })
+}
+
+/**
+ * Mutation function to set up a mandate on a saved Indian card
+ *
+ * Starts a mandate setup for the card, runs the bank's OTP, then saves the
+ * card again so the backend records the new mandate.
+ */
+export async function setupPaymentMethodMandate(params: {
+  paymentMethodId: string
+  providerMethodId: string
+  name: string
+  state?: string
+}) {
+  const method = await sdk.forConsole.account.updatePaymentMethodMandateOptions(
+    { paymentMethodId: params.paymentMethodId },
+  )
+  await confirmSetup({
+    clientSecret: method.clientSecret,
+    paymentMethod: params.providerMethodId,
+  })
+  return await setPaymentMethodProvider(params)
 }
 
 /**
@@ -2038,49 +2184,6 @@ export function organizationInvoicesQueryOptions(
 }
 
 /**
- * Query options for fetching billing aggregation for an organization
- *
- * This can be used in both route loaders and hooks to ensure consistent query configuration.
- */
-export function organizationBillingAggregationQueryOptions(
-  organizationId: string | null | undefined,
-  aggregationId?: string | null | undefined,
-  limit: number = DEFAULT_PAGE_SIZE,
-  offset: number = 0,
-) {
-  return queryOptions({
-    queryKey: [
-      'billing-aggregation',
-      'organization',
-      organizationId,
-      aggregationId ?? null, // Normalize undefined to null for consistent query keys
-      limit,
-      offset,
-    ],
-    queryFn: () =>
-      fetchOrganizationBillingAggregation(
-        organizationId!,
-        aggregationId,
-        limit,
-        offset,
-      ),
-    enabled: !!organizationId && !!aggregationId,
-    staleTime: DEFAULT_STALE_TIME,
-    retry: false, // Don't retry on error
-    // Aggregation updates as usage accrues and when addons are enabled.
-    refetchOnMount: true,
-    refetchOnWindowFocus: false, // Prevent refetch when switching tabs/windows
-    refetchOnReconnect: false, // Prevent refetch on network reconnect
-    // Don't keep disabled queries in cache
-    gcTime: organizationId && aggregationId ? 5 * 60 * 1000 : 0,
-    meta: {
-      // Slow usage aggregation must never keep the fullscreen initial loader up.
-      skipInitialLoader: true,
-    },
-  })
-}
-
-/**
  * Query options for fetching credits for an organization
  *
  * This can be used in both route loaders and hooks to ensure consistent query configuration.
@@ -2101,6 +2204,38 @@ export function organizationCreditsQueryOptions(
     refetchOnReconnect: false, // Prevent refetch on network reconnect
     // Don't keep disabled queries in cache
     gcTime: organizationId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/**
+ * Credits about to expire, for the Free-plan header alert. Only ever fetched in
+ * the background after first paint: never in a route loader, never part of the
+ * initial loader, and cached for an hour so navigation does not refetch it.
+ * Shares the `['credits', 'organization', id]` prefix, so redeeming a coupon
+ * refreshes it.
+ */
+export function organizationExpiringCreditsQueryOptions(
+  organizationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['credits', 'organization', organizationId, 'expiring'],
+    queryFn: async () => {
+      const response = await sdk.forConsole.organizations.listCredits({
+        organizationId: organizationId!,
+        queries: expiringCreditsQueries(new Date()),
+      })
+      return response.credits ?? []
+    },
+    enabled: !!organizationId,
+    staleTime: 60 * 60 * 1000,
+    gcTime: 60 * 60 * 1000,
+    retry: false,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    meta: {
+      skipInitialLoader: true,
+    },
   })
 }
 
@@ -2272,38 +2407,6 @@ export function useOrganizationInvoices(
 }
 
 /**
- * Hook to fetch billing aggregation for an organization
- *
- * @param organizationId - The organization ID to fetch aggregation for
- * @param aggregationId - The billing aggregation ID from the organization
- * @param limit - Limit for project pagination (default: 10)
- * @param offset - Offset for project pagination (default: 0)
- * @returns Billing aggregation data with loading state
- */
-export function useOrganizationBillingAggregation(
-  organizationId: string | null | undefined,
-  aggregationId?: string | null | undefined,
-  limit: number = DEFAULT_PAGE_SIZE,
-  offset: number = 0,
-) {
-  const { data, isLoading, error, refetch } = useQuery(
-    organizationBillingAggregationQueryOptions(
-      organizationId,
-      aggregationId,
-      limit,
-      offset,
-    ),
-  )
-
-  return {
-    aggregation: data,
-    isLoading,
-    error,
-    refetch,
-  }
-}
-
-/**
  * Hook to fetch credits for an organization
  *
  * @param organizationId - The organization ID to fetch credits for
@@ -2447,6 +2550,9 @@ export function useUpdateOrganizationBudget() {
         queryKey: ['organization', variables.organizationId],
       })
       await queryClient.refetchQueries({
+        queryKey: ['invoices', 'organization', variables.organizationId],
+      })
+      await queryClient.refetchQueries({
         queryKey: [
           'billing-aggregation',
           'organization',
@@ -2456,6 +2562,24 @@ export function useUpdateOrganizationBudget() {
       // Projects also carry billingLimits; refresh so project curtains clear
       await queryClient.refetchQueries({
         queryKey: ['project'],
+      })
+    },
+  })
+}
+
+/**
+ * Hook to choose whether code reviews keep running past the included credits
+ * and bill the extra, or stop at the allowance.
+ */
+export function useUpdateOrganizationReviewCredits() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (params: { organizationId: string; overage: boolean }) =>
+      sdk.forConsole.organizations.updateReviewCredits(params),
+    onSuccess: async (_, variables) => {
+      await queryClient.refetchQueries({
+        queryKey: ['organization', variables.organizationId],
       })
     },
   })
@@ -2712,6 +2836,27 @@ export function useSetPaymentMethodProvider() {
 }
 
 /**
+ * Hook to set up a mandate on a saved Indian card
+ *
+ * @returns Mutation object with mutate function
+ */
+export function useSetupPaymentMethodMandate() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: setupPaymentMethodMandate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['payment-methods', 'account'],
+      })
+      queryClient.invalidateQueries({
+        queryKey: ['payment-method'],
+      })
+    },
+  })
+}
+
+/**
  * Hook to set organization default payment method
  *
  * @returns Mutation object with mutate function
@@ -2959,7 +3104,7 @@ export function useOrganizationProjects(
   )
 
   return {
-    projects: data?.projects || [],
+    projects: data?.projects || EMPTY_PROJECTS,
     total: data?.total || 0,
     isLoading,
     error,

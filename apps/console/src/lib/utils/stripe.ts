@@ -4,7 +4,10 @@
  * Handles Stripe.js initialization and theme configuration
  */
 
-import { loadStripe, type Stripe } from '@stripe/stripe-js'
+// The pure entry loads Stripe.js when billing first asks for it; the default
+// entry injects it on import, which put it on every page.
+import type { Stripe } from '@stripe/stripe-js'
+import { loadStripe } from '@stripe/stripe-js/pure'
 import { getRuntimeConfig } from '@/lib/runtime-config'
 
 let stripePromise: Promise<Stripe | null> | null = null
@@ -32,7 +35,7 @@ export function getStripeInstance(
 /**
  * Get Stripe appearance configuration based on theme
  *
- * @param theme - Current theme ('light' | 'dark' | 'system')
+ * @param theme - Current theme ('light' | 'dark')
  * @returns Stripe appearance configuration
  */
 export function getStripeAppearance(theme: string | undefined): {
@@ -47,11 +50,7 @@ export function getStripeAppearance(theme: string | undefined): {
     borderRadius?: string
   }
 } {
-  const isDark =
-    theme === 'dark' ||
-    (theme === 'system' &&
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const isDark = !theme || theme === 'dark' || theme === 'system'
 
   if (isDark) {
     return {
@@ -179,4 +178,40 @@ export async function confirmPayment(config: {
   throw new Error(
     `Payment cannot be completed in its current state (${status ?? 'unknown'}).`,
   )
+}
+
+/**
+ * Confirm a SetupIntent for a card already saved on the customer.
+ *
+ * Used to register a mandate on an Indian card: the bank asks for an OTP once
+ * here, so later automatic payments under the mandate limit go through
+ * without one.
+ */
+export async function confirmSetup(config: {
+  clientSecret: string
+  paymentMethod: string
+}): Promise<void> {
+  const envKey = getRuntimeConfig().stripePublishableKey || undefined
+  const stripe = await getStripeInstance(
+    typeof window !== 'undefined'
+      ? ((window as Window & { __STRIPE_PUBLISHABLE_KEY__?: string })
+          .__STRIPE_PUBLISHABLE_KEY__ ?? envKey)
+      : envKey,
+  )
+  if (!stripe) throw new Error('Stripe not available')
+
+  const { error, setupIntent } = await stripe.confirmCardSetup(
+    config.clientSecret,
+    { payment_method: config.paymentMethod },
+  )
+  if (error) throw new Error(error.message ?? 'Authentication failed')
+
+  if (setupIntent?.status === 'requires_payment_method') {
+    throw new Error('Authentication was cancelled. Please try again.')
+  }
+  if (setupIntent?.status !== 'succeeded') {
+    throw new Error(
+      `Setup did not complete (status: ${setupIntent?.status ?? 'unknown'}).`,
+    )
+  }
 }

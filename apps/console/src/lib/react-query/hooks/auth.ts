@@ -150,11 +150,12 @@ import {
   sanitizeAccountPrefsForWrite,
   mergeDismissedBannerPrefs,
   clearDismissedBannerPrefs,
+  mergeExperimentsSeenAtPrefs,
   mergeAgentsDismissedProjectIdsPrefs,
-  mergePremiumGeoOverviewDismissedProjectIdsPrefs,
   USER_PREFS_KEY_FEATURE_NOTIFICATIONS,
   type UserPrefs,
 } from '@/lib/user-prefs-keys'
+import { queueAccountPrefsWrite } from '@/lib/account-prefs-queue'
 import {
   API_EXPLORER_COLUMNS_DEFAULT_LAYOUT,
   API_EXPLORER_RESPONSE_SPLIT_DEFAULT_LAYOUT,
@@ -992,6 +993,42 @@ export function useUpdateSessionInvalidation(
 }
 
 /**
+ * Hook to sign out every user in the project
+ *
+ * @param projectId - The project ID
+ */
+export function useDeleteProjectSessions(projectId: string | null | undefined) {
+  return useMutation({
+    mutationFn: async () => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+
+      return await sdk.forProject(projectId).project.deleteSessions()
+    },
+  })
+}
+
+/**
+ * Hook to force every user in the project to reset their password
+ *
+ * @param projectId - The project ID
+ */
+export function useDeleteProjectPasswords(
+  projectId: string | null | undefined,
+) {
+  return useMutation({
+    mutationFn: async () => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+
+      return await sdk.forProject(projectId).project.deletePasswords()
+    },
+  })
+}
+
+/**
  * Hook to update project mock phone numbers
  *
  * @param projectId - The project ID
@@ -1217,6 +1254,52 @@ export function useUpdateDenyCorporateEmailPolicy(
       return await projectEmailPolicyService(
         projectId,
       ).updateDenyCorporateEmailPolicy({ enabled })
+    },
+    onSuccess: () => {
+      invalidateProjectAuthQueries(queryClient, projectId)
+    },
+  })
+}
+
+/**
+ * Hook to update the deny realtime guests policy.
+ */
+export function useUpdateDenyRealtimeGuestsPolicy(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .project.updateDenyRealtimeGuestsPolicy({ enabled })
+    },
+    onSuccess: () => {
+      invalidateProjectAuthQueries(queryClient, projectId)
+    },
+  })
+}
+
+/**
+ * Hook to update the account switching (account devices) policy.
+ */
+export function useUpdateAccountDevicesPolicy(
+  projectId: string | null | undefined,
+) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (!projectId) {
+        throw new Error('Project ID is required')
+      }
+      return await sdk
+        .forProject(projectId)
+        .project.updateAccountDevicesPolicy({ enabled })
     },
     onSuccess: () => {
       invalidateProjectAuthQueries(queryClient, projectId)
@@ -1507,7 +1590,7 @@ export function useDeleteAccountPasskey() {
  */
 function diffAccountPrefs(
   previous: Record<string, unknown> | undefined,
-  next: Record<string, string | number | boolean>,
+  next: Record<string, unknown>,
 ): {
   added: Record<string, unknown>
   changed: Record<string, { from: unknown; to: unknown }>
@@ -1545,6 +1628,7 @@ function getAccountPrefsCallerStack(): string[] {
       .filter((line) => {
         if (!line) return false
         if (line.includes('updateAccountPrefs')) return false
+        if (line.includes('changeAccountPrefs')) return false
         if (line.includes('getAccountPrefsCallerStack')) return false
         if (line.includes('diffAccountPrefs')) return false
         if (line.includes('node_modules')) return false
@@ -1569,9 +1653,48 @@ function getAccountPrefsCallerStack(): string[] {
  *   in-memory singleton. Needed after optimistic cache patches (the singleton
  *   already looks like the write, so the unchanged check would skip the API).
  */
-export async function updateAccountPrefs(
+export function updateAccountPrefs(
   prefs: Record<string, unknown>,
   reason = 'unknown',
+  options?: { force?: boolean },
+): Promise<Models.User | undefined> {
+  // Captured before the queue, which would hide the caller.
+  const caller = getAccountPrefsCallerStack()
+  return queueAccountPrefsWrite(() =>
+    writeAccountPrefs(prefs, reason, caller, options),
+  )
+}
+
+/**
+ * Change account preferences against the server's latest copy. The read and
+ * the write take one turn in this tab's write queue, so no other write from
+ * this tab lands between them. Writes from other tabs and devices still can:
+ * `updatePrefs` replaces every key at once.
+ *
+ * @param change - Builds the full prefs to save from the latest prefs.
+ * @param reason - Short label for debug logs.
+ */
+export function changeAccountPrefs(
+  change: (latest: Record<string, unknown>) => Record<string, unknown>,
+  reason = 'unknown',
+  options?: { force?: boolean },
+): Promise<Models.User | undefined> {
+  const caller = getAccountPrefsCallerStack()
+  return queueAccountPrefsWrite(async (isCurrent) => {
+    const latest = (await sdk.forConsole.account.getPrefs()) as Record<
+      string,
+      unknown
+    >
+    // The sign-in may have changed while the read was pending.
+    if (!isCurrent()) return undefined
+    return writeAccountPrefs(change(latest), reason, caller, options)
+  })
+}
+
+async function writeAccountPrefs(
+  prefs: Record<string, unknown>,
+  reason: string,
+  caller: string[],
   options?: { force?: boolean },
 ): Promise<Models.User | undefined> {
   if (hasConsoleImpersonationSessionTarget()) {
@@ -1586,7 +1709,6 @@ export async function updateAccountPrefs(
     Object.keys(diff.added).length > 0 ||
     Object.keys(diff.changed).length > 0 ||
     diff.removed.length > 0
-  const caller = getAccountPrefsCallerStack()
   const force = options?.force === true
 
   if (!hasDiff && !force) {
@@ -1802,6 +1924,32 @@ export function useClearConsoleBannerDismissal() {
 }
 
 /**
+ * Record in `console.previews.seenAt` that the user opened the previews popover.
+ */
+export function useMarkExperimentsSeen() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async (seenAt: Date) => {
+      const account = getConsoleAccountFromCache(queryClient)
+
+      if (!account) {
+        throw new Error('Account data not available')
+      }
+
+      const updatedPrefs = mergeExperimentsSeenAtPrefs(account.prefs, seenAt)
+
+      return await updateAccountPrefs(updatedPrefs, 'mark-experiments-seen')
+    },
+    onSuccess: (updatedAccount) => {
+      syncConsoleAccountAfterMutation(queryClient, {
+        apiResult: updatedAccount,
+      })
+    },
+  })
+}
+
+/**
  * Persist dismissal of the project Agents landing in
  * `console.agents.dismissedProjectIds`.
  */
@@ -1824,39 +1972,6 @@ export function useDismissProjectAgentsLanding() {
       return await updateAccountPrefs(
         updatedPrefs,
         'dismiss-project-agents-landing',
-      )
-    },
-    onSuccess: (updatedAccount) => {
-      syncConsoleAccountAfterMutation(queryClient, {
-        apiResult: updatedAccount,
-      })
-    },
-  })
-}
-
-/**
- * Persist dismissal of the Premium Geo DB overview promo for a project in
- * `console.premiumGeoOverview.dismissedProjectIds`.
- */
-export function useDismissPremiumGeoOverviewPromo() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: async (projectId: string) => {
-      const account = getConsoleAccountFromCache(queryClient)
-
-      if (!account) {
-        throw new Error('Account data not available')
-      }
-
-      const updatedPrefs = mergePremiumGeoOverviewDismissedProjectIdsPrefs(
-        account.prefs,
-        projectId,
-      )
-
-      return await updateAccountPrefs(
-        updatedPrefs,
-        'dismiss-premium-geo-overview-promo',
       )
     },
     onSuccess: (updatedAccount) => {

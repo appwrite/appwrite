@@ -22,6 +22,51 @@ export const jaDatabasesDictionary: Record<string, string> = {
     'Appwrite Start。ナイジェリアの開発者向けに設計されたプラン。',
   'Appwrite Start, a plan built for Pakistani developers.':
     'Appwrite Start。パキスタンの開発者向けに設計されたプラン。',
+  'Salaam Bangladesh': 'Salaam Bangladesh',
+  'Mabuhay Philippines': 'Mabuhay Philippines',
+  'Ahlan Egypt': 'Ahlan Egypt',
+  'Jambo Kenya': 'Jambo Kenya',
+  'Xin chào Vietnam': 'Xin chào Vietnam',
+  'Salam Algeria': 'Salam Algeria',
+  'Marhaba Morocco': 'Marhaba Morocco',
+  'Ayubowan Sri Lanka': 'Ayubowan Sri Lanka',
+  'Aslema Tunisia': 'Aslema Tunisia',
+  'Salom Uzbekistan': 'Salom Uzbekistan',
+  'Oli otya, Uganda': 'Oli otya, Uganda',
+  'Akwaaba Ghana': 'Akwaaba Ghana',
+  'Suostei Cambodia': 'Suostei Cambodia',
+  'Selam Ethiopia': 'Selam Ethiopia',
+  'Karibu Tanzania': 'Karibu Tanzania',
+  'Appwrite Start, a plan built for Bangladeshi developers.':
+    'Appwrite Start。バングラデシュの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Filipino developers.':
+    'Appwrite Start。フィリピンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Egyptian developers.':
+    'Appwrite Start。エジプトの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Kenyan developers.':
+    'Appwrite Start。ケニアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Vietnamese developers.':
+    'Appwrite Start。ベトナムの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Algerian developers.':
+    'Appwrite Start。アルジェリアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Moroccan developers.':
+    'Appwrite Start。モロッコの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Sri Lankan developers.':
+    'Appwrite Start。スリランカの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Tunisian developers.':
+    'Appwrite Start。チュニジアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Uzbek developers.':
+    'Appwrite Start。ウズベキスタンの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ugandan developers.':
+    'Appwrite Start。ウガンダの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ghanaian developers.':
+    'Appwrite Start。ガーナの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Cambodian developers.':
+    'Appwrite Start。カンボジアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Ethiopian developers.':
+    'Appwrite Start。エチオピアの開発者向けに設計されたプラン。',
+  'Appwrite Start, a plan built for Tanzanian developers.':
+    'Appwrite Start。タンザニアの開発者向けに設計されたプラン。',
   'New': '新規',
   'PostgreSQL announcement banner': 'PostgreSQL お知らせバナー',
   'Read more': '詳しく見る',
@@ -106,6 +151,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Backup policies have been created': 'バックアップポリシーを作成しました',
   'Backup policies': 'バックアップポリシー',
   'backup policies': 'バックアップポリシー',
+  'backup policy': 'バックアップポリシー',
   'Backup policy has been deleted': 'バックアップポリシーを削除しました',
   'Backups already taken by this policy are kept until their retention expires.': 'このポリシーで既に取得されたバックアップは、保持期間が満了するまで保持されます。',
   'backup selected': 'バックアップを選択',
@@ -886,7 +932,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'One Relation column within this table': 'このテーブル内の 1 つのリレーション列',
   'One Relation column within this table and another within the related table': 'このテーブル内の 1 つのリレーション列と、関連テーブル内の別のリレーション列',
   'One-way relationship': '一方向リレーション',
-  'Only applicable to string and varchar columns': 'string 列と varchar 列にのみ適用可能',
+  'Only applicable to string, varchar and text columns': 'string 列と varchar 列にのみ適用可能',
   'Only CSV files can be imported': 'インポートできるのは CSV ファイルのみです',
   'only if they have collection permissions': 'コレクション権限を持っている場合のみ',
   'only if they have table permissions': 'テーブル権限を持っている場合のみ',
@@ -1294,6 +1340,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   "You don't have permission to perform this action.": 'この操作を実行する権限がありません。',
   'You have reached the maximum self-serve replica count. Contact sales if you need a custom high availability configuration.': 'セルフサービスのレプリカ数の上限に達しました。カスタムの高可用性構成が必要な場合は営業にお問い合わせください。',
   'Your plan only supports the daily preset policy. Upgrade to create custom policies.': 'お使いのプランは毎日のプリセットポリシーのみサポートしています。カスタムポリシーを作成するにはアップグレードしてください。',
+  'Your plan includes the daily backup policy. Custom schedules and retention are available on Enterprise.': 'お使いのプランには毎日のバックアップポリシーが含まれています。カスタムのスケジュールと保持期間は Enterprise プランでご利用いただけます。',
   // Column drawer (tablesdb)
   'Key is required': 'キーは必須です',
   'Column with this key already exists': 'このキーの列は既に存在します',
@@ -1521,8 +1568,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database is pausing': 'データベースを一時停止しています',
   'Database is resuming': 'データベースを再開しています',
   'Database is deleting': 'データベースを削除しています',
-  'A database upgrade is in progress. Some operations may be temporarily unavailable.':
-    'データベースのアップグレード進行中です。一部の操作は一時的に利用できない場合があります。',
   'A database migration is in progress. Some operations may be temporarily unavailable.':
     'データベースの移行進行中です。一部の操作は一時的に利用できない場合があります。',
   'Starting dedicated migration': '専用コンピュートへの移行を開始しています',
@@ -2173,4 +2218,58 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Keep this database safe': 'このデータベースを安全に保つ',
   'Back up on a schedule, keep copies for as long as you need, and restore any of them when something goes wrong.':
     'スケジュールに沿ってバックアップし、必要な期間だけコピーを保持して、問題が起きたときにはいつでも復元できます。',
+  'This database runs the latest supported version.':
+    'このデータベースはサポートされている最新バージョンで稼働しています。',
+  'Upgrade to {version}':
+    '{version} にアップグレード',
+  'Upgrade to {version} started':
+    '{version} へのアップグレードを開始しました',
+  'Failed to start the upgrade':
+    'アップグレードを開始できませんでした',
+  'A version upgrade is in progress. Your database stays online while it runs.':
+    'バージョンのアップグレードを実行中です。実行中もデータベースはオンラインのままです。',
+  'Upgrade to a newer {engine} version. Upgrades run online while your database keeps serving traffic. Downgrades are not supported.':
+    '{engine} の新しいバージョンにアップグレードします。アップグレードはオンラインで実行され、データベースはトラフィックを処理し続けます。ダウングレードはできません。',
+  'A new instance is created on the target version and your data is copied over while the database stays online. Traffic switches over once it has caught up.':
+    '対象バージョンで新しいインスタンスが作成され、データベースがオンラインのままデータがコピーされます。同期が完了するとトラフィックが切り替わります。',
+  'At cutover, writes pause for a moment and open connections are closed, so your app needs to reconnect.':
+    '切り替え時に書き込みが一時的に停止し、開いている接続は閉じられるため、アプリの再接続が必要です。',
+  'Check that your installed extensions support the target version.':
+    'インストール済みの拡張機能が対象バージョンに対応しているか確認してください。',
+  'You cannot downgrade afterwards.':
+    'アップグレード後にダウングレードすることはできません。',
+  'Database safeguards':
+    'データベースの保護',
+  'This database is not fully protected':
+    'このデータベースは十分に保護されていません',
+  'No read replicas, so a primary failure takes it offline.':
+    '読み取りレプリカがないため、プライマリに障害が起きるとオフラインになります。',
+  'Point-in-time recovery is off.':
+    'ポイントインタイムリカバリが無効です。',
+  'No scheduled backups.':
+    'スケジュールされたバックアップがありません。',
+  'Add replicas':
+    'レプリカを追加',
+  'Add daily backup':
+    '日次バックアップを追加',
+  'Add read replicas':
+    '読み取りレプリカの追加',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'レプリカは、このデータベースのコピーを別のノードに保持します。プライマリに障害が起きるとレプリカが引き継ぎ、読み取りトラフィックも処理します。',
+  'Price per replica':
+    'レプリカあたりの料金',
+  'Additional cost':
+    '追加料金',
+  'Enable point-in-time recovery':
+    'ポイントインタイムリカバリの有効化',
+  'Add a daily backup policy':
+    '日次バックアップポリシーの追加',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'このデータベースを毎日 02:00 UTC にバックアップし、各バックアップを 7 日間保持します。',
+  'Daily backup policy created':
+    '日次バックアップポリシーを作成しました',
+  'Some dedicated databases are not fully protected':
+    '一部の専用データベースが十分に保護されていません',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
 }

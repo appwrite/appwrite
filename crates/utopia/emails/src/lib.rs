@@ -1,0 +1,76 @@
+//! Email addresses (parsed, validated, canonicalized per mail [`Provider`]), optional embedded
+//! free/disposable domain lists (`lists` feature), request validators (`service` feature), and
+//! async outgoing [`Mail`] delivery with mandatory [`Unsubscribe`] enforcement over pluggable
+//! [`Transport`] backends (`mail` feature).
+//!
+//! ## Naming
+//!
+//! - [`Email`] — a parsed email address (`local@domain`).
+//! - [`Provider`] — a mailbox provider (`Gmail`, `Outlook`, `Yahoo`, …) for canonicalization.
+//! - [`Mail`] *(feature `mail`)* — an outgoing email message (`from`, `to`, `subject`, `html`, `attachments`, `headers`).
+//! - [`Transport`] *(feature `mail`)* — an email delivery backend (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `MockTransport`).
+//! - [`Mailer`] *(feature `mail`)* — pairs a [`Transport`] with an [`Unsubscribe`] policy so unsubscribe rules are enforced before any transport is called.
+//!
+//! ## Cargo features
+//!
+//! - `lists` *(default)* — embeds compile-time hash tables (`build.rs`) for free and disposable domains (`Lists`, `DomainList`). Disable via `default-features = false` when you only need parsing or sending.
+//! - `service` — enables `Address` (parsed domain via `utopia-domains`) and `utopia-validators` request validators (implies `lists`), used by Rust services and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
+//! - `mail` — enables [`Mail`], [`Mailer`], [`Transport`], [`Unsubscribe`] / [`OneClickPolicy`], and the built-in transports (`SmtpTransport`, `ResendTransport`, `MailgunTransport`, `SendGridTransport`, `MockTransport`).
+//! - `telemetry` — records OpenTelemetry `messaging.send` counters in [`Mailer`] (implies `mail`).
+
+#![warn(missing_docs)]
+
+mod canonicals;
+mod email;
+mod error;
+#[cfg(feature = "lists")]
+mod lists;
+
+pub use canonicals::{Canonical, PROVIDERS, Provider};
+pub use email::{DOMAIN_MAX_LENGTH, Email, LOCAL_MAX_LENGTH};
+pub use error::Error;
+#[cfg(feature = "lists")]
+pub use lists::{DomainList, Lists};
+
+// Address parsing and the email validators as Rust values (`service`), for Appwrite's Rust services
+// and the PHP extension's `Utopia\Emails\Validator\*` (`emails-validators`).
+#[cfg(feature = "service")]
+mod address;
+#[cfg(feature = "service")]
+mod validator;
+#[cfg(feature = "service")]
+pub use address::{Address, Format};
+#[cfg(feature = "service")]
+pub use validator::{EmailCorporate, EmailDomain, EmailLocal, EmailNotDisposable, EmailValidator};
+
+// Outgoing mail sending, unsubscribe enforcement, and delivery transports (`mail`).
+#[cfg(feature = "mail")]
+pub mod mail;
+#[cfg(feature = "mail")]
+pub mod mailer;
+#[cfg(feature = "mail")]
+pub mod transports;
+#[cfg(feature = "mail")]
+pub mod unsubscribe;
+
+#[cfg(feature = "mail")]
+pub use crate::mail::{Attachment, Mail, Recipient, ValidationError, format_address, html_to_text};
+#[cfg(feature = "mail")]
+pub use crate::mailer::{
+    DeliveryFailure, DeliveryStatus, Mailer, RecipientOutcome, SendError, SendOutcome, Transport, TransportError,
+};
+#[cfg(feature = "mail")]
+pub use crate::transports::{
+    MailgunConfig, MailgunTransport, MockTransport, ResendConfig, ResendTransport, SendGridConfig, SendGridTransport,
+    SmtpConfig, SmtpTransport, parse_smtp_hosts,
+};
+#[cfg(feature = "mail")]
+pub use crate::unsubscribe::{
+    Classification, ConditionalUnsubscribe, NoUnsubscribe, OneClickConfig, OneClickPolicy, TemplateClassifier,
+    Unsubscribe, UnsubscribeError,
+};
+
+/// The README, compiled and run with the doctests when both `lists` and `mail` are active.
+#[cfg(all(doctest, feature = "lists", feature = "mail"))]
+#[doc = include_str!("../README.md")]
+pub struct ReadMe;

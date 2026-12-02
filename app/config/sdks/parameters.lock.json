@@ -243,7 +243,23 @@
             "userId",
             "secret"
         ],
-        "avatars.deletePhoto": [],
+        "avatars.deletePhoto": [
+            "userId"
+        ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
+        ],
+        "avatars.deleteTeamPhoto": [
+            "teamId"
+        ],
         "avatars.getBrowser": [
             "code",
             "width",
@@ -315,7 +331,8 @@
             "output"
         ],
         "avatars.updatePhoto": [
-            "file"
+            "file",
+            "userId"
         ],
         "databases.createDocument": [
             "databaseId",
@@ -878,6 +895,128 @@
             "data",
             "permissions",
             "transactionId"
+        ],
+        "videos.create": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "permissions"
+        ],
+        "videos.createCaption": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
+        "videos.delete": [
+            "videoId"
+        ],
+        "videos.deleteCaption": [
+            "videoId",
+            "captionId"
+        ],
+        "videos.deleteRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.get": [
+            "videoId"
+        ],
+        "videos.getCaptionManifest": [
+            "videoId",
+            "output",
+            "captionId"
+        ],
+        "videos.getCaptionSegment": [
+            "videoId",
+            "output",
+            "captionId",
+            "segmentId"
+        ],
+        "videos.getCmafDashManifest": [
+            "videoId"
+        ],
+        "videos.getCmafHlsManifest": [
+            "videoId"
+        ],
+        "videos.getCmafStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getDashManifest": [
+            "videoId"
+        ],
+        "videos.getHlsManifest": [
+            "videoId"
+        ],
+        "videos.getRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.getSegment": [
+            "videoId",
+            "output",
+            "renditionId",
+            "segmentId"
+        ],
+        "videos.getStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getThumbnail": [
+            "videoId",
+            "thumbnailId",
+            "width",
+            "height",
+            "output"
+        ],
+        "videos.getTimeline": [
+            "videoId"
+        ],
+        "videos.list": [
+            "queries",
+            "total"
+        ],
+        "videos.listCaptions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.listCodecs": [],
+        "videos.listRenditions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.update": [
+            "videoId",
+            "name",
+            "permissions"
+        ],
+        "videos.updateCaption": [
+            "videoId",
+            "captionId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
+        "account.createDevice": [],
+        "account.getDevice": [
+            "deviceId"
+        ],
+        "account.updateDeviceSession": [
+            "deviceId",
+            "sessionId"
+        ],
+        "account.deleteDevice": [
+            "deviceId"
         ]
     },
     "console": {
@@ -1140,7 +1279,34 @@
             "queries",
             "total"
         ],
-        "avatars.deletePhoto": [],
+        "alerts.get": [
+            "alertId"
+        ],
+        "alerts.list": [
+            "queries",
+            "total"
+        ],
+        "alerts.update": [
+            "alertId",
+            "acknowledged"
+        ],
+        "avatars.deletePhoto": [
+            "userId"
+        ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
+        ],
+        "avatars.deleteTeamPhoto": [
+            "teamId"
+        ],
         "avatars.getBrowser": [
             "code",
             "width",
@@ -1212,7 +1378,8 @@
             "output"
         ],
         "avatars.updatePhoto": [
-            "file"
+            "file",
+            "userId"
         ],
         "console.getEmailTemplate": [
             "templateId",
@@ -2021,7 +2188,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "interval",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -2165,7 +2335,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "interval",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -2243,6 +2416,23 @@
             "qos",
             "expiry"
         ],
+        "messaging.createBirdEmailProvider": [
+            "providerId",
+            "name",
+            "apiKey",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail",
+            "enabled"
+        ],
+        "messaging.createBirdSMSProvider": [
+            "providerId",
+            "name",
+            "from",
+            "apiKey",
+            "enabled"
+        ],
         "messaging.createEmail": [
             "messageId",
             "subject",
@@ -2312,7 +2502,8 @@
             "contentAvailable",
             "critical",
             "priority",
-            "channelId"
+            "channelId",
+            "mutableContent"
         ],
         "messaging.createResendProvider": [
             "providerId",
@@ -2520,6 +2711,23 @@
             "qos",
             "expiry"
         ],
+        "messaging.updateBirdEmailProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail"
+        ],
+        "messaging.updateBirdSMSProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateEmail": [
             "messageId",
             "topics",
@@ -2589,7 +2797,8 @@
             "contentAvailable",
             "critical",
             "priority",
-            "channelId"
+            "channelId",
+            "mutableContent"
         ],
         "messaging.updateResendProvider": [
             "providerId",
@@ -2822,6 +3031,38 @@
         "migrations.retry": [
             "migrationId"
         ],
+        "monitors.createUsageMonitor": [
+            "monitorId",
+            "name",
+            "rules",
+            "window",
+            "cooldown",
+            "enabled",
+            "notify",
+            "severity",
+            "escalationId"
+        ],
+        "monitors.delete": [
+            "monitorId"
+        ],
+        "monitors.get": [
+            "monitorId"
+        ],
+        "monitors.list": [
+            "queries",
+            "total"
+        ],
+        "monitors.updateUsageMonitor": [
+            "monitorId",
+            "name",
+            "rules",
+            "window",
+            "cooldown",
+            "enabled",
+            "notify",
+            "severity",
+            "escalationId"
+        ],
         "notifications.list": [
             "queries",
             "total"
@@ -2834,6 +3075,12 @@
             "projectId",
             "scopes",
             "duration"
+        ],
+        "organization.createEscalation": [
+            "escalationId",
+            "name",
+            "steps",
+            "repeat"
         ],
         "organization.createProject": [
             "projectId",
@@ -2848,12 +3095,26 @@
             "expire",
             "description"
         ],
+        "organization.createProjectTransfer": [
+            "projectId",
+            "recipientId",
+            "expire"
+        ],
+        "organization.deleteEscalation": [
+            "escalationId"
+        ],
         "organization.deleteProject": [
             "projectId"
         ],
         "organization.deleteProjectKey": [
             "projectId",
             "keyId"
+        ],
+        "organization.deleteProjectTransfer": [
+            "transferId"
+        ],
+        "organization.getEscalation": [
+            "escalationId"
         ],
         "organization.getProject": [
             "projectId"
@@ -2862,7 +3123,20 @@
             "projectId",
             "keyId"
         ],
+        "organization.getProjectTransfer": [
+            "transferId",
+            "secret"
+        ],
+        "organization.listEscalations": [
+            "queries",
+            "total"
+        ],
         "organization.listProjectKeys": [
+            "projectId",
+            "queries",
+            "total"
+        ],
+        "organization.listProjectTransfers": [
             "projectId",
             "queries",
             "total"
@@ -2871,6 +3145,12 @@
             "queries",
             "search",
             "total"
+        ],
+        "organization.updateEscalation": [
+            "escalationId",
+            "name",
+            "steps",
+            "repeat"
         ],
         "organization.updateProject": [
             "projectId",
@@ -2883,6 +3163,11 @@
             "scopes",
             "expire",
             "description"
+        ],
+        "organization.updateProjectTransferStatus": [
+            "transferId",
+            "secret",
+            "name"
         ],
         "ping.get": [],
         "presences.delete": [
@@ -2952,6 +3237,15 @@
             "secret",
             "description"
         ],
+        "project.createVideoProfile": [
+            "profileId",
+            "name",
+            "videoBitRate",
+            "audioBitRate",
+            "width",
+            "height",
+            "codec"
+        ],
         "project.createWebPlatform": [
             "platformId",
             "name",
@@ -2969,11 +3263,16 @@
         "project.deleteMockPhone": [
             "number"
         ],
+        "project.deletePasswords": [],
         "project.deletePlatform": [
             "platformId"
         ],
+        "project.deleteSessions": [],
         "project.deleteVariable": [
             "variableId"
+        ],
+        "project.deleteVideoProfile": [
+            "profileId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -2995,8 +3294,12 @@
         "project.getPolicy": [
             "policyId"
         ],
+        "project.getPrefs": [],
         "project.getVariable": [
             "variableId"
+        ],
+        "project.getVideoProfile": [
+            "profileId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -3026,6 +3329,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProfiles": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -3051,6 +3358,9 @@
             "enabled"
         ],
         "project.updateDenyFreeEmailPolicy": [
+            "enabled"
+        ],
+        "project.updateDenyRealtimeGuestsPolicy": [
             "enabled"
         ],
         "project.updateEmailTemplate": [
@@ -3115,6 +3425,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Atlassian": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Auth0": [
             "clientId",
             "clientSecret",
@@ -3133,6 +3448,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Bird": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Bitbucket": [
             "key",
             "secret",
@@ -3146,6 +3466,12 @@
         "project.updateOAuth2Box": [
             "clientId",
             "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Clerk": [
+            "clientId",
+            "clientSecret",
+            "endpoint",
             "enabled"
         ],
         "project.updateOAuth2Cloudflare": [
@@ -3220,6 +3546,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Instagram": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Kakao": [
             "clientId",
             "clientSecret",
@@ -3238,6 +3569,16 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Line": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Linear": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Linkedin": [
             "clientId",
             "primaryClientSecret",
@@ -3249,6 +3590,16 @@
             "tenant",
             "enabled",
             "prompt"
+        ],
+        "project.updateOAuth2Naver": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Netlify": [
+            "clientId",
+            "clientSecret",
+            "enabled"
         ],
         "project.updateOAuth2Notion": [
             "oauthClientId",
@@ -3274,6 +3625,11 @@
             "enabled",
             "prompt"
         ],
+        "project.updateOAuth2Patreon": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Paypal": [
             "clientId",
             "secretKey",
@@ -3289,7 +3645,22 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Railway": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Reddit": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Resend": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Roblox": [
             "clientId",
             "clientSecret",
             "enabled"
@@ -3310,9 +3681,19 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Strava": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Stripe": [
             "clientId",
             "apiSecretKey",
+            "enabled"
+        ],
+        "project.updateOAuth2Supabase": [
+            "clientId",
+            "clientSecret",
             "enabled"
         ],
         "project.updateOAuth2TikTok": [
@@ -3335,12 +3716,37 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Vercel": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2VK": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Webflow": [
             "clientId",
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Vipps": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2VippsSandbox": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2WordPress": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2WorkOS": [
             "clientId",
             "clientSecret",
             "enabled"
@@ -3401,6 +3807,9 @@
             "number",
             "symbols"
         ],
+        "project.updatePrefs": [
+            "prefs"
+        ],
         "project.updateProtocol": [
             "protocolId",
             "enabled"
@@ -3442,6 +3851,14 @@
             "value",
             "secret",
             "description"
+        ],
+        "project.updateVideoProfile": [
+            "profileId",
+            "name",
+            "videoBitRate",
+            "audioBitRate",
+            "width",
+            "height"
         ],
         "project.updateWebPlatform": [
             "platformId",
@@ -3513,8 +3930,76 @@
             "queries",
             "total"
         ],
+        "proxy.updateFunctionRule": [
+            "ruleId",
+            "functionId",
+            "branch"
+        ],
+        "proxy.updateRedirectRule": [
+            "ruleId",
+            "url",
+            "statusCode",
+            "resourceId",
+            "resourceType"
+        ],
         "proxy.updateRuleStatus": [
             "ruleId"
+        ],
+        "proxy.updateSiteRule": [
+            "ruleId",
+            "siteId",
+            "branch"
+        ],
+        "reviews.createRepository": [
+            "installationId",
+            "providerRepositoryId",
+            "strength"
+        ],
+        "reviews.deleteLearning": [
+            "learningId"
+        ],
+        "reviews.deleteRepository": [
+            "repositoryId"
+        ],
+        "reviews.get": [
+            "reviewId"
+        ],
+        "reviews.getSummary": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.list": [
+            "queries",
+            "total"
+        ],
+        "reviews.listAuthors": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.listCategories": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.listEvents": [
+            "reviewId",
+            "queries",
+            "total"
+        ],
+        "reviews.listLearnings": [
+            "queries",
+            "total"
+        ],
+        "reviews.listRepositories": [
+            "queries",
+            "total"
+        ],
+        "reviews.updateInstallation": [
+            "installationId",
+            "newRepositories"
+        ],
+        "reviews.updateRepositoryStrength": [
+            "repositoryId",
+            "strength"
         ],
         "sites.create": [
             "siteId",
@@ -3541,7 +4026,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "scopes",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "sites.createDeployment": [
             "siteId",
@@ -3677,7 +4165,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "scopes",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "sites.updateDeploymentStatus": [
             "siteId",
@@ -4720,6 +5211,9 @@
             "success",
             "failure"
         ],
+        "vcs.createInstallation": [
+            "installationId"
+        ],
         "vcs.createOriginInstallation": [
             "success",
             "failure"
@@ -4755,7 +5249,8 @@
         "vcs.listInstallations": [
             "queries",
             "search",
-            "total"
+            "total",
+            "shared"
         ],
         "vcs.listNamespaces": [
             "installationId",
@@ -4965,6 +5460,122 @@
             "documents",
             "transactionId"
         ],
+        "videos.create": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "permissions"
+        ],
+        "videos.createCaption": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
+        "videos.createRendition": [
+            "videoId",
+            "profileId",
+            "output"
+        ],
+        "videos.delete": [
+            "videoId"
+        ],
+        "videos.deleteCaption": [
+            "videoId",
+            "captionId"
+        ],
+        "videos.deleteRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.get": [
+            "videoId"
+        ],
+        "videos.getCaptionManifest": [
+            "videoId",
+            "output",
+            "captionId"
+        ],
+        "videos.getCaptionSegment": [
+            "videoId",
+            "output",
+            "captionId",
+            "segmentId"
+        ],
+        "videos.getCmafDashManifest": [
+            "videoId"
+        ],
+        "videos.getCmafHlsManifest": [
+            "videoId"
+        ],
+        "videos.getCmafStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getDashManifest": [
+            "videoId"
+        ],
+        "videos.getHlsManifest": [
+            "videoId"
+        ],
+        "videos.getRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.getSegment": [
+            "videoId",
+            "output",
+            "renditionId",
+            "segmentId"
+        ],
+        "videos.getStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getThumbnail": [
+            "videoId",
+            "thumbnailId",
+            "width",
+            "height",
+            "output"
+        ],
+        "videos.getTimeline": [
+            "videoId"
+        ],
+        "videos.list": [
+            "queries",
+            "total"
+        ],
+        "videos.listCaptions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.listCodecs": [],
+        "videos.listRenditions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.update": [
+            "videoId",
+            "name",
+            "permissions"
+        ],
+        "videos.updateCaption": [
+            "videoId",
+            "captionId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
         "webhooks.create": [
             "webhookId",
             "url",
@@ -5001,6 +5612,20 @@
         "webhooks.updateSecret": [
             "webhookId",
             "secret"
+        ],
+        "account.createDevice": [],
+        "account.getDevice": [
+            "deviceId"
+        ],
+        "account.updateDeviceSession": [
+            "deviceId",
+            "sessionId"
+        ],
+        "account.deleteDevice": [
+            "deviceId"
+        ],
+        "project.updateAccountDevicesPolicy": [
+            "enabled"
         ]
     },
     "server": {
@@ -5247,7 +5872,34 @@
             "queries",
             "total"
         ],
-        "avatars.deletePhoto": [],
+        "alerts.get": [
+            "alertId"
+        ],
+        "alerts.list": [
+            "queries",
+            "total"
+        ],
+        "alerts.update": [
+            "alertId",
+            "acknowledged"
+        ],
+        "avatars.deletePhoto": [
+            "userId"
+        ],
+        "avatars.getTeamPhoto": [
+            "teamId",
+            "width",
+            "height",
+            "quality",
+            "output"
+        ],
+        "avatars.updateTeamPhoto": [
+            "teamId",
+            "file"
+        ],
+        "avatars.deleteTeamPhoto": [
+            "teamId"
+        ],
         "avatars.getBrowser": [
             "code",
             "width",
@@ -5319,7 +5971,8 @@
             "output"
         ],
         "avatars.updatePhoto": [
-            "file"
+            "file",
+            "userId"
         ],
         "databases.create": [
             "databaseId",
@@ -6114,7 +6767,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "interval",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "functions.createDeployment": [
             "functionId",
@@ -6248,7 +6904,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "interval",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "functions.updateDeploymentStatus": [
             "functionId",
@@ -6326,6 +6985,23 @@
             "qos",
             "expiry"
         ],
+        "messaging.createBirdEmailProvider": [
+            "providerId",
+            "name",
+            "apiKey",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail",
+            "enabled"
+        ],
+        "messaging.createBirdSMSProvider": [
+            "providerId",
+            "name",
+            "from",
+            "apiKey",
+            "enabled"
+        ],
         "messaging.createEmail": [
             "messageId",
             "subject",
@@ -6395,7 +7071,8 @@
             "contentAvailable",
             "critical",
             "priority",
-            "channelId"
+            "channelId",
+            "mutableContent"
         ],
         "messaging.createResendProvider": [
             "providerId",
@@ -6603,6 +7280,23 @@
             "qos",
             "expiry"
         ],
+        "messaging.updateBirdEmailProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "fromName",
+            "fromEmail",
+            "replyToName",
+            "replyToEmail"
+        ],
+        "messaging.updateBirdSMSProvider": [
+            "providerId",
+            "name",
+            "enabled",
+            "apiKey",
+            "from"
+        ],
         "messaging.updateEmail": [
             "messageId",
             "topics",
@@ -6672,7 +7366,8 @@
             "contentAvailable",
             "critical",
             "priority",
-            "channelId"
+            "channelId",
+            "mutableContent"
         ],
         "messaging.updateResendProvider": [
             "providerId",
@@ -6905,15 +7600,56 @@
         "migrations.retry": [
             "migrationId"
         ],
+        "monitors.createUsageMonitor": [
+            "monitorId",
+            "name",
+            "rules",
+            "window",
+            "cooldown",
+            "enabled",
+            "notify",
+            "severity",
+            "escalationId"
+        ],
+        "monitors.delete": [
+            "monitorId"
+        ],
+        "monitors.get": [
+            "monitorId"
+        ],
+        "monitors.list": [
+            "queries",
+            "total"
+        ],
+        "monitors.updateUsageMonitor": [
+            "monitorId",
+            "name",
+            "rules",
+            "window",
+            "cooldown",
+            "enabled",
+            "notify",
+            "severity",
+            "escalationId"
+        ],
         "organization.createEphemeralProjectKey": [
             "projectId",
             "scopes",
             "duration"
         ],
+        "organization.createEscalation": [
+            "escalationId",
+            "name",
+            "steps",
+            "repeat"
+        ],
         "organization.createProject": [
             "projectId",
             "name",
             "region"
+        ],
+        "organization.deleteEscalation": [
+            "escalationId"
         ],
         "organization.deleteProject": [
             "projectId"
@@ -6922,12 +7658,19 @@
             "projectId",
             "keyId"
         ],
+        "organization.getEscalation": [
+            "escalationId"
+        ],
         "organization.getProject": [
             "projectId"
         ],
         "organization.getProjectKey": [
             "projectId",
             "keyId"
+        ],
+        "organization.listEscalations": [
+            "queries",
+            "total"
         ],
         "organization.listProjectKeys": [
             "projectId",
@@ -6938,6 +7681,12 @@
             "queries",
             "search",
             "total"
+        ],
+        "organization.updateEscalation": [
+            "escalationId",
+            "name",
+            "steps",
+            "repeat"
         ],
         "organization.updateProject": [
             "projectId",
@@ -7014,6 +7763,15 @@
             "secret",
             "description"
         ],
+        "project.createVideoProfile": [
+            "profileId",
+            "name",
+            "videoBitRate",
+            "audioBitRate",
+            "width",
+            "height",
+            "codec"
+        ],
         "project.createWebPlatform": [
             "platformId",
             "name",
@@ -7031,11 +7789,16 @@
         "project.deleteMockPhone": [
             "number"
         ],
+        "project.deletePasswords": [],
         "project.deletePlatform": [
             "platformId"
         ],
+        "project.deleteSessions": [],
         "project.deleteVariable": [
             "variableId"
+        ],
+        "project.deleteVideoProfile": [
+            "profileId"
         ],
         "project.get": [],
         "project.getEmailTemplate": [
@@ -7057,8 +7820,12 @@
         "project.getPolicy": [
             "policyId"
         ],
+        "project.getPrefs": [],
         "project.getVariable": [
             "variableId"
+        ],
+        "project.getVideoProfile": [
+            "profileId"
         ],
         "project.listEmailTemplates": [
             "queries",
@@ -7088,6 +7855,10 @@
             "queries",
             "total"
         ],
+        "project.listVideoProfiles": [
+            "queries",
+            "total"
+        ],
         "project.updateAndroidPlatform": [
             "platformId",
             "name",
@@ -7113,6 +7884,9 @@
             "enabled"
         ],
         "project.updateDenyFreeEmailPolicy": [
+            "enabled"
+        ],
+        "project.updateDenyRealtimeGuestsPolicy": [
             "enabled"
         ],
         "project.updateEmailTemplate": [
@@ -7177,6 +7951,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Atlassian": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Auth0": [
             "clientId",
             "clientSecret",
@@ -7195,6 +7974,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Bird": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Bitbucket": [
             "key",
             "secret",
@@ -7208,6 +7992,12 @@
         "project.updateOAuth2Box": [
             "clientId",
             "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Clerk": [
+            "clientId",
+            "clientSecret",
+            "endpoint",
             "enabled"
         ],
         "project.updateOAuth2Cloudflare": [
@@ -7282,6 +8072,11 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Instagram": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Kakao": [
             "clientId",
             "clientSecret",
@@ -7300,6 +8095,16 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Line": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Linear": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Linkedin": [
             "clientId",
             "primaryClientSecret",
@@ -7311,6 +8116,16 @@
             "tenant",
             "enabled",
             "prompt"
+        ],
+        "project.updateOAuth2Naver": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Netlify": [
+            "clientId",
+            "clientSecret",
+            "enabled"
         ],
         "project.updateOAuth2Notion": [
             "oauthClientId",
@@ -7336,6 +8151,11 @@
             "enabled",
             "prompt"
         ],
+        "project.updateOAuth2Patreon": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Paypal": [
             "clientId",
             "secretKey",
@@ -7351,7 +8171,22 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Railway": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Reddit": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Resend": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2Roblox": [
             "clientId",
             "clientSecret",
             "enabled"
@@ -7372,9 +8207,19 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Strava": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Stripe": [
             "clientId",
             "apiSecretKey",
+            "enabled"
+        ],
+        "project.updateOAuth2Supabase": [
+            "clientId",
+            "clientSecret",
             "enabled"
         ],
         "project.updateOAuth2TikTok": [
@@ -7397,12 +8242,37 @@
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Vercel": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2VK": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2Webflow": [
             "clientId",
             "clientSecret",
             "enabled"
         ],
+        "project.updateOAuth2Vipps": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2VippsSandbox": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
         "project.updateOAuth2WordPress": [
+            "clientId",
+            "clientSecret",
+            "enabled"
+        ],
+        "project.updateOAuth2WorkOS": [
             "clientId",
             "clientSecret",
             "enabled"
@@ -7463,6 +8333,9 @@
             "number",
             "symbols"
         ],
+        "project.updatePrefs": [
+            "prefs"
+        ],
         "project.updateProtocol": [
             "protocolId",
             "enabled"
@@ -7505,6 +8378,14 @@
             "secret",
             "description"
         ],
+        "project.updateVideoProfile": [
+            "profileId",
+            "name",
+            "videoBitRate",
+            "audioBitRate",
+            "width",
+            "height"
+        ],
         "project.updateWebPlatform": [
             "platformId",
             "name",
@@ -7545,8 +8426,76 @@
             "queries",
             "total"
         ],
+        "proxy.updateFunctionRule": [
+            "ruleId",
+            "functionId",
+            "branch"
+        ],
+        "proxy.updateRedirectRule": [
+            "ruleId",
+            "url",
+            "statusCode",
+            "resourceId",
+            "resourceType"
+        ],
         "proxy.updateRuleStatus": [
             "ruleId"
+        ],
+        "proxy.updateSiteRule": [
+            "ruleId",
+            "siteId",
+            "branch"
+        ],
+        "reviews.createRepository": [
+            "installationId",
+            "providerRepositoryId",
+            "strength"
+        ],
+        "reviews.deleteLearning": [
+            "learningId"
+        ],
+        "reviews.deleteRepository": [
+            "repositoryId"
+        ],
+        "reviews.get": [
+            "reviewId"
+        ],
+        "reviews.getSummary": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.list": [
+            "queries",
+            "total"
+        ],
+        "reviews.listAuthors": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.listCategories": [
+            "range",
+            "repositoryId"
+        ],
+        "reviews.listEvents": [
+            "reviewId",
+            "queries",
+            "total"
+        ],
+        "reviews.listLearnings": [
+            "queries",
+            "total"
+        ],
+        "reviews.listRepositories": [
+            "queries",
+            "total"
+        ],
+        "reviews.updateInstallation": [
+            "installationId",
+            "newRepositories"
+        ],
+        "reviews.updateRepositoryStrength": [
+            "repositoryId",
+            "strength"
         ],
         "sites.create": [
             "siteId",
@@ -7573,7 +8522,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "scopes",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "sites.createDeployment": [
             "siteId",
@@ -7699,7 +8651,10 @@
             "runtimeSpecification",
             "deploymentRetention",
             "scopes",
-            "description"
+            "description",
+            "providerComments",
+            "providerDeployments",
+            "providerStatuses"
         ],
         "sites.updateDeploymentStatus": [
             "siteId",
@@ -8905,6 +9860,122 @@
             "documents",
             "transactionId"
         ],
+        "videos.create": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "permissions"
+        ],
+        "videos.createCaption": [
+            "videoId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
+        "videos.createRendition": [
+            "videoId",
+            "profileId",
+            "output"
+        ],
+        "videos.delete": [
+            "videoId"
+        ],
+        "videos.deleteCaption": [
+            "videoId",
+            "captionId"
+        ],
+        "videos.deleteRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.get": [
+            "videoId"
+        ],
+        "videos.getCaptionManifest": [
+            "videoId",
+            "output",
+            "captionId"
+        ],
+        "videos.getCaptionSegment": [
+            "videoId",
+            "output",
+            "captionId",
+            "segmentId"
+        ],
+        "videos.getCmafDashManifest": [
+            "videoId"
+        ],
+        "videos.getCmafHlsManifest": [
+            "videoId"
+        ],
+        "videos.getCmafStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getDashManifest": [
+            "videoId"
+        ],
+        "videos.getHlsManifest": [
+            "videoId"
+        ],
+        "videos.getRendition": [
+            "videoId",
+            "renditionId"
+        ],
+        "videos.getSegment": [
+            "videoId",
+            "output",
+            "renditionId",
+            "segmentId"
+        ],
+        "videos.getStreamManifest": [
+            "videoId",
+            "renditionId",
+            "streamIndex"
+        ],
+        "videos.getThumbnail": [
+            "videoId",
+            "thumbnailId",
+            "width",
+            "height",
+            "output"
+        ],
+        "videos.getTimeline": [
+            "videoId"
+        ],
+        "videos.list": [
+            "queries",
+            "total"
+        ],
+        "videos.listCaptions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.listCodecs": [],
+        "videos.listRenditions": [
+            "videoId",
+            "queries",
+            "total"
+        ],
+        "videos.update": [
+            "videoId",
+            "name",
+            "permissions"
+        ],
+        "videos.updateCaption": [
+            "videoId",
+            "captionId",
+            "bucketId",
+            "fileId",
+            "name",
+            "language",
+            "default"
+        ],
         "webhooks.create": [
             "webhookId",
             "url",
@@ -8941,6 +10012,20 @@
         "webhooks.updateSecret": [
             "webhookId",
             "secret"
+        ],
+        "account.createDevice": [],
+        "account.getDevice": [
+            "deviceId"
+        ],
+        "account.updateDeviceSession": [
+            "deviceId",
+            "sessionId"
+        ],
+        "account.deleteDevice": [
+            "deviceId"
+        ],
+        "project.updateAccountDevicesPolicy": [
+            "enabled"
         ]
     }
 }

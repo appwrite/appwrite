@@ -1,12 +1,16 @@
 /**
- * Ensures the current user has a personal organization and at least one project,
- * then sets account prefs so the root redirect sends them to their org.
+ * Ensures the current user has a personal organization, then sets account
+ * prefs so the root redirect sends them to their org.
  *
- * - If the user has no organizations: creates "Personal Projects" (free tier)
- *   and "My first project", sets prefs, returns orgId.
+ * - If the user has no organizations: creates "Personal Projects" (free tier),
+ *   sets prefs, returns orgId.
  * - If the user has organizations but no preferred org in prefs: sets prefs to
- *   the first org and ensures that org has at least one project (creates
- *   "My first project" if none).
+ *   the first org.
+ *
+ * The first project is not created here. An organization without projects
+ * opens the create project dialog, which suggests the region closest to the
+ * visitor; creating it here would land every new project in the API's default
+ * region.
  *
  * Self-hosted instances reject additional organization creation. Remember that
  * denial during navigation, but recheck memberships so invitations can grant access.
@@ -15,16 +19,12 @@
  * are redirected to their org main page.
  */
 
-import { AppwriteException, ID, Query, type Models } from '@appwrite.io/console'
+import { AppwriteException, type Models } from '@appwrite.io/console'
 import type { QueryClient } from '@tanstack/react-query'
 import { setConsoleAccountCache } from '@/lib/console-account-cache'
 import { getApiEndpoint } from '@/lib/appwrite/sdk'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
-import {
-  createConsoleProject,
-  listConsoleProjects,
-} from '@/lib/appwrite/console-projects'
 import {
   createOrganization,
   fetchOrganizationById,
@@ -36,11 +36,15 @@ import {
   fetchConsoleAccount,
   updateAccountPrefs,
 } from '@/lib/react-query/hooks/auth'
+import {
+  consoleTeamQueryOptions,
+  fetchConsoleTeam,
+} from '@/lib/react-query/hooks/teams'
 import { USER_PREFS_KEY_ORGANIZATION } from '@/lib/user-prefs-keys'
+import { isSSORequiredError } from '@/lib/sso-required'
 import { isHttpNotFoundError } from '@/lib/utils/error-formatting'
 
-const PERSONAL_ORG_NAME = 'Personal Projects'
-const FIRST_PROJECT_NAME = 'My first project'
+export const PERSONAL_ORG_NAME = 'Personal Projects'
 
 function isOrganizationCreationProhibited(
   error: unknown,
@@ -60,19 +64,42 @@ function provisioningAccountKey(accountId: string): string {
   return JSON.stringify([getApiEndpoint(), accountId])
 }
 
-async function organizationIsAccessible(
+/**
+ * `open` when the person can use the organization, `missing` when it is gone
+ * (or they left it), `refused` when it requires single sign-on and this session
+ * did not come from it.
+ */
+type OrganizationAccess = 'open' | 'missing' | 'refused'
+
+async function organizationAccess(
   orgId: string,
   queryClient?: QueryClient,
-): Promise<boolean> {
+): Promise<OrganizationAccess> {
   try {
     const org = queryClient
       ? await queryClient.ensureQueryData(organizationQueryOptions(orgId))
       : await fetchOrganizationById(orgId)
-    return !!org
+    if (!org) return 'missing'
   } catch (error) {
-    if (isHttpNotFoundError(error)) return false
+    if (isHttpNotFoundError(error)) return 'missing'
+    if (isSSORequiredError(error)) return 'refused'
     throw error
   }
+  // On Cloud the organization comes from the organizations list, which never
+  // refuses; the team itself does. Asked fresh: a team cached before the
+  // organization started requiring single sign-on would still look open. The
+  // answer is cached for the overview, which needs the team anyway.
+  try {
+    await (queryClient
+      ? queryClient.fetchQuery({
+          ...consoleTeamQueryOptions(orgId),
+          staleTime: 0,
+        })
+      : fetchConsoleTeam(orgId))
+  } catch (error) {
+    if (isSSORequiredError(error)) return 'refused'
+  }
+  return 'open'
 }
 
 /**
@@ -84,6 +111,12 @@ async function organizationIsAccessible(
  *
  * Existence is checked with a single-org get (the same query the overview
  * already needs), not a full organizations list.
+ *
+ * An organization that requires single sign-on, opened on a session that did
+ * not come from it, is passed over for another one the person can open. The
+ * preference keeps naming it, so after signing in with SSO they return to it.
+ * When no organization can be opened, the refused one is returned: opening it
+ * sends the person to sign in with SSO.
  */
 export async function resolvePostAuthOrganizationId(
   account?: Awaited<ReturnType<typeof fetchConsoleAccount>>,
@@ -98,9 +131,13 @@ export async function resolvePostAuthOrganizationId(
       : undefined
 
   if (preferredId) {
-    if (await organizationIsAccessible(preferredId, queryClient)) {
+    const access = await organizationAccess(preferredId, queryClient)
+    if (access === 'open') {
       prohibitedAccounts.delete(provisioningAccountKey(resolved.$id))
       return preferredId
+    }
+    if (access === 'refused') {
+      return await ensurePersonalOrg(queryClient, [preferredId])
     }
 
     const restPrefs = { ...prefs }
@@ -118,7 +155,7 @@ export async function resolvePostAuthOrganizationId(
     }
   }
 
-  return await ensurePersonalOrgAndFirstProject(queryClient)
+  return await ensurePersonalOrg(queryClient)
 }
 
 /**
@@ -137,20 +174,22 @@ let inflight: Promise<string> | null = null
 /**
  * Single-flight: sign-up, the post-auth prefetch and the root loader can all
  * call this within the same tick. Running them concurrently used to create a
- * second "Personal Projects" / "My first project".
+ * second "Personal Projects".
  */
-export function ensurePersonalOrgAndFirstProject(
+export function ensurePersonalOrg(
   queryClient?: QueryClient,
+  refused: string[] = [],
 ): Promise<string> {
   if (inflight) return inflight
-  inflight = provisionPersonalOrgAndFirstProject(queryClient).finally(() => {
+  inflight = provisionPersonalOrg(queryClient, refused).finally(() => {
     inflight = null
   })
   return inflight
 }
 
-async function provisionPersonalOrgAndFirstProject(
-  queryClient?: QueryClient,
+async function provisionPersonalOrg(
+  queryClient: QueryClient | undefined,
+  refused: string[],
 ): Promise<string> {
   const account = await fetchConsoleAccount()
   const prefs = (account.prefs || {}) as Record<string, unknown>
@@ -203,41 +242,34 @@ async function provisionPersonalOrgAndFirstProject(
         [USER_PREFS_KEY_ORGANIZATION]: orgId,
       }),
     )
-
-    await createConsoleProject({
-      projectId: ID.unique(),
-      name: FIRST_PROJECT_NAME,
-      teamId: orgId,
-    })
     return orgId
   }
 
   prohibitedAccounts.delete(accountKey)
-  const orgId = (prefs[USER_PREFS_KEY_ORGANIZATION] as string) || orgs[0].$id
+  const savedId = prefs[USER_PREFS_KEY_ORGANIZATION] as string | undefined
+  if (savedId && !refused.includes(savedId)) return savedId
 
-  if (!prefs[USER_PREFS_KEY_ORGANIZATION]) {
+  // The first organization the person can open. One that requires single
+  // sign-on is skipped, and never saved as the preference.
+  let orgId: string | undefined
+  for (const org of orgs) {
+    if (refused.includes(org.$id)) continue
+    const access = await organizationAccess(org.$id, queryClient)
+    if (access === 'open') {
+      orgId = org.$id
+      break
+    }
+    if (access === 'refused') refused.push(org.$id)
+  }
+  if (!orgId) return refused[0] ?? orgs[0].$id
+
+  if (!savedId) {
     rememberAccount(
       await updateAccountPrefs({
         ...prefs,
         [USER_PREFS_KEY_ORGANIZATION]: orgId,
       }),
     )
-  }
-
-  // A failed listing must abort provisioning rather than read as "no
-  // projects" and create a duplicate, so this does not go through the
-  // error-swallowing fetchOrganizationProjects().
-  const { total } = await listConsoleProjects({
-    organizationId: orgId,
-    queries: [Query.limit(1)],
-    total: true,
-  })
-  if (total === 0) {
-    await createConsoleProject({
-      projectId: ID.unique(),
-      name: FIRST_PROJECT_NAME,
-      teamId: orgId,
-    })
   }
 
   return orgId
