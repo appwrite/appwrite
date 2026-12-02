@@ -67,6 +67,22 @@ for with in "" ${libraries:+"$all"}; do
     _APP_EXTENSION_LIBRARIES=$with php -d opcache.enable_cli=1 "$tests/opcache.php"
 done
 
+# Every declared type as reflection reads it (Rector and PHPStan read the classes this way):
+# ReflectionNamedType::getName() crashes on a type the engine cannot name.
+for with in "" ${libraries:+"$all"}; do
+    echo "== reflection (${with:-no switches})" >&2
+    _APP_EXTENSION_LIBRARIES=$with php -r '
+        foreach ((new ReflectionExtension("utopia"))->getClasses() as $class) {
+            foreach ($class->getMethods() as $method) {
+                $types = array_map(fn ($parameter) => $parameter->getType(), $method->getParameters());
+                $types[] = $method->getReturnType() ?? $method->getTentativeReturnType();
+                foreach (array_filter($types) as $type) {
+                    (string) $type !== "" || exit(1);
+                }
+            }
+        }'
+done
+
 # utopia.libraries (README, "Using it outside Appwrite"). Unset or empty, the extension registers
 # exactly the classes pinned in libraries.expected (_APP_EXTENSION_LIBRARIES switches the rest on);
 # set, only the libraries it names, whatever _APP_EXTENSION_LIBRARIES says.

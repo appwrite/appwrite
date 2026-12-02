@@ -128,6 +128,22 @@ pub fn arg_info(class: &ClassEntry, name: &str) -> Option<&'static mut [ArgInfo]
     }
 }
 
+/// Marks `class`'s method `name` as declaring no return type. The builder declared one
+/// (`mixed`, for the inheritance checks at registration); with its mask cleared, the engine
+/// would still read the empty type wherever the method has one: reflection's
+/// `ReflectionNamedType::getName()` crashes on it, and a subclass's override fails the
+/// compatibility check.
+pub fn untyped_return(class: &ClassEntry, name: &str) {
+    // SAFETY: MINIT, while the class registers; the function lives for the process.
+    unsafe {
+        let function = zend_hash_str_find_ptr_lc(&raw const class.function_table, name.as_ptr().cast(), name.len())
+            .cast::<zend_function>();
+        if let Some(function) = function.as_mut() {
+            function.common.fn_flags &= !ext_php_rs::ffi::ZEND_ACC_HAS_RETURN_TYPE;
+        }
+    }
+}
+
 /// Sets the type of `info` to `mask` (0: untyped), keeping its other bits.
 pub fn set_type(info: &mut ArgInfo, mask: u32) {
     info.type_.type_mask = (info.type_.type_mask & !MAY_BE_ANY) | mask;
