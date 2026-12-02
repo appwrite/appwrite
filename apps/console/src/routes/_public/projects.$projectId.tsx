@@ -23,6 +23,7 @@ import { SessionMigrationsProvider } from '@/components/global/providers/Session
 import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/shared/OrganizationFailedInvoiceHeaderBanner'
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
+import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
 import {
   productionProjectQueryOptions,
   projectQueryOptions,
@@ -937,6 +938,15 @@ function ProjectLayout() {
                   organizationId={teamIdForBilling}
                   show={showPlanUsageLimitBanner}
                   billingLimits={planUsageBillingLimits}
+                />
+                <OrganizationCreditsExpiryHeaderBanner
+                  organizationId={teamIdForBilling}
+                  suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
                 />
               </>
             }

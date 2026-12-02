@@ -4,7 +4,7 @@ import type { ProductPageContent } from '@/lib/products/types'
  * Reviews product page copy. Facts follow the Reviews module, the review
  * service, and Cloud's review credits (November 2026): providers GitHub,
  * GitLab, and Bitbucket (Gitea and Origin exist in code but are not offered yet); strengths Basic 10, Normal 50, and
- * Expert 500 credits per review; chat answers free; failed and skipped
+ * Expert 500 credits per review; 1 credit per answer to a question; failed and skipped
  * reviews not billed. Confirm credit allowances against the pricing page
  * before launch.
  */

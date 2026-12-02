@@ -1940,4 +1940,13 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'この組織のプロジェクトを読み込めませんでした',
   'Check which projects are deleted before you continue.':
     '続行する前に、削除されるプロジェクトを確認してください。',
+  '{amount} in credits expire today.':
+    '{amount} 分のクレジットが本日失効します。',
+  '{amount} in credits expire tomorrow.':
+    '{amount} 分のクレジットが明日失効します。',
+  '{amount} in credits expire in {days} days.':
+    '{amount} 分のクレジットが {days} 日後に失効します。',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
+  'View credits': 'クレジットを表示',
 }

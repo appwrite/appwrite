@@ -1646,8 +1646,8 @@ export const jaMarketingDictionary: Record<string, string> = {
     'Zero プロジェクトは、上限付きプランで動く通常の Appwrite プロジェクトです。エージェントが作ったものがそのまま残り、移行は必要ありません。',
   'Three ways in':
     '3 つの始め方',
-  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite push deploys straight into it.':
-    'Node.js 以外にインストールするものはありません。appwrite.config.json を書き出し、プロジェクトのキーで CLI にサインインします。npx appwrite push でそのままデプロイできます。',
+  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite-cli@latest push deploys straight into it.':
+    'Node.js 以外にインストールするものはありません。appwrite.config.json を書き出し、プロジェクトのキーで CLI にサインインします。npx appwrite-cli@latest push でそのままデプロイできます。',
   'One public request, no key. The response carries an API key with every project scope until the build window ends.':
     'キー不要の公開リクエストを 1 回送るだけです。レスポンスには、ビルド期間が終わるまでプロジェクトのすべてのスコープを持つ API キーが含まれます。',
   'Start the local MCP server without a project or key. It asks for a Zero project and points every other tool at it.':
@@ -1688,8 +1688,8 @@ export const jaMarketingDictionary: Record<string, string> = {
     'プロジェクトは 1 つ、Functions の実行は 1 時間あたり 500 回、デプロイは 20 回までです。ここから別のプロジェクトや組織は作成できません。それ以外は Free プランと同じです。',
   'Can my coding agent use it?':
     'コーディングエージェントでも使えますか？',
-  'Yes, that is what it is for. An agent can run npx appwrite zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
-    'はい、そのためのものです。エージェントは npx appwrite zero を実行するか、POST /v1/zero を呼び出すか、認証情報なしで Appwrite の MCP サーバーを起動できます。エンドポイント、キー、引き継ぎリンクを受け取り、引き継ぎリンクをあなたに渡します。',
+  'Yes, that is what it is for. An agent can run npx appwrite-cli@latest zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
+    'はい、そのためのものです。エージェントは npx appwrite-cli@latest zero を実行するか、POST /v1/zero を呼び出すか、認証情報なしで Appwrite の MCP サーバーを起動できます。エンドポイント、キー、引き継ぎリンクを受け取り、引き継ぎリンクをあなたに渡します。',
   'What if it says to try again later?':
     '「後でもう一度お試しください」と表示されたら？',
   'Each region holds a fixed number of unclaimed projects, and each network can create five a day. If you hit either limit, try again shortly or sign up to keep building.':
