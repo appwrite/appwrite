@@ -7,6 +7,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import type { Models } from '@appwrite.io/console'
 import { CircleCheck, FolderInput, Lock, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -50,6 +51,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+// The pinned SDK predates the transfer's `status` and the claim's `name`; drop both once a release carries them
+type TransferPreview = Models.Transfer & { status?: 'pending' | 'accepted' }
 
 interface ClaimProjectTransferProps {
   transferId: string
@@ -116,7 +120,7 @@ export function ClaimProjectTransfer({
     queryFn: () =>
       sdk.forConsole
         .organization(teamId)
-        .getProjectTransfer({ transferId, secret }),
+        .getProjectTransfer({ transferId, secret }) as Promise<TransferPreview>,
     enabled: hasLink && teamId !== '',
     retry: false,
     // Keeps the details while the recipient is selected, so the picker doesn't flicker
@@ -132,12 +136,21 @@ export function ClaimProjectTransfer({
     trimmedName !== '' && trimmedName !== resourceName ? trimmedName : ''
 
   const claimMutation = useMutation({
-    mutationFn: () =>
-      sdk.forConsole.organization(teamId).updateProjectTransferStatus({
-        transferId,
-        secret,
-        ...(rename !== '' ? { name: rename } : {}),
-      }),
+    mutationFn: () => {
+      const organization = sdk.forConsole.organization(teamId)
+      if (rename === '') {
+        return organization.updateProjectTransferStatus({ transferId, secret })
+      }
+      const { client } = organization
+      return client.call(
+        'patch',
+        new URL(
+          `${client.config.endpoint}/organization/transfers/${encodeURIComponent(transferId)}/status`,
+        ),
+        { 'content-type': 'application/json' },
+        { secret, name: rename },
+      ) as Promise<Models.Project>
+    },
     onSuccess: async (project) => {
       toast.success(`${project.name} ${t('has been claimed')}`)
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
