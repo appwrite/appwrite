@@ -160,6 +160,12 @@ import {
   type VideosTrafficEventMetric,
 } from '@/lib/usage/videos-usage'
 import {
+  fetchProjectAIUsageBreakdown,
+  fetchProjectAIUsageOverview,
+  type AIUsageBreakdownDimension,
+  type AIUsageEventMetric,
+} from '@/lib/usage/ai-usage'
+import {
   appendUsageFiltersToQueryKey,
   mergeUsageFetchOptions,
   type UsageFilterQueries,
@@ -4962,6 +4968,120 @@ export function refetchProjectVideosUsageQueries(
         (query.queryKey[0] === 'usage-gauges' &&
           query.queryKey[1] === 'storage' &&
           query.queryKey[2] === 'videos')),
+  })
+}
+
+/** One AI metric over time: requests, input tokens or output tokens. */
+export function useProjectAIUsageChart(
+  projectId: string | null | undefined,
+  metric: AIUsageEventMetric,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return useQuery({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'ai',
+        metric,
+        'chart',
+        'project',
+        projectId,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectAIUsageOverview(
+        projectId!,
+        metric,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Top statuses or models for one AI metric. */
+export function useProjectAIUsageBreakdown(
+  projectId: string | null | undefined,
+  metric: AIUsageEventMetric,
+  dimension: AIUsageBreakdownDimension,
+  dateRange: DateRange | undefined,
+  enabled = true,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return useQuery({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'ai',
+        metric,
+        'breakdown',
+        dimension,
+        'project',
+        projectId,
+        rangeKeyPart,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectAIUsageBreakdown(
+        projectId!,
+        metric,
+        getBounds(),
+        dimension,
+        usageBreakdownQueries(filterQueries),
+        logRetentionHours,
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Refetch AI usage charts and breakdowns for a project. */
+export function refetchProjectAIUsageQueries(
+  queryClient: QueryClient,
+  projectId: string,
+) {
+  return queryClient.refetchQueries({
+    predicate: (query) =>
+      Array.isArray(query.queryKey) &&
+      query.queryKey.includes('project') &&
+      query.queryKey.includes(projectId) &&
+      query.queryKey[0] === 'usage-events' &&
+      query.queryKey[1] === 'ai',
   })
 }
 
