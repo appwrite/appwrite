@@ -6,6 +6,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Platform\Action as AppwriteAction;
 use Appwrite\Platform\Permission as AppwritePermission;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
@@ -68,6 +69,20 @@ class Action extends AppwriteAction
     }
 
     /**
+     * Whether the transfer was claimed: its project now belongs to the recipient a claim records on it, and it
+     * expires as it was created, as only a claim sets it (see the transfer status update).
+     */
+    protected function isAccepted(Document $transfer, Document $project): bool
+    {
+        $recipientInternalId = $transfer->getAttribute('recipientInternalId', '');
+
+        return $recipientInternalId !== ''
+            && $project->getAttribute('teamInternalId') === $recipientInternalId
+            && $recipientInternalId !== $transfer->getAttribute('senderInternalId')
+            && DateTime::formatTz($transfer->getAttribute('expire')) <= DateTime::formatTz($transfer->getCreatedAt());
+    }
+
+    /**
      * Add the resource and organization names, so the response describes what is being transferred and between whom.
      *
      * @param array<string, Document> $organizations by internal ID
@@ -80,6 +95,7 @@ class Action extends AppwriteAction
         return $transfer
             ->setAttribute('resourceName', $project->getAttribute('name', ''))
             ->setAttribute('senderName', $sender->getAttribute('name', ''))
-            ->setAttribute('recipientName', $recipient->getAttribute('name', ''));
+            ->setAttribute('recipientName', $recipient->getAttribute('name', ''))
+            ->setAttribute('status', $this->isAccepted($transfer, $project) ? 'accepted' : 'pending');
     }
 }

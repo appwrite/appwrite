@@ -41,7 +41,24 @@ describe('videos docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('stay hidden while the videos flag is off', () => {
+  test('are open on Cloud, where Videos is generally available', () => {
+    expect(isFeatureGatedDocsSlugHidden('products/videos')).toBe(false)
+    expect(isFeatureGatedDocsSlugHidden('products/videos/play')).toBe(false)
+    expect(
+      isFeatureGatedDocsSlugHidden('products/videos', { deferVideosOnServer: true }),
+    ).toBe(false)
+    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/products/videos')
+    expect(
+      getAllDocsSectionNavs().some((config) => config.prefix === 'products/videos'),
+    ).toBe(true)
+    expect(
+      getDocsSitemapEntries().some((entry) => isVideosPath(entry.path)),
+    ).toBe(true)
+  })
+
+  test('hide once the videos flag is turned off', () => {
+    setExperimentEnabled('videos', false)
+
     expect(isFeatureGatedDocsSlugHidden('products/videos')).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('products/videos/quick-start')).toBe(true)
     expect(
@@ -49,7 +66,6 @@ describe('videos docs', () => {
     ).toBe(true)
     expect(isFeatureGatedDocsSlugHidden('products/storage')).toBe(false)
     expect(isFeatureGatedDocsSlugHidden('products/videos-guide')).toBe(false)
-
     expect(hrefs(getDocsGlobalNav('developers')).some(isVideosPath)).toBe(false)
     expect(
       getAllDocsSectionNavs().some((config) => config.prefix === 'products/videos'),
@@ -57,27 +73,8 @@ describe('videos docs', () => {
     expect(
       getDocsSitemapEntries().some((entry) => isVideosPath(entry.path)),
     ).toBe(false)
-  })
 
-  test('open once the Videos experiment turns the flag on', () => {
     setExperimentEnabled('videos', true)
-
     expect(isFeatureGatedDocsSlugHidden('products/videos')).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('products/videos/play')).toBe(false)
-    expect(hrefs(getDocsGlobalNav('developers'))).toContain('/docs/products/videos')
-    expect(
-      getAllDocsSectionNavs().some((config) => config.prefix === 'products/videos'),
-    ).toBe(true)
-
-    setExperimentEnabled('videos', false)
-    expect(isFeatureGatedDocsSlugHidden('products/videos')).toBe(true)
-  })
-
-  test('the server does not block a reload before the browser applies the flag', () => {
-    globals.window = undefined
-    expect(
-      isFeatureGatedDocsSlugHidden('products/videos', { deferVideosOnServer: true }),
-    ).toBe(false)
-    expect(isFeatureGatedDocsSlugHidden('products/videos')).toBe(true)
   })
 })

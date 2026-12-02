@@ -91,15 +91,6 @@ pub fn is_first(row: &Row) -> bool {
         && matches!(column("deleted"), Some(utopia_query::Value::Int(0)))
 }
 
-/// The bytes of the row's document, which carries the execution's logs and errors: most of an
-/// insert's body.
-pub fn size(row: &Row) -> usize {
-    match row.get(&ArrayKey::from("document")) {
-        Some(utopia_query::Value::Str(document)) => document.len(),
-        _ => 0,
-    }
-}
-
 /// The array `new Document($value ?? [])` holds: its permissions without duplicates.
 fn document(value: Option<&Value>) -> Result<Array, String> {
     let mut document = match value {

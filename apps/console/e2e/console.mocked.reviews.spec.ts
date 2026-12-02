@@ -107,7 +107,17 @@ function queryValue(list: Query[], method: string): number | undefined {
   return query ? Number(query.values?.[0]) : undefined
 }
 
-async function mockAppwriteApi(page: Page, { empty = false } = {}) {
+async function mockAppwriteApi(
+  page: Page,
+  {
+    empty = false,
+    installation = {},
+  }: {
+    empty?: boolean
+    /** Overrides the installation's fields, such as another provider. */
+    installation?: Record<string, unknown>
+  } = {},
+) {
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
 
   // Review is still behind a feature flag.
@@ -190,6 +200,7 @@ async function mockAppwriteApi(page: Page, { empty = false } = {}) {
                   provider: 'github',
                   organization: 'acme',
                   providerInstallationId: '1',
+                  ...installation,
                 },
               ],
             },
@@ -337,6 +348,47 @@ test.describe('reviews', () => {
     ).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(page).toHaveURL(/\/reviews\/?$/)
+  })
+
+  test('links authors and the pull request on a self-hosted GitLab', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      installation: {
+        provider: 'gitlab',
+        organizationUrl: 'https://git.example.com/acme',
+      },
+    })
+    await page.goto(`/projects/${PROJECT.$id}/reviews/${REVIEWS[0]!.$id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(page.getByRole('link', { name: '@octocat' })).toHaveAttribute(
+      'href',
+      'https://git.example.com/octocat',
+      { timeout: 30_000 },
+    )
+    await expect(
+      page.getByRole('link', { name: 'Open on GitLab' }).first(),
+    ).toHaveAttribute(
+      'href',
+      /^https:\/\/git\.example\.com\/acme\/api\/-\/merge_requests\/500/,
+    )
+    await expect(page.locator('a[href*="github.com"]')).toHaveCount(0)
+  })
+
+  test('names Bitbucket authors without a profile link', async ({ page }) => {
+    await mockAppwriteApi(page, { installation: { provider: 'bitbucket' } })
+    await page.goto(`/projects/${PROJECT.$id}/reviews`, {
+      waitUntil: 'domcontentloaded',
+    })
+
+    await expect(row(page, 500).getByText('@octocat')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(
+      row(page, 500).getByRole('link', { name: '@octocat' }),
+    ).toHaveCount(0)
   })
 
   test('Performance opens without waiting on categories or repository names', async ({

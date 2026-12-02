@@ -5,7 +5,6 @@
 
 use std::cell::Cell;
 
-use ext_php_rs::exception::PhpException;
 use ext_php_rs::prelude::*;
 use ext_php_rs::zend::ce;
 
@@ -105,7 +104,7 @@ impl Domain {
 
     pub fn __construct(domain: PhpString<'_>) -> PhpResult<Self> {
         let domain = utopia_domains::Domain::new(domain.bytes())
-            .map_err(|error| PhpException::new(error.to_string(), 0, ce::exception()))?;
+            .map_err(|error| crate::emails::throwable(ce::exception(), error.to_string().as_bytes()))?;
         Ok(Self { domain, set: Cell::new(0) })
     }
 
