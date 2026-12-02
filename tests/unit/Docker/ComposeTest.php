@@ -101,5 +101,6 @@ final class ComposeTest extends TestCase
     public static function forwardedVariables(): Iterator
     {
         yield 'distribution switch' => ['appwrite', '_APP_DISTRIBUTION'];
+        yield 'distribution build timeout' => ['appwrite', '_APP_DISTRIBUTION_BUILD_TIMEOUT'];
     }
 }
