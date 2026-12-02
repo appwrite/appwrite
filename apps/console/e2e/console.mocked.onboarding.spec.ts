@@ -289,10 +289,13 @@ test('a new account goes through onboarding and lands in its first project', asy
   expect(api.claims).toEqual(['github'])
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 2: how they found Appwrite, with the prompt that surfaced it.
+  // Step 2: how they found Appwrite (required), with the prompt that
+  // surfaced it.
   await expect(
     page.getByRole('heading', { name: 'How did you first hear about us?' }),
   ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page
     .getByRole('radio', { name: 'Coding agent (Claude Code, Cursor, Codex)' })
     .click()
@@ -301,12 +304,13 @@ test('a new account goes through onboarding and lands in its first project', asy
     .fill('best backend for a Next.js app with auth')
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 3: role is required, what they build is optional.
+  // Step 3: both the role and what they build are required.
   await expect(
     page.getByRole('heading', { name: 'Who are you building for?' }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('radio', { name: 'A startup' }).click()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('button', { name: 'Web app' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 

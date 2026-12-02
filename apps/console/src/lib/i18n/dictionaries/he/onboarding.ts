@@ -46,6 +46,7 @@ export const heOnboardingDictionary: Record<string, string> = {
   'How did you first hear about us?': 'איך שמעתם עלינו לראשונה?',
   'Help us understand how developers discover Appwrite.':
     'עזרו לנו להבין איך מפתחים מגלים את Appwrite.',
+  'Pick an option to continue': 'בחרו אפשרות כדי להמשיך',
   'Search engine (Google, Bing)': 'מנוע חיפוש (Google, Bing)',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'עוזר AI (ChatGPT, Claude, Perplexity)',
@@ -75,7 +76,8 @@ export const heOnboardingDictionary: Record<string, string> = {
   'Clients (agency or freelance)': 'לקוחות (סוכנות או פרילנס)',
   'School or a course': 'לימודים או קורס',
   'What are you building?': 'מה אתם בונים?',
-  'Optional. Pick all that apply.': 'לא חובה. בחרו את כל מה שמתאים.',
+  'Pick all that apply.': 'בחרו את כל מה שמתאים.',
+  'Pick what you are building to continue': 'בחרו מה אתם בונים כדי להמשיך',
   'SaaS or B2B product': 'מוצר SaaS או B2B',
   'AI app or agent': 'אפליקציית AI או סוכן',
   'Internal tool or dashboard': 'כלי פנימי או דשבורד',
