@@ -413,7 +413,15 @@ async function mockAppwriteApi(page: Page) {
           .filter(([key]) => key.startsWith('metrics['))
           .map(([, metric]) => ({
             metric,
-            points: series(metric.endsWith('.stderr')),
+            // Each resource answers only under the metrics the task records
+            // it as, so a request for the wrong pair charts nothing
+            points:
+              metric.split('.stderr')[0] ===
+              (resourceType === 'deployments'
+                ? 'deployments.logs.lines'
+                : 'logs.lines')
+                ? series(metric.endsWith('.stderr'))
+                : [],
           })),
       })
     }
