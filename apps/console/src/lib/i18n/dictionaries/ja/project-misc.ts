@@ -1663,10 +1663,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load installs": 'インストール数を読み込めませんでした',
   'Organizations that installed this app plus users who authorized it.':
     'このアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
-  "Installs aren't available in this region":
-    'このリージョンではインストール数を利用できません',
-  'App usage is only available in the Frankfurt region.':
-    'アプリの使用量はフランクフルトリージョンでのみ利用できます。',
   "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',

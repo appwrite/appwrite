@@ -2181,9 +2181,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
   'Organizations that installed this app plus users who authorized it.':
     'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה.',
-  "Installs aren't available in this region": 'התקנות אינן זמינות באזור זה',
-  'App usage is only available in the Frankfurt region.':
-    'נתוני השימוש באפליקציה זמינים רק באזור פרנקפורט.',
   "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
