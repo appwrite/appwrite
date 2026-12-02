@@ -184,6 +184,28 @@ final class GeneratorTest extends TestCase
         ], $postgresql['services']['redis']['command']);
     }
 
+    public function testOrchestratorRequiresTheJobsSecret(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('API_KEY=${_APP_JOBS_SECRET}', $orchestrator['environment'], 'The orchestrator must authenticate callers with the jobs secret');
+
+        $pattern = '/:(\d+\.\d+\.\d+)(?:@sha256:[a-f0-9]+)?$/';
+
+        $this->assertMatchesRegularExpression($pattern, $orchestrator['image'], 'The orchestrator image must be pinned to a release version');
+
+        \preg_match($pattern, $orchestrator['image'], $matches);
+
+        $this->assertTrue(\version_compare($matches[1], '5.0.0', '>='), "Orchestrator {$matches[1]} is older than 5.0.0");
+    }
+
+    public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
