@@ -113,15 +113,15 @@ utopia.libraries = "validators,dsn,domains"
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
 `Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email`, the validators
 of `packages/validators`, the password hashes of `packages/auth`, every class of
-`packages/detector`, `packages/compression` and `packages/balancer` and the 104 classes of
+`packages/detector`, `packages/compression` and `packages/balancer`, `Utopia\System\System` and the 104 classes of
 `packages/query` listed under [Utopia\Query](#utopiaquery-the-classifiers-the-tokenizers-query-the-ast-and-the-schemas) are registered unless
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
-`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
-extension. A library that still has a PHP implementation is registered only when
+`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
+CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
+(`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
 `_APP_EXTENSION_LIBRARIES` names its package; today that is `emails-validators`
-(`packages/emails`' validators, apart from `emails`), `system` (`Utopia\System\System`) and
-`http-router` (`Utopia\Http\Router`).
+(`packages/emails`' validators, apart from `emails`) and `http-router` (`Utopia\Http\Router`).
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
@@ -430,9 +430,10 @@ Known differences from the PHP classes:
 
 ## Utopia\System\System
 
-Over `crates/utopia/system`, registered only when `system` is switched on
-(`_APP_EXTENSION_LIBRARIES=system`, or named in `utopia.libraries`); Composer loads
-`packages/system/src/System.php` whenever the switch is off. Built by hand in `src/system.rs`: every
+Over `crates/utopia/system`, always registered. The PHP source was removed once it ran in every
+Cloud region (2026-12-01); its signatures are in `packages/system/stubs/`, for PHPStan and editors.
+Edge and DNS leave `system` out of `utopia.libraries` and keep the PHP class of the utopia-php/system
+release they lock (0.10.x); 0.11.x is the last release with it. Built by hand in `src/system.rs`: every
 public static method with `System.php`'s name, parameters, defaults and return type, the public
 constants (`X86`, `PPC`, `ARM64`, `ARMV7`, `ARMV8`) and the private ones (reflection lists them),
 and the same exceptions (`Exception`, `DivisionByZeroError`, `TypeError`) with the same messages. The
@@ -454,20 +455,22 @@ package has no other class.
   `src/`, where `__DIR__` points in `System.php`, found through the Composer autoloader (the current
   directory when no Composer autoloader knows the class).
 
-`packages/system/tests/SystemTest.php` runs on the extension. `tests/system.php` is identical on both
-(`run.sh`, the switchable libraries): reflection of the class, its constants and methods; every method
-on the same host, exactly where a second call gives the same answer (OS, architecture, hostname,
-CPUs, total memory and disk, the `is*()` checks, `getEnv()`) and by type, keys and range otherwise
-(free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
+`packages/system/tests` run on the extension, and so does `tests/system.php`, diffed against
+`tests/system.expected.jsonl`: what it printed on the PHP class before it was removed (it was
+identical on both, on the same host). It covers reflection of the class, its constants and methods;
+every method, exactly where the answer does not depend on the machine (OS and, on x86_64,
+architecture and the `is*()` checks), against what PHP's own functions read where it does (hostname,
+CPU count, total memory and disk, `PATH` and `HOME`), and by type, keys and range otherwise (the CPU
+limit and memory, free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
 binary variables, `putenv()` between calls, every kind of default, coercion and errors in weak and
 strict mode, named and extra arguments; the error cases; and, under Swoole, the waits yielding to
 other coroutines.
 
 Known differences from the PHP class:
 
-- `CgroupMemoryTest` does not run on the extension: it replaces `php_uname()`, `is_readable()` and
-  `file_get_contents()` with functions of the `Utopia\System` namespace, which only PHP code in that
-  namespace calls.
+- `getMemory()`'s cgroup cases (the package's `CgroupMemoryTest`, which replaced `php_uname()`,
+  `is_readable()` and `file_get_contents()` with functions of the `Utopia\System` namespace that only
+  PHP code calls) are the crate's `memory_follows_the_cgroup_limit` test.
 - The private helper methods (`getProcStatData()`, `countCpuList()`, ...) are not registered.
 - `getDiskTotal()`'s and `getDiskFree()`'s `$directory` is optional with no default value in
   reflection: an internal method's default is PHP source evaluated with no file, where `__DIR__`

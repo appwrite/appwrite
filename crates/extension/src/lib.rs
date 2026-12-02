@@ -8,7 +8,8 @@
 //! and its leaves), the password hashes of `utopia-php/auth` (`Utopia\Auth\Hash` and
 //! `Hashes\*`), the classes of `utopia-php/query` it serves and every class of
 //! `utopia-php/detector` (`Utopia\Detector\*`), `utopia-php/compression`
-//! (`Utopia\Compression\*`) and `utopia-php/balancer` (`Utopia\Balancer\*`) are registered by default
+//! (`Utopia\Compression\*`), `utopia-php/balancer` (`Utopia\Balancer\*`) and `utopia-php/system`
+//! (`Utopia\System\System`) are registered by default
 //! (`if stable("<package>")`): they have no PHP implementation. So are `Utopia\Database\Id`,
 //! `Role`, `Permission` and `DateTime`, and `Utopia\Database\Validator\Key`, `Label` and `UID`:
 //! utopia-php/database still ships them in `vendor/`, where Composer loads them only when
@@ -18,7 +19,7 @@
 //! its package (`if enabled("<package>")` in [`startup`] or [`get_module`]), so it can be canaried
 //! and switched back to PHP with a restart, not a deploy: `emails-validators`
 //! (`Utopia\Emails\Validator\*`; apart from `emails`, whose class is the default, so either goes
-//! back to PHP alone), `system` (`Utopia\System\System`) and `http-router` (`Utopia\Http\Router`).
+//! back to PHP alone) and `http-router` (`Utopia\Http\Router`).
 //!
 //! The `utopia.libraries` php.ini setting, when set, replaces both: only the libraries it names
 //! register (see [`libraries`]).
@@ -156,7 +157,7 @@ pub fn get_module(module: ModuleBuilder) -> ModuleBuilder {
 
 /// Registers the classes built by hand rather than with `#[php_class]`: `Locale`, `UserAgent`, the
 /// validators, the password hashes, the detector, compression, balancer, the four database classes,
-/// database's key validators and, when switched on, the email validators, `System` and `Router`.
+/// database's key validators, `System` and, when switched on, the email validators and `Router`.
 /// Runs in MINIT, before the `#[php_class]` classes are registered. Also registers
 /// `utopia.libraries`.
 fn startup(_kind: i32, module: i32) -> i32 {
@@ -202,7 +203,7 @@ fn startup(_kind: i32, module: i32) -> i32 {
         if enabled("emails-validators") && stable("validators") {
             emails_validators::register()?;
         }
-        if enabled("system") {
+        if stable("system") {
             system::register()?;
         }
         if enabled("http-router") {

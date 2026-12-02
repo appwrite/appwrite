@@ -183,6 +183,7 @@ Utopia\Query\Tokenizer\PostgreSQL
 Utopia\Query\Tokenizer\SQLite
 Utopia\Query\Tokenizer\Tokenizer
 Utopia\Query\Type
+Utopia\System\System
 Utopia\UserAgent\UserAgent
 Utopia\Validator\AllOf
 Utopia\Validator\AnyOf
