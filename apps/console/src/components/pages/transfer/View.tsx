@@ -7,7 +7,8 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { FolderInput, TriangleAlert } from 'lucide-react'
+import type { Models } from '@appwrite.io/console'
+import { CircleCheck, FolderInput, Lock, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { sdk } from '@/lib/appwrite/sdk'
@@ -25,7 +26,10 @@ import {
   getTransferOrganizations,
   pickTransferOrganization,
 } from '@/lib/project-transfer'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
+import {
+  getAppwriteErrorInfo,
+  getErrorMessage,
+} from '@/lib/utils/error-formatting'
 import { useT } from '@/lib/i18n/translate'
 import { AuthFlowAccountSwitcher } from '@/components/global/auth/AuthFlowAccountSwitcher'
 import {
@@ -38,6 +42,7 @@ import { AuthFlowShell } from '@/components/global/auth/AuthFlowShell'
 import { useAuthAccountSwitch } from '@/components/global/auth/useAuthAccountSwitch'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -46,6 +51,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+
+// The pinned SDK predates the transfer `status` and the claim `name`; drop the casts once it carries them
+type TransferPreview = Models.Transfer & { status?: 'pending' | 'accepted' }
 
 interface ClaimProjectTransferProps {
   transferId: string
@@ -61,6 +69,8 @@ export function ClaimProjectTransfer({
   const queryClient = useQueryClient()
   const { organizations, isLoading: organizationsLoading } = useOrganizations()
   const [teamId, setTeamId] = useState('')
+  const [name, setName] = useState('')
+  const [nameEdited, setNameEdited] = useState(false)
   const hasLink = transferId !== '' && secret !== ''
   const hasOrganizations = organizationsLoading || organizations.length > 0
   const { features } = useConsoleProfile()
@@ -104,24 +114,39 @@ export function ClaimProjectTransfer({
     (check) => check.organization.$id === teamId,
   )
 
+  const previewQuery = (organizationId: string) => ({
+    queryKey: ['projectTransferPreview', transferId, organizationId],
+    queryFn: () =>
+      sdk.forConsole.organization(organizationId).getProjectTransfer({
+        transferId,
+        secret,
+      }) as Promise<TransferPreview>,
+    retry: false,
+  })
+
   // The preview runs as the selected organization, so it reports whether that organization may claim it
   const preview = useQuery({
-    queryKey: ['projectTransferPreview', transferId, teamId],
-    queryFn: () =>
-      sdk.forConsole
-        .organization(teamId)
-        .getProjectTransfer({ transferId, secret }),
+    ...previewQuery(teamId),
     enabled: hasLink && teamId !== '',
-    retry: false,
     // Keeps the details while the recipient is selected, so the picker doesn't flicker
     placeholderData: keepPreviousData,
   })
 
+  const resourceName = preview.data?.resourceName ?? ''
+  useEffect(() => {
+    if (!nameEdited && resourceName !== '') setName(resourceName)
+  }, [nameEdited, resourceName])
+  const trimmedName = name.trim()
+  const rename =
+    trimmedName !== '' && trimmedName !== resourceName ? trimmedName : ''
+
   const claimMutation = useMutation({
     mutationFn: () =>
-      sdk.forConsole
-        .organization(teamId)
-        .updateProjectTransferStatus({ transferId, secret }),
+      sdk.forConsole.organization(teamId).updateProjectTransferStatus({
+        transferId,
+        secret,
+        ...(rename !== '' ? { name: rename } : {}),
+      } as { transferId: string; secret: string }),
     onSuccess: async (project) => {
       toast.success(`${project.name} ${t('has been claimed')}`)
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
@@ -131,6 +156,11 @@ export function ClaimProjectTransfer({
       })
     },
     onError: (error) => {
+      // Someone else claimed it first, so show the link as claimed
+      if (getAppwriteErrorInfo(error).type === 'transfer_already_accepted') {
+        void preview.refetch()
+        return
+      }
       toast.error(getErrorMessage(error, t('Failed to claim project')))
     },
   })
@@ -154,12 +184,43 @@ export function ClaimProjectTransfer({
   const isRecipientMember = organizations.some(
     (organization) => organization.$id === recipientId,
   )
+  const isAccepted = preview.data?.status === 'accepted'
   const isReserved =
-    recipientId !== '' && !organizationsLoading && !isRecipientMember
+    !isAccepted &&
+    recipientId !== '' &&
+    !organizationsLoading &&
+    !isRecipientMember
+
+  // An accepted transfer names its recipient only to the recipient, so ask as each of the user's other organizations
+  const acceptedPreviews = useQueries({
+    queries:
+      isAccepted && recipientId === ''
+        ? organizations
+            .filter((organization) => organization.$id !== teamId)
+            .map((organization) => previewQuery(organization.$id))
+        : [],
+  })
+  const claimedIntoId =
+    recipientId ||
+    acceptedPreviews.find((query) => query.data?.recipientId)?.data
+      ?.recipientId ||
+    ''
+  const claimedInto = acceptedPreviews.find(
+    (query) => query.data?.recipientId === claimedIntoId,
+  )?.data
+  const isClaimedHere =
+    claimedIntoId !== '' &&
+    organizations.some((organization) => organization.$id === claimedIntoId)
+  const claimedIntoName =
+    (recipientId !== '' ? preview.data?.recipientName : undefined) ??
+    claimedInto?.recipientName ??
+    ''
+  const checkingClaim = acceptedPreviews.some((query) => query.isPending)
 
   const pickedId = pickTransferOrganization(transferOrganizations, teamId)
 
   useEffect(() => {
+    if (isAccepted) return
     // Only one organization may claim it, so pick that one for the user
     if (recipientId !== '') {
       if (isRecipientMember && teamId !== recipientId) setTeamId(recipientId)
@@ -174,6 +235,7 @@ export function ClaimProjectTransfer({
       setTeamId(pickedId)
     }
   }, [
+    isAccepted,
     recipientId,
     isRecipientMember,
     teamId,
@@ -286,6 +348,82 @@ export function ClaimProjectTransfer({
                   variant="outline"
                   className="w-full"
                   disabled={createOrganizationMutation.isPending}
+                  onClick={goToDashboard}
+                >
+                  {t('Go to dashboard')}
+                </Button>
+              </div>
+            </div>
+          ) : isAccepted && isClaimedHere ? (
+            <div className="space-y-6">
+              <div className="flex flex-col items-center gap-4 text-center">
+                <AuthFlowHeaderIcon icon={CircleCheck} />
+                <div className="space-y-1">
+                  <AuthFlowTitle>{t('Already claimed')}</AuthFlowTitle>
+                  <AuthFlowDescription>
+                    <span className="text-foreground font-medium break-words">
+                      {preview.data?.resourceName}
+                    </span>{' '}
+                    {t('was claimed into')}{' '}
+                    <span className="text-foreground font-medium break-words">
+                      {claimedIntoName || claimedIntoId}
+                    </span>{' '}
+                    {preview.data && <DateTooltip date={preview.data.expire} />}
+                    . {t('Claim links work once.')}
+                  </AuthFlowDescription>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="brandCta"
+                  className="w-full"
+                  onClick={() =>
+                    navigate({
+                      to: '/projects/$projectId',
+                      params: { projectId: preview.data?.resourceId ?? '' },
+                    })
+                  }
+                >
+                  {t('Open project')}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={goToDashboard}
+                >
+                  {t('Go to dashboard')}
+                </Button>
+              </div>
+            </div>
+          ) : isAccepted ? (
+            <div className="space-y-6">
+              <div className="flex flex-col items-center gap-4 text-center">
+                <AuthFlowHeaderIcon icon={Lock} />
+                <div className="space-y-1">
+                  <AuthFlowTitle>
+                    {t('This project was already claimed')}
+                  </AuthFlowTitle>
+                  <AuthFlowDescription>
+                    {t('The link was used')}{' '}
+                    {preview.data && <DateTooltip date={preview.data.expire} />}{' '}
+                    {t(
+                      "and won't work again. If you claimed it with another account, sign in with that one.",
+                    )}
+                  </AuthFlowDescription>
+                </div>
+              </div>
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="brandCta"
+                  className="w-full"
+                  disabled={checkingClaim}
+                  onClick={() => void switchAccount()}
+                >
+                  {t('Use a different account')}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
                   onClick={goToDashboard}
                 >
                   {t('Go to dashboard')}
@@ -417,6 +555,28 @@ export function ClaimProjectTransfer({
                     {t('Only this organization can claim this link.')}
                   </p>
                 ) : null}
+              </div>
+
+              <div className="space-y-2">
+                <Label
+                  htmlFor="transfer-project-name"
+                  className="text-[13px] font-medium text-foreground"
+                >
+                  {t('Project name')}
+                </Label>
+                <Input
+                  id="transfer-project-name"
+                  value={name}
+                  maxLength={128}
+                  disabled={claimMutation.isPending}
+                  onChange={(event) => {
+                    setNameEdited(true)
+                    setName(event.target.value)
+                  }}
+                />
+                <p className="text-[12px] text-muted-foreground">
+                  {t('You can rename it anytime.')}
+                </p>
               </div>
 
               <div className="flex flex-col gap-2">
