@@ -182,7 +182,9 @@ export function AvailableCreditsSection({
     )
   }
 
-  if (!areCreditsSupported) {
+  // Plans without credits cannot add them, but an organization there can
+  // still hold some (onboarding rewards), spent once it moves to a paid plan.
+  if (!areCreditsSupported && credits.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-card/50 overflow-hidden">
         <div className="px-6 py-4">
@@ -214,7 +216,9 @@ export function AvailableCreditsSection({
         </div>
         <div className="border-t border-border px-6 py-12 text-center">
           <p className="text-[13px] text-muted-foreground">
-            {error instanceof Error ? error.message : t('Failed to load credits')}
+            {error instanceof Error
+              ? error.message
+              : t('Failed to load credits')}
           </p>
         </div>
       </div>
@@ -231,9 +235,13 @@ export function AvailableCreditsSection({
               {t('Available credits')}
             </h3>
             <p className="text-[13px] text-muted-foreground mt-2 leading-relaxed">
-              {t(
-                'Credits expire on the date shown for each code. Unused credits do not roll over after that date.',
-              )}
+              {areCreditsSupported
+                ? t(
+                    'Credits expire on the date shown for each code. Unused credits do not roll over after that date.',
+                  )
+                : t(
+                    'These credits apply when you upgrade to a paid plan. Each expires on the date shown.',
+                  )}
             </p>
           </div>
           {hasCredits && (
@@ -427,15 +435,21 @@ export function AvailableCreditsSection({
 
       {/* Footer */}
       <div className="border-t border-border px-6 py-4 bg-muted/30">
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-9 gap-2 text-[13px]"
-          onClick={onAddCredits}
-        >
-          <Plus className="h-4 w-4" />
-          {t('Add credits')}
-        </Button>
+        {areCreditsSupported ? (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-9 gap-2 text-[13px]"
+            onClick={onAddCredits}
+          >
+            <Plus className="h-4 w-4" />
+            {t('Add credits')}
+          </Button>
+        ) : (
+          <p className="text-[13px] text-muted-foreground">
+            {t('Upgrade to add credits.')}
+          </p>
+        )}
       </div>
     </div>
   )

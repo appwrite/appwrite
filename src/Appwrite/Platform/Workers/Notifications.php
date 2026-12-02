@@ -1001,7 +1001,7 @@ class Notifications extends Action
         $hostname = System::getEnv('_APP_DOMAIN', 'localhost');
 
         $logoUrl = $protocol . '://' . $hostname . '/v1/notifications/logos/appwrite?jwt=' . \urlencode($jwt);
-        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="120" height="28" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
+        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="25" height="24" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
 
         // Case-insensitive splice before the LAST </body>.
         if (\preg_match('/<\/body\s*>(?!.*<\/body\s*>)/is', $body)) {
