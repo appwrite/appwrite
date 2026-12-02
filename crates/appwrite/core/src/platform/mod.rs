@@ -211,8 +211,9 @@ pub trait Module: Send + Sync {
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
-    /// Plan flags for a project (`$plan`); `None` means no plan restrictions.
-    fn plan(&self, _project: &Project) -> Option<Map<String, Value>> {
+    /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. An
+    /// init hook that resolved the plan keeps it in [`Context::extensions`].
+    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
         None
     }
 
@@ -223,6 +224,13 @@ pub trait Hooks: Send + Sync + 'static {
         _password: &'a str,
         _user: Option<&'a User>,
     ) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Runs once the request's project is resolved, before the mode, the user, the key and
+    /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
+    /// (Cloud's region and resource blocks), whose refusal wins over CE's.
+    fn project<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 

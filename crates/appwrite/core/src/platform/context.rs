@@ -126,6 +126,9 @@ pub struct Context {
     pub resource_token: Option<super::ResourceToken>,
     /// Whether the security headers were set when [`Context::send`] sent.
     pub sent_secured: bool,
+    /// What an edition's hooks resolve for the request and read again later (Cloud's team and
+    /// plan), by type.
+    pub extensions: http::Extensions,
     db: Option<Database>,
     platform_db: OnceLock<Database>,
 }
@@ -176,6 +179,7 @@ impl Context {
             sent: None,
             resource_token: None,
             sent_secured: false,
+            extensions: http::Extensions::new(),
             mode: Mode::Default,
             locale,
             format: None,
@@ -549,7 +553,7 @@ impl Context {
         if self.project.is_console() {
             return true;
         }
-        match self.state.hooks.plan(&self.project) {
+        match self.state.hooks.plan(self) {
             None => true,
             Some(plan) if plan.is_empty() => true,
             Some(plan) => plan.get(flag).map(php::truthy).unwrap_or(false),
