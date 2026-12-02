@@ -28,7 +28,7 @@ export const ONBOARDING_REWARD_TOTAL =
 export const ONBOARDING_REWARD_WINDOW_MS = 30 * 24 * 60 * 60 * 1000
 
 /** Months a claimed credit stays spendable. */
-export const ONBOARDING_REWARD_VALIDITY_MONTHS = 12
+export const ONBOARDING_REWARD_VALIDITY_MONTHS = 6
 
 const COUPON_PREFIX = 'onboarding-'
 

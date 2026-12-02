@@ -367,6 +367,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits expire': 'הקרדיטים פגים בתאריך',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'תוקף הקרדיטים פג בתאריך המוצג לכל קוד. קרדיטים שלא נוצלו אינם נצברים לאחר תאריך זה.',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'הקרדיטים האלה ינוצלו כשתשדרגו לתוכנית בתשלום. כל אחד מהם בתוקף עד התאריך המוצג.',
   Current: 'נוכחי',
   'Current Plan': 'תוכנית נוכחית',
   'Current billing cycle': 'מחזור חיוב נוכחי',
