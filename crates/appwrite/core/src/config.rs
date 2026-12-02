@@ -223,6 +223,17 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`: where metrics are exported, as OTLP over HTTP;
+    /// `None` exports none ([`crate::telemetry`]).
+    pub telemetry_endpoint: Option<String>,
+    /// `_APP_TELEMETRY_SERVICE_NAME`: the metrics' `service.name` (`appwrite-rust`).
+    pub telemetry_service: String,
+    /// The metrics' `service.namespace` (`appwrite`), which an edition's PHP hard-codes
+    /// (Cloud's is `cloud`): a property of the binary, not read from the environment.
+    pub telemetry_namespace: String,
+    /// `_APP_RUST_SLOW_REQUEST_MS`: a request that takes longer is logged; 0 logs none
+    /// (1000).
+    pub slow_request: Duration,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -394,6 +405,10 @@ impl Config {
             db_pool_size: env_int("_APP_RUST_DB_POOL", (cpus * 8).max(16) as i64) as usize,
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
+            telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
+            telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            telemetry_namespace: "appwrite".to_owned(),
+            slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),

@@ -366,7 +366,9 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let start = Instant::now();
         let deadline = start + Duration::from_secs_f64(inner.timeout.min(1e9));
         let result = self.acquire(start, deadline).await;
-        inner.wait_time.record(start.elapsed().as_secs_f64(), &self.attributes());
+        let waited = start.elapsed();
+        inner.wait_time.record(waited.as_secs_f64(), &self.attributes());
+        crate::Timings::popped(waited);
         result
     }
 
@@ -571,10 +573,10 @@ impl<T: Resource, A: Adapter<T>> Inner<T, A> {
         if let Some(i) = book.checked_out_at.iter().position(|(c, _)| c == id) {
             let (_, at) = book.checked_out_at.swap_remove(i);
             let size = i64::try_from(self.size).unwrap_or(i64::MAX);
-            self.use_time.record(
-                at.elapsed().as_secs_f64(),
-                &[("pool", Value::from(self.name.as_str())), ("size", Value::Int(size))],
-            );
+            let held = at.elapsed();
+            crate::Timings::released(held);
+            self.use_time
+                .record(held.as_secs_f64(), &[("pool", Value::from(self.name.as_str())), ("size", Value::Int(size))]);
         }
     }
 

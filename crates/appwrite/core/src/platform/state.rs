@@ -19,6 +19,8 @@ use crate::database::{Connections, Databases};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
+use crate::telemetry::HttpInstruments;
+use utopia_telemetry::{NoTelemetry, Telemetry};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -47,6 +49,11 @@ pub struct State {
     /// Shadow mode (`_APP_RUST_SHADOW=enabled`): reads only, nothing
     /// written, published or scheduled ([`crate::shadow`]).
     pub shadow: Option<Arc<Shadow>>,
+    /// Where metrics are recorded ([`crate::telemetry`]): the pools', the cache's and the
+    /// requests'.
+    pub telemetry: Arc<dyn Telemetry>,
+    /// The requests' instruments, over [`State::telemetry`].
+    pub http: HttpInstruments,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -73,6 +80,7 @@ impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
+        let telemetry = crate::telemetry::from_config(&config);
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -91,7 +99,7 @@ impl State {
             let connections = match by_server.get(&server) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = connect(dsn, engine, config.db_pool_size).await?;
+                    let c = connect(dsn, engine, config.db_pool_size, &*telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -115,7 +123,18 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        Self::with_backends(config, hooks, Shadow::from_env(), backends).await
+        let state = Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        crate::telemetry::collect_periodically(state.telemetry.clone());
+        Ok(state)
+    }
+
+    /// The state recording its cache's and requests' metrics with `telemetry` (its pools take
+    /// theirs when they are made, in [`State::new`]).
+    pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
+        self.cache.set_telemetry(telemetry.clone());
+        self.http = HttpInstruments::new(&*telemetry);
+        self.telemetry = telemetry;
+        self
     }
 
     /// The state over connected backends: shadow mode (when `shadow` is
@@ -183,6 +202,8 @@ impl State {
             certified: std::sync::Mutex::default(),
             shadow,
             config,
+            telemetry: Arc::new(NoTelemetry),
+            http: HttpInstruments::new(&NoTelemetry),
         })
     }
 
@@ -337,10 +358,15 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 /// database. Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
-async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Connections, BootError> {
+async fn connect(
+    dsn: &DatabaseDsn,
+    engine: Engine,
+    size: usize,
+    telemetry: &dyn Telemetry,
+) -> Result<Connections, BootError> {
     let config = driver_config(dsn, engine);
     let database = dsn.database.clone();
-    let pool = utopia_pools::Pool::new(
+    let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
         &format!("database_{}", dsn.name),
         size.max(1),
@@ -353,6 +379,7 @@ async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Conne
             }
         },
         10.0,
+        telemetry,
     )?;
     let mut attempt = 0;
     loop {

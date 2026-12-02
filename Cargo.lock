@@ -143,6 +143,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-system",
+ "utopia-telemetry",
  "utopia-user-agent",
  "utopia-validators",
 ]
@@ -182,6 +183,7 @@ dependencies = [
  "serde_json",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
@@ -191,6 +193,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 

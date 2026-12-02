@@ -45,6 +45,8 @@ fn serve() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
         .with_target(false)
+        // Plain text: log collectors read the level from the line, which colour codes hide.
+        .with_ansi(false)
         .init();
 
     let workers =
