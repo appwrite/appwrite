@@ -17,7 +17,7 @@ const PRISM_BACKGROUND_KEYS = [
 
 /** Tailwind classes applied to every CodeBlock <pre> (prism-code) - no inner frame. */
 export const CODE_BLOCK_PRISM_SURFACE_CLASS =
-  'border-0 outline-none ring-0 shadow-none !bg-transparent [background:transparent!important] [background-color:transparent!important] [&_.token-line]:!bg-transparent [&_.token-line]:[background:transparent!important] [&_code]:!bg-transparent'
+  'border-0 outline-none ring-0 shadow-none !bg-transparent ![background:transparent] ![background-color:transparent] [&_.token-line]:!bg-transparent [&_.token-line]:![background:transparent] [&_code]:!bg-transparent'
 
 /**
  * Syntax highlighting theme for CodeBlock (connect modal, docs, CLI modals, etc.).
