@@ -68,6 +68,8 @@ pub struct Databases {
     cache: Arc<Cache>,
     /// The platform database's namespace (`Factory`'s `$platformNamespace`).
     platform_namespace: String,
+    /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
+    filters_path: String,
     shared_tables: Vec<String>,
     /// `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
     timeout: i64,
@@ -79,19 +81,23 @@ pub struct Databases {
 
 impl Databases {
     /// `pools` by name (`console`, `database_<name>`), the platform database
-    /// under `platform_namespace` (`_console`); registers Appwrite's filters.
+    /// under `platform_namespace` (`_console`); registers Appwrite's filters
+    /// with the signatures of the `filters.php` at `filters_path`
+    /// ([`filters::FILTERS_PHP`] in CE's image).
     pub fn new(
         pools: HashMap<String, Connections>,
         cache: Arc<Cache>,
         platform_namespace: &str,
+        filters_path: &str,
         shared_tables: Vec<String>,
         timeout: std::time::Duration,
     ) -> Self {
-        filters::register();
+        filters::register(filters_path);
         Self {
             pools,
             cache,
             platform_namespace: platform_namespace.to_owned(),
+            filters_path: filters_path.to_owned(),
             shared_tables,
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
@@ -189,6 +195,11 @@ impl Databases {
         self.hooks(database)
     }
 
+    /// The path the filters' signatures carry ([`filters::register`]).
+    pub fn filters_path(&self) -> &str {
+        &self.filters_path
+    }
+
     pub fn cache(&self) -> &Arc<Cache> {
         &self.cache
     }
@@ -230,7 +241,15 @@ mod tests {
             Pool::new(pool.clone()).warm().await.unwrap();
             pools.insert(name.to_owned(), Connections { pool });
         }
-        Databases::new(pools, cache, platform_namespace, Vec::new(), std::time::Duration::from_secs(15))
+        let _registry = filters::tests::registry();
+        Databases::new(
+            pools,
+            cache,
+            platform_namespace,
+            filters::FILTERS_PHP,
+            Vec::new(),
+            std::time::Duration::from_secs(15),
+        )
     }
 
     /// Cloud's platform database (`platformNamespace: 'console15x'`) and its

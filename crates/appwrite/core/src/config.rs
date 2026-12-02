@@ -203,6 +203,14 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
+    /// Where the image installs server-ce's `app/init/database/filters.php`:
+    /// the path PHP's filter signatures carry, and so the document cache
+    /// keys (`database::filters::register`). A property of the image, not
+    /// read from the environment: [`filters::FILTERS_PHP`] in CE's; a binary
+    /// built for another layout sets its own.
+    ///
+    /// [`filters::FILTERS_PHP`]: crate::database::filters::FILTERS_PHP
+    pub filters_path: String,
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
@@ -374,6 +382,7 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
+            filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),

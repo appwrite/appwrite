@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::config::Config;
-use appwrite_core::database::{Connections, Databases};
+use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BootError, BoxFuture, DefaultHooks, Hooks, Platform, State};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
@@ -194,7 +194,8 @@ fn strings(values: &[&str]) -> Value {
 /// databases, to read them back.
 async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", Vec::new(), std::time::Duration::ZERO);
+    let databases =
+        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let mut keys = Attribute::string("keys", 16384);
@@ -404,8 +405,9 @@ async fn the_write_guard_refuses_what_gets_past_the_skips() {
 
     let shadow = Arc::new(Shadow::default());
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", Vec::new(), std::time::Duration::ZERO)
-        .with_shadow(Some(shadow.clone()));
+    let databases =
+        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO)
+            .with_shadow(Some(shadow.clone()));
     let platform = databases.platform(Databases::unchecked()).unwrap();
 
     let found = platform.find("keys", vec![], PermissionType::Read).await.unwrap();
