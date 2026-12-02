@@ -8,6 +8,7 @@ use PHPUnit\Framework\TestCase;
 use Swoole\Coroutine;
 use Swoole\Coroutine\Http\Client as HttpClient;
 use Swoole\Coroutine\Socket;
+use Swoole\WebSocket\CloseFrame;
 use Swoole\WebSocket\Server as NativeServer;
 use Utopia\WebSocket\Client;
 
@@ -103,6 +104,25 @@ final class AdapterTest extends TestCase
             } finally {
                 $client->close();
                 $http->close();
+            }
+        });
+    }
+
+    public function testSwooleSendsCloseCode(): void
+    {
+        run(function (): void {
+            $client = new HttpClient('127.0.0.1', 18081);
+            $client->set(['timeout' => 2]);
+
+            try {
+                $this->assertTrue($client->upgrade('/'));
+                $client->push('close:1001');
+
+                $frame = $client->recv();
+                $this->assertInstanceOf(CloseFrame::class, $frame);
+                $this->assertSame(1001, $frame->code);
+            } finally {
+                $client->close();
             }
         });
     }
