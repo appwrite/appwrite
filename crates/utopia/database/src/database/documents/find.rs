@@ -451,6 +451,11 @@ impl Database {
             if custom_type {
                 node = self.new_document(collection_id, node.array_copy())?;
             }
+            if !node.is_empty() {
+                // Re-appended so $collection stays the last key, where find() has always returned it.
+                node.remove(document::COLLECTION);
+                node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
+            }
             nodes.push(node);
         }
 

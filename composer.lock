@@ -4416,12 +4416,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "20dae22dd60f3ca20ef55b3aac9fc5633df2bdce"
+                "reference": "ca0041bbc498600a9f6cf93f64d916253ef120e8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/20dae22dd60f3ca20ef55b3aac9fc5633df2bdce",
-                "reference": "20dae22dd60f3ca20ef55b3aac9fc5633df2bdce",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/ca0041bbc498600a9f6cf93f64d916253ef120e8",
+                "reference": "ca0041bbc498600a9f6cf93f64d916253ef120e8",
                 "shasum": ""
             },
             "require": {
@@ -4510,7 +4510,7 @@
                 "source": "https://github.com/utopia-php/database/tree/fix/find-collection-before-decode",
                 "issues": "https://github.com/utopia-php/database/issues"
             },
-            "time": "2026-12-01T22:53:23+00:00"
+            "time": "2026-12-02T00:39:52+00:00"
         },
         {
             "name": "utopia-php/mongo",
