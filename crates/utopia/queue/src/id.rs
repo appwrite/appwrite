@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) fn uniqid() -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     let mut bytes = [0u8; 8];
-    let _ = getrandom::fill(&mut bytes);
+    getrandom::fill(&mut bytes).expect("the system's random source");
     let random = (u64::from_le_bytes(bytes) >> 11) as f64 / (1u64 << 53) as f64;
     format!("{:08x}{:05x}{:.8}", now.as_secs(), now.subsec_micros(), random * 10.0)
 }

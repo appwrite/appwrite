@@ -2133,7 +2133,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
- "utopia-php-std",
  "xxhash-rust",
 ]
 
