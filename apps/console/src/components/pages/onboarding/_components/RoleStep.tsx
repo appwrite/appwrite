@@ -7,7 +7,7 @@ import { OnboardingShell } from './OnboardingShell'
 import type { OnboardingStepProps } from './types'
 
 /**
- * Step 3: the account's role (required) and what it builds (optional), so
+ * Step 3: the account's role and what it builds (both required), so
  * examples, docs, and later onboarding fit the work they do.
  */
 export function RoleStep({ frame, prefs, goNext, track }: OnboardingStepProps) {
@@ -16,7 +16,7 @@ export function RoleStep({ frame, prefs, goNext, track }: OnboardingStepProps) {
   const [building, setBuilding] = useState<string[]>(prefs.building)
 
   const handleContinue = () => {
-    if (!role) return
+    if (!role || building.length === 0) return
     track(ONBOARDING_EVENTS.audienceSelected, { audience: role })
     for (const item of building) {
       track(ONBOARDING_EVENTS.buildingSelected, { building: item })
@@ -36,8 +36,10 @@ export function RoleStep({ frame, prefs, goNext, track }: OnboardingStepProps) {
       primary={{
         label: t('Continue'),
         onClick: handleContinue,
-        disabled: !role,
-        disabledReason: t('Pick the closest fit to continue'),
+        disabled: !role || building.length === 0,
+        disabledReason: role
+          ? t('Pick what you are building to continue')
+          : t('Pick the closest fit to continue'),
       }}
     >
       <div className="space-y-8">
@@ -53,7 +55,7 @@ export function RoleStep({ frame, prefs, goNext, track }: OnboardingStepProps) {
               {t('What are you building?')}
             </h2>
             <p className="text-[12px] text-muted-foreground">
-              {t('Optional. Pick all that apply.')}
+              {t('Pick all that apply.')}
             </p>
           </div>
           <OptionChips

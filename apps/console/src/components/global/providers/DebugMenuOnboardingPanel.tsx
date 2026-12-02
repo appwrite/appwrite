@@ -62,7 +62,7 @@ const VARIANT_OPTIONS: {
 }[] = [
   {
     id: 'current',
-    label: 'Current',
+    label: 'Classic',
     description:
       'New accounts land on the organization overview, with the Get started checklist in each project.',
   },
@@ -266,7 +266,7 @@ export function DebugMenuOnboardingPanel({
         <p className={MUTED}>
           {isCloud
             ? `${pickedOption.description} Saved in this browser only.`
-            : 'Self-hosted always uses the current onboarding: the sign-up flow is Cloud-only.'}
+            : 'Self-hosted always uses the classic onboarding: the sign-up flow is Cloud-only.'}
         </p>
       </section>
 

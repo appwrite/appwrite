@@ -228,7 +228,7 @@ function RegionTiles({
             className={cn(
               'flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed',
               selected
-                ? 'border-[color-mix(in_oklch,var(--brand-cta)_55%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)]'
+                ? 'border-foreground/35 bg-muted/60'
                 : 'border-border hover:bg-muted/40',
               comingSoon && 'opacity-50',
             )}
@@ -247,7 +247,7 @@ function RegionTiles({
               </span>
             </span>
             {selected ? (
-              <Check className="h-4 w-4 shrink-0 text-[var(--brand-cta)]" />
+              <Check className="h-4 w-4 shrink-0 text-foreground" />
             ) : null}
           </button>
         )
@@ -297,7 +297,7 @@ function ProjectRows({
               </span>
             </span>
             {selected ? (
-              <Check className="h-4 w-4 shrink-0 text-[var(--brand-cta)]" />
+              <Check className="h-4 w-4 shrink-0 text-foreground" />
             ) : null}
           </button>
         )
