@@ -97,6 +97,7 @@ class Update extends Action
 
         $permissions = $this->getPermissions($team->getId(), $project->getId());
 
+        $name = \trim($name);
         $attributes = [];
         if ($name !== '') {
             $attributes = [
