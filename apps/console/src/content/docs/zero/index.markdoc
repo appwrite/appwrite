@@ -93,7 +93,7 @@ Deployment previews are private. `npx appwrite-cli@latest zero status` prints an
 ![Dialog displaying a prompt to copy into the coding agent to retrieve the claim link](/images/docs/zero/site-claim.avif)
 {% /only_light %}
 
-Clicking **Claim** in the site banner opens a dialog with a prompt for the agent that built the app. Because the claim link exists only on that machine, the prompt instructs the agent to run `appwrite zero status` and return the link.
+Clicking **Claim** in the site banner opens a dialog with a prompt for the agent that built the app. Because the claim link exists only on that machine, the prompt asks the agent to look up the claim link with the Appwrite CLI and return it.
 
 # After the build window expires {% #paused %}
 
