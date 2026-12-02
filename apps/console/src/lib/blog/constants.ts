@@ -16,6 +16,7 @@ export const BLOG_INDEX_SPOTLIGHT_EXCLUDED_SLUGS = new Set<string>([
 export const BLOG_FEATURED_SLUG_ORDER = [
   'introducing-appwrite-monitors',
   'introducing-appwrite-beep',
+  'introducing-appwrite-zero',
   'appwrite-is-moving-from-php-to-rust',
   'introducing-appwrite-videos',
   'introducing-appwrite-analytics',

@@ -58,7 +58,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "architectures, security",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/how-we-made-account-less-appwrite-cloud-safe-to-run/cover.avif",
     "hasCover": true
   },
@@ -72,8 +72,8 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 6,
     "author": "chirag-aggarwal",
     "category": "announcements, ai",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-zero/cover.avif",
     "hasCover": true
   },
@@ -88,7 +88,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "tutorials, ai",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/take-a-claimed-appwrite-zero-project-to-production/cover.avif",
     "hasCover": true
   },

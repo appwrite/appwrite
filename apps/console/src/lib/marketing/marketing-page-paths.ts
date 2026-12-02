@@ -56,7 +56,6 @@ export const MARKETING_PAGE_PATHS = [
  * launch, when they leave this list.
  */
 export const UNLAUNCHED_MARKETING_PATHS: readonly string[] = [
-  '/zero',
   '/products/reviews',
   // Appwrite Reviews comparisons launch with Reviews.
   '/alternative-to/coderabbit',
