@@ -300,6 +300,7 @@ trait TransfersBase
         $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $this->getClaimer()['headers'], ['secret' => $secret]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame('Transfer Project', $response['body']['resourceName']);
+        $this->assertSame('pending', $response['body']['status']);
         $this->assertSame('', $response['body']['secret']);
 
         /**
@@ -424,16 +425,21 @@ trait TransfersBase
         /**
          * Test for SUCCESS
          */
-        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], ['secret' => $secret]);
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], [
+            'secret' => $secret,
+            'name' => 'Claimed Project',
+        ]);
         $this->assertSame(200, $response['headers']['status-code']);
         $this->assertSame($projectId, $response['body']['$id']);
         $this->assertSame($claimer['teamId'], $response['body']['teamId']);
+        $this->assertSame('Claimed Project', $response['body']['name']);
 
         $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
             'x-appwrite-project' => 'console',
         ], $claimer['headers']));
         $this->assertSame(200, $project['headers']['status-code']);
         $this->assertSame($claimer['teamId'], $project['body']['teamId']);
+        $this->assertSame('Claimed Project', $project['body']['name']);
 
         $project = $this->client->call(Client::METHOD_GET, '/organization/projects/' . $projectId, array_merge([
             'x-appwrite-project' => 'console',
@@ -442,8 +448,45 @@ trait TransfersBase
 
         // The transfer is single use, and the previous owner's other links stop working
         $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $claimer['headers'], ['secret' => $secret]);
-        $this->assertSame(404, $response['headers']['status-code']);
-        $this->assertSame(Exception::TRANSFER_NOT_FOUND, $response['body']['type']);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_ALREADY_ACCEPTED, $response['body']['type']);
+
+        // Its link still answers, as accepted, and names the recipient only to the recipient
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $claimer['headers'], ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame('Claimed Project', $response['body']['resourceName']);
+        $this->assertSame($claimer['teamId'], $response['body']['recipientId']);
+        $this->assertSame('Transfer Claimer', $response['body']['recipientName']);
+        $this->assertSame('', $response['body']['secret']);
+
+        $bystander = $this->createTeamFixture(array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+        ], $this->getConsoleHeaders()), [
+            'teamId' => Id::unique(),
+            'name' => 'Transfer Bystander',
+        ]);
+        $this->assertSame(200, $bystander['headers']['status-code']);
+        $bystanderHeaders = array_merge($this->getConsoleHeaders(), [
+            'x-appwrite-organization' => $bystander['body']['$id'],
+        ]);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '/' . $transferId, $bystanderHeaders, ['secret' => $secret]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame('accepted', $response['body']['status']);
+        $this->assertSame('', $response['body']['recipientId']);
+        $this->assertSame('', $response['body']['recipientName']);
+
+        $response = $this->callTransfers(Client::METHOD_PATCH, '/' . $transferId . '/status', $bystanderHeaders, ['secret' => $secret]);
+        $this->assertSame(409, $response['headers']['status-code']);
+        $this->assertSame(Exception::TRANSFER_ALREADY_ACCEPTED, $response['body']['type']);
+
+        $response = $this->callTransfers(Client::METHOD_GET, '', $this->getOwnerHeaders(), ['projectId' => $projectId]);
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertSame($transferId, $response['body']['transfers'][0]['$id']);
+        $this->assertSame('accepted', $response['body']['transfers'][0]['status']);
 
         $response = $this->callTransfers(Client::METHOD_GET, '/' . $other['body']['$id'], $claimer['headers'], ['secret' => $other['body']['secret']]);
         $this->assertSame(404, $response['headers']['status-code']);
