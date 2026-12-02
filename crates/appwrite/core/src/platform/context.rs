@@ -219,6 +219,8 @@ impl Context {
         // The console's database is the platform's, without listeners.
         if !self.project.is_console() && !self.project.id.is_empty() {
             database_listeners::listen(&db, &self.listened)?;
+            let hooks = self.state.hooks.clone();
+            hooks.database(self, &db)?;
         }
         self.db = Some(db.clone());
         Ok(db)

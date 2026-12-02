@@ -27,6 +27,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 use tower::{Service, ServiceBuilder};
+use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
 pub use context::{Context, EventState, Mode, Store};
@@ -240,6 +241,20 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// Runs on the request's project database when it is first opened, after CE's listeners:
+    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Not called for the console, whose database is the platform's.
+    fn database(&self, _ctx: &Context, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after a successful `api` request's shutdown work, in the same background task: the
+    /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
+    /// has no shutdown work.
+    fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     /// Edits a request's usage message before it is published: `message` is
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
@@ -253,6 +268,27 @@ pub trait Hooks: Send + Sync + 'static {
         _config: &'a Config,
     ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
         Box::pin(async { Ok(None) })
+    }
+}
+
+/// A successful `api` request, as [`Hooks::shutdown`] sees it after the response.
+pub struct Finished {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    pub route: Arc<Route>,
+    /// The event an action set (`setEvent()`), over the route's; `None` when it has none or the
+    /// action reset it.
+    pub event: Option<String>,
+    /// The event's params (`$queueForEvents->getParam()`).
+    pub params: Vec<(String, String)>,
+    /// The request's authorization, shared by its databases.
+    pub authorization: Arc<Authorization>,
+}
+
+impl Finished {
+    /// An event param (`getParam()`).
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
 }
 
