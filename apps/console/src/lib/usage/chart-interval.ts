@@ -89,7 +89,8 @@ const INTERVAL_MAX_RANGE_HOURS: Partial<Record<UsageChartInterval, number>> = {
 /** Ranges shorter than one 15-minute bucket read at 1-minute resolution. */
 const MINUTE_INTERVAL_RANGE_MS = 15 * 60 * 1000
 
-const INTERVAL_DURATION_MS: Record<UsageChartInterval, number> = {
+/** Length of one bucket at each interval. */
+export const USAGE_CHART_INTERVAL_MS: Record<UsageChartInterval, number> = {
   '1m': 60 * 1000,
   '15m': 15 * 60 * 1000,
   '1h': 60 * 60 * 1000,
@@ -128,7 +129,7 @@ function isUsageChartIntervalTooCoarseForRange(
   if (interval === finest) return false
 
   return (
-    INTERVAL_DURATION_MS[interval] >=
+    USAGE_CHART_INTERVAL_MS[interval] >=
     getUsageChartRangeDurationMs(dateRange) - RANGE_DURATION_TOLERANCE_MS
   )
 }

@@ -100,7 +100,7 @@ describe('for-agents markdown', () => {
 describe('zero markdown', () => {
   test('leads with the command and covers every way in', () => {
     const md = buildZeroMarkdown('https://appwrite.io')
-    expect(md.split('\n').slice(0, 8)).toContain('npx appwrite zero')
+    expect(md.split('\n').slice(0, 8)).toContain('npx appwrite-cli@latest zero')
     expect(md).toContain('https://cloud.appwrite.io/v1/zero')
     expect(md).toContain('uvx mcp-server-appwrite')
     expect(md).toContain('"claimUrl"')

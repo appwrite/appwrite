@@ -447,6 +447,79 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testVariablesIsolatedFromFunction(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $headers, [
+            'functionId' => Id::unique(),
+            'name' => 'Isolated Function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertSame(201, $function['headers']['status-code']);
+        $functionId = $function['body']['$id'];
+
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            'name' => 'Isolated Site',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './',
+            'fallbackFile' => '',
+        ]);
+        $this->assertSame(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $functionVariable = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'FUNCTION_ONLY',
+            'value' => 'function-value',
+        ]);
+        $this->assertSame(201, $functionVariable['headers']['status-code']);
+
+        $siteVariable = $this->client->call(Client::METHOD_POST, '/sites/' . $siteId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'SITE_ONLY',
+            'value' => 'site-value',
+        ]);
+        $this->assertSame(201, $siteVariable['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $headers);
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($site['body']['vars'], 'key'), 'Site get returned variables of another resource');
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $headers);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($function['body']['vars'], 'key'), 'Function get returned variables of another resource');
+
+        $variables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $variables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $sites = $this->client->call(Client::METHOD_GET, '/sites', $headers);
+        $this->assertSame(200, $sites['headers']['status-code']);
+        $this->assertSame(1, $sites['body']['total']);
+        $this->assertSame(['SITE_ONLY'], \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable or dropped its own');
+
+        $functions = $this->client->call(Client::METHOD_GET, '/functions', $headers);
+        $this->assertSame(200, $functions['headers']['status-code']);
+        $this->assertSame(1, $functions['body']['total']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable or dropped its own');
+    }
+
     public function testVariables(): void
     {
         $site = $this->createSite([

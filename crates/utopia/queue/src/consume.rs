@@ -6,7 +6,7 @@ use futures_util::stream::FuturesUnordered;
 use futures_util::{FutureExt, StreamExt};
 use tokio::sync::Semaphore;
 
-use crate::{Delivery, Result, Worker};
+use crate::{Delivery, Error, RETRY_WAIT, Result, Worker};
 
 /// How long a pull stays open, delivering messages as they arrive (on NATS a pull request held
 /// on the server, on Redis a blocking pop): a stop is noticed at most this long after it comes.
@@ -36,6 +36,22 @@ pub enum Failure {
 }
 
 impl Worker {
+    /// Consumes the queue with `handler` until `stop` completes, reporting each broker pull error
+    /// to `on_error` and retrying after a short backoff (exiting immediately if `stop` arrives
+    /// during the backoff or while draining a failed run).
+    ///
+    /// Wraps [`consume`](Worker::consume) for long-lived worker processes; use `consume` directly
+    /// when a pull error should return to the caller.
+    pub async fn run(
+        &self,
+        consume: Consume,
+        stop: impl Future,
+        on_error: impl FnMut(Error),
+        handler: impl AsyncFn(&Delivery) -> std::result::Result<(), Failure>,
+    ) {
+        crate::retry_until(stop, RETRY_WAIT, on_error, async |stop| self.consume(consume, stop, &handler).await).await;
+    }
+
     /// Consumes the queue with `handler` until `stop` completes.
     ///
     /// Each call gets one message: `Ok` commits it, and a [`Failure`] rejects it. Up to
