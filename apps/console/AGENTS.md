@@ -1379,6 +1379,7 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Form Validation Failed`
 - `Resource Created`
 - `Resource Creation Failed`
+- `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
 - `Wizard Opened`
 - `Wizard Option Selected`

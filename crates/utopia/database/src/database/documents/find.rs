@@ -437,7 +437,10 @@ impl Database {
         let custom_type = self.document_type(collection_id).is_some();
         let mut nodes = Vec::with_capacity(results.len());
         for node in self.cast_after(collection, results)? {
-            let node = self.casting(collection, node)?;
+            let mut node = self.casting(collection, node)?;
+            if !node.is_empty() {
+                node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
+            }
             let mut node = self.decode(collection, node, &selections).await?;
             if !joined_collections.is_empty() {
                 node = self.decode_joins(node, &joined_collections).await?;
@@ -449,6 +452,8 @@ impl Database {
                 node = self.new_document(collection_id, node.array_copy())?;
             }
             if !node.is_empty() {
+                // Re-appended so $collection stays the last key, where find() has always returned it.
+                node.remove(document::COLLECTION);
                 node.put(document::COLLECTION, Value::Str(Str::from(collection_id)));
             }
             nodes.push(node);

@@ -31,12 +31,20 @@ export function VideosSubtitlesVisual() {
         }
         bodyClassName="p-3"
       >
-        <div className="relative aspect-[16/9] overflow-hidden rounded-lg bg-[linear-gradient(165deg,rgb(var(--tone-rgb)/0.45),#17171b_70%)]">
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent px-3 pb-3 pt-8">
-            <p className="text-center text-[12px] font-medium text-white">
-              {t('Welcome to the launch')}
-            </p>
-          </div>
+        <div className="relative aspect-[16/9] overflow-hidden rounded-lg bg-black">
+          <img
+            src="/videos/demo/falls-frame.jpg"
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 size-full object-cover"
+          />
+          {/* A cue as the player shows native WebVTT subtitles. */}
+          <p className="absolute inset-x-0 bottom-3 text-center">
+            <span className="bg-black/[0.72] px-1 font-[system-ui,-apple-system,'Segoe_UI',sans-serif] text-[13px] leading-[1.35] text-white">
+              {t('[Water rushing]')}
+            </span>
+          </p>
         </div>
       </ArtWindow>
 

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { View } from '@/components/pages/player/View'
 import { setProjectRegionHint } from '@/lib/appwrite/sdk'
 import {
+  userPlaybackQueryOptions,
   videoQueryOptions,
   videoRenditionsQueryOptions,
 } from '@/lib/react-query/hooks/videos'
@@ -12,6 +13,8 @@ import { parseEmbedPlayerRegion } from '@/lib/videos/embed-player-url'
 
 const playerSearchSchema = z.object({
   project: z.string().optional(),
+  // A JWT for the app's signed-in user: the player watches as that user.
+  jwt: z.string().optional(),
   // The project's region, written into the link by `getVideoEmbedPlayerQuery`
   // and read by `parseEmbedPlayerRegion`.
   region: z.unknown().optional(),
@@ -56,6 +59,13 @@ export const Route = createFileRoute('/player/$videoId')({
     const { queryClient } = context
     // Start the fetch without blocking first paint. The black player frame
     // renders immediately and reads the same query cache.
+    const jwt = search.get('jwt')?.trim()
+    if (jwt) {
+      void queryClient
+        .prefetchQuery(userPlaybackQueryOptions(projectId, videoId, jwt))
+        .catch(() => {})
+      return
+    }
     void queryClient
       .prefetchQuery(videoQueryOptions(projectId, videoId))
       .catch(() => {})

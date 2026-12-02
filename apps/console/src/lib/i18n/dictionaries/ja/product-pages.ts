@@ -1332,7 +1332,6 @@ export const jaProductPagesDictionary: Record<string, string> = {
   Encode: 'エンコード',
   Stream: 'ストリーム',
   'Probed metadata': '解析済みメタデータ',
-  'Welcome to the launch': 'ローンチへようこそ',
   '3 outputs': '3 つの出力',
   'HLS, DASH, and CMAF': 'HLS、DASH、CMAF',
   Adaptive: 'アダプティブ',
@@ -1353,7 +1352,6 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Same sprites, same index': '同じスプライト、同じインデックス',
   'Master manifest URL': 'マスターマニフェスト URL',
   Excerpt: '抜粋',
-  'Demo video by McPix22': 'McPix22 のデモ動画',
   'Inspect quality as viewers play': '再生中の品質を検査',
   'Pop the inspector out beside any video in the Console. Watch a live experience score for that session, then drill into buffer, bitrate, dropped frames, and diagnostics when a stream misses the sub 100 ms first frame.':
     'コンソールで任意の動画の横にインスペクターを切り離して開けます。そのセッションのライブ体験スコアを確認し、ストリームが 100 ms 未満の最初のフレームを逃したときは、バッファ、ビットレート、ドロップフレーム、診断を掘り下げられます。',
@@ -1378,8 +1376,8 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Flutter · React Native': 'Flutter · React Native',
   'First frame under 100 ms': '最初のフレームは 100 ms 未満',
   'Press play, see picture in under 100 ms': '再生を押して 100 ms 未満で映像を表示',
-  'No waiting on the whole file. Streams open from a few kilobytes and one short segment, so picture lands before anyone notices.':
-    'ファイル全体を待つ必要はありません。ストリームは数 KB と短いセグメント 1 つで始まり、誰かが気づく前に映像が表示されます。',
+  'No waiting on the whole file. Manifests are built from metadata held in memory, and every segment comes from the nearest of 120+ CDN PoPs, so picture lands before anyone notices.':
+    'ファイル全体を待つ必要はありません。マニフェストはメモリ上のメタデータから生成され、すべてのセグメントは 120 以上の CDN PoP のうち最寄りから配信されるため、誰かが気づく前に映像が表示されます。',
   'Master manifest': 'マスターマニフェスト',
   'First segment': '最初のセグメント',
   'Under 100 ms': '100 ms 未満',
@@ -1390,11 +1388,31 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Still downloading, no picture yet': 'ダウンロード中、まだ映像なし',
   budget: '予算',
   'to spare': '余裕',
-  'Manifest to map the stream': 'ストリームを示すマニフェスト',
-  'Starting rung, 1080p next': '開始の段、次に 1080p',
   'Segment to paint a frame': 'フレーム描画までのセグメント',
   'Picture on screen': '映像を表示中',
   'Climbs the ladder': 'ラダーを上がる',
+  'Demo video by McPix22': 'McPix22 のデモ動画',
+  '[Water rushing]': '[水の流れる音]',
+  'Appwrite player': 'Appwrite プレーヤー',
+  'Manifests, from memory': 'マニフェスト、メモリから',
+  'Segments, from the nearest PoP': 'セグメント、最寄りの PoP から',
+  'Manifest, built from metadata in memory': 'メモリ上のメタデータから生成するマニフェスト',
+  'CDN PoPs keep every segment close to viewers':
+    'CDN PoP がすべてのセグメントを視聴者の近くに保持',
+  'Encode on CPU, or on dedicated GPUs': 'CPU で、または専用 GPU でエンコード',
+  'Every plan encodes renditions on CPU in the background. On Enterprise, dedicated GPUs get long and 4K videos ready in a fraction of the time.':
+    'すべてのプランで、レンディションはバックグラウンドの CPU でエンコードされます。Enterprise では、専用 GPU により長尺動画や 4K 動画をわずかな時間で準備できます。',
+  'CPU encoding': 'CPU エンコード',
+  'Every plan': 'すべてのプラン',
+  'Renditions encode in the background on every plan and report status and progress until each one is ready to stream.':
+    'すべてのプランでレンディションはバックグラウンドでエンコードされ、配信可能になるまでステータスと進捗を報告します。',
+  'Any profile, any output': 'あらゆるプロファイル、あらゆる出力',
+  'Status and progress on every rendition': '各レンディションのステータスと進捗',
+  'GPU encoding': 'GPU エンコード',
+  'Encode on dedicated GPUs to get long and 4K videos ready in a fraction of the time, with no queue behind other uploads.':
+    '専用 GPU でエンコードし、長尺動画や 4K 動画をわずかな時間で準備。他のアップロードの後ろで待つこともありません。',
+  'Dedicated GPUs for your organization': '組織専用の GPU',
+  'Built for long and 4K sources': '長尺と 4K のソース向け',
   'Built for coding agents':
     'コーディングエージェントのために',
   'Connect the Appwrite MCP server and your agent can create a database, install pgvector, branch it to test a migration, and run SQL without leaving the chat. Every change carries the agent\'s reason into your project\'s Activity log, so you can see what it did and why.':

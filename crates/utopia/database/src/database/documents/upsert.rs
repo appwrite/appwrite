@@ -234,11 +234,13 @@ impl Database {
                     let previous = old_attributes.get_str(key).cloned().unwrap_or(Value::Null);
                     !previous.loose_eq(value)
                 });
-                // Also check whether the stored document has attributes the new one does not.
+                // Omitted declared attributes keep their stored values, so only omitted undeclared ones are removals.
                 differs
                     || old_attributes.keys().any(|key| {
                         let key = key_text(&key);
-                        !internal.contains(&key.as_str()) && !regular.iter().any(|(k, _)| *k == key)
+                        !internal.contains(&key.as_str())
+                            && !attributes.iter().any(|declared| declared.key == key)
+                            && !regular.iter().any(|(k, _)| *k == key)
                     })
             };
 
@@ -292,13 +294,13 @@ impl Database {
             };
             document.put(document::CREATED_AT, created_at);
 
-            // Force matching optional parameter sets. Doesn't use decode, as that
-            // intentionally skips null defaults to reduce the payload size.
+            // Doesn't use decode, as that intentionally skips null defaults to reduce the payload size.
             for declared in &attributes {
-                if !declared.required && !document.has(&declared.key) {
-                    let value = old.get_or(&declared.key, &declared.default).clone();
-                    document.put(declared.key.as_str(), value);
+                if document.has(&declared.key) || (declared.required && old.is_empty()) {
+                    continue;
                 }
+                let value = old.get_or(&declared.key, &declared.default).clone();
+                document.put(declared.key.as_str(), value);
             }
 
             if skip_permissions_update {

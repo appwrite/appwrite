@@ -12,6 +12,24 @@ import { Lock } from 'lucide-react'
 const CARD_SHELL =
   'rounded-xl border border-border bg-card/50 overflow-hidden'
 
+/**
+ * "Day 3 · DECEMBER 2", or "Day 3 · DEC 2" when six cards share the row and
+ * the full month would wrap beside the Live badge. A named day ("One more
+ * thing") is its name alone.
+ */
+function scheduleDayHeading(day: LaunchEventDayView, compact: boolean): string {
+  if (day.label) return day.label
+  if (!compact) return `Day ${day.day} · ${day.dateLabel}`
+  const [month = '', date = ''] = day.dateLabel.split(' ')
+  return `Day ${day.day} · ${month.slice(0, 3)} ${date}`
+}
+
+/** One column per day: five for a launch week, six with "One more thing". */
+const WIDE_GRID_COLUMNS: Record<number, string> = {
+  5: 'lg:grid-cols-5',
+  6: 'md:grid-cols-3 lg:grid-cols-6',
+}
+
 interface EventScheduleProps {
   event: InitDisplayEvent
   fullWidth?: boolean
@@ -22,11 +40,13 @@ function LockedScheduleDayCard({
   event,
   currentDay,
   fullWidth = false,
+  compact = false,
 }: {
   day: Extract<LaunchEventDayView, { isLocked: true }>
   event: InitRevealSource
   currentDay: number
   fullWidth?: boolean
+  compact?: boolean
 }) {
   const { setTransientActivity } = useInitPresenceActivity()
 
@@ -46,7 +66,7 @@ function LockedScheduleDayCard({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Day {day.day} · {day.dateLabel}
+          {scheduleDayHeading(day, compact)}
         </p>
         <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       </div>
@@ -57,9 +77,11 @@ function LockedScheduleDayCard({
         size="sm"
         className="mt-2"
       />
-      <p className="mt-2 text-[12px] leading-normal text-muted-foreground/80">
-        Unlocks on {day.dateLabel}
-      </p>
+      {day.surprise ? null : (
+        <p className="mt-2 text-[12px] leading-normal text-muted-foreground/80">
+          Unlocks on {day.dateLabel}
+        </p>
+      )}
     </button>
   )
 }
@@ -69,11 +91,13 @@ function ScheduleDayCard({
   currentDay,
   isRecapMode = false,
   fullWidth = false,
+  compact = false,
 }: {
   day: Exclude<LaunchEventDayView, { isLocked: true }>
   currentDay: number
   isRecapMode?: boolean
   fullWidth?: boolean
+  compact?: boolean
 }) {
   const { setTransientActivity } = useInitPresenceActivity()
 
@@ -99,7 +123,7 @@ function ScheduleDayCard({
     >
       <div className="flex items-start justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Day {day.day} · {day.dateLabel}
+          {scheduleDayHeading(day, compact)}
         </p>
         {!isRecapMode && day.isLive ? (
           <Badge variant="error" className="text-[10px] shrink-0">
@@ -135,12 +159,14 @@ function DayPickerCard({
   currentDay,
   isRecapMode = false,
   fullWidth = false,
+  compact = false,
 }: {
   day: LaunchEventDayView
   event: InitRevealSource
   currentDay: number
   isRecapMode?: boolean
   fullWidth?: boolean
+  compact?: boolean
 }) {
   if (isLaunchEventDayLocked(day)) {
     return (
@@ -149,6 +175,7 @@ function DayPickerCard({
         event={event}
         currentDay={currentDay}
         fullWidth={fullWidth}
+        compact={compact}
       />
     )
   }
@@ -159,6 +186,7 @@ function DayPickerCard({
       currentDay={currentDay}
       isRecapMode={isRecapMode}
       fullWidth={fullWidth}
+      compact={compact}
     />
   )
 }
@@ -179,7 +207,12 @@ export function EventSchedule({ event, fullWidth = false }: EventScheduleProps) 
   if (fullWidth) {
     return (
       <section>
-        <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div
+          className={cn(
+            'grid w-full grid-cols-1 gap-3 sm:grid-cols-2',
+            WIDE_GRID_COLUMNS[event.days.length] ?? 'lg:grid-cols-5',
+          )}
+        >
           {event.days.map((day) => (
             <DayPickerCard
               key={day.day}
@@ -188,6 +221,7 @@ export function EventSchedule({ event, fullWidth = false }: EventScheduleProps) 
               currentDay={event.currentDay}
               isRecapMode={event.isRecapMode}
               fullWidth
+              compact={event.days.length > 5}
             />
           ))}
         </div>

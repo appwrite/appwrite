@@ -1,0 +1,19 @@
+---
+layout: changelog
+title: "Introducing Appwrite Zero"
+date: 2026-12-02
+cover: /images/blog/introducing-appwrite-zero/cover.avif
+tags: cli, ai, console
+---
+
+Appwrite Zero is now available on Appwrite Cloud. One command in the Appwrite CLI gives you or your coding agent a real Appwrite Cloud project without an account, so building can start right away and signup waits until there is something worth keeping.
+
+Each Zero project has databases, authentication, storage, functions, and sites from the first request, and opens in the Console with a countdown of the time left. A project runs for an hour and can be extended up to three times. When you want to keep it, claiming the project moves it into your organization with its ID, data, deployments, and API key intact. Unclaimed projects are paused once their time runs out and deleted a day later.
+
+{% arrow_link href="/blog/post/introducing-appwrite-zero" %}
+Read the announcement
+{% /arrow_link %}
+
+{% arrow_link href="/docs/zero" %}
+Read the docs
+{% /arrow_link %}
