@@ -6407,7 +6407,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Get started with Appwrite SDKs and learn how to use them to add authentication, user management, file storage, and more to your apps.",
     "excerpt": "Appwrite provides SDK libraries for major programming languages and platforms so you don't have to write code for interacting with our API protocols from scratch. We're always working on improving and extending the current stack of available platforms and SDKs, listed below is a list of official libraries the Appwrite team is maintaining. Client Client libraries for integrating with Appwrite to build client-based applications and websites. Read one of the many quick starts guides for your framework of choice to…",
     "breadcrumbs": [
-      "SDKs",
       "SDKs"
     ]
   },
@@ -8558,7 +8557,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Start an Appwrite Cloud project without an account, build with a coding agent, and claim the project to keep it.",
     "excerpt": "With Appwrite **Zero**, a single CLI command creates an Appwrite Cloud project and an API key for a coding agent without requiring an Appwrite account. Every Zero project runs for a 60-minute build window before pausing. The claim deadline falls 24 hours after that initial 60-minute window ends, after which unclaimed projects and their data are deleted. Claiming moves the project into an Appwrite organization while keeping its ID, data, and API key intact. Project lifecycle 1. **Build.** The project…",
     "breadcrumbs": [
-      "Appwrite Zero",
       "Appwrite Zero"
     ]
   }
