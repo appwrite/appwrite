@@ -2517,7 +2517,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Aggregations",
     "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
     "layout": "article",
-    "readingTimeMinutes": 5
+    "readingTimeMinutes": 6
   },
   {
     "slug": "products/databases/tablesdb/ai-suggestions",
@@ -2580,7 +2580,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Joins",
     "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/tablesdb/legacy/atomic-numeric-operations",
@@ -2706,7 +2706,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/databases/tablesdb/quick-start",

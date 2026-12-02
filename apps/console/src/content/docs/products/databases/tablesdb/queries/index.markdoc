@@ -14,7 +14,7 @@ Appwrite SDKs provide a `Query` class to help you build queries. The `Query` cla
 
 # Building queries {% #building-queries %}
 
-Queries are passed to an endpoint through the `queries` parameter as an array of query strings, which can be generated using the `Query` class.
+Queries are passed to an endpoint through the `queries` parameter as an array of query strings, which can be generated using the `Query` class or the [query builder](#query-builder).
 
 Each query method is logically separated via `AND` operations. For `OR` operation, pass multiple values into the query method separated by commas.
 For example `Query.equal('title', ['Avatar', 'Lord of the Rings'])` will fetch the movies `Avatar` or `Lord of the Rings`.
@@ -290,6 +290,463 @@ Content-Type: application/json
 X-Appwrite-Project: <PROJECT_ID>
 ```
 {% /multicode %}
+
+# Query builder {% #query-builder %}
+
+Every Appwrite SDK also has a **query builder**, which chains queries instead of listing them in an array. Start with `Query.builder()`, call one method per query, and finish with `build()`. `build()` returns the list of query strings that `listRows()`, `getRow()`, and `createQuery()` take, so the request is the same as with an array.
+
+The builder has a method for every `Query` method except `Query.on()`, with the same name and arguments. Pass nested queries, such as the conditions of `having()` or `or()`, as `Query` calls.
+
+{% multicode %}
+```client-web
+import { Client, Query, TablesDB } from "appwrite";
+
+const client = new Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>');
+
+const tablesDB = new TablesDB(client);
+
+const result = await tablesDB.listRows({
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: Query.builder()
+        .equal('status', ['paid'])
+        .greaterThan('total', 100)
+        .orderDesc('total')
+        .limit(10)
+        .build()
+});
+```
+```server-nodejs
+const sdk = require('node-appwrite');
+
+const client = new sdk.Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>')
+    .setKey('<API_KEY>');
+
+const tablesDB = new sdk.TablesDB(client);
+
+const result = await tablesDB.listRows({
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: sdk.Query.builder()
+        .equal('status', ['paid'])
+        .greaterThan('total', 100)
+        .orderDesc('total')
+        .limit(10)
+        .build()
+});
+```
+```client-flutter
+import 'package:appwrite/appwrite.dart';
+
+final client = Client()
+    .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .setProject('<PROJECT_ID>');
+
+final tablesDB = TablesDB(client);
+
+final result = await tablesDB.listRows(
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: Query.builder()
+        .equal('status', ['paid'])
+        .greaterThan('total', 100)
+        .orderDesc('total')
+        .limit(10)
+        .build(),
+);
+```
+```client-apple
+import Appwrite
+
+let client = Client()
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+
+let tablesDB = TablesDB(client)
+
+let result = try await tablesDB.listRows(
+    databaseId: "<DATABASE_ID>",
+    tableId: "orders",
+    queries: Query.builder()
+        .equal("status", value: ["paid"])
+        .greaterThan("total", value: 100)
+        .orderDesc("total")
+        .limit(10)
+        .build()
+)
+```
+```client-android-kotlin
+import io.appwrite.Client
+import io.appwrite.Query
+import io.appwrite.services.TablesDB
+
+val client = Client(context)
+    .setEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .setProject("<PROJECT_ID>")
+
+val tablesDB = TablesDB(client)
+
+val result = tablesDB.listRows(
+    databaseId = "<DATABASE_ID>",
+    tableId = "orders",
+    queries = Query.builder()
+        .equal("status", listOf("paid"))
+        .greaterThan("total", 100)
+        .orderDesc("total")
+        .limit(10)
+        .build()
+)
+```
+```server-python
+from appwrite.client import Client
+from appwrite.query import Query
+from appwrite.services.tables_db import TablesDB
+
+client = Client()
+client.set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+client.set_project('<PROJECT_ID>')
+client.set_key('<API_KEY>')
+
+tables_db = TablesDB(client)
+
+result = tables_db.list_rows(
+    database_id='<DATABASE_ID>',
+    table_id='orders',
+    queries=(
+        Query.builder()
+        .equal('status', ['paid'])
+        .greater_than('total', 100)
+        .order_desc('total')
+        .limit(10)
+        .build()
+    )
+)
+```
+```server-php
+<?php
+
+use Appwrite\Client;
+use Appwrite\Query;
+use Appwrite\Services\TablesDB;
+
+$client = (new Client())
+    ->setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
+    ->setProject('<PROJECT_ID>')
+    ->setKey('<API_KEY>');
+
+$tablesDB = new TablesDB($client);
+
+$result = $tablesDB->listRows(
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: Query::builder()
+        ->equal('status', ['paid'])
+        ->greaterThan('total', 100)
+        ->orderDesc('total')
+        ->limit(10)
+        ->build()
+);
+```
+```server-ruby
+require 'appwrite'
+
+include Appwrite
+
+client = Client.new
+    .set_endpoint('https://<REGION>.cloud.appwrite.io/v1')
+    .set_project('<PROJECT_ID>')
+    .set_key('<API_KEY>')
+
+tables_db = TablesDB.new(client)
+
+result = tables_db.list_rows(
+    database_id: '<DATABASE_ID>',
+    table_id: 'orders',
+    queries: Query.builder
+        .equal('status', ['paid'])
+        .greater_than('total', 100)
+        .order_desc('total')
+        .limit(10)
+        .build
+)
+```
+```server-go
+package main
+
+import (
+    "fmt"
+    "log"
+
+    "github.com/appwrite/sdk-for-go/v7/appwrite"
+    "github.com/appwrite/sdk-for-go/v7/query"
+)
+
+func main() {
+    client := appwrite.NewClient(
+        appwrite.WithEndpoint("https://<REGION>.cloud.appwrite.io/v1"),
+        appwrite.WithProject("<PROJECT_ID>"),
+        appwrite.WithKey("<API_KEY>"),
+    )
+
+    tablesDB := appwrite.NewTablesDB(client)
+
+    result, err := tablesDB.ListRows(
+        "<DATABASE_ID>",
+        "orders",
+        tablesDB.WithListRowsQueries(
+            query.NewBuilder().
+                Equal("status", []interface{}{"paid"}).
+                GreaterThan("total", 100).
+                OrderDesc("total").
+                Limit(10).
+                Build(),
+        ),
+    )
+    if err != nil {
+        log.Fatal(err)
+    }
+
+    fmt.Println(result.Total)
+}
+```
+```server-dotnet
+using Appwrite;
+using Appwrite.Models;
+using Appwrite.Services;
+
+Client client = new Client()
+    .SetEndpoint("https://<REGION>.cloud.appwrite.io/v1")
+    .SetProject("<PROJECT_ID>")
+    .SetKey("<API_KEY>");
+
+TablesDB tablesDB = new TablesDB(client);
+
+RowList result = await tablesDB.ListRows(
+    databaseId: "<DATABASE_ID>",
+    tableId: "orders",
+    queries: new Query.Builder()
+        .Equal("status", new List<string> { "paid" })
+        .GreaterThan("total", 100)
+        .OrderDesc("total")
+        .Limit(10)
+        .Build()
+);
+```
+```server-rust
+use appwrite::query::Query;
+use appwrite::services::TablesDB;
+use appwrite::Client;
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let client = Client::new()
+        .set_endpoint("https://<REGION>.cloud.appwrite.io/v1")
+        .set_project("<PROJECT_ID>")
+        .set_key("<API_KEY>");
+
+    let tables_db = TablesDB::new(&client);
+
+    let result = tables_db
+        .list_rows(
+            "<DATABASE_ID>",
+            "orders",
+            Some(
+                Query::builder()
+                    .equal("status", vec!["paid"])
+                    .greater_than("total", 100)
+                    .order_desc("total")
+                    .limit(10)
+                    .build(),
+            ),
+            None,
+            None,
+            None,
+        )
+        .await?;
+
+    println!("{:?}", result);
+    Ok(())
+}
+```
+```http
+{"method":"equal","attribute":"status","values":["paid"]}
+{"method":"greaterThan","attribute":"total","values":[100]}
+{"method":"orderDesc","attribute":"total"}
+{"method":"limit","values":[10]}
+```
+{% /multicode %}
+
+The builder is named for each SDK's conventions: `Query::builder()` in PHP and Rust, `Query.builder` in Ruby, `query.NewBuilder()` in Go, and `new Query.Builder()` in .NET, which has no `builder()` method. In the Web and React Native SDKs, [Realtime subscriptions](/docs/apis/realtime/queries) also accept a builder for their queries, without calling `build()`.
+
+Because each call adds one query, the builder suits queries you assemble in code, such as filters a user picks in your app:
+
+```js
+const builder = Query.builder()
+    .equal('status', ['paid'])
+    .orderDesc('$createdAt');
+
+if (country) {
+    builder.equal('country', [country]);
+}
+
+const result = await tablesDB.listRows({
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: builder.build()
+});
+```
+
+## SDK versions {% #sdk-versions %}
+
+The query builder, [joins](/docs/products/databases/tablesdb/joins), [aggregations](/docs/products/databases/tablesdb/aggregations), and [`Query.page()`](#page) need these SDK versions or later. [`createQuery()`](#create-query) arrived one release later:
+
+| SDK | Query builder, joins, and aggregations | `createQuery()` |
+|-----|----------------------------------------|-----------------|
+| Web | 29.0.0 | 29.1.0 |
+| React Native | 2.0.0 | 3.0.0 |
+| Flutter | 28.0.0 | 28.1.0 |
+| Apple | 21.0.0 | 21.1.0 |
+| Android | 30.0.0 | 31.0.0 |
+| Node.js | 30.0.1 | 31.0.0 |
+| Python | 25.0.0 | 26.0.0 |
+| PHP | 31.0.0 | 32.0.0 |
+| Ruby | 29.0.0 | 30.0.0 |
+| Go | 7.12.0 | 7.13.0 |
+| .NET | 9.0.0 | 10.0.0 |
+| Dart | 30.0.0 | 31.0.0 |
+| Kotlin | 23.0.0 | 24.0.0 |
+| Swift | 23.0.0 | 23.1.0 |
+| Rust | 0.21.0 | 0.21.0 |
+| Unity | 0.10.0 | 0.11.0 |
+
+# Send queries in the request body {% #create-query %}
+
+`listRows()` sends your queries in the URL, so a long list of queries or values, such as `Query.equal()` with hundreds of row IDs, can make the URL longer than the server accepts. `createQuery()` takes the same queries in the request body instead. It returns the same row list as `listRows()`, accepts the same `transactionId`, `total`, and `ttl` options, and supports [joins](/docs/products/databases/tablesdb/joins) and [aggregations](/docs/products/databases/tablesdb/aggregations). A request still accepts up to 100 queries.
+
+{% multicode %}
+```client-web
+const result = await tablesDB.createQuery({
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: [
+        Query.equal('$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>'])
+    ]
+});
+```
+```server-nodejs
+const result = await tablesDB.createQuery({
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: [
+        sdk.Query.equal('$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>'])
+    ]
+});
+```
+```client-flutter
+final result = await tablesDB.createQuery(
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: [
+        Query.equal('\$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>']),
+    ],
+);
+```
+```client-apple
+let result = try await tablesDB.createQuery(
+    databaseId: "<DATABASE_ID>",
+    tableId: "orders",
+    queries: [
+        Query.equal("$id", value: ["<ROW_ID_1>", "<ROW_ID_2>", "<ROW_ID_3>"])
+    ]
+)
+```
+```client-android-kotlin
+val result = tablesDB.createQuery(
+    databaseId = "<DATABASE_ID>",
+    tableId = "orders",
+    queries = listOf(
+        Query.equal("\$id", listOf("<ROW_ID_1>", "<ROW_ID_2>", "<ROW_ID_3>"))
+    )
+)
+```
+```server-python
+result = tables_db.create_query(
+    database_id='<DATABASE_ID>',
+    table_id='orders',
+    queries=[
+        Query.equal('$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>'])
+    ]
+)
+```
+```server-php
+$result = $tablesDB->createQuery(
+    databaseId: '<DATABASE_ID>',
+    tableId: 'orders',
+    queries: [
+        Query::equal('$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>'])
+    ]
+);
+```
+```server-ruby
+result = tables_db.create_query(
+    database_id: '<DATABASE_ID>',
+    table_id: 'orders',
+    queries: [
+        Query.equal('$id', ['<ROW_ID_1>', '<ROW_ID_2>', '<ROW_ID_3>'])
+    ]
+)
+```
+```server-go
+result, err := tablesDB.CreateQuery(
+    "<DATABASE_ID>",
+    "orders",
+    tablesDB.WithCreateQueryQueries([]string{
+        query.Equal("$id", []interface{}{"<ROW_ID_1>", "<ROW_ID_2>", "<ROW_ID_3>"}),
+    }),
+)
+```
+```server-dotnet
+RowList result = await tablesDB.CreateQuery(
+    databaseId: "<DATABASE_ID>",
+    tableId: "orders",
+    queries: new List<string>
+    {
+        Query.Equal("$id", new List<string> { "<ROW_ID_1>", "<ROW_ID_2>", "<ROW_ID_3>" })
+    }
+);
+```
+```server-rust
+let result = tables_db
+    .create_query(
+        "<DATABASE_ID>",
+        "orders",
+        Some(vec![
+            Query::equal("$id", vec!["<ROW_ID_1>", "<ROW_ID_2>", "<ROW_ID_3>"]).to_string(),
+        ]),
+        None,
+        None,
+        None,
+    )
+    .await?;
+```
+```http
+POST /v1/tablesdb/<DATABASE_ID>/tables/orders/rows/query HTTP/1.1
+Content-Type: application/json
+X-Appwrite-Project: <PROJECT_ID>
+
+{
+    "queries": [
+        "{\"method\":\"equal\",\"attribute\":\"$id\",\"values\":[\"<ROW_ID_1>\",\"<ROW_ID_2>\",\"<ROW_ID_3>\"]}"
+    ]
+}
+```
+{% /multicode %}
+
+`createQuery()` reads rows and changes nothing. It follows the same read permissions as `listRows()`, and API keys need the `rows.read` scope. Use `listRows()` for short queries and `createQuery()` when the URL gets long.
 
 # Query operators {% #query-operators %}
 
@@ -1866,6 +2323,44 @@ Query::cursor_before("62a7...a600").to_string()
 ```
 ```http
 {"method":"cursorBefore","values":["62a7...a600"]}
+```
+{% /multicode %}
+
+### Page {% #page %}
+
+An SDK helper for [offset pagination](/docs/products/databases/tablesdb/pagination#offset-pagination) by page number. `Query.page(page, perPage)` returns two queries, a `Query.limit()` and a `Query.offset()`, for the page you ask for, counting from `1`. `perPage` defaults to 25, except in Go and Rust, where you pass it. Spread the two queries into your query list, or call `page()` on the [query builder](#query-builder), which adds both.
+
+{% multicode %}
+```client-web
+Query.page(3, 25)
+```
+```client-flutter
+Query.page(3, 25)
+```
+```server-python
+Query.page(3, 25)
+```
+```server-ruby
+Query.page(3, 25)
+```
+```server-nodejs
+sdk.Query.page(3, 25)
+```
+```server-php
+Query::page(3, 25)
+```
+```client-apple
+Query.page(3, perPage: 25)
+```
+```server-go
+query.Page(3, 25)
+```
+```server-rust
+Query::page(3, 25)
+```
+```http
+{"method":"limit","values":[25]}
+{"method":"offset","values":[50]}
 ```
 {% /multicode %}
 
