@@ -595,7 +595,7 @@ export function DocsGlobalSidebar({
       navigate({ to: '/docs', replace: true })
       return
     }
-    if (!features.alerts && isBeepDocsPathname(pathname)) {
+    if (!features.beep && isBeepDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return
     }
@@ -606,6 +606,7 @@ export function DocsGlobalSidebar({
     features.agent,
     features.alerts,
     features.analytics,
+    features.beep,
     features.partnersDocs,
     features.reviews,
     features.videos,
