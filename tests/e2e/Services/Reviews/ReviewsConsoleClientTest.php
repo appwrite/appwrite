@@ -482,6 +482,11 @@ final class ReviewsConsoleClientTest extends Scope
         $this->sendCommentEvent('pull_request_review_comment', $agentPullRequest, $agent, 'Fixed in the latest commit.', replyTo: $reply - 1, authorType: 'Bot', author: 'cursor[bot]', association: 'NONE', pullRequestAuthor: 'cursor[bot]');
         $this->assertSame(204, $this->createChatUsage($repositoryId, $agentPullRequest, $agent)['headers']['status-code']);
 
+        // An answer that resolved or dismissed a finding is not counted, so it costs no credit
+        $dismissal = $reply + 11;
+        $this->sendCommentEvent('pull_request_review_comment', $pullRequest, $dismissal, 'This is intended.', replyTo: $reply - 1);
+        $this->assertSame(204, $this->createChatUsage($repositoryId, $pullRequest, $dismissal, settled: true)['headers']['status-code']);
+
         // Each answered comment is counted once, however many usage reports it sends
         $usageHeaders = [
             'content-type' => 'application/json',
@@ -1351,12 +1356,13 @@ final class ReviewsConsoleClientTest extends Scope
         return $reviews;
     }
 
-    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null): array
+    private function createChatUsage(string $repositoryId, int $pullRequest, int $commentId, ?array $usage = null, bool $settled = false): array
     {
         return $this->callService(Client::METHOD_POST, '/reviews/repositories/' . $repositoryId . '/usage', [
             'projectId' => $this->getProject()['$id'],
             'pullNumber' => $pullRequest,
             'commentId' => $commentId,
+            'settled' => $settled,
             'usage' => $usage ?? [
                 ['role' => 'chat', 'provider' => 'anthropic', 'model' => 'claude', 'inputTokens' => 800, 'outputTokens' => 120, 'durationMs' => 2100],
             ],

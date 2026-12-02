@@ -1925,9 +1925,9 @@ export const heAlternativesDictionary: Record<string, string> = {
   '2,000 credits a month on Pro': '2,000 קרדיטים בחודש ב-Pro',
   'For each project, then $1 per 100 credits up to your budget cap.':
     'לכל פרויקט, ואז $1 לכל 100 קרדיטים, עד תקרת התקציב שלכם.',
-  'Answers are free': 'תשובות בחינם',
-  'Chat replies cost nothing, and failed or skipped reviews are not billed.':
-    'תשובות בשיחה לא עולות כלום, וסקירות שנכשלו או דולגו לא מחויבות.',
+  'Answers cost 1 credit': 'תשובה עולה קרדיט אחד',
+  'Settling a finding in a reply is free, and failed or skipped reviews are not billed.':
+    'סגירת ממצא בתגובה היא בחינם, וסקירות שנכשלו או דולגו לא מחויבות.',
   'Review pull requests is on when you create a site from a repository.':
     'האפשרות "סקירת Pull requests" מופעלת כשיוצרים אתר ממאגר.',
   'The same Git connection deploys and reviews each function.':
@@ -2382,8 +2382,8 @@ export const heAlternativesDictionary: Record<string, string> = {
     'באילו ספקי Git כל אחד מהם תומך?',
   'Appwrite Reviews works with GitHub, GitLab, and Bitbucket. CodeRabbit supports GitHub, GitLab, Bitbucket, and Azure DevOps, including their self-managed editions.':
     'Appwrite Reviews עובד עם GitHub, GitLab ו-Bitbucket. CodeRabbit תומך ב-GitHub, ב-GitLab, ב-Bitbucket וב-Azure DevOps, כולל הגרסאות שלהם בניהול עצמי.',
-  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. Answers are free, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.':
-    'כן. תייגו אותו בתגובה כדי לשאול שאלה או לבקש סקירה חדשה, או השיבו לאחד הממצאים שלו. תשובות הן בחינם, וכשאתם מנסחים כלל קבוע הוא שומר למידה שהסקירות הבאות פועלות לפיה. גם CodeRabbit מנהל שיחות דרך @coderabbitai ושומר למידות שאפשר לערוך.',
+  'Yes. Mention it in a comment to ask a question or request a new review, or reply to one of its findings. An answer costs 1 credit, and when you state a lasting rule it saves a learning that later reviews follow. CodeRabbit also chats through @coderabbitai and keeps editable learnings.':
+    'כן. תייגו אותו בתגובה כדי לשאול שאלה או לבקש סקירה חדשה, או השיבו לאחד הממצאים שלו. תשובה עולה קרדיט אחד, וכשאתם מנסחים כלל קבוע הוא שומר למידה שהסקירות הבאות פועלות לפיה. גם CodeRabbit מנהל שיחות דרך @coderabbitai ושומר למידות שאפשר לערוך.',
   'Does Appwrite Reviews read my deployments or logs?':
     'האם Appwrite Reviews קורא את הפריסות או הלוגים שלי?',
   'No. The reviewer reads the pull request: the diff, the repository at its head, the description, linked issues, failed checks, and rule files such as AGENTS.md. What Appwrite adds is everything around the review: the same Git connection deploys the code, and the same project hosts, monitors, and alerts on it after you merge.':
@@ -2400,8 +2400,8 @@ export const heAlternativesDictionary: Record<string, string> = {
   'Yes. Appwrite Reviews posts a summary, findings with severity, a verdict, and a merge confidence grade on every pull request, on GitHub, GitLab, and Bitbucket. It runs from the Appwrite project that deploys, hosts, and monitors your app, so reviews and production share one Console and one bill.':
     'כן. Appwrite Reviews מפרסם בכל Pull request סיכום, ממצאים עם רמת חומרה, החלטה וציון ביטחון למיזוג, ב-GitHub, ב-GitLab וב-Bitbucket. הוא פועל מתוך פרויקט Appwrite שפורס, מארח ומנטר את האפליקציה שלכם, כך שהסקירות והפרודקשן חולקים קונסולה אחת וחשבון אחד.',
   'Does the reviewer answer my replies?': 'האם הסוקר עונה לתגובות שלי?',
-  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. Answers are free. GitHub documents that Copilot code review does not see or answer replies to its comments.':
-    'כן. השיבו לממצא או תייגו את הסוקר, והוא יקרא את הקוד כדי לענות, יוכל לסמן את הממצא כנפתר או לדחות אותו, וישמור כללים קבועים כלמידות. תשובות הן בחינם. לפי התיעוד של GitHub, סקירת הקוד של Copilot לא רואה תגובות להערות שלה ולא עונה להן.',
+  'Yes. Reply to a finding or mention the reviewer and it reads the code to answer, can resolve or dismiss the finding, and saves lasting rules as learnings. An answer costs 1 credit, and resolving or dismissing a finding is free. GitHub documents that Copilot code review does not see or answer replies to its comments.':
+    'כן. השיבו לממצא או תייגו את הסוקר, והוא יקרא את הקוד כדי לענות, יוכל לסמן את הממצא כנפתר או לדחות אותו, וישמור כללים קבועים כלמידות. תשובה עולה קרדיט אחד, וסגירה או דחייה של ממצא הן בחינם. לפי התיעוד של GitHub, סקירת הקוד של Copilot לא רואה תגובות להערות שלה ולא עונה להן.',
   'How do the costs compare?': 'איך משתוות העלויות?',
   'Appwrite Reviews uses credits from your Appwrite plan: 10, 50, or 500 credits per review, with 100 a month on Free, 2,000 a month for each project on Pro, and extra credits at $1 per 100. Copilot code review uses GitHub AI Credits, about $1.50 for a review at the default effort, plus GitHub Actions minutes.':
     'Appwrite Reviews משתמש בקרדיטים מתוכנית Appwrite שלכם: 10, 50 או 500 קרדיטים לסקירה, עם 100 בחודש ב-Free, 2,000 בחודש לכל פרויקט ב-Pro וקרדיטים נוספים ב-$1 לכל 100. סקירת הקוד של Copilot משתמשת ב-AI Credits של GitHub, כ-$1.50 לסקירה ברמת המאמץ המוגדרת כברירת מחדל, וגם בדקות GitHub Actions.',
