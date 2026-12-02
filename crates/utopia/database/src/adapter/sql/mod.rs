@@ -29,8 +29,11 @@
 //! | `find` | `find()`, cursors, pages, joins, full outer join emulation |
 //! | `aggregate` | `count()`, `sum()`, aggregates |
 //!
+//! The adapter runs its statements on one connection of the engine's own
+//! driver ([`driver`]).
+//!
 //! PHP: `Utopia\Database\Adapter\SQL` and its subclasses, `Adapter\SQL\*`,
-//! `Utopia\Database\PDO`, `Utopia\Database\PDOStatement`.
+//! `Utopia\Database\PDO`.
 
 use std::any::Any;
 use std::sync::{Arc, Mutex};
@@ -56,8 +59,8 @@ use crate::relationship::{self, Relationship, RelationshipSide};
 use crate::schema;
 use crate::value::Value;
 
+pub mod driver;
 pub mod hook;
-pub mod pdo;
 
 mod aggregate;
 mod attribute;
@@ -80,7 +83,7 @@ mod tables;
 mod transaction;
 mod upsert;
 
-pub use exec::Prepared;
+pub use exec::{ParamType, Prepared};
 
 /// The engine a [`Sql`] adapter speaks to: which PHP subclass of
 /// `Adapter\SQL` it is.
@@ -156,29 +159,29 @@ impl std::fmt::Debug for Sql {
 }
 
 impl Sql {
-    /// An adapter of `engine` over a PDO handle (`new Postgres($pdo)`,
+    /// An adapter of `engine` over a connection (`new Postgres($pdo)`,
     /// ...). SQLite registers its `REGEXP` function on the connection.
-    pub fn new(engine: Engine, mut pdo: pdo::Pdo) -> Self {
+    pub fn new(engine: Engine, mut connection: driver::Connection) -> Self {
         if engine == Engine::Sqlite {
-            pdo.register_regexp();
+            connection.register_regexp();
         }
         Sql {
             state: State::default(),
             engine,
-            connection: utopia_async::sync::Mutex::new(pdo),
+            connection: utopia_async::sync::Mutex::new(connection),
             timeouts: TimeoutState::default(),
             engine_state: Mutex::new(EngineState { local_timeout: Some(0), ..EngineState::default() }),
         }
     }
 
-    /// Connects to a PHP DSN (`pgsql:host=..;port=..`, `mysql:host=..;port=..;charset=utf8mb4`,
-    /// `sqlite::memory:`) and builds the adapter of `engine` over it.
-    pub async fn connect(engine: Engine, dsn: &str, username: Option<&str>, password: Option<&str>) -> Result<Self> {
-        Ok(Sql::new(engine, pdo::Pdo::connect(dsn, username, password).await?))
+    /// Connects with `config` and builds the adapter of `engine` over the
+    /// connection.
+    pub async fn connect(engine: Engine, config: driver::Config) -> Result<Self> {
+        Ok(Sql::new(engine, driver::Connection::connect(config).await?))
     }
 
     /// The connection, for a caller that runs its own statements on it.
-    pub fn pdo(&self) -> &utopia_async::sync::Mutex<pdo::Pdo> {
+    pub fn driver_connection(&self) -> &utopia_async::sync::Mutex<driver::Connection> {
         &self.connection
     }
 

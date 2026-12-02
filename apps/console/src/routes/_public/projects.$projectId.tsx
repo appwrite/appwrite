@@ -23,6 +23,7 @@ import { SessionMigrationsProvider } from '@/components/global/providers/Session
 import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/shared/OrganizationFailedInvoiceHeaderBanner'
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
+import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
 import {
   productionProjectQueryOptions,
   projectQueryOptions,
@@ -938,14 +939,28 @@ function ProjectLayout() {
                   show={showPlanUsageLimitBanner}
                   billingLimits={planUsageBillingLimits}
                 />
+                <OrganizationCreditsExpiryHeaderBanner
+                  organizationId={teamIdForBilling}
+                  suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
               </>
             }
             fixedLayout={isFixedLayoutView}
           >
-            {/* Keep outlet mounted under the curtain (same as paused) so layout stays stable */}
-            <MonitorShortcutsProvider projectId={projectId}>
-              <Outlet />
-            </MonitorShortcutsProvider>
+            {/* Keep the outlet mounted under the billing curtains so the layout stays
+                stable. A paused project refuses every project-scoped request with a
+                403, and a page left mounted under its curtain refetched those
+                errored queries without end, so the page waits for the restore. */}
+            {isPaused ? null : (
+              <MonitorShortcutsProvider projectId={projectId}>
+                <Outlet />
+              </MonitorShortcutsProvider>
+            )}
           </ProjectCliShellLayout>
         </RealtimeProvider>
       </SessionMigrationsProvider>

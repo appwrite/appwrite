@@ -54,7 +54,7 @@
 //! | `Adapter\Pool`, `Adapter\ReadWritePool` | [`adapter::pool::Pool`], [`adapter::pool::ReadWritePool`] (feature `pool`) |
 //! | `Utopia\Database\Hook\Mongo\{Read, Permission, Tenant}` | [`hook::mongo`] |
 //! | `Utopia\Database\Builder\*` | [`builder`] (`utopia-query` builders with the database's flavor and scope) |
-//! | `Adapter\SQL`, `Adapter\{Postgres, MariaDB, MySQL, SQLite}`, `Adapter\SQL\*`, `PDO`, `PDOStatement` | [`adapter::sql`] ([`adapter::sql::Sql`], [`adapter::sql::Engine`], [`adapter::sql::pdo`]) |
+//! | `Adapter\SQL`, `Adapter\{Postgres, MariaDB, MySQL, SQLite}`, `Adapter\SQL\*`, `PDO` | [`adapter::sql`] ([`adapter::sql::Sql`], [`adapter::sql::Engine`], [`adapter::sql::driver`]) |
 //! | `Adapter\Feature\*` | [`adapter::Feature`], [`adapter::Casting`], [`adapter::Connection`], [`adapter::QueryBuilder`], [`adapter::RawQuery`], [`adapter::Relationships`], [`adapter::Schemaless`], [`adapter::Spatial`], [`adapter::Timeouts`], [`adapter::Upserts`] |
 //! | `Utopia\Database\Validator\*` | [`validator`] |
 //! | `Utopia\Database\Database` and its traits | [`Database`] (its constants and `internalAttributesFor()` in [`database`]), [`database::Hook`] (what `addHook()` takes), [`database::Filter`] (`addFilter()`), [`database::Callback`] (`onNext`), [`database::Context`] (an invalidation scope) |

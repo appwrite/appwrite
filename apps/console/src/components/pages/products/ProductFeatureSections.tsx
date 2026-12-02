@@ -12,6 +12,7 @@ import { SitesDeployOptions } from '@/components/pages/products/features/sites/S
 import { SitesDomainManagement } from '@/components/pages/products/features/sites/SitesDomainManagement'
 import { SitesGitProviders } from '@/components/pages/products/features/sites/SitesGitProviders'
 import { SitesNetworkSection } from '@/components/pages/products/features/sites/SitesNetworkSection'
+import { VideosEncodingCatalog } from '@/components/pages/products/features/videos/VideosEncodingCatalog'
 import { VideosOutputsCatalog } from '@/components/pages/products/features/videos/VideosOutputsCatalog'
 import { VideosPerformanceCatalog } from '@/components/pages/products/features/videos/VideosPerformanceCatalog'
 import { getProductFeatures } from '@/lib/products/features'
@@ -66,6 +67,8 @@ export function ProductFeatureSections({ productId }: ProductFeatureSectionsProp
             <SitesDomainManagement />
           ) : productId === 'sites' && feature.id === 'network' ? (
             <SitesNetworkSection />
+          ) : productId === 'videos' && feature.id === 'encoding' ? (
+            <VideosEncodingCatalog />
           ) : productId === 'videos' && feature.id === 'outputs' ? (
             <VideosOutputsCatalog />
           ) : productId === 'videos' && feature.id === 'performance' ? (

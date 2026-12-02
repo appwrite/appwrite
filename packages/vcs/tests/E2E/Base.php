@@ -66,6 +66,12 @@ abstract class Base extends TestCase
     protected static string $presignedZipballFragment = '.zip';
 
     /**
+     * Whether the archive URL is downloaded for real. Only providers running
+     * in the local stack opt in, so no test fetches from a hosted provider.
+     */
+    protected static bool $verifiesArchiveDownload = false;
+
+    /**
      * Whether the provider's credentials reach every repository, and whether it
      * can look one up through an installation at all.
      */
@@ -1536,6 +1542,57 @@ abstract class Base extends TestCase
         } finally {
             $this->discardRepositories($repositoryName);
         }
+    }
+
+    public function testDownloadPrivateRepositoryArchive(): void
+    {
+        $this->skipUnlessSupported(static::$verifiesArchiveDownload, 'archive downloads against the local stack');
+
+        $repositoryName = 'test-private-archive-' . uniqid();
+        $this->vcsAdapter->createRepository(static::$owner, $repositoryName, true);
+
+        try {
+            $this->vcsAdapter->createFile(static::$owner, $repositoryName, 'README.md', '# Test');
+
+            foreach (['tarball', 'zipball'] as $format) {
+                $this->assertArchiveDownloadsOnlyWithHeaders(
+                    $this->vcsAdapter->getRepositoryPresignedUrl(static::$owner, $repositoryName, static::$defaultBranch, $format),
+                );
+            }
+        } finally {
+            $this->discardRepositories($repositoryName);
+        }
+    }
+
+    protected function assertArchiveDownloadsOnlyWithHeaders(string $url): void
+    {
+        $headers = $this->vcsAdapter->getRepositoryPresignedUrlHeaders();
+        $this->assertNotSame([], $headers, 'The adapter sends no headers with the archive request');
+
+        foreach ($headers as $name => $value) {
+            $parts = explode(' ', $value);
+            $credential = end($parts);
+            $this->assertFalse(
+                $credential !== '' && str_contains($url, $credential),
+                'The archive URL carries the credential sent in the ' . $name . ' header',
+            );
+        }
+
+        $this->assertEventually(function () use ($url, $headers): void {
+            $response = $this->client()->sendRequest(
+                new RequestFactory()->query(Method::GET, $url, [], $headers),
+            );
+
+            $status = $response->getStatusCode();
+            $this->assertSame(200, $status, 'Downloading ' . $url . ' returned HTTP ' . $status);
+            $this->assertNotSame('', (string) $response->getBody(), 'Downloading ' . $url . ' returned an empty archive');
+        }, 60000, 1000);
+
+        $anonymous = $this->client()->withFollowRedirects(false)->sendRequest(
+            new RequestFactory()->createRequest(Method::GET, $url),
+        );
+
+        $this->assertNotSame(200, $anonymous->getStatusCode(), 'Downloading ' . $url . ' without the adapter headers succeeded');
     }
 
     public function testGetRepositoryPresignedUrlWithInvalidFormat(): void

@@ -1,5 +1,8 @@
 import type { InitRevealSource } from '@/lib/init/dates'
-import type { LaunchEventDayLocked } from '@/lib/init/types'
+import {
+  formatLaunchEventDayName,
+  type LaunchEventDayLocked,
+} from '@/lib/init/types'
 import { useInitPresenceActivity } from '@/lib/init/init-presence-context'
 import { buildInitDayPreviewActivity } from '@/lib/init/init-presence-day-activity'
 import { getInitDayCardId } from '@/lib/init/scroll-to-day-card'
@@ -23,19 +26,21 @@ export function LockedDayDetailCard({
   currentDay,
 }: LockedDayDetailCardProps) {
   const { setTransientActivity } = useInitPresenceActivity()
+  const name = formatLaunchEventDayName(day)
 
   return (
     <article
       id={getInitDayCardId(day.day)}
       className={cn(CARD_SHELL, 'scroll-mt-28')}
-      aria-label={`Day ${day.day} locked`}
+      aria-label={`${name} locked`}
       onMouseEnter={() => setTransientActivity(buildInitDayPreviewActivity(day, currentDay))}
       onMouseLeave={() => setTransientActivity(null)}
     >
       <header className="grid grid-cols-[1fr_auto_1fr] items-center border-b border-border px-6 py-3">
         <span aria-hidden />
         <p className="text-center text-[10px] font-semibold uppercase tracking-[0.2em] text-muted-foreground">
-          Day {day.day} / {day.weekdayLabel}
+          {/* A surprise keeps its date to itself until it unlocks. */}
+          {day.surprise ? name : `${name} / ${day.weekdayLabel}`}
         </p>
         <div className="flex justify-end">
           <InitDayCardHeaderNav day={day} />
@@ -53,8 +58,9 @@ export function LockedDayDetailCard({
           className="mt-3"
         />
         <p className="mt-3 max-w-sm text-[13px] text-muted-foreground">
-          This launch unlocks on {day.dateLabel}. Check back then for announcements,
-          resources, and sessions.
+          {day.surprise
+            ? 'Init has one more thing to show you. Check back when the countdown ends.'
+            : `This launch unlocks on ${day.dateLabel}. Check back then for announcements, resources, and sessions.`}
         </p>
       </div>
     </article>

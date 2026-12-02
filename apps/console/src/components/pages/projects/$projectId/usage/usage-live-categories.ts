@@ -386,6 +386,37 @@ export function buildWebhooksUsageCategoryMetrics(): UsageCategory['metrics'] {
   }))
 }
 
+export type AppsUsageCategory = {
+  id: 'apps'
+  label: 'Apps'
+  icon: 'AppWindow'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const APPS_USAGE_CATEGORY: AppsUsageCategory = {
+  id: 'apps',
+  label: 'Apps',
+  icon: 'AppWindow',
+  description: 'Installs and registered apps for your OAuth2 server.',
+  metrics: [
+    { id: 'installs', name: 'Installs' },
+    { id: 'apps', name: 'Apps' },
+  ],
+}
+
+export function buildAppsUsageCategoryMetrics(): UsageCategory['metrics'] {
+  return APPS_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: metric.id,
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
 export type StorageUsageCategory = {
   id: 'storage'
   label: 'Storage'

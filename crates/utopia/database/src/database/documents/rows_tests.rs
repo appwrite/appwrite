@@ -29,7 +29,7 @@ fn s(text: &str) -> Value {
 }
 
 async fn sqlite(name: &str) -> Database {
-    let adapter = Sql::connect(Engine::Sqlite, "sqlite::memory:", None, None).await.expect("SQLite");
+    let adapter = Sql::connect(Engine::Sqlite, crate::adapter::sql::driver::Config::memory()).await.expect("SQLite");
     let db = database_on(Arc::new(adapter), name).await;
     db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
     db

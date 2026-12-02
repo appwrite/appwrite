@@ -21,7 +21,7 @@ use crate::balancer::{guard, guard_engine};
 use crate::classes::engine::{
     self, Callee, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING, Property, too_few,
 };
-use crate::classes::leaf::{self, FunctionHandler, Method, PRIVATE, stored};
+use crate::classes::leaf::{self, CLASS, FunctionHandler, Method, PRIVATE, stored};
 
 const ID_NAME: &str = "Utopia\\Database\\Id";
 const ROLE_NAME: &str = "Utopia\\Database\\Role";
@@ -1355,9 +1355,6 @@ const fn static_method(
 ) -> Method {
     Method { name, handler, flags: PUBLIC_STATIC, params, returns }
 }
-
-/// Stands for a class type, set after registration.
-const CLASS: u32 = 0;
 
 const ID_METHODS: &[Method] = &[
     static_method("unique", id_unique, &[("padding", MAY_BE_LONG, Some("7"))], MAY_BE_STRING),

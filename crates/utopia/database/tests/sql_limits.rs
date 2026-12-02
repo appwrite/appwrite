@@ -7,7 +7,7 @@
 
 mod limits_test {
     use utopia_database::adapter::Adapter;
-    use utopia_database::adapter::sql::pdo::Pdo;
+    use utopia_database::adapter::sql::driver::{Config, Connection};
     use utopia_database::adapter::sql::{Engine, Sql};
     use utopia_database::{database, storage};
     use utopia_query::schema::ColumnType;
@@ -16,7 +16,7 @@ mod limits_test {
     /// in-memory SQLite handle stands in for the server (PHP passes a
     /// `stdClass`).
     async fn adapter(engine: Engine) -> Sql {
-        Sql::new(engine, Pdo::connect("sqlite::memory:", None, None).await.unwrap())
+        Sql::new(engine, Connection::connect(Config::memory()).await.unwrap())
     }
 
     const ENGINES: [(Engine, &str); 4] = [
