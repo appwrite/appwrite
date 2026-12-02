@@ -211,8 +211,9 @@ pub trait Module: Send + Sync {
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
-    /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. An
-    /// init hook that resolved the plan keeps it in [`Context::extensions`].
+    /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
+    /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
+    /// CE's own hooks read it before [`Hooks::init`] runs.
     fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
         None
     }
