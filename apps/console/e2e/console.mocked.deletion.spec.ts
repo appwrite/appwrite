@@ -329,6 +329,48 @@ test.describe('organization deletion', () => {
     )
     expect(state.calls.filter((call) => call.method === 'DELETE')).toEqual([])
   })
+
+  test('a failed project lookup on reopening never reuses the last list', async ({
+    page,
+  }) => {
+    // Arrange
+    const state: MockState = { plan: FREE_PLAN, calls: [] }
+    await mockAppwriteApi(page, state)
+    let failProjects = false
+    await page.route(
+      `${env.VITE_APPWRITE_ENDPOINT}/organization/projects?**`,
+      (route) =>
+        failProjects && route.request().method() === 'GET'
+          ? route.abort('failed')
+          : route.fallback(),
+    )
+    await page.goto(`/organizations/${ORG_ID}/settings`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const open = page.getByRole('button', { name: 'Delete organization' })
+    const dialog = page.getByRole('dialog')
+    await open.click({ timeout: 45_000 })
+    await expect(
+      dialog.getByText('3 projects are deleted', { exact: false }),
+    ).toBeVisible()
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // Act
+    failProjects = true
+    await open.click()
+
+    // Assert
+    await expect(
+      dialog.getByText("Couldn't load this organization's projects"),
+    ).toBeVisible()
+    await expect(
+      dialog.getByText('3 projects are deleted', { exact: false }),
+    ).toHaveCount(0)
+    await expect(
+      dialog.getByRole('button', { name: 'Continue' }),
+    ).toBeDisabled()
+  })
 })
 
 test.describe('account deletion', () => {
