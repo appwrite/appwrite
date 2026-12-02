@@ -7,7 +7,6 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import type { Models } from '@appwrite.io/console'
 import { CircleCheck, FolderInput, Lock, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
@@ -51,9 +50,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-
-// The pinned SDK predates the transfer `status` and the claim `name`; drop the casts once it carries them
-type TransferPreview = Models.Transfer & { status?: 'pending' | 'accepted' }
 
 interface ClaimProjectTransferProps {
   transferId: string
@@ -120,7 +116,7 @@ export function ClaimProjectTransfer({
     queryFn: () =>
       sdk.forConsole
         .organization(teamId)
-        .getProjectTransfer({ transferId, secret }) as Promise<TransferPreview>,
+        .getProjectTransfer({ transferId, secret }),
     enabled: hasLink && teamId !== '',
     retry: false,
     // Keeps the details while the recipient is selected, so the picker doesn't flicker
@@ -141,7 +137,7 @@ export function ClaimProjectTransfer({
         transferId,
         secret,
         ...(rename !== '' ? { name: rename } : {}),
-      } as { transferId: string; secret: string }),
+      }),
     onSuccess: async (project) => {
       toast.success(`${project.name} ${t('has been claimed')}`)
       await queryClient.invalidateQueries({ queryKey: ['projects'] })
