@@ -1866,4 +1866,76 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'DNS changes can take time to propagate.':
     'DNSの変更が反映されるまで時間がかかる場合があります。',
   'Verify & claim': '検証して申請',
+  'Review what is deleted before you continue.':
+    '続行する前に、削除される内容を確認してください。',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    '削除の理由をお聞かせください。いただいた回答はすべて Appwrite チームが確認します。',
+  'Confirm deletion':
+    '削除の確認',
+  'Step {current} of {total}':
+    'ステップ {current} / {total}',
+  'Why are you deleting this organization?':
+    'この組織を削除する理由は何ですか？',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    '組織とその中のすべてが完全に削除されます。この操作は元に戻せません。',
+  'Downgrade instead?':
+    '代わりにダウングレードしますか？',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'Free プランに切り替えると、プロジェクトを残したまま支払いを停止できます。Free プランの上限を超えている場合は、ダウングレードの手順で削除が必要なものをご案内します。',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    '1 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともに削除されます。',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともにすべて削除されます。',
+  '+{count} more':
+    '他 {count} 件',
+  'All {count} members, including you, lose access.':
+    'あなたを含む {count} 人のメンバー全員がアクセスできなくなります。',
+  'You lose access to this organization.':
+    'この組織にアクセスできなくなります。',
+  'The {plan} plan ends and billing for this organization stops.':
+    '{plan} プランが終了し、この組織への請求が停止します。',
+  'Reason for leaving':
+    '削除の理由',
+  'Tell us more':
+    '詳しく教えてください',
+  'What could we have done better?':
+    '改善できた点があれば教えてください。',
+  'Write a few more words so we can act on it.':
+    '改善に役立てられるよう、もう少し詳しくご記入ください。',
+  'Your feedback goes straight to the Appwrite team.':
+    'フィードバックは Appwrite チームに直接届きます。',
+  'I\'m moving to another service':
+    '別のサービスに移行する',
+  'It\'s missing features I need':
+    '必要な機能が足りない',
+  'It\'s too expensive':
+    '料金が高すぎる',
+  'It\'s hard to use':
+    '使いにくい',
+  'Performance or reliability problems':
+    'パフォーマンスや信頼性の問題',
+  'I don\'t need it anymore':
+    'もう必要なくなった',
+  'Something else':
+    'その他',
+  'Which service are you moving to, and why?':
+    'どのサービスに移行しますか？その理由も教えてください。',
+  'Which features do you need?':
+    'どの機能が必要ですか？',
+  'What would a fair price look like for you?':
+    'どのくらいの料金なら妥当だと思いますか？',
+  'What was hard to use?':
+    'どこが使いにくかったですか？',
+  'What problems did you run into?':
+    'どのような問題が発生しましたか？',
+  'What did you use Appwrite for?':
+    'Appwrite を何に使っていましたか？',
+  'Tell us what happened.':
+    '何があったか教えてください。',
+  'Checking projects...':
+    'プロジェクトを確認しています...',
+  "Couldn't load this organization's projects":
+    'この組織のプロジェクトを読み込めませんでした',
+  'Check which projects are deleted before you continue.':
+    '続行する前に、削除されるプロジェクトを確認してください。',
 }

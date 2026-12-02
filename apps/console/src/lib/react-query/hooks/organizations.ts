@@ -903,6 +903,39 @@ export async function fetchOrganizationProjects(
 }
 
 /**
+ * Confirmed owners of an organization. Two are enough to tell whether
+ * someone is its only owner, so only the first two are fetched.
+ */
+export async function fetchOrganizationOwners(organizationId: string) {
+  const response = await sdk.forConsole.teams.listMemberships({
+    teamId: organizationId,
+    queries: [
+      Query.contains('roles', ['owner']),
+      Query.equal('confirm', [true]),
+      Query.limit(2),
+    ],
+  })
+  return {
+    owners: response.memberships ?? [],
+    total: response.total ?? 0,
+  }
+}
+
+export function organizationOwnersQueryOptions(
+  organizationId: string | null | undefined,
+) {
+  return queryOptions({
+    queryKey: ['organization', 'owners', organizationId],
+    queryFn: () => fetchOrganizationOwners(organizationId!),
+    enabled: !!organizationId,
+    staleTime: DEFAULT_STALE_TIME,
+    retry: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  })
+}
+
+/**
  * Query function to get cost estimation for creating a new organization
  *
  * @param billingPlan - The billing plan
