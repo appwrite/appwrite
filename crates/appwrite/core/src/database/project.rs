@@ -121,6 +121,9 @@ pub struct Project {
     pub templates: Value,
     /// `smtpBaseTemplate`.
     pub smtp_base_template: Option<String>,
+    /// The document as read, for the attributes only an edition built on CE reads (Cloud's
+    /// `blocks`, `status`, `parentId`); empty for the console and an unknown project.
+    pub document: Document,
 }
 
 impl Project {
@@ -231,6 +234,7 @@ impl Project {
             smtp: Value::Array(Vec::new()),
             templates: Value::Array(Vec::new()),
             smtp_base_template: None,
+            document: Document::default(),
         }
     }
 
@@ -391,6 +395,7 @@ impl From<&Document> for Project {
             smtp: json_or_empty("smtp"),
             templates: json_or_empty("templates"),
             smtp_base_template: d.string("smtpBaseTemplate"),
+            document: d.clone(),
         }
     }
 }
@@ -548,6 +553,7 @@ mod tests {
         project.set("$permissions", utopia_database::value::list([r#"read("team:t")"#.into()])).unwrap();
         project.put("keys", utopia_database::value::list([key.into()]));
         project.put("platforms", utopia_database::value::list([platform.into()]));
+        project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
         assert_eq!(p.keys[0].sequence, 7);
@@ -556,5 +562,7 @@ mod tests {
         assert_eq!(p.created_at, datetime::parse("2025-03-04 10:11:12.345"));
         assert_eq!(p.read_roles(), vec!["team:t"]);
         assert_eq!(p.auths, Value::Array(Vec::new()));
+        assert_eq!(p.document.get("status"), Some(&"paused".into()));
+        assert!(Project::empty().document.is_empty());
     }
 }

@@ -43,7 +43,7 @@ pub mod shadow;
 pub mod template;
 pub mod validators;
 
-pub use error::{Error, ErrorType};
+pub use error::{CustomType, Error, ErrorType};
 
 /// Stable API version reported in error responses (`APP_VERSION_STABLE`).
 pub const VERSION: &str = "2.7.2";
