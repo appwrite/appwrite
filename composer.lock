@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "06ff59afd233910b386984d4d56ac9b5",
+    "content-hash": "1678c6eb03acbded1e2b8d90dcbe449f",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "dev-fix/find-collection-before-decode",
+            "version": "10.3.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "ca0041bbc498600a9f6cf93f64d916253ef120e8"
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/ca0041bbc498600a9f6cf93f64d916253ef120e8",
-                "reference": "ca0041bbc498600a9f6cf93f64d916253ef120e8",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
                 "shasum": ""
             },
             "require": {
@@ -4456,8 +4456,8 @@
             "type": "library",
             "extra": {
                 "branch-alias": {
-                    "dev-feat-query-lib": "8.0.x-dev",
-                    "dev-main": "8.0.x-dev"
+                    "dev-main": "8.0.x-dev",
+                    "dev-feat-query-lib": "8.0.x-dev"
                 }
             },
             "autoload": {
@@ -4465,36 +4465,7 @@
                     "Utopia\\Database\\": "src/Database"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Tests\\E2E\\": "tests/e2e",
-                    "Tests\\Unit\\": "tests/unit"
-                }
-            },
-            "scripts": {
-                "build": [
-                    "Composer\\Config::disableProcessTimeout",
-                    "docker compose build"
-                ],
-                "start": [
-                    "Composer\\Config::disableProcessTimeout",
-                    "docker compose up -d"
-                ],
-                "test": [
-                    "Composer\\Config::disableProcessTimeout",
-                    "docker compose exec tests vendor/bin/paratest --configuration phpunit.xml --functional --processes 4"
-                ],
-                "lint": [
-                    "php -d memory_limit=2G ./vendor/bin/pint --test"
-                ],
-                "format": [
-                    "php -d memory_limit=2G ./vendor/bin/pint"
-                ],
-                "check": [
-                    "./vendor/bin/phpstan analyse --memory-limit 2G",
-                    "./vendor/bin/phpstan analyse -c phpstan-bin.neon --memory-limit 2G"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -4507,10 +4478,11 @@
                 "utopia"
             ],
             "support": {
-                "source": "https://github.com/utopia-php/database/tree/fix/find-collection-before-decode",
-                "issues": "https://github.com/utopia-php/database/issues"
+                "issues": "https://github.com/utopia-php/database/issues",
+                "source": "https://github.com/utopia-php/database/tree/10.3.9"
             },
-            "time": "2026-12-02T00:39:52+00:00"
+            "time": "2026-12-02T08:57:04+00:00",
+            "published-time": "2026-12-02T08:58:22+00:00"
         },
         {
             "name": "utopia-php/mongo",
@@ -7784,18 +7756,9 @@
             "time": "2026-11-24T12:48:40+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "utopia-php/database",
-            "version": "dev-fix/find-collection-before-decode",
-            "alias": "10.3.7",
-            "alias_normalized": "10.3.7.0"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {
-        "utopia-php/database": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
