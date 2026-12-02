@@ -15,10 +15,12 @@ mkdir -p /tmp/compat-fs
 # host.docker.internal defined on Linux as Docker Desktop defines it on macOS
 # (cases reach the host's published ports through it).
 # PHP is the oracle, so the utopia extension registers only the libraries that have no PHP
-# implementation left: those crates/extension/src/lib.rs registers with `stable(...)`. The
-# opt-in ones (`enabled(...)`) still ship their PHP, which runs here whatever
-# _APP_EXTENSION_LIBRARIES the image sets.
-LIBRARIES=$(grep -oE 'stable\("[a-z-]+"\)' crates/extension/src/lib.rs | sed -E 's/stable\("([a-z-]+)"\)/\1/' | sort -u | paste -sd, -)
+# implementation left: those crates/extension/src/lib.rs registers with `stable(...)`, less
+# `database` and `database-validators`, whose classes utopia-php/database still ships in vendor/.
+# The opt-in ones (`enabled(...)`) still ship their PHP, which runs here whatever
+# _APP_EXTENSION_LIBRARIES the image sets. tests/compat/database/Adapter.php checks the result.
+LIBRARIES=$(grep -oE 'stable\("[a-z-]+"\)' crates/extension/src/lib.rs | sed -E 's/stable\("([a-z-]+)"\)/\1/' |
+    grep -vxE 'database|database-validators' | sort -u | paste -sd, -)
 exec docker run --rm -i \
     --user "$(id -u):$(id -g)" \
     --add-host=host.docker.internal:host-gateway \

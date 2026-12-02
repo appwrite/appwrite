@@ -1,6 +1,6 @@
 //! `Utopia\Database\Validator\Key`, `Label` and `UID` of utopia-php/database over
-//! [`utopia_database::validator`], switched on by `database-validators` (off by default, apart
-//! from `database`: see the README).
+//! [`utopia_database::validator`], registered by default as `database-validators` (apart from
+//! `database`, so `utopia.libraries` can bring either's PHP back alone: see the README).
 //!
 //! Built by hand like `packages/validators`' leaves ([`crate::validators::text`]): they extend
 //! `Utopia\Validator\Validator` and keep their state in the properties `Key.php` declares, in its
