@@ -5,7 +5,7 @@
  * All status badges should use these utilities for consistency.
  */
 
-import type { ProxyRuleRecord } from '@/lib/appwrite/proxy-rules'
+import type { Models } from '@appwrite.io/console'
 import type { CanonicalPlanId } from '@/lib/utils/plan-filter'
 import { getRecordName } from '@/lib/utils/proxy-domains'
 
@@ -317,8 +317,8 @@ export function isWaitingForDns(
  * regions without it failed their lookup, or the server reports no regions.
  */
 export function getLaggingRegions(
-  check: Pick<ProxyRuleRecord, 'regions'>,
-): NonNullable<ProxyRuleRecord['regions']> {
+  check: Pick<Models.ProxyRuleRecord, 'regions'>,
+): NonNullable<Models.ProxyRuleRecord['regions']> {
   const regions = check.regions ?? []
   // A region whose lookup failed says nothing about the record, so it is not behind
   const lagging = regions.filter(
@@ -341,7 +341,7 @@ export function getLaggingRegions(
  */
 export function hasWrongDnsRecord(
   domain: string,
-  records: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
 ): boolean {
   if (
     records.some(
@@ -394,7 +394,7 @@ export function hasWrongDnsRecord(
  */
 export function isDnsPropagating(
   domain: string,
-  records: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
+  records: Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[],
 ): boolean {
   const pointingTypes = ['CNAME', 'A', 'AAAA']
   if (
@@ -479,7 +479,9 @@ export function getRuleStatusBadgeConfig(
     $createdAt?: string
     domain?: string
     /** The stored DNS checks, see ProxyRuleRecord */
-    records?: Pick<ProxyRuleRecord, 'type' | 'status' | 'regions'>[] | null
+    records?:
+      | Pick<Models.ProxyRuleRecord, 'type' | 'status' | 'regions'>[]
+      | null
   },
   now: Date = new Date(),
 ): {

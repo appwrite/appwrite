@@ -693,9 +693,9 @@ export const APPWRITE_REVIEW_BILLING: ContrastRow[] = [
     detail: 'For each project, then $1 per 100 credits up to your budget cap.',
   },
   {
-    title: 'Answers are free',
+    title: 'Answers cost 1 credit',
     detail:
-      'Chat replies cost nothing, and failed or skipped reviews are not billed.',
+      'Settling a finding in a reply is free, and failed or skipped reviews are not billed.',
   },
 ]
 

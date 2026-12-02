@@ -128,6 +128,22 @@ pub fn arg_info(class: &ClassEntry, name: &str) -> Option<&'static mut [ArgInfo]
     }
 }
 
+/// Marks `class`'s method `name` as declaring no return type. The builder declared one
+/// (`mixed`, for the inheritance checks at registration); with its mask cleared, the engine
+/// would still read the empty type wherever the method has one: reflection's
+/// `ReflectionNamedType::getName()` crashes on it, and a subclass's override fails the
+/// compatibility check.
+pub fn untyped_return(class: &ClassEntry, name: &str) {
+    // SAFETY: MINIT, while the class registers; the function lives for the process.
+    unsafe {
+        let function = zend_hash_str_find_ptr_lc(&raw const class.function_table, name.as_ptr().cast(), name.len())
+            .cast::<zend_function>();
+        if let Some(function) = function.as_mut() {
+            function.common.fn_flags &= !ext_php_rs::ffi::ZEND_ACC_HAS_RETURN_TYPE;
+        }
+    }
+}
+
 /// Sets the type of `info` to `mask` (0: untyped), keeping its other bits.
 pub fn set_type(info: &mut ArgInfo, mask: u32) {
     info.type_.type_mask = (info.type_.type_mask & !MAY_BE_ANY) | mask;
@@ -1014,6 +1030,20 @@ pub fn string_list(items: &[&str]) -> Zval {
     }
 }
 
+/// `$ht[$key] = $value` in a persistent immutable table being built, under an interned `key`: the
+/// engine copies an immutable array's buckets without adding references to their keys (and its
+/// copy releases them), so a key must be interned, as the keys of the arrays opcache makes are.
+///
+/// # Safety
+///
+/// `ht` is a live table being built in MINIT and `value` a live zval it takes.
+unsafe fn add_interned(ht: *mut HashTable, key: &str, value: *mut zval) {
+    let key = interned(key.as_bytes());
+    // SAFETY: as the caller says; an interned string is not reference counted.
+    unsafe { ext_php_rs::ffi::zend_hash_add(ht, key.value.str_, value) };
+    std::mem::forget(key);
+}
+
 /// A persistent immutable array of strings keyed by strings (`['a' => 'x', ...]`), as a
 /// constant of an internal class holds one.
 pub fn string_map(items: &[(&str, &str)]) -> Zval {
@@ -1024,7 +1054,7 @@ pub fn string_map(items: &[(&str, &str)]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, item) in items {
             let mut value = interned(item.as_bytes());
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;
@@ -1046,7 +1076,7 @@ pub fn string_list_map(items: &[(&str, &[&str])]) -> Zval {
         _zend_hash_init(ht, u32::try_from(items.len()).unwrap_or(8), std::ptr::null_mut(), true);
         for (key, list) in items {
             let mut value = if list.is_empty() { empty_array() } else { string_list(list) };
-            zend_hash_str_add(ht, key.as_ptr().cast(), key.len(), &raw mut value);
+            add_interned(ht, key, &raw mut value);
             std::mem::forget(value);
         }
         (*ht).gc.refcount = 2;

@@ -484,6 +484,11 @@ class Get extends Base
                                 ->trigger();
                         }
                     }
+                    // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                    // revoked, so only an account whose address was already proven is refused here
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                 }
             }
 
@@ -497,6 +502,9 @@ class Get extends Base
                         $failureRedirect(Exception::GENERAL_BAD_REQUEST);
                     }
                     $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                    if (!$this->canAdoptByEmail($user, $provider)) {
+                        $failureRedirect(Exception::USER_MORE_FACTORS_REQUIRED);
+                    }
                     $grounds = ['identities' => $identityWithMatchingEmail->getId()];
                 }
             }

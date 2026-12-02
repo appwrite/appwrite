@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use php_std::value::Number;
 
-use super::pdo::ParamType;
+use super::exec::ParamType;
 use super::{Engine, Prepared, Sql};
 use crate::error::{Error, Kind, Result};
 use crate::operator::{MAX_ARRAY_OPERATOR_SIZE, Operator, OperatorType};
@@ -1015,16 +1015,9 @@ impl Sql {
         if let Some(available) = SQLITE_MATH_FUNCTIONS.get() {
             return *available;
         }
-        let available = {
-            let mut pdo = self.connection.lock().await;
-            match pdo.query("SELECT POWER(2, 3) as test").await {
-                Ok(mut statement) => {
-                    let row = statement.fetch_assoc();
-                    statement.close_cursor();
-                    row.and_then(|r| r.get_str("test").cloned()).is_some_and(|v| v.loose_eq(&Value::Int(8)))
-                }
-                Err(_) => false,
-            }
+        let available = match self.connection.lock().await.query("SELECT POWER(2, 3) as test", &[]).await {
+            Ok(rows) => rows.rows.first().and_then(|row| row.first()).is_some_and(|test| test.loose_eq(&Value::Int(8))),
+            Err(_) => false,
         };
         *SQLITE_MATH_FUNCTIONS.get_or_init(|| available)
     }

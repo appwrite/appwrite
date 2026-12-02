@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use Utopia\Database\Document;
 use Utopia\Schedule\Clock\Test as TestClock;
 use Utopia\Schedule\Scheduler;
+use Utopia\Schedule\Source\Row;
 
 final class DatabaseTest extends TestCase
 {
@@ -101,6 +102,57 @@ final class DatabaseTest extends TestCase
 
         $this->assertSame('project', $entry->payload['project']->getId());
         $this->assertFalse($database->getDocument('schedules', 'schedule')->isEmpty());
+    }
+
+    public function testFollowsProjectMovedToAnotherDatabase(): void
+    {
+        $platform = new ScheduleDatabase();
+        $platform->documents['projects']['project'] = new Document(['$id' => 'project', 'database' => 'old']);
+        $old = new ScheduleDatabase();
+        $new = new ScheduleDatabase();
+        $new->documents['functions']['created'] = new Document(['$id' => 'created']);
+        $databases = ['old' => $old, 'new' => $new];
+        $source = new Functions(
+            $platform,
+            fn (Document $project) => $databases[$project->getAttribute('database')],
+            fn () => false,
+            fn () => 0,
+        );
+        $source->make(\iterator_to_array($source->snapshot())[0]);
+
+        $platform->documents['projects']['project'] = new Document(['$id' => 'project', 'database' => 'new']);
+        $platform->documents['schedules']['created'] = new Document(\array_merge(
+            $platform->documents['schedules']['schedule']->getArrayCopy(),
+            ['$id' => 'created', '$sequence' => '2', 'resourceId' => 'created'],
+        ));
+        $row = \array_values(\array_filter(
+            \iterator_to_array($source->snapshot()),
+            fn (Row $row) => $row->data->getId() === 'created',
+        ))[0];
+        $entry = $source->make($row);
+
+        $this->assertSame('created', $entry->payload['resource']->getId());
+        $this->assertSame('new', $entry->payload['project']->getAttribute('database'));
+        $this->assertFalse($platform->getDocument('schedules', 'created')->isEmpty());
+    }
+
+    public function testRemovesScheduleOfResourceMissingAfterProjectRefresh(): void
+    {
+        $database = new ScheduleDatabase();
+        $database->documents['projects']['project'] = new Document(['$id' => 'project']);
+        $source = $this->source($database);
+        $row = \iterator_to_array($source->snapshot())[0];
+        $source->make($row);
+
+        unset($database->documents['functions']['function']);
+
+        try {
+            $source->make($row);
+            $this->fail('The missing resource must be reported.');
+        } catch (\InvalidArgumentException $error) {
+            $this->assertSame('Resource not found: function', $error->getMessage());
+        }
+        $this->assertTrue($database->getDocument('schedules', 'schedule')->isEmpty());
     }
 
     public function testAlertScheduleNeedsNoProject(): void
