@@ -9,11 +9,9 @@
 //! ([`super::layers`]).
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use http::Method;
 use utopia_http::{Request, Response};
-use utopia_pools::Timings;
 
 use super::context::Context;
 use super::hooks::init::{
@@ -23,38 +21,12 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
 use super::{Credential, Platform};
-use crate::telemetry::{self, Served};
+use crate::telemetry::Matched;
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
-/// answers those), recording its metrics and logging it when it is slow
-/// ([`crate::telemetry`]).
+/// answers those).
 pub(super) async fn run(platform: &Platform, request: Request) -> Response {
-    let state = &platform.state;
-    let start = Instant::now();
-    let method = request.method().to_owned();
-    let scheme = request.protocol();
-    let request_size = request.size();
-    state.http.started(&method, &scheme);
-    let pools = Arc::new(Timings::default());
-    let (response, route, project) = pools.clone().scope(serve(platform, request)).await;
-    let served = Served {
-        method: &method,
-        scheme: &scheme,
-        route,
-        status: response.status_code(),
-        request_size,
-        response_size: response.size(),
-        duration: start.elapsed(),
-    };
-    state.http.ended(&served);
-    telemetry::log_if_slow(state.config.slow_request, &served, &project, &pools);
-    response
-}
-
-/// [`run`]'s request, with the path of the route it matched (`None` when none did) and its
-/// project's ID.
-async fn serve(platform: &Platform, request: Request) -> (Response, Option<&'static str>, String) {
     let state = platform.state.clone();
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
@@ -88,10 +60,14 @@ async fn serve(platform: &Platform, request: Request) -> (Response, Option<&'sta
     if result.is_err() && !ctx.route.has_group("api") {
         resources::project::resolve_alone(&mut ctx).await;
     }
-    let route =
-        (!std::ptr::eq(Arc::as_ptr(&ctx.route), Arc::as_ptr(&platform.routes.wildcard))).then_some(ctx.route.path);
-    let project = ctx.project.id.clone();
-    (finalize(ctx, result), route, project)
+    let matched = Matched {
+        route: (!std::ptr::eq(Arc::as_ptr(&ctx.route), Arc::as_ptr(&platform.routes.wildcard)))
+            .then_some(ctx.route.path),
+        project: ctx.project.id.clone(),
+    };
+    let mut response = finalize(ctx, result);
+    response.extensions_mut().insert(matched);
+    response
 }
 
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`

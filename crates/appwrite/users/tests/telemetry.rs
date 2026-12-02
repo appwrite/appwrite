@@ -1,6 +1,6 @@
 //! The API's metrics and slow-request log (`appwrite_core::telemetry`) end to end: a Users read
-//! records `http.server.request.duration` under its route and status, leaves no request
-//! active, and, past the slow-request threshold, is logged
+//! records `http.server.request.duration` under its route and status and the size it sent,
+//! leaves no request active, and, past the slow-request threshold, is logged
 //! once with its route, project, status and the pool time it spent. A request no route matches
 //! is recorded without a route.
 
@@ -236,6 +236,9 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert!(attribute("http.request.method").unwrap().contains("\"GET\""), "{recorded:?}");
     assert_eq!(attribute("http.response.status_code").unwrap(), format!("Int({status})"));
     assert_eq!(active(&telemetry), 0.0);
+    // Sized once compression has sent it: headers and body, as PHP's `getSize()`.
+    let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
+    assert!(sizes.iter().all(|n| n.as_f64() > 0.0), "{sizes:?}");
 
     let slow: Vec<String> = captured.lines().into_iter().filter(|l| l.contains("slow request")).collect();
     assert_eq!(slow.len(), 1, "{:?}", captured.lines());

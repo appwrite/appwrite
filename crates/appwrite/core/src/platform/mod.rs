@@ -393,7 +393,8 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent),
+    /// hooks (scheduled with the size sent), the request's metrics and
+    /// slow-request log,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -407,8 +408,9 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state))
+            .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
+            .layer(layers::TelemetryLayer::new(state.clone()))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

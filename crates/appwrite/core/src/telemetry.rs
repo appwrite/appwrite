@@ -74,6 +74,16 @@ pub struct HttpInstruments {
     response_body_size: Histogram,
 }
 
+/// What the request lifecycle resolved for a request, which the layer recording it reads from
+/// the response's extensions.
+#[derive(Clone)]
+pub struct Matched {
+    /// The matched route's path; `None` for a request no route matched.
+    pub route: Option<&'static str>,
+    /// The request's project's ID (empty when it has none).
+    pub project: String,
+}
+
 /// What one request was, for its metrics and the slow-request log.
 pub struct Served<'a> {
     pub method: &'a str,

@@ -5,14 +5,17 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::task::{Context, Poll};
+use std::time::Instant;
 
 use futures_util::future::{Either, Ready, ready};
 use http::Method;
 use tower::{Layer, Service};
 use utopia_http::{Request, Response};
+use utopia_pools::Timings;
 
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
+use crate::telemetry::{self, Matched, Served};
 
 /// In shadow mode, answers any method but `GET` and `HEAD` with a 405
 /// before anything else runs ([`crate::shadow`]); otherwise the inner
@@ -165,6 +168,78 @@ where
             if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
                 job.schedule(response.size()).await;
             }
+            Ok(response)
+        })
+    }
+}
+
+/// Records each request's metrics and logs it when it is slow ([`crate::telemetry`]). It sits
+/// outside compression, which sends the body and so sizes the response, and runs the request in
+/// a [`Timings`] scope so its pool time is its own. The route and project come from the
+/// lifecycle ([`Matched`]); without them (a response a layer inside answered) it records no
+/// route.
+#[derive(Clone)]
+pub(super) struct TelemetryLayer {
+    state: Arc<State>,
+}
+
+impl TelemetryLayer {
+    pub(super) fn new(state: Arc<State>) -> Self {
+        Self { state }
+    }
+}
+
+impl<S> Layer<S> for TelemetryLayer {
+    type Service = Telemetry<S>;
+
+    fn layer(&self, inner: S) -> Telemetry<S> {
+        Telemetry { state: self.state.clone(), inner }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Telemetry<S> {
+    state: Arc<State>,
+    inner: S,
+}
+
+impl<S> Service<Request> for Telemetry<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let state = self.state.clone();
+        let start = Instant::now();
+        let method = request.method().to_owned();
+        let scheme = request.protocol();
+        let request_size = request.size();
+        state.http.started(&method, &scheme);
+        let pools = Arc::new(Timings::default());
+        let response = pools.clone().scope(self.inner.call(request));
+        Box::pin(async move {
+            let mut response = response.await?;
+            let matched = response.extensions_mut().remove::<Matched>();
+            let served = Served {
+                method: &method,
+                scheme: &scheme,
+                route: matched.as_ref().and_then(|m| m.route),
+                status: response.status_code(),
+                request_size,
+                response_size: response.size(),
+                duration: start.elapsed(),
+            };
+            state.http.ended(&served);
+            let project = matched.as_ref().map(|m| m.project.as_str()).unwrap_or("");
+            telemetry::log_if_slow(state.config.slow_request, &served, project, &pools);
             Ok(response)
         })
     }

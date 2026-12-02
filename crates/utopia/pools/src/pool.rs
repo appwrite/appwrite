@@ -368,7 +368,7 @@ impl<T: Resource, A: Adapter<T>> Pool<T, A> {
         let result = self.acquire(start, deadline).await;
         let waited = start.elapsed();
         inner.wait_time.record(waited.as_secs_f64(), &self.attributes());
-        crate::Timings::popped(waited);
+        crate::Timings::popped(waited, result.is_ok());
         result
     }
 
