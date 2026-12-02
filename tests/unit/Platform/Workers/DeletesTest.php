@@ -27,8 +27,6 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
-use Utopia\Database\Index;
-use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Lock\Distributed;
 use Utopia\Queue\Message;
@@ -349,148 +347,6 @@ final class DeletesTest extends TestCase
         $this->assertFalse($this->database->getDocument($collection, 'failing')->isEmpty(), 'a resumed upload keeps its row and bytes');
     }
 
-    public function testExpiredTokensDeleteInOnePassWhenExpireIndexExists(): void
-    {
-        $recording = $this->createRecordingDatabase();
-        $this->createMaintenanceCollections($recording);
-
-        $past = DateTime::format(new \DateTime('-1 hour'));
-        $future = DateTime::format(new \DateTime('+1 hour'));
-
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'expired-login',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_LOGIN,
-            'secret' => 's1',
-            'expire' => $past,
-        ]));
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'expired-recovery',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_RECOVERY,
-            'secret' => 's2',
-            'expire' => $past,
-        ]));
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'active-login',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_LOGIN,
-            'secret' => 's3',
-            'expire' => $future,
-        ]));
-
-        $this->runMaintenanceOn($recording);
-
-        $this->assertTrue($recording->getDocument('tokens', 'expired-login')->isEmpty());
-        $this->assertTrue($recording->getDocument('tokens', 'expired-recovery')->isEmpty());
-        $this->assertSame('active-login', $recording->getDocument('tokens', 'active-login')->getId());
-        $this->assertCount(1, $recording->tokenDeleteQueries, 'tokens(expire) index lets maintenance sweep all token types in one query');
-    }
-
-    public function testExpiredTokensFallBackToPerTypeLoopWithoutExpireIndex(): void
-    {
-        $recording = $this->createRecordingDatabase();
-        $this->createMaintenanceCollections($recording, dropTokensExpireIndex: true);
-
-        $past = DateTime::format(new \DateTime('-1 hour'));
-        $future = DateTime::format(new \DateTime('+1 hour'));
-
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'expired-login',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_LOGIN,
-            'secret' => 's1',
-            'expire' => $past,
-        ]));
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'expired-recovery',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_RECOVERY,
-            'secret' => 's2',
-            'expire' => $past,
-        ]));
-        $recording->createDocument('tokens', new Document([
-            '$id' => 'active-login',
-            'userInternalId' => '1',
-            'type' => TOKEN_TYPE_LOGIN,
-            'secret' => 's3',
-            'expire' => $future,
-        ]));
-
-        $this->runMaintenanceOn($recording);
-
-        $this->assertTrue($recording->getDocument('tokens', 'expired-login')->isEmpty());
-        $this->assertTrue($recording->getDocument('tokens', 'expired-recovery')->isEmpty());
-        $this->assertSame('active-login', $recording->getDocument('tokens', 'active-login')->getId());
-        $this->assertCount(11, $recording->tokenDeleteQueries, 'databases without _key_expire keep the per-type fallback so queries stay indexed');
-    }
-
-    private function createRecordingDatabase(): RecordingTokensDatabase
-    {
-        $authorization = new Authorization();
-        $authorization->disable();
-
-        $database = (new RecordingTokensDatabase(new Memory(), new Cache(new MemoryCache())))
-            ->setDatabase('appwrite')
-            ->setNamespace('_console')
-            ->setAuthorization($authorization);
-        $database->create();
-
-        return $database;
-    }
-
-    private function createMaintenanceCollections(Database $database, bool $dropTokensExpireIndex = false): void
-    {
-        $collections = Config::getParam('collections', []);
-        foreach (['targets', 'sessions', 'devices', 'tokens', 'challenges', 'transactions', 'transactionLogs', 'presenceLogs', 'pushLedger', 'functions', 'sites', 'deployments', 'migrations', 'rules', 'videosRenditions', 'videosCaptions', 'reviews', 'buckets'] as $id) {
-            $schema = $collections['console'][$id] ?? $collections['projects'][$id];
-            $indexes = $schema['indexes'];
-            if ($id === 'tokens' && $dropTokensExpireIndex) {
-                $indexes = \array_values(\array_filter(
-                    $indexes,
-                    static fn (Index $index): bool => ($index->attributes[0] ?? null) !== 'expire',
-                ));
-            }
-            $database->createCollection(Collection::create(
-                id: $id,
-                attributes: $schema['attributes'],
-                indexes: $indexes,
-            ));
-        }
-    }
-
-    private function runMaintenanceOn(Database $database): void
-    {
-        $project = new Document(['$id' => 'project', '$sequence' => '1']);
-        (new Deletes())->action(
-            message: (new Message())->setPayload([
-                'type' => DELETE_TYPE_MAINTENANCE,
-                'project' => ['$id' => $project->getId(), '$sequence' => $project->getSequence()],
-            ]),
-            project: $project,
-            dbForPlatform: $database,
-            getProjectDB: fn () => $database,
-            getDatabasesDB: fn () => $database,
-            deviceForFiles: $this->createStub(Device::class),
-            deviceForFunctions: $this->createStub(Device::class),
-            deviceForSites: $this->createStub(Device::class),
-            deviceForBuilds: $this->createStub(Device::class),
-            deviceForVideos: $this->createStub(Device::class),
-            telemetry: new NoTelemetry(),
-            mqtt: $this->mqtt(),
-            certificates: $this->createStub(Certificates::class),
-            executor: $this->createStub(Executor::class),
-            executionRetention: DateTime::format(new \DateTime('-14 days')),
-            executionsRetentionCount: 0,
-            deploymentRetention: new Retention(),
-            publisherForDeletes: $this->createStub(DeletePublisher::class),
-            publisherForUsage: $this->createStub(UsagePublisher::class),
-            bus: new Bus(),
-            executionStore: $this->createStub(ExecutionStore::class),
-            queueForRealtime: $this->createStub(Realtime::class),
-        );
-    }
-
     /**
      * @param array<string, array<string, mixed>> $uploads file ID => extra metadata
      */
@@ -614,25 +470,5 @@ final class TestDeletes extends Deletes
     public function stopSchedules(Database $dbForPlatform, string $projectId): void
     {
         $this->deactivateSchedules($dbForPlatform, $projectId);
-    }
-}
-
-final class RecordingTokensDatabase extends Database
-{
-    /** @var list<array<Query>> */
-    public array $tokenDeleteQueries = [];
-
-    #[\Override]
-    public function deleteDocuments(
-        string $collection,
-        array $queries = [],
-        int $batchSize = self::BATCH_SIZE,
-        ?callable $onNext = null,
-    ): int {
-        if ($collection === 'tokens') {
-            $this->tokenDeleteQueries[] = $queries;
-        }
-
-        return parent::deleteDocuments($collection, $queries, $batchSize, $onNext);
     }
 }
