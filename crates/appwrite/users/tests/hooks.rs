@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, BoxFuture, Context, Hooks, Platform, State};
+use appwrite_core::platform::{Backends, BoxFuture, Context, Hooks, Mode, Platform, State};
 use appwrite_core::{CustomType, Error, ErrorType, Result};
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -25,6 +25,11 @@ static PAUSED: CustomType =
     CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
 static KEPT: CustomType = CustomType { name: "plan_kept", code: 409, description: "The plan was kept." };
 static NO_PLAN: CustomType = CustomType { name: "plan_missing", code: 404, description: "No plan was kept." };
+static SERVED: CustomType =
+    CustomType { name: "environment_served", code: 409, description: "The environment was served." };
+
+/// What signs ephemeral keys (`_APP_OPENSSL_KEY_V1`) in these tests.
+const OPENSSL_KEY: &str = "hooks-test-openssl-key";
 
 const KEY: &str = "standard_0123456789abcdef";
 
@@ -59,6 +64,31 @@ impl Hooks for Edition {
                 Some(plan) if plan["name"] == "Pro" => Err(Error::new(ErrorType::Custom(&KEPT))),
                 _ => Err(Error::new(ErrorType::Custom(&NO_PLAN))),
             }
+        })
+    }
+}
+
+/// Serves project `env` in place of `active` when the request names it with `x-environment`, as
+/// Cloud's environments do; `init` answers whether the action would run there, in default mode.
+struct Environments;
+
+impl Hooks for Environments {
+    fn project<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if ctx.request.header_or_empty("x-environment") == "env" {
+                let platform = ctx.platform_db()?;
+                ctx.project = ctx.state.projects.get(&platform, "env").await?.expect("env");
+            }
+            Ok(())
+        })
+    }
+
+    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            if ctx.project.id == "env" && ctx.mode == Mode::Default {
+                return Err(Error::new(ErrorType::Custom(&SERVED)));
+            }
+            Ok(())
         })
     }
 }
@@ -105,10 +135,10 @@ fn redis_session(stream: TcpStream) {
 
 /// The platform database (`console`), with projects `active` and `paused`, each with a key that
 /// reads users, and the projects' database (`database_db_main`), in files.
-async fn pools() -> HashMap<String, Connections> {
+async fn pools(test: &str) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
-        let path = std::env::temp_dir().join(format!("appwrite-hooks-{}-{name}.sqlite", std::process::id()));
+        let path = std::env::temp_dir().join(format!("appwrite-hooks-{}-{test}-{name}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let path = path.to_string_lossy().into_owned();
         let pool = utopia_pools::Pool::new(
@@ -157,7 +187,7 @@ async fn pools() -> HashMap<String, Connections> {
         Attribute::string("sdks", 128).array(true),
     ];
     platform.create_collection(collection("keys", attributes)).await.unwrap();
-    for (id, status) in [("active", "active"), ("paused", "paused")] {
+    for (id, status) in [("active", "active"), ("paused", "paused"), ("env", "active")] {
         let mut project = Document::default();
         project.put("$id", Value::from(id));
         project.put("name", Value::from(id));
@@ -182,6 +212,7 @@ async fn platform(pools: &HashMap<String, Connections>, hooks: Arc<dyn Hooks>) -
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = std::time::Duration::ZERO;
+    config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
@@ -198,9 +229,19 @@ async fn platform(pools: &HashMap<String, Connections>, hooks: Arc<dyn Hooks>) -
 
 /// `GET /v1/users` in `project`, with `key` or as a guest: the status and the error type.
 async fn list(platform: &Platform, project: &str, key: &str) -> (u16, String) {
+    list_in(platform, project, "", key).await
+}
+
+/// `GET /v1/users` in `project`'s `environment` (none when empty), with `key` or as a guest.
+async fn list_in(platform: &Platform, project: &str, environment: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
-    let headers = [("host", "localhost"), ("x-appwrite-project", project), ("x-appwrite-key", key)];
+    let headers = [
+        ("host", "localhost"),
+        ("x-appwrite-project", project),
+        ("x-environment", environment),
+        ("x-appwrite-key", key),
+    ];
     let request = utopia_http::Request::new("GET", "/v1/users", headers, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
@@ -209,9 +250,48 @@ async fn list(platform: &Platform, project: &str, key: &str) -> (u16, String) {
     (status, body["type"].as_str().unwrap_or_default().to_owned())
 }
 
+/// An ephemeral key for `project`, as `Key::encode` mints one.
+fn ephemeral_key(project: &str) -> String {
+    let mut claims = Map::new();
+    claims.insert("projectId".to_owned(), project.into());
+    claims.insert("scopes".to_owned(), Json::Array(vec!["users.read".into()]));
+    claims.insert(appwrite_core::auth::PURPOSE_CLAIM.to_owned(), appwrite_core::auth::PURPOSE.into());
+    format!("ephemeral_{}", appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900))
+}
+
+fn remove_files(test: &str) {
+    for name in ["console", "database_db_main"] {
+        let _ = std::fs::remove_file(
+            std::env::temp_dir().join(format!("appwrite-hooks-{}-{test}-{name}.sqlite", std::process::id())),
+        );
+    }
+}
+
+/// A project the hook serves in place of the one named keeps the request in default mode, and a
+/// key bound to the served project needs no header naming it: the request names its project.
+#[utopia_async::test]
+async fn a_project_served_in_place_of_the_named_one_keeps_the_mode_and_its_keys() {
+    let pools = pools("served").await;
+    let served = (409, "environment_served".to_owned());
+    let edition = platform(&pools, Arc::new(Environments)).await;
+
+    // The served project's own key, and an ephemeral key signed for it.
+    assert_eq!(list_in(&edition, "active", "env", KEY).await, served);
+    assert_eq!(list_in(&edition, "active", "env", &ephemeral_key("env")).await, served);
+
+    // An ephemeral key of the project named is not one of the served project's.
+    assert_eq!(list_in(&edition, "active", "env", &ephemeral_key("active")).await.0, 401);
+
+    // Named directly, nothing is swapped and the key is checked as CE checks it.
+    assert_eq!(list_in(&edition, "env", "", &ephemeral_key("env")).await, served);
+    assert_eq!(list_in(&edition, "active", "", &ephemeral_key("env")).await.0, 401);
+
+    remove_files("served");
+}
+
 #[utopia_async::test]
 async fn the_project_hook_refuses_before_ce_s_own_checks() {
-    let pools = pools().await;
+    let pools = pools("refuses").await;
     let refused = |code: u16, kind: &str| (code, kind.to_owned());
 
     // CE alone refuses a guest for the scope it lacks, paused or not.
@@ -230,9 +310,5 @@ async fn the_project_hook_refuses_before_ce_s_own_checks() {
     assert_eq!(list(&edition, "active", "").await, refused(401, "general_unauthorized_scope"));
     assert_eq!(list(&edition, "active", KEY).await, refused(409, "plan_kept"));
 
-    for name in ["console", "database_db_main"] {
-        let _ = std::fs::remove_file(
-            std::env::temp_dir().join(format!("appwrite-hooks-{}-{name}.sqlite", std::process::id())),
-        );
-    }
+    remove_files("refuses");
 }
