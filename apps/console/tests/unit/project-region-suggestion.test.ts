@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test'
-import { suggestProjectRegion } from '@/lib/project-region-suggestion'
+import {
+  rankProjectRegions,
+  suggestProjectRegion,
+} from '@/lib/project-region-suggestion'
 
 const LIVE = ['fra', 'nyc', 'sfo', 'sgp', 'syd', 'tor'] as const
 
@@ -103,5 +106,68 @@ describe('suggestProjectRegion', () => {
   test('country wins over a conflicting timezone or continent', () => {
     expect(suggest('IN', 'America/New_York', LIVE, 'NA')).toBe('sgp')
     expect(suggest('CA', 'America/Los_Angeles', LIVE, 'NA')).toBe('tor')
+  })
+})
+
+describe('rankProjectRegions', () => {
+  function rank(
+    countryCode: string | null,
+    timeZone?: string | null,
+    available: readonly string[] = LIVE,
+  ) {
+    return rankProjectRegions({
+      countryCode,
+      timeZone,
+      availableRegionIds: available,
+    })
+  }
+
+  test('orders every live region closest first', () => {
+    expect(rank('IL', 'Asia/Jerusalem')).toEqual([
+      'fra',
+      'nyc',
+      'sgp',
+      'syd',
+      'tor',
+      'sfo',
+    ])
+    expect(rank('US', 'America/New_York')).toEqual([
+      'nyc',
+      'tor',
+      'sfo',
+      'fra',
+      'sgp',
+      'syd',
+    ])
+  })
+
+  test('starts with the same region the suggestion picks', () => {
+    for (const [country, timeZone] of [
+      ['CA', 'America/Vancouver'],
+      ['AU', 'Australia/Sydney'],
+      ['IN', 'Asia/Kolkata'],
+      [null, 'America/Los_Angeles'],
+    ] as const) {
+      expect(rank(country, timeZone)[0]).toBe(
+        suggestProjectRegion({
+          countryCode: country,
+          timeZone,
+          availableRegionIds: LIVE,
+        })!,
+      )
+    }
+  })
+
+  test('skips unavailable regions and keeps unknown ones last', () => {
+    expect(rank('SG', 'Asia/Singapore', ['fra', 'NYC', 'xyz'])).toEqual([
+      'fra',
+      'nyc',
+      'xyz',
+    ])
+  })
+
+  test('falls back to the live order without a location', () => {
+    expect(rank(null, null)).toEqual([...LIVE])
+    expect(rank(null, null, [])).toEqual([])
   })
 })

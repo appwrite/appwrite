@@ -16,6 +16,7 @@ use utopia_cache::{AnyCodec, Cache, Memory, Redis};
 use utopia_database::adapter::Adapter;
 use utopia_database::adapter::memory::Memory as MemoryAdapter;
 use utopia_database::adapter::pool::{Pool as PoolAdapter, Pooled};
+use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::validator::authorization::Authorization;
 use utopia_database::{Database, Error, Kind, Value};
@@ -71,7 +72,8 @@ pub fn parse_url(url: &str) -> Url {
     Url { user: decode_percent(user), pass: decode_percent(pass), host: host.to_owned(), port, path: path.to_owned() }
 }
 
-/// This runtime's URL of a service, and PHP's host of it.
+/// This runtime's URL of a service, and PHP's host name of it (which the
+/// adapter reports, as cache keys hold it).
 fn endpoints(cx: &Ctx, service: &str) -> R<(Url, String)> {
     let url = parse_url(&cx.service(service)?);
     let php_host =
@@ -79,19 +81,20 @@ fn endpoints(cx: &Ctx, service: &str) -> R<(Url, String)> {
     Ok((url, php_host))
 }
 
-/// The PDO DSN of a PostgreSQL service (`Core::pdo`).
-fn pgsql_dsn(cx: &Ctx, service: &str) -> R<(String, Url)> {
+/// The connection to a PostgreSQL service (`Core::pdo`).
+fn postgres_config(cx: &Ctx, service: &str) -> R<Config> {
     let (url, php_host) = endpoints(cx, service)?;
-    let dsn =
-        format!("pgsql:host={php_host};hostaddr={};port={};dbname={}", url.host, url.port.unwrap_or(5432), url.path);
-    Ok((dsn, url))
+    Ok(Config::postgres(&url.host, url.port.unwrap_or(5432))
+        .user(&url.user)
+        .password(&url.pass)
+        .database(&url.path)
+        .hostname(&php_host))
 }
 
-/// The PDO DSN of a MariaDB/MySQL service (`Core::connect`).
-fn mysql_dsn(cx: &Ctx, service: &str) -> R<(String, Url)> {
+/// The connection to a MariaDB/MySQL service (`Core::connect`).
+fn mysql_config(cx: &Ctx, service: &str) -> R<Config> {
     let (url, php_host) = endpoints(cx, service)?;
-    let dsn = format!("mysql:host={};port={};host ={php_host};charset=utf8mb4", url.host, url.port.unwrap_or(3306));
-    Ok((dsn, url))
+    Ok(Config::mysql(&url.host, url.port.unwrap_or(3306)).user(&url.user).password(&url.pass).hostname(&php_host))
 }
 
 /// An adapter of `driver` (`postgres`, `mariadb`, `mysql`) on its compat
@@ -105,8 +108,7 @@ pub async fn connect(cx: &Ctx, driver: &str) -> R<Arc<Sql>> {
             } else {
                 ("database-mysql", Engine::MySql)
             };
-            let (dsn, url) = mysql_dsn(cx, service)?;
-            Ok(Arc::new(Sql::connect(engine, &dsn, Some(&url.user), Some(&url.pass)).await?))
+            Ok(Arc::new(Sql::connect(engine, mysql_config(cx, service)?).await?))
         }
         other => fault(format!("db.open: unknown driver `{other}`")),
     }
@@ -114,8 +116,7 @@ pub async fn connect(cx: &Ctx, driver: &str) -> R<Arc<Sql>> {
 
 /// A PostgreSQL adapter on a service.
 pub async fn postgres(cx: &Ctx, service: &str) -> R<Arc<Sql>> {
-    let (dsn, url) = pgsql_dsn(cx, service)?;
-    Ok(Arc::new(Sql::connect(Engine::Postgres, &dsn, Some(&url.user), Some(&url.pass)).await?))
+    Ok(Arc::new(Sql::connect(Engine::Postgres, postgres_config(cx, service)?).await?))
 }
 
 /// A SQLite adapter on file `/tmp/compat-fs/${ns}/<file>`.
@@ -125,7 +126,7 @@ pub async fn sqlite(cx: &Ctx, file: &str) -> R<Arc<Sql>> {
     if file.is_empty() || file.contains('/') {
         return fault("`file` is a file name");
     }
-    Ok(Arc::new(Sql::connect(Engine::Sqlite, &format!("sqlite:{dir}/{file}"), None, None).await?))
+    Ok(Arc::new(Sql::connect(Engine::Sqlite, Config::sqlite(&format!("{dir}/{file}"))).await?))
 }
 
 /// The Redis caches by kind and the compat service their entries live on

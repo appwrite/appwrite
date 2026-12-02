@@ -1,5 +1,11 @@
 # Change Log
 
+## 22.2.0
+
+* Removed: `ProjectKeyScopes.VideosPlay`; video playback is covered by the `videos.read` scope
+* Added: `renditions` to the `Video` model, listing the video's ready renditions
+* Updated: `videos` method docs to describe guest playback under `videos.read`
+
 ## 22.1.0
 
 * Added: `videos` service to create, list, get, update and delete videos from files in Storage

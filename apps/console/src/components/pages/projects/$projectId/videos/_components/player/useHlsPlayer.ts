@@ -15,6 +15,7 @@ import {
 } from '@/lib/videos/start-bandwidth'
 import {
   applyVideoStreamAccess,
+  videoStreamRequest,
   type VideoStreamAccess,
 } from '@/lib/videos/video-stream-access'
 
@@ -205,21 +206,33 @@ function readBuffered(video: HTMLVideoElement): Array<[number, number]> {
 }
 
 /** hls.js 1.7+ uses FetchLoader in modern browsers; xhrSetup alone is not enough. */
-function hlsLoaderConfig(access: VideoStreamAccess): {
+function hlsLoaderConfig(
+  access: VideoStreamAccess,
+  jwt: string | null,
+): {
   enableWorker: boolean
   fetchSetup: (context: { url: string }, initParams: RequestInit) => Request
   xhrSetup: (xhr: XMLHttpRequest, url: string) => void
 } {
   const rewrite = (url: string) => applyVideoStreamAccess(url, access)
+  const { credentials, headers } = videoStreamRequest(jwt)
   return {
     enableWorker: true,
     fetchSetup: (context, initParams) => {
-      initParams.credentials = 'include'
+      initParams.credentials = credentials
+      const requestHeaders = new Headers(initParams.headers)
+      for (const [name, value] of Object.entries(headers)) {
+        requestHeaders.set(name, value)
+      }
+      initParams.headers = requestHeaders
       return new Request(rewrite(context.url), initParams)
     },
     xhrSetup: (xhr, url) => {
       xhr.open('GET', rewrite(url), true)
-      xhr.withCredentials = true
+      xhr.withCredentials = credentials === 'include'
+      for (const [name, value] of Object.entries(headers)) {
+        xhr.setRequestHeader(name, value)
+      }
     },
   }
 }
@@ -243,6 +256,7 @@ export function useHlsPlayer(
   source: PlayerSource | null,
   reloadToken: number,
   access: VideoStreamAccess = 'console',
+  jwt: string | null = null,
 ) {
   const src = source?.url ?? null
   const sourceType = source?.type ?? null
@@ -290,7 +304,7 @@ export function useHlsPlayer(
     // manifest once more to learn whether it was refused (a private video).
     const manifestUrl = applyVideoStreamAccess(src, access)
     const onNativeError = () => {
-      void fetch(manifestUrl, { credentials: 'include' })
+      void fetch(manifestUrl, videoStreamRequest(jwt))
         .then((response) => (response.ok ? null : response.status))
         .catch(() => null)
         .then((status) => {
@@ -352,7 +366,7 @@ export function useHlsPlayer(
       }
 
       hls = new HlsClass({
-        ...hlsLoaderConfig(access),
+        ...hlsLoaderConfig(access, jwt),
         // Open at the quality this viewer can sustain rather than the lowest
         // rendition: start from the last measured bandwidth, skip the test
         // fragment on the lowest level, and never pick more pixels than the
@@ -505,7 +519,7 @@ export function useHlsPlayer(
       video.removeAttribute('src')
       video.load()
     }
-  }, [videoRef, src, sourceType, reloadToken, pushEvent, access])
+  }, [videoRef, src, sourceType, reloadToken, pushEvent, access, jwt])
 
   useEffect(() => {
     if (!src) return
