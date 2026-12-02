@@ -84,6 +84,12 @@ class Swoole extends Adapter
 
     public function close(int $connection, int $code): void
     {
+        // close() alone drops the socket without a close frame, which clients read as 1006.
+        if ($this->server->isEstablished($connection)) {
+            $this->server->disconnect($connection, $code);
+            return;
+        }
+
         $this->server->close($connection);
     }
 
