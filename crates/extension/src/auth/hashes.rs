@@ -21,7 +21,9 @@ use crate::classes::engine::{
     self, Key, Literal, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_LONG, MAY_BE_STRING, Property, bool_arg, long_arg, str_arg,
     string,
 };
-use crate::classes::leaf::{self, Method, PRIVATE, PROTECTED, PUBLIC, set_bool, set_literal, set_str, stored, this};
+use crate::classes::leaf::{
+    self, CLASS, Method, PRIVATE, PROTECTED, PUBLIC, set_bool, set_literal, set_str, stored, this,
+};
 
 /// What each hash's `getName()` returns, and its constructor stores as the `type` option:
 /// interned, as PHP's literals are.
@@ -567,7 +569,7 @@ const SCRYPT_METHODS: &[Method] = &[
         handler: scrypt_cpu,
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
-        returns: 0,
+        returns: CLASS,
     },
     Method {
         name: "setMemoryCost",
@@ -1010,14 +1012,14 @@ const PHPASS_METHODS: &[Method] = &[
         handler: phpass_iterations,
         flags: PUBLIC,
         params: &[("count", MAY_BE_LONG, None)],
-        returns: 0,
+        returns: CLASS,
     },
     Method {
         name: "setPortableHashes",
         handler: phpass_portable,
         flags: PUBLIC,
         params: &[("portable", MAY_BE_BOOL, None)],
-        returns: 0,
+        returns: CLASS,
     },
     name_method(phpass_name),
 ];

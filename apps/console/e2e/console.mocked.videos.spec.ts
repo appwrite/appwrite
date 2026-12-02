@@ -105,6 +105,7 @@ const VIDEO = {
   audioSampleRate: 48000,
   timelineStatus: VideoTimelineStatus.Ready,
   timelineError: '',
+  renditions: [],
 } satisfies Models.Video
 
 /** Values of a `Query.equal('codec', [...])`; the SDK sends `queries[0]`, `queries[1]`, … */
@@ -857,6 +858,105 @@ test.describe('videos (mocked API)', () => {
       })
     })
   }
+
+  /**
+   * A private video only the app user `APP_JWT` names can read. Records every
+   * video request; registered after `mockAppwriteApi`, so it answers first.
+   */
+  const APP_JWT = 'app.user.jwt'
+  async function serveToAppUser(page: Page) {
+    const requests: { path: string; jwt?: string; mode: string | null }[] = []
+    await page.route(`**/v1/videos/${VIDEO_ID}**`, async (route) => {
+      const request = route.request()
+      if (request.method() === 'OPTIONS') return route.fallback()
+      const url = new URL(request.url())
+      const headers = await request.allHeaders()
+      requests.push({
+        path: url.pathname,
+        jwt: headers['x-appwrite-jwt'],
+        mode:
+          url.searchParams.get('mode') ?? headers['x-appwrite-mode'] ?? null,
+      })
+      if (headers['x-appwrite-jwt'] !== APP_JWT) {
+        return route.fulfill({
+          status: 404,
+          headers: {
+            ...corsHeaders(route),
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: 'Video with the requested ID could not be found.',
+            code: 404,
+            type: 'video_not_found',
+            version: '1.0',
+          }),
+        })
+      }
+      const file = STREAM[url.pathname.split('/').pop() ?? '']
+      if (file) {
+        return route.fulfill({
+          status: 200,
+          headers: { ...corsHeaders(route), 'content-type': file.type },
+          body: file.body,
+        })
+      }
+      return route.fallback()
+    })
+    return requests
+  }
+
+  test('plays a private video as the app user its JWT names', async ({
+    page,
+  }) => {
+    await enableVideos(page)
+    await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES)
+    const requests = await serveToAppUser(page)
+    await page.goto(
+      `/player/${VIDEO_ID}?project=${PROJECT_ID}&jwt=${APP_JWT}`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('video')
+            .evaluate((video: HTMLVideoElement) => video.readyState),
+        { timeout: 60_000 },
+      )
+      .toBeGreaterThanOrEqual(2)
+    // The video, its renditions, the playlist and its segments all went as
+    // the app user, and none in the Console's admin mode.
+    const paths = requests.map((request) => request.path)
+    expect(paths).toContain(`/v1/videos/${VIDEO_ID}`)
+    expect(paths).toContain(`/v1/videos/${VIDEO_ID}/renditions`)
+    expect(paths.some((path) => path.endsWith('.m4s'))).toBe(true)
+    expect(requests.filter((request) => request.jwt !== APP_JWT)).toEqual([])
+    expect(requests.filter((request) => request.mode !== null)).toEqual([])
+    await expect(page.getByText('This video is private')).toHaveCount(0)
+  })
+
+  test('shows a private video as private when its JWT is refused', async ({
+    page,
+  }) => {
+    await enableVideos(page)
+    await mockAppwriteApi(page, VIDEO, RENDITIONS, PROFILES, true)
+    const requests = await serveToAppUser(page)
+    await page.goto(
+      `/player/${VIDEO_ID}?project=${PROJECT_ID}&jwt=expired.app.jwt`,
+      { waitUntil: 'domcontentloaded' },
+    )
+
+    await expect(page.getByText('This video is private')).toBeVisible({
+      timeout: 60_000,
+    })
+    // Refused as the app user, then as a visitor; never through the Console,
+    // so no Sign in and no member preview.
+    expect(requests.length).toBeGreaterThan(0)
+    expect(requests.filter((request) => request.mode !== null)).toEqual([])
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+  })
 
   test('plays the player page with the options in its query string', async ({
     page,

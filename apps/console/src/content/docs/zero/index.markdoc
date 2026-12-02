@@ -44,7 +44,7 @@ Run the `zero` command from the [Appwrite CLI](/docs/tooling/command-line/instal
 npx appwrite-cli@latest zero
 ```
 
-The command creates the project, links the local directory through `appwrite.config.json`, and signs the CLI in to the new project. Other commands such as `appwrite push` target that project right away.
+The command creates the project, links the local directory through `appwrite.config.json`, and signs the CLI in to the new project. Other commands such as `npx appwrite-cli@latest push` target that project right away.
 
 ```text
 ✓ Success: Your Appwrite Zero project is live → appwrite.config.json
@@ -67,7 +67,7 @@ Pass `--json` to print project details as JSON for an agent, including the claim
 ![Appwrite Console view of a Zero project showing the top countdown banner](/images/docs/zero/console-banner.avif)
 {% /only_light %}
 
-Run `appwrite zero console` inside the project directory to launch the project in the Console. The command signs in as the temporary owner account holding the project until it is claimed, using a single-use link valid for a few minutes. Pass `--json` to print the link instead of opening a browser so an agent can forward it.
+Run `npx appwrite-cli@latest zero console` inside the project directory to launch the project in the Console. The command signs in as the temporary owner account holding the project until it is claimed, using a single-use link valid for a few minutes. Pass `--json` to print the link instead of opening a browser so an agent can forward it.
 
 A banner at the top of the Console counts down the remaining build window and includes a **Claim project** button that opens the claim link.
 
@@ -82,7 +82,7 @@ A banner at the top of the Console counts down the remaining build window and in
 
 Sites and functions deployed to a Zero project are public immediately and ready to share by URL. Each site page displays a **Powered by Appwrite Zero** banner with the build countdown, a **Claim** button, and a **Report abuse** button. Claiming the project removes this banner.
 
-Deployment previews are private. `appwrite zero status` prints an owner link for each site and function domain: open it in a browser to view that domain's previews. For requests without a browser, such as an agent testing a deployment, send the access token from `appwrite zero --json` in the `X-Appwrite-Zero-Token` header.
+Deployment previews are private. `npx appwrite-cli@latest zero status` prints an owner link for each site and function domain: open it in a browser to view that domain's previews. For requests without a browser, such as an agent testing a deployment, send the access token from `npx appwrite-cli@latest zero --json` in the `X-Appwrite-Zero-Token` header.
 
 ## Claim a project from its site {% #claim-from-site %}
 
@@ -93,7 +93,7 @@ Deployment previews are private. `appwrite zero status` prints an owner link for
 ![Dialog displaying a prompt to copy into the coding agent to retrieve the claim link](/images/docs/zero/site-claim.avif)
 {% /only_light %}
 
-Clicking **Claim** in the site banner opens a dialog with a prompt for the agent that built the app. Because the claim link exists only on that machine, the prompt instructs the agent to run `appwrite zero status` and return the link.
+Clicking **Claim** in the site banner opens a dialog with a prompt for the agent that built the app. Because the claim link exists only on that machine, the prompt asks the agent to look up the claim link with the Appwrite CLI and return it.
 
 # After the build window expires {% #paused %}
 
@@ -106,14 +106,14 @@ Clicking **Claim** in the site banner opens a dialog with a prompt for the agent
 
 Once the build window runs out, the project pauses. The Console displays a **Build window ended** screen with the remaining time to claim, and deployed sites show a paused page that still allows claiming.
 
-Use an available extension to [extend the build window](#extend), or claim the project to preserve it. Unclaimed projects and their data are deleted when the claim deadline arrives. To remove a project earlier, run `appwrite zero delete`.
+Use an available extension to [extend the build window](#extend), or claim the project to preserve it. Unclaimed projects and their data are deleted when the claim deadline arrives. To remove a project earlier, run `npx appwrite-cli@latest zero delete`.
 
 # Extend build time {% #extend %}
 
 Add an extra hour to the build window, up to three times per project:
 
 ```sh
-appwrite zero extend
+npx appwrite-cli@latest zero extend
 ```
 
 Running this command on a paused project resumes it. Extensions do not move the claim deadline, so a build window can never run past it.
@@ -158,7 +158,7 @@ The receiving organization's plan takes effect as soon as the project is claimed
 
 The project opens inside the chosen organization with the Zero banner and countdown removed. Its ID, region, endpoint, and data stay unchanged, and a paused project resumes.
 
-The API key stored by the CLI remains valid with no expiry, so the agent needs no reconfiguration. The temporary owner account is removed, and `appwrite zero console` no longer works. To sign the CLI in to your own account, run `appwrite login`, or run `appwrite login --switch` if that account is already signed in locally.
+The API key stored by the CLI remains valid with no expiry, so the agent needs no reconfiguration. The temporary owner account is removed, and `npx appwrite-cli@latest zero console` no longer works. To sign the CLI in to your own account, run `npx appwrite-cli@latest login`, or run `npx appwrite-cli@latest login --switch` if that account is already signed in locally.
 
 # Project limits {% #limits %}
 

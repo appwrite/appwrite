@@ -44,7 +44,7 @@ export interface MCPSectionProps {
   parts?: 'all' | 'install' | 'try'
 }
 
-type McpToolId =
+export type McpToolId =
   | 'claude-code'
   | 'chatgpt'
   | 'codex'
@@ -53,7 +53,7 @@ type McpToolId =
   | 'vscode'
   | 'opencode'
 
-type McpToolConfig = {
+export type McpToolConfig = {
   id: McpToolId
   name: string
   iconPath: string
@@ -68,7 +68,8 @@ function jsonSnippet(value: unknown): string {
 
 const MCP_MORE_TOOLS_DOCS_HREF = '/docs/tooling/ai/mcp-servers'
 
-function getCloudMcpTools(t: Translator): McpToolConfig[] {
+/** Hosted MCP install steps per client (OAuth, no API key). */
+export function getCloudMcpTools(t: Translator): McpToolConfig[] {
   return [
     {
       id: 'claude-code',

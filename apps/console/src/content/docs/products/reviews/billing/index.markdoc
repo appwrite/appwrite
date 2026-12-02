@@ -4,7 +4,7 @@ title: Credits and billing
 description: Learn how Appwrite Reviews is billed in credits, how many credits each plan includes every month, and what extra credits cost.
 ---
 
-Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its [strength](/docs/products/reviews/strength): 10 for Basic, 50 for Normal, and 500 for Expert. Answers to [mentions](/docs/products/reviews/mentions) are free. A review you request in a comment costs credits like any other review.
+Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its [strength](/docs/products/reviews/strength): 10 for Basic, 50 for Normal, and 500 for Expert. An answer to a question in a [mention](/docs/products/reviews/mentions) costs 1 credit. A review you request in a comment costs credits like any other review, and resolving or dismissing a finding by replying to it is free.
 
 # Credits by plan {% #plans %}
 

@@ -2131,10 +2131,8 @@ dependencies = [
  "redis",
  "serde",
  "serde_json",
- "thiserror",
  "tokio",
  "utopia-dsn",
- "utopia-php-std",
  "xxhash-rust",
 ]
 
@@ -2142,7 +2140,13 @@ dependencies = [
 name = "utopia-span"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "getrandom 0.3.4",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "rustls",
  "thiserror",
  "tokio",
  "utopia-php-std",
@@ -2367,7 +2371,6 @@ name = "worker-executions"
 version = "0.1.0"
 dependencies = [
  "async-nats",
- "futures-util",
  "opentelemetry",
  "opentelemetry-otlp",
  "opentelemetry_sdk",
@@ -2377,6 +2380,7 @@ dependencies = [
  "utopia-clickhouse",
  "utopia-config",
  "utopia-database",
+ "utopia-dsn",
  "utopia-php-std",
  "utopia-query",
  "utopia-queue",
