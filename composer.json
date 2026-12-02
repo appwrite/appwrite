@@ -133,7 +133,12 @@
     },
     "minimum-stability": "dev",
     "prefer-stable": true,
-    "repositories": [],
+    "repositories": [
+        {
+            "type": "vcs",
+            "url": "https://github.com/utopia-php/database"
+        }
+    ],
     "require": {
         "php": ">=8.5.0",
         "ext-curl": "*",
@@ -151,7 +156,7 @@
         "ext-sockets": "*",
         "appwrite/php-runtimes": "0.20.*",
         "appwrite/php-clamav": "2.0.*",
-        "utopia-php/database": "^10.3.6",
+        "utopia-php/database": "dev-fix/find-collection-before-decode as 10.3.7",
         "mustangostang/spyc": "0.6.*",
         "dragonmantank/cron-expression": "3.4.*",
         "chillerlan/php-qrcode": "4.3.*",
