@@ -265,14 +265,69 @@ type Calls = {
 /** A preset the mocked server refuses, to cover a partly failed batch. */
 const REJECTED_PRESET = '1440p'
 
-/** Every `/v1` call, on any region host, is answered here; the app itself is served live. */
+/**
+ * Who is behind the player page, as the API sees them:
+ * - `member`: a project member. A read in admin mode succeeds for any video.
+ * - `nonMember`: signed in to the Console, but not a member of the project. A
+ *   read in admin mode is refused (401), even for a public video.
+ * - `guest`: no session. A read in admin mode is a guest's read.
+ *
+ * A read without admin mode is always a visitor's. A visitor, and a guest, only
+ * read a video that grants read to Any; a private video answers them as not
+ * found.
+ */
+type Reader = 'member' | 'nonMember' | 'guest'
+
+/** The refusal for a read of the video, or null when the reader may read it. */
+async function refuseRead(
+  request: Request,
+  url: URL,
+  reader: Reader,
+  video: Models.Video,
+): Promise<{ status: number; body: Record<string, unknown> } | null> {
+  const headers = await request.allHeaders()
+  // A JWT is judged by the handler that serves it (`serveToAppUser`).
+  if (headers['x-appwrite-jwt']) return null
+  const admin =
+    headers['x-appwrite-mode'] === 'admin' ||
+    url.searchParams.get('mode') === 'admin'
+  const isPublic = video.$permissions.includes('read("any")')
+  if (admin && reader === 'nonMember') {
+    return {
+      status: 401,
+      body: {
+        message: 'The current user is not authorized.',
+        code: 401,
+        type: 'user_unauthorized',
+        version: '1.0',
+      },
+    }
+  }
+  if (admin && reader === 'member') return null
+  if (isPublic) return null
+  return {
+    status: 404,
+    body: {
+      message: 'Video with the requested ID could not be found.',
+      code: 404,
+      type: 'video_not_found',
+      version: '1.0',
+    },
+  }
+}
+
+/**
+ * Every `/v1` call, on any region host, is answered here; the app itself is
+ * served live. Without a `reader`, the video is private and only admin mode
+ * reaches its streams.
+ */
 async function mockAppwriteApi(
   page: Page,
   video: Models.Video = VIDEO,
   renditions: Models.VideoRendition[] = RENDITIONS,
   profiles: Models.VideoProfile[] = PROFILES,
   servePlayableStream = false,
-  visitorStatus: 401 | 404 = 404,
+  reader?: Reader,
 ): Promise<Calls> {
   const profileStore = [...profiles]
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
@@ -338,6 +393,20 @@ async function mockAppwriteApi(
     if (apiPath === '/videos') {
       return json(200, { total: 1, videos: [video] })
     }
+    if (
+      reader &&
+      method === 'GET' &&
+      (apiPath === `/videos/${VIDEO_ID}` ||
+        apiPath === `/videos/${VIDEO_ID}/renditions` ||
+        apiPath.startsWith(`/videos/${VIDEO_ID}/outputs/`))
+    ) {
+      const refusal = await refuseRead(request, url, reader, video)
+      if (refusal) {
+        // The player page records what it asked for, refused or not.
+        if (apiPath.includes('/outputs/')) calls.manifests.push(url)
+        return json(refusal.status, refusal.body)
+      }
+    }
     if (apiPath === `/videos/${VIDEO_ID}` && method !== 'GET') {
       const body = request.postDataJSON() as Record<string, unknown>
       calls.videoUpdates.push(body)
@@ -382,26 +451,21 @@ async function mockAppwriteApi(
 
     if (apiPath.startsWith(`/videos/${VIDEO_ID}/outputs/`)) {
       calls.manifests.push(url)
-      // The video is private: a visitor's request is refused as not found.
-      if (url.searchParams.get('mode') !== 'admin') {
-        return visitorStatus === 401
-          ? json(401, {
-              message: 'The current user is not authorized.',
-              code: 401,
-              type: 'general_unauthorized_scope',
-              version: '1.0',
-            })
-          : json(404, {
-              message: 'Video with the requested ID could not be found.',
-              code: 404,
-              type: 'video_not_found',
-              version: '1.0',
-            })
+      // Without a `reader` the video is private: a visitor's request is
+      // refused as not found.
+      if (!reader && url.searchParams.get('mode') !== 'admin') {
+        return json(404, {
+          message: 'Video with the requested ID could not be found.',
+          code: 404,
+          type: 'video_not_found',
+          version: '1.0',
+        })
       }
-      // Members get a real stream for the private-video player page; other
-      // pages leave it pending so the player stays loading, with controls.
+      // A reader who got this far gets a real stream. Without one, members
+      // get it on the private-video player page; other pages leave it pending
+      // so the player stays loading, with controls.
       const file = STREAM[url.pathname.split('/').pop() ?? '']
-      if (file && servePlayableStream) {
+      if (file && (servePlayableStream || reader)) {
         return route.fulfill({
           status: 200,
           headers: { ...headers, 'content-type': file.type },
@@ -815,48 +879,127 @@ test.describe('videos (mocked API)', () => {
     })
   })
 
-  for (const status of [404, 401] as const) {
-    test(`lets a project member watch a private video on the player page (${status})`, async ({
-      page,
-    }) => {
-      await enableVideos(page)
-      const calls = await mockAppwriteApi(
-        page,
-        VIDEO,
-        RENDITIONS,
-        PROFILES,
-        true,
-        status,
-      )
-      await page.goto(`/player/${VIDEO_ID}?project=${PROJECT_ID}`, {
-        waitUntil: 'domcontentloaded',
-      })
+  /**
+   * The player page for each viewer of a private or public video. `mockAppwriteApi`
+   * answers by who is behind the page (see `Reader`), and records every manifest
+   * and segment request, so the stream's access is read off the first request.
+   */
+  const MEMBER_BANNER =
+    'Visitors get an error here. You can watch because you are a project member.'
+  const PRIVATE_SCREEN = 'Its owner has not made it public.'
+  const PUBLIC_VIDEO: Models.Video = {
+    ...VIDEO,
+    $permissions: ['read("any")'],
+  }
 
-      await expect(
-        page.getByText(
-          'Visitors get an error here. You can watch because you are a project member.',
-        ),
-      ).toBeVisible({ timeout: 60_000 })
-      expect(
-        calls.manifests.some((url) => url.searchParams.get('mode') !== 'admin'),
-      ).toBe(true)
-      expect(
-        calls.manifests.some((url) => url.searchParams.get('mode') === 'admin'),
-      ).toBe(true)
-      await expect(page.getByText(/manifestLoadError/)).toHaveCount(0)
-      // The Console stream actually plays.
-      await expect
-        .poll(() =>
+  async function openPlayerPage(
+    page: Page,
+    video: Models.Video,
+    reader: Reader,
+  ) {
+    await enableVideos(page)
+    const calls = await mockAppwriteApi(
+      page,
+      video,
+      RENDITIONS,
+      PROFILES,
+      false,
+      reader,
+    )
+    await page.goto(`/player/${VIDEO_ID}?project=${PROJECT_ID}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    return calls
+  }
+
+  const adminRequests = (manifests: URL[]) =>
+    manifests.filter((url) => url.searchParams.get('mode') === 'admin')
+
+  async function expectPlaying(page: Page) {
+    await expect
+      .poll(
+        () =>
           page
             .locator('video')
             .evaluate((video: HTMLVideoElement) => video.readyState),
-        )
-        .toBeGreaterThanOrEqual(2)
-      await page.screenshot({
-        path: test.info().outputPath('videos-player-private.png'),
-      })
-    })
+        { timeout: 60_000 },
+      )
+      .toBeGreaterThanOrEqual(2)
+    await expect(page.getByText(/manifestLoadError/)).toHaveCount(0)
   }
+
+  async function expectPrivateScreen(page: Page) {
+    await expect(page.getByText(PRIVATE_SCREEN)).toBeVisible({
+      timeout: 60_000,
+    })
+    await expect(page.getByText(MEMBER_BANNER)).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0)
+    await expect(page.locator('video')).toHaveCount(0)
+  }
+
+  test('lets a project member watch a private video on the player page', async ({
+    page,
+  }) => {
+    const calls = await openPlayerPage(page, VIDEO, 'member')
+
+    await expect(page.getByText(MEMBER_BANNER)).toBeVisible({ timeout: 60_000 })
+    await expectPlaying(page)
+    // Admin mode from the first request: no stream is refused to learn it.
+    expect(calls.manifests.length).toBeGreaterThan(0)
+    expect(adminRequests(calls.manifests)).toHaveLength(calls.manifests.length)
+    await page.screenshot({
+      path: test.info().outputPath('videos-player-private.png'),
+    })
+  })
+
+  test('streams a project member a public video as a visitor', async ({
+    page,
+  }) => {
+    const calls = await openPlayerPage(page, PUBLIC_VIDEO, 'member')
+
+    await expectPlaying(page)
+    await expect(page.getByText(MEMBER_BANNER)).toHaveCount(0)
+    expect(calls.manifests.length).toBeGreaterThan(0)
+    expect(adminRequests(calls.manifests)).toEqual([])
+  })
+
+  test('shows a private video as private to a signed-in non-member', async ({
+    page,
+  }) => {
+    const calls = await openPlayerPage(page, VIDEO, 'nonMember')
+
+    await expectPrivateScreen(page)
+    // Never streamed through the Console session.
+    expect(adminRequests(calls.manifests)).toEqual([])
+  })
+
+  test('plays a public video for a signed-in non-member as a visitor', async ({
+    page,
+  }) => {
+    const calls = await openPlayerPage(page, PUBLIC_VIDEO, 'nonMember')
+
+    await expectPlaying(page)
+    await expect(page.getByText(MEMBER_BANNER)).toHaveCount(0)
+    await expect(page.getByText(PRIVATE_SCREEN)).toHaveCount(0)
+    expect(calls.manifests.length).toBeGreaterThan(0)
+    expect(adminRequests(calls.manifests)).toEqual([])
+  })
+
+  test('shows a private video as private to a guest', async ({ page }) => {
+    const calls = await openPlayerPage(page, VIDEO, 'guest')
+
+    await expectPrivateScreen(page)
+    expect(adminRequests(calls.manifests)).toEqual([])
+  })
+
+  test('plays a public video for a guest as a visitor', async ({ page }) => {
+    const calls = await openPlayerPage(page, PUBLIC_VIDEO, 'guest')
+
+    await expectPlaying(page)
+    await expect(page.getByText(MEMBER_BANNER)).toHaveCount(0)
+    expect(calls.manifests.length).toBeGreaterThan(0)
+    expect(adminRequests(calls.manifests)).toEqual([])
+  })
 
   /**
    * A private video only the app user `APP_JWT` names can read. Records every

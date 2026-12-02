@@ -19,6 +19,7 @@ import {
   type VideoEmbedError,
 } from '@/lib/videos/embed-player-errors'
 import { parseEmbedPlayerOptions } from '@/lib/videos/embed-player-options'
+import { embedStreamViewer } from '@/lib/videos/public-playback'
 import { useLongWait } from '@/hooks/use-long-wait'
 import { useT } from '@/lib/i18n/translate'
 import { cn } from '@/lib/utils'
@@ -90,15 +91,29 @@ export function View({ videoId, initialData }: EmbedViewProps) {
 
   // Without a JWT these reads go out in admin mode. A Console session is
   // refused by a project its account is not a member of, even for a public
-  // video, and this page plays in other people's apps. When refused, play it
-  // as a visitor. So too when a JWT is refused: an expired one still plays a
-  // public video. The API answers a bad JWT without CORS headers, so the
+  // video, and this page plays in other people's apps. A private video a guest
+  // or a non-member cannot read is answered as not found. When refused, play
+  // it as a visitor. So too when a JWT is refused: an expired one still plays
+  // a public video. The API answers a bad JWT without CORS headers, so the
   // browser reports a network error rather than a 401.
   const refused = jwt
     ? Boolean(userError)
-    : loadError?.kind === 'unauthorized' || loadError?.kind === 'forbidden'
+    : loadError?.kind === 'unauthorized' ||
+      loadError?.kind === 'forbidden' ||
+      loadError?.kind === 'not-found'
   const { data: publicPlayback, isLoading: publicPlaybackLoading } =
     usePublicHlsPlayback(projectId || null, videoId, refused)
+
+  // Who the first stream request is for, from the reads above. A private video
+  // answers a visitor as not found, so the stream never has to fail to learn
+  // that its viewer is a project member.
+  const viewer = embedStreamViewer({
+    jwt: Boolean(jwt),
+    jwtAccepted: Boolean(userPlayback),
+    adminVideo:
+      (renditionsFromHook ? videoFromHook : null) ?? initialData?.video,
+    visitorRead: Boolean(publicPlayback),
+  })
 
   const video =
     videoFromHook ??
@@ -143,9 +158,11 @@ export function View({ videoId, initialData }: EmbedViewProps) {
 
   if (loadError && fetched && !publicPlayback) {
     // Neither the JWT's user nor a visitor can read it.
-    if (jwt || loadError.kind === 'unauthorized') return <EmbedUnauthorized />
+    if (refused) return <EmbedUnauthorized />
     return <EmbedErrorScreen error={loadError} />
   }
+
+  if (viewer === 'denied') return <EmbedUnauthorized />
 
   if (!video) {
     return (
@@ -181,10 +198,11 @@ export function View({ videoId, initialData }: EmbedViewProps) {
           accentColor={options.color}
           // Members can read the timeline; visitors only get the stream.
           seekPreviews={Boolean(videoFromHook)}
-          // Stream as the JWT's user only once the JWT was accepted. Given a
-          // JWT, the page is in an app: a refusal never turns to the Console.
-          jwt={userPlayback ? jwt : null}
-          memberAccess={!jwt}
+          // The JWT's user streams with it, once it was accepted. Only a
+          // project member watching a private video streams in admin mode,
+          // from the first request.
+          jwt={viewer === 'jwt' ? jwt : null}
+          access={viewer === 'console' ? 'console' : 'end-user'}
         />
       </div>
     </VideoInspectorProvider>

@@ -117,11 +117,12 @@ export interface VideoStreamPlayerProps {
    */
   jwt?: string | null
   /**
-   * Whether a refused embed stream may retry with the viewer's Console access,
-   * for a project member previewing a private video. The player page turns it
-   * off whenever it was given a JWT, accepted or not.
+   * Who an embedded stream is requested as, from its first request: `console`
+   * for a project member watching a private video (admin mode, with their
+   * session), `end-user` for everyone else. The player page decides it from
+   * the reads it already made, so a refused stream is never the signal.
    */
-  memberAccess?: boolean
+  access?: VideoStreamAccess
   /**
    * Where keyboard shortcuts listen: the whole page (the player page and
    * dialogs), or only while focus is in the player (a player inside a page,
@@ -190,19 +191,18 @@ export function VideoStreamPlayer({
   accentColor,
   seekPreviews,
   jwt = null,
-  memberAccess = true,
+  access = 'end-user',
   shortcuts,
 }: VideoStreamPlayerProps) {
   const t = useT()
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const featured = variant === 'featured'
   const embed = layout === 'embed'
-  // The player page streams as a visitor would. When that is refused but the
-  // video itself loaded (a project member viewing a private video), it falls
-  // back to Console access once and says the video is private.
-  const [embedAccess, setEmbedAccess] = useState<VideoStreamAccess>('end-user')
-  const streamAccess: VideoStreamAccess = embed ? embedAccess : 'console'
-  const memberPreview = embed && embedAccess === 'console'
+  // The player page streams as a visitor would, except for a project member
+  // watching a private video, who streams in admin mode and is told it is
+  // private.
+  const streamAccess: VideoStreamAccess = embed ? access : 'console'
+  const memberPreview = embed && access === 'console'
   const overlayControls = embed
 
   const readyIds = useMemo(
@@ -418,32 +418,6 @@ export function VideoStreamPlayer({
 
   const { state, setLevel, setSubtitleTrack, setAudioTrack, clearEvents } =
     useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess, jwt)
-
-  // While the visitor stream is refused and the Console retry is about to
-  // start, keep the video mounted and show no error.
-  const memberRetryPending =
-    embed &&
-    memberAccess &&
-    embedAccess === 'end-user' &&
-    (state.fatalStatus === 401 ||
-      state.fatalStatus === 403 ||
-      state.fatalStatus === 404)
-
-  // The refused attempt's error stays in state until the Console attempt
-  // starts loading; keep it hidden so the video is not unmounted meanwhile.
-  const [refusedLoadAt, setRefusedLoadAt] = useState<number | null>(null)
-  const refusalShowing =
-    memberRetryPending ||
-    (embed &&
-      embedAccess === 'console' &&
-      refusedLoadAt != null &&
-      state.loadStartedAt === refusedLoadAt)
-
-  useEffect(() => {
-    if (!memberRetryPending) return
-    setRefusedLoadAt(state.loadStartedAt)
-    setEmbedAccess('console')
-  }, [memberRetryPending, state.loadStartedAt])
 
   useEffect(() => {
     if (state.firstFrameAt != null || state.fatalError) setReloading(false)
@@ -1213,7 +1187,7 @@ export function VideoStreamPlayer({
         {emptyPlaybackMessage}
       </p>
     </div>
-  ) : state.fatalError && !refusalShowing ? (
+  ) : state.fatalError ? (
     <div
       role="alert"
       className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-4 bg-black/80 px-6 text-center backdrop-blur-sm"
@@ -1249,8 +1223,7 @@ export function VideoStreamPlayer({
     pictureOverlaysAllowed &&
     (!autoPlay || autoplayRefused) &&
     !started &&
-    !showSpinner &&
-    !refusalShowing
+    !showSpinner
   const showReplayButton = pictureOverlaysAllowed && ended
 
   // What sits over the picture, the same in the Console and on the player page.
@@ -1323,11 +1296,7 @@ export function VideoStreamPlayer({
     </>
   )
 
-  if (
-    embed &&
-    !refusalShowing &&
-    isEmbedUnauthorizedMessage(state.fatalError)
-  ) {
+  if (embed && isEmbedUnauthorizedMessage(state.fatalError)) {
     return <EmbedUnauthorized className="h-full" />
   }
 
