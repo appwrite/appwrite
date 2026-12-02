@@ -293,6 +293,7 @@ services:
       - _APP_DOCUMENTSDB
       - _APP_VECTORSDB
       - _APP_EMBEDDING
+      - _APP_DISTRIBUTION
   appwrite-console:
     logging:
       driver: json-file
