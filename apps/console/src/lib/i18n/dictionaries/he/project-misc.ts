@@ -2118,6 +2118,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   requests: 'בקשות',
   used: 'בשימוש',
   'vs previous period': 'לעומת התקופה הקודמת',
+  'since start of range': 'מתחילת הטווח',
   'Monthly active users': 'משתמשים פעילים חודשיים',
   'OTP attempts': 'ניסיונות OTP',
   'Sign-ups': 'הרשמות',
@@ -2178,6 +2179,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Organizations that installed this app plus users who authorized it, over the last 30 days.':
     'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
   "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  'Organizations that installed this app plus users who authorized it.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה.',
+  "Installs aren't available in this region": 'התקנות אינן זמינות באזור זה',
+  'App usage is only available in the Frankfurt region.':
+    'נתוני השימוש באפליקציה זמינים רק באזור פרנקפורט.',
   "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
@@ -2263,6 +2269,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     'הודעות SMS שנשלחו במהלך התקופה שנבחרה. כל מקטע SMS שנמסר ליעד טלפון נספר כהודעה אחת.', // pragma: allowlist secret
   '24h': '24 שעות',
+  '30d': '30 יום',
+  '90d': '90 יום',
   'Delivery rate': 'שיעור מסירה',
   'Deliveries': 'מסירות',
   'No messages sent yet': 'עדיין לא נשלחו הודעות',

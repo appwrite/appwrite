@@ -1601,6 +1601,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   requests: 'リクエスト',
   used: '使用済み',
   'vs previous period': '前期比',
+  'since start of range': '期間の開始から',
   'Monthly active users': '月間アクティブユーザー',
   'OTP attempts': 'OTP 試行',
   'Sign-ups': 'サインアップ',
@@ -1660,6 +1661,12 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Organizations that installed this app plus users who authorized it, over the last 30 days.':
     '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
   "Couldn't load installs": 'インストール数を読み込めませんでした',
+  'Organizations that installed this app plus users who authorized it.':
+    'このアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Installs aren't available in this region":
+    'このリージョンではインストール数を利用できません',
+  'App usage is only available in the Frankfurt region.':
+    'アプリの使用量はフランクフルトリージョンでのみ利用できます。',
   "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
@@ -1744,6 +1751,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
   '24h': '24時間',
+  '30d': '30日',
+  '90d': '90日',
   'Delivery rate': '配信率',
   'Deliveries': '配信',
   'No messages sent yet': '送信されたメッセージはまだありません',
