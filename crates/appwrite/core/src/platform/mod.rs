@@ -34,8 +34,10 @@ pub use hooks::resources::resource_token::ResourceToken;
 pub use state::{Backends, BootError, State};
 
 use crate::Result;
+use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::User;
+use crate::queue::Broker;
 
 /// Boxed future returned by actions.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -227,6 +229,16 @@ pub trait Hooks: Send + Sync + 'static {
     /// Runs after authentication, before the action.
     fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
+    /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
+    /// broker. Shadow mode refuses every job before it reaches the broker returned here.
+    fn broker<'a>(
+        &'a self,
+        _config: &'a Config,
+    ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
+        Box::pin(async { Ok(None) })
     }
 }
 

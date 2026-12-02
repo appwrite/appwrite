@@ -26,7 +26,8 @@ pub struct State {
     pub databases: Databases,
     pub projects: ProjectStore,
     pub cache: Arc<Cache>,
-    /// Publishes onto the Redis queues PHP workers consume.
+    /// Publishes onto the queues the workers consume, through [`Hooks::broker`]'s broker or
+    /// CE's Redis one.
     pub publisher: crate::queue::Publisher,
     /// Redis pub/sub for realtime fan-out (`PUBLISH realtime`); `None` for
     /// a `none://` connection, which publishes nothing ([`State::publish`]).
@@ -61,7 +62,8 @@ pub struct Backends {
     pub locks: ConnectionManager,
     /// Redis for realtime pub/sub, `None` when nothing is published.
     pub pubsub: Option<ConnectionManager>,
-    /// Redis for the queues, `None` when they are on another broker.
+    /// Redis for the queues, `None` when they are on another broker. Unused when
+    /// [`Hooks::broker`] supplies one.
     pub queue: Option<ConnectionManager>,
     /// Database pools by name (`console`, `database_<name>`).
     pub pools: HashMap<String, Connections>,
@@ -134,9 +136,10 @@ impl State {
             None => cache,
         };
         let cache = Arc::new(shared_cache(cache, &config.cache_namespace));
-        let publisher = match queue {
-            Some(queue) => crate::queue::Publisher::new(queue),
-            None => {
+        let publisher = match (hooks.broker(&config).await?, queue) {
+            (Some(broker), _) => crate::queue::Publisher::with_broker(broker),
+            (None, Some(queue)) => crate::queue::Publisher::new(queue),
+            (None, None) => {
                 let reason = format!(
                     "{} uses '{}'; the Rust API publishes to Redis queues only",
                     config.redis.queue.source, config.redis.queue.scheme
