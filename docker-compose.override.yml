@@ -922,8 +922,8 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
-      - _APP_RUST_WORKERS
-      - _APP_RUST_DB_POOL
+      - _APP_CPU_NUM
+      - _APP_POOL_SIZE_DATABASE
 
 configs:
   redisinsight-connections.json:

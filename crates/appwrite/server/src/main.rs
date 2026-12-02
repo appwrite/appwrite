@@ -48,7 +48,7 @@ fn serve() {
         .init();
 
     let workers =
-        appwrite_core::config::env_int("_APP_RUST_WORKERS", appwrite_core::config::cpus() as i64).max(1) as usize;
+        appwrite_core::config::env_int("_APP_CPU_NUM", appwrite_core::config::cpus() as i64).max(1) as usize;
     let runtime = utopia_async::Builder::multi_thread()
         .threads(workers)
         .blocking_threads((workers * 4).max(8))
