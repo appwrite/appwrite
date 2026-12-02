@@ -11639,8 +11639,13 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-project' => $projectId,
         ];
         $codeOf = function (array $mail): string {
-            preg_match("/\b\d{6}\b/", $mail['text'], $match);
-            return $match[0] ?? '';
+            foreach (\explode(' ', \str_replace(["\r", "\n", "\t"], ' ', $mail['text'])) as $word) {
+                $word = \trim($word, '.,:;()');
+                if (\strlen($word) === 6 && \ctype_digit($word)) {
+                    return $word;
+                }
+            }
+            return '';
         };
         $seen = [$otp];
         $ids = [];
