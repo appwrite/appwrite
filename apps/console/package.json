@@ -174,7 +174,8 @@
     "glob": "^14.0.2",
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11"
+    "seroval-plugins": "^1.6.11",
+    "tar": "^8.0.2"
   },
   "pnpm": {
     "overrides": {
@@ -187,7 +188,8 @@
       "glob": "^14.0.2",
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
-      "seroval-plugins": "^1.6.11"
+      "seroval-plugins": "^1.6.11",
+      "tar": "^8.0.2"
     }
   },
   "devDependencies": {
