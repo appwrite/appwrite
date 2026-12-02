@@ -360,10 +360,7 @@ impl Context {
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
         let Ok(payload) = serde_json::value::RawValue::from_string("[]".to_owned()) else { return };
         let message = crate::event::realtime_message(&self.project.id, &target, Some(user_id), &events, &payload);
-        let mut pubsub = self.state.pubsub.clone();
-        let sent: std::result::Result<i64, _> =
-            utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-        if let Err(e) = sent {
+        if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
     }
@@ -384,7 +381,6 @@ impl Context {
             return;
         }
         self.metric("users.presence", -(deleted.len() as i64));
-        let mut pubsub = self.state.pubsub.clone();
         for mut presence in deleted {
             for attribute in ["$collection", "$tenant", "hostname", "permissionsHash", "userInternalId", "connections"]
             {
@@ -399,9 +395,7 @@ impl Context {
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
             let Ok(payload) = serde_json::value::RawValue::from_string(crate::json::to_string(&json)) else { continue };
             let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
-            let sent: std::result::Result<i64, _> =
-                utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-            if let Err(e) = sent {
+            if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
             }
         }
@@ -599,10 +593,7 @@ pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) 
         "project": project_id,
         "userId": user_id,
     }));
-    let mut pubsub = state.pubsub.clone();
-    let sent: std::result::Result<i64, _> =
-        utopia_cache::redis::cmd("PUBLISH").arg("mqtt").arg(message).query_async(&mut pubsub).await;
-    if let Err(e) = sent {
+    if let Err(e) = state.publish("mqtt", message.as_bytes()).await {
         tracing::error!(error = %e, "Failed to revoke MQTT connections");
     }
 }
