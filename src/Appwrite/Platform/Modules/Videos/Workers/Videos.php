@@ -1133,26 +1133,18 @@ class Videos extends Action
             Span::add('rendition.segments', \count($package->segments()));
             Span::add('rendition.files', \count($package->files()));
 
-            $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            if (
-                $current->isEmpty()
-                || $current->getAttribute('status') !== Base::STATUS_STARTED
-            ) {
+            [$advanced, $current] = $this->advance($dbForProject, $rendition->getId(), Base::STATUS_STARTED, new Document(\array_filter([
+                'status' => Base::STATUS_ENDED,
+                'endedAt' => DateTime::now(),
+                'metadata' => $metadata,
+                'targetDuration' => $targetDuration,
+            ], fn ($value) => $value !== null)));
+            if (!$advanced) {
                 $outcome = 'halted';
                 $status = (string) $current->getAttribute('status', '');
                 return;
             }
-
-            $rendition = $dbForProject->updateDocument(
-                'videosRenditions',
-                $rendition->getId(),
-                new Document(\array_filter([
-                    'status' => Base::STATUS_ENDED,
-                    'endedAt' => DateTime::now(),
-                    'metadata' => $metadata,
-                    'targetDuration' => $targetDuration,
-                ], fn ($value) => $value !== null))
-            );
+            $rendition = $current;
             $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
@@ -1182,27 +1174,19 @@ class Videos extends Action
 
             $stage = 'finalize';
             $this->log($tag . ' finalize start');
-            $current = $dbForProject->getDocument('videosRenditions', $rendition->getId());
-            if (
-                $current->isEmpty()
-                || $current->getAttribute('status') !== Base::STATUS_ENDED
-            ) {
+            [$advanced, $current] = $this->advance($dbForProject, $rendition->getId(), Base::STATUS_ENDED, new Document([
+                'status' => Base::STATUS_READY,
+                'progress' => '100',
+                // Retained bytes. The usage event is skipped; StatsResources
+                // sums this column into the videos.storage gauge.
+                'size' => $storageBytes,
+            ]));
+            if (!$advanced) {
                 $outcome = 'halted';
                 $status = (string) $current->getAttribute('status', '');
                 return;
             }
-
-            $rendition = $dbForProject->updateDocument(
-                'videosRenditions',
-                $rendition->getId(),
-                new Document([
-                    'status' => Base::STATUS_READY,
-                    'progress' => '100',
-                    // Retained bytes. The usage event is skipped; StatsResources
-                    // sums this column into the videos.storage gauge.
-                    'size' => $storageBytes,
-                ])
-            );
+            $rendition = $current;
             $dbForProject->purgeCachedDocument('videos', $videoId);
             $permissions = $this->currentReadPermissions($dbForProject, $videoId);
             $this->notify(
@@ -2953,5 +2937,20 @@ class Videos extends Action
             'warning' => Console::warning($line),
             default => Console::info($line),
         };
+    }
+
+    /**
+     * @return array{bool, Document} whether the rendition moved on from $from, and the row written or found
+     */
+    private function advance(Database $dbForProject, string $renditionId, string $from, Document $changes): array
+    {
+        return $dbForProject->withTransaction(function () use ($dbForProject, $renditionId, $from, $changes): array {
+            $current = $dbForProject->getDocument('videosRenditions', $renditionId, forUpdate: true);
+            if ($current->isEmpty() || $current->getAttribute('status') !== $from) {
+                return [false, $current];
+            }
+
+            return [true, $dbForProject->updateDocument('videosRenditions', $renditionId, $changes)];
+        });
     }
 }

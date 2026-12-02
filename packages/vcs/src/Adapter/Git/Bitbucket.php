@@ -1512,9 +1512,9 @@ class Bitbucket extends Git
     /**
      * @link https://support.atlassian.com/bitbucket-cloud/kb/how-to-download-repositories-using-the-api/
      *
-     * Bitbucket answers this directly instead of redirecting to a signed URL,
-     * so the access token is embedded as HTTP Basic userinfo -- the returned
-     * URL carries the credential and must be treated as a secret.
+     * Bitbucket answers this directly instead of redirecting to a signed URL.
+     * The returned URL carries no credential; the access token travels in the
+     * headers from getRepositoryPresignedUrlHeaders().
      */
     public function getRepositoryPresignedUrl(string $owner, string $repositoryName, string $ref = '', string $format = 'tarball'): string
     {

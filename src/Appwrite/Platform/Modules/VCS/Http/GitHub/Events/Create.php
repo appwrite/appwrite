@@ -784,17 +784,20 @@ class Create extends Action
     }
 
     /**
-     * GitHub sends the author's association with each comment, but not always the one the author
-     * has: review comments from organization members arrive without MEMBER, while their
-     * conversation comments carry it. A human author the delivery does not trust is looked up
-     * instead, by their permission on the repository: admin counts as an owner, write as a
-     * collaborator. A failed read leaves the author untrusted.
+     * GitHub sends the author's association with each comment, but it does not say whether their
+     * approval would count: review comments from organization members arrive without MEMBER,
+     * while their conversation comments carry it, and MEMBER or COLLABORATOR is given to people
+     * with read or triage access too. Only OWNER, the account that owns the repository, settles
+     * it. Every other human author is looked up by their permission on the repository, as GitHub
+     * counts an approval from write access up: admin counts as an owner, write (maintain
+     * included) as a collaborator, anything less as neither. A failed read keeps the delivery's
+     * association, so an outage neither locks out the people it trusts nor trusts anyone new.
      */
     protected function getCommentAuthorAssociation(array $parsedPayload, Document $installation, VcsFactory $vcsFactory, InstallationTokens $installationTokens, Database $dbForPlatform): string
     {
         $association = \strval($parsedPayload['commentAuthorAssociation'] ?? '');
         $author = \strval($parsedPayload['commentAuthor'] ?? '');
-        if (\in_array($association, ['OWNER', 'MEMBER', 'COLLABORATOR'], true) || ($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $author === '') {
+        if ($association === 'OWNER' || ($parsedPayload['commentAuthorType'] ?? '') !== 'User' || $author === '') {
             return $association;
         }
 
@@ -811,6 +814,6 @@ class Create extends Action
             return $association;
         }
 
-        return $this->getAssociationFromPermission($permission) ?: $association;
+        return $this->getAssociationFromPermission($permission);
     }
 }

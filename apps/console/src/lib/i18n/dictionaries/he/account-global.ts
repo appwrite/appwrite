@@ -1499,4 +1499,34 @@ export const heAccountGlobalDictionary: Record<string, string> = {
     'ספק הזהויות שלכם החזיר אימייל שאינו בדומיין שהארגון שלכם אימת. התחברו עם חשבון האימייל שלכם בעבודה.',
   "Your identity provider didn't share your email address. Ask your administrator to release the email to Appwrite.":
     'ספק הזהויות שלכם לא שיתף את כתובת האימייל שלכם. בקשו ממנהל המערכת לאפשר את שיתוף האימייל עם Appwrite.',
+  'Why are you deleting your account?':
+    'למה אתם מוחקים את החשבון?',
+  'This permanently deletes your account. It cannot be undone.':
+    'פעולה זו מוחקת את החשבון שלכם לצמיתות. לא ניתן לבטל אותה.',
+  'Your profile, sessions, and sign-in methods are deleted.':
+    'הפרופיל, הסשנים ושיטות ההתחברות שלכם יימחקו.',
+  'You lose access to your organization.':
+    'תאבדו את הגישה לארגון שלכם.',
+  'You lose access to {count} organizations.':
+    'תאבדו את הגישה ל-{count} ארגונים.',
+  'Deleted accounts cannot be recovered.':
+    'לא ניתן לשחזר חשבונות שנמחקו.',
+  'Checking your organizations...':
+    'בודקים את הארגונים שלכם...',
+  'Organizations you\'re the only owner of':
+    'ארגונים שאתם הבעלים היחידים שלהם',
+  'Deleting your account does not delete them. They stay behind without an owner, and no one can manage them or their billing. Delete them first, or make another member an owner.':
+    'מחיקת החשבון לא מוחקת אותם. הם יישארו ללא בעלים, ואף אחד לא יוכל לנהל אותם או את החיוב שלהם. מחקו אותם קודם, או הפכו חבר אחר לבעלים.',
+  'Keeps billing after your account is deleted.':
+    'החיוב ימשיך גם אחרי מחיקת החשבון.',
+  'Downgrade':
+    'שנמוך',
+  'Downgrade or delete paid organizations first':
+    'שנמכו או מחקו קודם את הארגונים בתשלום',
+  'You\'re the only owner of organizations on a paid plan. After your account is gone they would keep billing, with no one able to sign in and stop it.':
+    'אתם הבעלים היחידים של ארגונים בתוכנית בתשלום. אחרי מחיקת החשבון החיוב שלהם ימשיך, ואף אחד לא יוכל להתחבר ולעצור אותו.',
+  "Couldn't check your organizations":
+    'לא הצלחנו לבדוק את הארגונים שלכם',
+  'Your account can only be deleted once we know no paid organization is left without an owner.':
+    'אפשר למחוק את החשבון רק אחרי שנוודא שאף ארגון בתשלום לא נשאר בלי בעלים.',
 }
