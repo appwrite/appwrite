@@ -21,6 +21,8 @@ import {
   buildAvatarsUsageCategoryMetrics,
   MESSAGING_USAGE_CATEGORY,
   buildMessagingUsageCategoryMetrics,
+  APPS_USAGE_CATEGORY,
+  buildAppsUsageCategoryMetrics,
   WEBHOOKS_USAGE_CATEGORY,
   buildWebhooksUsageCategoryMetrics,
   STORAGE_USAGE_CATEGORY,
@@ -59,6 +61,7 @@ export const USAGE_NAV_GROUPS: readonly UsageNavGroupConfig[] = [
     label: 'Products',
     categoryIds: [
       'auth',
+      'apps',
       'databases',
       'storage',
       'functions',
@@ -289,6 +292,20 @@ export function insertStorageCategory(
   )
 }
 
+export function insertAppsCategory(
+  categories: UsageCategory[],
+): UsageCategory[] {
+  const appsCategory: UsageCategory = {
+    ...APPS_USAGE_CATEGORY,
+    metrics: buildAppsUsageCategoryMetrics(),
+  }
+
+  return [
+    ...categories.filter((category) => category.id !== 'apps'),
+    appsCategory,
+  ]
+}
+
 export function insertVideosCategory(
   categories: UsageCategory[],
 ): UsageCategory[] {
@@ -307,18 +324,20 @@ export function getUsageCategories(
   plan: 'free' | 'pro' | 'custom' = 'pro',
 ): UsageCategory[] {
   const usageData = generateMockUsageData(plan)
-  return insertVideosCategory(
-    insertStorageCategory(
-      insertWebhooksCategory(
-        insertMessagingCategory(
-          insertAvatarsCategory(
-            insertAuthCategory(
-              insertSitesCategory(
-                insertFunctionsCategory(
-                  insertComputeCategory(
-                    insertRealtimeCategory(
-                      insertDatabasesCategory(
-                        insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+  return insertAppsCategory(
+    insertVideosCategory(
+      insertStorageCategory(
+        insertWebhooksCategory(
+          insertMessagingCategory(
+            insertAvatarsCategory(
+              insertAuthCategory(
+                insertSitesCategory(
+                  insertFunctionsCategory(
+                    insertComputeCategory(
+                      insertRealtimeCategory(
+                        insertDatabasesCategory(
+                          insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+                        ),
                       ),
                     ),
                   ),

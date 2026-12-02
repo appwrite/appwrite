@@ -38,7 +38,7 @@ const TILES: { id: string; name: string; icon: ProductIcon }[] = [
   { id: 'key', name: 'API key', icon: KeyRound },
 ]
 
-/** What `npx appwrite zero` prints first, trimmed to fit the window. */
+/** What `npx appwrite-cli@latest zero` prints first, trimmed to fit the window. */
 const TERMINAL_LINES = [
   { text: '✓ Your Appwrite Zero project is live', success: true },
   { text: `  Project    ${PROJECT_ID}` },

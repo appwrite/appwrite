@@ -18,6 +18,7 @@ import {
   buildInitViewingGrandPrizeActivity,
   buildInitViewingTicketActivity,
   getAllInitWaitingActivities,
+  getInitNamedDayWaitingActivities,
 } from '@/lib/init/init-presence-activity'
 import { INIT_REACTIONS, getInitReactionActivity } from '@/lib/init/reactions'
 import type { LaunchEvent } from '@/lib/init/types'
@@ -68,9 +69,19 @@ export function buildInitPresenceActivityAllowlist(
   }
 
   for (const day of event.days) {
-    allowed.add(buildInitViewingDayActivity(day.day, day.title))
-    allowed.add(buildInitReadingDayActivity(day.day, { title: day.title }))
+    allowed.add(buildInitViewingDayActivity(day.day, day.title, day.label))
+    allowed.add(
+      buildInitReadingDayActivity(day.day, {
+        title: day.title,
+        label: day.label,
+      }),
+    )
     allowed.add(buildInitCheckingScheduleActivity(day.day))
+    if (day.label) {
+      for (const activity of getInitNamedDayWaitingActivities(day.label)) {
+        allowed.add(activity)
+      }
+    }
   }
 
   for (const activity of getAllInitWaitingActivities(
