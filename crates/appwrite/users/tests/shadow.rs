@@ -641,6 +641,11 @@ async fn a_live_read_keeps_the_project_until_php_purges_it() {
     let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
     let live = Platform::new(Arc::new(state)).module(&appwrite_users::Users);
 
+    // The first read records the key's access and SDK in the background, which purges the
+    // project; once that is done, a second read keeps the copy the rest of the test relies on.
+    let (status, body) = send(&live, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
     let (status, body) = send(&live, "GET", "/v1/users", "").await;
     assert_eq!(status, 200, "{body}");
 
