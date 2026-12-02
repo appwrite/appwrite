@@ -393,8 +393,7 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent), the request's metrics and
-    /// slow-request log,
+    /// hooks (scheduled with the size sent), metrics,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,

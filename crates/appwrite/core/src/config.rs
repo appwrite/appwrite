@@ -223,16 +223,13 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
-    /// `_APP_TELEMETRY_ENDPOINT_METRICS`: where metrics are exported, as OTLP over HTTP;
-    /// `None` exports none ([`crate::telemetry`]).
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
     pub telemetry_endpoint: Option<String>,
-    /// `_APP_TELEMETRY_SERVICE_NAME`: the metrics' `service.name` (`appwrite-rust`).
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
-    /// The metrics' `service.namespace` (`appwrite`), which an edition's PHP hard-codes
-    /// (Cloud's is `cloud`): a property of the binary, not read from the environment.
+    /// The metrics' `service.namespace`; set by the edition, not read from the environment.
     pub telemetry_namespace: String,
-    /// `_APP_RUST_SLOW_REQUEST_MS`: a request that takes longer is logged; 0 logs none
-    /// (1000).
+    /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     pub queue_functions: String,
     pub queue_webhooks: String,

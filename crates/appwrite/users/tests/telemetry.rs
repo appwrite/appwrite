@@ -236,7 +236,6 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert!(attribute("http.request.method").unwrap().contains("\"GET\""), "{recorded:?}");
     assert_eq!(attribute("http.response.status_code").unwrap(), format!("Int({status})"));
     assert_eq!(active(&telemetry), 0.0);
-    // Sized once compression has sent it: headers and body, as PHP's `getSize()`.
     let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
     assert!(sizes.iter().all(|n| n.as_f64() > 0.0), "{sizes:?}");
 
@@ -247,7 +246,6 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     for field in ["method=\"GET\"", "route=\"/v1/users\"", "project=\"active\"", &format!("status={status}")] {
         assert!(line.contains(field), "{field} is not in {line}");
     }
-    // The project and its key are read through the pools: the request's own pops.
     let connections = line.split("connections=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
     assert!(connections.parse::<u64>().unwrap() > 0, "{line}");
     assert!(!line.contains(KEY), "{line}");

@@ -7,8 +7,7 @@
 //! connections live in an [`Adapter`]: a [`Stack`] that never waits, or a
 //! [`Channel`] whose callers wait for a connection to come back. A
 //! [`Group`] keeps pools by name. Pools report wait and use times and their
-//! connection counts to a telemetry backend, and each unit of work its own
-//! wait and use times through [`Timings`].
+//! connection counts to a telemetry backend, and per unit of work through [`Timings`].
 //!
 //! What a pool does with a resource after failed work, and the upkeep of
 //! idle resources, is up to the resource: implement [`Resource`].

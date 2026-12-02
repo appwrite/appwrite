@@ -173,11 +173,8 @@ where
     }
 }
 
-/// Records each request's metrics and logs it when it is slow ([`crate::telemetry`]). It sits
-/// outside compression, which sends the body and so sizes the response, and runs the request in
-/// a [`Timings`] scope so its pool time is its own. The route and project come from the
-/// lifecycle ([`Matched`]); without them (a response a layer inside answered) it records no
-/// route.
+/// Records each request's metrics and slow-request log. Must sit outside compression, which
+/// sends the body: before that, the response's size is 0.
 #[derive(Clone)]
 pub(super) struct TelemetryLayer {
     state: Arc<State>,

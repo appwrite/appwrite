@@ -49,10 +49,8 @@ pub struct State {
     /// Shadow mode (`_APP_RUST_SHADOW=enabled`): reads only, nothing
     /// written, published or scheduled ([`crate::shadow`]).
     pub shadow: Option<Arc<Shadow>>,
-    /// Where metrics are recorded ([`crate::telemetry`]): the pools', the cache's and the
-    /// requests'.
+    /// Where the pools, cache and requests record metrics.
     pub telemetry: Arc<dyn Telemetry>,
-    /// The requests' instruments, over [`State::telemetry`].
     pub http: HttpInstruments,
 }
 
@@ -99,8 +97,7 @@ impl State {
             let connections = match by_server.get(&server) {
                 Some(c) => c.clone(),
                 None => {
-                    // Named as PHP's pools are, which their metrics carry: the first database
-                    // is the console's.
+                    // The first database is the console's.
                     let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
                     let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
                     by_server.insert(server, c.clone());
@@ -126,13 +123,11 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let state = Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
-        crate::telemetry::collect_periodically(state.telemetry.clone());
-        Ok(state)
+        Ok(Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry))
     }
 
-    /// The state recording its cache's and requests' metrics with `telemetry` (its pools take
-    /// theirs when they are made, in [`State::new`]).
+    /// Records the cache's and requests' metrics with `telemetry`; pools take theirs in
+    /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);

@@ -1,10 +1,4 @@
-//! [`Timings`]: how long one unit of work (a request) waited for its pools'
-//! connections and held them.
-//!
-//! The pools' histograms say how long pops wait across a process; they cannot
-//! say which request waited. Run the request's future in
-//! [`Timings::scope`] and every pool it pops from adds to that request's
-//! [`Timings`], whichever pool it is.
+//! [`Timings`]: the pool time of one unit of work, across every pool it pops from.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -19,8 +13,6 @@
 //! # })?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
-//!
-//! Not in PHP, where a coroutine's context would hold it.
 
 use std::future::Future;
 use std::sync::Arc;
@@ -31,8 +23,7 @@ utopia_async::task_local! {
     static CURRENT: Arc<Timings>;
 }
 
-/// The pool time of one unit of work: how many connections it took, how
-/// long it waited for them, and how long it held them.
+/// Connections taken, time waited for them and time held.
 #[derive(Debug, Default)]
 pub struct Timings {
     pops: AtomicU64,
@@ -41,30 +32,26 @@ pub struct Timings {
 }
 
 impl Timings {
-    /// Runs `future` with these timings current: the pops it makes, on this
-    /// task, add to them. Tasks it spawns are not counted.
+    /// Runs `future` with these timings current. Tasks it spawns are not counted.
     pub async fn scope<F: Future>(self: Arc<Self>, future: F) -> F::Output {
         CURRENT.scope(self, future).await
     }
 
-    /// How many connections were taken (pops that failed are not counted, their wait is).
+    /// Connections taken; a failed pop counts its wait only.
     pub fn pops(&self) -> u64 {
         self.pops.load(Ordering::Relaxed)
     }
 
-    /// How long taking them waited, in total.
+    /// Total wait.
     pub fn wait(&self) -> Duration {
         Duration::from_nanos(self.wait.load(Ordering::Relaxed))
     }
 
-    /// How long they were out, in total: from when each was asked for (its
-    /// wait included) to when it was handed back.
+    /// Total time held, measured from the pop's start, so it includes [`Timings::wait`].
     pub fn held(&self) -> Duration {
         Duration::from_nanos(self.held.load(Ordering::Relaxed))
     }
 
-    /// Adds a pop that waited `waited` to the current timings, if any; one that `took` no
-    /// connection (the pool was exhausted, or creating one failed) adds its wait alone.
     pub(crate) fn popped(waited: Duration, took: bool) {
         let _ = CURRENT.try_with(|t| {
             if took {
@@ -74,7 +61,6 @@ impl Timings {
         });
     }
 
-    /// Adds a connection held for `held` to the current timings, if any.
     pub(crate) fn released(held: Duration) {
         let _ = CURRENT.try_with(|t| {
             t.held.fetch_add(nanos(held), Ordering::Relaxed);

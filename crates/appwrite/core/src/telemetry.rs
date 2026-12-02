@@ -1,13 +1,4 @@
-//! The API's metrics and its slow-request log.
-//!
-//! Metrics go where PHP's go: with `_APP_TELEMETRY_ENDPOINT_METRICS` set, an OTLP exporter
-//! (`app/http.php` builds `OpenTelemetry($endpoint, <namespace>, <service>, <instance>)` in
-//! each worker and collects every 60 seconds), and nowhere without it. The database pools,
-//! the cache and the requests record into it under PHP's instrument names, so one dashboard
-//! reads both, told apart by `service.name`.
-//!
-//! A request slower than `_APP_RUST_SLOW_REQUEST_MS` is logged once, with where its time
-//! went as far as the pools can tell ([`utopia_pools::Timings`]).
+//! The API's metrics, under PHP's instrument names, and its slow-request log.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,15 +7,10 @@ use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
 
-/// How often the exporter sends what was recorded: `Timer::tick(60_000, ...)` in `app/http.php`.
-pub const COLLECT_INTERVAL: Duration = Duration::from_secs(60);
-
-/// `http.server.request.duration` bucket boundaries, in seconds: utopia-php/http's.
+/// utopia-php/http's `http.server.request.duration` buckets, in seconds.
 const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
 
-/// The exporter `config` names: OTLP to `telemetry_endpoint` under the configured namespace,
-/// service and this host's name, or [`NoTelemetry`] without an endpoint or when the endpoint
-/// does not parse (logged).
+/// OTLP to `telemetry_endpoint`, or [`NoTelemetry`] without one.
 pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     let Some(endpoint) = config.telemetry_endpoint.as_deref() else {
         return Arc::new(NoTelemetry);
@@ -52,20 +38,7 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
     }
 }
 
-/// Exports what `telemetry` recorded every [`COLLECT_INTERVAL`], for as long as the process
-/// runs. A failed export is logged and retried on the next tick, as PHP's timer does.
-pub fn collect_periodically(telemetry: Arc<dyn Telemetry>) {
-    utopia_async::spawn(async move {
-        loop {
-            utopia_async::sleep(COLLECT_INTERVAL).await;
-            if !telemetry.collect().await {
-                tracing::warn!("metrics export failed");
-            }
-        }
-    });
-}
-
-/// The HTTP server's instruments, as utopia-php/http's `setTelemetry()` creates them.
+/// utopia-php/http's server instruments.
 #[derive(Clone)]
 pub struct HttpInstruments {
     request_duration: Histogram,
@@ -74,22 +47,17 @@ pub struct HttpInstruments {
     response_body_size: Histogram,
 }
 
-/// What the request lifecycle resolved for a request, which the layer recording it reads from
-/// the response's extensions.
+/// Left in the response's extensions by the lifecycle for the metrics layer.
 #[derive(Clone)]
 pub struct Matched {
-    /// The matched route's path; `None` for a request no route matched.
+    /// `None` when no route matched: utopia-php/http then records no `http.route`.
     pub route: Option<&'static str>,
-    /// The request's project's ID (empty when it has none).
     pub project: String,
 }
 
-/// What one request was, for its metrics and the slow-request log.
 pub struct Served<'a> {
     pub method: &'a str,
     pub scheme: &'a str,
-    /// The matched route's path; `None` for a request no route matched (utopia-php/http leaves
-    /// `http.route` out for those).
     pub route: Option<&'static str>,
     pub status: u16,
     pub request_size: usize,
@@ -112,13 +80,10 @@ impl HttpInstruments {
         }
     }
 
-    /// A request started.
     pub fn started(&self, method: &str, scheme: &str) {
         self.active_requests.add(1, &active(method, scheme));
     }
 
-    /// A request ended: it is no longer active, and its duration and sizes are recorded with
-    /// utopia-php/http's attributes.
     pub fn ended(&self, served: &Served<'_>) {
         let mut attributes =
             vec![("url.scheme", Value::from(served.scheme)), ("http.request.method", Value::from(served.method))];
@@ -137,16 +102,13 @@ fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2
     [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
 }
 
-/// Logs `served` once when it took longer than `threshold` (never with a zero threshold):
-/// its route, project and status, and how its time split between waiting for pooled database
-/// connections, holding them, and the rest. No headers, parameters or bodies.
 pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pools: &utopia_pools::Timings) {
     if threshold.is_zero() || served.duration <= threshold {
         return;
     }
     let total = served.duration;
     let wait = pools.wait();
-    // A connection is out from when it is asked for: its wait is part of it.
+    // `held` includes `wait`.
     let database = pools.held().saturating_sub(wait);
     let other = total.saturating_sub(pools.held());
     tracing::warn!(
