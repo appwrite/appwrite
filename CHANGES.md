@@ -1,3 +1,26 @@
+# Version 1.9.11
+
+## What's Changed
+
+### Notable changes
+
+* Security release for the 1.9 line. It updates the bundled executor `openruntimes/executor` from 0.25.4 to 0.25.5, which requires the executor secret on the route that runs commands inside a function or site runtime ([#16402](https://github.com/appwrite/appwrite/pull/16402)).
+* Upgrading from 1.9.10 reuses migration V25 and introduces no schema changes.
+
+### Fixes
+
+* **Functions and sites:** require the executor secret before the executor runs a command inside a function or site runtime, by updating the executor to 0.25.5 (#16402).
+* **Dependencies:** update `symfony/http-client` 7.4.13 to 7.4.25 and `spomky-labs/otphp` 11.4.3 to 11.4.4 for published advisories (#16402). The development-only `twig/twig` 3.27.1 to 3.31.1 and `appwrite/sdk-generator` 2.0.0 to 2.4.14 updates do not ship in the image.
+
+### Upgrade notes
+
+* Appwrite and the executor share `_APP_EXECUTOR_SECRET`. Its default is `your-secret-key` and the installer does not generate it; an upgrade carries the existing value over. If your install still uses `your-secret-key`, set `_APP_EXECUTOR_SECRET` in `.env` to a long random value and run `docker compose up -d`. No new variable is required.
+
+### Miscellaneous
+
+* Retain Console 8.7.37 for compatibility with the 1.9 server APIs.
+* Update release metadata and installation examples for 1.9.11.
+
 # Version 1.9.10
 
 ## What's Changed
