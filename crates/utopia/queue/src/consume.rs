@@ -1,8 +1,8 @@
 //! [`Worker::consume`]: a queue consumed by a handler, one message per call.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::pin::Pin;
+use std::sync::{Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
@@ -87,12 +87,13 @@ pub enum Failure {
     Permanent,
 }
 
-/// Single-task, dynamically resizable, strict-FIFO, cancellation-safe concurrency gate with O(1)
-/// targeted wakeups.
+/// Dynamically resizable, strict-FIFO, cancellation-safe concurrency gate with O(1) targeted
+/// wakeups.
 ///
-/// All futures in [`Worker::consume`]'s `FuturesUnordered` run on the same task, so `RefCell`
-/// suffices with zero atomic contention. Releasing a [`GatePermit`] frees the slot immediately
-/// before broker settlement (`commit`/`reject`), matching baseline semaphore behavior.
+/// Uses an uncontended `std::sync::Mutex` (never held across an `.await` or `Waker::wake`) so
+/// [`Worker::consume`] remains `Send` for callers that spawn it on multi-threaded Tokio runtimes.
+/// Releasing a [`GatePermit`] frees the slot immediately before broker settlement
+/// (`commit`/`reject`), matching baseline semaphore behavior.
 struct Waiter {
     id: u64,
     waker: Option<Waker>,
@@ -108,7 +109,18 @@ struct GateInner {
 }
 
 impl GateInner {
-    fn grant_next(&mut self) {
+    fn grant_one(&mut self) -> Option<Waker> {
+        if self.running >= self.limit {
+            return None;
+        }
+        let waiter = self.waiters.iter_mut().find(|w| !w.granted)?;
+        waiter.granted = true;
+        self.running += 1;
+        waiter.waker.take()
+    }
+
+    fn grant_all(&mut self) -> Vec<Waker> {
+        let mut wakers = Vec::new();
         for waiter in &mut self.waiters {
             if self.running >= self.limit {
                 break;
@@ -117,15 +129,16 @@ impl GateInner {
                 waiter.granted = true;
                 self.running += 1;
                 if let Some(waker) = waiter.waker.take() {
-                    waker.wake();
+                    wakers.push(waker);
                 }
             }
         }
+        wakers
     }
 }
 
 struct Gate {
-    inner: RefCell<GateInner>,
+    inner: Mutex<GateInner>,
 }
 
 struct GatePermit<'a> {
@@ -141,7 +154,7 @@ struct Acquire<'a> {
 impl Gate {
     fn new(limit: usize, epoch: u64) -> Self {
         Self {
-            inner: RefCell::new(GateInner {
+            inner: Mutex::new(GateInner {
                 running: 0,
                 limit: limit.max(1),
                 epoch,
@@ -151,19 +164,28 @@ impl Gate {
         }
     }
 
+    fn lock(&self) -> MutexGuard<'_, GateInner> {
+        self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn running(&self) -> usize {
-        self.inner.borrow().running
+        self.lock().running
     }
 
     fn epoch(&self) -> u64 {
-        self.inner.borrow().epoch
+        self.lock().epoch
     }
 
     fn set_limit(&self, new_limit: usize, epoch: u64) {
-        let mut inner = self.inner.borrow_mut();
-        inner.limit = new_limit.max(1);
-        inner.epoch = epoch;
-        inner.grant_next();
+        let wakers = {
+            let mut inner = self.lock();
+            inner.limit = new_limit.max(1);
+            inner.epoch = epoch;
+            inner.grant_all()
+        };
+        for waker in wakers {
+            waker.wake();
+        }
     }
 
     fn acquire(&self) -> Acquire<'_> {
@@ -175,7 +197,7 @@ impl<'a> Future for Acquire<'a> {
     type Output = GatePermit<'a>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut inner = self.gate.inner.borrow_mut();
+        let mut inner = self.gate.lock();
         if let Some(id) = self.id {
             if let Some(pos) = inner.waiters.iter().position(|w| w.id == id) {
                 if inner.waiters[pos].granted {
@@ -212,24 +234,36 @@ impl Drop for Acquire<'_> {
         let Some(id) = self.id else {
             return;
         };
-        let mut inner = self.gate.inner.borrow_mut();
-        if let Some(pos) = inner.waiters.iter().position(|w| w.id == id)
-            && let Some(waiter) = inner.waiters.remove(pos)
-            && waiter.granted
-        {
-            // A slot had already been granted to this waiter before it was dropped: hand it off
-            // to the next queued waiter so concurrency never leaks or deadlocks.
-            inner.running -= 1;
-            inner.grant_next();
+        let waker = {
+            let mut inner = self.gate.lock();
+            if let Some(pos) = inner.waiters.iter().position(|w| w.id == id)
+                && let Some(waiter) = inner.waiters.remove(pos)
+                && waiter.granted
+            {
+                // A slot had already been granted to this waiter before it was dropped: hand it
+                // off to the next queued waiter so concurrency never leaks or deadlocks.
+                inner.running -= 1;
+                inner.grant_one()
+            } else {
+                None
+            }
+        };
+        if let Some(waker) = waker {
+            waker.wake();
         }
     }
 }
 
 impl Drop for GatePermit<'_> {
     fn drop(&mut self) {
-        let mut inner = self.gate.inner.borrow_mut();
-        inner.running -= 1;
-        inner.grant_next();
+        let waker = {
+            let mut inner = self.gate.lock();
+            inner.running -= 1;
+            inner.grant_one()
+        };
+        if let Some(waker) = waker {
+            waker.wake();
+        }
     }
 }
 
@@ -248,7 +282,7 @@ struct OpenPull<'a> {
 /// completion bursts do not inflate `first_delivery` RTT.
 enum PullState<'a> {
     Idle,
-    Opening { fut: Pin<Box<dyn Future<Output = (Instant, Result<Pull<'a>>)> + 'a>>, requested: usize },
+    Opening { fut: Pin<Box<dyn Future<Output = (Instant, Result<Pull<'a>>)> + Send + 'a>>, requested: usize },
     Open(OpenPull<'a>),
 }
 
@@ -355,7 +389,7 @@ impl Worker {
         let mut hint_interval = tokio::time::interval(HINT_INTERVAL);
         hint_interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
         hint_interval.tick().await;
-        let mut saving_hint: Option<Pin<Box<dyn Future<Output = ()> + '_>>> = None;
+        let mut saving_hint: Option<Pin<Box<dyn Future<Output = ()> + Send + '_>>> = None;
 
         let check_memory = adaptive && cfg!(all(target_os = "linux", not(test)));
         let mut memory_interval = tokio::time::interval(MEMORY_TICK);
@@ -955,5 +989,26 @@ mod tests {
 
         let peak = peak.load(Ordering::SeqCst);
         assert!(peak >= 16, "ResourceBounded should ignore slow peer URLs and ramp near max=20, peak={peak}");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn consume_future_is_send_for_tokio_spawn() {
+        let (worker, _, _) = MemoryBroker::worker(4, Duration::from_secs(30));
+        let done = Arc::new(Notify::new());
+        let seen = Arc::new(AtomicUsize::new(0));
+        let (done_h, seen_h) = (Arc::clone(&done), Arc::clone(&seen));
+
+        let handle = tokio::spawn(async move {
+            worker
+                .consume(Consume::adaptive(1, 4), stop_on(done), async move |_: &Delivery| {
+                    if seen_h.fetch_add(1, Ordering::SeqCst) + 1 >= 4 {
+                        done_h.notify_one();
+                    }
+                    Ok(())
+                })
+                .await
+        });
+        handle.await.unwrap().unwrap();
+        assert_eq!(seen.load(Ordering::SeqCst), 4);
     }
 }
