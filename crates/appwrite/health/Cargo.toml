@@ -1,0 +1,14 @@
+[package]
+name = "appwrite-health"
+description = "Appwrite Health service (/v1/health) and the container probe for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+serde_json.workspace = true
+utopia-http.workspace = true

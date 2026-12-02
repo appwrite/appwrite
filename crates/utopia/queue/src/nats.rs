@@ -18,7 +18,7 @@ use crate::{Delivery, Envelope, Error, Provision, Pull, Receipt, Result, Worker}
 pub(crate) const CONSUMER: &str = "worker";
 /// Consumer metadata `Broker\Nats` sets when it provisions one delivery past its budget.
 pub(crate) const SPARE_DELIVERY: &str = "utopia_queue_spare_delivery";
-const CONTENT_TYPE: &str = "Content-Type";
+pub(crate) const CONTENT_TYPE: &str = "Content-Type";
 /// How long a receive's top-up waits for more than the server already has. It must wait some
 /// time: a request without an expiry stays open while maxAckPending is reached, holding the
 /// receive, and the message it already has, until another worker acknowledges one.
@@ -48,15 +48,7 @@ impl Nats {
     /// `Broker\Nats` takes, and the queue its query provisions.
     pub(crate) async fn connect(dsn: &Dsn) -> Result<(Context, Provision)> {
         let provision = Provision::from_dsn(dsn)?;
-        let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
-        let password = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
-        // As Broker\Nats::connectionOptions(): a user alone is a token.
-        let options = match (user.is_empty(), password.is_empty()) {
-            (false, false) => async_nats::ConnectOptions::with_user_and_password(user, password),
-            (false, true) => async_nats::ConnectOptions::with_token(user),
-            _ => async_nats::ConnectOptions::new(),
-        };
-        let server = format!("nats://{}:{}", dsn.host(), dsn.port().unwrap_or(4222));
+        let (options, server) = options(dsn);
         let client = options.connect(server).await.map_err(nats)?;
         Ok((jetstream::new(client), provision))
     }
@@ -196,6 +188,19 @@ impl Nats {
             Err(error) => Err(nats(error)),
         }
     }
+}
+
+/// The client options and server a `nats://[user:password@]host[:port]` DSN names, as
+/// `Broker\Nats::connectionOptions()` reads them: a user alone is a token.
+pub(crate) fn options(dsn: &Dsn) -> (async_nats::ConnectOptions, String) {
+    let user = String::from_utf8_lossy(dsn.user().unwrap_or_default()).into_owned();
+    let password = String::from_utf8_lossy(dsn.password().unwrap_or_default()).into_owned();
+    let options = match (user.is_empty(), password.is_empty()) {
+        (false, false) => async_nats::ConnectOptions::with_user_and_password(user, password),
+        (false, true) => async_nats::ConnectOptions::with_token(user),
+        _ => async_nats::ConnectOptions::new(),
+    };
+    (options, format!("nats://{}:{}", dsn.host(), dsn.port().unwrap_or(4222)))
 }
 
 /// Which delivery this is, counting from 1.

@@ -9,6 +9,7 @@ import { BeepDayVisual } from './day-visuals/BeepDayVisual'
 import { MonitorsBeepDayVisual } from './day-visuals/MonitorsBeepDayVisual'
 import { MonitorsDayVisual } from './day-visuals/MonitorsDayVisual'
 import { ReviewsDayVisual } from './day-visuals/ReviewsDayVisual'
+import { TablesDbDayVisual } from './day-visuals/TablesDbDayVisual'
 import { VideosDayVisual } from './day-visuals/VideosDayVisual'
 import { ZeroDayVisual } from './day-visuals/ZeroDayVisual'
 import { PostgresDayVisual } from './day-visuals/PostgresDayVisual'
@@ -28,6 +29,7 @@ const INIT_DAY_MOCK_VISUALS: Record<InitDayMockVisualId, ComponentType> = {
   monitors: MonitorsDayVisual,
   beep: BeepDayVisual,
   reviews: ReviewsDayVisual,
+  tablesdb: TablesDbDayVisual,
 }
 
 /** Init 5's days are drawn as full-bleed blog-style covers, not framed mocks. */
@@ -39,6 +41,7 @@ const COVER_VISUALS = new Set<InitDayMockVisualId>([
   'monitors',
   'beep',
   'reviews',
+  'tablesdb',
 ])
 
 export function InitDayMockVisual({
