@@ -2,7 +2,6 @@
 
 namespace Appwrite\Platform\Workers;
 
-use Ahc\Jwt\JWT;
 use Appwrite\Alert\Acknowledgements;
 use Appwrite\Alert\Change;
 use Appwrite\Alert\Unsubscribe;
@@ -331,12 +330,6 @@ class Notifications extends Action
         $bodyTemplate->setParam('{{previewWhitespace}}', $previewWhitespace, false);
 
         $body = $bodyTemplate->render();
-
-        $recipientHash = self::buildRecipientHash($recipient);
-        $trackingSecret = System::getEnv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        if ($messageId !== '' && !empty($trackingSecret)) {
-            $body = $this->injectTrackingLogo($body, $messageId, $recipient['channel'], $recipientHash, $project, $trackingSecret);
-        }
 
         $defaultFromEmail = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', APP_EMAIL_TEAM);
         $defaultFromName = \urldecode(System::getEnv('_APP_SYSTEM_EMAIL_NAME', APP_NAME . ' Server'));
@@ -993,38 +986,5 @@ class Notifications extends Action
     private static function internalId(Document $project): string
     {
         return $project->getId() === 'console' ? '0' : (string) $project->getSequence();
-    }
-
-    /**
-     * Splice a visible tracking logo before the last `</body>` tag (or
-     * append at the end if the body has no closing tag). The logo URL
-     * carries a signed JWT identifying the notification recipient, which the
-     * `/v1/notifications/logos/appwrite` endpoint verifies before marking
-     * the notification as read and recording view timestamps.
-     */
-    private function injectTrackingLogo(string $body, string $messageId, string $channel, string $recipientHash, Document $project, string $trackingSecret): string
-    {
-        $jwt = (new JWT($trackingSecret, 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->encode([
-                'messageId' => $messageId,
-                'channel' => $channel,
-                'recipientHash' => $recipientHash,
-                'projectId' => $project->getId(),
-                'projectInternalId' => self::internalId($project),
-                'purpose' => 'notification_track',
-            ]);
-
-        $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS', 'disabled') === 'disabled' ? 'http' : 'https';
-        $hostname = System::getEnv('_APP_DOMAIN', 'localhost');
-
-        $logoUrl = $protocol . '://' . $hostname . '/v1/notifications/logos/appwrite?jwt=' . \urlencode($jwt);
-        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="120" height="28" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
-
-        // Case-insensitive splice before the LAST </body>.
-        if (\preg_match('/<\/body\s*>(?!.*<\/body\s*>)/is', $body)) {
-            return \preg_replace('/<\/body\s*>(?!.*<\/body\s*>)/is', $logo . '$0', $body, 1) ?? ($body . $logo);
-        }
-
-        return $body . $logo;
     }
 }
