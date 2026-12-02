@@ -8,6 +8,8 @@ use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
 use Tests\E2E\Scopes\SideConsole;
+use Utopia\Console\Command;
+use Utopia\Console\Console;
 use Utopia\Database\Query;
 use Utopia\System\System;
 
@@ -439,6 +441,92 @@ final class ReviewsConsoleClientTest extends Scope
         $this->assertSame(404, $other['headers']['status-code']);
 
         $this->client->call(Client::METHOD_DELETE, '/reviews/repositories/' . $repository['body']['$id'], $this->projectHeaders());
+    }
+
+    /**
+     * Maintenance fails reviews left queued or processing for 12 hours: the service lost them, as
+     * when its worker dies under a review on every delivery. A review still within the window,
+     * or one that has ended, is left alone.
+     */
+    public function testMaintenanceFailsStaleReviews(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $installationId = $this->setupInstallation();
+
+        $repository = $this->client->call(Client::METHOD_POST, '/reviews/repositories', $this->projectHeaders(), [
+            'installationId' => $installationId,
+            'providerRepositoryId' => $this->providerRepositoryId,
+        ]);
+        $this->assertSame(201, $repository['headers']['status-code']);
+
+        $stalePull = \random_int(1000, 9_999_999);
+        $queuedPull = $stalePull + 1;
+        $freshPull = $stalePull + 2;
+        $endedPull = $stalePull + 3;
+
+        $reviewIds = [];
+        foreach ([$stalePull, $queuedPull, $freshPull, $endedPull] as $pull) {
+            $this->sendPullRequestEvent('opened', $pull, \str_repeat('a', 40));
+            $reviewIds[$pull] = $this->listReviews($pull)['body']['reviews'][0]['$id'];
+        }
+
+        foreach ([$stalePull, $freshPull] as $pull) {
+            $started = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$pull] . '/status', [
+                'projectId' => $projectId,
+                'status' => 'processing',
+                'headSha' => \str_repeat('a', 40),
+                'baseSha' => \str_repeat('c', 40),
+            ]);
+            $this->assertSame(204, $started['headers']['status-code']);
+        }
+        $this->completeReview($projectId, $reviewIds[$endedPull], 'approve', 'A');
+
+        $past = '2020-01-01T00:00:00Z';
+        $this->timeTravelReview($projectId, $reviewIds[$stalePull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$queuedPull], $past);
+        $this->timeTravelReview($projectId, $reviewIds[$endedPull], $past);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute(
+            (new Command('docker'))->argument('exec')->argument('appwrite')->argument('maintenance')->argument('--type=trigger'),
+            '',
+            $stdout,
+            $stderr
+        );
+        $this->assertSame(0, $code, "Maintenance command failed with code $code: $stderr ($stdout)");
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertEventually(function () use ($reviewIds, $stalePull, $queuedPull) {
+            foreach ([$stalePull, $queuedPull] as $pull) {
+                $review = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$pull], $this->projectHeaders());
+                $this->assertSame(200, $review['headers']['status-code']);
+                $this->assertSame('failed', $review['body']['status']);
+                $this->assertSame('The review did not finish within 12 hours.', $review['body']['reason']);
+                $this->assertNotEmpty($review['body']['completedAt']);
+            }
+        }, 30000);
+
+        $fresh = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$freshPull], $this->projectHeaders());
+        $this->assertSame('processing', $fresh['body']['status']);
+
+        $ended = $this->client->call(Client::METHOD_GET, '/reviews/' . $reviewIds[$endedPull], $this->projectHeaders());
+        $this->assertSame('completed', $ended['body']['status']);
+
+        /**
+         * Test for FAILURE
+         */
+
+        // A report from the service after the sweep finds the review ended
+        $late = $this->callService(Client::METHOD_PATCH, '/reviews/' . $reviewIds[$stalePull] . '/status', [
+            'projectId' => $projectId,
+            'status' => 'completed',
+            'verdict' => 'approve',
+            'tier' => 'A',
+        ]);
+        $this->assertSame(409, $late['headers']['status-code']);
     }
 
     public function testCommentChat(): void
@@ -1479,5 +1567,22 @@ final class ReviewsConsoleClientTest extends Scope
                 System::getEnv('_APP_VCS_GITHUB_WEBHOOK_SECRET', ''),
             ),
         ], $payload);
+    }
+
+    private function timeTravelReview(string $projectId, string $reviewId, string $updatedAt): void
+    {
+        $command = (new Command('docker'))
+            ->argument('exec')
+            ->argument('appwrite')
+            ->argument('task-time-travel')
+            ->argument('--projectId=' . $projectId)
+            ->argument('--resourceType=review')
+            ->argument('--resourceId=' . $reviewId)
+            ->argument('--updatedAt=' . $updatedAt);
+
+        $stdout = '';
+        $stderr = '';
+        $code = Console::execute($command, '', $stdout, $stderr);
+        $this->assertSame(0, $code, "Time-travel command failed with code $code: $stderr ($stdout)");
     }
 }
