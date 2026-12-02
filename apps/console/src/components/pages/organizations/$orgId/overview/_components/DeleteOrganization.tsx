@@ -61,6 +61,8 @@ interface DeleteOrganizationProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   organizationId: string
+  /** Runs before the console moves away from the deleted organization. */
+  onDeleted: () => void
 }
 
 /**
@@ -71,6 +73,7 @@ export function DeleteOrganization({
   open,
   onOpenChange,
   organizationId,
+  onDeleted,
 }: DeleteOrganizationProps) {
   const t = useT()
   const navigate = useNavigate()
@@ -157,6 +160,7 @@ export function DeleteOrganization({
       await deleteOrganization(organizationId)
     },
     onSuccess: () => {
+      onDeleted()
       trackEvent('Resource Deleted', {
         resource: 'organization',
         reason: feedback.reason ?? undefined,

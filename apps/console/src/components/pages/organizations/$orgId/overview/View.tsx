@@ -782,6 +782,8 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
 
   // Top-level tab vs role: default index is "projects" in the URL, but hidden tabs (e.g. billing-only) must land on first allowed tab
   useEffect(() => {
+    // Leaving or deleting this org goes through `/` instead.
+    if (leavingOrganizationRef.current) return
     if (
       !features.orgRoles ||
       !orgId ||
@@ -849,6 +851,8 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
 
   // Redirect from disabled settings sub-tabs (feature flags or role-based)
   useEffect(() => {
+    // Leaving or deleting this org goes through `/` instead.
+    if (leavingOrganizationRef.current) return
     // Experiments switched on in this browser reach `features` one render late,
     // so a link straight to their tab would bounce; read them as they are now.
     const showSso = canShowOrgSsoSettings(access, getActiveProfileFeatures())
@@ -4402,6 +4406,9 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                               setDeleteOrgDialogOpen
                                             }
                                             organizationId={selectedOrg.$id}
+                                            onDeleted={() => {
+                                              leavingOrganizationRef.current = true
+                                            }}
                                           />
                                         )}
                                       </div>
