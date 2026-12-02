@@ -521,3 +521,81 @@ test('the SDK path follows the SDK picked', async ({ page }) => {
   await expect(page.getByText('appwrite init project')).toHaveCount(0)
   await expect.poll(() => api.onboarding().sdk).toBe('python')
 })
+
+test('the first prompt is written for the platform picked in it', async ({
+  page,
+}) => {
+  await mockApi(page, { createdAgoMs: 60_000, resumeAt: 'connect' })
+  // Copy writes here; a real clipboard is not available headless.
+  await page.addInitScript(() => {
+    const copies: string[] = []
+    Object.defineProperty(window, '__copies', { value: copies })
+    navigator.clipboard.writeText = async (text: string) => {
+      copies.push(text)
+    }
+  })
+  const copyPrompt = async () => {
+    await page.getByRole('button', { name: 'Copy' }).last().click()
+    return page.evaluate(() => {
+      const copies = (window as unknown as { __copies: string[] }).__copies
+      return copies[copies.length - 1]
+    })
+  }
+  const pickPlatform = async (name: string) => {
+    await page.getByRole('button', { name: /^Platform/ }).click()
+    await page.getByRole('menuitem', { name }).click()
+    // The menu fades out; a click on the picker before it is gone closes it.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+
+  await page.goto('/onboarding?step=connect')
+  await page.getByRole('radio', { name: /With an AI agent/ }).click()
+
+  // TanStack Start by default, deployed on Appwrite Sites.
+  await expect(
+    page.getByRole('button', { name: 'Platform: TanStack Start' }),
+  ).toBeVisible()
+  let prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a team task board with TanStack Start in my Appwrite project',
+  )
+  expect(prompt).toContain(
+    'Deploy it on Appwrite Sites and send me the live URL.',
+  )
+
+  // A mobile framework runs in a simulator instead.
+  await pickPlatform('Flutter')
+  await expect(
+    page.getByRole('button', { name: 'Platform: Flutter' }),
+  ).toBeVisible()
+  prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a team task board for mobile with Flutter in my Appwrite project',
+  )
+  expect(prompt).toContain(
+    'Run it in a simulator and tell me how to open it on my phone.',
+  )
+  expect(prompt).not.toContain('Appwrite Sites')
+
+  // The pick stays with the next idea; a blog renders on the server.
+  await page.getByRole('tab', { name: 'Blog' }).click()
+  await pickPlatform('SvelteKit')
+  prompt = await copyPrompt()
+  expect(prompt).toContain('Build a blog with SvelteKit in my Appwrite project')
+  expect(prompt).toContain('with server-side rendering')
+
+  // "Other" asks for the framework in place, and leaves it to the agent
+  // until one is typed.
+  await pickPlatform('Other')
+  const field = page.getByRole('textbox', { name: 'Your framework' })
+  await expect(field).toBeFocused()
+  prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a blog with a framework of your choice in my Appwrite project',
+  )
+  await field.fill('Remix')
+  prompt = await copyPrompt()
+  expect(prompt).toContain('Build a blog with Remix in my Appwrite project')
+  await page.getByRole('tab', { name: 'Task board' }).click()
+  await expect(field).toHaveValue('Remix')
+})
