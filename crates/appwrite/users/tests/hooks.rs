@@ -325,7 +325,7 @@ async fn the_project_hook_refuses_before_ce_s_own_checks() {
 
 /// Credentials of its own: `X-Test-Key` is a bearer whose OAuth2 key holds the scopes it lists,
 /// with role `X-Test-Role` (`robot` by default), `X-Test-User` is the user it speaks for,
-/// `X-Test-Admin` raises the mode, and a key header that resolves to no key is refused with its
+/// `X-Test-Admin` raises the mode, `X-Test-No-Cookie` keeps the session cookie unread, and a key header that resolves to no key is refused with its
 /// own type. `init` answers with the role and mode it sees, and whether document permissions
 /// are checked.
 struct Credentials;
@@ -366,6 +366,10 @@ impl Hooks for Credentials {
             }
             Ok(())
         })
+    }
+
+    fn session_cookie(&self, ctx: &Context) -> bool {
+        ctx.request.header("x-test-no-cookie").is_none()
     }
 
     fn bearer(&self, ctx: &Context) -> bool {
@@ -432,6 +436,17 @@ async fn an_edition_s_credentials_resolve_around_ce_s() {
     assert_eq!(message, "owner admin checked");
     let (_, _, message, _) = call(&edition, &[owner[0], owner[2], ("x-test-admin", "1")]).await;
     assert_eq!(message, "robot admin checked");
+
+    // A session cookie the edition does not read leaves the store empty: the user resource falls
+    // back to `X-Fallback-Cookies` (`X-Debug-Fallback: true`) and loads no user. Read, the
+    // cookie's session is the store, and the fallback is not tried.
+    let cookie = ("cookie", "a_session_active=eyJpZCI6InUxIiwic2VjcmV0IjoiczEifQ==");
+    let (status, kind, message, headers) =
+        call(&edition, &[cookie, ("x-test-no-cookie", "1"), ("x-test-key", "users.read")]).await;
+    assert_eq!((status, kind.as_str(), message.as_str()), (409, "reached", "robot default checked"));
+    assert_eq!(headers["x-debug-fallback"], "true");
+    let (_, _, _, headers) = call(&edition, &[cookie, ("x-test-key", "users.read")]).await;
+    assert_eq!(headers["x-debug-fallback"], "false");
 
     // The scope error names a role CE does not have by the edition's label.
     let (status, kind, message, _) = call(&edition, &[("x-test-key", "")]).await;
