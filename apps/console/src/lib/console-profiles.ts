@@ -123,8 +123,7 @@ export type ConsoleProfileFeatures = {
   /**
    * Appwrite Zero marketing page (`/zero`, `/zero.md`), its Products menu and
    * footer links, and the Zero docs (`/docs/zero` and the CLI `zero` page).
-   * Off until launch: the page returns 404 while this is off.
-   * Enable from Debug → Feature flags; at launch, default it on.
+   * On for Cloud; off on self-hosted, where the page returns 404.
    */
   zero: boolean
   /**
@@ -238,7 +237,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       appwritePush: true,
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
-      zero: false,
+      zero: true,
       beep: false,
     },
   },
