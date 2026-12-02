@@ -1405,6 +1405,15 @@ export const jaSharedUiDictionary: Record<string, string> = {
   'Introducing Appwrite Monitors & Appwrite Beep':
     'Appwrite Monitors と Appwrite Beep のご紹介',
   'Introducing Appwrite Reviews': 'Appwrite Reviews のご紹介',
+  'One more thing': 'One more thing',
+  "What's next for TablesDB": 'TablesDB の次の一歩',
+  'Joins, aggregates and grouping, all in one query.':
+    '結合、集計、グループ化をひとつのクエリで。',
+  'Init has one more thing to show you.':
+    'Init にはもうひとつお見せしたいものがあります。',
+  'Check back when the countdown ends.':
+    'カウントダウンが終わったら、またチェックしてください。',
+  'View launch': 'ローンチを見る',
   'Ask us anything': '何でも聞いてください',
   'Bring your questions about every Init 5 launch. The team answers live on r/appwrite.':
     'Init 5 のすべてのローンチについて質問をお寄せください。チームが r/appwrite でライブで回答します。',

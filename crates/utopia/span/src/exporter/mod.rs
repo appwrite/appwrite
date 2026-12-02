@@ -13,6 +13,7 @@ mod stdout;
 
 use std::io::Write;
 use std::sync::Mutex;
+use std::time::Duration;
 
 pub use pretty::Pretty;
 #[cfg(feature = "http")]
@@ -39,6 +40,9 @@ pub trait Exporter: Send + Sync {
     ///
     /// PHP: `sample($span)`.
     fn sample(&self, span: &Span) -> bool;
+
+    /// Waits up to `timeout` for any asynchronous work queued by [`Exporter::export`] to finish.
+    fn flush(&self, _timeout: Duration) {}
 }
 
 /// Decides whether an exporter exports a span.

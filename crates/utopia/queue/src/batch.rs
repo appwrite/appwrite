@@ -7,7 +7,7 @@ use futures_util::future::join_all;
 use futures_util::{FutureExt, StreamExt};
 use tokio::time::Instant;
 
-use crate::{Delivery, Failure, Result, Worker};
+use crate::{Delivery, Error, Failure, RETRY_WAIT, Result, Worker};
 
 /// What writing a batch did: `Err` fails every message in it, and `Ok` fails the ones it lists,
 /// by the position [`Batch::add`] took them in (Lambda's `batchItemFailures`).
@@ -46,6 +46,23 @@ struct Open<B> {
 }
 
 impl Worker {
+    /// Consumes the queue in batches from `new` until `stop` completes, reporting each broker pull
+    /// error to `on_error` and retrying after a short backoff (exiting immediately if `stop`
+    /// arrives during the backoff or while draining a failed run).
+    ///
+    /// Wraps [`consume_batch`](Worker::consume_batch) for long-lived worker processes; use
+    /// `consume_batch` directly when a pull error should return to the caller.
+    pub async fn run_batch<B: Batch>(
+        &self,
+        batches: Batches,
+        stop: impl Future,
+        on_error: impl FnMut(Error),
+        new: impl Fn() -> B,
+    ) {
+        crate::retry_until(stop, RETRY_WAIT, on_error, async |stop| self.consume_batch(batches, stop, &new).await)
+            .await;
+    }
+
     /// Consumes the queue in batches from `new` until `stop` completes.
     ///
     /// Each message goes into the open batch as it arrives. The batch is written once it holds

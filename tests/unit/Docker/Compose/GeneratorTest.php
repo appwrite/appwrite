@@ -185,6 +185,13 @@ final class GeneratorTest extends TestCase
         ], $postgresql['services']['redis']['command']);
     }
 
+    public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
+    {
+        $compose = $this->render();
+
+        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $compose['services']['orchestrator']['environment']);
+    }
+
     /**
      * @return \Iterator<string, array{array<string, mixed>}>
      */

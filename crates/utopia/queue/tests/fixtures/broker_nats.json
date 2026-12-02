@@ -1,0 +1,54 @@
+[
+    {
+        "queue": "v1-stats-usage",
+        "subject": "q.v1-stats-usage.normal",
+        "headers": {
+            "Content-Type": [
+                "application/json"
+            ],
+            "Nats-Msg-Id": [
+                "6b101d8c91c5d0.96594689"
+            ]
+        },
+        "data": "{\"pid\":\"6b101d8c91c5d0.96594689\",\"queue\":\"v1-stats-usage\",\"timestamp\":1796218252,\"payload\":{\"events\":[{\"project\":{\"$id\":\"p1\",\"$sequence\":\"42\",\"database\":\"db_fra1_01\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"parentInternalId\":null},\"metrics\":[{\"key\":\"network.requests\",\"value\":1,\"path\":\"\\/v1\\/users\\/u1\",\"method\":\"GET\",\"status\":200,\"service\":\"users\",\"resourceType\":\"project\",\"resourceId\":\"p1\",\"resourceInternalId\":\"42\",\"resourcePath\":\"\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"country\":\"de\",\"region\":\"fra\",\"hostname\":\"https:\\/\\/app.example.com\",\"userAgent\":\"Mozilla\\/5.0 (X11; Linux) \\\"q\\\" <b>&'\\u00e9\\ud83d\\ude00\",\"ip\":\"203.0.113.9\",\"sdk\":\"web\",\"sdkVersion\":\"18.0.0\",\"protocol\":\"https\",\"accept\":\"application\\/json\",\"acceptLanguage\":\"de-DE,de;q=0.9\",\"queryKeys\":\"queries,search\"}],\"reduce\":[],\"timestamp\":\"2026-12-02T10:00:00+00:00\"},{\"project\":{\"$id\":\"p1\",\"$sequence\":\"42\",\"database\":\"db_fra1_01\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"parentInternalId\":null},\"metrics\":[{\"key\":\"network.requests\",\"value\":1,\"path\":\"\\/v1\\/users\\/u1\",\"method\":\"GET\",\"status\":200,\"service\":\"users\",\"resourceType\":\"project\",\"resourceId\":\"p1\",\"resourceInternalId\":\"42\",\"resourcePath\":\"\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"country\":\"de\",\"region\":\"fra\",\"hostname\":\"https:\\/\\/app.example.com\",\"userAgent\":\"Mozilla\\/5.0 (X11; Linux) \\\"q\\\" <b>&'\\u00e9\\ud83d\\ude00\",\"ip\":\"203.0.113.9\",\"sdk\":\"web\",\"sdkVersion\":\"18.0.0\",\"protocol\":\"https\",\"accept\":\"application\\/json\",\"acceptLanguage\":\"de-DE,de;q=0.9\",\"queryKeys\":\"queries,search\"}],\"reduce\":[],\"timestamp\":\"2026-12-02T10:00:00+00:00\"}]}}"
+    },
+    {
+        "queue": "v1-stats-usage",
+        "subject": "q.v1-stats-usage.normal",
+        "headers": {
+            "Content-Type": [
+                "application/json"
+            ],
+            "Nats-Msg-Id": [
+                "6b101d8c92e7e5.61816184"
+            ]
+        },
+        "data": "{\"pid\":\"6b101d8c92e7e5.61816184\",\"queue\":\"v1-stats-usage\",\"timestamp\":1796218252,\"payload\":{\"project\":{\"$id\":\"p1\",\"$sequence\":\"42\",\"database\":\"db_fra1_01\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"parentInternalId\":null},\"metrics\":[{\"key\":\"network.requests\",\"value\":1,\"path\":\"\\/v1\\/users\\/u1\",\"method\":\"GET\",\"status\":200,\"service\":\"users\",\"resourceType\":\"project\",\"resourceId\":\"p1\",\"resourceInternalId\":\"42\",\"resourcePath\":\"\",\"teamId\":\"t1\",\"teamInternalId\":\"7\",\"country\":\"de\",\"region\":\"fra\",\"hostname\":\"https:\\/\\/app.example.com\",\"userAgent\":\"Mozilla\\/5.0 (X11; Linux) \\\"q\\\" <b>&'\\u00e9\\ud83d\\ude00\",\"ip\":\"203.0.113.9\",\"sdk\":\"web\",\"sdkVersion\":\"18.0.0\",\"protocol\":\"https\",\"accept\":\"application\\/json\",\"acceptLanguage\":\"de-DE,de;q=0.9\",\"queryKeys\":\"queries,search\"}],\"reduce\":[],\"timestamp\":\"2026-12-02T10:00:00+00:00\"}}"
+    },
+    {
+        "queue": "v1-audits",
+        "subject": "q.v1-audits.normal",
+        "headers": {
+            "Content-Type": [
+                "application/json"
+            ],
+            "Nats-Msg-Id": [
+                "6b101d8c930c05.51406199"
+            ]
+        },
+        "data": "{\"pid\":\"6b101d8c930c05.51406199\",\"queue\":\"v1-audits\",\"timestamp\":1796218252,\"payload\":{\"n\":[1,1,1.5,-0,1.0e+25,9223372036854775807,true,false,null],\"empty\":[],\"list\":[\"a\",\"b\"],\"sparse\":{\"1\":\"x\"},\"ctl\":\"\\u0001\\t\\n\\/\\u2028\"}}"
+    },
+    {
+        "queue": "v1.mails",
+        "subject": "q.v1_mails.normal",
+        "headers": {
+            "Content-Type": [
+                "application/json"
+            ],
+            "Nats-Msg-Id": [
+                "6b101d8c9352e2.27391363"
+            ]
+        },
+        "data": "{\"pid\":\"6b101d8c9352e2.27391363\",\"queue\":\"v1.mails\",\"timestamp\":1796218252,\"payload\":[]}"
+    }
+]
