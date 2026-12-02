@@ -168,6 +168,12 @@ async fn refuses_a_stream_another_queue_owns() {
 
     let error = Publisher::nats(js.clone(), Provision::default()).publish(&other, &json!({})).await.unwrap_err();
     assert!(error.to_string().contains("already belongs to queue"), "{error}");
+
+    // Nor once the same publisher has found the stream to be its owner's.
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+    publisher.publish(&owner, &json!({})).await.unwrap();
+    let error = publisher.publish(&other, &json!({})).await.unwrap_err();
+    assert!(error.to_string().contains("already belongs to queue"), "{error}");
 }
 
 #[tokio::test]

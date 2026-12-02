@@ -10,7 +10,7 @@
 //!
 //! On Redis a message is pushed onto `utopia-queue.queue.<name>`.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -53,8 +53,9 @@ struct Nats {
     js: Context,
     /// The DSN's stream configuration, for a queue whose stream does not exist yet.
     provision: Provision,
-    /// Streams read once and found to be the queue's own (`Broker\Nats::$ownedStreams`).
-    owned: Mutex<HashSet<String>>,
+    /// The queue identity each stream was read once and found to belong to
+    /// (`Broker\Nats::$ownedStreams`).
+    owned: Mutex<HashMap<String, String>>,
     duplicates: AtomicU64,
 }
 
@@ -220,31 +221,34 @@ impl Nats {
     }
 
     /// `guardOnce()`: refuses to publish into a stream another queue owns, at the cost of one
-    /// read per queue per process. Only a stream confirmed to be the queue's own is remembered;
-    /// an absent one is created by [`Worker::provision`], which runs the same check.
+    /// read per queue per process. Only a stream confirmed to be this queue's own is remembered,
+    /// under the queue's identity, so a second queue whose name maps to the same stream is still
+    /// checked. An absent stream is created by [`Worker::provision`], which runs the same check.
+    /// A read that fails otherwise fails the publish, as `guardStreamName()` rethrows it.
     async fn guard(&self, queue: &str) -> Result<()> {
         let stream = work_stream(queue);
-        if self.owned.lock().unwrap_or_else(|e| e.into_inner()).contains(&stream) {
+        let identity = identity(queue);
+        if self.owned.lock().unwrap_or_else(|e| e.into_inner()).get(&stream) == Some(&identity) {
             return Ok(());
         }
-        let identity = identity(queue);
         let owner = match self.js.get_stream(&stream).await {
             Ok(mut found) => found.info().await.map_err(nats)?.config.metadata.get(IDENTITY).cloned(),
             Err(error) if matches!(error.kind(), GetStreamErrorKind::JetStream(e) if e.error_code() == ErrorCode::STREAM_NOT_FOUND) =>
             {
                 return Ok(());
             }
-            // Cannot tell: publish, and read it again next time.
-            Err(_) => return Ok(()),
+            Err(error) => return Err(nats(error)),
         };
         match owner {
-            Some(owner) if owner != identity => Err(Error::Dsn(format!(
-                "NATS stream \"{stream}\" already belongs to queue \"{owner}\", not \"{identity}\"; rename one queue"
-            ))),
-            _ => {
-                self.owned.lock().unwrap_or_else(|e| e.into_inner()).insert(stream);
+            Some(owner) if owner == identity => {
+                self.owned.lock().unwrap_or_else(|e| e.into_inner()).insert(stream, identity);
                 Ok(())
             }
+            Some(owner) => Err(Error::Dsn(format!(
+                "NATS stream \"{stream}\" already belongs to queue \"{owner}\", not \"{identity}\"; rename one queue"
+            ))),
+            // A stream with no owner recorded is published to, and read again next time.
+            None => Ok(()),
         }
     }
 }
