@@ -28,11 +28,13 @@ pub struct State {
     pub cache: Arc<Cache>,
     /// Publishes onto the Redis queues PHP workers consume.
     pub publisher: crate::queue::Publisher,
-    /// Redis pub/sub for realtime fan-out (`PUBLISH realtime`).
-    pub pubsub: ConnectionManager,
+    /// Redis pub/sub for realtime fan-out (`PUBLISH realtime`); `None` for
+    /// a `none://` connection, which publishes nothing ([`State::publish`]).
+    pub pubsub: Option<ConnectionManager>,
     pub lock: crate::locking::Locking,
-    /// Redis for the abuse limits (PHP's `abuse` pool).
-    pub abuse: ConnectionManager,
+    /// Redis for the abuse limits (PHP's `timelimit` pool); `None` for a
+    /// `none://` connection, which counts nothing (PHP's `TimeLimit\None`).
+    pub abuse: Option<ConnectionManager>,
     pub translations: Translations,
     pub dictionary: HashSet<String>,
     pub geo: Geo,
@@ -53,12 +55,12 @@ pub struct Backends {
     /// The cache's adapter, without the cache namespace
     /// ([`State::with_backends`] applies it).
     pub cache: Arc<dyn utopia_cache::DynAdapter>,
-    /// Redis for the abuse limits.
-    pub abuse: ConnectionManager,
+    /// Redis for the abuse limits, `None` when they count nothing.
+    pub abuse: Option<ConnectionManager>,
     /// Redis for locks.
     pub locks: ConnectionManager,
-    /// Redis for realtime pub/sub.
-    pub pubsub: ConnectionManager,
+    /// Redis for realtime pub/sub, `None` when nothing is published.
+    pub pubsub: Option<ConnectionManager>,
     /// Redis for the queues, `None` when they are on another broker.
     pub queue: Option<ConnectionManager>,
     /// Database pools by name (`console`, `database_<name>`).
@@ -101,7 +103,10 @@ impl State {
         pools.insert("console".to_owned(), console);
 
         let backends = Backends {
-            cache: redis_cache(redis.cache),
+            cache: match redis.cache {
+                Some(connection) => redis_cache(connection),
+                None => Arc::new(utopia_cache::None),
+            },
             abuse: redis.abuse,
             locks: redis.locks,
             pubsub: redis.pubsub,
@@ -177,6 +182,13 @@ impl State {
         })
     }
 
+    /// `PUBLISH <channel> <message>` on the pub/sub connection; nothing
+    /// with a `none://` one (PHP's `PubSub\Adapter\None`).
+    pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
+        utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
     /// Whether this process runs in shadow mode.
     pub fn is_shadow(&self) -> bool {
         self.shadow.is_some()
@@ -213,12 +225,12 @@ fn shared_cache(adapter: Arc<dyn utopia_cache::DynAdapter>, namespace: &str) -> 
     if namespace.is_empty() { cache } else { cache.with_namespace(namespace) }
 }
 
-/// The Redis connection of each concern.
+/// The Redis connection of each concern; `None` for one that is `none://`.
 struct RedisConnections {
-    cache: ConnectionManager,
-    abuse: ConnectionManager,
+    cache: Option<ConnectionManager>,
+    abuse: Option<ConnectionManager>,
     locks: ConnectionManager,
-    pubsub: ConnectionManager,
+    pubsub: Option<ConnectionManager>,
     /// `None` when the queues are on a broker other than Redis.
     queue: Option<ConnectionManager>,
 }
@@ -229,16 +241,27 @@ impl RedisConnections {
     /// connections: the former use the first, the latter the last (one
     /// server, `_APP_REDIS_*`, holds them all unless Cloud's connection
     /// variables split them).
+    ///
+    /// The cache, the abuse limits and pub/sub may be `none://`, as in PHP:
+    /// no connection is opened for them.
     async fn open(servers: &RedisServers, count: usize) -> Result<Self, BootError> {
-        for dsn in [&servers.cache, &servers.abuse, &servers.locks, &servers.pubsub] {
-            redis_scheme(dsn)?;
+        for dsn in [&servers.cache, &servers.abuse, &servers.pubsub] {
+            if !dsn.is_none() {
+                redis_scheme(dsn)?;
+            }
         }
+        redis_scheme(&servers.locks)?;
         if servers.queue.scheme.is_empty() {
             redis_scheme(&servers.queue)?;
         }
         let queue = servers.queue.is_redis().then_some(&servers.queue);
-        let first = [&servers.cache, &servers.abuse, &servers.locks].map(RedisDsn::url);
-        let last: Vec<String> = [Some(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
+        let first: Vec<String> = [unless_none(&servers.cache), unless_none(&servers.abuse), Some(&servers.locks)]
+            .into_iter()
+            .flatten()
+            .map(RedisDsn::url)
+            .collect();
+        let last: Vec<String> =
+            [unless_none(&servers.pubsub), queue].into_iter().flatten().map(RedisDsn::url).collect();
 
         let mut opened: HashMap<String, Vec<ConnectionManager>> = HashMap::new();
         for url in first.iter().chain(&last) {
@@ -258,13 +281,18 @@ impl RedisConnections {
             connections[if last { connections.len() - 1 } else { 0 }].clone()
         };
         Ok(Self {
-            cache: pick(&servers.cache, false),
-            abuse: pick(&servers.abuse, false),
+            cache: unless_none(&servers.cache).map(|dsn| pick(dsn, false)),
+            abuse: unless_none(&servers.abuse).map(|dsn| pick(dsn, false)),
             locks: pick(&servers.locks, false),
-            pubsub: pick(&servers.pubsub, true),
+            pubsub: unless_none(&servers.pubsub).map(|dsn| pick(dsn, true)),
             queue: queue.map(|dsn| pick(dsn, true)),
         })
     }
+}
+
+/// `dsn` unless it is `none://`.
+fn unless_none(dsn: &RedisDsn) -> Option<&RedisDsn> {
+    (!dsn.is_none()).then_some(dsn)
 }
 
 /// Fails unless `dsn` is a Redis server this process can connect to.
@@ -466,6 +494,27 @@ mod tests {
         assert_eq!(
             redis_scheme(&redis("_APP_CONNECTIONS_LOCKS", "")).unwrap_err().to_string(),
             "_APP_CONNECTIONS_LOCKS is not a valid DSN"
+        );
+    }
+
+    /// The cache, the abuse limits and pub/sub may be `none://`, as PHP's
+    /// `app/init/registers.php` allows; the locks may not.
+    #[utopia_async::test]
+    async fn none_turns_off_the_cache_abuse_and_pubsub_but_not_the_locks() {
+        let none = |source: &str| redis(source, "none");
+        let servers = |locks: RedisDsn| RedisServers {
+            cache: none("_APP_CONNECTIONS_CACHE"),
+            abuse: none("_APP_CONNECTIONS_TIMELIMIT"),
+            locks,
+            pubsub: none("_APP_CONNECTIONS_PUBSUB"),
+            queue: redis("_APP_CONNECTIONS_QUEUE", "nats"),
+        };
+        let Err(e) = RedisConnections::open(&servers(none("_APP_CONNECTIONS_LOCKS")), 1).await else {
+            panic!("locks on none://");
+        };
+        assert_eq!(
+            e.to_string(),
+            "_APP_CONNECTIONS_LOCKS uses 'none'; the Rust API supports redis and redis-multiplexing"
         );
     }
 

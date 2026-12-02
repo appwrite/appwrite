@@ -3948,6 +3948,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': 'לארגון שתבחרו.',
   'Only this organization can claim this link.':
     'רק ארגון זה יכול לקבל את הקישור הזה.',
+  'You can rename it anytime.': 'אפשר לשנות את השם בכל עת.',
+  'Already claimed': 'הפרויקט כבר התקבל',
+  'was claimed into': 'התקבל בארגון',
+  'Claim links work once.': 'קישורי העברה פועלים פעם אחת בלבד.',
+  'Open project': 'פתיחת הפרויקט',
+  'This project was already claimed': 'הפרויקט הזה כבר התקבל',
+  'The link was used': 'נעשה שימוש בקישור',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'והוא לא יפעל שוב. אם קיבלתם את הפרויקט עם חשבון אחר, היכנסו עם החשבון הזה.',
   'This transfer is reserved for an organization you are not part of:':
     'ההעברה הזו שמורה לארגון שאינכם חברים בו:',
   "Resolve this organization's billing issues before transferring.":

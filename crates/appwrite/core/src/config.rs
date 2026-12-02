@@ -90,19 +90,29 @@ impl RedisDsn {
     pub fn is_redis(&self) -> bool {
         matches!(self.scheme.as_str(), "redis" | "redis-multiplexing")
     }
+
+    /// Whether the DSN is `none://`: the concern is off, as Cloud's
+    /// `app/init/registers.php` builds its `cache`, `pubsub` and `timelimit`
+    /// connections for it (nothing cached, published or counted).
+    pub fn is_none(&self) -> bool {
+        self.scheme == "none"
+    }
 }
 
 /// The Redis servers of each concern. Each is `_APP_REDIS_*` unless Cloud's
 /// connection variable for it is set (`app/init/registers.php` in Cloud).
 #[derive(Debug, Clone)]
 pub struct RedisServers {
-    /// `_APP_CONNECTIONS_CACHE`: the cache the databases share.
+    /// `_APP_CONNECTIONS_CACHE`: the cache the databases share; `none://`
+    /// caches nothing.
     pub cache: RedisDsn,
-    /// `_APP_CONNECTIONS_TIMELIMIT`, else the cache's: the abuse limits.
+    /// `_APP_CONNECTIONS_TIMELIMIT`, else the cache's: the abuse limits;
+    /// `none://` counts nothing.
     pub abuse: RedisDsn,
-    /// `_APP_CONNECTIONS_LOCKS`.
+    /// `_APP_CONNECTIONS_LOCKS` (Redis only, as in PHP).
     pub locks: RedisDsn,
-    /// `_APP_CONNECTIONS_PUBSUB`: realtime fan-out.
+    /// `_APP_CONNECTIONS_PUBSUB`: realtime fan-out; `none://` publishes
+    /// nothing.
     pub pubsub: RedisDsn,
     /// `_APP_CONNECTIONS_QUEUE`: the queues PHP workers consume. A broker
     /// other than Redis (Cloud's `nats`) leaves the publisher off.
@@ -635,6 +645,27 @@ mod tests {
         assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
         assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
         assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
+    }
+
+    /// Cloud's `none://` turns a concern off; the abuse limits follow a
+    /// cache that is off unless they have their own connection.
+    #[test]
+    fn none_connections_are_none() {
+        let off = servers(&[
+            ("_APP_CONNECTIONS_TIMELIMIT", "timelimit=none://localhost"),
+            ("_APP_CONNECTIONS_PUBSUB", "pubsub=none://localhost"),
+        ]);
+        assert!(off.abuse.is_none());
+        assert!(!off.abuse.is_redis());
+        assert_eq!(off.abuse.source, "_APP_CONNECTIONS_TIMELIMIT");
+        assert!(off.pubsub.is_none());
+        assert!(!off.cache.is_none());
+        assert!(off.cache.is_redis());
+
+        let off = servers(&[("_APP_CONNECTIONS_CACHE", "cache=none://localhost")]);
+        assert!(off.cache.is_none());
+        assert!(off.abuse.is_none(), "the abuse limits follow the cache");
+        assert!(off.locks.is_redis());
     }
 
     #[test]

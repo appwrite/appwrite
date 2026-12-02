@@ -35,10 +35,7 @@ impl Job {
             .and_then(|p| p.get("userId").and_then(Value::as_str).map(str::to_owned));
         let Some(target) = event::realtime_target(first, member.as_deref()) else { return };
         let message = event::realtime_message(&self.project.id, &target, user_id, events, payload);
-        let mut pubsub = self.state.pubsub.clone();
-        let sent: Result<i64, _> =
-            utopia_cache::redis::cmd("PUBLISH").arg("realtime").arg(&message[..]).query_async(&mut pubsub).await;
-        if let Err(e) = sent {
+        if let Err(e) = self.state.publish("realtime", &message).await {
             tracing::warn!(error = %e, "realtime publish failed");
         }
     }

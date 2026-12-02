@@ -57,8 +57,9 @@ async function mockApi(
       'debug:consoleProfile',
       JSON.stringify({ id: 'cloud' }),
     )
-    if (variant === 'signup') {
-      localStorage.setItem('debug:onboardingVariant', 'signup')
+    // The sign-up flow is the default; only the classic one is picked.
+    if (variant !== 'signup') {
+      localStorage.setItem('debug:onboardingVariant', variant)
     }
   }, options.variant ?? 'signup')
   await page.context().addCookies([
@@ -289,10 +290,13 @@ test('a new account goes through onboarding and lands in its first project', asy
   expect(api.claims).toEqual(['github'])
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 2: how they found Appwrite, with the prompt that surfaced it.
+  // Step 2: how they found Appwrite (required), with the prompt that
+  // surfaced it.
   await expect(
     page.getByRole('heading', { name: 'How did you first hear about us?' }),
   ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page
     .getByRole('radio', { name: 'Coding agent (Claude Code, Cursor, Codex)' })
     .click()
@@ -301,12 +305,13 @@ test('a new account goes through onboarding and lands in its first project', asy
     .fill('best backend for a Next.js app with auth')
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 3: role is required, what they build is optional.
+  // Step 3: both the role and what they build are required.
   await expect(
     page.getByRole('heading', { name: 'Who are you building for?' }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('radio', { name: 'A startup' }).click()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('button', { name: 'Web app' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 
@@ -358,7 +363,9 @@ test('a new account goes through onboarding and lands in its first project', asy
     .first()
     .click()
   await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}$`))
-  await expect(page.getByText('My first project')).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Open My first project' }),
+  ).toBeVisible()
   await expect(
     page.getByRole('dialog', { name: 'Create your first project' }),
   ).toHaveCount(0)
@@ -413,7 +420,7 @@ test('an existing account is not sent through onboarding', async ({ page }) => {
   expect(api.onboarding()).toEqual({})
 })
 
-test('with the current onboarding picked, a new account stays on the console', async ({
+test('with the classic onboarding picked, a new account stays on the console', async ({
   page,
 }) => {
   const api = await mockApi(page, { createdAgoMs: 60_000, variant: 'current' })

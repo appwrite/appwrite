@@ -47,6 +47,7 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'How did you first hear about us?': 'Appwrite を最初に知ったきっかけは？',
   'Help us understand how developers discover Appwrite.':
     '開発者が Appwrite を知るきっかけを把握するためにご協力ください。',
+  'Pick an option to continue': '続けるには、いずれかを選んでください',
   'Search engine (Google, Bing)': '検索エンジン（Google、Bing）',
   'AI assistant (ChatGPT, Claude, Perplexity)':
     'AI アシスタント（ChatGPT、Claude、Perplexity）',
@@ -78,8 +79,9 @@ export const jaOnboardingDictionary: Record<string, string> = {
   'Clients (agency or freelance)': 'クライアント（制作会社・フリーランス）',
   'School or a course': '学校・講座',
   'What are you building?': '何を開発していますか？',
-  'Optional. Pick all that apply.':
-    '任意です。当てはまるものをすべて選んでください。',
+  'Pick all that apply.': '当てはまるものをすべて選んでください。',
+  'Pick what you are building to continue':
+    '続けるには、開発しているものを選んでください',
   'SaaS or B2B product': 'SaaS・B2B プロダクト',
   'AI app or agent': 'AI アプリ・エージェント',
   'Internal tool or dashboard': '社内ツール・ダッシュボード',

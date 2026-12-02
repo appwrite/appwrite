@@ -4018,6 +4018,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'to the organization you choose.': '移動先は選択した組織です。',
   'Only this organization can claim this link.':
     'このリンクを受け取れるのはこの組織だけです。',
+  'You can rename it anytime.': '名前はいつでも変更できます。',
+  'Already claimed': 'すでに受け取り済みです',
+  'was claimed into': 'は次の組織に受け取られました:',
+  'Claim links work once.': '転送リンクは 1 回しか使用できません。',
+  'Open project': 'プロジェクトを開く',
+  'This project was already claimed': 'このプロジェクトはすでに受け取られています',
+  'The link was used': 'このリンクは使用済みです。使用日時:',
+  "and won't work again. If you claimed it with another account, sign in with that one.":
+    'もう一度使用することはできません。別のアカウントで受け取った場合は、そのアカウントでサインインしてください。',
   'This transfer is reserved for an organization you are not part of:':
     'この転送は、あなたが所属していない組織専用です:',
   "Resolve this organization's billing issues before transferring.":
