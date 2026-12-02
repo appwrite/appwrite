@@ -413,24 +413,23 @@ test.describe('email body preview (mocked API)', () => {
     await mockAppwriteApi(page, emailMessage('sent'))
     await openMessage(page)
 
-    // Gap between the subject field and the row under the body, so neither the
-    // page nor an inner container scrolling can be read as a layout shift.
-    const gapUnderSubject = () =>
-      page.evaluate(() => {
-        const subject = document.querySelector('#email-subject')
-        const row = document.querySelector('#email-html')
-        if (!subject || !row) throw new Error('layout probes missing')
-        return Math.round(
-          row.getBoundingClientRect().top -
-            subject.getBoundingClientRect().bottom,
-        )
-      })
+    // Gap between the content card's heading and the card under it, so neither
+    // the page nor an inner container scrolling can be read as a layout shift.
+    const content = page.getByRole('heading', { name: 'Content', exact: true })
+    const below = page.getByRole('heading', { name: 'Recipients', exact: true })
+    await expect(below).toBeVisible()
+    const gapUnderContent = async () => {
+      const top = await content.boundingBox()
+      const bottom = await below.boundingBox()
+      if (!top || !bottom) throw new Error('layout probes missing')
+      return Math.round(bottom.y - (top.y + top.height))
+    }
 
-    const before = await gapUnderSubject()
+    const before = await gapUnderContent()
     await viewOption(page, 'Source').click()
     await expect(sourceEditor(page, 'Body')).toBeVisible()
 
-    expect(await gapUnderSubject()).toBe(before)
+    expect(await gapUnderContent()).toBe(before)
   })
 
   test('a draft opens on the source and previews unsaved edits', async ({

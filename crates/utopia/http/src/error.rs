@@ -105,6 +105,7 @@ impl Error {
     }
 
     /// `Error handler had an error: <class>: <message>`, chaining the error being handled.
+    #[cfg(feature = "server")]
     pub(crate) fn handler(failure: &Error, handled: Error) -> Self {
         Error::Http {
             message: format!("Error handler had an error: {}: {}", failure.php_class(), failure),
