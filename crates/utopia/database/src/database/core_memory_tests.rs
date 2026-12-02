@@ -399,6 +399,30 @@ fn a_decode_filter_sees_the_collection_on_every_read() {
     });
 }
 
+#[test]
+fn find_keeps_the_collection_as_the_last_key() {
+    block_on(async {
+        let db = created(Arc::new(Memory::new()), no_cache(), "filters", "order", false).await;
+        db.add_hook(super::Hook::Relationships(Arc::new(crate::hook::relationships::Relationships::new(true))))
+            .unwrap();
+        for id in ["owners", "resources"] {
+            let attributes = vec![Attribute::string("name", 64)];
+            db.create_collection(definition(id, attributes, any(&["create", "read"]), false)).await.unwrap();
+        }
+        let owner = crate::relationship::Relationship::many_to_one("owners").key("owner");
+        db.create_relationship("resources", owner).await.unwrap();
+        db.create_document("owners", doc(vec![("$id", string("ann")), ("name", string("Ann"))])).await.unwrap();
+        let resource = doc(vec![("$id", string("one")), ("name", string("one")), ("owner", string("ann"))]);
+        db.create_document("resources", resource).await.unwrap();
+
+        let found = db.find_one("resources", vec![Query::equal("$id", ["one"])]).await.unwrap();
+
+        let keys: Vec<String> = found.keys().map(|k| super::filters::key_text(&k)).collect();
+        assert!(keys.iter().any(|k| k == "owner"), "the relationship was populated: {keys:?}");
+        assert_eq!(keys.last().map(String::as_str), Some("$collection"), "{keys:?}");
+    });
+}
+
 // ---- Filter/CodecTest ------------------------------------------------------
 
 /// `Reversed`: reverses strings.
