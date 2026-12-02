@@ -44,6 +44,12 @@ pub fn lookup_with(query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Me
         return Message::response(query.header(), RCODE_FORMERR).authoritative(true).build();
     };
     let name = question.name();
+    if let Some(ns) = delegation(name, zone) {
+        return Message::response(query.header(), RCODE_NOERROR)
+            .questions(query.questions().to_vec())
+            .authority(ns)
+            .build();
+    }
     let records = best_records(name, zone);
     if records.is_empty() {
         if question.ty == Record::TYPE_SOA && name == zone.name() {
@@ -59,6 +65,27 @@ pub fn lookup_with(query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Me
         return wildcard(records, query, zone, rng);
     }
     nxdomain(query, zone)
+}
+
+/// Returns the `NS` records of the highest zone cut at or above `name` (below
+/// the zone apex), per RFC 1034 section 4.3.2.
+fn delegation(name: &[u8], zone: &Zone) -> Option<Vec<Record>> {
+    let mut cut: Option<&[u8]> = None;
+    let mut cur = name;
+    loop {
+        if cur == zone.name() {
+            break;
+        }
+        if zone.records().iter().any(|r| r.name() == cur && r.ty() == Record::TYPE_NS) {
+            cut = Some(cur);
+        }
+        let Some(dot) = cur.iter().position(|&b| b == b'.') else {
+            break;
+        };
+        cur = &cur[dot + 1..];
+    }
+    let owner = cut?;
+    Some(zone.records().iter().filter(|r| r.name() == owner && r.ty() == Record::TYPE_NS).cloned().collect())
 }
 
 fn nxdomain(query: &Message, zone: &Zone) -> Result<Message, Error> {
@@ -137,13 +164,6 @@ fn is_wildcard_match(name: &[u8], owner: &[u8]) -> bool {
 
 fn exact(records: Vec<&Record>, query: &Message, zone: &Zone, rng: &mut Mt19937) -> Result<Message, Error> {
     let question = &query.questions()[0];
-    if !zone.is_authoritative(question.name()) {
-        let ns = records.into_iter().filter(|r| r.ty() == Record::TYPE_NS).cloned().collect();
-        return Message::response(query.header(), RCODE_NOERROR)
-            .questions(query.questions().to_vec())
-            .authority(ns)
-            .build();
-    }
     if question.ty == Record::TYPE_SOA && question.name() == zone.name() {
         return soa_apex(query, zone);
     }
@@ -191,4 +211,43 @@ fn shuffle(mut records: Vec<Record>, rng: &mut Mt19937) -> Vec<Record> {
         left -= 1;
     }
     records
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::Question;
+
+    #[test]
+    fn names_under_delegated_subzone_return_non_authoritative_referral() {
+        let soa = Record::new("example.com", Record::TYPE_SOA)
+            .with_ttl(3600)
+            .with_rdata("ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300");
+        let zone = Zone::new(
+            "example.com",
+            vec![
+                Record::new("example.com", Record::TYPE_NS).with_ttl(3600).with_rdata("ns1.example.com"),
+                Record::new("*.example.com", Record::TYPE_A).with_ttl(60).with_rdata("192.0.2.1"),
+                Record::new("sub.example.com", Record::TYPE_NS).with_ttl(3600).with_rdata("ns.other.net"),
+            ],
+            soa,
+        )
+        .unwrap();
+
+        let query = Message::query(Question::new("www.sub.example.com", Record::TYPE_A), Some(1), true);
+        let resp = lookup(&query, &zone).unwrap();
+        assert_eq!(resp.header().response_code, RCODE_NOERROR);
+        assert!(!resp.header().authoritative);
+        assert!(resp.answers().is_empty());
+        assert_eq!(resp.authority().len(), 1);
+        assert_eq!(resp.authority()[0].name(), b"sub.example.com");
+        assert_eq!(resp.authority()[0].ty(), Record::TYPE_NS);
+        assert_eq!(resp.authority()[0].rdata(), b"ns.other.net");
+
+        // Apex NS queries remain authoritative.
+        let apex_query = Message::query(Question::new("example.com", Record::TYPE_NS), Some(2), true);
+        let apex_resp = lookup(&apex_query, &zone).unwrap();
+        assert!(apex_resp.header().authoritative);
+        assert_eq!(apex_resp.answers().len(), 1);
+    }
 }

@@ -484,7 +484,7 @@ fn relativize(name: &[u8], origin: &[u8]) -> Vec<u8> {
     if name == origin {
         return b"@".to_vec();
     }
-    if name.ends_with(&origin) {
+    if name.ends_with(&origin) && (origin == b"." || name[name.len() - origin.len() - 1] == b'.') {
         let head = &name[..name.len() - origin.len()];
         let end = head.iter().rposition(|&b| b != b'.').map_or(0, |i| i + 1);
         return head[..end].to_vec();
@@ -765,4 +765,34 @@ fn format_record(record: &Record, origin: &[u8]) -> Vec<u8> {
         _ => out.extend_from_slice(rdata),
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn export_does_not_strip_suffix_without_label_boundary() {
+        let soa = Record::new("ab.com", Record::TYPE_SOA)
+            .with_ttl(3600)
+            .with_rdata("ns1.ab.com hostmaster.ab.com 1 7200 3600 1209600 300");
+        let zone = Zone::new(
+            "ab.com",
+            vec![
+                Record::new("www.ab.com", Record::TYPE_CNAME).with_ttl(300).with_rdata("cab.com"),
+                Record::new("api.ab.com", Record::TYPE_CNAME).with_ttl(300).with_rdata("target.ab.com"),
+            ],
+            soa,
+        )
+        .unwrap();
+
+        let exported = export(&zone, false);
+        let text = String::from_utf8(exported.clone()).unwrap();
+        assert!(text.contains("www\t300\tIN\tCNAME\tcab.com."), "unexpected export:\n{text}");
+        assert!(text.contains("api\t300\tIN\tCNAME\ttarget\n"), "unexpected export:\n{text}");
+
+        let roundtripped = import(&exported, None, 3600).unwrap();
+        assert_eq!(roundtripped.records()[0].rdata(), b"cab.com");
+        assert_eq!(roundtripped.records()[1].rdata(), b"target.ab.com");
+    }
 }

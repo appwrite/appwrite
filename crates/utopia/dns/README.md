@@ -25,13 +25,16 @@ A DNS server receives small binary packets, decodes a question, finds the record
 ```rust
 use utopia_dns::message::{Message, Question, Record};
 
-let query = Message::query(Question::new("www.example.com", Record::TYPE_A), Some(0x1a2b), true);
-let wire = query.encode(None)?;
-assert_eq!(&wire[..2], &[0x1a, 0x2b]);
+fn main() -> Result<(), utopia_dns::Error> {
+    let query = Message::query(Question::new("www.example.com", Record::TYPE_A), Some(0x1a2b), true);
+    let wire = query.encode(None)?;
+    assert_eq!(&wire[..2], &[0x1a, 0x2b]);
 
-let decoded = Message::decode(&wire)?;
-assert_eq!(decoded.questions()[0].name(), b"www.example.com");
-assert_eq!(decoded.questions()[0].ty, Record::TYPE_A);
+    let decoded = Message::decode(&wire)?;
+    assert_eq!(decoded.questions()[0].name(), b"www.example.com");
+    assert_eq!(decoded.questions()[0].ty, Record::TYPE_A);
+    Ok(())
+}
 ```
 
 ## Answer from a zone
@@ -39,23 +42,26 @@ assert_eq!(decoded.questions()[0].ty, Record::TYPE_A);
 A `Zone` holds the records of a domain and its `SOA`. `zone::lookup` answers a query with exact matches, wildcards, `CNAME`s, delegations and negative answers.
 
 ```rust
-use utopia_dns::message::{Message, Question, Record, RCODE_NXDOMAIN};
-use utopia_dns::{zone, Zone};
+use utopia_dns::message::{Message, Question, RCODE_NXDOMAIN, Record};
+use utopia_dns::{Zone, zone};
 
-let zone = Zone::new(
-    "example.com",
-    vec![Record::new("*.example.com", Record::TYPE_A).with_ttl(60).with_rdata("192.0.2.1")],
-    Record::new("example.com", Record::TYPE_SOA)
-        .with_ttl(3600)
-        .with_rdata("ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300"),
-)?;
+fn main() -> Result<(), utopia_dns::Error> {
+    let zone = Zone::new(
+        "example.com",
+        vec![Record::new("*.example.com", Record::TYPE_A).with_ttl(60).with_rdata("192.0.2.1")],
+        Record::new("example.com", Record::TYPE_SOA)
+            .with_ttl(3600)
+            .with_rdata("ns1.example.com hostmaster.example.com 1 7200 3600 1209600 300"),
+    )?;
 
-let answer = zone::lookup(&Message::query(Question::new("app.example.com", Record::TYPE_A), Some(1), true), &zone)?;
-assert_eq!(answer.answers()[0].name(), b"app.example.com");
-assert_eq!(answer.answers()[0].rdata(), b"192.0.2.1");
+    let answer = zone::lookup(&Message::query(Question::new("app.example.com", Record::TYPE_A), Some(1), true), &zone)?;
+    assert_eq!(answer.answers()[0].name(), b"app.example.com");
+    assert_eq!(answer.answers()[0].rdata(), b"192.0.2.1");
 
-let missing = zone::lookup(&Message::query(Question::new("example.org", Record::TYPE_A), Some(2), true), &zone)?;
-assert_eq!(missing.header().response_code, RCODE_NXDOMAIN);
+    let missing = zone::lookup(&Message::query(Question::new("example.org", Record::TYPE_A), Some(2), true), &zone)?;
+    assert_eq!(missing.header().response_code, RCODE_NXDOMAIN);
+    Ok(())
+}
 ```
 
 ## Import a zone file
@@ -65,15 +71,18 @@ assert_eq!(missing.header().response_code, RCODE_NXDOMAIN);
 ```rust
 use utopia_dns::zone;
 
-let zone = zone::import(b"$ORIGIN example.com.
+fn main() -> Result<(), utopia_dns::Error> {
+    let zone = zone::import(b"$ORIGIN example.com.
 @ IN SOA ns1 admin 2025011801 7200 3600 1209600 1800
 www 300 IN A 192.0.2.10
 mail IN MX 10 www", None, 3600)?;
 
-assert_eq!(zone.records().len(), 2);
-assert_eq!(zone.records()[1].rdata(), b"www.example.com");
-let file = zone::export(&zone, false);
-assert!(file.starts_with(b"$ORIGIN example.com.\n$TTL 3600\n"));
+    assert_eq!(zone.records().len(), 2);
+    assert_eq!(zone.records()[1].rdata(), b"www.example.com");
+    let file = zone::export(&zone, false);
+    assert!(file.starts_with(b"$ORIGIN example.com.\n$TTL 3600\n"));
+    Ok(())
+}
 ```
 
 ## Serve
@@ -85,16 +94,23 @@ use utopia_dns::message::{Message, Question, Record};
 use utopia_dns::resolver::Memory;
 use utopia_dns::{Handler, Protocol, Server, Zone};
 
-let zone = Zone::new(
-    "example.test",
-    vec![Record::new("www.example.test", Record::TYPE_TXT).with_ttl(60).with_rdata("hello")],
-    Record::new("example.test", Record::TYPE_SOA).with_ttl(60).with_rdata("ns1 hostmaster 1 7200 1800 1209600 3600"),
-)?;
-let server = Server::new(Memory::new(zone));
+fn main() -> Result<(), utopia_dns::Error> {
+    utopia_async::Builder::current_thread().build().unwrap().block_on(async {
+        let zone = Zone::new(
+            "example.test",
+            vec![Record::new("www.example.test", Record::TYPE_TXT).with_ttl(60).with_rdata("hello")],
+            Record::new("example.test", Record::TYPE_SOA)
+                .with_ttl(60)
+                .with_rdata("ns1 hostmaster 1 7200 1800 1209600 3600"),
+        )?;
+        let server = Server::new(Memory::new(zone));
 
-let query = Message::query(Question::new("www.example.test", Record::TYPE_TXT), Some(9), true);
-let packet = server.handle(&query.encode(None)?, "192.0.2.7", 53000, Protocol::Udp).await;
-assert_eq!(Message::decode(&packet)?.answers()[0].rdata(), b"hello");
+        let query = Message::query(Question::new("www.example.test", Record::TYPE_TXT), Some(9), true);
+        let packet = server.handle(&query.encode(None)?, "192.0.2.7", 53000, Protocol::Udp).await;
+        assert_eq!(Message::decode(&packet)?.answers()[0].rdata(), b"hello");
+        Ok(())
+    })
+}
 ```
 
 ## Validate user input

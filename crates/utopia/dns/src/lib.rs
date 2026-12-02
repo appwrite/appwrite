@@ -62,6 +62,11 @@ pub use query::{Protocol, Query};
 pub use server::{ErrorHandler, Handler, Server};
 pub use zone::Zone;
 
+/// The README, compiled and verified with doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadMe;
+
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
