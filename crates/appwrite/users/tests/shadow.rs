@@ -602,3 +602,71 @@ async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_o
     assert_eq!(seen.finished.lock().unwrap().len(), 1, "the shutdown hook ran for a failed write");
     remove_databases("edition");
 }
+
+/// A live process keeps its copy of a project, keys included, while the cached document's
+/// version holds, and drops it when PHP purges the document: the purge removes the version
+/// (`__utopia_version__`, in the same hash) on the cache both processes share, so the next read
+/// takes a fresh one. A project write in PHP (a region move, a key created) purges it.
+#[utopia_async::test]
+async fn a_live_read_keeps_the_project_until_php_purges_it() {
+    let pools = pools("purge").await;
+    let (_, _) = seed(&pools).await;
+    // The cache PHP and the API share, with versions, as Redis keeps them.
+    let shared = Arc::new(Memory::new());
+    let php = Databases::new(
+        pools.clone(),
+        Arc::new(utopia_cache::Cache::from_dyn(shared.clone())),
+        "_console",
+        filters::FILTERS_PHP,
+        Vec::new(),
+        std::time::Duration::ZERO,
+    )
+    .platform(Databases::unchecked())
+    .unwrap();
+
+    let mut config = Config::from_env();
+    config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    config.statement_timeout = std::time::Duration::ZERO;
+    let port = fake_redis(Commands::default());
+    let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{port}/")).unwrap();
+    let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
+    let backends = Backends {
+        cache: shared.clone(),
+        abuse: Some(redis.clone()),
+        locks: redis.clone(),
+        pubsub: Some(redis.clone()),
+        queue: Some(redis),
+        pools: pools.clone(),
+    };
+    let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
+    let live = Platform::new(Arc::new(state)).module(&appwrite_users::Users);
+
+    // The first read records the key's access and SDK in the background, which purges the
+    // project; once that is done, a second read keeps the copy the rest of the test relies on.
+    let (status, body) = send(&live, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    let (status, body) = send(&live, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+
+    // A second key, written with no purge: the copy the read kept does not have it.
+    let project = php.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut key = Document::default();
+    key.put("$id", Value::from("k2"));
+    key.put("resourceType", Value::from("projects"));
+    key.put("resourceInternalId", Value::from(sequence.as_str()));
+    key.put("name", Value::from("Second"));
+    key.put("secret", Value::from("standard_fedcba9876543210"));
+    key.put("scopes", strings(&["users.read"]));
+    key.put("sdks", strings(&[]));
+    php.create_document("keys", key).await.unwrap();
+    let (status, _) = send_with_key(&live, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 401, "the read kept no copy of the project");
+
+    // PHP purges the project, as every project write does: the next read takes it fresh.
+    php.purge_cached_document("projects", "p1").await.unwrap();
+    let (status, body) = send_with_key(&live, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 200, "{body}");
+    remove_databases("purge");
+}
