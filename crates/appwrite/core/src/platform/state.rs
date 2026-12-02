@@ -99,7 +99,10 @@ impl State {
             let connections = match by_server.get(&server) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = connect(dsn, engine, config.db_pool_size, &*telemetry).await?;
+                    // Named as PHP's pools are, which their metrics carry: the first database
+                    // is the console's.
+                    let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
+                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -353,13 +356,14 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
     config.user(&dsn.user).password(&dsn.password).database(&dsn.database)
 }
 
-/// A pool of `size` connections to `dsn`, as `app/init/registers.php` builds a
+/// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
 /// database. Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
 async fn connect(
     dsn: &DatabaseDsn,
+    name: &str,
     engine: Engine,
     size: usize,
     telemetry: &dyn Telemetry,
@@ -368,7 +372,7 @@ async fn connect(
     let database = dsn.database.clone();
     let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
-        &format!("database_{}", dsn.name),
+        name,
         size.max(1),
         move || {
             let (config, database) = (config.clone(), database.clone());
