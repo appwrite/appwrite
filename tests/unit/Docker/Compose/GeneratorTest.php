@@ -190,13 +190,16 @@ final class GeneratorTest extends TestCase
 
         $this->assertContains('API_KEY=${_APP_JOBS_SECRET}', $orchestrator['environment'], 'The orchestrator must authenticate callers with the jobs secret');
 
-        $pattern = '/:(\d+\.\d+\.\d+)(?:@sha256:[a-f0-9]+)?$/';
+        $image = \explode('@', $orchestrator['image'])[0];
+        $separator = \strrpos($image, ':');
 
-        $this->assertMatchesRegularExpression($pattern, $orchestrator['image'], 'The orchestrator image must be pinned to a release version');
+        $this->assertNotFalse($separator, 'The orchestrator image has no tag');
 
-        \preg_match($pattern, $orchestrator['image'], $matches);
+        $tag = \substr($image, $separator + 1);
 
-        $this->assertTrue(\version_compare($matches[1], '5.0.0', '>='), "Orchestrator {$matches[1]} is older than 5.0.0");
+        $this->assertSame(2, \substr_count($tag, '.'), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\ctype_digit(\str_replace('.', '', $tag)), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\version_compare($tag, '5.0.0', '>='), "Orchestrator {$tag} is older than 5.0.0");
     }
 
     public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
