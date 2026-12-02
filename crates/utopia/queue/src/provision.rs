@@ -15,9 +15,9 @@ use crate::nats::{CONSUMER, SPARE_DELIVERY, nats, token};
 use crate::{Error, Result};
 
 /// Stream metadata naming the queue that owns a stream (`Broker\Nats::METADATA_IDENTITY`).
-const IDENTITY: &str = "utopia_queue_identity";
+pub(crate) const IDENTITY: &str = "utopia_queue_identity";
 /// The namespace `Utopia\Queue\Queue` defaults to, which every Appwrite queue uses.
-const NAMESPACE: &str = "utopia-queue";
+pub(crate) const NAMESPACE: &str = "utopia-queue";
 /// JetStream's stream-name byte limit.
 const MAX_STREAM_NAME: usize = 255;
 /// `Broker\Nats::PROVISION_ATTEMPTS` and `PROVISION_BACKOFF_US`: a cold replicated stream
@@ -185,7 +185,7 @@ async fn provision_once(
     let work = format!("Q_{}", token(queue).to_uppercase());
     let dead = format!("{work}_DEAD");
     let subject = format!("q.{}", token(queue).to_lowercase());
-    let identity = format!("{}:{NAMESPACE}:{queue}", NAMESPACE.len());
+    let identity = crate::publish::identity(queue);
 
     // guardStreamName(): the dead stream's is the longer name.
     if dead.len() > MAX_STREAM_NAME {

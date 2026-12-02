@@ -106,6 +106,21 @@ let worker = Worker::join(js, "v1-mails", &provision).await?;
 
 A stream that another queue's name maps to is refused rather than rewritten.
 
+## Publish to a queue
+
+`Publisher` enqueues onto a queue on the connection a `nats://` or `redis://` DSN names, as `Broker\Nats::publish()` and `Broker\Redis::enqueue()` do with the JSON codec: the envelope `{pid, queue, timestamp, payload}`, byte for byte what PHP's `json_encode()` writes. Each call returns the message's `pid`.
+
+```rust
+use utopia_queue::Publisher;
+
+let publisher = Publisher::connect("nats://user:password@nats:4222?replicas=3").await?;
+publisher.publish("v1-audits", &serde_json::json!({ "events": [] })).await?;
+```
+
+On NATS JetStream a message goes to `q.<name>.normal` with `Content-Type: application/json` and `Nats-Msg-Id` set to its `pid`, and the publish waits for the stream's acknowledgement. A publish the server could not take yet (no stream leader, a lost connection, an acknowledgement that never came) is repeated on `Broker\Nats`'s schedule, for up to 10 seconds, and the stream's duplicate window stores a repeat once. A stream that does not exist is created from the DSN's query, as a worker would create it, and one another queue owns is refused. The client connects in the background, so a server that is down when the publisher is made fails publishes, not the caller's start.
+
+On Redis a message is pushed onto `utopia-queue.queue.<name>`.
+
 ## What stays in PHP
 
 Dead letters land on the same subjects with the same headers, so PHP's `retry()` and failed counts see them. A message that cannot be decoded, or that reaches the spare delivery, is dead-lettered on arrival.

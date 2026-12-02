@@ -1,6 +1,6 @@
 [package]
 name = "utopia-queue"
-description = "Queue consumers that share queues with utopia-php/queue: a JetStream worker that reads, settles and dead-letters the way Broker\\Nats does."
+description = "Queue consumers and publishers that share queues with utopia-php/queue: a JetStream worker that reads, settles and dead-letters the way Broker\\Nats does, and a publisher that writes what it writes."
 version = "0.2.0"
 edition.workspace = true
 rust-version.workspace = true

@@ -1,8 +1,9 @@
-//! Queue workers that share their queues with [utopia-php/queue].
+//! Queue workers and publishers that share their queues with [utopia-php/queue].
 //!
 //! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
 //! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
-//! messages from the same queue at the same time.
+//! messages from the same queue at the same time. [`Publisher`] enqueues onto those queues what
+//! the PHP brokers enqueue, so a PHP worker cannot tell a Rust producer from a PHP one.
 //!
 //! On NATS JetStream:
 //!
@@ -30,6 +31,7 @@ mod consume;
 mod metrics;
 mod nats;
 mod provision;
+mod publish;
 mod redis;
 
 use std::pin::Pin;
@@ -98,12 +100,15 @@ pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
+pub use crate::publish::{Publisher, encode};
 
 #[derive(Debug)]
 pub enum Error {
     Dsn(String),
     Nats(async_nats::Error),
     Redis(::redis::RedisError),
+    /// A message that cannot be enqueued: no queue name, or a payload that is not an array.
+    Payload(String),
     /// The delivery is no longer this worker's: its claim was recovered while it ran.
     Lost,
 }
@@ -114,6 +119,7 @@ impl std::fmt::Display for Error {
             Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
             Error::Nats(error) => write!(f, "NATS: {error}"),
             Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Payload(message) => f.write_str(message),
             Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
         }
     }
@@ -127,7 +133,7 @@ impl std::error::Error for Error {
             // deeper cause that adds new context.
             Error::Nats(error) => distinct_source(&**error),
             Error::Redis(error) => distinct_source(error),
-            Error::Dsn(_) | Error::Lost => None,
+            Error::Dsn(_) | Error::Payload(_) | Error::Lost => None,
         }
     }
 }
