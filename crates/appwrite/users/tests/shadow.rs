@@ -2,7 +2,8 @@
 //! a shadow process writes nothing to the databases, the cache or Redis,
 //! and any other method is a 405. The same read without shadow mode writes
 //! (a key's access time, its lock, the usage job), which shows the counting
-//! sees writes when there are some.
+//! sees writes when there are some. A broker the binary supplies
+//! ([`Hooks::broker`]) gets nothing from a shadow read either.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,7 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::{Backends, BootError, BoxFuture, DefaultHooks, Hooks, Platform, State};
+use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -282,6 +284,16 @@ async fn platform(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
 ) -> Platform {
+    with_hooks(pools, cache, redis_port, shadow, Arc::new(DefaultHooks)).await
+}
+
+async fn with_hooks(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<CountingCache>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
@@ -296,7 +308,7 @@ async fn platform(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(DefaultHooks), shadow, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
@@ -421,4 +433,60 @@ async fn the_write_guard_refuses_what_gets_past_the_skips() {
     assert_eq!(rows(&platform_db, &project_db).await, before);
     assert!(shadow.blocked(appwrite_core::shadow::Blocked::Database) >= 3);
     remove_databases("guard");
+}
+
+/// Jobs a supplied broker was given, by queue.
+#[derive(Default)]
+struct Recording(Mutex<Vec<(String, serde_json::Value)>>);
+
+impl Broker for Recording {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+        self.0.lock().unwrap().push((queue.to_owned(), payload.clone()));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Hooks that supply [`Recording`] as the broker, as an edition supplies its own, and add to
+/// the usage message, as Cloud adds its team ids.
+struct Supplying(Arc<Recording>);
+
+impl Hooks for Supplying {
+    fn usage(&self, project: &appwrite_core::database::Project, query: &str, message: &mut serde_json::Value) {
+        message["project"]["teamInternalId"] = project.team_internal_id.clone().into();
+        message["query"] = query.into();
+    }
+
+    fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
+        let broker: Arc<dyn Broker> = self.0.clone();
+        Box::pin(async move { Ok(Some(broker)) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from_a_live_one() {
+    let pools = pools("broker").await;
+    seed(&pools).await;
+
+    let broker = Arc::new(Recording::default());
+    let commands = Commands::default();
+    let port = fake_redis(commands.clone());
+    let shadow = Arc::new(Shadow::default());
+    let hooks = Arc::new(Supplying(broker.clone()));
+    let shadowed = with_hooks(&pools, Arc::new(CountingCache::default()), port, Some(shadow), hooks.clone()).await;
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert!(broker.0.lock().unwrap().is_empty(), "a shadow read handed a job to the supplied broker");
+
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
+    let (status, body) = send(&live, "GET", "/v1/users/u1?queries%5B%5D=x", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    let jobs = broker.0.lock().unwrap().clone();
+    let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
+    assert_eq!(usage.1["project"]["$id"], "p1");
+    assert_eq!(usage.1["query"], "queries%5B%5D=x", "the usage hook saw the request's query string");
+    // The supplied broker took the jobs: nothing went to the Redis queues.
+    assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
+    remove_databases("broker");
 }
