@@ -1,11 +1,16 @@
 //! The hyper server end to end: an [`Http`] application on a socket.
 
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
+use tower::{Layer, Service, ServiceBuilder};
 use utopia_async::io::{AsyncReadExt, AsyncWriteExt};
 use utopia_async::net::{TcpListener, TcpStream};
-use utopia_http::{App, Cookie, Http, Param, ServerOptions, serve_listener};
+use utopia_http::{
+    App, Compression, CompressionLayer, Cookie, Http, Param, Request, Response, ServerOptions, StatusCode,
+    serve_listener,
+};
 
 fn app() -> Http {
     let mut http = Http::new("UTC");
@@ -66,7 +71,7 @@ async fn serves_an_application() {
     let port = listener.local_addr().unwrap().port();
     let options = ServerOptions { max_concurrency: 2, ..ServerOptions::default() };
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
-    let server = utopia_async::spawn(serve_listener(listener, Arc::new(App(Arc::new(app()))), options, async {
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(app())), options, async {
         let _ = stopped.await;
     }));
 
@@ -152,7 +157,7 @@ async fn bounds_request_bodies() {
         ..ServerOptions::default()
     };
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
-    let server = utopia_async::spawn(serve_listener(listener, Arc::new(App(Arc::new(app()))), options, async {
+    let server = utopia_async::spawn(serve_listener(listener, App(Arc::new(app())), options, async {
         let _ = stopped.await;
     }));
     let post = |length: usize| {
@@ -186,6 +191,98 @@ async fn bounds_request_bodies() {
     utopia_async::sleep(Duration::from_millis(400)).await;
     let after = request(port, format!("{}{}", post(16), "y".repeat(16))).await;
     assert!(!after.starts_with("HTTP/1.1 503"), "the budget is released: {after}");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
+/// A service that answers every request with its path, repeated to `size` bytes.
+#[derive(Clone)]
+struct Echo;
+
+impl Service<Request> for Echo {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::future::Ready<Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let size: usize = request.header_or_empty("x-size").parse().unwrap_or(0);
+        let body = request.uri().repeat(size.div_ceil(request.uri().len().max(1)));
+        std::future::ready(Ok(Response::text_bytes(StatusCode::OK, body)))
+    }
+}
+
+/// A layer adding a header to the inner service's responses.
+#[derive(Clone)]
+struct Tag<S>(S);
+
+impl<S> Service<Request> for Tag<S>
+where
+    S: Service<
+            Request,
+            Response = Response,
+            Error = Infallible,
+            Future = std::future::Ready<Result<Response, Infallible>>,
+        >,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::future::Ready<Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        self.0.poll_ready(cx)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let mut response = self.0.call(request).into_inner();
+        if let Ok(response) = &mut response {
+            response.add("x-tag", "inner");
+        }
+        std::future::ready(response)
+    }
+}
+
+struct TagLayer;
+
+impl<S> Layer<S> for TagLayer {
+    type Service = Tag<S>;
+
+    fn layer(&self, inner: S) -> Tag<S> {
+        Tag(inner)
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn serves_a_tower_service() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let compression = Compression { enabled: true, min_size: 1024, supported: Vec::new() };
+    let service = ServiceBuilder::new().layer(CompressionLayer::new(compression)).layer(TagLayer).service(Echo);
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, service, ServerOptions::default(), async {
+        let _ = stopped.await;
+    }));
+    let get = |size: usize, accept: &str| {
+        format!(
+            "GET /echo HTTP/1.1\r\nHost: localhost\r\nX-Size: {size}\r\nAccept-Encoding: {accept}\r\nConnection: close\r\n\r\n"
+        )
+    };
+
+    // Small bodies are sent as they are, with the layers' headers.
+    let small = request(port, get(10, "gzip")).await;
+    assert!(small.starts_with("HTTP/1.1 200 OK\r\n"), "{small}");
+    assert!(small.contains("X-Tag: inner\r\n") && small.contains("X-Debug-Speed: "), "{small}");
+    assert!(!small.contains("Content-Encoding"), "{small}");
+
+    // Past the minimum size, the client's encoding is used.
+    let large = request(port, get(4096, "gzip")).await;
+    assert!(large.contains("Content-Encoding: gzip\r\n") && large.contains("Vary: Accept-Encoding\r\n"), "{large}");
+    let plain = request(port, get(4096, "")).await;
+    assert!(!plain.contains("Content-Encoding") && plain.ends_with("/echo"), "{plain}");
 
     let _ = stop.send(());
     server.await.unwrap().unwrap();

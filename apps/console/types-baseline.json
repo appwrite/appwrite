@@ -161,13 +161,12 @@
   },
   "src/components/pages/account/Overview.tsx": {
     "TS2322: Type 'MfaFactors | { totp: false; email: false; phone: false; recoveryCode: false; }' is not assignable to type 'MfaFactors'.": 3,
-    "TS2322: Type 'unknown' is not assignable to type 'ReactNode'.": 1,
     "TS2322: Type 'unknown' is not assignable to type 'User<{ [key: string]: any; [__default]: true; }> | undefined'.": 2,
-    "TS2339: Property '$id' does not exist on type '{}'.": 6,
-    "TS2339: Property 'email' does not exist on type '{}'.": 9,
+    "TS2339: Property '$id' does not exist on type '{}'.": 5,
+    "TS2339: Property 'email' does not exist on type '{}'.": 6,
     "TS2339: Property 'emailVerification' does not exist on type '{}'.": 2,
     "TS2339: Property 'mfa' does not exist on type '{}'.": 3,
-    "TS2339: Property 'name' does not exist on type '{}'.": 7,
+    "TS2339: Property 'name' does not exist on type '{}'.": 5,
     "TS7006: Parameter 'prev' implicitly has an 'any' type.": 1
   },
   "src/components/pages/account/View.tsx": {
@@ -738,9 +737,7 @@
     "TS2339: Property 'html' does not exist on type 'object'.": 2,
     "TS2339: Property 'image' does not exist on type 'object'.": 4,
     "TS2339: Property 'subject' does not exist on type 'object'.": 4,
-    "TS2339: Property 'title' does not exist on type 'object'.": 4,
-    "TS2353: Object literal may only specify known properties, and 'projectId' does not exist in type 'ParamsReducerFn<RouterCore<Route<Register, any, \"/\", \"/\", string, \"__root__\", undefined, {}, MyRouterContext, AnyContext, ({ location }: BeforeLoadContextOptions<Register, any, undefined, {}, MyRouterContext, AnyContext, \"__root__\", unknown, undefined>) => void, {}, () => Promise<{ currentUser: null; }>, RootRouteChildren, FileRouteTypes, unknown, unknown, undefined>, \"never\", false, RouterHistory, Record<string, any>>, \"PATH\", string, \"/projects/$projectId/messaging/\">'.": 2,
-    "TS2820: Type '\"/projects/$projectId/messaging/\"' is not assignable to type '<paths>'. Did you mean '\"/projects/$projectId/messaging\"'?": 2
+    "TS2339: Property 'title' does not exist on type 'object'.": 4
   },
   "src/components/pages/projects/$projectId/messaging/ProviderDetail.tsx": {
     "TS2322: Type 'unknown' is not assignable to type 'number | readonly string[] | string | undefined'.": 9,
@@ -755,15 +752,9 @@
     "TS2339: Property 'teamId' does not exist on type 'object'.": 1
   },
   "src/components/pages/projects/$projectId/messaging/View.tsx": {
-    "TS2339: Property 'content' does not exist on type 'object'.": 2,
-    "TS2339: Property 'subject' does not exist on type 'object'.": 2,
-    "TS2339: Property 'title' does not exist on type 'object'.": 2,
     "TS2345: Argument of type '(message: Models.Message) => JSX.Element | null' is not assignable to parameter of type '((value: Message, index: number, array: Message[]) => Element | null) & ((value: Topic, index: number, array: Topic[]) => Element | null) & ((value: Provider, index: number, array: Provider[]) => Element | null)'.": 1,
     "TS2345: Argument of type '(provider: Models.Provider) => JSX.Element | null' is not assignable to parameter of type '((value: Message, index: number, array: Message[]) => Element | null) & ((value: Topic, index: number, array: Topic[]) => Element | null) & ((value: Provider, index: number, array: Provider[]) => Element | null)'.": 1,
     "TS2345: Argument of type '(topic: Models.Topic) => JSX.Element | null' is not assignable to parameter of type '((value: Message, index: number, array: Message[]) => Element | null) & ((value: Topic, index: number, array: Topic[]) => Element | null) & ((value: Provider, index: number, array: Provider[]) => Element | null)'.": 1
-  },
-  "src/components/pages/projects/$projectId/messaging/_components/MessagingEmptyState.tsx": {
-    "TS2820: Type '\"/projects/$projectId/messaging/\"' is not assignable to type '<paths> | undefined'. Did you mean '\"/projects/$projectId/messaging\"'?": 1
   },
   "src/components/pages/projects/$projectId/messaging/_components/MessagingTargetsModal.tsx": {
     "TS6133: 'cn' is declared but its value is never read.": 1
@@ -1155,10 +1146,6 @@
     "TS2345: Argument of type 'DedicatedDatabaseOperation' is not assignable to parameter of type 'Updater<DedicatedDatabase | null | undefined, DedicatedDatabase | null | undefined>'.": 1,
     "TS6133: 'MysqlListTablesOptions' is declared but its value is never read.": 1
   },
-  "src/lib/react-query/hooks/organizations.ts": {
-    "TS2454: Variable 'result' is used before being assigned.": 1,
-    "TS2571: Object is of type 'unknown'.": 6
-  },
   "src/lib/react-query/hooks/postgres-databases.ts": {
     "TS18048: 'updatedAccount' is possibly 'undefined'.": 1,
     "TS2339: Property 'prefs' does not exist on type '{}'.": 2,
@@ -1225,10 +1212,6 @@
   "src/lib/usage/executions-events.ts": {
     "TS6133: 'formatCompactCountAxis' is declared but its value is never read.": 1
   },
-  "src/lib/usage/messaging-usage.ts": {
-    "TS2339: Property 'changePercent' does not exist on type 'UsageMetricSeriesResult'.": 2,
-    "TS6133: 'getUsageChartLatestValue' is declared but its value is never read.": 1
-  },
   "src/lib/usage/realtime-usage.ts": {
     "TS2339: Property 'changePercent' does not exist on type 'UsageMetricSeriesResult'.": 1,
     "TS6133: 'formatCompactBytes' is declared but its value is never read.": 1,
@@ -1245,9 +1228,6 @@
   },
   "src/lib/usage/usage-events-common.ts": {
     "TS2769: No overload matches this call.": 1
-  },
-  "src/lib/usage/usage-gauges-common.ts": {
-    "TS6133: 'mapGaugeResourceBreakdownGroups' is declared but its value is never read.": 1
   },
   "src/lib/usage/webhooks-usage.ts": {
     "TS2339: Property 'changePercent' does not exist on type 'UsageMetricSeriesResult'.": 2,

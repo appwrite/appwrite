@@ -5625,6 +5625,76 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(204, $response['headers']['status-code']);
     }
 
+    public function testOAuthVerifiedEmailDoesNotAdoptMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $provider = 'mock';
+        $email = 'useroauth@localhost.test';
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $existingUserId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $project['$id'] . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => $provider,
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The provider vouching for the address does not stand in for the account's second factor
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'success' => 'http://localhost/v1/mock/tests/general/oauth2/success',
+            'failure' => 'http://localhost/v1/mock/tests/general/oauth2/failure',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('failure', $response['body']['result']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$existingUserId])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+    }
+
     public function testOAuthVerifiedEmailRevokesUnverifiedAccountCredentials(): void
     {
         // A fresh project keeps the fixed mock OAuth email away from parallel tests.
@@ -5687,6 +5757,73 @@ final class AccountCustomClientTest extends Scope
             'password' => $password,
         ]);
         $this->assertEquals(401, $login['headers']['status-code']);
+    }
+
+    public function testOAuthVerifiedEmailClaimsUnverifiedMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        // Someone registers the mock provider's address without proving it, then turns on MFA with a phone they do control
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'useroauth@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $squatterId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => 'mock',
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The address's real owner still claims the account; the squatter's MFA does not keep them out
+        $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock', ['x-appwrite-project' => $projectId]);
+        $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
+            'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+        ]));
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertEquals($squatterId, $account['body']['$id']);
+        $this->assertTrue($account['body']['emailVerification']);
+        $this->assertFalse($account['body']['mfa']);
     }
 
     public function testNativeAppIdIsNoWebHost(): void
@@ -9897,6 +10034,119 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals('general_bad_request', $response['body']['type']);
+    }
+
+    public function testCreateIdTokenSessionDoesNotAdoptMfaAccountByEmail(): void
+    {
+        $this->updateMockProvider(true);
+
+        $victim = $this->createFreshAccountWithSession();
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - a provider vouching for the address does not stand in for the account's second factor
+         */
+        $sub = 'idtoken-' . \uniqid('', true);
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertEquals('user_more_factors_required', $response['body']['type']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$victim['id']])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+
+        /**
+         * Test for SUCCESS - without MFA the verified address still adopts the account
+         */
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => false,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($victim['id'], $response['body']['userId']);
+    }
+
+    public function testCreateIdTokenSessionClaimsUnverifiedMfaAccount(): void
+    {
+        $this->updateMockProvider(true);
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Someone registers the victim's address without proving it, then turns on MFA with a phone they do control
+        $squatter = $this->createFreshAccountWithSession();
+
+        $phone = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $phone['headers']['status-code']);
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the address's real owner still claims the account; the squatter's MFA does not keep them out
+         */
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => 'idtoken-' . \uniqid('', true),
+                'email' => $squatter['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($squatter['id'], $response['body']['userId']);
+
+        $user = $this->client->call(Client::METHOD_GET, '/users/' . $squatter['id'], $serverHeaders);
+        $this->assertEquals(200, $user['headers']['status-code']);
+        $this->assertFalse($user['body']['mfa']);
+        $this->assertTrue($user['body']['emailVerification']);
     }
 
     public function testCreateIdTokenSessionRevokesUnverifiedAccountCredentials(): void

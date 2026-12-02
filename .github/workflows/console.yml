@@ -28,7 +28,7 @@ jobs:
       session: ${{ steps.session.outputs.session }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The diff needs every commit and tree but no file contents, and the
@@ -78,7 +78,7 @@ jobs:
         working-directory: apps/console
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # HEAD^1 is the base commit, whose type baseline this one must not exceed.
@@ -240,7 +240,7 @@ jobs:
         run: echo "hash=$(sha256sum /var/lib/dpkg/status | cut -c1-16)" >> "$GITHUB_OUTPUT"
 
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # The console builds and tests from its own directory alone.
@@ -344,7 +344,7 @@ jobs:
     steps:
       - name: Checkout repository
         if: ${{ always() && needs.changes.outputs.session != '' }}
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           filter: blob:none

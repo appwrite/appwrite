@@ -29,12 +29,15 @@ for library in $libraries; do
     echo "== $library" >&2
     [ -f "$tests/$library.php" ] || { echo "missing parity corpus $tests/$library.php" >&2; exit 1; }
     # database-validators has no package here: utopia-php/database's tests of the classes (and of
-    # Roles and Permissions, which build them) run from vendor/. System's CgroupMemoryTest replaces
-    # php_uname() and file_get_contents() with functions of the class's namespace, which only PHP
-    # code calls.
+    # Roles and Permissions, which build them) run from vendor/. emails-validators' classes are
+    # packages/emails' validators. System's CgroupMemoryTest replaces php_uname() and
+    # file_get_contents() with functions of the class's namespace, which only PHP code calls.
     case $library in
         database-validators) suite=$(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions) ;;
+        emails-validators) suite=packages/emails/tests/Validator ;;
         system) suite=packages/system/tests/SystemTest.php ;;
+        # Router's own tests, and Route's and Http's, which register and match routes through it.
+        http-router) suite=$(printf 'packages/http/tests/%sTest.php ' Router Route Http) ;;
         *) suite="packages/$library/tests" ;;
     esac
     # shellcheck disable=SC2086
@@ -64,12 +67,28 @@ for with in "" ${libraries:+"$all"}; do
     _APP_EXTENSION_LIBRARIES=$with php -d opcache.enable_cli=1 "$tests/opcache.php"
 done
 
+# Every declared type as reflection reads it (Rector and PHPStan read the classes this way):
+# ReflectionNamedType::getName() crashes on a type the engine cannot name.
+for with in "" ${libraries:+"$all"}; do
+    echo "== reflection (${with:-no switches})" >&2
+    _APP_EXTENSION_LIBRARIES=$with php -r '
+        foreach ((new ReflectionExtension("utopia"))->getClasses() as $class) {
+            foreach ($class->getMethods() as $method) {
+                $types = array_map(fn ($parameter) => $parameter->getType(), $method->getParameters());
+                $types[] = $method->getReturnType() ?? $method->getTentativeReturnType();
+                foreach (array_filter($types) as $type) {
+                    (string) $type !== "" || exit(1);
+                }
+            }
+        }'
+done
+
 # utopia.libraries (README, "Using it outside Appwrite"). Unset or empty, the extension registers
 # exactly the classes pinned in libraries.expected (_APP_EXTENSION_LIBRARIES switches the rest on);
 # set, only the libraries it names, whatever _APP_EXTENSION_LIBRARIES says.
 echo "== utopia.libraries" >&2
 gate="$tests/libraries.php"
-every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database-validators,system,database
+every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database-validators,emails-validators,system,http-router,database
 _APP_EXTENSION_LIBRARIES= php "$gate" > "$output/libraries.unset"
 diff "$tests/libraries.expected" "$output/libraries.unset" ||
     { echo "the default classes changed: update tests/libraries.expected" >&2; exit 1; }
@@ -121,11 +140,27 @@ _APP_EXTENSION_LIBRARIES=database-validators php "$gate" +'Utopia\Database\Valid
 _APP_EXTENSION_LIBRARIES=database-validators php -d utopia.libraries=database "$gate" \
     +'Utopia\Database\Id' -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\UID' > /dev/null
 _APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Database\Validator\Key' -'Utopia\Database\Validator\Label' -'Utopia\Database\Validator\UID' > /dev/null
+# emails-validators is off unless named, apart from emails, and brings validators (the base).
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=emails-validators "$gate" \
+    +'Utopia\Emails\Validator\Email' +'Utopia\Emails\Validator\EmailCorporate' +'Utopia\Emails\Validator\EmailDomain' \
+    +'Utopia\Emails\Validator\EmailLocal' +'Utopia\Emails\Validator\EmailNotDisposable' +'Utopia\Validator\Validator' \
+    +'Utopia\Validator\Text' -'Utopia\Emails\Email' -'Utopia\Domains\Domain' > /dev/null
+php -d utopia.libraries=emails-validators -r 'exit((new Utopia\Emails\Validator\Email())->isValid("a@example.com") ? 0 : 1);'
+_APP_EXTENSION_LIBRARIES=emails-validators php "$gate" +'Utopia\Emails\Validator\Email' +'Utopia\Emails\Email' > /dev/null
+_APP_EXTENSION_LIBRARIES=emails-validators php -d utopia.libraries=emails "$gate" \
+    +'Utopia\Emails\Email' -'Utopia\Emails\Validator\Email' -'Utopia\Emails\Validator\EmailLocal' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Emails\Validator\Email' -'Utopia\Emails\Validator\EmailCorporate' \
+    -'Utopia\Emails\Validator\EmailDomain' -'Utopia\Emails\Validator\EmailLocal' -'Utopia\Emails\Validator\EmailNotDisposable' > /dev/null
 # system is off unless named, and brings nothing.
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=system "$gate" +'Utopia\System\System' -'Utopia\Validator\Validator' -'Utopia\DSN\DSN' > /dev/null
 _APP_EXTENSION_LIBRARIES=system php "$gate" +'Utopia\System\System' +'Utopia\DSN\DSN' > /dev/null
 _APP_EXTENSION_LIBRARIES=system php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\System\System' > /dev/null
 _APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\System\System' > /dev/null
+# http-router is off unless named, and brings nothing.
+_APP_EXTENSION_LIBRARIES= php -d utopia.libraries=http-router "$gate" +'Utopia\Http\Router' -'Utopia\Validator\Validator' -'Utopia\System\System' > /dev/null
+_APP_EXTENSION_LIBRARIES=http-router php "$gate" +'Utopia\Http\Router' +'Utopia\DSN\DSN' > /dev/null
+_APP_EXTENSION_LIBRARIES=http-router php -d utopia.libraries=dsn "$gate" +'Utopia\DSN\DSN' -'Utopia\Http\Router' > /dev/null
+_APP_EXTENSION_LIBRARIES= php "$gate" -'Utopia\Http\Router' > /dev/null
 _APP_EXTENSION_LIBRARIES= php -d utopia.libraries=query "$gate" \
     +'Utopia\Query\NativeQuery' +'Utopia\Query\Builder\MySQL' -'Utopia\Validator\Validator' > /dev/null
 # An unknown name: a startup warning naming it, and the rest of the list still applies.

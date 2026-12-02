@@ -26,7 +26,7 @@ const APPWRITE_RING: OrbitNode[] = [
   { id: 'messaging', label: 'Messaging' },
   { id: 'domains', label: 'Domains' },
   { id: 'firewall', label: 'Firewall' },
-  { id: 'videos', label: 'Videos', soon: true },
+  { id: 'videos', label: 'Videos' },
 ]
 
 function nodeIcon(id: OrbitNode['id']): ProductIcon {

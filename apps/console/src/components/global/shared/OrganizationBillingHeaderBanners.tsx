@@ -8,6 +8,7 @@ import {
   useOrganizationBillingInvoicePresence,
 } from '@/lib/react-query/hooks/organizations'
 import { OrganizationBudgetLimitHeaderBanner } from '@/components/global/shared/OrganizationBudgetLimitHeaderBanner'
+import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
 import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/shared/OrganizationFailedInvoiceHeaderBanner'
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
@@ -47,14 +48,19 @@ export function OrganizationBillingHeaderBanners({
     showFailedInvoice &&
     isOrganizationBillingReadonlyStatus(organization?.status)
 
-  if (
-    !organizationId ||
-    (!showFailedInvoice &&
-      !showInvoiceAuthorization &&
-      !showBudgetLimit &&
-      !showPlanUsageLimit)
-  ) {
+  if (!organizationId) {
     return null
+  }
+
+  if (
+    !showFailedInvoice &&
+    !showInvoiceAuthorization &&
+    !showBudgetLimit &&
+    !showPlanUsageLimit
+  ) {
+    return (
+      <OrganizationCreditsExpiryHeaderBanner organizationId={organizationId} />
+    )
   }
 
   return (

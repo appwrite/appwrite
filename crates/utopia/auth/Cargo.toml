@@ -9,9 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
+# Pure-Rust HS256 JWT signing and verification, without RSA/P-256 or passkeys.
+jwt = ["dep:hmac", "dep:serde", "dep:serde_json", "dep:thiserror"]
 # Hashing, proofs, session stores, JWTs, OAuth2 values and passkeys as Rust values, for
 # Appwrite's Rust services. The PHP extension builds the checks alone.
-service = ["dep:rand", "dep:hex", "dep:hmac", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:openssl", "dep:p256", "dep:serde_json", "dep:thiserror"]
+service = ["jwt", "dep:rand", "dep:hex", "dep:indexmap", "dep:num-bigint", "dep:num-integer", "dep:p256", "dep:rsa"]
 
 [dependencies]
 rand = { workspace = true, optional = true }
@@ -20,8 +22,9 @@ hmac = { workspace = true, optional = true }
 indexmap = { workspace = true, optional = true }
 num-bigint = { workspace = true, optional = true }
 num-integer = { workspace = true, optional = true }
-openssl = { workspace = true, optional = true }
 p256 = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 # AES-256 for Firebase's modified scrypt (openssl_encrypt aes-256-ctr in PHP).

@@ -7,7 +7,7 @@ cover: /images/blog/introducing-appwrite-analytics/cover.avif
 timeToRead: 8
 author: damodar-lohani
 category: announcements
-featured: false
+featured: true
 callToAction: true
 faqs:
   - question: "What is Appwrite Analytics?"

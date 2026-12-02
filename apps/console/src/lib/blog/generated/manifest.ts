@@ -43,7 +43,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "architectures, security",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/how-we-made-account-less-appwrite-cloud-safe-to-run/cover.avif",
     "hasCover": true
   },
@@ -57,8 +57,8 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 6,
     "author": "chirag-aggarwal",
     "category": "announcements, ai",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-zero/cover.avif",
     "hasCover": true
   },
@@ -73,7 +73,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "tutorials, ai",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/take-a-claimed-appwrite-zero-project-to-production/cover.avif",
     "hasCover": true
   },
@@ -85,10 +85,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "date": "2026-12-01",
     "lastUpdated": "2026-12-01",
     "timeToRead": 6,
-    "author": "aditya-oberai",
+    "author": "shimon-newman",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
     "hasCover": true
   },
@@ -172,7 +172,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 8,
     "author": "damodar-lohani",
     "category": "announcements",
-    "featured": false,
+    "featured": true,
     "cover": "/images/blog/introducing-appwrite-analytics/cover.avif",
     "hasCover": true
   },

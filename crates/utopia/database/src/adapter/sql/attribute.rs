@@ -14,7 +14,7 @@ use php_std::pcre;
 use utopia_query::builder::Statement;
 use utopia_query::schema::{self as qs, ColumnType, Schema as _, Table};
 
-use super::pdo::ParamType;
+use super::exec::ParamType;
 use super::{Engine, Sql};
 use crate::adapter::{Adapter, SqlSchema};
 use crate::attribute::Attribute;
@@ -301,8 +301,7 @@ impl Sql {
         prepared.bind_value(1, string(self.table(&self.filter(collection))), ParamType::Str)?;
         let columns = async {
             self.execute(&mut prepared).await?;
-            let columns = prepared.statement.fetch_all_key_pair()?;
-            prepared.statement.close_cursor();
+            let columns = prepared.pairs()?;
             Ok::<_, Error>(columns)
         }
         .await
@@ -432,10 +431,9 @@ impl Sql {
             }
             let exceeds = async {
                 self.execute(&mut prepared).await?;
-                Ok::<_, Error>(prepared.statement.fetch_column(0)?.is_some())
+                Ok::<_, Error>(prepared.scalar(0)?.is_some())
             }
             .await;
-            prepared.statement.close_cursor();
             if exceeds? {
                 return Err(Error::truncate(format!(
                     "Attribute '{}' has values exceeding new size {size}",
@@ -470,7 +468,7 @@ impl Sql {
         match self.execute_statement(&sql, Event::AttributeDelete).await {
             Ok(done) => Ok(done),
             Err(e) if self.engine == Engine::Postgres => {
-                if e.kind() == Kind::Pdo && e.state() == Some("42703") && e.driver_code() == Some(7) {
+                if e.kind() == Kind::Driver && e.state() == Some("42703") {
                     return Ok(true);
                 }
                 Err(e)
