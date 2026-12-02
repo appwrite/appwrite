@@ -332,10 +332,11 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
     config.user(&dsn.user).password(&dsn.password).database(&dsn.database)
 }
 
-/// A pool of `size` connections to `dsn` (opened as they are needed), as
-/// `app/init/registers.php` builds a `database` pool: the engine's adapter over
-/// [`driver_config`], on the DSN's database. Waits up to 30 seconds for the server,
-/// then answers ahead what every connection answers alike ([`Pool::warm`]).
+/// A pool of `size` connections to `dsn`, as `app/init/registers.php` builds a
+/// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
+/// database. Waits up to 30 seconds for the server, answers ahead what every
+/// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
+/// ([`fill`]) before the server listens.
 async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Connections, BootError> {
     let config = driver_config(dsn, engine);
     let database = dsn.database.clone();
@@ -365,7 +366,34 @@ async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Conne
             Err(e) => return Err(e.into()),
         }
     }
+    let opened = fill(&pool).await;
+    tracing::info!(database = dsn.name, opened, size = pool.size(), "database pool opened");
     Ok(Connections { pool })
+}
+
+/// Opens every connection `pool` may hold, all at once, and leaves them
+/// idle; returns how many are idle. Opening a connection takes a few round
+/// trips (TCP, TLS, the handshake), and across regions each is tens of
+/// milliseconds: without this, the first requests on a new process pay them.
+/// A connection that fails to open is left for the first request that needs
+/// it, as before.
+async fn fill<T, A>(pool: &utopia_pools::Pool<T, A>) -> usize
+where
+    T: utopia_pools::Resource,
+    A: utopia_pools::Adapter<T>,
+{
+    let taken = futures_util::future::join_all((0..pool.size()).map(|_| pool.pop())).await;
+    let mut opened = 0;
+    for connection in taken {
+        match connection {
+            Ok(connection) => {
+                pool.reclaim(&connection);
+                opened += 1;
+            }
+            Err(e) => tracing::warn!(error = %e, pool = pool.name(), "could not open a pooled connection"),
+        }
+    }
+    opened
 }
 
 #[cfg(test)]
@@ -520,6 +548,65 @@ mod tests {
             e.to_string(),
             "_APP_CONNECTIONS_LOCKS uses 'none'; the Rust API supports redis and redis-multiplexing"
         );
+    }
+
+    /// A pool of `size` connections that counts how many it opens and fails
+    /// to open the ones `fails` picks (by their order).
+    fn counted(
+        size: usize,
+        fails: fn(usize) -> bool,
+    ) -> (utopia_pools::Pool<u64, utopia_pools::Channel<u64>>, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = attempts.clone();
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            "database_db_main",
+            size,
+            move || {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    utopia_async::sleep(Duration::from_millis(50)).await;
+                    if fails(n) { Err("refused") } else { Ok(n as u64) }
+                }
+            },
+            10.0,
+        )
+        .unwrap();
+        (pool, attempts)
+    }
+
+    /// `_APP_RUST_DB_POOL` connections are open and idle after boot, opened
+    /// together rather than one after another.
+    #[utopia_async::test]
+    async fn the_pool_opens_every_connection_at_boot() {
+        use utopia_pools::Adapter;
+        let (pool, attempts) = counted(8, |_| false);
+        let started = std::time::Instant::now();
+        assert_eq!(fill(&pool).await, 8);
+        assert!(started.elapsed() < Duration::from_millis(4 * 50), "opened one after another");
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 8);
+        assert!(pool.is_full());
+        assert_eq!(pool.adapter().count(), 8, "every connection idle");
+
+        // A request then takes an open connection; nothing more is opened.
+        let connection = pool.pop().await.unwrap();
+        pool.reclaim(&connection);
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 8);
+    }
+
+    /// A connection that fails to open at boot does not fail the boot: its
+    /// slot stays free and the first request that needs it opens it.
+    #[utopia_async::test]
+    async fn a_connection_that_fails_to_open_is_opened_later() {
+        use utopia_pools::Adapter;
+        let (pool, attempts) = counted(4, |n| n == 1);
+        assert_eq!(fill(&pool).await, 3);
+        assert_eq!(pool.adapter().count(), 3);
+        assert!(pool.is_full(), "the failed slot is free");
+        let taken: Vec<_> = futures_util::future::join_all((0..4).map(|_| pool.pop())).await;
+        assert!(taken.iter().all(Result::is_ok));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 5);
     }
 
     #[test]
