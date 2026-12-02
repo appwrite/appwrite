@@ -234,6 +234,8 @@ readonly class Submissions
     {
         $platform = Platform::from((string) $target->getAttribute('platform', ''));
 
+        (new Listings($this->dbForProject, $this->deviceForDistribution))->snapshot($release, $platform, $track);
+
         try {
             $submission = $this->dbForProject->createDocument('distributionSubmissions', new Document([
                 '$id' => Id::unique(),
@@ -408,7 +410,16 @@ readonly class Submissions
             return $this->committed($submission);
         }
 
-        $submission = $this->update($submission, ['external' => [...$external, 'releasing' => true]]);
+        $external = (new Listings($this->dbForProject, $this->deviceForDistribution))->sync($store, $submission, $release, $target, $artifact, $external);
+
+        if (Listings::isPending($external)) {
+            return $this->update($submission, [
+                'external' => $external,
+                'retryAt' => DateTime::addSeconds(new \DateTime(), (int) self::backoff(Listings::polls($external))),
+            ]);
+        }
+
+        $submission = $this->update($submission, ['external' => [...$this->external($submission), 'releasing' => true]]);
         $external = $store->release($this->stores->release($submission, $release, $target, $artifact), $external);
 
         return $this->advance($submission, Step::Released, [
