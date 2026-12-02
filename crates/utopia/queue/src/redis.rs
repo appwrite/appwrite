@@ -362,7 +362,7 @@ impl Redis {
                 }
             };
             let requeue = serde_json::to_vec(&Requeued {
-                pid: php_std::system::uniqid("", true),
+                pid: crate::id::uniqid(),
                 queue: &self.queue,
                 timestamp: now(),
                 payload,

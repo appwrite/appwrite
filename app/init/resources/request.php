@@ -1265,14 +1265,15 @@ return function (Container $context): void {
     $context->set('deviceForVideos', fn ($project, Telemetry $telemetry) => new Device\Telemetry($telemetry, getDevice(APP_STORAGE_VIDEOS . '/app-' . $project->getId())), ['project', 'telemetry']);
 
     // Where a route's cached response lives: [the cache for this key, what to read on its miss].
-    // Without a connection, or at the default 0 percent, every key stays on the filesystem.
-    // The hash keeps a key on one side, so raising the percentage moves keys gradually.
+    // Without a connection every key stays on the filesystem; with one, every key goes to the device
+    // by default. The hash keeps a key on one side, so raising the percentage from a lower value moves
+    // keys over gradually; a filesystem entry is copied to the device on its first miss there.
     $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => function (string $key) use ($project, $cacheClient): array {
         $root = APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId();
         $filesystem = new Cache(new Filesystem($root));
         $connection = System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '');
 
-        if ($connection === '' || \crc32($key) % 100 >= (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0')) {
+        if ($connection === '' || \crc32($key) % 100 >= (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100')) {
             return [$filesystem, null];
         }
 

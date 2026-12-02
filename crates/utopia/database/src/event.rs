@@ -106,6 +106,27 @@ backed_enum! {
 }
 
 impl Event {
+    /// Whether the statements this event labels only read: a database,
+    /// collection or document read, list, count, sum or aggregate, or a
+    /// permissions read. A read-only adapter ([`crate::Adapter::set_read_only`])
+    /// refuses every other statement.
+    ///
+    /// Rust only.
+    pub fn reads(self) -> bool {
+        matches!(
+            self,
+            Event::DatabaseList
+                | Event::CollectionList
+                | Event::CollectionRead
+                | Event::DocumentFind
+                | Event::DocumentAggregate
+                | Event::DocumentRead
+                | Event::DocumentCount
+                | Event::DocumentSum
+                | Event::PermissionsRead
+        )
+    }
+
     /// The PHP class of the typed event a hook receives for this case;
     /// `None` for [`Event::All`] and the permission cases, which reach no
     /// hook (`domain()`).

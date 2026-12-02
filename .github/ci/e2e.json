@@ -39,7 +39,9 @@
       ".dockerignore",
       "tests/compat/",
       "bin/compat",
-      "bin/compat-php"
+      "bin/compat-php",
+      "Dockerfile.rust",
+      "docker-compose.override.yml"
     ],
     "checks": [
       "crates/",
