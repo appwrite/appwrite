@@ -387,8 +387,8 @@ export const jaReviewsDictionary: Record<string, string> = {
     '上限を超えた追加クレジットは、予算の上限まで使用量とともに請求されます。',
   'Reviews stop when the included credits are used, so you are never billed for extra credits.':
     '含まれるクレジットを使い切るとレビューが停止するため、追加クレジットが請求されることはありません。',
-  'A normal review costs 50 credits. Answers to comments are free.':
-    '通常のレビューは 50 クレジットです。コメントへの回答は無料です。',
+  'A normal review costs 50 credits, and an answer to a question costs 1.':
+    '通常のレビューは 50 クレジット、質問への回答は 1 クレジットです。',
   'Manage budget': '予算を管理',
   'Upgrade for more credits': 'アップグレードしてクレジットを追加',
 
