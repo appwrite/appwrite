@@ -716,6 +716,64 @@ final class AbuseTest extends Scope
     }
 
     #[Group('abuseEnabled')]
+    public function testAbuseFiledTokenGuessesShareAccountBudget(): void
+    {
+        // An email token is filed under whatever userId its caller chose, and while the account's budget lasts any of
+        // its codes signs in under any of those IDs. Guesses under all of them share that budget; once it is spent,
+        // only the code filed under the ID counts, so the owner holding their latest code is never locked out.
+        $email = 'filed.' . \bin2hex(\random_bytes(8)) . '@example.com';
+        $user = $this->client->call(Client::METHOD_POST, '/users', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+        ]);
+        $this->assertSame(201, $user['headers']['status-code']);
+
+        $guest = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-forwarded-for' => '198.51.100.' . \random_int(1, 254),
+        ];
+        $codeOf = fn (array $mail): string => \substr($mail['text'], \strpos($mail['text'], 'Use OTP ') + \strlen('Use OTP '), 6);
+
+        $codes = [];
+        $aliases = [Id::unique(), Id::unique()];
+        foreach ($aliases as $alias) {
+            $token = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $guest, ['userId' => $alias, 'email' => $email]);
+            $this->assertSame(201, $token['headers']['status-code']);
+            $codes[] = $codeOf($this->getLastEmailByAddress($email, function (array $mail) use ($codes, $codeOf) {
+                $this->assertNotContains($codeOf($mail), $codes);
+            }));
+        }
+        $wrong = \in_array('000000', $codes, true) ? '111111' : '000000';
+
+        $this->startCountingInOneWindow(3600);
+        for ($i = 0; $i < 10; $i++) {
+            $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $guest, [
+                'userId' => $aliases[$i % 2],
+                'secret' => $wrong,
+            ]);
+            $this->assertSame(401, $response['headers']['status-code'], 'Guess ' . ($i + 1) . ' is within the account budget');
+        }
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $guest, [
+            'userId' => $aliases[1],
+            'secret' => $codes[0],
+        ]);
+        $this->assertSame(401, $response['headers']['status-code'], 'With the budget spent, a code counts only under the ID it was filed under');
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $guest, [
+            'userId' => $aliases[1],
+            'secret' => $codes[1],
+        ]);
+        $this->assertSame(201, $response['headers']['status-code'], 'Spending the budget does not lock out the owner holding their latest code');
+        $this->assertSame($user['body']['$id'], $response['body']['userId']);
+    }
+
+    #[Group('abuseEnabled')]
     public function testAbuseEmailSessionLimitPerProjectAccount(): void
     {
         $email = 'login.' . \bin2hex(\random_bytes(8)) . '@example.com';

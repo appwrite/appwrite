@@ -270,12 +270,14 @@ trait AccountBase
         $this->assertEquals(401, $response['headers']['status-code']);
         $this->assertEquals('user_invalid_token', $response['body']['type']);
 
+        // The email now has an account: the response must not reveal it, so it echoes the caller's userId
+        $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $alias,
             'email' => $otpEmail,
             'phrase' => true
         ]);
@@ -283,7 +285,8 @@ trait AccountBase
         $this->assertEquals($response['headers']['status-code'], 201);
         $this->assertNotEmpty($response['body']['phrase']);
         $this->assertEmpty($response['body']['secret']);
-        $this->assertEquals($userId, $response['body']['userId']);
+        $this->assertSame($alias, $response['body']['userId']);
+        $this->assertSame($alias, $response['body']['$id']);
 
         $phrase = $response['body']['phrase'];
 
@@ -295,6 +298,44 @@ trait AccountBase
         $this->assertEquals('OTP for ' . $this->getProject()['name'] . ' Login', $lastEmail['subject']);
         $this->assertStringContainsStringIgnoringCase('security phrase', $lastEmail['text']);
         $this->assertStringContainsStringIgnoringCase($phrase, $lastEmail['text']);
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ];
+        $codeOf = fn (array $email): string => \substr($email['text'], \strpos($email['text'], 'Use OTP ') + \strlen('Use OTP '), 6);
+
+        // The echoed userId signs in to the existing account
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
+            'userId' => $alias,
+            'secret' => $codeOf($lastEmail),
+        ]);
+
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($userId, $response['body']['userId']);
+
+        // A code sent before a resend still signs in under the userId the resend returned
+        $first = Id::unique();
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['userId' => $first, 'email' => $otpEmail]);
+        $this->assertSame(201, $response['headers']['status-code']);
+        // The lookup falls back to older mail when the newest has not arrived, so skip every code already seen
+        $seen = [$code, $codeOf($lastEmail)];
+        $firstCode = $codeOf($this->getLastEmailByAddress($otpEmail, function ($email) use ($seen, $codeOf) {
+            $this->assertNotContains($codeOf($email), $seen);
+        }));
+        $seen[] = $firstCode;
+
+        $second = Id::unique();
+        $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['userId' => $second, 'email' => $otpEmail]);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->getLastEmailByAddress($otpEmail, function ($email) use ($seen, $codeOf) {
+            $this->assertNotContains($codeOf($email), $seen);
+        });
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $second, 'secret' => $firstCode]);
+        $this->assertSame(201, $response['headers']['status-code']);
+        $this->assertSame($userId, $response['body']['userId']);
 
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',

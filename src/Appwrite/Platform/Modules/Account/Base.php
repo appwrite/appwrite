@@ -111,7 +111,7 @@ abstract class Base extends Action
         return [$owner, false];
     }
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes, callable $timelimit): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
@@ -133,12 +133,13 @@ abstract class Base extends Action
         /** @var User $userFromRequest */
         $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
 
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
-        }
+        $verifiedToken = $userFromRequest->isEmpty() ? false : ($userFromRequest->tokenVerify(null, $secret, $proofForToken)
+            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode));
 
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
+        // Email and phone tokens are filed under the userId their caller chose, which may not be the account's ID
+        if (!$verifiedToken) {
+            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization, $project, $timelimit);
+        }
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret

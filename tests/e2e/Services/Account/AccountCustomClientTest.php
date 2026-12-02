@@ -6095,13 +6095,14 @@ final class AccountCustomClientTest extends Scope
         $this->assertTrue($response['body']['emailVerification']);
         $this->assertFalse($response['body']['phoneVerification']);
 
-        // The phone's owner signs in by OTP
+        // The phone's owner signs in by OTP, and the response echoes the caller's userId rather than revealing the account's
+        $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', $headers, [
-            'userId' => Id::unique(),
+            'userId' => $alias,
             'phone' => $number,
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
-        $this->assertEquals($data['id'], $response['body']['userId']);
+        $this->assertSame($alias, $response['body']['userId']);
 
         $sms = $this->getLastRequestForProject(
             $projectId,
@@ -6120,10 +6121,11 @@ final class AccountCustomClientTest extends Scope
          * Test for SUCCESS
          */
         $response = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $headers, [
-            'userId' => $data['id'],
+            'userId' => $alias,
             'secret' => \explode(' ', $sms['data']['message'])[0],
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertSame($data['id'], $response['body']['userId']);
 
         $account = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
             'cookie' => 'a_session_' . $projectId . '=' . $response['cookies']['a_session_' . $projectId],
