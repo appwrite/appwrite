@@ -23,7 +23,7 @@ const ROW_ICON_CLASS: Record<OptionState, string> = {
   idle: 'text-muted-foreground',
   muted:
     'text-muted-foreground/80 group-hover:text-muted-foreground dark:text-muted-foreground/50 dark:group-hover:text-muted-foreground',
-  selected: 'text-[var(--brand-cta)]',
+  selected: 'text-foreground',
 }
 
 const ROW_LABEL_CLASS: Record<OptionState, string> = {
@@ -37,14 +37,13 @@ const CHIP_CLASS: Record<OptionState, string> = {
   idle: 'border-border text-foreground/80 hover:bg-muted/50 hover:text-foreground',
   muted:
     'border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground dark:text-muted-foreground/70 dark:hover:text-foreground',
-  selected:
-    'border-[color-mix(in_oklch,var(--brand-cta)_55%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_7%,transparent)] text-foreground',
+  selected: 'border-foreground/35 bg-muted/60 text-foreground',
 }
 
 /**
  * Single-choice list with hairline separators. Once a row is chosen it turns
- * full contrast, tints its icon with the brand color and shows a check, and
- * the others mute; it may expand to ask a follow-up question.
+ * full contrast and shows a check, in neutral colors, and the others mute;
+ * it may expand to ask a follow-up question.
  */
 export function OptionRows({
   options,
@@ -106,7 +105,7 @@ export function OptionRows({
               {inline}
               {selected ? (
                 <Check
-                  className="h-4 w-4 shrink-0 text-[var(--brand-cta)]"
+                  className="h-4 w-4 shrink-0 text-foreground"
                   aria-hidden
                 />
               ) : null}
@@ -159,7 +158,7 @@ export function OptionChips({
             )}
           >
             {selected ? (
-              <Check className="h-3.5 w-3.5 text-[var(--brand-cta)]" />
+              <Check className="h-3.5 w-3.5 text-foreground" />
             ) : (
               <Icon className="h-3.5 w-3.5 text-muted-foreground" />
             )}
