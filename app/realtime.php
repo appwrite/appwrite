@@ -1194,9 +1194,13 @@ $server->onOpen(function (int $connection, SwooleRequest $request) use ($server,
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        $realtimeViolation = $th instanceof AppwriteException && $th->getType() === AppwriteException::REALTIME_POLICY_VIOLATION;
-        if (($code === 0 || $code >= 500) && !$realtimeViolation && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
@@ -1428,8 +1432,13 @@ $server->onMessage(function (int $connection, string $message) use ($container, 
 
         $message = $th->getMessage();
 
-        // sanitize 0 && 5xx errors
-        if (($code === 0 || $code >= 500) && System::getEnv('_APP_ENV', 'production') !== 'development') {
+        // sanitize 0 && 5xx errors; realtime errors carry WebSocket close codes (1003, 1008, 1013) meant for the client
+        $realtimeError = $th instanceof AppwriteException && \in_array($th->getType(), [
+            AppwriteException::REALTIME_MESSAGE_FORMAT_INVALID,
+            AppwriteException::REALTIME_POLICY_VIOLATION,
+            AppwriteException::REALTIME_TOO_MANY_MESSAGES,
+        ], true);
+        if (($code === 0 || $code >= 500) && !$realtimeError && System::getEnv('_APP_ENV', 'production') !== 'development') {
             $message = 'Error: Server Error';
         }
 
