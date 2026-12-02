@@ -1774,12 +1774,17 @@ export function useCreateProject(teamId: string | null | undefined) {
       // right now (the overview prefetched at sign-in, before onboarding made
       // the first project) would come back without the new project. Fetch
       // those again too; the invalidation above covers the ones on screen.
-      for (const queryKey of [
-        ['projects', 'active', teamId],
-        ['projects', 'active', 'total', teamId],
-      ]) {
-        queryClient.refetchQueries({ queryKey, type: 'inactive' })
-      }
+      // Creation resolves once they land, so the overview never reads the
+      // old empty total and prompts for a first project. A failed refetch
+      // does not reject.
+      return Promise.all(
+        [
+          ['projects', 'active', teamId],
+          ['projects', 'active', 'total', teamId],
+        ].map((queryKey) =>
+          queryClient.refetchQueries({ queryKey, type: 'inactive' }),
+        ),
+      )
     },
   })
 }
