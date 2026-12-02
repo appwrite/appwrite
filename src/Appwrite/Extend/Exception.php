@@ -338,6 +338,7 @@ class Exception extends \Exception
     public const string TRANSFER_EXPIRED = 'transfer_expired';
     public const string TRANSFER_RECIPIENT_MISMATCH = 'transfer_recipient_mismatch';
     public const string TRANSFER_ALREADY_OWNED = 'transfer_already_owned';
+    public const string TRANSFER_ALREADY_ACCEPTED = 'transfer_already_accepted';
     public const string ACCOUNT_KEY_EXPIRED = 'account_key_expired';
 
     public const string PROJECT_SMTP_CONFIG_INVALID = 'project_smtp_config_invalid';

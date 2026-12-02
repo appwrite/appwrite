@@ -1241,6 +1241,11 @@ return [
         'description' => 'The resource already belongs to this recipient.',
         'code' => 400,
     ],
+    Exception::TRANSFER_ALREADY_ACCEPTED => [
+        'name' => Exception::TRANSFER_ALREADY_ACCEPTED,
+        'description' => 'This transfer has already been accepted and cannot be used again.',
+        'code' => 409,
+    ],
     Exception::PROJECT_ALREADY_EXISTS => [
         'name' => Exception::PROJECT_ALREADY_EXISTS,
         'description' => 'Project with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',

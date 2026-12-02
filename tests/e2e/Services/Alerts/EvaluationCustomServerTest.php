@@ -305,6 +305,22 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame(['firing' => 1, 'resolved' => 1], $this->teamNotifications($name));
         }, 60_000, 1_000);
         $this->assertCount(2, $this->pushes($device['token'], 'alert:' . $firing['alertId']));
+
+        // The resolution email replies to the firing one: both reference the alert, and the reply keeps the firing's subject.
+        $firingEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $resolvedEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $this->assertSame('Re: ' . $firingEmail['subject'], $resolvedEmail['subject']);
+        $this->assertStringContainsString('is no longer above', (string) $resolvedEmail['html']);
+        $reference = $this->threadReference($firing['alertId']);
+        $this->assertSame($reference, $firingEmail['headers']['references'] ?? null);
+        $this->assertArrayNotHasKey('in-reply-to', $firingEmail['headers']);
+        $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
+        $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+        $this->assertNotSame($firingEmail['messageId'], $resolvedEmail['messageId']);
         // Resolving updates the same notification, unread again, so the console offers no acknowledging it.
         $this->assertEventually(function () use ($name, $notification) {
             $bell = $this->bellNotifications($name);
@@ -559,7 +575,7 @@ final class EvaluationCustomServerTest extends Scope
         $this->waitForStatus($monitorId, 'ok');
 
         $this->getLastEmailByAddress($developer, function (array $email) use ($name) {
-            $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
         });
     }
 
@@ -666,10 +682,19 @@ final class EvaluationCustomServerTest extends Scope
         // The resolution goes to everyone the escalation reached.
         $this->setThreshold($monitorId, 1e15);
         $this->waitForStatus($monitorId, 'ok');
+        // Each step's firing and the resolution share the alert's thread, whichever step reached the member first.
+        $reference = $this->threadReference($firing['alertId']);
         foreach ([$this->getRoot()['email'], $developer, $named, $last] as $address) {
-            $this->getLastEmailByAddress($address, function (array $email) use ($name) {
-                $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $stepEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
             });
+            $this->assertSame($reference, $stepEmail['headers']['references'] ?? null);
+            $this->assertArrayNotHasKey('in-reply-to', $stepEmail['headers']);
+            $resolvedEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+            });
+            $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+            $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
         }
 
         $this->assertSame([], $this->emailSubjects($lateDeveloper, $name));
@@ -3015,6 +3040,16 @@ final class EvaluationCustomServerTest extends Scope
     }
 
     /**
+     * The message every email of the alert `$alertId` references, which mail clients thread them by.
+     */
+    private function threadReference(string $alertId): string
+    {
+        $address = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', 'team@localhost.test');
+
+        return '<alert.' . $alertId . '@' . \substr($address, (int) \strrpos($address, '@') + 1) . '>';
+    }
+
+    /**
      * How many firing and resolved notices of the monitor named `$name` the
      * organization's owner was sent, counted by email: the console keeps one
      * notification per alert, which each notice updates.
@@ -3027,7 +3062,7 @@ final class EvaluationCustomServerTest extends Scope
 
         return [
             'firing' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Firing] ' . $name . ' · '))),
-            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Resolved] ' . $name . ' · '))),
+            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, 'Re: [Firing] ' . $name . ' · '))),
         ];
     }
 

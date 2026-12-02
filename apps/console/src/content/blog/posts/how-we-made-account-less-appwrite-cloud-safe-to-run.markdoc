@@ -8,7 +8,7 @@ timeToRead: 4
 author: chirag-aggarwal
 category: architectures, security
 featured: false
-draft: true
+draft: false
 callToAction: true
 faqs:
   - question: "Are Appwrite Zero projects separate sandboxes or real Appwrite Cloud projects?"

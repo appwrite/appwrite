@@ -1,8 +1,9 @@
-//! Queue workers that share their queues with [utopia-php/queue].
+//! Queue workers and publishers that share their queues with [utopia-php/queue].
 //!
 //! [`Worker`] consumes a queue on NATS JetStream the way `Utopia\Queue\Broker\Nats` does, or on
 //! Redis the way `Utopia\Queue\Broker\Redis` does, so a Rust worker and PHP workers can take
-//! messages from the same queue at the same time.
+//! messages from the same queue at the same time. [`Publisher`] enqueues onto those queues what
+//! the PHP brokers enqueue, so a PHP worker cannot tell a Rust producer from a PHP one.
 //!
 //! On NATS JetStream:
 //!
@@ -27,34 +28,133 @@
 
 mod batch;
 mod consume;
+mod id;
 mod metrics;
 mod nats;
 mod provision;
+mod publish;
 mod redis;
 
+use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use async_nats::jetstream::{self, Context};
+use futures_util::FutureExt;
+use futures_util::future::{Fuse, FusedFuture};
 use futures_util::stream::BoxStream;
 use serde::Deserialize;
 use utopia_dsn::Dsn;
+
+/// How long [`Worker::run`] and [`Worker::run_batch`] pause after a broker pull fails before
+/// retrying. The client reconnects by itself; this keeps a dead server from spinning.
+pub(crate) const RETRY_WAIT: Duration = Duration::from_secs(1);
+
+/// Runs `step` repeatedly until `stop` completes, reporting each `Err` to `on_error` and pausing
+/// `wait` between failures (exiting immediately if `stop` completes during a failed run or the
+/// pause).
+pub(crate) async fn retry_until<S: Future>(
+    stop: S,
+    wait: Duration,
+    mut on_error: impl FnMut(Error),
+    mut step: impl AsyncFnMut(Pin<&mut Fuse<S>>) -> Result<()>,
+) {
+    let mut stop = std::pin::pin!(stop.fuse());
+    while !stop.is_terminated() {
+        match step(stop.as_mut()).await {
+            Ok(()) => break,
+            Err(error) => {
+                on_error(error);
+                if stop.is_terminated() {
+                    break;
+                }
+                tokio::select! {
+                    _ = stop.as_mut() => break,
+                    _ = tokio::time::sleep(wait) => {}
+                }
+            }
+        }
+    }
+}
+
+/// Installs the process shutdown signal handlers (`SIGTERM` on Unix and `SIGINT` / Ctrl-C) and
+/// returns a future that completes when either signal arrives.
+///
+/// Must be called inside a Tokio runtime. The `SIGTERM` handler is registered before this function
+/// returns so a signal sent right after startup is not missed; awaiting the returned future waits
+/// for the signal.
+#[cfg(feature = "signal")]
+pub fn shutdown() -> std::io::Result<impl Future<Output = ()>> {
+    #[cfg(unix)]
+    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    Ok(async move {
+        #[cfg(unix)]
+        tokio::select! {
+            _ = terminate.recv() => {}
+            _ = tokio::signal::ctrl_c() => {}
+        }
+        #[cfg(not(unix))]
+        let _ = tokio::signal::ctrl_c().await;
+    })
+}
 
 pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
 pub use crate::provision::Provision;
+pub use crate::publish::{Publisher, encode};
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum Error {
-    #[error("invalid queue DSN: {0}")]
     Dsn(String),
-    #[error("NATS: {0}")]
     Nats(async_nats::Error),
-    #[error("Redis: {0}")]
-    Redis(#[from] ::redis::RedisError),
+    Redis(::redis::RedisError),
+    /// A message that cannot be enqueued: no queue name, or a payload that is not an array.
+    Payload(String),
     /// The delivery is no longer this worker's: its claim was recovered while it ran.
-    #[error("the queue delivery is no longer owned by this worker")]
     Lost,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Dsn(message) => write!(f, "invalid queue DSN: {message}"),
+            Error::Nats(error) => write!(f, "NATS: {error}"),
+            Error::Redis(error) => write!(f, "Redis: {error}"),
+            Error::Payload(message) => f.write_str(message),
+            Error::Lost => f.write_str("the queue delivery is no longer owned by this worker"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            // Display already prints the wrapped error, so skip its immediate message and any
+            // source that repeats it (e.g. redis::RedisError's IO wrapper), returning the first
+            // deeper cause that adds new context.
+            Error::Nats(error) => distinct_source(&**error),
+            Error::Redis(error) => distinct_source(error),
+            Error::Dsn(_) | Error::Payload(_) | Error::Lost => None,
+        }
+    }
+}
+
+fn distinct_source<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a (dyn std::error::Error + 'static)> {
+    let message = error.to_string();
+    let mut source = error.source();
+    while let Some(inner) = source {
+        if inner.to_string() != message {
+            return Some(inner);
+        }
+        source = inner.source();
+    }
+    None
+}
+
+impl From<::redis::RedisError> for Error {
+    fn from(error: ::redis::RedisError) -> Self {
+        Error::Redis(error)
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -243,3 +343,146 @@ impl Worker {
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error as _;
+    use std::fmt;
+
+    use super::Error;
+
+    #[derive(Debug)]
+    struct Wrapped {
+        message: &'static str,
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    }
+
+    impl fmt::Display for Wrapped {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.message)
+        }
+    }
+
+    impl std::error::Error for Wrapped {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+        }
+    }
+
+    #[test]
+    fn nats_error_exposes_underlying_source_without_duplicating_outer_message() {
+        let root = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
+        let outer = Wrapped { message: "failed to connect", source: Some(Box::new(root)) };
+        let error = Error::Nats(Box::new(outer));
+
+        assert_eq!(error.to_string(), "NATS: failed to connect");
+        let source = error.source().expect("inner source should be exposed");
+        assert_eq!(source.to_string(), "connection refused");
+        assert!(source.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_does_not_repeat_its_message_as_source() {
+        let root = std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out");
+        let error = Error::from(::redis::RedisError::from(root));
+
+        assert_eq!(error.to_string(), "Redis: timed out");
+        assert!(error.source().is_none());
+    }
+
+    #[test]
+    fn redis_io_error_preserves_deeper_distinct_source() {
+        let leaf = Wrapped { message: "cert expired", source: None };
+        let outer = Wrapped { message: "tls failed", source: Some(Box::new(leaf)) };
+        let io = std::io::Error::other(outer);
+        let error = Error::from(::redis::RedisError::from(io));
+
+        assert_eq!(error.to_string(), "Redis: tls failed");
+        let source = error.source().expect("deeper distinct cause should be exposed");
+        assert_eq!(source.to_string(), "cert expired");
+        assert!(source.source().is_none());
+    }
+
+    #[tokio::test]
+    async fn retry_until_retries_errors_until_step_finishes() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        super::retry_until(
+            std::future::pending::<()>(),
+            std::time::Duration::from_millis(5),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                let attempt = attempts.fetch_add(1, Ordering::SeqCst);
+                if attempt < 2 { Err(Error::Dsn(format!("boom {attempt}"))) } else { Ok(()) }
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 3);
+        assert_eq!(errors, ["invalid queue DSN: boom 0", "invalid queue DSN: boom 1"]);
+    }
+
+    #[tokio::test]
+    async fn retry_until_stops_immediately_during_backoff_pause() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let _ = tx.send(());
+        });
+
+        super::retry_until(
+            async move {
+                let _ = rx.await;
+            },
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |_stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[tokio::test]
+    async fn retry_until_does_not_sleep_when_stop_fired_during_failed_step() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let attempts = AtomicUsize::new(0);
+        let mut errors = Vec::new();
+        let started = std::time::Instant::now();
+
+        super::retry_until(
+            std::future::ready(()),
+            std::time::Duration::from_secs(60),
+            |error| errors.push(error.to_string()),
+            async |stop| {
+                attempts.fetch_add(1, Ordering::SeqCst);
+                stop.await;
+                Err(Error::Lost)
+            },
+        )
+        .await;
+
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(errors.len(), 1);
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[cfg(feature = "signal")]
+    #[tokio::test]
+    async fn shutdown_installs_signal_handlers_inside_runtime() {
+        let _stop = super::shutdown().expect("shutdown signal handlers should install");
+    }
+}
