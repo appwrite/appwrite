@@ -69,9 +69,11 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
 
     let header_project = ctx.request.header_or_empty("x-appwrite-project").to_owned();
     let supplied_project = resources::project::resolve(ctx, &platform_db, &header_project).await?;
-    state.hooks.project(ctx).await?;
     // -- rule (the custom domain the request comes from) -------------------
     ctx.rule = hostnames::rule_domain(&state, &platform_db, &ctx.project, &ctx.request).await?;
+    // After the rule, which only reads the platform database: a refusal keeps the custom
+    // domain's CORS headers, as PHP's error hook resolves the rule for them.
+    state.hooks.project(ctx).await?;
     resources::mode::resolve(ctx, &supplied_project);
     admin_console::admin_console(ctx)?;
     request::formats(ctx);
