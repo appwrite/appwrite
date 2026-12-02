@@ -37,6 +37,7 @@ import {
   USER_PREFS_KEY_CLI_SHELL_SESSIONS_PREFIX,
   USER_PREFS_KEY_CLI_SHELL_SESSIONS_SIDEBAR_WIDTH_PX,
   USER_PREFS_KEY_COMMUNITY_SUPPORT,
+  USER_PREFS_KEY_ONBOARDING,
   USER_PREFS_KEY_CONNECT_PROJECT_TAB,
   USER_PREFS_KEY_CONSOLE_IMPERSONATION_RECENT,
   USER_PREFS_KEY_COVER_GENERATOR_COLUMNS_LAYOUT,
@@ -661,6 +662,14 @@ export const PREFS_CATALOG: readonly PrefsCatalogEntry[] = [
     scope: 'account',
     key: USER_PREFS_KEY_COMMUNITY_SUPPORT,
     description: 'Community support wizard state (JSON).',
+    category: 'Community',
+  },
+  {
+    id: 'onboarding',
+    scope: 'account',
+    key: USER_PREFS_KEY_ONBOARDING,
+    description:
+      'Onboarding flow after sign-up: progress, answers, and the project it set up (JSON).',
     category: 'Community',
   },
 

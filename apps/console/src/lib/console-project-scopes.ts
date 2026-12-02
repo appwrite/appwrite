@@ -22,6 +22,7 @@ import {
   Video,
   GitPullRequest,
   Package,
+  Sparkles,
 } from 'lucide-react'
 
 export function isCloudEnvironment(): boolean {
@@ -233,6 +234,9 @@ export function getScopeCategoryIcon(
   if (c.includes('analytics')) {
     return ANALYTICS_PRODUCT_ICON
   }
+  if (c === 'ai') {
+    return Sparkles
+  }
   const id = scopeId?.toLowerCase() ?? ''
   if (id) {
     if (/^(users|teams|sessions)\./.test(id)) return Users
@@ -265,6 +269,7 @@ export function getScopeCategoryIcon(
     if (/^advisor\./.test(id)) return ScanSearch
     if (/^proxy\./.test(id)) return Network
     if (/^analytics\./.test(id)) return ANALYTICS_PRODUCT_ICON
+    if (/^ai\./.test(id)) return Sparkles
     if (/^organization\./.test(id)) return Building2
     if (/^agent\./.test(id)) return Bot
   }

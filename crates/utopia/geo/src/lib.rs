@@ -245,7 +245,7 @@ impl Client {
 
     /// Resolves each distinct non-empty IP address once, serving hits from the cache and fetching
     /// misses concurrently.
-    pub async fn locate<'a>(&self, ips: impl IntoIterator<Item = &'a str>) -> HashMap<&'a str, Record> {
+    pub async fn locate<'a>(&self, ips: impl IntoIterator<Item = &'a str>) -> HashMap<String, Record> {
         let ips: HashSet<&str> = ips.into_iter().filter(|ip| !ip.is_empty()).collect();
         let mut located = HashMap::new();
         let mut missing = Vec::new();
@@ -253,7 +253,7 @@ impl Client {
             let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             for ip in ips {
                 match cache.get(ip) {
-                    Some(record) => drop(located.insert(ip, record.clone())),
+                    Some(record) => drop(located.insert(ip.to_string(), record.clone())),
                     None => missing.push(ip),
                 }
             }
@@ -272,10 +272,12 @@ impl Client {
             let mut cache = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             for (ip, record) in found {
                 cache.put(ip.to_string(), record.clone());
-                located.insert(ip, record);
+                located.insert(ip.to_string(), record);
             }
         } else {
-            located.extend(found);
+            for (ip, record) in found {
+                located.insert(ip.to_string(), record);
+            }
         }
         located
     }

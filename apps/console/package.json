@@ -61,7 +61,7 @@
     "benchmark:init-memory": "bun run scripts/benchmark-init-memory.ts"
   },
   "dependencies": {
-    "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@5ffed0b",
+    "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@35067b8f0497535992f152e6a3fc58c6f15ced7f",
     "@appwrite.io/specs": "github:appwrite/specs#753c42642c9386bf802a59fbc6f7baa54e7b5e3d",
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/sortable": "^10.0.0",
@@ -171,10 +171,11 @@
     "@tanstack/store": "^0.11.2",
     "dompurify": "^3.4.17",
     "sharp": "^0.35.5",
-    "glob": "^14.0.2",
+    "glob": "^14.0.6",
     "ip-address": "^10.7.4",
     "seroval": "^1.6.11",
-    "seroval-plugins": "^1.6.11"
+    "seroval-plugins": "^1.6.11",
+    "tar": "^8.0.2"
   },
   "pnpm": {
     "overrides": {
@@ -184,10 +185,11 @@
       "@tanstack/store": "^0.11.2",
       "dompurify": "^3.4.17",
       "sharp": "^0.35.5",
-      "glob": "^14.0.2",
+      "glob": "^14.0.6",
       "ip-address": "^10.7.4",
       "seroval": "^1.6.11",
-      "seroval-plugins": "^1.6.11"
+      "seroval-plugins": "^1.6.11",
+      "tar": "^8.0.2"
     }
   },
   "devDependencies": {
