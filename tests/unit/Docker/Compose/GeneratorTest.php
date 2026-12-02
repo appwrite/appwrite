@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Unit\Docker\Compose;
 
 use Appwrite\Docker\Compose\Generator;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class GeneratorTest extends TestCase
@@ -189,6 +190,35 @@ final class GeneratorTest extends TestCase
         $compose = $this->render();
 
         $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $compose['services']['orchestrator']['environment']);
+    }
+
+    /**
+     * @return \Iterator<string, array{array<string, mixed>}>
+     */
+    public static function installations(): \Iterator
+    {
+        yield 'postgresql combined' => [['database' => 'postgresql', 'topology' => 'combined']];
+        yield 'mariadb combined' => [['database' => 'mariadb', 'topology' => 'combined']];
+        yield 'mongodb combined' => [['database' => 'mongodb', 'topology' => 'combined']];
+        yield 'postgresql separate' => [['database' => 'postgresql', 'topology' => 'separate']];
+        yield 'local' => [['version' => 'local', 'hostPath' => '/tmp/appwrite']];
+    }
+
+    /**
+     * @param array<string, mixed> $params
+     */
+    #[DataProvider('installations')]
+    public function testLimitsOrchestratorToBuildsVolume(array $params): void
+    {
+        $compose = $this->render($params);
+
+        $allowed = \array_values(\array_filter(
+            $compose['services']['orchestrator']['environment'],
+            fn (string $variable): bool => \str_starts_with($variable, 'ALLOWED_VOLUMES='),
+        ));
+
+        $this->assertSame(['ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}'], $allowed, 'Job containers may only mount the builds volume');
+        $this->assertSame('appwrite-builds', $compose['volumes']['appwrite-builds']['name']);
     }
 
     /**
