@@ -1,7 +1,7 @@
 [package]
 name = "utopia-php-std"
 description = "PHP engine semantics (the value model, juggling and comparison, string, number, JSON, serialize, igbinary, sorting, filter and URL functions) for crates that must behave exactly like PHP."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -25,8 +25,6 @@ hashbrown.workspace = true
 indexmap.workspace = true
 md-5.workspace = true
 md2.workspace = true
-icu_normalizer.workspace = true
-icu_properties.workspace = true
 ripemd.workspace = true
 rustix.workspace = true
 # Shortest round-trip float digits (serialize_precision = -1).

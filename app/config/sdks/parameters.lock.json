@@ -34,11 +34,6 @@
         "account.createJWT": [
             "duration"
         ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
-        ],
         "account.createMFAAuthenticator": [
             "type"
         ],
@@ -902,6 +897,7 @@
             "transactionId"
         ],
         "videos.create": [
+            "videoId",
             "bucketId",
             "fileId",
             "name",
@@ -912,13 +908,8 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
-        ],
-        "videos.createRendition": [
-            "videoId",
-            "profileId",
-            "output"
         ],
         "videos.delete": [
             "videoId"
@@ -954,7 +945,7 @@
         "videos.getCmafStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getDashManifest": [
             "videoId"
@@ -975,7 +966,7 @@
         "videos.getStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getThumbnail": [
             "videoId",
@@ -984,7 +975,7 @@
             "height",
             "output"
         ],
-        "videos.getTimelines": [
+        "videos.getTimeline": [
             "videoId"
         ],
         "videos.list": [
@@ -1013,7 +1004,7 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
         ],
         "account.createDevice": [],
@@ -1061,11 +1052,6 @@
             "name"
         ],
         "account.createJWT": [
-            "duration"
-        ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
             "duration"
         ],
         "account.createMFAAuthenticator": [
@@ -3231,10 +3217,6 @@
             "expire",
             "description"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -3255,6 +3237,7 @@
             "description"
         ],
         "project.createVideoProfile": [
+            "profileId",
             "name",
             "videoBitRate",
             "audioBitRate",
@@ -3347,7 +3330,6 @@
         ],
         "project.listVideoProfiles": [
             "queries",
-            "codec",
             "total"
         ],
         "project.updateAndroidPlatform": [
@@ -3396,24 +3378,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -3998,6 +3962,10 @@
         ],
         "reviews.get": [
             "reviewId"
+        ],
+        "reviews.getSummary": [
+            "range",
+            "repositoryId"
         ],
         "reviews.list": [
             "queries",
@@ -5492,6 +5460,7 @@
             "transactionId"
         ],
         "videos.create": [
+            "videoId",
             "bucketId",
             "fileId",
             "name",
@@ -5502,7 +5471,7 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
         ],
         "videos.createRendition": [
@@ -5544,7 +5513,7 @@
         "videos.getCmafStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getDashManifest": [
             "videoId"
@@ -5565,7 +5534,7 @@
         "videos.getStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getThumbnail": [
             "videoId",
@@ -5574,7 +5543,7 @@
             "height",
             "output"
         ],
-        "videos.getTimelines": [
+        "videos.getTimeline": [
             "videoId"
         ],
         "videos.list": [
@@ -5603,7 +5572,7 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
         ],
         "webhooks.create": [
@@ -5689,11 +5658,6 @@
             "accessToken",
             "accessTokenExpiry",
             "name"
-        ],
-        "account.createLDAPSession": [
-            "username",
-            "password",
-            "duration"
         ],
         "account.createMFAAuthenticator": [
             "type"
@@ -7779,10 +7743,6 @@
             "scopes",
             "duration"
         ],
-        "project.createLDAPTest": [
-            "username",
-            "password"
-        ],
         "project.createLinuxPlatform": [
             "platformId",
             "name",
@@ -7803,6 +7763,7 @@
             "description"
         ],
         "project.createVideoProfile": [
+            "profileId",
             "name",
             "videoBitRate",
             "audioBitRate",
@@ -7895,7 +7856,6 @@
         ],
         "project.listVideoProfiles": [
             "queries",
-            "codec",
             "total"
         ],
         "project.updateAndroidPlatform": [
@@ -7944,24 +7904,6 @@
             "scopes",
             "expire",
             "description"
-        ],
-        "project.updateLDAP": [
-            "enabled",
-            "hosts",
-            "port",
-            "encryption",
-            "verification",
-            "certificate",
-            "timeout",
-            "baseDn",
-            "bindDn",
-            "bindPassword",
-            "userFilter",
-            "requiredGroupDn",
-            "idAttribute",
-            "emailAttribute",
-            "nameAttribute",
-            "phoneAttribute"
         ],
         "project.updateLabels": [
             "labels"
@@ -8516,6 +8458,10 @@
         ],
         "reviews.get": [
             "reviewId"
+        ],
+        "reviews.getSummary": [
+            "range",
+            "repositoryId"
         ],
         "reviews.list": [
             "queries",
@@ -9914,6 +9860,7 @@
             "transactionId"
         ],
         "videos.create": [
+            "videoId",
             "bucketId",
             "fileId",
             "name",
@@ -9924,7 +9871,7 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
         ],
         "videos.createRendition": [
@@ -9966,7 +9913,7 @@
         "videos.getCmafStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getDashManifest": [
             "videoId"
@@ -9987,7 +9934,7 @@
         "videos.getStreamManifest": [
             "videoId",
             "renditionId",
-            "streamId"
+            "streamIndex"
         ],
         "videos.getThumbnail": [
             "videoId",
@@ -9996,7 +9943,7 @@
             "height",
             "output"
         ],
-        "videos.getTimelines": [
+        "videos.getTimeline": [
             "videoId"
         ],
         "videos.list": [
@@ -10025,7 +9972,7 @@
             "bucketId",
             "fileId",
             "name",
-            "code",
+            "language",
             "default"
         ],
         "webhooks.create": [

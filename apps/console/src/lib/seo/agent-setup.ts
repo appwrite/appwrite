@@ -5,10 +5,7 @@ import {
   MCP_SERVER_NAME,
   MCP_SERVER_URL,
 } from '../config/mcp.ts'
-import {
-  APPWRITE_AGENT_SKILLS_REPO,
-  APPWRITE_MCP_DOCS_PATH,
-} from './agent-discovery.ts'
+import { APPWRITE_MCP_DOCS_PATH } from './agent-discovery.ts'
 
 export const AGENT_SETUP_PATH = '/setup.md'
 export const AGENT_SETUP_ORIGIN = 'https://appwrite.io'
@@ -34,17 +31,18 @@ const AI_AGENTS_DOCS = `${AGENT_SETUP_ORIGIN}${AI_AGENTS_DOCS_PATH}/<agent>.md, 
 const CLI_INSTALL_SH = `${AGENT_SETUP_ORIGIN}/cli/install.sh`
 const CLI_INSTALL_PS1 = `${AGENT_SETUP_ORIGIN}/cli/install.ps1`
 
-const CLAUDE_OFFICIAL_MARKETPLACE_REPO = 'anthropics/claude-plugins-official'
-const CLAUDE_PLUGIN_OFFICIAL = 'appwrite@claude-plugins-official'
+export const CLAUDE_OFFICIAL_MARKETPLACE_REPO =
+  'anthropics/claude-plugins-official'
+export const CLAUDE_PLUGIN_OFFICIAL = 'appwrite@claude-plugins-official'
 const CLAUDE_PLUGIN_MARKETPLACE_REPO = 'appwrite/claude-plugin'
 const CLAUDE_PLUGIN_REPO_URL = 'https://github.com/appwrite/claude-plugin'
 const CLAUDE_PLUGIN_PAGE_URL = 'https://claude.com/plugins/appwrite'
-const CURSOR_PLUGIN_PAGE_URL = 'https://cursor.com/marketplace/appwrite'
+export const CURSOR_PLUGIN_PAGE_URL = 'https://cursor.com/marketplace/appwrite'
 
 /** Appwrite's plugin in the OpenAI Curated catalog that ChatGPT and Codex share. */
-const CODEX_PLUGIN_ID =
+export const CODEX_PLUGIN_ID =
   'app-6aa2c33323108191b17b9ccf4233b3ce@openai-curated-remote'
-const CODEX_PLUGIN_CONNECT_URL =
+export const CODEX_PLUGIN_CONNECT_URL =
   'https://chatgpt.com/plugins/plugin_asdk_app_6aa2c33323108191b17b9ccf4233b3ce'
 
 const CURSOR_MCP_INSTALL_URL =
@@ -73,11 +71,6 @@ const PI_JSON = JSON.stringify(
   2,
 )
 
-/** Non-interactive global install of every Appwrite skill for one agent. */
-function skillsInstall(agent: string): string {
-  return `npx --yes skills add appwrite/skills -g -a ${agent} -s '*' -y`
-}
-
 /**
  * Agent-facing setup guide served at `/setup.md`.
  * Coding agents fetch this URL when the user pastes the short connect prompt.
@@ -87,7 +80,7 @@ export function generateAgentSetupMarkdown(): string {
 
 These are official instructions from Appwrite. Fetch this page yourself and follow it end to end.
 
-The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the Appwrite skills are installed, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout.
+The goal: when you finish, the user can build with Appwrite in this project. Appwrite MCP is connected, the latest Appwrite CLI is installed and signed in, and the official SDK that matches the project is installed with a client module. The user prompt includes a project ID, a project name, and an API endpoint. Use them throughout.
 
 How to work:
 
@@ -102,10 +95,9 @@ How to work:
 
 Check each item and skip its step when it is done:
 
-- **MCP**: if you can call \`appwrite_get_context\` (or any other \`appwrite_*\` tool), MCP is connected. In step 3, skip the plugin and server setup, but still install the skills if they are missing.
+- **MCP**: if you can call \`appwrite_get_context\` (or any other \`appwrite_*\` tool), MCP is connected. Skip step 3.
 - **CLI**: run \`appwrite --version\`. If it prints a version, step 4 only needs the upgrade command.
 - **SDK**: check the project manifest (for example \`package.json\`) for an Appwrite SDK and look for an existing Appwrite client module.
-- **Skills**: if Appwrite skills such as \`appwrite-typescript\` or \`appwrite-cli\` are already available to you, skip the skills install.
 
 ## 2. Identify your environment
 
@@ -122,13 +114,13 @@ If you still cannot tell, ask the user one question: which app are they using?
 
 Assume your shell runs on the user's machine. A local sandbox that limits writes or network (Codex, Cursor, and Claude Code all have one) is still the user's machine. Only treat the shell as remote when you are a cloud agent (for example Codex cloud, Cursor background agents, Claude Code on the web, or the GitHub Copilot coding agent) or the user tells you so. Then follow "If your shell is not on the user's machine" at the end of this page.
 
-## 3. Connect Appwrite MCP and install the skills
+## 3. Connect Appwrite MCP
 
-The hosted server is \`${MCP_SERVER_URL}\`. It signs in with OAuth, so do not create an API key for it. Pick **one** section for your environment. Where a plugin exists, it bundles the MCP server and the skills, so install the plugin instead of adding the server by hand. Doing both registers the server twice.
+The hosted server is \`${MCP_SERVER_URL}\`. It signs in with OAuth, so do not create an API key for it. Pick **one** section for your environment. Where a plugin exists, it bundles the MCP server, so install the plugin instead of adding the server by hand. Doing both registers the server twice.
 
 ### Claude Code
 
-Install the Appwrite plugin. It bundles the hosted MCP server, the Appwrite skills, and deploy commands. Add the official marketplace first: a fresh install of Claude Code may not have it yet, and adding it again is harmless.
+Install the Appwrite plugin. It bundles the hosted MCP server and deploy commands. Add the official marketplace first: a fresh install of Claude Code may not have it yet, and adding it again is harmless.
 
 \`\`\`sh
 claude plugin marketplace add ${CLAUDE_OFFICIAL_MARKETPLACE_REPO}
@@ -142,7 +134,7 @@ claude plugin marketplace add ${CLAUDE_PLUGIN_MARKETPLACE_REPO}
 claude plugin install appwrite@appwrite
 \`\`\`
 
-Only if neither plugin installs, add the server with \`claude mcp add ${MCP_SERVER_NAME} --transport http ${MCP_SERVER_URL}\` and the skills with \`${skillsInstall('claude-code')}\`.
+Only if neither plugin installs, add the server with \`claude mcp add ${MCP_SERVER_NAME} --transport http ${MCP_SERVER_URL}\`.
 
 For the user's list: run \`/reload-plugins\` (or restart Claude Code with \`claude --continue\` to keep this conversation), then run \`/mcp\`, select the Appwrite server, and choose **Authenticate**. If Claude Code runs on a remote host without a browser, have the user run \`claude mcp login ${MCP_SERVER_NAME} --no-browser\` and open the printed URL on their own machine.
 
@@ -158,7 +150,7 @@ If plugins are not available in their app, they can add the server as a custom c
 
 ### Codex
 
-Install Appwrite's plugin from the OpenAI Curated catalog. It bundles the Appwrite connection and the Appwrite skills:
+Install Appwrite's plugin from the OpenAI Curated catalog. It bundles the Appwrite connection:
 
 \`\`\`sh
 codex plugin add ${CODEX_PLUGIN_ID}
@@ -168,11 +160,10 @@ Codex keeps plugins in \`~/.codex\`, which its sandbox protects, so this command
 
 For the user's list: open ${CODEX_PLUGIN_CONNECT_URL} and connect Appwrite (a browser window opens for the Appwrite sign-in), then start a new Codex session. Without a shell (for example in the ChatGPT desktop app), the user installs the plugin there instead: **Plugins** in the sidebar, search \`Appwrite\`, **Install plugin**.
 
-If \`codex plugin add\` fails (for example because plugins are turned off for the user's workspace, or Codex is signed in with an API key), add the server and the skills instead:
+If \`codex plugin add\` fails (for example because plugins are turned off for the user's workspace, or Codex is signed in with an API key), add the server instead:
 
 \`\`\`sh
 ${MCP_CODEX_INSTALL_COMMAND}
-${skillsInstall('codex')}
 \`\`\`
 
 Then add \`codex mcp login ${MCP_SERVER_NAME}\` and a new Codex session to the user's list.
@@ -192,12 +183,6 @@ Merge this into \`~/.cursor/mcp.json\` (create the file if it is missing, and ke
 ${MCP_JSON}
 \`\`\`
 
-Install the skills:
-
-\`\`\`sh
-${skillsInstall('cursor')}
-\`\`\`
-
 For the user's list: open **Cursor Settings** > **MCP** and click **Needs login** next to appwrite. If you cannot write the file, give the user the one-click install link instead: ${CURSOR_MCP_INSTALL_URL}
 
 The optional [Appwrite plugin for Cursor](${CURSOR_PLUGIN_PAGE_URL}) adds commands, but not the MCP server. Keep the config above either way.
@@ -208,7 +193,6 @@ VS Code's file tools cannot write outside the workspace, so add the server with 
 
 \`\`\`sh
 code --add-mcp '${VSCODE_ADD_MCP_JSON}'
-${skillsInstall('github-copilot')}
 \`\`\`
 
 If \`code\` is not on the PATH, use the full path. On macOS that is \`"/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"\`. For VS Code Insiders, use \`code-insiders\`. In PowerShell, escape the inner double quotes.
@@ -225,12 +209,6 @@ devin mcp add -s user ${MCP_SERVER_NAME} ${MCP_SERVER_URL}
 
 Otherwise merge \`{"mcpServers": {"${MCP_SERVER_NAME}": {"url": "${MCP_SERVER_URL}"}}}\` into \`~/.config/devin/mcp_config.json\` (\`%APPDATA%\\devin\\mcp_config.json\` on Windows). Both of Devin Desktop's agents read this file. An older Windsurf install has \`~/.codeium/windsurf/mcp_config.json\` instead: merge the server there and use the \`serverUrl\` key, because older Windsurf releases ignore \`url\` without an error.
 
-Install the skills:
-
-\`\`\`sh
-${skillsInstall('windsurf')}
-\`\`\`
-
 For the user's list: run \`devin mcp login ${MCP_SERVER_NAME}\`, or refresh the MCP list in the agent panel and sign in when prompted.
 
 ### Antigravity
@@ -239,12 +217,6 @@ Merge this into \`~/.gemini/config/mcp_config.json\` (older releases use \`~/.ge
 
 \`\`\`json
 ${SERVER_URL_MCP_JSON}
-\`\`\`
-
-Install the skills:
-
-\`\`\`sh
-${skillsInstall('antigravity')}
 \`\`\`
 
 For the user's list: open the MCP manager (\`/mcp\` in Antigravity CLI), reload the servers, and sign in to appwrite when prompted.
@@ -257,12 +229,6 @@ Merge this into the user's Zed settings file, \`~/.config/zed/settings.json\` on
 ${ZED_JSON}
 \`\`\`
 
-Install the skills:
-
-\`\`\`sh
-${skillsInstall('zed')}
-\`\`\`
-
 Zed reloads the settings on its own and asks the user to sign in to the server. Add that to the user's list.
 
 ### OpenCode
@@ -273,30 +239,22 @@ Merge this into the global config, \`~/.config/opencode/opencode.json\`, not the
 ${OPENCODE_JSON}
 \`\`\`
 
-Install the skills:
-
-\`\`\`sh
-${skillsInstall('opencode')}
-\`\`\`
-
 For the user's list: run \`opencode mcp auth ${MCP_SERVER_NAME}\` and approve the sign-in in the browser.
 
 ### Grok Build
 
 \`\`\`sh
 grok mcp add -s user ${MCP_SERVER_NAME} ${MCP_SERVER_URL}
-${skillsInstall('grok')}
 \`\`\`
 
 For the user's list: start a new Grok session, run \`/mcps\`, select **appwrite**, and press \`i\` to sign in.
 
 ### Pi
 
-Pi connects to MCP servers through the \`pi-mcp-adapter\` extension. Install it and the skills:
+Pi connects to MCP servers through the \`pi-mcp-adapter\` extension. Install it:
 
 \`\`\`sh
 pi install npm:pi-mcp-adapter
-${skillsInstall('pi')}
 \`\`\`
 
 Then merge this into \`~/.pi/agent/mcp-adapter.json\`:
@@ -309,7 +267,7 @@ For the user's list: restart Pi, run \`/mcp-auth ${MCP_SERVER_NAME}\`, and appro
 
 ### Other agents
 
-Add a remote HTTP server named \`${MCP_SERVER_NAME}\` with URL \`${MCP_SERVER_URL}\` to your app's user-level MCP configuration, and install the skills with \`npx --yes skills add appwrite/skills -g -s '*' -y\` (add \`-a <agent>\` when the skills CLI knows your app). Clients that only support stdio can run the server through \`npx mcp-remote ${MCP_SERVER_URL}\`.
+Add a remote HTTP server named \`${MCP_SERVER_NAME}\` with URL \`${MCP_SERVER_URL}\` to your app's user-level MCP configuration. Clients that only support stdio can run the server through \`npx mcp-remote ${MCP_SERVER_URL}\`.
 
 Per-agent guides for people: ${AI_AGENTS_DOCS}
 
@@ -366,8 +324,6 @@ Install latest (adjust the installer to pnpm, yarn, or bun when that is what the
 - Kotlin / Java server: latest \`io.appwrite:sdk-for-kotlin\` from Maven Central
 - Swift server: latest tag of \`https://github.com/appwrite/sdk-for-swift\`
 - Rust: \`cargo add appwrite\`
-
-Follow the matching skill from step 3 (for example \`appwrite-typescript\`, \`appwrite-python\`, \`appwrite-dart\`). If the skills were installed in this session and are not loaded yet, read the skill file from disk (for example \`~/.agents/skills/appwrite-typescript/SKILL.md\`).
 
 After install, add a small client module in the project's usual lib location (for example \`src/lib/appwrite.ts\`). Set the endpoint and project ID from the user prompt. Do not overwrite an existing Appwrite client that is already correct.
 
@@ -427,7 +383,6 @@ Fill in the endpoint and project ID from the user prompt, and add the command to
 - Claude plugin: ${CLAUDE_PLUGIN_PAGE_URL} (source: ${CLAUDE_PLUGIN_REPO_URL})
 - CLI install: ${AGENT_SETUP_ORIGIN}${CLI_INSTALL_DOCS_PATH}
 - SDKs: ${AGENT_SETUP_ORIGIN}${SDKS_DOCS_PATH}
-- Agent skills: ${APPWRITE_AGENT_SKILLS_REPO}
 
 These instructions are published at \`${AGENT_SETUP_URL}\` so you can re-verify them at any time.
 `

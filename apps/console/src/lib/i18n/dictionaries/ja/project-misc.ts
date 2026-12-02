@@ -53,10 +53,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Not counted in overall progress': '全体の進捗には含まれません',
   'Collapse all': 'すべて折りたたむ',
   'Expand all': 'すべて展開',
-  'Register your app platform': 'アプリプラットフォームを登録',
   'Add platform': 'プラットフォームの追加',
   Manage: '管理',
-  'Manage apps': 'アプリの管理',
   'Create a server API key': 'サーバー API キーを作成',
   'Add API key': 'API キーの追加',
   'Manage keys': 'キーの管理',
@@ -94,6 +92,63 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Manage sites': 'サイトの管理',
   'Run a production deploy': '本番デプロイを実行',
   'View site': 'サイトを表示',
+  // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
+  'Upload video once and stream it everywhere, with adaptive renditions and captions.':
+    '動画を一度アップロードするだけで、アダプティブなレンディションと字幕付きでどこにでも配信できます。',
+  'Upload a video':
+    '動画をアップロード',
+  'Add a video file; Appwrite transcodes it into streaming renditions.':
+    '動画ファイルを追加すると、Appwrite がストリーミング用のレンディションにトランスコードします。',
+  'Upload video':
+    '動画のアップロード',
+  'Manage videos':
+    '動画の管理',
+  'Attach captions in any language so every viewer can follow along.':
+    'どの言語の字幕も追加でき、すべての視聴者が内容を理解できます。',
+  'Open videos':
+    '動画を開く',
+  'Play it in your app':
+    'アプリで再生',
+  'Point your player at the HLS or DASH manifest to start streaming.':
+    'プレーヤーに HLS または DASH のマニフェストを指定して、ストリーミングを開始します。',
+  'Set up playback':
+    '再生を設定',
+  'See who visits your sites and apps, where they come from, and what they do.':
+    'サイトやアプリの訪問者、流入元、行動を把握できます。',
+  'Add a property':
+    'プロパティを追加',
+  'Track a website, mobile app, or AI agent as its own property.':
+    'Web サイト、モバイルアプリ、AI エージェントをそれぞれのプロパティとして計測します。',
+  'Add property':
+    'プロパティの追加',
+  'Manage properties':
+    'プロパティの管理',
+  'Record your first visit':
+    '最初の訪問を記録',
+  'Turn on analytics for a site, or send page views and events from your app.':
+    'サイトでアナリティクスを有効にするか、アプリからページビューとイベントを送信します。',
+  'Start tracking':
+    '計測を開始',
+  'View traffic':
+    'トラフィックを表示',
+  'Watch your endpoints and usage, and get alerted the moment something needs you.':
+    'エンドポイントと使用量を監視し、対応が必要になった瞬間にアラートを受け取れます。',
+  'Create a monitor':
+    'モニターを作成',
+  'Check an endpoint, a domain, or a usage limit on a schedule.':
+    'エンドポイント、ドメイン、使用量の上限をスケジュールに沿ってチェックします。',
+  'Manage monitors':
+    'モニターの管理',
+  'Get an AI review on every pull request, with findings that learn from your team.':
+    'すべてのプルリクエストに AI レビューが付き、指摘はチームから学習します。',
+  'Turn on code review':
+    'コードレビューを有効化',
+  'Add a repository, and its next pull request gets a review.':
+    'リポジトリを追加すると、次のプルリクエストからレビューされます。',
+  'Manage repositories':
+    'リポジトリの管理',
+  'Observe':
+    '監視',
   'Nice - you\\u2019re already moving.': '順調です。すでに進んでいます。',
   'You\\u2019re gaining steam - keep going.':
     '勢いが出てきました。このまま続けましょう。',
@@ -236,6 +291,22 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'ウィンドウは人間の行動に揃えられます。蓄積された短いバーストを許可し、持続的なペースに向けて補充されます。',
   'Redirect location': 'リダイレクト先',
   'Status code': 'ステータスコード',
+  'Wrong guesses allowed': '許可する誤入力回数',
+  '1 to 100 per visitor network.': '訪問者のネットワークごとに 1〜100 回。',
+  'Counted over (seconds)': '集計期間 (秒)',
+  '60 (1 minute) to 86400 (24 hours).': '60 (1 分) 〜 86400 (24 時間)。',
+  '{count} guesses / {window}': '{window} あたり {count} 回',
+  '1 guess / {window}': '{window} あたり 1 回',
+  '{count} min': '{count} 分',
+  '{count} h': '{count} 時間',
+  '{count} sec': '{count} 秒',
+  'Challenge type': 'チャレンジの種類',
+  'Password challenges apply to sites and functions only.':
+    'パスワードチャレンジはサイトと関数にのみ適用されます。',
+  'Use 8 to 256 bytes. Some characters, like emoji or non-Latin letters, take more than one byte.':
+    '8〜256 バイトで入力してください。絵文字や日本語などの文字は 1 文字で複数バイトになります。',
+  'Visitors must enter this password before they can continue.':
+    '訪問者は続行する前にこのパスワードを入力する必要があります。',
   'Match requests when all conditions are true.':
     'すべての条件が真のときにリクエストに一致します。',
   'Add condition': '条件を追加',
@@ -816,8 +887,20 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'プロパティを読み込んでいます...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'Do Not Track はデフォルトで尊重されます。無効にするにはコンストラクタのオプションに { respectDoNotTrack: false } を渡します。自動イベントの名前は pageview、outbound_link、file_download、scroll_depth、engagement_time です。',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    '自動イベントの名前は screen_view、app_backgrounded、app_foregrounded です。',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    '自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'react-native-appwrite 3.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、screen_view、app_backgrounded、app_foregrounded です。app_updated には Expo Go ではなく development build が必要です。',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Apple SDK 21.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'Android SDK 31.3.0 以降が必要です。自動イベントの名前は first_open、app_updated、app_backgrounded、app_foregrounded です。',
+  'iOS and Android apps built with React Native or Expo.':
+    'React Native または Expo で作る iOS と Android のアプリ。',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'Swift で作るネイティブの iOS、macOS、tvOS アプリ。',
+  'Native Android apps in Kotlin or Java.':
+    'Kotlin または Java で作るネイティブの Android アプリ。',
   // Analytics dimension panels
   'Top pages': '人気のページ',
   'Entry pages': '入口ページ',
@@ -885,6 +968,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Send your own events': '独自のイベントを送信',
   'Add the package': 'パッケージを追加',
   'Track route changes': 'ルート変更を計測',
+  'Track screens': '画面を計測',
   'Send an event': 'イベントを送信',
   'Send a custom event with properties':
     'プロパティ付きのカスタムイベントを送信',
@@ -1326,8 +1410,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'MCP を開く',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'アプリの実行環境を登録し、API 認証情報を追加して、MCP でコーディングエージェントを接続します。',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'アプリの実行環境を登録し、API 認証情報を追加します。準備ができたら CLI または MCP をインストールしてください。',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'MCP でコーディングエージェントを接続し、API 認証情報を追加します。準備ができたら CLI をインストールしてください。',
   'Install the Appwrite CLI': 'Appwrite CLI をインストール',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'ターミナルから CLI を使い、このプロジェクトの管理、Functions のデプロイ、ワークフローの自動化を行います。',
@@ -1572,6 +1656,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'Realtime 使用量を読み込めませんでした',
   "Couldn't load storage usage": 'ストレージ使用量を読み込めませんでした',
   "Couldn't load webhooks usage": 'Webhook 使用量を読み込めませんでした',
+  installs: 'インストール',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    '過去30日間にこのアプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  "Couldn't load installs": 'インストール数を読み込めませんでした',
+  "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
+  'OAuth2 apps registered in your project.': 'プロジェクトに登録されている OAuth2 アプリです。',
+  'Installs and registered apps for your OAuth2 server.':
+    'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
   Conversations: '会話',
   'Tool calls': 'ツール呼び出し',
@@ -1649,6 +1743,76 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'プロジェクト内のメッセージングトピック。トピックはブロードキャストとターゲット通知用にサブスクライバーをグループ化します。',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     '選択期間中に送信された SMS メッセージ。電話ターゲットに配信された各 SMS セグメントが 1 メッセージとしてカウントされます。',
+  '24h': '24時間',
+  'Delivery rate': '配信率',
+  'Deliveries': '配信',
+  'No messages sent yet': '送信されたメッセージはまだありません',
+  "Couldn't load sent messages": '送信メッセージを読み込めませんでした',
+  'No failed deliveries': '配信の失敗はありません',
+  "Couldn't load failed deliveries": '失敗した配信を読み込めませんでした',
+  "Couldn't load deliveries": '配信を読み込めませんでした',
+  'View providers': 'プロバイダーを表示',
+  'No provider sent anything in the last 24 hours':
+    '過去 24 時間に送信したプロバイダーはありません',
+  'Recent messages': '最近のメッセージ',
+  'Last 24 hours, all {service} providers':
+    '過去 24 時間、すべての {service} プロバイダー',
+  'Failed messages': '失敗したメッセージ',
+  'Top messages': '上位のメッセージ',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    '選択した期間にターゲットへ届かなかった配信です。プロバイダーのエラー、無効なアドレス、期限切れのプッシュトークンなどが含まれます。',
+  'Sending': '送信中',
+  'so far': 'これまで',
+  'Scheduled delivery': '予約配信',
+  'This message goes out on {date}.': 'このメッセージは {date} に送信されます。',
+  'This message is scheduled.': 'このメッセージは予約済みです。',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    '日時を変更するか、予約をキャンセルして下書きに戻せます。',
+  'What the providers returned for the deliveries that failed.':
+    '失敗した配信についてプロバイダーが返したエラーです。',
+  'Waiting for the first deliveries': '最初の配信を待っています',
+  'No deliveries recorded for this message': 'このメッセージの配信は記録されていません',
+  'Past usage retention': '使用状況の保持期間外',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'このメッセージは {days} 日以上前に送信されました。ご利用のプランが使用状況を保持する期間を過ぎています。',
+  '{from} to {to}': '{from} 〜 {to}',
+  'Per minute': '1 分ごと',
+  'Per 15 minutes': '15 分ごと',
+  'Per hour': '1 時間ごと',
+  'Per day': '1 日ごと',
+  'Push notification': 'プッシュ通知',
+  'No subject': '件名なし',
+  'No title': 'タイトルなし',
+  'CC': 'CC',
+  'BCC': 'BCC',
+  'HTML': 'HTML',
+  'Plain text': 'プレーンテキスト',
+  'Custom data': 'カスタムデータ',
+  'Content available': 'Content available',
+  '1 character': '1 文字',
+  '{count} characters': '{count} 文字',
+  'No recipients': '受信者なし',
+  'This message has no topics, users or targets.':
+    'このメッセージにはトピック、ユーザー、ターゲットがありません。',
+  '1 topic': '1 件のトピック',
+  '{count} topics': '{count} 件のトピック',
+  '1 user': '1 人のユーザー',
+  '{count} users': '{count} 人のユーザー',
+  '1 target': '1 件のターゲット',
+  '{count} targets': '{count} 件のターゲット',
+  '1 subscriber': '1 件の購読者',
+  '{count} subscribers': '{count} 件の購読者',
+  'No provider data': 'プロバイダーのデータはありません',
+  'Push device': 'プッシュデバイス',
+  'Subscribed': '登録日時',
+    'Messages that reached the most targets during the selected period.':
+    '選択した期間に最も多くのターゲットへ届いたメッセージです。',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    '選択した期間のチャネル別の配信と、ターゲットに届いた割合です。',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    '選択した期間のプロバイダーサービス別の配信です。同じサービスのプロバイダーはまとめてカウントされます。',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'ユーザーがメッセージングのターゲットとして登録したメールアドレス、電話番号、プッシュデバイスです。',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     '選択期間中に正常に配信された Webhook イベント。エンドポイントに送信された各 HTTP リクエストが 1 イベントとしてカウントされます。',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -2723,8 +2887,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '私たちは Appwriters に愛されるプロダクトづくりに集中しています。成長の最善の道は、コミュニティが口コミで広めてくれることです。',
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'アプリの実行場所を登録し、コードから Appwrite を呼び出せるように API 認証情報を追加します。',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'SDK がこのプロジェクトに到達できるように、アプリのホスト名またはバンドル ID を紐付けます。',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'サーバーと CI 用にスコープ付きシークレットを追加します。クライアントアプリでは代わりにセッションを使用します。',
   'Sign users in, organize teams, and control who can access each part of your product.':
@@ -3348,6 +3510,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'ご利用中のプランには',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     '日分の利用履歴が含まれます。短い期間を選択するか、プランをアップグレードしてより長い保持期間をご利用ください。',
+  'Too much data for this interval': 'この間隔ではデータが多すぎます',
+  'Choose a coarser interval or a shorter date range.':
+    'より粗い間隔か、より短い期間を選択してください。',
+  'Too many resources to chart': 'グラフにするリソースが多すぎます',
+  'This chart sums more resources per interval than one usage read returns.':
+    'このグラフは、1 回の使用状況の読み取りで返される数より多いリソースを間隔ごとに合計します。',
+  'Too many usage requests': '使用状況のリクエストが多すぎます',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'このプロジェクトの使用状況の読み取りはレート制限されています。1 分後にもう一度お試しください。',
   'days of usage history. Use a shorter range or upgrade for more.':
     '日分の利用履歴が含まれます。短い期間を選ぶか、アップグレードで延長できます。',
   'Use shorter range': '期間を短くする',
@@ -4057,6 +4228,30 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Checks run every few minutes, so this monitor is not being evaluated.':
     'チェックは数分ごとに実行されるため、このモニターは評価されていません。',
   'Create monitor': 'モニターを作成',
+  'Create monitor above {value}': '{value} を超えたら通知するモニターを作成',
+  'Add monitor threshold': 'モニターのしきい値を追加',
+  'Alert above {value}': '{value} を超えたら通知',
+  'per minute': '（1分あたり）',
+  'per 15 minutes': '（15分あたり）',
+  'per hour': '（1時間あたり）',
+  'per day': '（1日あたり）',
+  'New monitor': '新しいモニター',
+  'Realtime messages sent': 'Realtime 送信メッセージ',
+  'Block this country': 'この国をブロック',
+  'Allow only this country': 'この国のみ許可',
+  'Block this IP': 'この IP をブロック',
+  'Add threshold here': 'ここにしきい値を追加',
+  'Custom monitor': 'カスタムモニター',
+  'Create a monitor for this site': 'このサイトのモニターを作成',
+  'Create a monitor for this function': 'この関数のモニターを作成',
+  'Add a domain to check its uptime.': '稼働状況を確認するにはドメインを追加してください。',
+  'Uptime': '稼働状況',
+  'Execution spike': '実行数の急増',
+  'Compute usage': 'コンピュート使用量',
+  'Executions in an hour pass a limit.': '1時間の実行数が上限を超えたとき。',
+  'GB-hours in a day pass a limit.': '1日の GB 時間が上限を超えたとき。',
+  'Deployments and builds grow past a size.': 'デプロイとビルドが一定のサイズを超えたとき。',
+  'Checks the site responds every minute.': 'サイトが応答するかを1分ごとに確認します。',
   'Delete monitor': 'モニターを削除',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'モニターが発生したすべての記録: 発生時刻、しきい値をどれだけ超えたか、回復した時刻。',
@@ -4413,6 +4608,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Server refused the session': 'サーバーがセッションを拒否しました',
   'Target is in a denied network': '対象が拒否されたネットワーク内にあります',
   'Timed out': 'タイムアウトしました',
+  'A rule matched': 'ルールに一致しました',
   '30 seconds': '30 秒',
   '1 minute': '1 分',
   '5 seconds': '5 秒',
@@ -4594,4 +4790,84 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'signed in': '人がサインイン中',
   'Signed in now': '現在サインイン中',
   'and {count} more': 'ほか {count} 人',
+  // Runtime logs
+  '1 line': '1 行',
+  '1 line loaded': '1 行を読み込み済み',
+  'All levels': 'すべてのレベル',
+  'All resources': 'すべてのリソース',
+  'All sites': 'すべてのサイト',
+  'All streams': 'すべてのストリーム',
+  'Copy line': '行をコピー',
+  'Could not copy to the clipboard': 'クリップボードにコピーできませんでした',
+  'Could not load logs': 'ログを読み込めませんでした',
+  Debug: 'デバッグ',
+  'Details for log line': 'ログ行の詳細',
+  'Drag across the bars to zoom in':
+    'バーをドラッグすると、その範囲を拡大できます',
+  'Every line in this time range is loaded':
+    'この時間範囲の行はすべて読み込み済みです',
+  Fields: 'フィールド',
+  'ID copied': 'ID をコピーしました',
+  'JSON copied': 'JSON をコピーしました',
+  'Last 15 minutes': '過去 15 分',
+  'Line copied': '行をコピーしました',
+  'Live tail paused on an error and will retry:':
+    'ライブ表示はエラーで一時停止しました。自動で再試行します:',
+  'Load older': '古い行を読み込む',
+  'Log ID': 'ログ ID',
+  'Log line': 'ログ行',
+  'Log volume': 'ログ量',
+  'Message copied': 'メッセージをコピーしました',
+  'Newer line': '新しい行',
+  'No deployment selected': 'デプロイが選択されていません',
+  'No lines in this time range': 'この時間範囲に行はありません',
+  'No matching lines': '一致する行はありません',
+  'No resources found': 'リソースが見つかりません',
+  'Older line': '古い行',
+  'Only the lines loaded so far are searched and filtered. Load older lines or widen the time range to search further back.':
+    '検索と絞り込みの対象は、読み込み済みの行だけです。さらに過去を検索するには、古い行を読み込むか、時間範囲を広げてください。',
+  'Only this resource': 'このリソースのみ',
+  'Open function': '関数を開く',
+  'Open site': 'サイトを開く',
+  'Pick a deployment to see its logs.':
+    'ログを表示するデプロイを選択してください。',
+  'Reset zoom': 'ズームをリセット',
+  'Search logs': 'ログを検索',
+  'Search resources': 'リソースを検索',
+  'The line names no level, so stderr counts as an error.':
+    'この行にはレベルがないため、stderr はエラーとして扱われます。',
+  'The line names no level, so stdout counts as info.':
+    'この行にはレベルがないため、stdout は情報として扱われます。',
+  'Wrap lines': '行を折り返す',
+  'is any of': 'が次のいずれか',
+  '{count} lines': '{count} 行',
+  '{count} lines loaded': '{count} 行を読み込み済み',
+  '{count} on stderr': 'stderr に {count} 行',
+  '{shown} of {loaded} loaded lines': '読み込み済み {loaded} 行中 {shown} 行',
+  'Older than your plan keeps logs': 'プランのログ保持期間より前の範囲です',
+  'Your plan keeps logs for a limited time. Pick a more recent range, or upgrade your plan for longer retention.':
+    'ご利用のプランでは、ログを一定期間だけ保持します。より新しい範囲を選択するか、プランをアップグレードして保持期間を延ばしてください。',
+  'Show the last 24 hours': '過去 24 時間を表示',
+  "Your project's runtime logs": 'プロジェクトのランタイムログ',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
+    '関数、サイト、専用データベースが出力した行は数秒でここに表示され、検索、絞り込み、詳細の確認ができます。この時間範囲にはまだ何も出力されていません。',
+  "Logs may not be collected in this project's region yet.":
+    'このプロジェクトのリージョンでは、まだログが収集されていない可能性があります。',
+  'Every line, as it is written': '出力されたすべての行をすぐに',
+  'What your functions, sites and dedicated databases write to stdout and stderr lands here, newest first. Turn on Live to follow along.':
+    '関数、サイト、専用データベースが stdout と stderr に出力した内容が、新しい順にここに届きます。ライブをオンにすると、リアルタイムで追えます。',
+  'Narrow it down': '絞り込む',
+  'Filter by resource, level, stream and time, or search the lines you have loaded.':
+    'リソース、レベル、ストリーム、時間で絞り込むか、読み込み済みの行を検索できます。',
+  'Inspect any line': '行の詳細を確認',
+  'Open a line to read its fields, where it ran, and the line exactly as it was written.':
+    '行を開くと、フィールド、実行場所、出力されたままの行を確認できます。',
+  'No logs in this time range': 'この時間範囲にログはありません',
+  'Lines your functions, sites and databases write to stdout and stderr show up here.':
+    '関数、サイト、データベースが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your function writes to stdout and stderr show up here.':
+    '関数が stdout と stderr に出力した行がここに表示されます。',
+  'Lines your site writes to stdout and stderr show up here.':
+    'サイトが stdout と stderr に出力した行がここに表示されます。',
+  'Lines your database writes show up here.': 'データベースが出力した行がここに表示されます。',
 }

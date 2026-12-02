@@ -115,39 +115,27 @@ class Platform
         return self::$names[$scheme] ?? '';
     }
 
+    /**
+     * The hostnames the platforms trust: each web platform's hostname. Native platforms' app IDs
+     * (an Android package, an Apple bundle ID, a Windows or Linux app ID) are left out: read as a
+     * DNS name, an app ID such as com.acme.app is a public domain anyone may register, so an http(s)
+     * origin or redirect on it proves nothing about the app. Native clients send their app ID on
+     * their own scheme instead (`appwrite-android://com.acme.app`), which getSchemes() allows.
+     *
+     * @return array<string>
+     */
     public static function getHostnames(array $platforms): array
     {
         $hostnames = [];
         foreach ($platforms as $platform) {
             $type = strtolower($platform['type'] ?? self::TYPE_UNKNOWN);
             $hostname = strtolower($platform['hostname'] ?? '');
-            $key = strtolower($platform['key'] ?? '');
-
             switch ($type) {
                 case 'flutter-web':
                 case 'unity':
                 case self::TYPE_WEB:
                     if (!empty($hostname)) {
                         $hostnames[] = $hostname;
-                    }
-                    break;
-                case 'flutter-android':
-                case 'react-native-android':
-                case self::TYPE_ANDROID:
-                case 'flutter-windows':
-                case self::TYPE_WINDOWS:
-                case 'flutter-linux':
-                case self::TYPE_LINUX:
-                case 'flutter-ios':
-                case 'flutter-macos':
-                case 'apple-ios':
-                case 'apple-macos':
-                case 'apple-watchos':
-                case 'apple-tvos':
-                case 'react-native-ios':
-                case self::TYPE_APPLE:
-                    if (!empty($key)) {
-                        $hostnames[] = $key;
                     }
                     break;
                 default:

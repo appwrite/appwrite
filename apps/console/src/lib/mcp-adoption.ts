@@ -44,8 +44,11 @@ export function getMcpTryItPrompts(projectName: string): string[] {
 /** `/setup.md` on the host serving this console, so each environment hands out its own guide. */
 export function getAgentSetupUrl(origin?: string): string {
   const resolvedOrigin =
-    origin ?? (typeof window !== 'undefined' ? window.location.origin : undefined)
-  return resolvedOrigin ? `${resolvedOrigin}${AGENT_SETUP_PATH}` : AGENT_SETUP_URL
+    origin ??
+    (typeof window !== 'undefined' ? window.location.origin : undefined)
+  return resolvedOrigin
+    ? `${resolvedOrigin}${AGENT_SETUP_PATH}`
+    : AGENT_SETUP_URL
 }
 
 /** Short handoff so a coding agent fetches public setup instructions (and we can track that fetch). */
@@ -57,7 +60,7 @@ export function buildConnectMcpPrompt(options: {
 }): string {
   const { projectId, projectName, endpoint, origin } = options
   const lines: string[] = [
-    `Install Appwrite MCP, the Appwrite skills, the latest CLI, and the matching official SDK by following ${getAgentSetupUrl(origin)}`,
+    `Install Appwrite MCP, the latest CLI, and the matching official SDK by following ${getAgentSetupUrl(origin)}`,
     '',
     `- Project ID: \`${projectId}\``,
     `- Name: ${projectName}`,

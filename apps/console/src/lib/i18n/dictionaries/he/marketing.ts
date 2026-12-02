@@ -1666,8 +1666,10 @@ export const heMarketingDictionary: Record<string, string> = {
   Pick: 'בחירה',
   'Auth, databases, storage, functions, and hosting from one agent':
     'אימות, מסדי נתונים, אחסון, פונקציות ואירוח מסוכן אחד',
-  'Postgres as the source of truth, SQL, and pgvector in-process':
-    'Postgres כמקור האמת, SQL ו-pgvector באותו תהליך',
+  'A managed Postgres database with direct SQL and pgvector, next to auth, storage, and hosting':
+    'מסד נתונים Postgres מנוהל עם SQL ישיר ו-pgvector, לצד אימות, אחסון ואירוח',
+  'Auth and storage modeled inside Postgres, secured with Row Level Security policies':
+    'אימות ואחסון שממודלים בתוך Postgres ומאובטחים במדיניות Row Level Security',
   'Google Cloud managed stack and Gemini-in-console assistance':
     'ערימה מנוהלת של Google Cloud וסיוע Gemini בקונסול',
   'Per-IDE setup': 'הגדרה לפי IDE',
@@ -1802,8 +1804,8 @@ export const heMarketingDictionary: Record<string, string> = {
     'פרויקט Zero הוא פרויקט Appwrite רגיל על תוכנית מוגבלת. מה שהסוכן שלכם בונה הוא מה שנשאר לכם, בלי שום מיגרציה.',
   'Three ways in':
     'שלוש דרכים להתחיל',
-  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite push deploys straight into it.':
-    'אין צורך להתקין דבר מלבד Node.js. כותב את appwrite.config.json ומחבר את ה-CLI עם מפתח הפרויקט, כך ש-npx appwrite push פורס ישירות אליו.',
+  'Nothing to install beyond Node.js. Writes appwrite.config.json and signs the CLI in with the project key, so npx appwrite-cli@latest push deploys straight into it.':
+    'אין צורך להתקין דבר מלבד Node.js. כותב את appwrite.config.json ומחבר את ה-CLI עם מפתח הפרויקט, כך ש-npx appwrite-cli@latest push פורס ישירות אליו.',
   'One public request, no key. The response carries an API key with every project scope until the build window ends.':
     'בקשה ציבורית אחת, בלי מפתח. התגובה כוללת מפתח API עם כל הרשאות הפרויקט עד שחלון הבנייה נסגר.',
   'Start the local MCP server without a project or key. It asks for a Zero project and points every other tool at it.':
@@ -1844,8 +1846,8 @@ export const heMarketingDictionary: Record<string, string> = {
     'פרויקט אחד, ו-500 הרצות של פונקציות ו-20 פריסות בשעה. אי אפשר ליצור ממנו פרויקטים או ארגונים נוספים. כל השאר לפי תוכנית Free.',
   'Can my coding agent use it?':
     'סוכן הקוד שלי יכול להשתמש בזה?',
-  'Yes, that is what it is for. An agent can run npx appwrite zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
-    'כן, בשביל זה הוא נבנה. סוכן יכול להריץ npx appwrite zero, לקרוא ל-POST /v1/zero, או להפעיל את שרת ה-MCP של Appwrite בלי פרטי גישה. הוא מקבל את ה-Endpoint, את המפתח ואת קישור תביעת הבעלות, ומעביר לכם את קישור תביעת הבעלות.',
+  'Yes, that is what it is for. An agent can run npx appwrite-cli@latest zero, call POST /v1/zero, or start the Appwrite MCP server without credentials. It gets the endpoint, the key and the claim link, and hands the claim link back to you.':
+    'כן, בשביל זה הוא נבנה. סוכן יכול להריץ npx appwrite-cli@latest zero, לקרוא ל-POST /v1/zero, או להפעיל את שרת ה-MCP של Appwrite בלי פרטי גישה. הוא מקבל את ה-Endpoint, את המפתח ואת קישור תביעת הבעלות, ומעביר לכם את קישור תביעת הבעלות.',
   'What if it says to try again later?':
     'מה אם מופיעה הודעה לנסות שוב מאוחר יותר?',
   'Each region holds a fixed number of unclaimed projects, and each network can create five a day. If you hit either limit, try again shortly or sign up to keep building.':

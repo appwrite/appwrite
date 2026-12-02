@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\E2E\Services\Account;
 
+use Appwrite\Extend\Exception;
 use Appwrite\Tests\Retry;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
@@ -2089,6 +2090,19 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('prefValue1', $response['body']['prefs']['prefKey1']);
         $this->assertEquals('prefValue2', $response['body']['prefs']['prefKey2']);
 
+        // An empty JSON object clears the prefs, the same as an empty array
+        $response = $this->client->call(Client::METHOD_PATCH, '/account/prefs', array_merge([
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session,
+        ]), [
+            'prefs' => new \stdClass(),
+        ]);
+
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']['prefs']);
+
         /**
          * Test for FAILURE
          */
@@ -3524,6 +3538,97 @@ final class AccountCustomClientTest extends Scope
         // providerAccessToken, whereas createOAuth2Session persists it (see mock provider '123456').
         $this->assertNotEmpty($response['body']['providerAccessToken']);
         $this->assertEquals('123456', $response['body']['providerAccessToken']);
+    }
+
+    /**
+     * An account can hold several identities with one provider. A token is issued
+     * for the one that signed in, and the session it is traded for is that one's.
+     */
+    public function testCreateSessionFromOAuth2TokenKeepsIdentity(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $first = 'first' . \bin2hex(\random_bytes(8));
+        $second = 'second' . \bin2hex(\random_bytes(8));
+
+        // The mock provider signs in the provider account named after the canonical- prefix
+        $signInAs = function (string $account) use ($projectId): void {
+            $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => 'console',
+                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            ], [
+                'provider' => 'mock',
+                'appId' => 'canonical-' . $account,
+                'secret' => '123456',
+                'enabled' => true,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+        };
+
+        try {
+            // Someone signs in with one account at the provider...
+            $signInAs($first);
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+            $cookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
+
+            // ...and, signed in, links a second account at the same provider
+            $signInAs($second);
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock', ['cookie' => $cookie]);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+            $cookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/identities', [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $cookie,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEqualsCanonicalizing([$first, $second], \array_column($response['body']['identities'], 'providerUid'));
+            $userId = $response['body']['identities'][0]['userId'];
+
+            /**
+             * Test for SUCCESS - whichever identity signs in, the session is that identity's
+             */
+            foreach ([$second, $first] as $account) {
+                $signInAs($account);
+                $response = $this->followMockOAuth2Flow('/account/tokens/oauth2/mock');
+                $this->assertStringStartsWith('http://localhost/v1/mock/tests/general/oauth2/success?', $response['headers']['location']);
+
+                $token = [];
+                \parse_str((string) \parse_url($response['headers']['location'], PHP_URL_QUERY), $token);
+                $this->assertEquals($userId, $token['userId']);
+
+                $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', [
+                    'origin' => 'http://localhost',
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $projectId,
+                ], [
+                    'userId' => $token['userId'],
+                    'secret' => $token['secret'],
+                ]);
+
+                $this->assertEquals(201, $response['headers']['status-code']);
+                $this->assertEquals('mock', $response['body']['provider']);
+                $this->assertEquals($account, $response['body']['providerUid']);
+
+                $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                    'x-appwrite-project' => $projectId,
+                    'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+                ]);
+
+                $this->assertEquals(200, $response['headers']['status-code']);
+                $this->assertEquals($account, $response['body']['providerUid']);
+                $this->assertEquals('canonical-' . $account, $response['body']['providerAccessToken']);
+            }
+        } finally {
+            $this->updateMockProvider(true);
+        }
     }
 
     /**
@@ -5520,6 +5625,76 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(204, $response['headers']['status-code']);
     }
 
+    public function testOAuthVerifiedEmailDoesNotAdoptMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $provider = 'mock';
+        $email = 'useroauth@localhost.test';
+
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $response = $this->client->call(Client::METHOD_POST, '/account', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => $email,
+            'password' => 'password',
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $existingUserId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $existingUserId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $project['$id'] . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => $provider,
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The provider vouching for the address does not stand in for the account's second factor
+        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'success' => 'http://localhost/v1/mock/tests/general/oauth2/success',
+            'failure' => 'http://localhost/v1/mock/tests/general/oauth2/failure',
+        ]);
+
+        $this->assertEquals(400, $response['headers']['status-code']);
+        $this->assertEquals('failure', $response['body']['result']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$existingUserId])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+    }
+
     public function testOAuthVerifiedEmailRevokesUnverifiedAccountCredentials(): void
     {
         // A fresh project keeps the fixed mock OAuth email away from parallel tests.
@@ -5582,6 +5757,122 @@ final class AccountCustomClientTest extends Scope
             'password' => $password,
         ]);
         $this->assertEquals(401, $login['headers']['status-code']);
+    }
+
+    public function testOAuthVerifiedEmailClaimsUnverifiedMfaAccount(): void
+    {
+        // A fresh project keeps the fixed mock OAuth email away from parallel tests.
+        $project = $this->getProject(true);
+        $projectId = $project['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        // Someone registers the mock provider's address without proving it, then turns on MFA with a phone they do control
+        $response = $this->client->call(Client::METHOD_POST, '/account', $headers, [
+            'userId' => Id::unique(),
+            'email' => 'useroauth@localhost.test',
+            'password' => 'password',
+        ]);
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $squatterId = $response['body']['$id'];
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatterId . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+        ], [
+            'provider' => 'mock',
+            'appId' => '1',
+            'secret' => '123456',
+            'enabled' => true,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
+
+        // The address's real owner still claims the account; the squatter's MFA does not keep them out
+        $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock', ['x-appwrite-project' => $projectId]);
+        $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+        $account = $this->client->call(Client::METHOD_GET, '/account', \array_merge($headers, [
+            'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+        ]));
+        $this->assertEquals(200, $account['headers']['status-code']);
+        $this->assertEquals($squatterId, $account['body']['$id']);
+        $this->assertTrue($account['body']['emailVerification']);
+        $this->assertFalse($account['body']['mfa']);
+    }
+
+    public function testNativeAppIdIsNoWebHost(): void
+    {
+        $project = $this->getProject(true);
+        // Read as a DNS name, an app ID is a public domain someone else may register.
+        $applicationId = 'com.acme' . \bin2hex(\random_bytes(4)) . '.app';
+
+        $platform = $this->client->call(Client::METHOD_POST, '/project/platforms/android', [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ], [
+            'platformId' => Id::unique(),
+            'name' => 'Android',
+            'applicationId' => $applicationId,
+        ]);
+        $this->assertSame(201, $platform['headers']['status-code'], \json_encode($platform['body']));
+
+        $magicUrl = fn (string $origin, string $url) => $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', [
+            'origin' => $origin,
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+        ], [
+            'userId' => Id::unique(),
+            'email' => 'native-' . \uniqid() . '@appwrite.io',
+            'url' => $url,
+        ]);
+
+        /**
+         * Test for SUCCESS
+         */
+        // The Android SDK sends its app ID on its own scheme.
+        $response = $magicUrl('appwrite-android://' . $applicationId, 'http://localhost/magic');
+        $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+
+        /**
+         * Test for FAILURE
+         */
+        // A web origin on the app ID is not the app, so it gets neither credentialed CORS nor a pass.
+        $response = $magicUrl('https://' . $applicationId, 'http://localhost/magic');
+        $this->assertSame(403, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame(Exception::GENERAL_UNKNOWN_ORIGIN, $response['body']['type']);
+        $this->assertArrayNotHasKey('access-control-allow-origin', $response['headers']);
+
+        // And a link carrying the secret is never sent to it.
+        $response = $magicUrl('http://localhost', 'https://' . $applicationId . '/magic');
+        $this->assertSame(400, $response['headers']['status-code'], \json_encode($response['body']));
+        $this->assertSame('general_argument_invalid', $response['body']['type']);
     }
 
     public function testCreateMagicURLSessionRevokesUnverifiedAccountCredentials(): void
@@ -8279,6 +8570,80 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(204, $delete['headers']['status-code']);
     }
 
+    public function testDeleteLastMFAFactorIsRefusedWhileMFAIsOn(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ];
+
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertEquals(200, $authenticator['headers']['status-code']);
+
+        $recoveryCodes = $this->client->call(Client::METHOD_POST, '/account/mfa/recovery-codes', $headers);
+        $this->assertEquals(201, $recoveryCodes['headers']['status-code']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+        if ($totp->expiresIn() <= 5) {
+            $this->getNextTOTP($totp, $totp->now());
+        }
+
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
+            'otp' => $totp->now(),
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, [
+            'factor' => 'recoveryCode',
+        ]);
+        $this->assertEquals(201, $challenge['headers']['status-code']);
+
+        $challengeVerification = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $recoveryCodes['body']['recoveryCodes'][0],
+        ]);
+        $this->assertEquals(200, $challengeVerification['headers']['status-code']);
+
+        $enable = $this->client->call(Client::METHOD_PATCH, '/account/mfa', $headers, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $enable['headers']['status-code']);
+        $this->assertTrue($enable['body']['mfa']);
+        $this->assertFalse($enable['body']['emailVerification']);
+
+        // The authenticator is the only verified second factor: deleting it would leave MFA
+        // reported as on with nothing to enforce
+        $delete = $this->client->call(Client::METHOD_DELETE, '/account/mfa/authenticators/totp', $headers);
+        $this->assertEquals(400, $delete['headers']['status-code']);
+        $this->assertEquals('user_authenticator_last_factor', $delete['body']['type']);
+
+        // An admin is held to the same rule through the Users API
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/users/' . $data['id'] . '/mfa/authenticators/totp', $serverHeaders);
+        $this->assertEquals(400, $delete['headers']['status-code']);
+        $this->assertEquals('user_authenticator_last_factor', $delete['body']['type']);
+
+        // Once MFA is disabled, the last factor can go
+        $disable = $this->client->call(Client::METHOD_PATCH, '/users/' . $data['id'] . '/mfa', $serverHeaders, [
+            'mfa' => false,
+        ]);
+        $this->assertEquals(200, $disable['headers']['status-code']);
+        $this->assertFalse($disable['body']['mfa']);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, '/users/' . $data['id'] . '/mfa/authenticators/totp', $serverHeaders);
+        $this->assertEquals(204, $delete['headers']['status-code']);
+    }
+
     public function testCreateMFARecoveryCodesRequiresRecentChallengeOnceMFAIsOn(): void
     {
         $data = $this->createFreshAccountWithSession();
@@ -8692,6 +9057,55 @@ final class AccountCustomClientTest extends Scope
 
         $account = $this->client->call(Client::METHOD_GET, '/account', $attacker);
         $this->assertSame(200, $account['headers']['status-code']);
+    }
+
+    public function testMFAUnverifiedAuthenticatorCannotBeChallenged(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $projectId = $this->getProject()['$id'];
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => 'a_session_' . $projectId . '=' . $data['session'],
+        ];
+
+        // A pending enrolment is not a factor the account has, so its codes cannot answer a challenge
+        $authenticator = $this->client->call(Client::METHOD_POST, '/account/mfa/authenticators/totp', $headers);
+        $this->assertSame(200, $authenticator['headers']['status-code']);
+
+        $totp = \OTPHP\TOTP::create($authenticator['body']['secret']);
+        if ($totp->expiresIn() <= 10) {
+            $this->getNextTOTP($totp, $totp->now());
+        }
+        $otp = $totp->now();
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $refused = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $otp,
+        ]);
+        $this->assertSame(401, $refused['headers']['status-code']);
+        $this->assertSame('user_invalid_token', $refused['body']['type']);
+
+        // The refused code was valid: enrolment accepts that same code, after which the authenticator answers challenges
+        $verification = $this->client->call(Client::METHOD_PUT, '/account/mfa/authenticators/totp', $headers, [
+            'otp' => $otp,
+        ]);
+        $this->assertSame(200, $verification['headers']['status-code']);
+
+        $challenge = $this->client->call(Client::METHOD_POST, '/account/mfa/challenges', $headers, ['factor' => 'totp']);
+        $this->assertSame(201, $challenge['headers']['status-code']);
+
+        $completed = $this->client->call(Client::METHOD_PUT, '/account/mfa/challenges', $headers, [
+            'challengeId' => $challenge['body']['$id'],
+            'otp' => $this->getNextTOTP($totp, $otp),
+        ]);
+        $this->assertSame(200, $completed['headers']['status-code']);
+        $this->assertContains('totp', $completed['body']['factors']);
     }
 
     protected function createJWTHeaders(string $session): array
@@ -9620,6 +10034,119 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(400, $response['headers']['status-code']);
         $this->assertEquals('general_bad_request', $response['body']['type']);
+    }
+
+    public function testCreateIdTokenSessionDoesNotAdoptMfaAccountByEmail(): void
+    {
+        $this->updateMockProvider(true);
+
+        $victim = $this->createFreshAccountWithSession();
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/verification', $serverHeaders, [
+            'emailVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for FAILURE - a provider vouching for the address does not stand in for the account's second factor
+         */
+        $sub = 'idtoken-' . \uniqid('', true);
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(401, $response['headers']['status-code']);
+        $this->assertEquals('user_more_factors_required', $response['body']['type']);
+
+        // Nothing was linked, so the provider identity cannot sign in on its own later
+        $identities = $this->client->call(Client::METHOD_GET, '/users/identities', $serverHeaders, [
+            'queries' => [Query::equal('userId', [$victim['id']])->toString()],
+        ]);
+        $this->assertEquals(200, $identities['headers']['status-code']);
+        $this->assertSame(0, $identities['body']['total']);
+
+        /**
+         * Test for SUCCESS - without MFA the verified address still adopts the account
+         */
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $victim['id'] . '/mfa', $serverHeaders, [
+            'mfa' => false,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => $sub,
+                'email' => $victim['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($victim['id'], $response['body']['userId']);
+    }
+
+    public function testCreateIdTokenSessionClaimsUnverifiedMfaAccount(): void
+    {
+        $this->updateMockProvider(true);
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        // Someone registers the victim's address without proving it, then turns on MFA with a phone they do control
+        $squatter = $this->createFreshAccountWithSession();
+
+        $phone = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/phone', $serverHeaders, [
+            'number' => '+1' . \random_int(2000000000, 9999999999),
+        ]);
+        $this->assertEquals(200, $phone['headers']['status-code']);
+
+        $verification = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/verification/phone', $serverHeaders, [
+            'phoneVerification' => true,
+        ]);
+        $this->assertEquals(200, $verification['headers']['status-code']);
+
+        $mfa = $this->client->call(Client::METHOD_PATCH, '/users/' . $squatter['id'] . '/mfa', $serverHeaders, [
+            'mfa' => true,
+        ]);
+        $this->assertEquals(200, $mfa['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS - the address's real owner still claims the account; the squatter's MFA does not keep them out
+         */
+        $response = $this->createIdTokenSession([
+            'provider' => 'mock',
+            'idToken' => $this->mintIdToken([
+                'sub' => 'idtoken-' . \uniqid('', true),
+                'email' => $squatter['email'],
+                'email_verified' => true,
+            ]),
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+        $this->assertEquals($squatter['id'], $response['body']['userId']);
+
+        $user = $this->client->call(Client::METHOD_GET, '/users/' . $squatter['id'], $serverHeaders);
+        $this->assertEquals(200, $user['headers']['status-code']);
+        $this->assertFalse($user['body']['mfa']);
+        $this->assertTrue($user['body']['emailVerification']);
     }
 
     public function testCreateIdTokenSessionRevokesUnverifiedAccountCredentials(): void

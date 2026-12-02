@@ -912,6 +912,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     '開始するには最初のプロジェクトを作成してください',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'クレジットは各コードに表示された日付に失効します。未使用のクレジットはその日付以降繰り越されません。',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'これらのクレジットは有料プランにアップグレードすると適用されます。各クレジットは表示された日付まで有効です。',
   'Custom plans for teams that need negotiated limits, compliance, premium support, and tailored billing.':
     '個別交渉した上限、コンプライアンス、プレミアムサポート、カスタム請求が必要なチーム向けのカスタムプラン。',
   'Databases, storage, users, functions. One project per key.':
@@ -1854,11 +1856,97 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Search scopes': 'スコープを検索',
   'The app is created in your current organization. Switch organizations to create it in another one.': 'アプリは現在の組織に作成されます。別の組織に作成するには、組織を切り替えてください。',
   'Store this secret in your deployment environment before continuing.': '続行する前に、このシークレットをデプロイ環境に保存してください。',
-  'This app has no installation scopes to grant yet.': 'このアプリには、まだ付与できるインストールスコープがありません。',
   'App installed': 'アプリをインストールしました',
   'Failed to install app': 'アプリのインストールに失敗しました',
   'Values have a maximum length of {count} characters': '値の最大長は {count} 文字です',
   'This email is already added': 'このメールアドレスは既に追加されています',
   'This value is already added': 'この値は既に追加されています',
   Organization: '組織',
+  'Claim domain ownership': 'ドメインの所有権を申請',
+  'This domain is linked to another organization. Add this TXT record at your DNS provider, then verify to move it to this organization. You can remove the record after.':
+    'このドメインは別の組織にリンクされています。DNSプロバイダーでこのTXTレコードを追加してから検証すると、この組織に移動します。移動後はレコードを削除できます。',
+  'DNS changes can take time to propagate.':
+    'DNSの変更が反映されるまで時間がかかる場合があります。',
+  'Verify & claim': '検証して申請',
+  'Review what is deleted before you continue.':
+    '続行する前に、削除される内容を確認してください。',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    '削除の理由をお聞かせください。いただいた回答はすべて Appwrite チームが確認します。',
+  'Confirm deletion':
+    '削除の確認',
+  'Step {current} of {total}':
+    'ステップ {current} / {total}',
+  'Why are you deleting this organization?':
+    'この組織を削除する理由は何ですか？',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    '組織とその中のすべてが完全に削除されます。この操作は元に戻せません。',
+  'Downgrade instead?':
+    '代わりにダウングレードしますか？',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'Free プランに切り替えると、プロジェクトを残したまま支払いを停止できます。Free プランの上限を超えている場合は、ダウングレードの手順で削除が必要なものをご案内します。',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    '1 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともに削除されます。',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} 件のプロジェクトが、そのデータベース、ファイル、関数、サイト、ユーザーとともにすべて削除されます。',
+  '+{count} more':
+    '他 {count} 件',
+  'All {count} members, including you, lose access.':
+    'あなたを含む {count} 人のメンバー全員がアクセスできなくなります。',
+  'You lose access to this organization.':
+    'この組織にアクセスできなくなります。',
+  'The {plan} plan ends and billing for this organization stops.':
+    '{plan} プランが終了し、この組織への請求が停止します。',
+  'Reason for leaving':
+    '削除の理由',
+  'Tell us more':
+    '詳しく教えてください',
+  'What could we have done better?':
+    '改善できた点があれば教えてください。',
+  'Write a few more words so we can act on it.':
+    '改善に役立てられるよう、もう少し詳しくご記入ください。',
+  'Your feedback goes straight to the Appwrite team.':
+    'フィードバックは Appwrite チームに直接届きます。',
+  'I\'m moving to another service':
+    '別のサービスに移行する',
+  'It\'s missing features I need':
+    '必要な機能が足りない',
+  'It\'s too expensive':
+    '料金が高すぎる',
+  'It\'s hard to use':
+    '使いにくい',
+  'Performance or reliability problems':
+    'パフォーマンスや信頼性の問題',
+  'I don\'t need it anymore':
+    'もう必要なくなった',
+  'Something else':
+    'その他',
+  'Which service are you moving to, and why?':
+    'どのサービスに移行しますか？その理由も教えてください。',
+  'Which features do you need?':
+    'どの機能が必要ですか？',
+  'What would a fair price look like for you?':
+    'どのくらいの料金なら妥当だと思いますか？',
+  'What was hard to use?':
+    'どこが使いにくかったですか？',
+  'What problems did you run into?':
+    'どのような問題が発生しましたか？',
+  'What did you use Appwrite for?':
+    'Appwrite を何に使っていましたか？',
+  'Tell us what happened.':
+    '何があったか教えてください。',
+  'Checking projects...':
+    'プロジェクトを確認しています...',
+  "Couldn't load this organization's projects":
+    'この組織のプロジェクトを読み込めませんでした',
+  'Check which projects are deleted before you continue.':
+    '続行する前に、削除されるプロジェクトを確認してください。',
+  '{amount} in credits expire today.':
+    '{amount} 分のクレジットが本日失効します。',
+  '{amount} in credits expire tomorrow.':
+    '{amount} 分のクレジットが明日失効します。',
+  '{amount} in credits expire in {days} days.':
+    '{amount} 分のクレジットが {days} 日後に失効します。',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
+  'View credits': 'クレジットを表示',
 }

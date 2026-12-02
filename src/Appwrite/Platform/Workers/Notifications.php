@@ -250,6 +250,11 @@ class Notifications extends Action
         Span::add('type', $type);
 
         $subject = $payload['subject'] ?? '';
+        $thread = \is_array($payload['thread'] ?? null) ? $payload['thread'] : [];
+        // A reply keeps its thread's subject: mail clients only file a reply under a subject they already hold.
+        if (($thread['reply'] ?? false) === true && ($thread['subject'] ?? '') !== '') {
+            $subject = 'Re: ' . $thread['subject'];
+        }
         $variables = $payload['variables'] ?? [];
         $variables = \array_merge($variables, $payload['templateParams'] ?? []);
         $variables['host'] = $platform['consoleUrl'] ?? '';
@@ -374,6 +379,18 @@ class Notifications extends Action
             ];
         }
 
+        $headers = \is_array($payload['headers'] ?? null) ? $payload['headers'] : [];
+        // Every email of a thread references the same ID, which mail clients group by. No email
+        // carries it as its own Message-ID, which providers such as SES overwrite; the platform's
+        // domain keeps it the same when a project's SMTP changes mid-thread.
+        if (($thread['id'] ?? '') !== '') {
+            $reference = '<' . $thread['id'] . '@' . \substr($defaultFromEmail, (int) \strrpos($defaultFromEmail, '@') + 1) . '>';
+            $headers['References'] = $reference;
+            if (($thread['reply'] ?? false) === true) {
+                $headers['In-Reply-To'] = $reference;
+            }
+        }
+
         try {
             $emailMessage = new EmailMessage(
                 to: [['email' => $address, 'name' => $name]],
@@ -385,7 +402,7 @@ class Notifications extends Action
                 replyToEmail: $replyTo,
                 attachments: $attachments,
                 html: true,
-                headers: \is_array($payload['headers'] ?? null) ? $payload['headers'] : [],
+                headers: $headers,
             );
             $emailMessage
                 ->setOrigin(MESSAGE_SEND_TYPE_INTERNAL)
@@ -1001,7 +1018,7 @@ class Notifications extends Action
         $hostname = System::getEnv('_APP_DOMAIN', 'localhost');
 
         $logoUrl = $protocol . '://' . $hostname . '/v1/notifications/logos/appwrite?jwt=' . \urlencode($jwt);
-        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="120" height="28" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
+        $logo = '<img src="' . \htmlspecialchars($logoUrl, ENT_QUOTES, 'UTF-8') . '" width="25" height="24" alt="Appwrite logo" style="display:block;border:0;margin-top:24px" />';
 
         // Case-insensitive splice before the LAST </body>.
         if (\preg_match('/<\/body\s*>(?!.*<\/body\s*>)/is', $body)) {

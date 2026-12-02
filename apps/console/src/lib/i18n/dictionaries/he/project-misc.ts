@@ -95,12 +95,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   // pragma: allowlist secret
   'Register where your app runs and add API credentials so your code can call Appwrite.':
     'רשמו היכן האפליקציה שלכם פועלת והוסיפו פרטי גישה ל-API כדי שהקוד שלכם יוכל לקרוא ל-Appwrite.', // pragma: allowlist secret
-  'Register your app platform': 'רישום פלטפורמת האפליקציה',
-  "Map your app's hostname or bundle ID so the SDK can reach this project.":
-    'מפו את שם המארח או מזהה החבילה של האפליקציה כדי שה-SDK יוכל להגיע לפרויקט הזה.',
   'Add platform': 'הוספת פלטפורמה',
   Manage: 'ניהול',
-  'Manage apps': 'ניהול אפליקציות',
   'Create a server API key': 'יצירת מפתח API לשרת',
   'Add a scoped secret for servers and CI; client apps use sessions instead.':
     'הוסיפו סוד עם היקף מוגדר לשרתים ול-CI; אפליקציות לקוח משתמשות בסשנים במקום.',
@@ -184,6 +180,63 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Ship a build to production and tune environments.':
     'שלחו בנייה לייצור וכווננו סביבות.',
   'View site': 'צפייה באתר',
+  // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
+  'Upload video once and stream it everywhere, with adaptive renditions and captions.':
+    'העלו סרטון פעם אחת והזרימו אותו לכל מקום, עם גרסאות קידוד מותאמות וכתוביות.',
+  'Upload a video':
+    'העלאת סרטון',
+  'Add a video file; Appwrite transcodes it into streaming renditions.':
+    'הוסיפו קובץ וידאו, ו-Appwrite יקודד אותו לגרסאות סטרימינג.',
+  'Upload video':
+    'העלאת סרטון',
+  'Manage videos':
+    'ניהול סרטונים',
+  'Attach captions in any language so every viewer can follow along.':
+    'צרפו כתוביות בכל שפה כדי שכל צופה יוכל לעקוב.',
+  'Open videos':
+    'פתיחת סרטונים',
+  'Play it in your app':
+    'ניגון באפליקציה שלכם',
+  'Point your player at the HLS or DASH manifest to start streaming.':
+    'כוונו את הנגן שלכם ל-manifest של HLS או DASH כדי להתחיל בסטרימינג.',
+  'Set up playback':
+    'הגדרת ניגון',
+  'See who visits your sites and apps, where they come from, and what they do.':
+    'ראו מי מבקר באתרים ובאפליקציות שלכם, מאיפה הם מגיעים ומה הם עושים.',
+  'Add a property':
+    'הוספת נכס',
+  'Track a website, mobile app, or AI agent as its own property.':
+    'עקבו אחרי אתר, אפליקציית מובייל או סוכן AI כנכס נפרד.',
+  'Add property':
+    'הוספת נכס',
+  'Manage properties':
+    'ניהול נכסים',
+  'Record your first visit':
+    'תיעוד הביקור הראשון',
+  'Turn on analytics for a site, or send page views and events from your app.':
+    'הפעילו אנליטיקה לאתר, או שלחו צפיות בדפים ואירועים מהאפליקציה שלכם.',
+  'Start tracking':
+    'התחלת מעקב',
+  'View traffic':
+    'צפייה בתנועה',
+  'Watch your endpoints and usage, and get alerted the moment something needs you.':
+    'עקבו אחרי ה-Endpoints והשימוש שלכם, וקבלו התראה ברגע שמשהו דורש את תשומת לבכם.',
+  'Create a monitor':
+    'יצירת מוניטור',
+  'Check an endpoint, a domain, or a usage limit on a schedule.':
+    'בדקו Endpoint, דומיין או מגבלת שימוש לפי לוח זמנים.',
+  'Manage monitors':
+    'ניהול מוניטורים',
+  'Get an AI review on every pull request, with findings that learn from your team.':
+    'קבלו סקירת AI לכל Pull request, עם ממצאים שלומדים מהצוות שלכם.',
+  'Turn on code review':
+    'הפעלת סקירת קוד',
+  'Add a repository, and its next pull request gets a review.':
+    'הוסיפו repo, וה-Pull request הבא שלו יקבל סקירה.',
+  'Manage repositories':
+    'ניהול Repos',
+  'Observe':
+    'ניטור',
   Build: 'בנייה',
   Deploy: 'פריסה',
 
@@ -561,6 +614,22 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'החלונות מיושרים לפי התנהגות אנושית. מאפשר פרצים קצרים שנצברו, ומתמלא מחדש לקצב מתמשך.',
   'Redirect location': 'יעד הפניה',
   'Status code': 'קוד סטטוס',
+  'Wrong guesses allowed': 'ניחושים שגויים מותרים',
+  '1 to 100 per visitor network.': '1 עד 100 לכל רשת של מבקר.',
+  'Counted over (seconds)': 'חלון ספירה (שניות)',
+  '60 (1 minute) to 86400 (24 hours).': '60 (דקה) עד 86400 (24 שעות).',
+  '{count} guesses / {window}': '{count} ניחושים / {window}',
+  '1 guess / {window}': 'ניחוש אחד / {window}',
+  '{count} min': '{count} דק׳',
+  '{count} h': '{count} שע׳',
+  '{count} sec': '{count} שנ׳',
+  'Challenge type': 'סוג אתגר',
+  'Password challenges apply to sites and functions only.':
+    'אתגרי סיסמה חלים על אתרים ופונקציות בלבד.',
+  'Use 8 to 256 bytes. Some characters, like emoji or non-Latin letters, take more than one byte.':
+    'השתמשו ב-8 עד 256 בתים. תווים מסוימים, כמו אימוג׳י או אותיות שאינן לטיניות, תופסים יותר מבית אחד.',
+  'Visitors must enter this password before they can continue.':
+    'מבקרים חייבים להזין את הסיסמה הזו לפני שיוכלו להמשיך.',
   'Match requests when all conditions are true.':
     'התאימו בקשות כאשר כל התנאים מתקיימים.',
   'Add condition': 'הוספת תנאי',
@@ -1172,8 +1241,20 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Loading property...': 'טוען נכס...',
   'Do Not Track is respected by default. Pass { respectDoNotTrack: false } to the constructor options to opt out. Automatic events are named pageview, outbound_link, file_download, scroll_depth and engagement_time.':
     'ברירת המחדל היא כיבוד Do Not Track. העבירו { respectDoNotTrack: false } לאפשרויות הבנאי כדי לבטל. האירועים האוטומטיים נקראים pageview, outbound_link, file_download, scroll_depth ו-engagement_time.',
-  'Automatic events are named screen_view, app_backgrounded and app_foregrounded.':
-    'האירועים האוטומטיים נקראים screen_view, app_backgrounded ו-app_foregrounded.',
+  'Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded.':
+    'האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded.',
+  'Requires react-native-appwrite 3.3.0 or later. Automatic events are named first_open, app_updated, screen_view, app_backgrounded and app_foregrounded. app_updated needs a development build, not Expo Go.':
+    'נדרשת גרסה 3.3.0 ומעלה של react-native-appwrite. האירועים האוטומטיים נקראים first_open, app_updated, screen_view, app_backgrounded ו-app_foregrounded. האירוע app_updated דורש development build, לא Expo Go.',
+  'Requires the Apple SDK 21.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 21.3.0 ומעלה של ה-SDK של Apple. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'Requires the Android SDK 31.3.0 or later. Automatic events are named first_open, app_updated, app_backgrounded and app_foregrounded.':
+    'נדרשת גרסה 31.3.0 ומעלה של ה-SDK של Android. האירועים האוטומטיים נקראים first_open, app_updated, app_backgrounded ו-app_foregrounded.',
+  'iOS and Android apps built with React Native or Expo.':
+    'אפליקציות iOS ו-Android שנבנו עם React Native או Expo.',
+  'Native iOS, macOS and tvOS apps in Swift.':
+    'אפליקציות iOS, macOS ו-tvOS נייטיב ב-Swift.',
+  'Native Android apps in Kotlin or Java.':
+    'אפליקציות Android נייטיב ב-Kotlin או Java.',
   // Analytics dimension panels
   'Top pages': 'דפים מובילים',
   'Entry pages': 'דפי כניסה',
@@ -1240,6 +1321,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Send your own events': 'שליחת אירועים משלכם',
   'Add the package': 'הוספת החבילה',
   'Track route changes': 'מעקב אחר שינויי ניתוב',
+  'Track screens': 'מעקב אחר מסכים',
   'Send an event': 'שליחת אירוע',
   'Send a custom event with properties': 'שליחת אירוע מותאם עם מאפיינים',
 
@@ -1832,8 +1914,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Open MCP': 'פתיחת MCP',
   'Register where your app runs, add API credentials, and connect a coding agent with MCP.':
     'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API וחברו סוכן פיתוח עם MCP.',
-  'Register where your app runs, add API credentials, and install the CLI or MCP when you are ready.':
-    'רשמו היכן האפליקציה פועלת, הוסיפו פרטי גישה ל-API, והתקינו CLI או MCP כשאתם מוכנים.',
+  'Connect a coding agent with MCP, add API credentials, and install the CLI when you are ready.':
+    'חברו סוכן פיתוח עם MCP, הוסיפו פרטי גישה ל-API, והתקינו את ה-CLI כשאתם מוכנים.',
   'Install the Appwrite CLI': 'התקנת Appwrite CLI',
   'Use the CLI from your terminal to manage this project, deploy functions, and automate workflows.':
     'השתמשו ב-CLI מהטרמינל כדי לנהל את הפרויקט, לפרוס פונקציות ולהריץ אוטומציה.',
@@ -2092,6 +2174,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
   "Couldn't load realtime usage": 'לא ניתן היה לטעון נתוני שימוש של Realtime',
   "Couldn't load storage usage": 'לא ניתן היה לטעון נתוני שימוש של אחסון',
   "Couldn't load webhooks usage": 'לא ניתן היה לטעון נתוני שימוש של webhooks',
+  installs: 'התקנות',
+  'Organizations that installed this app plus users who authorized it, over the last 30 days.':
+    'ארגונים שהתקינו את האפליקציה ומשתמשים שאישרו אותה, ב-30 הימים האחרונים.',
+  "Couldn't load installs": 'לא ניתן היה לטעון את ההתקנות',
+  "Couldn't load apps usage": 'לא ניתן היה לטעון נתוני שימוש של אפליקציות',
+  'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
+    'התקנות בכל אפליקציות OAuth2 שלך: ארגונים שהתקינו אפליקציה ומשתמשים שאישרו אחת.',
+  'OAuth2 apps registered in your project.':
+    'אפליקציות OAuth2 הרשומות בפרויקט שלך.',
+  'Installs and registered apps for your OAuth2 server.':
+    'התקנות ואפליקציות רשומות בשרת OAuth2 שלך.',
   "Couldn't load agent usage": 'לא ניתן היה לטעון נתוני שימוש של Agent',
   Conversations: 'שיחות',
   'Tool calls': 'קריאות לכלים',
@@ -2169,6 +2262,76 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'נושאי הודעות בפרויקט. נושאים מקבצים מנויים לצורך שידור והתראות ממוקדות.',
   'SMS messages sent during the selected period. Each SMS segment delivered to a phone target counts as one message.':
     'הודעות SMS שנשלחו במהלך התקופה שנבחרה. כל מקטע SMS שנמסר ליעד טלפון נספר כהודעה אחת.', // pragma: allowlist secret
+  '24h': '24 שעות',
+  'Delivery rate': 'שיעור מסירה',
+  'Deliveries': 'מסירות',
+  'No messages sent yet': 'עדיין לא נשלחו הודעות',
+  "Couldn't load sent messages": 'לא ניתן היה לטעון הודעות שנשלחו',
+  'No failed deliveries': 'אין מסירות שנכשלו',
+  "Couldn't load failed deliveries": 'לא ניתן היה לטעון מסירות שנכשלו',
+  "Couldn't load deliveries": 'לא ניתן היה לטעון מסירות',
+  'View providers': 'צפייה בספקים',
+  'No provider sent anything in the last 24 hours':
+    'אף ספק לא שלח הודעות ב-24 השעות האחרונות',
+  'Recent messages': 'הודעות אחרונות',
+  'Last 24 hours, all {service} providers':
+    '24 השעות האחרונות, כל ספקי {service}',
+  'Failed messages': 'הודעות שנכשלו',
+  'Top messages': 'ההודעות המובילות',
+  'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
+    'מסירות שלא הגיעו ליעדן במהלך התקופה שנבחרה, למשל בגלל שגיאת ספק, כתובת לא תקינה או טוקן push שפג תוקפו.',
+  'Sending': 'בשליחה',
+  'so far': 'עד כה',
+  'Scheduled delivery': 'שליחה מתוזמנת',
+  'This message goes out on {date}.': 'ההודעה תישלח ב-{date}.',
+  'This message is scheduled.': 'ההודעה מתוזמנת.',
+  'Reschedule it, or cancel to turn it back into a draft.':
+    'אפשר לתזמן אותה מחדש, או לבטל את התזמון כדי להחזיר אותה לטיוטה.',
+  'What the providers returned for the deliveries that failed.':
+    'השגיאות שהספקים החזירו עבור המסירות שנכשלו.',
+  'Waiting for the first deliveries': 'ממתינים למסירות הראשונות',
+  'No deliveries recorded for this message': 'לא נרשמו מסירות עבור ההודעה הזו',
+  'Past usage retention': 'מעבר לתקופת שמירת נתוני השימוש',
+  'This message was sent more than {days} days ago, longer than your plan keeps usage.':
+    'ההודעה נשלחה לפני יותר מ-{days} ימים, מעבר לתקופה שבה התוכנית שלכם שומרת נתוני שימוש.',
+  '{from} to {to}': '{from} עד {to}',
+  'Per minute': 'לפי דקה',
+  'Per 15 minutes': 'לפי 15 דקות',
+  'Per hour': 'לפי שעה',
+  'Per day': 'לפי יום',
+  'Push notification': 'התראת push',
+  'No subject': 'ללא נושא',
+  'No title': 'ללא כותרת',
+  'CC': 'עותק',
+  'BCC': 'עותק מוסתר',
+  'HTML': 'HTML',
+  'Plain text': 'טקסט פשוט',
+  'Custom data': 'נתונים מותאמים אישית',
+  'Content available': 'Content available',
+  '1 character': 'תו אחד',
+  '{count} characters': '{count} תווים',
+  'No recipients': 'אין נמענים',
+  'This message has no topics, users or targets.':
+    'להודעה הזו אין נושאים, משתמשים או יעדים.',
+  '1 topic': 'נושא אחד',
+  '{count} topics': '{count} נושאים',
+  '1 user': 'משתמש אחד',
+  '{count} users': '{count} משתמשים',
+  '1 target': 'יעד אחד',
+  '{count} targets': '{count} יעדים',
+  '1 subscriber': 'מנוי אחד',
+  '{count} subscribers': '{count} מנויים',
+  'No provider data': 'אין נתוני ספקים',
+  'Push device': 'מכשיר push',
+  'Subscribed': 'מועד ההרשמה',
+    'Messages that reached the most targets during the selected period.':
+    'ההודעות שהגיעו למספר הגדול ביותר של יעדים במהלך התקופה שנבחרה.',
+  'Deliveries per channel during the selected period, with the share that reached their target.':
+    'מסירות לפי ערוץ במהלך התקופה שנבחרה, כולל השיעור שהגיע ליעדו.',
+  'Deliveries per provider service during the selected period. Providers of the same service are counted together.':
+    'מסירות לפי שירות ספק במהלך התקופה שנבחרה. ספקים של אותו שירות נספרים יחד.',
+  'Email addresses, phone numbers and push devices your users have registered as messaging targets.':
+    'כתובות אימייל, מספרי טלפון ומכשירי push שהמשתמשים שלכם רשמו כיעדי הודעות.',
   'Webhook events successfully delivered during the selected period. Each HTTP request sent to your endpoint counts as one event.':
     'אירועי webhook שנמסרו בהצלחה במהלך התקופה שנבחרה. כל בקשת HTTP שנשלחה לנקודת הקצה שלכם נספרת כאירוע אחד.',
   'Webhook delivery failures during the selected period. Failed attempts include non-2xx responses and connection errors.':
@@ -3283,6 +3446,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Your plan includes': 'התוכנית שלכם כוללת',
   'days of usage history. Choose a shorter date range or upgrade for longer retention.':
     'ימים של היסטוריית שימוש. בחרו טווח תאריכים קצר יותר או שדרגו לשמירה ארוכה יותר.',
+  'Too much data for this interval': 'יותר מדי נתונים למרווח הזה',
+  'Choose a coarser interval or a shorter date range.':
+    'בחרו מרווח גס יותר או טווח תאריכים קצר יותר.',
+  'Too many resources to chart': 'יותר מדי משאבים להצגה בתרשים',
+  'This chart sums more resources per interval than one usage read returns.':
+    'התרשים הזה מסכם יותר משאבים בכל מרווח ממה שקריאת שימוש אחת מחזירה.',
+  'Too many usage requests': 'יותר מדי בקשות שימוש',
+  'Usage reads for this project are rate limited. Try again in a minute.':
+    'קריאות השימוש בפרויקט הזה מוגבלות בקצב. נסו שוב בעוד דקה.',
   'days of usage history. Use a shorter range or upgrade for more.':
     'ימים של היסטוריית שימוש. השתמשו בטווח קצר יותר או שדרגו לעוד.',
   'Use shorter range': 'טווח קצר יותר',
@@ -3981,6 +4153,30 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Checks run every few minutes, so this monitor is not being evaluated.':
     'הבדיקות רצות כל כמה דקות, ולכן המוניטור הזה לא נבדק.',
   'Create monitor': 'יצירת מוניטור',
+  'Create monitor above {value}': 'יצירת מוניטור מעל {value}',
+  'Add monitor threshold': 'הוספת סף למוניטור',
+  'Alert above {value}': 'התראה מעל {value}',
+  'per minute': 'לדקה',
+  'per 15 minutes': 'ל-15 דקות',
+  'per hour': 'לשעה',
+  'per day': 'ליום',
+  'New monitor': 'מוניטור חדש',
+  'Realtime messages sent': 'הודעות Realtime שנשלחו',
+  'Block this country': 'חסום את המדינה הזו',
+  'Allow only this country': 'אפשר רק את המדינה הזו',
+  'Block this IP': 'חסום את כתובת ה-IP הזו',
+  'Add threshold here': 'הוסף סף כאן',
+  'Custom monitor': 'מוניטור מותאם אישית',
+  'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
+  'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
+  'Add a domain to check its uptime.': 'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
+  'Uptime': 'זמינות',
+  'Execution spike': 'קפיצה בהרצות',
+  'Compute usage': 'שימוש במחשוב',
+  'Executions in an hour pass a limit.': 'מספר ההרצות בשעה עובר מגבלה.',
+  'GB-hours in a day pass a limit.': 'שעות-GB ביום עוברות מגבלה.',
+  'Deployments and builds grow past a size.': 'הפריסות והבניות גדלות מעבר לגודל מסוים.',
+  'Checks the site responds every minute.': 'בודק שהאתר מגיב בכל דקה.',
   'Delete monitor': 'מחיקת מוניטור',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'כל פעם שמוניטור הופעל: מתי, בכמה חרג מהסף ומתי חזר לשגרה.',
@@ -4326,6 +4522,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Server refused the session': 'השרת דחה את הסשן',
   'Target is in a denied network': 'היעד נמצא ברשת חסומה',
   'Timed out': 'הזמן הקצוב פג',
+  'A rule matched': 'אחד הכללים התקיים',
   '30 seconds': '30 שניות',
   '1 minute': 'דקה',
   '5 seconds': '5 שניות',
@@ -4503,4 +4700,82 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'signed in': 'מחוברים',
   'Signed in now': 'מחוברים עכשיו',
   'and {count} more': 'ועוד {count}',
+  // Runtime logs
+  '1 line': 'שורה אחת',
+  '1 line loaded': 'נטענה שורה אחת',
+  'All levels': 'כל הרמות',
+  'All resources': 'כל המשאבים',
+  'All sites': 'כל האתרים',
+  'All streams': 'כל הסטרימים',
+  'Copy line': 'העתקת השורה',
+  'Could not copy to the clipboard': 'ההעתקה ללוח נכשלה',
+  'Could not load logs': 'טעינת הלוגים נכשלה',
+  Debug: 'דיבאג',
+  'Details for log line': 'פרטי שורת הלוג',
+  'Drag across the bars to zoom in': 'גררו על העמודות כדי להתמקד בטווח',
+  'Every line in this time range is loaded': 'כל השורות בטווח הזמן הזה נטענו',
+  Fields: 'שדות',
+  'ID copied': 'המזהה הועתק',
+  'JSON copied': 'ה-JSON הועתק',
+  'Last 15 minutes': '15 הדקות האחרונות',
+  'Line copied': 'השורה הועתקה',
+  'Live tail paused on an error and will retry:':
+    'המעקב החי נעצר בגלל שגיאה וינסה שוב:',
+  'Load older': 'טעינת שורות ישנות יותר',
+  'Log ID': 'מזהה לוג',
+  'Log line': 'שורת לוג',
+  'Log volume': 'נפח לוגים',
+  'Message copied': 'ההודעה הועתקה',
+  'Newer line': 'שורה חדשה יותר',
+  'No deployment selected': 'לא נבחרה פריסה',
+  'No lines in this time range': 'אין שורות בטווח הזמן הזה',
+  'No matching lines': 'אין שורות תואמות',
+  'No resources found': 'לא נמצאו משאבים',
+  'Older line': 'שורה ישנה יותר',
+  'Only the lines loaded so far are searched and filtered. Load older lines or widen the time range to search further back.':
+    'החיפוש והסינון חלים רק על השורות שנטענו עד עכשיו. טענו שורות ישנות יותר או הרחיבו את טווח הזמן כדי לחפש אחורה יותר.',
+  'Only this resource': 'רק המשאב הזה',
+  'Open function': 'פתיחת הפונקציה',
+  'Open site': 'פתיחת האתר',
+  'Pick a deployment to see its logs.': 'בחרו פריסה כדי לראות את הלוגים שלה.',
+  'Reset zoom': 'איפוס זום',
+  'Search logs': 'חיפוש בלוגים',
+  'Search resources': 'חיפוש משאבים',
+  'The line names no level, so stderr counts as an error.':
+    'בשורה לא מצוינת רמה, ולכן stderr נחשב לשגיאה.',
+  'The line names no level, so stdout counts as info.':
+    'בשורה לא מצוינת רמה, ולכן stdout נחשב למידע.',
+  'Wrap lines': 'גלישת שורות',
+  'is any of': 'אחד מ-',
+  '{count} lines': '{count} שורות',
+  '{count} lines loaded': 'נטענו {count} שורות',
+  '{count} on stderr': '{count} ב-stderr',
+  '{shown} of {loaded} loaded lines': '{shown} מתוך {loaded} השורות שנטענו',
+  'Older than your plan keeps logs': 'ישן יותר ממה שהתוכנית שלכם שומרת',
+  'Your plan keeps logs for a limited time. Pick a more recent range, or upgrade your plan for longer retention.':
+    'התוכנית שלכם שומרת לוגים לזמן מוגבל. בחרו טווח עדכני יותר, או שדרגו את התוכנית לשמירה ארוכה יותר.',
+  'Show the last 24 hours': 'הצגת 24 השעות האחרונות',
+  "Your project's runtime logs": 'לוגי זמן הריצה של הפרויקט',
+  'Lines your functions, sites and dedicated databases write show up here within seconds, ready to search, filter and inspect. Nothing has been written in this time range yet.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים יופיעו כאן תוך שניות, מוכנות לחיפוש, לסינון ולבדיקה. עדיין לא נכתב דבר בטווח הזמן הזה.',
+  "Logs may not be collected in this project's region yet.":
+    'ייתכן שעדיין לא נאספים לוגים באזור של הפרויקט הזה.',
+  'Every line, as it is written': 'כל שורה, ברגע שנכתבת',
+  'What your functions, sites and dedicated databases write to stdout and stderr lands here, newest first. Turn on Live to follow along.':
+    'מה שהפונקציות, האתרים ומסדי הנתונים הייעודיים שלכם כותבים ל-stdout ול-stderr מגיע לכאן, מהחדש לישן. הפעילו Live כדי לעקוב בזמן אמת.',
+  'Narrow it down': 'צמצום התוצאות',
+  'Filter by resource, level, stream and time, or search the lines you have loaded.':
+    'סננו לפי משאב, רמה, סטרים וזמן, או חפשו בשורות שנטענו.',
+  'Inspect any line': 'בדיקת כל שורה',
+  'Open a line to read its fields, where it ran, and the line exactly as it was written.':
+    'פתחו שורה כדי לקרוא את השדות שלה, היכן היא רצה, ואת השורה בדיוק כפי שנכתבה.',
+  'No logs in this time range': 'אין לוגים בטווח הזמן הזה',
+  'Lines your functions, sites and databases write to stdout and stderr show up here.':
+    'השורות שהפונקציות, האתרים ומסדי הנתונים שלכם כותבים ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your function writes to stdout and stderr show up here.':
+    'השורות שהפונקציה שלכם כותבת ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your site writes to stdout and stderr show up here.':
+    'השורות שהאתר שלכם כותב ל-stdout ול-stderr יופיעו כאן.',
+  'Lines your database writes show up here.':
+    'השורות שמסד הנתונים שלכם כותב יופיעו כאן.',
 }

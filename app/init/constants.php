@@ -18,7 +18,7 @@ const APP_CE_CONFIG_DIR = __DIR__ . '/../config';
 // Email
 const APP_EMAIL_TEAM = 'team@localhost.test'; // Default email address
 const APP_EMAIL_SECURITY = ''; // Default security email address
-const APP_EMAIL_LOGO_URL = 'https://cloud.appwrite.io/images/mails/logo.png';
+const APP_EMAIL_LOGO_URL = 'https://cloud.appwrite.io/images/logos/appwrite-icon.png';
 const APP_EMAIL_ACCENT_COLOR = '#fd366e';
 const APP_EMAIL_TERMS_URL = 'https://appwrite.io/terms';
 const APP_EMAIL_PRIVACY_URL = 'https://appwrite.io/privacy';
@@ -82,6 +82,13 @@ const APP_TOPICS_SUBQUERIES = [
 const APP_FUNCTIONS_SUBQUERIES = [
     'subQueryVariables',
     'subQueryProjectVariables',
+];
+
+const APP_VIDEOS_SUBQUERIES = [
+    'subQueryRenditions',
+    'subQueryCaptions',
+    'subQueryRenditionSegments',
+    'subQueryCaptionSegments',
 ];
 
 const APP_DATABASES_SUBQUERIES = [
@@ -243,7 +250,6 @@ const SESSION_PROVIDER_ANONYMOUS = 'anonymous';
 const SESSION_PROVIDER_MAGIC_URL = 'magic-url';
 const SESSION_PROVIDER_PHONE = 'phone';
 const SESSION_PROVIDER_OAUTH2 = 'oauth2';
-const SESSION_PROVIDER_LDAP = 'ldap';
 const SESSION_PROVIDER_TOKEN = 'token';
 const SESSION_PROVIDER_SERVER = 'server';
 const SESSION_PROVIDER_PASSKEY = 'passkey';
@@ -370,6 +376,7 @@ const APP_STORAGE_UPLOAD_RETENTION = 60 * 60 * 24 * 7; // Chunked uploads idle f
 const APP_LOG_LENGTH_LIMIT = 1000000; // Single source of truth for log/error length limits (matches the related attribute sizes)
 const APP_FUNCTION_LOG_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
 const APP_FUNCTION_ERROR_LENGTH_LIMIT = APP_LOG_LENGTH_LIMIT;
+const APP_FUNCTION_EXECUTION_QUEUE_ALLOWANCE = 900; // Seconds an execution may wait in the queue, on top of its timeout, before the API reports it as failed
 // Function headers
 const FUNCTION_ALLOWLIST_HEADERS_REQUEST = ['content-type', 'agent', 'content-length', 'host', 'x-appwrite-client-ip'];
 const FUNCTION_ALLOWLIST_HEADERS_RESPONSE = ['content-type', 'content-length'];
@@ -420,6 +427,8 @@ const METRIC_TEAMS = 'teams';
 const METRIC_USERS = 'users';
 const METRIC_WEBHOOKS_SENT  = 'webhooks.events.sent';
 const METRIC_WEBHOOKS_FAILED  = 'webhooks.events.failed';
+const METRIC_ALERTS_FIRED = 'alerts.fired';
+const METRIC_ALERTS_RESOLVED = 'alerts.resolved';
 const METRIC_AUTH_METHOD_PHONE  = 'auth.method.phone';
 const METRIC_AUTH_METHOD_PHONE_COUNTRY_CODE  = METRIC_AUTH_METHOD_PHONE . '.{countryCode}';
 const METRIC_MESSAGES = 'messages';
@@ -466,7 +475,7 @@ const METRIC_EMBEDDINGS_MODEL_TEXT_TOTAL_TOKENS = 'embeddings.text.{embeddingMod
 const METRIC_REVIEWS = 'reviews'; // Completed code reviews, the billed unit
 const METRIC_REVIEWS_STRENGTH = 'reviews.{strength}'; // Completed code reviews at one strength, billed at its rate
 const METRIC_REVIEWS_FAILED = 'reviews.failed';
-const METRIC_REVIEWS_CHATS = 'reviews.chats'; // Comments the review service answered
+const METRIC_REVIEWS_CHATS = 'reviews.chats'; // Comments the review service answered without settling a finding, billed at the chat rate
 const METRIC_REVIEWS_TOKENS_INPUT = 'reviews.tokens.input'; // Model tokens behind reviews and chat answers
 const METRIC_REVIEWS_TOKENS_OUTPUT = 'reviews.tokens.output';
 const METRIC_REVIEWS_TOKENS_CACHED_INPUT = 'reviews.tokens.cachedInput';

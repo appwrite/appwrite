@@ -10,8 +10,10 @@ import {
   type Query,
   type QueryClient,
 } from '@tanstack/react-query'
+import type { Models } from '@appwrite.io/console'
 import { useMemo } from 'react'
 import type { DateRange } from 'react-day-picker'
+import { fetchProjectAlertsFiredOverview } from '@/lib/usage/alerts-usage'
 import {
   fetchProjectBandwidthOverview,
   type ProjectBandwidthOverview,
@@ -124,10 +126,25 @@ import {
   fetchProjectAvatarsScreenshotsOverview,
 } from '@/lib/usage/avatars-usage'
 import {
+  fetchProjectMessagingDeliveryTotals,
+  fetchProjectMessagingFailedOverview,
+  fetchProjectMessagingMessageDeliveries,
+  fetchProjectMessagingMessageTotals,
   fetchProjectMessagingMessagesOverview,
+  fetchProjectMessagingProviderOverview,
   fetchProjectMessagingSmsOverview,
+  fetchProjectMessagingTargetsOverview,
+  fetchProjectMessagingTopMessages,
   fetchProjectMessagingTopicsOverview,
+  getMessageDeliveryTotalsRange,
+  isMessagingChannel,
+  type MessageDeliveryWindow,
+  type MessagingChannel,
 } from '@/lib/usage/messaging-usage'
+import {
+  fetchProjectAppsCountOverview,
+  fetchProjectAppsInstallsOverview,
+} from '@/lib/usage/apps-usage'
 import {
   fetchProjectWebhooksCountOverview,
   fetchProjectWebhooksEventsFailedOverview,
@@ -161,6 +178,11 @@ function normalizeDateRangeKey(
 ): {
   rangeKeyPart: string
   getBounds: () => { from: Date; to: Date }
+  /**
+   * Rolling windows (last 24h, this month) move with the clock, so their
+   * charts refetch on mount once the cached copy is stale. Not when it is
+   * fresh: the page's loader has usually just fetched it.
+   */
   refetchOnMountRolling: boolean
 } {
   const { dateRangePresetId, logRetentionHours } = options ?? {}
@@ -344,7 +366,7 @@ export function bandwidthOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -412,7 +434,7 @@ export function firewallTrafficOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -481,7 +503,7 @@ export function requestsOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -527,7 +549,7 @@ export function executionsOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -573,7 +595,7 @@ export function functionExecutionsOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -619,9 +641,39 @@ export function functionExecutionsForFunctionChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && functionId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+/** Alerts the project's monitors fired, for the chart above the alerts feed. */
+export function useProjectAlertsFiredChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange)
+
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'alerts-fired',
+      'chart',
+      'project',
+      projectId,
+      rangeKeyPart,
+      interval,
+    ],
+    queryFn: () =>
+      fetchProjectAlertsFiredOverview(projectId!, getBounds(), interval),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
   })
 }
 
@@ -678,7 +730,7 @@ export function siteExecutionsForSiteChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && siteId ? 5 * 60 * 1000 : 0,
   })
@@ -742,7 +794,7 @@ export function siteExecutionsOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -788,7 +840,7 @@ export function gbHoursOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -834,7 +886,7 @@ export function functionGbHoursOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -871,7 +923,7 @@ export function functionGbHoursForFunctionChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && functionId ? 5 * 60 * 1000 : 0,
   })
@@ -930,7 +982,7 @@ export function siteGbHoursForSiteChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && siteId ? 5 * 60 * 1000 : 0,
   })
@@ -990,7 +1042,7 @@ export function requestsForResourceChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && resourceId ? 5 * 60 * 1000 : 0,
   })
@@ -1052,7 +1104,7 @@ export function bandwidthForResourceChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId && resourceId ? 5 * 60 * 1000 : 0,
   })
@@ -1118,7 +1170,7 @@ export function siteGbHoursOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1164,7 +1216,7 @@ export function videoGbHoursOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1210,7 +1262,7 @@ export function storageOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1257,7 +1309,7 @@ export function overviewStorageOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1300,7 +1352,7 @@ export function requestsChartOverviewQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1829,7 +1881,7 @@ function storageResourceTypeUsageQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -1872,7 +1924,7 @@ function imageTransformationsUsageQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2215,7 +2267,7 @@ export function requestsBreakdownQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2260,7 +2312,7 @@ export function requestsBreakdownDrawerQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2456,7 +2508,7 @@ export function bandwidthBreakdownQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2501,7 +2553,7 @@ export function bandwidthBreakdownDrawerQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2743,7 +2795,7 @@ function databaseReadsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2785,7 +2837,7 @@ function databaseWritesChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2827,7 +2879,7 @@ function databaseCollectionsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -2869,7 +2921,7 @@ function databaseDocumentsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3006,7 +3058,7 @@ function databaseReadsBreakdownQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3049,7 +3101,7 @@ function databaseWritesBreakdownQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3094,7 +3146,7 @@ function databaseReadsBreakdownDrawerQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3139,7 +3191,7 @@ function databaseWritesBreakdownDrawerQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3413,7 +3465,7 @@ function realtimeConnectionsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3455,7 +3507,7 @@ function realtimeMessagesChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3497,7 +3549,7 @@ function realtimeBandwidthChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3622,7 +3674,7 @@ export function authMauChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3664,7 +3716,7 @@ function authOtpChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3706,7 +3758,7 @@ export function authSignupsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3836,7 +3888,7 @@ function avatarsScreenshotsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -3878,7 +3930,25 @@ export function refetchProjectAvatarsUsageQueries(
   })
 }
 
-function messagingMessagesChartQueryOptions(
+type MessagingChartKind = 'messages' | 'failed' | 'sms' | 'topics' | 'targets'
+
+const MESSAGING_CHART_FETCHERS: Record<
+  MessagingChartKind,
+  {
+    surface: 'events' | 'gauges'
+    fetch: typeof fetchProjectMessagingMessagesOverview
+  }
+> = {
+  messages: { surface: 'events', fetch: fetchProjectMessagingMessagesOverview },
+  failed: { surface: 'events', fetch: fetchProjectMessagingFailedOverview },
+  sms: { surface: 'events', fetch: fetchProjectMessagingSmsOverview },
+  topics: { surface: 'gauges', fetch: fetchProjectMessagingTopicsOverview },
+  targets: { surface: 'gauges', fetch: fetchProjectMessagingTargetsOverview },
+}
+
+/** One messaging chart: sent, failed or SMS events, or the topics or targets gauge. */
+export function messagingChartQueryOptions(
+  kind: MessagingChartKind,
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
@@ -3886,15 +3956,16 @@ function messagingMessagesChartQueryOptions(
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
 ) {
+  const { surface, fetch } = MESSAGING_CHART_FETCHERS[kind]
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
 
   return queryOptions({
     queryKey: appendUsageFiltersToQueryKey(
       [
-        'usage-events',
+        surface === 'gauges' ? 'usage-gauges' : 'usage-events',
         'messaging',
-        'messages',
+        kind,
         'chart',
         'project',
         projectId,
@@ -3904,7 +3975,7 @@ function messagingMessagesChartQueryOptions(
       filterQueries,
     ),
     queryFn: () =>
-      fetchProjectMessagingMessagesOverview(
+      fetch(
         projectId!,
         getBounds(),
         interval,
@@ -3914,106 +3985,29 @@ function messagingMessagesChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
 }
 
-function messagingSmsChartQueryOptions(
+function useProjectMessagingChart(
+  kind: MessagingChartKind,
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
-  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  filterQueries?: UsageFilterQueries,
-  logRetentionHours?: number,
-  dateRangePresetId?: string | null,
+  enabled: boolean,
+  interval: UsageChartInterval,
 ) {
-  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
-    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
-
-  return queryOptions({
-    queryKey: appendUsageFiltersToQueryKey(
-      [
-        'usage-events',
-        'messaging',
-        'sms',
-        'chart',
-        'project',
-        projectId,
-        rangeKeyPart,
-        interval,
-      ],
-      filterQueries,
-    ),
-    queryFn: () =>
-      fetchProjectMessagingSmsOverview(
-        projectId!,
-        getBounds(),
-        interval,
-        mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
-      ),
-    enabled: !!projectId,
-    ...usageEventsQueryOptionsBase,
-    placeholderData: keepPreviousUsageChartDataForProject(projectId),
-    refetchOnMount: refetchOnMountRolling
-      ? 'always'
-      : usageEventsQueryOptionsBase.refetchOnMount,
-    gcTime: projectId ? 5 * 60 * 1000 : 0,
-  })
-}
-
-function messagingTopicsChartQueryOptions(
-  projectId: string | null | undefined,
-  dateRange: DateRange | undefined,
-  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-  filterQueries?: UsageFilterQueries,
-  logRetentionHours?: number,
-  dateRangePresetId?: string | null,
-) {
-  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
-    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
-
-  return queryOptions({
-    queryKey: appendUsageFiltersToQueryKey(
-      [
-        'usage-gauges',
-        'messaging',
-        'topics',
-        'chart',
-        'project',
-        projectId,
-        rangeKeyPart,
-        interval,
-      ],
-      filterQueries,
-    ),
-    queryFn: () =>
-      fetchProjectMessagingTopicsOverview(
-        projectId!,
-        getBounds(),
-        interval,
-        mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
-      ),
-    enabled: !!projectId,
-    ...usageEventsQueryOptionsBase,
-    placeholderData: keepPreviousUsageChartDataForProject(projectId),
-    refetchOnMount: refetchOnMountRolling
-      ? 'always'
-      : usageEventsQueryOptionsBase.refetchOnMount,
-    gcTime: projectId ? 5 * 60 * 1000 : 0,
-  })
-}
-
-export function useProjectMessagingMessagesChart(
-  projectId: string | null | undefined,
-  dateRange: DateRange | undefined,
-  enabled = true,
-  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
-) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries(MESSAGING_CHART_FETCHERS[kind].surface)
 
   return useQuery({
-    ...messagingMessagesChartQueryOptions(
+    ...messagingChartQueryOptions(
+      kind,
       projectId,
       dateRange,
       interval,
@@ -4023,6 +4017,38 @@ export function useProjectMessagingMessagesChart(
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
   })
+}
+
+/** Messages delivered (`messages.sent`) over time. */
+export function useProjectMessagingMessagesChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  return useProjectMessagingChart(
+    'messages',
+    projectId,
+    dateRange,
+    enabled,
+    interval,
+  )
+}
+
+/** Failed deliveries (`messages.failed`) over time. */
+export function useProjectMessagingFailedChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  return useProjectMessagingChart(
+    'failed',
+    projectId,
+    dateRange,
+    enabled,
+    interval,
+  )
 }
 
 export function useProjectMessagingSmsChart(
@@ -4031,19 +4057,7 @@ export function useProjectMessagingSmsChart(
   enabled = true,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
-
-  return useQuery({
-    ...messagingSmsChartQueryOptions(
-      projectId,
-      dateRange,
-      interval,
-      filterQueries,
-      logRetentionHours,
-      dateRangePresetId,
-    ),
-    enabled: !!projectId && enabled && usageLogRetentionReady,
-  })
+  return useProjectMessagingChart('sms', projectId, dateRange, enabled, interval)
 }
 
 export function useProjectMessagingTopicsChart(
@@ -4052,23 +4066,273 @@ export function useProjectMessagingTopicsChart(
   enabled = true,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
 ) {
+  return useProjectMessagingChart(
+    'topics',
+    projectId,
+    dateRange,
+    enabled,
+    interval,
+  )
+}
+
+/** Messaging targets (gauge) over time. */
+export function useProjectMessagingTargetsChart(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  return useProjectMessagingChart(
+    'targets',
+    projectId,
+    dateRange,
+    enabled,
+    interval,
+  )
+}
+
+/** Delivered and failed totals per channel and per provider service. */
+export function messagingDeliveryTotalsQueryOptions(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'messaging',
+        'delivery',
+        'totals',
+        'project',
+        projectId,
+        rangeKeyPart,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectMessagingDeliveryTotals(
+        projectId!,
+        getBounds(),
+        usageBreakdownQueries(filterQueries),
+        logRetentionHours,
+      ),
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useProjectMessagingDeliveryTotals(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+) {
   const {
     filterQueries,
     logRetentionHours,
     dateRangePresetId,
     usageLogRetentionReady,
-  } = useUsageSectionFilterQueries('gauges')
+  } = useUsageSectionFilterQueries()
 
   return useQuery({
-    ...messagingTopicsChartQueryOptions(
+    ...messagingDeliveryTotalsQueryOptions(
       projectId,
       dateRange,
-      interval,
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Messages that delivered to the most targets. */
+export function useProjectMessagingTopMessages(
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return useQuery({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'messaging',
+        'messages',
+        'breakdown',
+        'resource',
+        'project',
+        projectId,
+        rangeKeyPart,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectMessagingTopMessages(
+        projectId!,
+        getBounds(),
+        usageBreakdownQueries(filterQueries),
+        logRetentionHours,
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/**
+ * Sent or failed series for one provider service. The worker counts by
+ * service, so providers of the same service share these numbers.
+ */
+export function useProjectMessagingProviderChart(
+  projectId: string | null | undefined,
+  channel: MessagingChannel | null | undefined,
+  provider: string | null | undefined,
+  outcome: 'sent' | 'failed',
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const { logRetentionHours } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { logRetentionHours })
+
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'messaging',
+      'provider',
+      channel,
+      provider,
+      outcome,
+      'chart',
+      'project',
+      projectId,
+      rangeKeyPart,
+      interval,
+    ],
+    queryFn: () =>
+      fetchProjectMessagingProviderOverview(
+        projectId!,
+        channel!,
+        provider!,
+        outcome,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(undefined, undefined, logRetentionHours),
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && !!channel && !!provider && enabled,
+  })
+}
+
+/** How often a message's numbers refresh while it is still sending. */
+const MESSAGE_SENDING_REFETCH_MS = 5000
+
+/**
+ * One message's delivered and failed recipients per bucket, around its send.
+ * Refreshes while the message is still sending.
+ */
+export function useProjectMessagingMessageDeliveries(
+  projectId: string | null | undefined,
+  messageId: string | null | undefined,
+  window: MessageDeliveryWindow | null,
+  { enabled = true, sending = false }: { enabled?: boolean; sending?: boolean },
+) {
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'messaging',
+      'message',
+      messageId,
+      'deliveries',
+      'chart',
+      'project',
+      projectId,
+      window?.from.getTime() ?? null,
+      window?.to.getTime() ?? null,
+      window?.interval ?? null,
+    ],
+    queryFn: () =>
+      fetchProjectMessagingMessageDeliveries(projectId!, messageId!, window!),
+    ...usageEventsQueryOptionsBase,
+    refetchInterval: sending ? MESSAGE_SENDING_REFETCH_MS : false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && !!messageId && !!window && enabled,
+  })
+}
+
+/**
+ * Everything one message delivered and missed, split by provider service.
+ * The range runs to now at each fetch, so a message still sending keeps
+ * counting.
+ */
+export function useProjectMessagingMessageTotals(
+  projectId: string | null | undefined,
+  message:
+    | Pick<Models.Message, '$id' | '$createdAt' | 'deliveredAt' | 'providerType'>
+    | null
+    | undefined,
+  logRetentionHours: number,
+  { enabled = true, sending = false }: { enabled?: boolean; sending?: boolean },
+) {
+  const channel =
+    message && isMessagingChannel(message.providerType)
+      ? message.providerType
+      : null
+
+  return useQuery({
+    queryKey: [
+      'usage-events',
+      'messaging',
+      'message',
+      message?.$id,
+      'totals',
+      'project',
+      projectId,
+      message?.$createdAt ?? null,
+      message?.deliveredAt ?? null,
+      logRetentionHours,
+    ],
+    queryFn: () =>
+      fetchProjectMessagingMessageTotals(
+        projectId!,
+        message!.$id,
+        channel!,
+        getMessageDeliveryTotalsRange(message!, Date.now()),
+        logRetentionHours,
+      ),
+    ...usageEventsQueryOptionsBase,
+    refetchInterval: sending ? MESSAGE_SENDING_REFETCH_MS : false,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && !!message && !!channel && enabled,
   })
 }
 
@@ -4125,7 +4389,7 @@ function webhooksEventsSentChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4167,7 +4431,7 @@ function webhooksEventsFailedChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4209,7 +4473,7 @@ function webhooksCountChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4300,6 +4564,110 @@ export function refetchProjectWebhooksUsageQueries(
   })
 }
 
+function appsChartQueryOptions(
+  chart: 'installs' | 'count',
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  filterQueries?: UsageFilterQueries,
+  logRetentionHours?: number,
+  dateRangePresetId?: string | null,
+  appId?: string,
+) {
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return queryOptions({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-gauges',
+        'apps',
+        chart,
+        'chart',
+        'project',
+        projectId,
+        appId ?? null,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () => {
+      const options = mergeUsageFetchOptions(
+        undefined,
+        filterQueries,
+        logRetentionHours,
+      )
+      return chart === 'installs'
+        ? fetchProjectAppsInstallsOverview(
+            projectId!,
+            getBounds(),
+            interval,
+            options,
+            appId,
+          )
+        : fetchProjectAppsCountOverview(
+            projectId!,
+            getBounds(),
+            interval,
+            options,
+          )
+    },
+    enabled: !!projectId,
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+  })
+}
+
+export function useProjectAppsChart(
+  chart: 'installs' | 'count',
+  projectId: string | null | undefined,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  appId?: string,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries('gauges')
+
+  return useQuery({
+    ...appsChartQueryOptions(
+      chart,
+      projectId,
+      dateRange,
+      interval,
+      filterQueries,
+      logRetentionHours,
+      dateRangePresetId,
+      appId,
+    ),
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Refetch apps usage charts for a project. */
+export function refetchProjectAppsUsageQueries(
+  queryClient: QueryClient,
+  projectId: string,
+) {
+  return queryClient.refetchQueries({
+    predicate: (query) =>
+      Array.isArray(query.queryKey) &&
+      query.queryKey.includes('project') &&
+      query.queryKey.includes(projectId) &&
+      query.queryKey[0] === 'usage-gauges' &&
+      query.queryKey[1] === 'apps',
+  })
+}
+
 function videosTrafficChartQueryOptions(
   projectId: string | null | undefined,
   metric: VideosTrafficEventMetric,
@@ -4338,7 +4706,7 @@ function videosTrafficChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4383,7 +4751,7 @@ function videosTrafficBreakdownQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4427,7 +4795,7 @@ function renditionsChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })
@@ -4469,7 +4837,7 @@ function videosCountChartQueryOptions(
     ...usageEventsQueryOptionsBase,
     placeholderData: keepPreviousUsageChartDataForProject(projectId),
     refetchOnMount: refetchOnMountRolling
-      ? 'always'
+      ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
     gcTime: projectId ? 5 * 60 * 1000 : 0,
   })

@@ -29,9 +29,9 @@ use Utopia\Messaging\Adapter\Email\SMTP;
 use Utopia\Messaging\Adapter\Push\APNS;
 use Utopia\Messaging\Adapter\Push as PushAdapter;
 use Utopia\Messaging\Adapter\Push\FCM;
+use Utopia\Messaging\Adapter\Push\Mock;
 use Utopia\Messaging\Adapter\SMS as SMSAdapter;
 use Utopia\Messaging\Adapter\SMS\GEOSMS\CallingCode;
-use Utopia\Messaging\Adapter\SMS\Mock;
 use Utopia\Messaging\Adapter\SMS\Msg91\MetadataParameter;
 use Utopia\Messaging\Exception\InvalidArgumentException;
 use Utopia\Messaging\Messages\Email;
@@ -208,11 +208,26 @@ class Messaging extends Action
         UsagePublisher $publisherForUsage,
         string $attachmentsPath
     ): void {
-        $status = $message->getAttribute('status');
+        $status = $dbForProject->withTransaction(function () use ($dbForProject, $message): string {
+            $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
+            $status = (string) $current->getAttribute('status', '');
+
+            if ($status === MessageStatus::SCHEDULED) {
+                $dbForProject->updateDocument('messages', $message->getId(), new Document(['status' => MessageStatus::PROCESSING]));
+                $message->setAttribute('status', MessageStatus::PROCESSING);
+            }
+
+            return $status;
+        });
 
         // Idempotency guard: queue redelivery can hand us a message that already finished.
         if (\in_array($status, [MessageStatus::SENT, MessageStatus::FAILED], true)) {
             Span::add('message.skipped', 'already_processed');
+            return;
+        }
+
+        if (!\in_array($status, [MessageStatus::SCHEDULED, MessageStatus::PROCESSING], true)) {
+            Span::add('message.skipped', $status === MessageStatus::DRAFT ? 'draft' : 'unclaimable');
             return;
         }
 
@@ -258,6 +273,7 @@ class Messaging extends Action
 
         $deliveredTotal = 0;
         $failedTotal = 0;
+        $expiredTotal = 0;
         $wakeSignals = 0;
         $deliveryErrors = [];
         $hasRecipients = false;
@@ -413,7 +429,7 @@ class Messaging extends Action
             $hasRecipients = true;
 
             /**
-             * @var array<array{delivered: int, recipients: int, errors: array<string>, wake: bool, provider: Document}> $results
+             * @var array<array{delivered: int, expired: int, recipients: int, errors: array<string>, wake: bool, provider: Document}> $results
              */
             $results = batch($tasks);
 
@@ -428,7 +444,8 @@ class Messaging extends Action
                 }
 
                 $deliveredTotal += $result['delivered'];
-                $failedTotal += $result['recipients'] - $result['delivered'];
+                $expiredTotal += $result['expired'];
+                $failedTotal += $result['recipients'] - $result['delivered'] - $result['expired'];
 
                 foreach ($result['errors'] as $error) {
                     if (\count($deliveryErrors) >= MESSAGE_DELIVERY_ERRORS_LIMIT) {
@@ -460,7 +477,8 @@ class Messaging extends Action
         }
 
         if (empty($deliveryErrors) && $deliveredTotal === 0) {
-            $deliveryErrors[] = 'Unknown error';
+            // Every recipient was a dead token: nobody was left to deliver to, which is not an unknown failure.
+            $deliveryErrors[] = $expiredTotal > 0 ? 'No valid recipients found.' : 'Unknown error';
         }
 
         $hasFailures = $failedTotal > 0 || \count($deliveryErrors) > 0;
@@ -469,6 +487,7 @@ class Messaging extends Action
 
         Span::add('message.delivered_total', $deliveredTotal);
         Span::add('message.errors_total', $failedTotal);
+        Span::add('message.expired_total', $expiredTotal);
         Span::add('message.wake_signals', $wakeSignals);
 
         $message->removeAttribute('to');
@@ -1061,9 +1080,12 @@ class Messaging extends Action
      * A wake send is billed like any other, but reports `wake: true` so the caller keeps it out of the
      * message's delivery status — its success or failure must not affect the MQTT-delivered message.
      *
+     * `expired` counts recipients whose token the provider reported dead. The caller keeps them out of the
+     * message's failures, as it does targets already flagged expired before the send.
+     *
      * @param array<string> $batch
      * @param array<Attachment> $attachments
-     * @return array{delivered: int, recipients: int, errors: array<string>, wake: bool, provider: Document}
+     * @return array{delivered: int, expired: int, recipients: int, errors: array<string>, wake: bool, provider: Document}
      */
     private function sendBatch(
         array $batch,
@@ -1081,6 +1103,7 @@ class Messaging extends Action
 
         [
             'delivered' => $delivered,
+            'expired' => $expired,
             'errors' => $errors,
         ] = $this->retrySend($batch, $message, $provider, $providerType, $adapter, $dbForProject, $attachments, $wake);
 
@@ -1108,6 +1131,7 @@ class Messaging extends Action
 
         return [
             'delivered' => $delivered,
+            'expired' => $expired,
             'recipients' => $recipients,
             'errors' => $errors,
             'wake' => $wake,
@@ -1125,7 +1149,8 @@ class Messaging extends Action
      * `send()` throws, the throw is retryable only if its message matches; otherwise every still-pending
      * recipient is recorded as terminal. The next attempt rebuilds the provider message with only the pending
      * recipients in `to`, so an already-delivered recipient is never re-sent. After {@see MESSAGE_SEND_MAX_RETRIES}
-     * attempts, any recipients still pending are flushed to terminal errors.
+     * attempts, any recipients still pending are flushed to terminal errors. A recipient whose token the provider
+     * reports expired is neither retried nor recorded as an error: its target is flagged and it is counted apart.
      *
      * Note: provider `Retry-After` hints are not honored — the agnostic adapter {@see \Utopia\Messaging\Response}
      * exposes only generic per-recipient strings, never a structured retry delay, so we keep the library
@@ -1133,7 +1158,7 @@ class Messaging extends Action
      *
      * @param array<string> $batch
      * @param array<Attachment> $attachments
-     * @return array{delivered: int, errors: array<string>}
+     * @return array{delivered: int, expired: int, errors: array<string>}
      */
     private function retrySend(
         array $batch,
@@ -1146,6 +1171,7 @@ class Messaging extends Action
         bool $wake = false
     ): array {
         $delivered = 0;
+        $expired = 0;
         $errors = [];
 
         // Recipients still awaiting a successful (or terminal) outcome; shrinks to only the failing ones each attempt.
@@ -1210,24 +1236,27 @@ class Messaging extends Action
                     $error = $result['error'] ?? null;
                     $recipient = $result['recipient'];
 
-                    // Best-effort: deleting push targets when the token has expired. Isolated so a transient DB
-                    // error here never affects delivery accounting or the retry decision below.
+                    // A dead token is an uninstalled or reinstalled app, not a failed send: flag its target so later
+                    // sends skip it and the maintenance sweep deletes it, and keep it out of the errors. The flag is
+                    // best-effort, isolated so a transient DB error never affects delivery accounting.
                     if ($error === 'Expired device token') {
+                        $expired++;
+
                         try {
                             $target = $dbForProject->findOne('targets', [
                                 Query::equal('identifier', [$recipient])
                             ]);
 
                             if (!$target->isEmpty()) {
-                                $dbForProject->updateDocument(
-                                    'targets',
-                                    $target->getId(),
-                                    $target->setAttribute('expired', true)
-                                );
+                                $dbForProject->updateDocument('targets', $target->getId(), new Document(['expired' => true]));
+                                // The user's targets are read through the cached user document.
+                                $dbForProject->purgeCachedDocument('users', $target->getAttribute('userId'));
                             }
                         } catch (\Throwable) {
-                            // Best-effort; must not affect accounting or retries.
+                            // Best-effort; must not affect accounting.
                         }
+
+                        continue;
                     }
 
                     if ($hasRetriesLeft && $this->isRetryableError($error)) {
@@ -1257,6 +1286,7 @@ class Messaging extends Action
 
         return [
             'delivered' => $delivered,
+            'expired' => $expired,
             'errors' => $errors,
         ];
     }
@@ -1395,7 +1425,8 @@ class Messaging extends Action
         $options = $provider->getAttribute('options');
 
         $adapter = match ($provider->getAttribute('provider')) {
-            'mock' => new Mock('username', 'password'),
+            // Test-only: posts to the e2e request catcher and reports `expired-` tokens as dead, like FCM and APNs.
+            'mock' => (new Mock())->setEndpoint('http://request-catcher-webhook:5000/mock-push'),
             'apns' => new APNS(
                 $credentials['authKey'] ?? '',
                 $credentials['authKeyId'] ?? '',

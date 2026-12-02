@@ -1,13 +1,18 @@
-import type { Models } from '@appwrite.io/console'
+import {
+  VideoOutput,
+  VideoRenditionStatus,
+  type Models,
+  type VideoCodecId,
+  type VideoTimelineStatus,
+} from '@appwrite.io/console'
 
 /**
- * Playback for a visitor who may not read the video document.
+ * Playback for a visitor who may not call the Videos SDK.
  *
- * Guests have the `videos.play` scope but not `videos.read`, so the embed
- * player cannot load the video or list its renditions for them. The HLS master
- * playlist is a playback route, authorized by the video's own read
- * permission, and it names every ready HLS rendition with its resolution:
- * enough for the player to start a public video.
+ * Guests hold `videos.read` and can load a video that grants them read, but
+ * the embed player still starts from the HLS master playlist. That route is
+ * authorized by the video's own read permission and names every ready HLS
+ * rendition with its resolution: enough for the player to start a public video.
  */
 export interface PublicHlsPlayback {
   video: Models.Video
@@ -98,13 +103,14 @@ export function publicHlsPlayback(
     videoFormat: '',
     videoFormatProfile: '',
     videoBitRate: 0,
-    videoFrameRate: '',
+    videoFrameRate: 0,
     videoFrameRateMode: '',
     audioCodec: '',
     audioFormat: '',
     audioBitRate: 0,
-    audioSampleRate: '',
-    timelineStatus: '',
+    audioSampleRate: 0,
+    // Unknown for a public manifest; the timeline state reads empty as unknown.
+    timelineStatus: '' as VideoTimelineStatus,
     timelineError: '',
   }
 
@@ -121,12 +127,13 @@ export function publicHlsPlayback(
     height: rendition.height,
     videoBitRate: 0,
     audioBitRate: 0,
-    targetDuration: '',
-    status: 'ready',
+    targetDuration: 0,
+    status: VideoRenditionStatus.Ready,
     error: '',
-    progress: '100',
-    output: 'hls',
-    codec: '',
+    progress: 100,
+    output: VideoOutput.Hls,
+    codec: '' as VideoCodecId,
+    size: 0,
   }))
 
   return { video, renditions }

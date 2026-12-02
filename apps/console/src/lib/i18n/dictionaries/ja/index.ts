@@ -16,6 +16,7 @@ import { jaAlternativesDictionary } from './alternatives'
 import { jaEnterpriseDictionary } from './enterprise'
 import { jaSolutionsDictionary } from './solutions'
 import { jaCampaignsDictionary } from './campaigns'
+import { jaOnboardingDictionary } from './onboarding'
 
 /**
  * Merged Japanese dictionary keyed by English source strings.
@@ -39,5 +40,6 @@ export const jaDictionary: Record<string, string> = {
   ...jaDatabasesDictionary,
   ...jaVideosDictionary,
   ...jaReviewsDictionary,
+  ...jaOnboardingDictionary,
   ...jaSandboxesDictionary,
 }

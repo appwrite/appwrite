@@ -367,6 +367,8 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits expire': 'הקרדיטים פגים בתאריך',
   'Credits expire on the date shown for each code. Unused credits do not roll over after that date.':
     'תוקף הקרדיטים פג בתאריך המוצג לכל קוד. קרדיטים שלא נוצלו אינם נצברים לאחר תאריך זה.',
+  'These credits apply when you upgrade to a paid plan. Each expires on the date shown.':
+    'הקרדיטים האלה ינוצלו כשתשדרגו לתוכנית בתשלום. כל אחד מהם בתוקף עד התאריך המוצג.',
   Current: 'נוכחי',
   'Current Plan': 'תוכנית נוכחית',
   'Current billing cycle': 'מחזור חיוב נוכחי',
@@ -1831,11 +1833,97 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Search scopes': 'חיפוש הרשאות גישה',
   'The app is created in your current organization. Switch organizations to create it in another one.': 'האפליקציה נוצרת בארגון הנוכחי. כדי ליצור אותה בארגון אחר, יש לעבור לארגון אחר.',
   'Store this secret in your deployment environment before continuing.': 'יש לשמור את הסוד בסביבת הפריסה לפני שממשיכים.',
-  'This app has no installation scopes to grant yet.': 'לאפליקציה הזו עדיין אין הרשאות גישה להתקנה.',
   'App installed': 'האפליקציה הותקנה',
   'Failed to install app': 'התקנת האפליקציה נכשלה',
   'Values have a maximum length of {count} characters': 'האורך המרבי של ערך הוא {count} תווים',
   'This email is already added': 'כתובת האימייל הזו כבר נוספה',
   'This value is already added': 'הערך הזה כבר נוסף',
   Organization: 'ארגון',
+  'Claim domain ownership': 'הוכחת בעלות על הדומיין',
+  'This domain is linked to another organization. Add this TXT record at your DNS provider, then verify to move it to this organization. You can remove the record after.':
+    'הדומיין הזה מקושר לארגון אחר. הוסיפו את רשומת ה-TXT הזו אצל ספק ה-DNS, ואז אמתו כדי להעביר אותו לארגון הזה. אחר כך אפשר להסיר את הרשומה.',
+  'DNS changes can take time to propagate.':
+    'שינויי DNS עשויים לקחת זמן עד שיתעדכנו.',
+  'Verify & claim': 'אימות והעברה',
+  'Review what is deleted before you continue.':
+    'בדקו מה יימחק לפני שתמשיכו.',
+  'Tell us what made you leave. The Appwrite team reads every answer.':
+    'ספרו לנו למה אתם עוזבים. צוות Appwrite קורא כל תשובה.',
+  'Confirm deletion':
+    'אישור מחיקה',
+  'Step {current} of {total}':
+    'שלב {current} מתוך {total}',
+  'Why are you deleting this organization?':
+    'למה אתם מוחקים את הארגון הזה?',
+  'This permanently deletes the organization and everything in it. It cannot be undone.':
+    'פעולה זו מוחקת לצמיתות את הארגון ואת כל מה שבו. לא ניתן לבטל אותה.',
+  'Downgrade instead?':
+    'רוצים לשנמך במקום זאת?',
+  'Switch to the Free plan to stop paying and keep your projects. If you\'re over the Free plan limits, the downgrade walks you through what to remove.':
+    'עברו לתוכנית Free כדי להפסיק לשלם ולשמור על הפרויקטים שלכם. אם אתם מעבר למגבלות של תוכנית Free, תהליך השנמוך ידריך אתכם מה להסיר.',
+  '1 project is deleted, with all its databases, files, functions, sites, and users.':
+    'פרויקט אחד יימחק, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלו.',
+  '{count} projects are deleted, with all their databases, files, functions, sites, and users.':
+    '{count} פרויקטים יימחקו, כולל כל מסדי הנתונים, הקבצים, הפונקציות, האתרים והמשתמשים שלהם.',
+  '+{count} more':
+    '+{count} נוספים',
+  'All {count} members, including you, lose access.':
+    'כל {count} החברים, כולל אתכם, יאבדו את הגישה.',
+  'You lose access to this organization.':
+    'תאבדו את הגישה לארגון הזה.',
+  'The {plan} plan ends and billing for this organization stops.':
+    'תוכנית {plan} תסתיים והחיוב של הארגון הזה ייפסק.',
+  'Reason for leaving':
+    'סיבת העזיבה',
+  'Tell us more':
+    'ספרו לנו עוד',
+  'What could we have done better?':
+    'מה יכולנו לעשות טוב יותר?',
+  'Write a few more words so we can act on it.':
+    'כתבו עוד כמה מילים כדי שנוכל לפעול בעקבותיהן.',
+  'Your feedback goes straight to the Appwrite team.':
+    'המשוב שלכם מגיע ישירות לצוות Appwrite.',
+  'I\'m moving to another service':
+    'מעבר לשירות אחר',
+  'It\'s missing features I need':
+    'חסרות יכולות שנחוצות לי',
+  'It\'s too expensive':
+    'המחיר גבוה מדי',
+  'It\'s hard to use':
+    'קשה לשימוש',
+  'Performance or reliability problems':
+    'בעיות ביצועים או אמינות',
+  'I don\'t need it anymore':
+    'כבר לא נחוץ לי',
+  'Something else':
+    'סיבה אחרת',
+  'Which service are you moving to, and why?':
+    'לאיזה שירות אתם עוברים, ולמה?',
+  'Which features do you need?':
+    'אילו יכולות אתם צריכים?',
+  'What would a fair price look like for you?':
+    'מה היה נראה לכם מחיר הוגן?',
+  'What was hard to use?':
+    'מה היה קשה לשימוש?',
+  'What problems did you run into?':
+    'באילו בעיות נתקלתם?',
+  'What did you use Appwrite for?':
+    'לאיזו מטרה השתמשתם ב-Appwrite?',
+  'Tell us what happened.':
+    'ספרו לנו מה קרה.',
+  'Checking projects...':
+    'בודקים את הפרויקטים...',
+  "Couldn't load this organization's projects":
+    'לא הצלחנו לטעון את הפרויקטים של הארגון',
+  'Check which projects are deleted before you continue.':
+    'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
+  '{amount} in credits expire today.':
+    'קרדיטים בשווי {amount} יפוגו היום.',
+  '{amount} in credits expire tomorrow.':
+    'קרדיטים בשווי {amount} יפוגו מחר.',
+  '{amount} in credits expire in {days} days.':
+    'קרדיטים בשווי {amount} יפוגו בעוד {days} ימים.',
+  'Credits only apply to paid plans. Upgrade before {date} to use them.':
+    'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
+  'View credits': 'צפייה בקרדיטים',
 }

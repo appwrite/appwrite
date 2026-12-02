@@ -7,7 +7,12 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 import { formatMs } from '@/lib/review-trace'
+import {
+  GITHUB_BOT_SUFFIX,
+  type ProviderProfileUrls,
+} from '@/lib/vcs/providers'
 import type {
   Review,
   ReviewFindingSeverity,
@@ -56,7 +61,7 @@ const VERDICT_VARIANTS = {
   comment: 'info',
 } as const satisfies Record<ReviewVerdict, string>
 
-/** The verdict the review posted on GitHub; nothing until it completes. */
+/** The verdict the review posted on the provider; nothing until it completes. */
 export function ReviewVerdictBadge({
   verdict,
 }: {
@@ -148,22 +153,71 @@ export function FindingSeverityBadge({
   )
 }
 
-/** GitHub suffixes an app's login, such as `renovate[bot]`. */
-const BOT_SUFFIX = '[bot]'
+const SEVERITY_DOTS = {
+  critical: 'bg-red-500',
+  major: 'bg-amber-500',
+  minor: 'bg-muted-foreground/40',
+  info: 'bg-muted-foreground/40',
+} as const satisfies Record<ReviewFindingSeverity, string>
 
-/** Where an author's GitHub profile lives: an app's page for a bot. */
-export function authorUrl(author: string): string {
-  return author.endsWith(BOT_SUFFIX)
-    ? `https://github.com/apps/${encodeURIComponent(author.slice(0, -BOT_SUFFIX.length))}`
-    : `https://github.com/${encodeURIComponent(author)}`
+/**
+ * How many findings a review posted, with a dot in the color of the worst.
+ * Nothing until the review completes; an API that predates the count leaves
+ * it out.
+ */
+export function ReviewFindingsCount({
+  review,
+}: {
+  review: Pick<Review, 'status' | 'findingsTotal' | 'severity'>
+}) {
+  const t = useT()
+  if (review.status !== 'completed' || review.findingsTotal === undefined) {
+    return <span className="text-[13px] text-muted-foreground">-</span>
+  }
+  if (review.findingsTotal === 0) {
+    return (
+      <span className="text-[13px] tabular-nums text-muted-foreground">0</span>
+    )
+  }
+  const label = review.severity
+    ? t('Most severe: {severity}').replace(
+        '{severity}',
+        t(SEVERITY_LABELS[review.severity]),
+      )
+    : undefined
+  return (
+    <span
+      className="inline-flex items-center gap-1.5 text-[13px] tabular-nums text-foreground"
+      title={label}
+    >
+      {review.severity && (
+        <span
+          className={cn(
+            'h-2 w-2 shrink-0 rounded-full',
+            SEVERITY_DOTS[review.severity],
+          )}
+          aria-label={label}
+          role="img"
+        />
+      )}
+      {review.findingsTotal.toLocaleString()}
+    </span>
+  )
 }
 
 /**
- * Who opened the pull request, with their GitHub avatar, linking to their
- * profile. A bot shows its app name and a bot mark; a review queued before
- * authors were kept has none, and says so.
+ * Who opened the pull request, with their avatar, linking to their profile
+ * on the repository's provider where it has one. A bot shows its app name and
+ * a bot mark; a review queued before authors were kept has none, and says so.
  */
-export function ReviewAuthorLink({ author }: { author: string }) {
+export function ReviewAuthorLink({
+  author,
+  profiles,
+}: {
+  author: string
+  /** The provider's profile links; none until the installation is known. */
+  profiles: ProviderProfileUrls | null
+}) {
   const t = useT()
   if (!author) {
     return (
@@ -184,22 +238,14 @@ export function ReviewAuthorLink({ author }: { author: string }) {
       </Tooltip>
     )
   }
-  const bot = author.endsWith(BOT_SUFFIX)
-  const name = bot ? author.slice(0, -BOT_SUFFIX.length) : author
-  return (
-    <a
-      href={authorUrl(author)}
-      target="_blank"
-      rel="noreferrer"
-      className="group flex min-w-0 items-center gap-2"
-    >
+  const bot = author.endsWith(GITHUB_BOT_SUFFIX)
+  const name = bot ? author.slice(0, -GITHUB_BOT_SUFFIX.length) : author
+  const href = profiles?.profile(author)
+  const avatar = profiles?.avatar(author)
+  const content = (
+    <>
       <Avatar className="h-6 w-6 shrink-0">
-        {!bot && (
-          <AvatarImage
-            src={`https://github.com/${encodeURIComponent(author)}.png?size=48`}
-            alt=""
-          />
-        )}
+        {avatar && <AvatarImage src={avatar} alt="" />}
         <AvatarFallback className="text-[10px]">
           {bot ? (
             <Bot className="h-3.5 w-3.5 text-muted-foreground" />
@@ -208,7 +254,12 @@ export function ReviewAuthorLink({ author }: { author: string }) {
           )}
         </AvatarFallback>
       </Avatar>
-      <span className="truncate text-[13px] font-medium text-foreground group-hover:underline">
+      <span
+        className={cn(
+          'truncate text-[13px] font-medium text-foreground',
+          href && 'group-hover:underline',
+        )}
+      >
         {bot ? name : `@${name}`}
       </span>
       {bot && (
@@ -216,7 +267,19 @@ export function ReviewAuthorLink({ author }: { author: string }) {
           {t('Bot')}
         </Badge>
       )}
+    </>
+  )
+  return href ? (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="group flex min-w-0 items-center gap-2"
+    >
+      {content}
     </a>
+  ) : (
+    <span className="flex min-w-0 items-center gap-2">{content}</span>
   )
 }
 
@@ -232,7 +295,11 @@ export function reviewDuration(
   const start = Date.parse(review.startedAt)
   const end = review.completedAt ? Date.parse(review.completedAt) : now
   if (Number.isNaN(start) || Number.isNaN(end)) return ''
-  const ms = Math.max(0, end - start)
+  return formatReviewTime(Math.max(0, end - start))
+}
+
+/** A review's run time: `840ms`, `12.4s`, `2m 14s`, or `1h 5m` past an hour. */
+export function formatReviewTime(ms: number): string {
   if (ms < 60 * 60 * 1000) return formatMs(ms)
   const minutes = Math.floor(ms / 60_000)
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`

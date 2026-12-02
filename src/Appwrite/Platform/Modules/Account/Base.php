@@ -90,6 +90,7 @@ abstract class Base extends Action
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
+        $oauthIdentity = null;
         try {
             $payload = EncryptionKey::decode($secret, maxAge: 60);
 
@@ -98,6 +99,7 @@ abstract class Base extends Action
             }
 
             $oauthProvider = $payload['provider'];
+            $oauthIdentity = $payload['identity'] ?? null;
             $secret = $payload['secret'];
         } catch (\Ahc\Jwt\JWTException) {
             // Not a JWT — use secret as-is (non-OAuth flows)
@@ -147,14 +149,21 @@ abstract class Base extends Action
             default => SESSION_PROVIDER_TOKEN,
         };
 
+        // An account can hold several identities with one provider, and the token names the one that signed in:
+        // the session is that identity's and no other's. A token issued before it named one falls back to any of them
+        $identityQueries = [
+            Query::equal('userInternalId', [$user->getSequence()]),
+            Query::equal('provider', [$oauthProvider]),
+        ];
+        if (\is_string($oauthIdentity) && $oauthIdentity !== '') {
+            $identityQueries[] = Query::equal('$id', [$oauthIdentity]);
+        }
+
         // For OAuth2 tokens, carry the provider credentials from the identity onto the session,
         // mirroring the cookie-based createOAuth2Session flow.
         $providerCredentials = [];
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('userInternalId', [$user->getSequence()]),
-                Query::equal('provider', [$oauthProvider]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if (!$identity->isEmpty()) {
                 $providerCredentials = [
@@ -202,10 +211,7 @@ abstract class Base extends Action
         ));
 
         if ($verifiedToken->getAttribute('type') === TOKEN_TYPE_OAUTH2) {
-            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', [
-                Query::equal('provider', [$oauthProvider]),
-                Query::equal('userInternalId', [$user->getSequence()]),
-            ]));
+            $identity = $authorization->skip(fn () => $dbForProject->findOne('identities', $identityQueries));
 
             if ($identity->isEmpty()) {
                 throw new Exception(Exception::USER_INVALID_TOKEN);
@@ -347,6 +353,19 @@ abstract class Base extends Action
         $response->dynamic($session, Response::MODEL_SESSION);
     }
 
+    /**
+     * An external sign-in that reaches an account only through its email address, rather than through an identity
+     * already linked to it, proves control of that mailbox and nothing more. The session it creates carries the oauth2
+     * factor, which stands in for a second factor, and the identity it links keeps signing in the same way, so an
+     * account that requires a second factor is not adopted like this. Its owner signs in with that factor and connects
+     * the provider from the signed-in session. An edition whose sign-in issues only a first factor, and so still goes
+     * through the MFA challenge, can override this to allow adoption for that provider.
+     */
+    protected function canAdoptByEmail(User $user, string $provider): bool
+    {
+        return $user->getMinimumFactors() < 2;
+    }
+
 
     /**
      * Resolve the ID token to a user: an existing identity wins, then a
@@ -427,6 +446,11 @@ abstract class Base extends Action
                             ->trigger();
                     }
                 }
+                // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                // revoked, so only an account whose address was already proven is refused here
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
             }
         }
 
@@ -440,6 +464,9 @@ abstract class Base extends Action
                     throw new Exception(Exception::GENERAL_BAD_REQUEST);
                 }
                 $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
                 $ground = $identityWithMatchingEmail;
             }
         }

@@ -13,6 +13,7 @@ use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
+use Appwrite\Vcs\SigningKeys;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -35,11 +36,10 @@ class Create extends Action
 
     /**
      * Origin's active signing keys, cached for the worker's lifetime. The set
-     * rotates rarely and a delivery that fails on a stale set refetches once.
-     *
-     * @var array<string>|null
+     * rotates rarely and a delivery that fails on a stale set refetches, at
+     * most once per cooldown so forged deliveries cannot drive the fetches.
      */
-    protected static ?array $signingKeys = null;
+    protected static ?SigningKeys $signingKeys = null;
 
     public static function getName()
     {
@@ -143,7 +143,7 @@ class Create extends Action
             if (System::getEnv('_APP_REVIEWS_SECRET', '') !== '') {
                 match (true) {
                     $event === Origin::EVENT_PULL_REQUEST_COMMENT => $this->queueComment('origin', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
-                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->queueReviews('origin', $parsedPayload, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
+                    \str_starts_with($event, Origin::EVENT_PULL_REQUEST . '.') => $this->queueReviews('origin', $parsedPayload, $vcsFactory, $installationTokens, $dbForPlatform, $authorization, $getProjectDB, $publisherForReviews, $platform),
                     default => null,
                 };
             }
@@ -214,6 +214,41 @@ class Create extends Action
     }
 
     /**
+     * Origin's comment deliveries do not name the pull request's author, so the pull request is
+     * read, and its author compared with the comment's by id. A failed read leaves the comment
+     * unanswered.
+     */
+    protected function isPullRequestAuthor(array $parsedPayload, Document $installation, VcsFactory $vcsFactory): bool
+    {
+        $authorId = \strval($parsedPayload['commentAuthorId'] ?? '');
+        if ($authorId === '') {
+            return false;
+        }
+
+        try {
+            $vcs = $vcsFactory->fromInstallation($installation);
+            if (!$vcs instanceof Origin) {
+                return false;
+            }
+
+            $pullRequest = $vcs->getPullRequest(\strval($parsedPayload['owner'] ?? ''), \strval($parsedPayload['repositoryName'] ?? ''), (int) ($parsedPayload['pullRequestNumber'] ?? 0));
+        } catch (\Throwable $error) {
+            Console::warning('Failed to read the author of pull request ' . ($parsedPayload['pullRequestNumber'] ?? '') . ': ' . $error->getMessage());
+
+            return false;
+        }
+
+        $author = \is_array($pullRequest['author'] ?? null) ? $pullRequest['author'] : [];
+        foreach (['user', 'app', 'serviceAccount'] as $kind) {
+            if (\is_array($author[$kind] ?? null) && \is_scalar($author[$kind]['id'] ?? null)) {
+                return \strval($author[$kind]['id']) === $authorId;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Origin sends no association with a comment, so a human author's permission on the
      * repository is read: admin counts as an owner, write as a collaborator. Reading it needs the
      * repository:members:read scope; an installation approved without it, or a failed read,
@@ -251,25 +286,17 @@ class Create extends Action
      */
     protected function signingKeys(Origin $vcs, bool $refresh = false): array
     {
-        if (!$refresh && self::$signingKeys !== null) {
-            return self::$signingKeys;
-        }
+        self::$signingKeys ??= new SigningKeys();
 
-        $keys = [];
+        return self::$signingKeys->get(function (bool $refresh) use ($vcs): array {
+            try {
+                return $vcs->getSigningKeys($refresh);
+            } catch (\Throwable $e) {
+                Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
 
-        try {
-            $keys = $vcs->getSigningKeys($refresh);
-        } catch (\Throwable $e) {
-            Console::warning('Failed to fetch Origin signing keys: ' . $e->getMessage());
-        }
-
-        // Never cache an empty set - a fetch hiccup would reject deliveries
-        // until the worker restarts.
-        if (!empty($keys)) {
-            self::$signingKeys = $keys;
-        }
-
-        return self::$signingKeys ?? [];
+                return [];
+            }
+        }, $refresh);
     }
 
     protected function handleInstallationEvent(

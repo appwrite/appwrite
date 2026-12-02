@@ -29,9 +29,11 @@ use Appwrite\Platform\Modules\Alerts\Workers\Alerts;
 use Appwrite\Platform\Workers\Notifications;
 use Appwrite\Platform\Workers\StatsResources;
 use Appwrite\Platform\Workers\StatsUsage;
+use Appwrite\Usage\Build as BuildUsage;
 use Appwrite\Usage\Concurrency;
 use Appwrite\Usage\Connection;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Usage\Video as VideoUsage;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Swoole\Coroutine;
@@ -303,6 +305,22 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame(['firing' => 1, 'resolved' => 1], $this->teamNotifications($name));
         }, 60_000, 1_000);
         $this->assertCount(2, $this->pushes($device['token'], 'alert:' . $firing['alertId']));
+
+        // The resolution email replies to the firing one: both reference the alert, and the reply keeps the firing's subject.
+        $firingEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $resolvedEmail = $this->getLastEmailByAddress($this->getRoot()['email'], function (array $email) use ($name) {
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+        });
+        $this->assertSame('Re: ' . $firingEmail['subject'], $resolvedEmail['subject']);
+        $this->assertStringContainsString('is no longer above', (string) $resolvedEmail['html']);
+        $reference = $this->threadReference($firing['alertId']);
+        $this->assertSame($reference, $firingEmail['headers']['references'] ?? null);
+        $this->assertArrayNotHasKey('in-reply-to', $firingEmail['headers']);
+        $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
+        $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+        $this->assertNotSame($firingEmail['messageId'], $resolvedEmail['messageId']);
         // Resolving updates the same notification, unread again, so the console offers no acknowledging it.
         $this->assertEventually(function () use ($name, $notification) {
             $bell = $this->bellNotifications($name);
@@ -312,6 +330,28 @@ final class EvaluationCustomServerTest extends Scope
             $this->assertSame('resolved', $bell[0]['status']);
             $this->assertSame($notification['subjectId'], $bell[0]['subjectId']);
             $this->assertFalse($bell[0]['read']);
+        }, 60_000, 1_000);
+
+        // The firing and the resolution are each counted once as the monitor's usage, for the console to chart.
+        $usage = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['usage.read']),
+        ];
+        $this->assertEventually(function () use ($usage, $monitorId) {
+            $response = $this->client->call(Client::METHOD_GET, '/usage/events', $usage, [
+                'metrics' => [METRIC_ALERTS_FIRED, METRIC_ALERTS_RESOLVED],
+                'dimensions' => ['service', 'resourceType', 'resourceId'],
+                'queries' => [Query::equal('resourceId', [$monitorId])->toString()],
+            ]);
+            $this->assertSame(200, $response['headers']['status-code']);
+            $counts = [];
+            foreach ($response['body']['metrics'] as $metric) {
+                $this->assertSame(['alerts'], \array_column($metric['points'], 'service'));
+                $this->assertSame(['monitor'], \array_column($metric['points'], 'resourceType'));
+                $counts[$metric['metric']] = (int) \array_sum(\array_column($metric['points'], 'value'));
+            }
+            $this->assertSame([METRIC_ALERTS_FIRED => 1, METRIC_ALERTS_RESOLVED => 1], $counts);
         }, 60_000, 1_000);
     }
 
@@ -535,7 +575,7 @@ final class EvaluationCustomServerTest extends Scope
         $this->waitForStatus($monitorId, 'ok');
 
         $this->getLastEmailByAddress($developer, function (array $email) use ($name) {
-            $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
         });
     }
 
@@ -642,10 +682,19 @@ final class EvaluationCustomServerTest extends Scope
         // The resolution goes to everyone the escalation reached.
         $this->setThreshold($monitorId, 1e15);
         $this->waitForStatus($monitorId, 'ok');
+        // Each step's firing and the resolution share the alert's thread, whichever step reached the member first.
+        $reference = $this->threadReference($firing['alertId']);
         foreach ([$this->getRoot()['email'], $developer, $named, $last] as $address) {
-            $this->getLastEmailByAddress($address, function (array $email) use ($name) {
-                $this->assertStringStartsWith('[Resolved] ' . $name . ' · ', $email['subject']);
+            $stepEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('[Firing] ' . $name . ' · ', $email['subject']);
             });
+            $this->assertSame($reference, $stepEmail['headers']['references'] ?? null);
+            $this->assertArrayNotHasKey('in-reply-to', $stepEmail['headers']);
+            $resolvedEmail = $this->getLastEmailByAddress($address, function (array $email) use ($name) {
+                $this->assertStringStartsWith('Re: [Firing] ' . $name . ' · ', $email['subject']);
+            });
+            $this->assertSame($reference, $resolvedEmail['headers']['in-reply-to'] ?? null);
+            $this->assertSame($reference, $resolvedEmail['headers']['references'] ?? null);
         }
 
         $this->assertSame([], $this->emailSubjects($lateDeveloper, $name));
@@ -790,6 +839,15 @@ final class EvaluationCustomServerTest extends Scope
         $projectInternalId = $this->projectInternalId($project['$id']);
         $from = $this->client->call(Client::METHOD_GET, '/projects/' . $project['$id'], $this->consoleHeaders())['body']['teamId'];
 
+        // The monitor uses an escalation of the organization it is about to leave.
+        $escalation = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($from), [
+            'escalationId' => 'unique()',
+            'name' => $name,
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $escalation['headers']['status-code']);
+        $escalationId = $escalation['body']['$id'];
+
         $created = $this->client->call(Client::METHOD_POST, '/monitors/usage', [
             'content-type' => 'application/json',
             'x-appwrite-project' => $project['$id'],
@@ -799,6 +857,7 @@ final class EvaluationCustomServerTest extends Scope
             'name' => $name,
             'rules' => [Query::greaterThan('network.outbound', 10)->toString()],
             'enabled' => false,
+            'escalationId' => $escalationId,
         ]);
         $this->assertSame(201, $created['headers']['status-code']);
         $monitorId = $created['body']['$id'];
@@ -866,6 +925,14 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame(204, $this->unsubscribe(Client::METHOD_POST, $formerToken)['headers']['status-code']);
         $this->assertFalse($this->unsubscribe(Client::METHOD_GET, $formerToken)['body']['monitor']);
         $this->inCoroutine(fn () => $this->assertNotContains(Monitors::id($projectInternalId, $monitorId), $this->platform()->getDocument('users', $former['$id'])->getAttribute('alertsUnsubscribed', [])));
+
+        /**
+         * Test for SUCCESS
+         */
+        // The organization the project left deletes its escalation: a monitor it no longer owns does
+        // not hold it, and is not named to it.
+        $deleted = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($from));
+        $this->assertSame(204, $deleted['headers']['status-code'], \json_encode($deleted['body']));
     }
 
     public function testAlertEmailsCanBeUnsubscribed(): void
@@ -2042,6 +2109,22 @@ final class EvaluationCustomServerTest extends Scope
             ), $publisher, new UsageContext());
         }
 
+        // A two-second build each for the function and the site, on the default specification.
+        foreach ([[$function, 'functions'], [$site, 'sites']] as [$resource, $type]) {
+            BuildUsage::publish(new UsageContext(), (clone $resource)->setAttribute('buildSpecification', APP_COMPUTE_SPECIFICATION_DEFAULT), new Document([
+                'resourceType' => $type,
+                'status' => 'ready',
+                'buildDuration' => 2,
+                'buildStartedAt' => DateTime::now(),
+                'buildSize' => 1024,
+            ]), $project, $publisher);
+        }
+
+        // The videos worker settles one rendition and fails another, three seconds of encoding each.
+        foreach (['ready', 'failed'] as $status) {
+            VideoUsage::publish(new UsageContext(), new Document(['$sequence' => '1']), new Document(['status' => $status]), $project, $publisher, 2048, 3000, ['memory' => 1024, 'cpus' => 1]);
+        }
+
         // Document and row routes meter operations on their database, under its engine's name.
         foreach ([['tablesdb', '', 5, 2], ['documentsdb', DATABASE_TYPE_DOCUMENTSDB . '.', 3, 1]] as [$kind, $prefix, $reads, $writes]) {
             $database = $dbForProject->getDocument('databases', $resources[$kind]);
@@ -2071,6 +2154,12 @@ final class EvaluationCustomServerTest extends Scope
         foreach ([[METRIC_AUTH_METHOD_PHONE, 1], [METRIC_AVATARS_SCREENSHOTS_GENERATED, 2]] as [$metric, $value]) {
             $publish((new UsageContext())->addMetric($metric, $value)->fillMissingResource('project', $project->getId(), (string) $project->getSequence()));
         }
+
+        // Realtime messages and their bytes, as triggerStats publishes them.
+        $publish((new UsageContext())
+            ->addMetric(METRIC_REALTIME_CONNECTIONS_MESSAGES_SENT, 4)
+            ->addMetric(METRIC_REALTIME_INBOUND, 120)
+            ->addMetric(METRIC_REALTIME_OUTBOUND, 480));
 
         // Realtime opens and closes, as triggerStats publishes them, inside the
         // last bucket the concurrency sampler has closed.
@@ -2190,20 +2279,35 @@ final class EvaluationCustomServerTest extends Scope
         $taggedProject = static fn (array $scope): array => ['resourceType' => 'project'] + $scope;
         $oneEngine = static fn (array $scope): array => ['engines' => false] + $scope;
         $databaseStorage = $sum($gauge(METRIC_DATABASES_STORAGE, 'project'), $gauge(METRIC_DATABASES_STORAGE_DOCUMENTSDB, 'project'), $gauge(METRIC_DATABASES_STORAGE_VECTORSDB, 'project'));
+        $collections = $sum($gauge(METRIC_COLLECTIONS, 'project'), $gauge(METRIC_COLLECTIONS_DOCUMENTSDB, 'project'), $gauge(METRIC_COLLECTIONS_VECTORSDB, 'project'));
+        $documents = $sum($gauge(METRIC_DOCUMENTS, 'project'), $gauge(METRIC_DOCUMENTS_DOCUMENTSDB, 'project'), $gauge(METRIC_DOCUMENTS_VECTORSDB, 'project'));
+        // A two-second build on the default specification, and the encoding of two renditions.
+        $specification = Config::getParam('specifications')[APP_COMPUTE_SPECIFICATION_DEFAULT];
+        $build = (int) ($specification['memory'] * 2 * (int) $specification['cpus']);
+        $encoding = 1024 * 3 * 2;
 
         $cases = [
             [METRIC_NETWORK_REQUESTS, 'project', '', 2, $taggedProject],
             [METRIC_NETWORK_INBOUND, 'project', '', 300, $taggedProject],
             [METRIC_NETWORK_OUTBOUND, 'project', '', 3000, $taggedProject],
+            ['network.bandwidth', 'project', '', 300 + 3000],
             [METRIC_EXECUTIONS, 'project', '', 3],
             [METRIC_EXECUTIONS, 'function', $resources['function'], 2, $plural],
             [METRIC_EXECUTIONS, 'site', $resources['site'], 1, $plural],
-            [METRIC_EXECUTIONS_MB_SECONDS, 'project', '', 768 * 2 + 1024],
+            [METRIC_EXECUTIONS_MB_SECONDS, 'project', '', 768 * 2 + 1024 + $encoding],
             [METRIC_EXECUTIONS_MB_SECONDS, 'function', $resources['function'], 768 * 2],
             [METRIC_EXECUTIONS_MB_SECONDS, 'site', $resources['site'], 1024],
+            [\str_replace('{resourceType}', 'functions', METRIC_RESOURCE_TYPE_EXECUTIONS), 'project', '', 2],
+            [\str_replace('{resourceType}', 'sites', METRIC_RESOURCE_TYPE_EXECUTIONS), 'project', '', 1],
+            ['compute.mbSeconds', 'project', '', 768 * 2 + 1024 + $encoding + $build * 2],
+            ['functions.mbSeconds', 'project', '', 768 * 2 + $build],
+            ['sites.mbSeconds', 'project', '', 1024 + $build],
             [METRIC_REALTIME_CONNECTIONS, 'project', '', 2, $taggedProject],
+            [METRIC_REALTIME_CONNECTIONS_MESSAGES_SENT, 'project', '', 4],
+            ['realtime.bandwidth', 'project', '', 120 + 480],
             [METRIC_WEBHOOKS_SENT, 'project', '', 3],
             [METRIC_WEBHOOKS_FAILED, 'project', '', 1],
+            [METRIC_WEBHOOKS, 'project', '', $gauge(METRIC_WEBHOOKS), $taggedProject],
             [METRIC_MAU, 'project', '', $gauge(METRIC_MAU), $taggedProject],
             [METRIC_AUTH_METHOD_PHONE, 'project', '', 1],
             // The isolated tenant has no earlier users reading, so every user counts as signed up in the window.
@@ -2213,6 +2317,10 @@ final class EvaluationCustomServerTest extends Scope
             [METRIC_DATABASES_OPERATIONS_READS, 'database', $resources['documentsdb'], 3, $oneEngine],
             [METRIC_DATABASES_OPERATIONS_WRITES, 'project', '', 3, $oneEngine],
             [METRIC_DATABASES_OPERATIONS_WRITES, 'database', $resources['tablesdb'], 2, $plural],
+            [METRIC_COLLECTIONS, 'project', '', $collections],
+            [METRIC_COLLECTIONS, 'database', $resources['tablesdb'], $gauge(METRIC_COLLECTIONS, 'database', $resources['tablesdb']), $byInternalId],
+            [METRIC_DOCUMENTS, 'project', '', $documents],
+            [METRIC_DOCUMENTS, 'database', $resources['tablesdb'], $gauge(METRIC_DOCUMENTS, 'database', $resources['tablesdb']), $byInternalId],
             [METRIC_DATABASES_STORAGE, 'project', '', $databaseStorage],
             [METRIC_DATABASES_STORAGE, 'database', $resources['tablesdb'], $gauge(METRIC_DATABASES_STORAGE, 'database', $resources['tablesdb']), $byInternalId],
             [METRIC_STORAGE, 'project', '', $sum($gauge(METRIC_FILES_STORAGE, 'project', $project), $databaseStorage, $gauge(METRIC_DEPLOYMENTS_STORAGE, 'deployment', $project), $gauge(METRIC_BUILDS_STORAGE, 'build', $project))],
@@ -2224,7 +2332,13 @@ final class EvaluationCustomServerTest extends Scope
             [METRIC_MESSAGES_SENT, 'project', '', 5],
             [$sms, 'project', '', 5],
             [METRIC_MESSAGES_FAILED, 'project', '', 2],
+            [METRIC_TOPICS, 'project', '', $gauge(METRIC_TOPICS), $taggedProject],
             [METRIC_AVATARS_SCREENSHOTS_GENERATED, 'project', '', 2],
+            [METRIC_RENDITIONS_SUCCESS, 'project', '', 1],
+            [METRIC_RENDITIONS_FAILED, 'project', '', 1],
+            ['videos.mbSeconds', 'project', '', $encoding, $taggedProject],
+            [METRIC_VIDEOS, 'project', '', $gauge(METRIC_VIDEOS), $taggedProject],
+            [METRIC_VIDEOS_STORAGE, 'project', '', $gauge(METRIC_VIDEOS_STORAGE, 'project', $project)],
         ];
 
         $expectations = [];
@@ -2926,6 +3040,16 @@ final class EvaluationCustomServerTest extends Scope
     }
 
     /**
+     * The message every email of the alert `$alertId` references, which mail clients thread them by.
+     */
+    private function threadReference(string $alertId): string
+    {
+        $address = System::getEnv('_APP_SYSTEM_EMAIL_ADDRESS', 'team@localhost.test');
+
+        return '<alert.' . $alertId . '@' . \substr($address, (int) \strrpos($address, '@') + 1) . '>';
+    }
+
+    /**
      * How many firing and resolved notices of the monitor named `$name` the
      * organization's owner was sent, counted by email: the console keeps one
      * notification per alert, which each notice updates.
@@ -2938,7 +3062,7 @@ final class EvaluationCustomServerTest extends Scope
 
         return [
             'firing' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Firing] ' . $name . ' · '))),
-            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, '[Resolved] ' . $name . ' · '))),
+            'resolved' => \count(\array_filter($subjects, fn (string $subject) => \str_starts_with($subject, 'Re: [Firing] ' . $name . ' · '))),
         ];
     }
 

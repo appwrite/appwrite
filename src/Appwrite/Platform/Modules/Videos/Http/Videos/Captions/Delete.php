@@ -49,8 +49,6 @@ class Delete extends Base
                 namespace: 'videos',
                 group: 'captions',
                 name: 'deleteCaption',
-                // Hidden until videos is generally available; preview SDK builds show it.
-                hide: System::getEnv('_APP_SDK_PREVIEW', 'disabled') !== 'enabled',
                 description: '/docs/references/videos/delete-caption.md',
                 auth: [AuthType::ADMIN, AuthType::SESSION, AuthType::KEY, AuthType::JWT],
                 responses: [
@@ -89,7 +87,10 @@ class Delete extends Base
         $video = $this->getAuthorizedVideo($dbForProject, $authorization, $user, $videoId);
         $this->assertCanUpdateVideo($authorization, $user, $video);
 
-        $caption = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        $caption = $authorization->skip(fn () => $dbForProject->skipFilters(
+            fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+            APP_VIDEOS_SUBQUERIES,
+        ));
 
         if ($caption->isEmpty() || $caption->getAttribute('videoInternalId') !== $video->getSequence()) {
             throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
@@ -99,23 +100,26 @@ class Delete extends Base
         // then an unconditional deleteDocument races the worker's pending→started
         // claim. Same retention window as abortStaleRenditions / rendition delete.
         $scope = [
-            Query::equal('$id', [$caption->getId()]),
             Query::equal('videoInternalId', [$video->getSequence()]),
         ];
 
-        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocuments(
+        $deleted = $authorization->skip(fn () => self::deleteDocumentIf(
+            $dbForProject,
             'videosCaptions',
+            $caption->getId(),
             [
                 ...$scope,
                 Query::notEqual('status', [self::STATUS_STARTED]),
             ]
         ));
 
-        if ($deleted === 0) {
+        if (!$deleted) {
             $retention = (int) System::getEnv('_APP_MAINTENANCE_RETENTION_RENDITION', '43200');
             $cutoff = DateTime::addSeconds(new \DateTime(), -1 * $retention);
-            $deleted = $authorization->skip(fn () => $dbForProject->deleteDocuments(
+            $deleted = $authorization->skip(fn () => self::deleteDocumentIf(
+                $dbForProject,
                 'videosCaptions',
+                $caption->getId(),
                 [
                     ...$scope,
                     Query::equal('status', [self::STATUS_STARTED]),
@@ -124,14 +128,20 @@ class Delete extends Base
             ));
         }
 
-        if ($deleted === 0) {
-            $current = $authorization->skip(fn () => $dbForProject->getDocument('videosCaptions', $captionId));
+        if (!$deleted) {
+            $current = $authorization->skip(fn () => $dbForProject->skipFilters(
+                fn () => $dbForProject->getDocument('videosCaptions', $captionId),
+                APP_VIDEOS_SUBQUERIES,
+            ));
             if ($current->isEmpty() || $current->getAttribute('videoInternalId') !== $video->getSequence()) {
                 throw new Exception(Exception::VIDEO_CAPTION_NOT_FOUND);
             }
 
             throw new Exception(Exception::VIDEO_CAPTION_IN_PROGRESS);
         }
+
+        // The video carries its captions, so its cached copy is now stale.
+        $dbForProject->purgeCachedDocument('videos', $video->getId());
 
         $this->deleteCaption(
             $dbForProject,

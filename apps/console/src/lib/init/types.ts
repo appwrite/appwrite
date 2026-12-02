@@ -32,7 +32,10 @@ export type InitDayMockVisualId =
   | 'videos'
   | 'zero'
   | 'monitors-beep'
+  | 'monitors'
+  | 'beep'
   | 'reviews'
+  | 'tablesdb'
 
 export interface LaunchEventDayVisual {
   mockVisualId: InitDayMockVisualId
@@ -49,6 +52,19 @@ export interface LaunchEventDayFilm {
   label: string
 }
 
+/**
+ * One launch on a day that has several (Monitors and Beep): its own title,
+ * copy, cover, film and links, drawn as its own section of the day's card.
+ */
+export interface LaunchEventDayAnnouncement {
+  id: string
+  title: string
+  longDescription: string
+  visual?: LaunchEventDayVisual
+  films?: LaunchEventDayFilm[]
+  resources: LaunchEventDayResource[]
+}
+
 export interface LaunchEventDay {
   day: number
   dateLabel: string
@@ -62,6 +78,12 @@ export interface LaunchEventDay {
   /** Launch films for the day, in order; the cover plays the first. */
   films?: LaunchEventDayFilm[]
   /**
+   * A day with several launches lists each; the card draws one section per
+   * announcement, and the day's own title, copy and films stand for them all
+   * elsewhere (day nav, hero, presence).
+   */
+  announcements?: LaunchEventDayAnnouncement[]
+  /**
    * This day launches the player the films play in: once it is revealed, the
    * films say they are powered by Appwrite Videos.
    */
@@ -72,6 +94,14 @@ export interface LaunchEventDay {
   footerVideos?: LaunchEventDayVideo[]
   /** Header CTA beside the logo while this day is active during the event. */
   headerNavCta?: LaunchEventCta
+  /** Names the day in place of "Day N" (Init 5's "One more thing"). */
+  label?: string
+  /**
+   * A surprise day comes after the launch week: it stays off the page until
+   * the day before it, shows as a locked card that day, and unlocks on its
+   * own day. The week's last launch day, finale and AMA do not move for it.
+   */
+  surprise?: boolean
 }
 
 /** Public placeholder for a launch day that has not unlocked yet (no sensitive content). */
@@ -79,10 +109,39 @@ export interface LaunchEventDayLocked {
   day: number
   dateLabel: string
   weekdayLabel: string
+  label?: string
+  surprise?: boolean
   isLocked: true
 }
 
+/** "Day 3", or the day's own name ("One more thing"). */
+export function formatLaunchEventDayName(day: {
+  day: number
+  label?: string
+}): string {
+  return day.label ?? `Day ${day.day}`
+}
+
+/** The launch week's last day; a surprise day after it does not count. */
+export function getLaunchWeekLastDay(
+  days: ReadonlyArray<{ day: number; surprise?: boolean }>,
+): number {
+  return days.reduce(
+    (max, day) => (day.surprise ? max : Math.max(max, day.day)),
+    0,
+  )
+}
+
 export type LaunchEventDayView = LaunchEventDay | LaunchEventDayLocked
+
+/** Every launch film of a day: its own, or each announcement's in order. */
+export function getLaunchEventDayFilms(
+  day: LaunchEventDay,
+): LaunchEventDayFilm[] {
+  return day.announcements?.length
+    ? day.announcements.flatMap((announcement) => announcement.films ?? [])
+    : (day.films ?? [])
+}
 
 /** True once the day that launches the films' player has been revealed. */
 export function isFilmPlayerRevealed(event: InitDisplayEvent): boolean {
@@ -193,6 +252,8 @@ export interface LaunchEventHeaderNavCtaConfig {
 export interface LaunchEventLiveBanner {
   title: string
   href?: string
+  /** The banner's button; defaults to "Watch" (a stream). */
+  actionLabel?: string
   /**
    * Set by visibility: `startingSoon` within 1h of the livestream start,
    * `live` after it begins. Omitted on authored event data.
@@ -227,6 +288,8 @@ export interface LaunchEventDailyPrize {
   platform: LaunchSchedulePlatform
   href?: string
   prizeDescription: string
+  /** What someone looking at this prize shows as in the online list. */
+  presenceActivity?: string
   visual?: LaunchEventPrizeVisual
 }
 
@@ -240,6 +303,8 @@ export interface LaunchEventGrandPrize {
   sessionTitle?: string
   platform?: LaunchSchedulePlatform
   href?: string
+  /** What someone looking at the grand prize shows as in the online list. */
+  presenceActivity?: string
   visual?: LaunchEventPrizeVisual
 }
 
