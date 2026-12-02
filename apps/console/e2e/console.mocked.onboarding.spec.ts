@@ -57,8 +57,9 @@ async function mockApi(
       'debug:consoleProfile',
       JSON.stringify({ id: 'cloud' }),
     )
-    if (variant === 'signup') {
-      localStorage.setItem('debug:onboardingVariant', 'signup')
+    // The sign-up flow is the default; only the classic one is picked.
+    if (variant !== 'signup') {
+      localStorage.setItem('debug:onboardingVariant', variant)
     }
   }, options.variant ?? 'signup')
   await page.context().addCookies([
@@ -362,7 +363,9 @@ test('a new account goes through onboarding and lands in its first project', asy
     .first()
     .click()
   await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}$`))
-  await expect(page.getByText('My first project')).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Open My first project' }),
+  ).toBeVisible()
   await expect(
     page.getByRole('dialog', { name: 'Create your first project' }),
   ).toHaveCount(0)
@@ -417,7 +420,7 @@ test('an existing account is not sent through onboarding', async ({ page }) => {
   expect(api.onboarding()).toEqual({})
 })
 
-test('with the current onboarding picked, a new account stays on the console', async ({
+test('with the classic onboarding picked, a new account stays on the console', async ({
   page,
 }) => {
   const api = await mockApi(page, { createdAgoMs: 60_000, variant: 'current' })
