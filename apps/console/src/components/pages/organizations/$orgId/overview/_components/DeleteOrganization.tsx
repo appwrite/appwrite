@@ -101,8 +101,10 @@ export function DeleteOrganization({
     gcTime: 0,
     retry: false,
   })
-  const projectsData = projectsQuery.data
-  const projectsReady = !!projectsData && !projectsQuery.isFetching
+  // A failed refetch keeps the last list, which may be out of date.
+  const projectsFailed = projectsQuery.isError || !projectsQuery.data
+  const projectsData = projectsFailed ? undefined : projectsQuery.data
+  const projectsReady = !projectsFailed && !projectsQuery.isFetching
 
   const projects = projectsData?.projects ?? []
   const projectsTotal = projectsData?.total ?? projects.length
