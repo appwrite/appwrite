@@ -290,9 +290,9 @@ async fn platform(
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
         cache,
-        abuse: redis.clone(),
+        abuse: Some(redis.clone()),
         locks: redis.clone(),
-        pubsub: redis.clone(),
+        pubsub: Some(redis.clone()),
         queue: Some(redis),
         pools: pools.clone(),
     };
