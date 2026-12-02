@@ -1932,4 +1932,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'Appwrite を何に使っていましたか？',
   'Tell us what happened.':
     '何があったか教えてください。',
+  'Checking projects...':
+    'プロジェクトを確認しています...',
+  "Couldn't load this organization's projects":
+    'この組織のプロジェクトを読み込めませんでした',
+  'Check which projects are deleted before you continue.':
+    '続行する前に、削除されるプロジェクトを確認してください。',
 }

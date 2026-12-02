@@ -1909,4 +1909,10 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'לאיזו מטרה השתמשתם ב-Appwrite?',
   'Tell us what happened.':
     'ספרו לנו מה קרה.',
+  'Checking projects...':
+    'בודקים את הפרויקטים...',
+  "Couldn't load this organization's projects":
+    'לא הצלחנו לטעון את הפרויקטים של הארגון',
+  'Check which projects are deleted before you continue.':
+    'בדקו אילו פרויקטים יימחקו לפני שתמשיכו.',
 }
