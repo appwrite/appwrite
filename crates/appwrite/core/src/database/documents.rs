@@ -255,6 +255,9 @@ pub struct Session {
     pub country_code: Option<String>,
     pub factors: Vec<String>,
     pub mfa_updated_at: Option<NaiveDateTime>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::session_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Session {
@@ -288,6 +291,7 @@ impl From<&Document> for Session {
             country_code: d.string("countryCode"),
             factors: d.strings("factors"),
             mfa_updated_at: d.datetime("mfaUpdatedAt"),
+            document: d.clone(),
         }
     }
 }

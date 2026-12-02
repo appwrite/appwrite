@@ -17,7 +17,7 @@ pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
     }
     let denylist = &ctx.state.config.console_countries_denylist;
     if !denylist.is_empty() && ctx.project.is_console() {
-        let country = ctx.state.geo.country_code(&ctx.ip).await.to_uppercase();
+        let country = ctx.geo().country_code(&ctx.ip).await.to_uppercase();
         if denylist.contains(&country) {
             return Err(Error::new(ErrorType::GeneralRegionAccessDenied));
         }
