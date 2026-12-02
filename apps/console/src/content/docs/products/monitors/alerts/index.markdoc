@@ -8,16 +8,16 @@ An alert records one period during which a monitor's condition is met or an endp
 
 # Review and acknowledge alerts {% #review-and-acknowledge-alerts %}
 
-1. In your project, open **Observe** > **Monitors** and select the **Alerts** tab.
-2. Filter by **All**, **Firing**, or **Resolved**, then select an alert to see when it started, the usage reading or check result that opened it, its peak, and how many notifications went out. For a resolved alert, you also see when it recovered.
-3. For a firing alert, click **Acknowledge** to show your team that someone is handling it. The alert keeps firing until the monitor recovers. Acknowledging also stops the alert's escalation.
-
 {% only_dark %}
 ![Alerts tab with a firing executions alert today, a resolved API health check alert from yesterday, and a resolved bandwidth alert, grouped by date](/images/docs/monitors/dark/alert-history.avif)
 {% /only_dark %}
 {% only_light %}
 ![Alerts tab with a firing executions alert today, a resolved API health check alert from yesterday, and a resolved bandwidth alert, grouped by date](/images/docs/monitors/alert-history.avif)
 {% /only_light %}
+
+1. In your project, open **Observe** > **Monitors** and select the **Alerts** tab.
+2. Filter by **All**, **Firing**, or **Resolved**, then select an alert to see when it started, the usage reading or check result that opened it, its peak, and how many notifications went out. For a resolved alert, you also see when it recovered.
+3. For a firing alert, click **Acknowledge** to show your team that someone is handling it. The alert keeps firing until the monitor recovers. Acknowledging also stops the alert's escalation.
 
 You can also acknowledge an alert by right-clicking it in the list, from the **Open alerts** card on the monitor's page, or from its [Console notification](#console-notifications). To revert, use **Undo acknowledgement**. Once an alert resolves, its acknowledgement can't change. The count on the **Alerts** tab only includes firing alerts that nobody has acknowledged.
 
@@ -26,6 +26,13 @@ Above the list, the **Alerts fired** chart counts the alerts your monitors opene
 Deleting a monitor resolves its open alert without notifying anyone, and keeps its alert history.
 
 # Choose who gets notified {% #choose-who-gets-notified %}
+
+{% only_dark %}
+![Notifications settings of a monitor with the recipients picker open, listing the Owners and Developers roles and the On-call rotation escalation](/images/docs/monitors/dark/recipients.avif)
+{% /only_dark %}
+{% only_light %}
+![Notifications settings of a monitor with the recipients picker open, listing the Owners and Developers roles and the On-call rotation escalation](/images/docs/monitors/recipients.avif)
+{% /only_light %}
 
 Choose recipients under **Notify** when you create a monitor. To change them later, open the monitor and go to **Settings** > **Notifications** > **Recipients**. You can pick the **Owners** and **Developers** roles of your organization, or an [escalation](#escalate-an-alert).
 
@@ -39,14 +46,14 @@ Each monitor has a **Severity** of **Info**, **Warning**, **Error**, or **Critic
 
 # Console notifications {% #console-notifications %}
 
-Click the bell in the Console header to open your notifications. The badge on the bell counts the ones you haven't read.
-
 {% only_dark %}
 ![Notifications panel with a firing outbound bandwidth alert, an acknowledged execution spike, and a resolved database reads alert under Today, and a resolved API health check under Yesterday](/images/docs/monitors/dark/notifications.avif)
 {% /only_dark %}
 {% only_light %}
 ![Notifications panel with a firing outbound bandwidth alert, an acknowledged execution spike, and a resolved database reads alert under Today, and a resolved API health check under Yesterday](/images/docs/monitors/notifications.avif)
 {% /only_light %}
+
+Click the bell in the Console header to open your notifications. The badge on the bell counts the ones you haven't read.
 
 The **Inbox** tab groups notifications under **Today**, **Yesterday**, and **Earlier**. Choose **Unread** from the **All** menu to hide the ones you've read, or click the double check mark in the header to mark them all as read.
 
@@ -63,6 +70,13 @@ The **Updates** tab lists the latest [changelog](/changelog) entries and, on App
 
 ## Pushes and browser alerts {% #pushes-and-browser-alerts %}
 
+{% only_dark %}
+![Notification settings panel with Browser alerts off, Resolved alerts pushes on, and pushes turned on for the organization](/images/docs/monitors/dark/notification-settings.avif)
+{% /only_dark %}
+{% only_light %}
+![Notification settings panel with Browser alerts off, Resolved alerts pushes on, and pushes turned on for the organization](/images/docs/monitors/notification-settings.avif)
+{% /only_light %}
+
 The clock in the panel's header snoozes [Appwrite Beep](/docs/tooling/beep) pushes from every organization for 30 minutes, 1 hour, 4 hours, or 24 hours. While pushes are snoozed, the bell is crossed out and the panel shows when they resume.
 
 The gear opens notification settings:
@@ -76,19 +90,19 @@ Snoozing and muting only affect pushes. Alerts keep firing, and still reach your
 
 # Escalate an alert {% #escalate-an-alert %}
 
-An escalation notifies people in steps until someone acknowledges the alert. Escalations belong to the organization, so monitors in any of its projects can use them.
-
-1. In your organization, open **Settings** > **Escalations** and click **Create escalation**.
-2. Enter a name and add steps. For each step, choose the roles or members to notify and how many seconds to **Wait**. The first step waits from when the alert fires, and each later step from the step before it.
-3. Under **Repeat**, choose how many times to run the steps again, up to 9. Each repeat starts from the first step, one monitor cooldown after the last step.
-4. Click **Create**.
-
 {% only_dark %}
 ![Create escalation dialog that notifies developers when an alert fires, then owners and Priya Shah 900 seconds later, and repeats once](/images/docs/monitors/dark/escalation.avif)
 {% /only_dark %}
 {% only_light %}
 ![Create escalation dialog that notifies developers when an alert fires, then owners and Priya Shah 900 seconds later, and repeats once](/images/docs/monitors/escalation.avif)
 {% /only_light %}
+
+An escalation notifies people in steps until someone acknowledges the alert. Escalations belong to the organization, so monitors in any of its projects can use them.
+
+1. In your organization, open **Settings** > **Escalations** and click **Create escalation**.
+2. Enter a name and add steps. For each step, choose the roles or members to notify and how many seconds to **Wait**. The first step waits from when the alert fires, and each later step from the step before it.
+3. Under **Repeat**, choose how many times to run the steps again, up to 9. Each repeat starts from the first step, one monitor cooldown after the last step.
+4. Click **Create**.
 
 To use the escalation, open a monitor and go to **Settings** > **Notifications**. In **Recipients**, click **Add**, select the escalation under **Escalations**, and click **Update**. An escalation replaces the roles the monitor notified before. You can also pick an escalation under **Notify** when you create a monitor.
 
@@ -358,6 +372,13 @@ To read alerts, call `list` with [queries](/docs/products/databases/tablesdb/que
 
 # Use project events {% #use-project-events %}
 
+{% only_dark %}
+![Create webhook form named Alerts and subscribed to the monitors.*.alerts.*.create and monitors.*.alerts.*.update events](/images/docs/monitors/dark/alert-webhook.avif)
+{% /only_dark %}
+{% only_light %}
+![Create webhook form named Alerts and subscribed to the monitors.*.alerts.*.create and monitors.*.alerts.*.update events](/images/docs/monitors/alert-webhook.avif)
+{% /only_light %}
+
 Every alert is also a project event that [webhooks](/docs/apis/webhooks) and [Functions](/docs/products/functions) can subscribe to. The event carries the alert as its payload. Alert events don't reach client SDKs over Realtime.
 
 | Event | When it fires |
@@ -381,6 +402,13 @@ To tell the `update` cases apart, read the alert's fields:
 | `notifications` | `1` once Appwrite announced the alert to your team. `0` if the monitor notifies no one, or while the monitor's cooldown holds the announcement back. An escalation counts once, when it starts, even if its first step waits. Later steps and the resolve notification don't count. |
 
 ## Act on alerts with a function {% #act-on-alerts-with-a-function %}
+
+{% only_dark %}
+![Function templates filtered to the Monitoring use case: Alerts to chat, Pause on usage spike, and Uptime incident log](/images/docs/monitors/dark/alert-templates.avif)
+{% /only_dark %}
+{% only_light %}
+![Function templates filtered to the Monitoring use case: Alerts to chat, Pause on usage spike, and Uptime incident log](/images/docs/monitors/alert-templates.avif)
+{% /only_light %}
 
 On the **Monitors** and **Alerts** tabs, click **Deploy an alert function** to browse the **Monitoring** function templates, or **Send alerts to a webhook** to create a webhook already subscribed to both alert events.
 

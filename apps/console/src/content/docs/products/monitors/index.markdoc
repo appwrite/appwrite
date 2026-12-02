@@ -27,6 +27,13 @@ You manage monitors and their alerts under **Observe** > **Monitors** in your pr
 
 # How it works {% #how-it-works %}
 
+{% only_dark %}
+![Monitor page with an open outbound bandwidth alert that nobody has acknowledged, above a History chart where usage crossed the 1 GB threshold](/images/docs/monitors/dark/how-it-works.avif)
+{% /only_dark %}
+{% only_light %}
+![Monitor page with an open outbound bandwidth alert that nobody has acknowledged, above a History chart where usage crossed the 1 GB threshold](/images/docs/monitors/how-it-works.avif)
+{% /only_light %}
+
 1. Create a monitor and define the condition or failed check that should open an alert. You can also [drag a threshold onto a usage chart](/docs/products/monitors/usage#create-from-a-chart) to start one.
 2. Choose a severity and who should be notified. You can notify organization roles or use an escalation to notify people in steps.
 3. Use the **Monitors** tab to manage checks and see their latest results. Use the **Alerts** tab to review firing and resolved alerts, and acknowledge them. Alerts also reach the [notifications](/docs/products/monitors/alerts#console-notifications) under the bell in the Console header.

@@ -10,11 +10,24 @@ Synthetic checks count toward one allowance for the whole organization, across a
 
 # Create an endpoint check {% #create-an-endpoint-check %}
 
+{% only_dark %}
+![Checks, Notify, and Severity on the Create monitor page for an endpoint check that runs every minute, fails after 10 seconds, and notifies owners](/images/docs/monitors/dark/probe-checks.avif)
+{% /only_dark %}
+{% only_light %}
+![Checks, Notify, and Severity on the Create monitor page for an endpoint check that runs every minute, fails after 10 seconds, and notifies owners](/images/docs/monitors/probe-checks.avif)
+{% /only_light %}
+
 1. In your project, open **Observe** > **Monitors**, then click **Create monitor**.
 2. Choose **HTTP**, **DNS**, **TCP**, or **SMTP** as the type. Under **Target**, enter what to check and what a healthy response looks like.
 3. Under **Checks**, set how often to check and how long a check can take before it times out. Checks run from every 30 seconds to every hour, and your plan sets the shortest interval. The timeout ranges from 5 seconds to 1 minute and can't be longer than the interval.
 4. Choose recipients under **Notify** and pick a **Severity**. To set a name or change the cooldown, expand **Name, cooldown**.
 5. Click **Create**.
+
+The **Monitors** list shows the latest result, latency, and time of each check. Open a monitor to see its status, target, latest result, and when it last fired.
+
+Some failures always open an alert, whatever you expect from the target: a timeout, a domain that doesn't resolve, a refused or failed connection, a failed TLS handshake, or a target in a private network, which Appwrite doesn't connect to.
+
+# HTTP {% #http %}
 
 {% only_dark %}
 ![Create monitor page with an HTTP check of api.example.com/health that expects status 200 and warns 14 days before the certificate expires](/images/docs/monitors/dark/http-target.avif)
@@ -22,12 +35,6 @@ Synthetic checks count toward one allowance for the whole organization, across a
 {% only_light %}
 ![Create monitor page with an HTTP check of api.example.com/health that expects status 200 and warns 14 days before the certificate expires](/images/docs/monitors/http-target.avif)
 {% /only_light %}
-
-The **Monitors** list shows the latest result, latency, and time of each check. Open a monitor to see its status, target, latest result, and when it last fired.
-
-Some failures always open an alert, whatever you expect from the target: a timeout, a domain that doesn't resolve, a refused or failed connection, a failed TLS handshake, or a target in a private network, which Appwrite doesn't connect to.
-
-# HTTP {% #http %}
 
 Enter an `http://` or `https://` URL and choose a request method. You can add headers and, for methods that send one, a request body. Appwrite follows redirects and ignores the response body.
 
@@ -37,15 +44,36 @@ For an HTTPS URL, **Certificate expiry warning** sets how many days before the c
 
 # DNS {% #dns %}
 
+{% only_dark %}
+![DNS check of shop.example.com for an A record that expects 203.0.113.24, resolved through 1.1.1.1](/images/docs/monitors/dark/dns-target.avif)
+{% /only_dark %}
+{% only_light %}
+![DNS check of shop.example.com for an A record that expects 203.0.113.24, resolved through 1.1.1.1](/images/docs/monitors/dns-target.avif)
+{% /only_light %}
+
 Enter the domain and select an **A**, **AAAA**, **CNAME**, **MX**, **TXT**, or **NS** record. Enter an **Expected answer** to fail when the first record doesn't match it, or leave it empty to fail only when the domain returns no records. Appwrite compares answers in lowercase, without the trailing dot.
 
 **Resolver** takes an IP address with an optional port, such as `1.1.1.1` or `[2606:4700:4700::1111]:53`. Leave it empty to use Appwrite's resolver.
 
 # TCP {% #tcp %}
 
+{% only_dark %}
+![TCP check that connects to db.example.com on port 5432](/images/docs/monitors/dark/tcp-target.avif)
+{% /only_dark %}
+{% only_light %}
+![TCP check that connects to db.example.com on port 5432](/images/docs/monitors/tcp-target.avif)
+{% /only_light %}
+
 Enter a host and port. The check passes when Appwrite can open a TCP connection to that port within the timeout, and it closes the connection straight away. Use an HTTP or SMTP check when you also need to verify how the service responds.
 
 # SMTP {% #smtp %}
+
+{% only_dark %}
+![SMTP check of mail.example.com on port 587 with TLS chosen from the port](/images/docs/monitors/dark/smtp-target.avif)
+{% /only_dark %}
+{% only_light %}
+![SMTP check of mail.example.com on port 587 with TLS chosen from the port](/images/docs/monitors/smtp-target.avif)
+{% /only_light %}
 
 Enter the mail server's host and port. Appwrite reads the server's greeting, sends `EHLO`, and secures the connection as the **TLS** setting asks. It never signs in or sends mail.
 

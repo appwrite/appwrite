@@ -10,6 +10,13 @@ You can also [create a monitor from a usage chart](#create-from-a-chart) by drag
 
 # Choose a metric and scope {% #choose-a-metric-and-scope %}
 
+{% only_dark %}
+![Metric picker open on the Create monitor page, grouped into Requests, Bandwidth, and Compute, with Outbound bandwidth selected](/images/docs/monitors/dark/metric-picker.avif)
+{% /only_dark %}
+{% only_light %}
+![Metric picker open on the Create monitor page, grouped into Requests, Bandwidth, and Compute, with Outbound bandwidth selected](/images/docs/monitors/metric-picker.avif)
+{% /only_light %}
+
 Choose **The whole project** for a project-wide total, or a single resource when the metric supports it. Counters are summed over the period in **Counted over**. Gauges compare their latest reading.
 
 | Metric | API name | Applies to | Compares |
@@ -60,10 +67,6 @@ Deleting a database, bucket, function, or site also deletes the monitors that wa
 
 # Set the condition {% #set-the-condition %}
 
-Under **Alert when the value is**, choose **greater than**, **greater than or equal**, **less than**, or **less than or equal**, and enter the threshold. A usage monitor compares one metric with one threshold.
-
-**Counted over** sets the period a counter is summed over, from 5 minutes to 30 days. An outbound bandwidth monitor counted over 1 hour compares the sum over the preceding hour at each check. Gauges such as storage used compare their latest reading, so the Console hides **Counted over** for them.
-
 {% only_dark %}
 ![Create monitor page with a usage condition of outbound bandwidth greater than 10 GB counted over 1 hour, and a chart of the last 24 hours showing it would not have fired](/images/docs/monitors/dark/usage-condition.avif)
 {% /only_dark %}
@@ -71,16 +74,13 @@ Under **Alert when the value is**, choose **greater than**, **greater than or eq
 ![Create monitor page with a usage condition of outbound bandwidth greater than 10 GB counted over 1 hour, and a chart of the last 24 hours showing it would not have fired](/images/docs/monitors/usage-condition.avif)
 {% /only_light %}
 
+Under **Alert when the value is**, choose **greater than**, **greater than or equal**, **less than**, or **less than or equal**, and enter the threshold. A usage monitor compares one metric with one threshold.
+
+**Counted over** sets the period a counter is summed over, from 5 minutes to 30 days. An outbound bandwidth monitor counted over 1 hour compares the sum over the preceding hour at each check. Gauges such as storage used compare their latest reading, so the Console hides **Counted over** for them.
+
 Appwrite reads usage about 2 minutes behind real time, so requests still being recorded count toward a later check. If a check has no usage reading, the monitor keeps its status and any open alert. Check the monitor's last reading in the Console before adjusting the threshold.
 
 # Create a monitor from a chart {% #create-from-a-chart %}
-
-The charts on your project's **Usage** page, and on a database's **Monitor** tab, can create a monitor for the metric they plot.
-
-1. Hover over a chart. A dashed red line and a **+** handle appear at its right edge.
-2. Click **+**, then drag the handle to the threshold you want. You can also move it with the arrow keys. The card next to the line reads the condition, such as **Alert above 1,300 requests per hour**.
-3. If the chart plots more than one metric, such as inbound and outbound bandwidth, pick the one to monitor in the card.
-4. Click **Create monitor**.
 
 {% only_dark %}
 ![Requests chart on the Usage page with a red threshold line dragged above the busiest hour, and a card that reads Alert above 1,300 requests per hour with Cancel and Create monitor buttons](/images/docs/monitors/dark/chart-threshold.avif)
@@ -89,6 +89,13 @@ The charts on your project's **Usage** page, and on a database's **Monitor** tab
 ![Requests chart on the Usage page with a red threshold line dragged above the busiest hour, and a card that reads Alert above 1,300 requests per hour with Cancel and Create monitor buttons](/images/docs/monitors/chart-threshold.avif)
 {% /only_light %}
 
+The charts on your project's **Usage** page, and on a database's **Monitor** tab, can create a monitor for the metric they plot.
+
+1. Hover over a chart. A dashed red line and a **+** handle appear at its right edge.
+2. Click **+**, then drag the handle to the threshold you want. You can also move it with the arrow keys. The card next to the line reads the condition, such as **Alert above 1,300 requests per hour**.
+3. If the chart plots more than one metric, such as inbound and outbound bandwidth, pick the one to monitor in the card.
+4. Click **Create monitor**.
+
 The create form opens with the metric, what it applies to, **greater than**, and your threshold filled in. For a counter, **Counted over** matches the chart's interval, so a line on an hourly chart creates a monitor counted over 1 hour. Review the rest of the form and click **Create**.
 
 To start at a specific level, right-click the chart there and choose **Create monitor above** that value, or **Add threshold here** to place the line and keep dragging.
@@ -96,6 +103,13 @@ To start at a specific level, right-click the chart there and choose **Create mo
 Monitors that already watch a chart's metric show their threshold as a red line on it, or a gray line while paused. Hover the dot at the end of a line to see the monitor's name and threshold, and click it to open the monitor. A counter's line shows only when the chart's interval matches the monitor's **Counted over** period. Charts hide thresholds while usage filters are applied, because a monitor can't apply those filters.
 
 # Start from a resource {% #start-from-a-resource %}
+
+{% only_dark %}
+![Function page with the Monitor menu open, listing Execution spike, Compute usage, Deployment storage, Custom monitor, and View monitors](/images/docs/monitors/dark/monitor-menu.avif)
+{% /only_dark %}
+{% only_light %}
+![Function page with the Monitor menu open, listing Execution spike, Compute usage, Deployment storage, Custom monitor, and View monitors](/images/docs/monitors/monitor-menu.avif)
+{% /only_light %}
 
 Function and site pages have a **Monitor** menu with monitors for that resource:
 
@@ -474,6 +488,13 @@ Each monitor ID must be unique in the project, and up to 36 characters long. Pas
 To read monitors back, call `list` with [queries](/docs/products/databases/tablesdb/queries) or `get` with a monitor ID. Both need the `monitors.read` scope. `updateUsageMonitor` changes only the parameters you pass, including `enabled` to pause or resume a monitor, and `delete` removes one. Both need `monitors.write`. Deleting a monitor resolves its open alert and keeps its alert history.
 
 # Budget alerts {% #budget-alerts %}
+
+{% only_dark %}
+![Billing alerts on the organization Billing page with alerts at 90%, 75%, and 50% of the budget cap, sent to the Owner and Billing roles](/images/docs/monitors/dark/budget-alerts.avif)
+{% /only_dark %}
+{% only_light %}
+![Billing alerts on the organization Billing page with alerts at 90%, 75%, and 50% of the budget cap, sent to the Owner and Billing roles](/images/docs/monitors/budget-alerts.avif)
+{% /only_light %}
 
 Usage monitors watch a single project. To be warned about your organization's spending on Appwrite Cloud, open the organization's **Billing** page, turn on **Budget cap**, and add percentages of the cap under **Billing alerts**. When this billing cycle's additional usage passes one of them, and again when it reaches the cap, Appwrite notifies the roles you choose there, owners and billing members by default. Budget alerts belong to the organization, so they don't appear on a project's **Monitors** page. Learn more in [Budget cap](/docs/advanced/billing/payments#budget-cap).
 
