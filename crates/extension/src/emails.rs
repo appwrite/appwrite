@@ -57,15 +57,20 @@ pub(crate) fn thrown() -> PhpResult<()> {
     }
 }
 
-/// `error` as the exception PHP throws for it, its message byte for byte.
-fn exception(error: &Error) -> PhpException {
-    let class = ClassEntry::try_find(error.php_class()).unwrap_or_else(ce::exception);
-    match construct(class, &mut [string(error.message())])
+/// `new $class($message)` as the exception to throw, its message byte for byte: one with a NUL
+/// byte or that is not UTF-8 too, which `PhpException::new` cannot throw.
+pub(crate) fn throwable(class: &'static ClassEntry, message: &[u8]) -> PhpException {
+    match construct(class, &mut [string(message)])
         .and_then(|object| object.into_zval(false).map_err(PhpException::from))
     {
-        Ok(object) => PhpException::new(error.to_string(), 0, class).with_object(object),
+        Ok(object) => PhpException::new(String::from_utf8_lossy(message).into_owned(), 0, class).with_object(object),
         Err(failed) => failed,
     }
+}
+
+/// `error` as the exception PHP throws for it, its message byte for byte.
+fn exception(error: &Error) -> PhpException {
+    throwable(ClassEntry::try_find(error.php_class()).unwrap_or_else(ce::exception), error.message())
 }
 
 /// A PHP string the binding made.

@@ -28,6 +28,7 @@ import {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   RefreshCw,
   AlertTriangle,
   ChevronRight,
@@ -140,6 +141,7 @@ const iconMap: Record<string, LucideIcon> = {
   Cpu,
   UserCircle,
   Webhook,
+  AppWindow,
   Globe,
   Video: VIDEOS_PRODUCT_ICON,
 }

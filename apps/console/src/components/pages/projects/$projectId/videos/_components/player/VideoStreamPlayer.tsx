@@ -111,6 +111,23 @@ export interface VideoStreamPlayerProps {
    * player page turns them on only when the viewer can read the video.
    */
   seekPreviews?: boolean
+  /**
+   * An app user's JWT (`?jwt=` on the embed URL): the stream is requested as
+   * that user.
+   */
+  jwt?: string | null
+  /**
+   * Whether a refused embed stream may retry with the viewer's Console access,
+   * for a project member previewing a private video. The player page turns it
+   * off whenever it was given a JWT, accepted or not.
+   */
+  memberAccess?: boolean
+  /**
+   * Where keyboard shortcuts listen: the whole page (the player page and
+   * dialogs), or only while focus is in the player (a player inside a page,
+   * where Space and the arrows must keep scrolling). Follows `layout` by default.
+   */
+  shortcuts?: 'page' | 'player'
 }
 
 /** Height of the docked player strip. */
@@ -172,6 +189,9 @@ export function VideoStreamPlayer({
   controls = true,
   accentColor,
   seekPreviews,
+  jwt = null,
+  memberAccess = true,
+  shortcuts,
 }: VideoStreamPlayerProps) {
   const t = useT()
   const videoRef = useRef<HTMLVideoElement | null>(null)
@@ -397,12 +417,13 @@ export function VideoStreamPlayer({
   }, [hasNewRenditions, outputReadyKey])
 
   const { state, setLevel, setSubtitleTrack, setAudioTrack, clearEvents } =
-    useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess)
+    useStreamPlayer(videoRef, playerSource, reloadToken, streamAccess, jwt)
 
   // While the visitor stream is refused and the Console retry is about to
   // start, keep the video mounted and show no error.
   const memberRetryPending =
     embed &&
+    memberAccess &&
     embedAccess === 'end-user' &&
     (state.fatalStatus === 401 ||
       state.fatalStatus === 403 ||
@@ -1112,7 +1133,7 @@ export function VideoStreamPlayer({
         fullscreen={fullscreen}
         onToggleFullscreen={toggleFullscreen}
         onOpenInspector={openInspector}
-        shortcuts={embed ? 'page' : 'player'}
+        shortcuts={shortcuts ?? (embed ? 'page' : 'player')}
         pictureInPicture={!audioOnly}
         accentColor={accentColor}
         onMenuOpenChange={(open) => {

@@ -19,8 +19,12 @@ The worker reads the environment, as the PHP workers of an install name it. Star
 | `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE` | `database.dsn` | required | ClickHouse DSN, `http://user:password@host:8123/database[?secure=true]` |
 | `_APP_MAINTENANCE_RETENTION_EXECUTION` | `retention` | `1209600` | Seconds a snapshot is kept |
 | `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | none | Where utopia-queue's metrics are exported, OTLP over HTTP as service `executions` |
+| `_APP_EDITION` | `edition` | `self-hosted` | The metrics' `service.namespace` (`cloud` on Appwrite Cloud) |
 | `_APP_REGION` | `region` | | The spans' `region`, as the PHP workers' |
-| `_APP_SLOW_REQUEST_THRESHOLD_SECONDS` | `slow` | `15` | Seconds from which an insert's span is written |
+| `_APP_LOGGING_CONFIG` | `logging.config` | none | Sentry DSN (`sentry://PROJECT_ID:KEY@HOST/`); errors are reported to Sentry when set |
+| `_APP_ENV` | `env` | `development` | Sentry `environment` (`production` when `production`, else `staging`) |
+| `_APP_VERSION` | `version` | `UNKNOWN` | Sentry `release` |
+| `_APP_LOGGING_SERVICE_IDENTIFIER` | `logging.service_identifier` | `HOSTNAME` | Sentry `server_name` |
 
 The schema is [`src/config.rs`](src/config.rs), loaded with [`utopia-config`](../../crates/utopia/config).
 
