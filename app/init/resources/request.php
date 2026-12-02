@@ -1266,7 +1266,8 @@ return function (Container $context): void {
 
     // Where a route's cached response lives: [the cache for this key, what to read on its miss].
     // Without a connection every key stays on the filesystem; with one, every key goes to the device
-    // by default. The hash keeps a key on one side, so a lower percentage moves keys gradually.
+    // by default. The hash keeps a key on one side, so raising the percentage from a lower value moves
+    // keys over gradually; a filesystem entry is copied to the device on its first miss there.
     $context->set('responseCache', fn (Document $project, HttpClientPool $cacheClient) => function (string $key) use ($project, $cacheClient): array {
         $root = APP_STORAGE_CACHE . DIRECTORY_SEPARATOR . 'app-' . $project->getId();
         $filesystem = new Cache(new Filesystem($root));

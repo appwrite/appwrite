@@ -1359,7 +1359,7 @@ return [
             ],
             [
                 'name' => '_APP_STORAGE_CACHE_PERCENT',
-                'description' => 'Percentage of cached API responses, from 0 to 100, stored on the _APP_CONNECTIONS_STORAGE_CACHE device. The rest stay on the local filesystem. Lower it to move an existing cache over gradually.',
+                'description' => 'Percentage of cached API responses, from 0 to 100, stored on the _APP_CONNECTIONS_STORAGE_CACHE device. The rest stay on the local filesystem. To move an existing filesystem cache over gradually, start lower and raise it step by step.',
                 'introduction' => '2.8.0',
                 'default' => '100',
                 'required' => false,
