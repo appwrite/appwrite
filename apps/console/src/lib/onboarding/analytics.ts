@@ -37,6 +37,8 @@ export const ONBOARDING_EVENTS = {
   mcpInstallOpened: 'Onboarding MCP Install Opened',
   /** `prompt`: the first prompt picked. */
   promptSelected: 'Onboarding Prompt Selected',
+  /** `platform`: the framework picked in the prompt, or `other`. */
+  promptPlatformSelected: 'Onboarding Prompt Platform Selected',
   /** The account authorized an MCP client while the flow was open. */
   agentConnected: 'Onboarding Agent Connected',
   /** `sdk`: the platform or language picked. */

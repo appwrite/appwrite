@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import {
+  DEFAULT_ONBOARDING_PROMPT_PLATFORM,
   fillOnboardingPrompt,
+  getOnboardingPromptLaunch,
   ONBOARDING_FIRST_PROMPTS,
+  ONBOARDING_PROMPT_LAUNCH,
+  ONBOARDING_PROMPT_PLATFORMS,
   pickOnboardingFirstPrompt,
 } from '../../src/lib/onboarding/connect'
 import {
@@ -186,14 +190,49 @@ describe('first prompt ideas', () => {
   test('each builds a complete app on Appwrite alone and puts it live', () => {
     for (const prompt of ONBOARDING_FIRST_PROMPTS) {
       expect(prompt.template).toContain('{projectName}')
+      expect(prompt.template).toContain('{platform}')
       expect(prompt.template).toContain('{analytics}')
-      expect(prompt.template).toContain(
-        'using only Appwrite for the backend and hosting',
-      )
+      expect(prompt.template).toContain('using only Appwrite for the backend:')
       expect(prompt.template).toContain('an Appwrite Function')
       expect(prompt.template).toContain('Appwrite Storage')
-      expect(prompt.template).toContain('Deploy it on Appwrite Sites')
+      expect(prompt.template.endsWith('{launch}')).toBe(true)
       expect(prompt.analytics).toContain('Appwrite Analytics')
+    }
+  })
+
+  test('web builds go live on Appwrite Sites, mobile ones in a simulator', () => {
+    const taskBoard = ONBOARDING_FIRST_PROMPTS.find(
+      (prompt) => prompt.id === 'task-board',
+    )!
+    const blog = ONBOARDING_FIRST_PROMPTS.find(
+      (prompt) => prompt.id === 'blog',
+    )!
+    expect(getOnboardingPromptLaunch(taskBoard, 'web')).toBe(
+      ONBOARDING_PROMPT_LAUNCH.web,
+    )
+    expect(getOnboardingPromptLaunch(blog, 'web')).toBe(
+      ONBOARDING_PROMPT_LAUNCH.serverRendered,
+    )
+    expect(getOnboardingPromptLaunch(blog, 'mobile')).toBe(
+      ONBOARDING_PROMPT_LAUNCH.mobile,
+    )
+    expect(ONBOARDING_PROMPT_LAUNCH.web).toContain('Appwrite Sites')
+    expect(ONBOARDING_PROMPT_LAUNCH.mobile).not.toContain('Appwrite Sites')
+  })
+
+  test('platforms: TanStack Start first, five web frameworks, then mobile', () => {
+    expect(DEFAULT_ONBOARDING_PROMPT_PLATFORM).toBe('tanstack-start')
+    expect(ONBOARDING_PROMPT_PLATFORMS[0]!.id).toBe('tanstack-start')
+    expect(
+      ONBOARDING_PROMPT_PLATFORMS.filter((item) => item.kind === 'web'),
+    ).toHaveLength(5)
+    expect(
+      ONBOARDING_PROMPT_PLATFORMS.filter((item) => item.kind === 'mobile').map(
+        (item) => item.id,
+      ),
+    ).toEqual(['flutter', 'react-native', 'swift', 'kotlin'])
+    for (const item of ONBOARDING_PROMPT_PLATFORMS) {
+      expect(item.phrase).toContain('{framework}')
     }
   })
 
@@ -208,16 +247,19 @@ describe('first prompt ideas', () => {
     expect(pickOnboardingFirstPrompt(['ai']).id).toBe('task-board')
   })
 
-  test('fill in the project and the sentences for products that are on', () => {
-    const template = 'Build it in "{projectName}".{videos}{analytics} Deploy.'
-    expect(fillOnboardingPrompt(template, 'Acme')).toBe(
-      'Build it in "Acme". Deploy.',
+  test('fill in the project, platform, launch and the sentences for products that are on', () => {
+    const template =
+      'Build it {platform} in "{projectName}".{videos}{analytics} {launch}'
+    const platform = { platform: 'with Nuxt', launch: 'Deploy.' }
+    expect(fillOnboardingPrompt(template, 'Acme', platform)).toBe(
+      'Build it with Nuxt in "Acme". Deploy.',
     )
     expect(
       fillOnboardingPrompt(template, 'Acme', {
+        ...platform,
         analytics: 'Track it.',
         videos: 'Stream it.',
       }),
-    ).toBe('Build it in "Acme". Stream it. Track it. Deploy.')
+    ).toBe('Build it with Nuxt in "Acme". Stream it. Track it. Deploy.')
   })
 })
