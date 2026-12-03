@@ -33,9 +33,6 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 utopia-async.workspace = true
-# A WebSocket client for the mqtt cases' MQTT-over-WebSocket steps.
-# A TLS collector for the telemetry transport cases.
-rustls.workspace = true
 # The runner snapshots PostgreSQL schemas (`postgres@<service>`).
 tokio-postgres.workspace = true
 # The runner snapshots SQLite database files (`sqlite`).
