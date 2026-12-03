@@ -243,7 +243,7 @@ class Action extends PlatformAction
      */
     private function isContestable(Document $held, Database $dbForPlatform, Authorization $authorization): bool
     {
-        if ($held->getAttribute('status') === RULE_STATUS_VERIFIED || $held->getAttribute('owner') === 'Appwrite' || $this->isAppwriteOwned($held->getAttribute('domain', ''))) {
+        if ($held->getAttribute('status') === RULE_STATUS_VERIFIED || $held->getAttribute('owner') === RULE_OWNER_APPWRITE || $this->isAppwriteOwned($held->getAttribute('domain', ''))) {
             return false;
         }
 
