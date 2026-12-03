@@ -111,7 +111,7 @@ abstract class Base extends Action
         return [$owner, false];
     }
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes, callable $timelimit): void
+    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
@@ -138,7 +138,7 @@ abstract class Base extends Action
 
         // Email and phone tokens are filed under the userId their caller chose, which may not be the account's ID
         if (!$verifiedToken) {
-            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization, $project, $timelimit);
+            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
         }
 
         if (!$verifiedToken) {

@@ -315,7 +315,7 @@ trait AccountBase
         $this->assertSame(201, $response['headers']['status-code']);
         $this->assertSame($userId, $response['body']['userId']);
 
-        // A code sent before a resend still signs in under the userId the resend returned
+        // A token ID redeems only its own code, while the account's ID still redeems any of its codes
         $first = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', $headers, ['userId' => $first, 'email' => $otpEmail]);
         $this->assertSame(201, $response['headers']['status-code']);
@@ -334,6 +334,9 @@ trait AccountBase
         });
 
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $second, 'secret' => $firstCode]);
+        $this->assertSame(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $userId, 'secret' => $firstCode]);
         $this->assertSame(201, $response['headers']['status-code']);
         $this->assertSame($userId, $response['body']['userId']);
 
