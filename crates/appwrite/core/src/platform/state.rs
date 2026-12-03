@@ -176,6 +176,9 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let hostnames =
+            if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
+
         Ok(Self {
             databases: Databases::new(
                 pools,
@@ -185,6 +188,7 @@ impl State {
                 config.shared_tables.clone(),
                 config.statement_timeout,
             )
+            .with_hostnames(hostnames)
             .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -426,6 +430,19 @@ where
     opened
 }
 
+/// The host of each pool's DSN, by pool: `console` for the first database,
+/// `database_<name>` for each.
+fn connection_hostnames(databases: &[crate::config::DatabaseDsn]) -> HashMap<String, String> {
+    let mut hostnames = HashMap::new();
+    if let Some(console) = databases.first() {
+        hostnames.insert("console".to_owned(), console.host.clone());
+    }
+    for dsn in databases {
+        hostnames.insert(format!("database_{}", dsn.name), dsn.host.clone());
+    }
+    hostnames
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -440,6 +457,19 @@ mod tests {
             password: "password".to_owned(),
             database: "appwrite".to_owned(),
         }
+    }
+
+    #[test]
+    fn each_pool_reports_the_host_of_its_dsn() {
+        let mut console = dsn("mysql", 3306);
+        console.name = "db_console".to_owned();
+        console.host = "proxysql-console".to_owned();
+        let hostnames = connection_hostnames(&[console, dsn("mysql", 3306)]);
+        assert_eq!(hostnames["console"], "proxysql-console");
+        assert_eq!(hostnames["database_db_console"], "proxysql-console");
+        assert_eq!(hostnames["database_db_main"], "db");
+        assert_eq!(hostnames.len(), 3);
+        assert!(connection_hostnames(&[]).is_empty());
     }
 
     fn redis(source: &str, scheme: &str) -> RedisDsn {

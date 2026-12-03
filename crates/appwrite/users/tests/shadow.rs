@@ -91,6 +91,7 @@ fn effects(commands: &Commands) -> Vec<String> {
 struct CountingCache {
     inner: Memory,
     writes: AtomicUsize,
+    hits: Mutex<Vec<String>>,
 }
 
 impl CountingCache {
@@ -101,11 +102,20 @@ impl CountingCache {
     fn wrote(&self) {
         self.writes.fetch_add(1, Ordering::Relaxed);
     }
+
+    /// The keys loads found, in order.
+    fn hits(&self) -> Vec<String> {
+        self.hits.lock().unwrap().clone()
+    }
 }
 
 impl Adapter for CountingCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
-        self.inner.load(key, ttl, hash).await
+        let loaded = self.inner.load(key, ttl, hash).await?;
+        if loaded.is_some() {
+            self.hits.lock().unwrap().push(key.to_owned());
+        }
+        Ok(loaded)
     }
 
     async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
@@ -142,6 +152,31 @@ impl Adapter for CountingCache {
 
     fn name(&self, key: Option<&str>) -> &str {
         self.inner.name(key)
+    }
+
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        // Taking a version writes it.
+        self.wrote();
+        self.inner.version(key).await
+    }
+
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<utopia_cache::Snapshot> {
+        self.inner.load_versioned(key).await
+    }
+
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        self.wrote();
+        self.inner.compare_and_swap(key, data, hash, version).await
     }
 }
 
@@ -411,6 +446,36 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     live.state().publish("realtime", b"{}").await.unwrap();
     assert!(commands.lock().unwrap().contains(&"PUBLISH realtime".to_owned()), "the live publish was not sent");
     remove_databases("read");
+}
+
+#[utopia_async::test]
+async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
+    let pools = pools("cached").await;
+    let _ = seed(&pools).await;
+    let cache = Arc::new(CountingCache::default());
+    let shadowed =
+        platform(&pools, cache.clone(), fake_redis(Commands::default()), Some(Arc::new(Shadow::default()))).await;
+
+    let (status, _) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(cache.hits(), Vec::<String>::new(), "a cold shadow read found cached documents");
+
+    let live = platform(&pools, cache.clone(), fake_redis(Commands::default()), None).await;
+    let (status, _) = send(&live, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    settle().await;
+
+    let filled = cache.writes();
+    let before = cache.hits().len();
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    let hits = cache.hits().split_off(before);
+    assert!(
+        hits.iter().any(|key| key.contains(":users:u1")),
+        "the shadow read missed the user the live read cached: {hits:?}"
+    );
+    assert_eq!(cache.writes(), filled, "the shadow read wrote to the cache");
+    remove_databases("cached");
 }
 
 #[utopia_async::test]

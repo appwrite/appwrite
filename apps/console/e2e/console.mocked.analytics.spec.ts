@@ -133,6 +133,41 @@ const MESSAGING_MESSAGE = {
   status: 'sent',
 }
 
+/**
+ * More Messaging pushes than the card lists, each a two-line row. Devices
+ * opened `msg-spring` more often than they reported receiving it.
+ */
+const PUSH_MESSAGES = [
+  {
+    id: 'msg-spring',
+    title: 'Spring launch',
+    delivered: 36,
+    received: 3,
+    opened: 4,
+  },
+  {
+    id: 'msg-security',
+    title: 'Security update',
+    delivered: 10,
+    received: 5,
+    opened: 2,
+  },
+  {
+    id: 'msg-digest',
+    title: 'Weekly digest',
+    delivered: 8,
+    received: 4,
+    opened: 2,
+  },
+  {
+    id: 'msg-price',
+    title: 'Price drop',
+    delivered: 10,
+    received: 5,
+    opened: 1,
+  },
+]
+
 /** `user-a` is a project user; `user-b` was sent by a server and has none. */
 const PROJECT_USER = {
   ...ACCOUNT,
@@ -152,6 +187,8 @@ type MockOptions = {
   agentProps?: boolean
   /** Install and push events from the mobile tracking SDKs. */
   mobileEvents?: boolean
+  /** Push events break down into `PUSH_MESSAGES`, all sent with Messaging. */
+  pushMessages?: boolean
   /** The project is at its plan's analytics property limit. */
   propertyLimitReached?: boolean
   /** The plan's `analyticsProperties`; the mocked project holds one property. */
@@ -258,6 +295,13 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
       return [
         { ...row(null, 1), date: NOW, events: MOBILE_EVENT_COUNTS[eventName] },
       ]
+    if (options.pushMessages)
+      return PUSH_MESSAGES.map((message) =>
+        row(message.id, message.received, {
+          events:
+            eventName === 'push_received' ? message.received : message.opened,
+        }),
+      )
     // Ranked by visitors, as the API does; opens disagree with that order.
     if (eventName === 'push_received')
       return [
@@ -465,7 +509,18 @@ async function mockAppwriteApi(
         .find((query) => query.attribute === '$id')?.values as
         | string[]
         | undefined
-      const messages = ids?.includes('msg-sale') ? [MESSAGING_MESSAGE] : []
+      const messages = options.pushMessages
+        ? PUSH_MESSAGES.filter((message) => ids?.includes(message.id)).map(
+            (message) => ({
+              ...MESSAGING_MESSAGE,
+              $id: message.id,
+              deliveredTotal: message.delivered,
+              data: { title: message.title, body: '' },
+            }),
+          )
+        : ids?.includes('msg-sale')
+          ? [MESSAGING_MESSAGE]
+          : []
       return json(200, { total: messages.length, messages })
     }
     if (apiPath === '/users') {
@@ -990,13 +1045,43 @@ test.describe('analytics property (mocked API)', () => {
       `/projects/${PROJECT_ID}/messaging/msg-sale`,
     )
     await expect(sale).toContainText('2.4K delivered')
-    await expect(sale).toContainText('25.0%')
+    // 500 opens of the 2.4K Messaging delivered, not of the 2.0K receipts.
+    await expect(sale).toContainText('20.8%')
     await expect(push.getByText('msg-launch')).toBeVisible()
     await expect(push.getByText(/^(Black Friday sale|msg-launch)$/)).toHaveText(
       ['Black Friday sale', 'msg-launch'],
     )
     await push.scrollIntoViewIfNeeded()
     await attachScreenshot(page, 'property-mobile-installs-push')
+  })
+
+  test('fits push messages inside the card, with open rates up to 100%', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      mobileEvents: true,
+      pushMessages: true,
+    })
+    await openProperty(page)
+
+    const push = card(page, 'Push notifications')
+    const rows = push.locator('a[href*="/messaging/"]')
+    await expect(rows).toHaveCount(3, { timeout: 30_000 })
+    await expect(rows.first()).toContainText('Spring launch')
+    await expect(rows.first()).toContainText('36 delivered')
+
+    // Four opens on three receipts: the rate is of the 36 Messaging delivered.
+    await expect(rows.first()).toContainText('11.1%')
+    await expect(push).not.toContainText('133')
+
+    await push.scrollIntoViewIfNeeded()
+    const cardBox = (await push.boundingBox())!
+    const lastBox = (await rows.last().boundingBox())!
+    expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(
+      cardBox.y + cardBox.height,
+    )
+    await attachScreenshot(page, 'property-mobile-push-messages')
   })
 
   test('asks for the tracking SDK before the first install', async ({
@@ -1399,11 +1484,9 @@ test.describe('analytics property (mocked API)', () => {
     await page.goto(`/projects/${PROJECT_ID}/sites/${SITE_ID}`, {
       waitUntil: 'domcontentloaded',
     })
-    const card = page
-      .locator('div.rounded-xl')
-      .filter({
-        has: page.getByRole('heading', { name: 'Analytics', exact: true }),
-      })
+    const card = page.locator('div.rounded-xl').filter({
+      has: page.getByRole('heading', { name: 'Analytics', exact: true }),
+    })
     await expect(card).toContainText('Not tracking this site yet', {
       timeout: 30_000,
     })
