@@ -89,6 +89,7 @@ fn effects(commands: &Commands) -> Vec<String> {
 struct CountingCache {
     inner: Memory,
     writes: AtomicUsize,
+    hits: AtomicUsize,
 }
 
 impl CountingCache {
@@ -99,11 +100,19 @@ impl CountingCache {
     fn wrote(&self) {
         self.writes.fetch_add(1, Ordering::Relaxed);
     }
+
+    fn hits(&self) -> usize {
+        self.hits.load(Ordering::Relaxed)
+    }
 }
 
 impl Adapter for CountingCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
-        self.inner.load(key, ttl, hash).await
+        let loaded = self.inner.load(key, ttl, hash).await?;
+        if loaded.is_some() {
+            self.hits.fetch_add(1, Ordering::Relaxed);
+        }
+        Ok(loaded)
     }
 
     async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
@@ -427,6 +436,32 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     assert!(effects.iter().any(|c| c.starts_with("SET lock:")), "{effects:?}");
     assert!(effects.iter().any(|c| c.starts_with("LPUSH ")), "{effects:?}");
     remove_databases("read");
+}
+
+#[utopia_async::test]
+async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
+    let pools = pools("cached").await;
+    let _ = seed(&pools).await;
+    let cache = Arc::new(CountingCache::default());
+    let shadowed =
+        platform(&pools, cache.clone(), fake_redis(Commands::default()), Some(Arc::new(Shadow::default()))).await;
+
+    let (status, _) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(cache.hits(), 0, "a cold shadow read found cached documents");
+
+    let live = platform(&pools, cache.clone(), fake_redis(Commands::default()), None).await;
+    let (status, _) = send(&live, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    settle().await;
+
+    let filled = cache.writes();
+    let before = cache.hits();
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    assert!(cache.hits() > before, "the shadow read missed the documents the live read cached");
+    assert_eq!(cache.writes(), filled, "the shadow read wrote to the cache");
+    remove_databases("cached");
 }
 
 #[utopia_async::test]

@@ -141,6 +141,14 @@ impl Adapter for Memory {
         Ok(Snapshot { version, value })
     }
 
+    async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
+        let Some(version) = self.with(|store| store.get(key).and_then(|e| e.version.clone())) else {
+            return Ok(None);
+        };
+        let value = self.load(key, i64::MAX, "").await?;
+        Ok(Some(Snapshot { version, value }))
+    }
+
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {
         if self.with(|store| self::version(store, key)) != version {
             return Ok(None);
@@ -179,5 +187,21 @@ pub(crate) fn fresh(time: i64, ttl: i64, now: i64) -> bool {
     match time.checked_add(ttl) {
         Some(expiry) => expiry > now,
         None => (time as f64 + ttl as f64) > now as f64,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[utopia_async::test]
+    async fn a_peek_reads_a_version_and_never_creates_one() {
+        let cache = Memory::new();
+        assert!(cache.peek_versioned("k").await.unwrap().is_none());
+        assert!(cache.peek_versioned("k").await.unwrap().is_none(), "the first peek created a version");
+
+        let version = cache.version("k").await.unwrap();
+        let peeked = cache.peek_versioned("k").await.unwrap().unwrap();
+        assert_eq!(peeked.version, version);
     }
 }

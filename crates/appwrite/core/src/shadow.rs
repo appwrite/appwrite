@@ -280,12 +280,11 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         Self::skip(String::new())
     }
 
-    fn load_versioned(&self, _: &str) -> impl Future<Output = utopia_cache::Result<Snapshot>> + Send {
-        self.shadow.block(Blocked::Cache, "load_versioned");
-        std::future::ready(Err(utopia_cache::Error::Unavailable {
-            message: "Shadow mode keeps no cache versions".to_owned(),
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<Snapshot> {
+        self.inner.dyn_peek_versioned(key).await?.ok_or_else(|| utopia_cache::Error::Unavailable {
+            message: "Shadow mode creates no cache versions".to_owned(),
             previous: None,
-        }))
+        })
     }
 
     fn compare_and_swap(
