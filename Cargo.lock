@@ -136,6 +136,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-geo",
  "utopia-http",
  "utopia-locale",
  "utopia-lock",
