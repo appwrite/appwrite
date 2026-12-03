@@ -462,6 +462,21 @@ final class RuleOwnershipTest extends TestCase
         $this->assertSame([], $this->store->updates);
     }
 
+    public function testMarkingAHolderReadBeforeItsProofWasStoredChangesNothing(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $read = $this->store->get('rules', $held->getId());
+        $this->assertSame([], $read->getAttribute('records'));
+
+        $this->mark($held, ['status' => Action::RECORD_STATUS_VERIFIED, 'required' => false, 'message' => '']);
+        $before = $this->store->get('rules', $held->getId());
+
+        $this->action()->exposeMarkContested($read, $this->dbForPlatform, new Authorization());
+
+        $this->assertSame($before->getArrayCopy(), $this->store->get('rules', $held->getId())->getArrayCopy(), 'A proof stored after the rule was read still keeps the rule uncontested');
+        $this->assertSame([], $this->store->updates);
+    }
+
     public function testMarkingAHolderWhoseProofCannotBeResolvedContestsIt(): void
     {
         ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
