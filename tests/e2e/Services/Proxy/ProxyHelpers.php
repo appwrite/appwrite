@@ -8,6 +8,7 @@ use CURLFile;
 use Tests\E2E\Client;
 use Utopia\Console\Command;
 use Utopia\Console\Console;
+use Utopia\System\System;
 
 trait ProxyHelpers
 {
@@ -204,6 +205,93 @@ trait ProxyHelpers
         ], $this->getHeaders()), []);
 
         $this->assertEquals(204, $function['headers']['status-code'], 'Failed to cleanup function: ' . \json_encode($function));
+    }
+
+    /**
+     * Get or create the project with a fixed ID, the one a DNS fixture's ownership TXT record names
+     *
+     * @return array<string, mixed>
+     */
+    protected function setupFixedProject(string $projectId): array
+    {
+        $headers = $this->getConsoleHeaders();
+
+        $project = $this->client->call(Client::METHOD_GET, '/projects/' . $projectId, $headers);
+        if ($project['headers']['status-code'] === 200) {
+            return $project['body'];
+        }
+
+        $team = $this->createTeamFixture($headers, [
+            'teamId' => ID::unique(),
+            'name' => 'Proxy Fixed Project Team',
+        ]);
+        $this->assertSame(200, $team['headers']['status-code'], 'Failed to setup team: ' . \json_encode($team));
+
+        $project = $this->client->call(Client::METHOD_POST, '/projects', $headers, [
+            'projectId' => $projectId,
+            'region' => System::getEnv('_APP_REGION', 'default'),
+            'name' => 'Proxy Fixed Project',
+            'teamId' => $team['body']['$id'],
+        ]);
+        $this->assertSame(201, $project['headers']['status-code'], 'Failed to setup project ' . $projectId . ': ' . \json_encode($project));
+
+        return $project['body'];
+    }
+
+    protected function cleanupFixedProject(string $projectId): void
+    {
+        $project = $this->client->call(Client::METHOD_DELETE, '/projects/' . $projectId, $this->getConsoleHeaders());
+        $this->assertSame(204, $project['headers']['status-code'], 'Failed to cleanup project: ' . \json_encode($project));
+    }
+
+    protected function createAPIRuleFor(string $projectId, string $domain): mixed
+    {
+        return $this->client->call(Client::METHOD_POST, '/proxy/rules/api', $this->getAdminHeaders($projectId), [
+            'domain' => $domain,
+        ]);
+    }
+
+    protected function getRuleFor(string $projectId, string $ruleId): mixed
+    {
+        return $this->client->call(Client::METHOD_GET, '/proxy/rules/' . $ruleId, $this->getAdminHeaders($projectId));
+    }
+
+    protected function updateRuleStatusFor(string $projectId, string $ruleId): mixed
+    {
+        return $this->client->call(Client::METHOD_PATCH, '/proxy/rules/' . $ruleId . '/status', $this->getAdminHeaders($projectId));
+    }
+
+    protected function cleanupRuleFor(string $projectId, string $ruleId): void
+    {
+        $rule = $this->client->call(Client::METHOD_DELETE, '/proxy/rules/' . $ruleId, $this->getAdminHeaders($projectId));
+        $this->assertSame(204, $rule['headers']['status-code'], 'Failed to cleanup rule: ' . \json_encode($rule));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getConsoleHeaders(): array
+    {
+        return [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => 'console',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function getAdminHeaders(string $projectId): array
+    {
+        return [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-mode' => 'admin',
+        ];
     }
 
     protected function setupSite(): mixed
