@@ -15,7 +15,9 @@
 //! them.
 
 use std::fmt::Write as _;
-use std::pin::pin;
+use std::pin::{Pin, pin};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use futures_util::TryStreamExt;
 use tokio_postgres::error::ErrorPosition;
@@ -36,9 +38,15 @@ const EXTENSION: &[u8] = b"EXTENSION";
 const EXTENSION_TYPES: &str =
     "SELECT format_type(oid, NULL) FROM pg_type WHERE typname IN ('geometry', 'geography', 'vector') AND typtype = 'b'";
 
+/// The setting that says whether a backslash is plain text in a quoted
+/// literal, which the server reports whenever it changes.
+const STANDARD_STRINGS: &str = "standard_conforming_strings";
+
 /// One connection.
 pub(crate) struct Conn {
     client: Client,
+    /// Whether [`STANDARD_STRINGS`] is on, as the server last reported it.
+    standard: Arc<AtomicBool>,
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
@@ -64,12 +72,20 @@ impl Conn {
             Ok(Err(e)) => return Err(connect_error("08006", 7, &connection_message(&e))),
             Err(_) => return Err(connect_error("08006", 7, "timeout expired")),
         };
+        let mut connection = connection;
+        let standard = Arc::new(AtomicBool::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
+        let watched = Arc::clone(&standard);
         utopia_async::spawn(async move {
-            if let Err(e) = connection.await {
+            let ended = std::future::poll_fn(|cx| {
+                let polled = Pin::new(&mut connection).poll(cx);
+                watched.store(connection.parameter(STANDARD_STRINGS) != Some("off"), Ordering::Release);
+                polled
+            });
+            if let Err(e) = ended.await {
                 tracing::debug!("[Database] PostgreSQL connection ended: {e}");
             }
         });
-        let conn = Conn { client, transaction: false };
+        let conn = Conn { client, standard, transaction: false };
         conn.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
         Ok(conn)
     }
@@ -104,6 +120,12 @@ impl Conn {
             self.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
         }
         Ok(())
+    }
+
+    /// Whether [`STANDARD_STRINGS`] is on: a backslash in a quoted literal
+    /// is then plain text, not an escape.
+    pub(crate) fn standard_strings(&self) -> bool {
+        self.standard.load(Ordering::Acquire)
     }
 
     /// Whether a transaction is open (still after the connection closed:

@@ -221,8 +221,9 @@ pub(crate) fn several_statements(sql: &str, dialect: Dialect) -> bool {
 
 /// `sql` with its placeholders in the engine's syntax, and the value each
 /// takes, in order (none on PostgreSQL, where they are written as
-/// [`literal`]s). `None` when a value cannot be written in: `pdo_pgsql`
-/// then fails the statement without an error, and it does not run.
+/// [`literal`]s, a backslash doubled unless `standard` strings are on).
+/// `None` when a value cannot be written in: `pdo_pgsql` then fails the
+/// statement without an error, and it does not run.
 ///
 /// Without bound values the statement is sent as written (it may hold no
 /// placeholder, or text that only looks like one). Otherwise a statement
@@ -232,6 +233,7 @@ pub(crate) fn bind<'a>(
     sql: &'a str,
     dialect: Dialect,
     params: &[(Param, Value)],
+    standard: bool,
 ) -> Result<Option<(Cow<'a, str>, Vec<Value>)>> {
     if params.is_empty() {
         return Ok(Some((Cow::Borrowed(sql), Vec::new())));
@@ -270,7 +272,7 @@ pub(crate) fn bind<'a>(
         used[slot] = true;
         let value = &params[slot].1;
         match dialect {
-            Dialect::Postgres => match literal(value) {
+            Dialect::Postgres => match literal(value, standard) {
                 Some(literal) => out.push_str(&literal),
                 None => return Ok(None),
             },
@@ -289,10 +291,11 @@ pub(crate) fn bind<'a>(
 
 /// A value as `pdo_pgsql` writes it into a statement, by the type PHP's
 /// adapter binds it as: `NULL`, an integer as its digits, anything else
-/// quoted as `PQescapeStringConn` quotes it (quotes doubled, cut at a NUL
-/// byte), a boolean as `'t'` or `'f'`; `None` for text that is not UTF-8,
-/// which `PQescapeStringConn` refuses.
-fn literal(value: &Value) -> Option<String> {
+/// quoted as `PQescapeStringConn` quotes it (quotes doubled, backslashes
+/// too unless `standard` strings are on, cut at a NUL byte), a boolean as
+/// `'t'` or `'f'`; `None` for text that is not UTF-8, which
+/// `PQescapeStringConn` refuses.
+fn literal(value: &Value, standard: bool) -> Option<String> {
     let text = match value {
         Value::Null => return Some("NULL".to_owned()),
         Value::Bool(b) => return Some(if *b { "'t'" } else { "'f'" }.to_owned()),
@@ -303,7 +306,16 @@ fn literal(value: &Value) -> Option<String> {
     };
     let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
     let text = std::str::from_utf8(&text[..end]).ok()?;
-    Some(format!("'{}'", text.replace('\'', "''")))
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for c in text.chars() {
+        if c == '\'' || (c == '\\' && !standard) {
+            out.push(c);
+        }
+        out.push(c);
+    }
+    out.push('\'');
+    Some(out)
 }
 
 #[cfg(test)]
@@ -320,6 +332,7 @@ mod tests {
             "/* url: http://x:8080 */ SELECT ':a', \"b:c\", x::text, $$:d$$ FROM t WHERE a = :a AND b = :b OR c = :a -- :e",
             Dialect::Postgres,
             &[named(":a", "it's"), (Param::from(":b"), Value::Bool(true))],
+            true,
         )
         .unwrap()
         .unwrap();
@@ -333,25 +346,25 @@ mod tests {
     #[test]
     fn positional_placeholders_keep_their_order() {
         let params = [(Param::Position(2), Value::Int(2)), (Param::Position(1), Value::Int(1))];
-        let (sql, values) = bind("SELECT ? , '?', `?`, ? # ?", Dialect::Mysql, &params).unwrap().unwrap();
+        let (sql, values) = bind("SELECT ? , '?', `?`, ? # ?", Dialect::Mysql, &params, true).unwrap().unwrap();
         assert_eq!(sql, "SELECT ? , '?', `?`, ? # ?");
         assert_eq!(values, vec![Value::Int(1), Value::Int(2)]);
-        let (sql, _) = bind("SELECT ?? , ?", Dialect::Postgres, &params[1..]).unwrap().unwrap();
+        let (sql, _) = bind("SELECT ?? , ?", Dialect::Postgres, &params[1..], true).unwrap().unwrap();
         assert_eq!(sql, "SELECT ? , 1");
     }
 
     #[test]
     fn mysql_strings_take_backslash_escapes() {
-        let (sql, values) = bind(r"SELECT 'it\'s :x', :y", Dialect::Mysql, &[named(":y", "v")]).unwrap().unwrap();
+        let (sql, values) = bind(r"SELECT 'it\'s :x', :y", Dialect::Mysql, &[named(":y", "v")], true).unwrap().unwrap();
         assert_eq!(sql, r"SELECT 'it\'s :x', ?");
         assert_eq!(values.len(), 1);
     }
 
     #[test]
     fn mismatched_placeholders_fail() {
-        assert!(bind("SELECT ?, :a", Dialect::Mysql, &[named(":a", "1")]).is_err());
-        assert!(bind("SELECT :a", Dialect::Mysql, &[named(":b", "1")]).is_err());
-        assert!(bind("SELECT :a", Dialect::Sqlite, &[named(":a", "1"), named(":b", "2")]).is_err());
+        assert!(bind("SELECT ?, :a", Dialect::Mysql, &[named(":a", "1")], true).is_err());
+        assert!(bind("SELECT :a", Dialect::Mysql, &[named(":b", "1")], true).is_err());
+        assert!(bind("SELECT :a", Dialect::Sqlite, &[named(":a", "1"), named(":b", "2")], true).is_err());
     }
 
     #[test]
@@ -364,7 +377,7 @@ mod tests {
 
     #[test]
     fn without_values_the_statement_is_sent_as_written() {
-        let (sql, values) = bind("SELECT :a, ?", Dialect::Postgres, &[]).unwrap().unwrap();
+        let (sql, values) = bind("SELECT :a, ?", Dialect::Postgres, &[], true).unwrap().unwrap();
         assert_eq!(sql, "SELECT :a, ?");
         assert!(values.is_empty());
     }

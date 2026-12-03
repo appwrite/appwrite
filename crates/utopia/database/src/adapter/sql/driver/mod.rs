@@ -389,6 +389,16 @@ impl Link {
         }
     }
 
+    /// Whether a backslash is plain text in a quoted literal
+    /// (`standard_conforming_strings`, always on but on PostgreSQL).
+    fn standard_strings(&self) -> bool {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.standard_strings(),
+            _ => true,
+        }
+    }
+
     async fn query(&mut self, driver: Driver, sql: &str, values: Vec<Value>) -> Result<Rows> {
         let _ = (sql, &values);
         match self {
@@ -495,12 +505,10 @@ impl Connection {
     /// rows are returned and a later one's failure fails the call).
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
-        let Some((text, values)) = placeholders::bind(sql, self.config.driver.dialect(), params)? else {
-            return Ok(Rows::default());
-        };
         let driver = self.config.driver;
-        let result = self.link.query(driver, &text, values.clone()).await;
-        match result {
+        let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+        let Some((text, values)) = bound else { return Ok(Rows::default()) };
+        match self.link.query(driver, &text, values).await {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
@@ -508,6 +516,8 @@ impl Connection {
                     self.lost = Some(e.clone());
                     return Err(e);
                 }
+                let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+                let Some((text, values)) = bound else { return Ok(Rows::default()) };
                 self.link.query(driver, &text, values).await
             }
             other => other,
