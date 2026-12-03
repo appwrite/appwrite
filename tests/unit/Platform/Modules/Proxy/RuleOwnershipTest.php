@@ -512,6 +512,41 @@ final class RuleOwnershipTest extends TestCase
         $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty());
     }
 
+    /**
+     * @return \Iterator<string, array{bool}> Whether the claimant published an ownership proof
+     */
+    public static function consoleClaims(): \Iterator
+    {
+        yield 'without proof' => [false];
+        yield 'with proof' => [true];
+    }
+
+    #[DataProvider('consoleClaims')]
+    public function testDomainHeldByTheConsoleIsNeverClaimed(bool $published): void
+    {
+        if ($published) {
+            ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        }
+
+        // The console project is built from config and never stored in the projects collection
+        $held = $this->store->put('rules', new Document([
+            '$id' => 'consoleRule',
+            'domain' => self::DOMAIN,
+            'projectId' => 'console',
+            'projectInternalId' => '',
+            'type' => 'api',
+            'status' => RULE_STATUS_VERIFIED,
+            'owner' => '',
+            'certificateId' => 'consoleCertificate',
+        ]));
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
+        $this->assertSame([], $this->store->deleted);
+        $this->assertSame('console', $this->store->get('rules', $held->getId())->getAttribute('projectId'));
+    }
+
     private function action(): ExposedAction
     {
         return new ExposedAction(ZoneValidator::class);

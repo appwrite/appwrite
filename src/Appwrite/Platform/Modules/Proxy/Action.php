@@ -205,6 +205,11 @@ class Action extends PlatformAction
             return false;
         }
 
+        // Appwrite's own hostnames are held by the console project, which is never stored in projects
+        if ($projectId === 'console') {
+            return false;
+        }
+
         $project = $authorization->skip(fn () => $dbForPlatform->getDocument('projects', $projectId));
         if (!$project->isEmpty() && !$this->hasOwnershipProof($rule)) {
             $this->refuseClaim($existingRule, $rule, $dbForPlatform, $authorization);
