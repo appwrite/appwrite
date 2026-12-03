@@ -488,12 +488,16 @@ impl Connection {
     /// Runs one statement with its bound values and returns its rows.
     ///
     /// The statement is prepared by the engine with the values bound
-    /// natively; MariaDB/MySQL run a statement without values over the text
-    /// protocol (so it may hold several queries; the first one's rows are
-    /// returned and a later one's failure fails the call).
+    /// natively (written in as literals on PostgreSQL, where a value that is
+    /// not UTF-8 leaves the statement unrun and returns no rows, as
+    /// `pdo_pgsql` does); MariaDB/MySQL run a statement without values over
+    /// the text protocol (so it may hold several queries; the first one's
+    /// rows are returned and a later one's failure fails the call).
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
-        let (text, values) = placeholders::bind(sql, self.config.driver.dialect(), params)?;
+        let Some((text, values)) = placeholders::bind(sql, self.config.driver.dialect(), params)? else {
+            return Ok(Rows::default());
+        };
         let driver = self.config.driver;
         let result = self.link.query(driver, &text, values.clone()).await;
         match result {
