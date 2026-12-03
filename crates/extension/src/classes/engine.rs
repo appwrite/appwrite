@@ -1528,7 +1528,6 @@ pub fn foreach_items(list: &Zval) -> Option<Zval> {
     Some(empty_array())
 }
 
-// ---------------------------------------------------------------------------------------
 // What the auth hashes need beyond the validators: arrays read and written as PHP keys them,
 // methods called on `$this` as PHP dispatches them, and a few of the engine's operators.
 

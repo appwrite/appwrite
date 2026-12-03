@@ -136,8 +136,6 @@ const ACC_PROMOTED: i32 = 1 << 8;
 /// `BP_VAR_R`.
 const BP_VAR_R: i32 = 0;
 
-// Strings ------------------------------------------------------------------------------------
-
 /// A PHP string of `parts`, concatenated into one allocation of the exact size.
 fn concat(parts: &[&[u8]]) -> Zval {
     let length: usize = parts.iter().map(|part| part.len()).sum();
@@ -211,8 +209,6 @@ fn role_name(name: &[u8]) -> Zval {
     }
 }
 
-// Arguments ----------------------------------------------------------------------------------
-
 /// Argument `index` (from 0) of a `string` parameter, coerced as a userland one is; the
 /// `ArgumentCountError` when a required one is missing; `default` for a missing optional one.
 #[inline]
@@ -248,8 +244,6 @@ fn weak_string(value: &Zval, prefix: &str) -> Option<Zval> {
     let _ = throw(ce::type_error(), &message);
     None
 }
-
-// Objects and exceptions ---------------------------------------------------------------------
 
 /// The object `value` holds, which outlives the call.
 #[inline(always)]
@@ -355,8 +349,6 @@ fn wrap_pending() {
     throw_database(vec![message, code, previous_zval]);
 }
 
-// Id ------------------------------------------------------------------------------------------
-
 /// Above this many characters of padding, the random bytes come from PHP's `random_bytes()`, which
 /// fails on what it cannot allocate as PHP fails.
 const LARGE_PADDING: i64 = 1 << 16;
@@ -400,8 +392,6 @@ extern "C" fn id_custom(ex: &mut ExecuteData, retval: &mut Zval) {
         }
     });
 }
-
-// Role ----------------------------------------------------------------------------------------
 
 /// `__construct(private string $role, private string $identifier = '', private string $dimension = '')`.
 extern "C" fn role_construct(ex: &mut ExecuteData, _: &mut Zval) {
@@ -665,8 +655,6 @@ extern "C" fn role_member(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-// Permission ----------------------------------------------------------------------------------
-
 /// `__construct(private string $permission, string $role, string $identifier = '', string $dimension = '')`.
 extern "C" fn permission_construct(ex: &mut ExecuteData, _: &mut Zval) {
     guard(|| {
@@ -929,8 +917,6 @@ extern "C" fn permission_write(ex: &mut ExecuteData, retval: &mut Zval) {
         permission_of(ex, retval, 4, "Utopia\\Database\\Permission::write");
     });
 }
-
-// DateTime ------------------------------------------------------------------------------------
 
 thread_local! {
     /// Where PHP keeps `DateTime::$formatDb` and `$formatTz` this request, once found.
@@ -1326,8 +1312,6 @@ extern "C" fn datetime_format_tz(ex: &mut ExecuteData, retval: &mut Zval) {
         }
     });
 }
-
-// Registration --------------------------------------------------------------------------------
 
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);
 

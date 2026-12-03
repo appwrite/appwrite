@@ -93,8 +93,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     leaf::build("Utopia\\Auth\\Hashes\\Sha", parent, SHA_METHODS, sha_register)
 }
 
-// What the hashes share ---------------------------------------------------------------
-
 /// `string $value`.
 const VALUE: &[leaf::Param] = &[("value", MAY_BE_STRING, None)];
 /// `string $value, string $hash`.
@@ -238,8 +236,6 @@ fn as_int(value: &Zval) -> Option<i64> {
     value.dereference().long()
 }
 
-// Argon2 ------------------------------------------------------------------------------
-
 static ARGON2: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const ARGON2_METHODS: &[Method] = &[
@@ -340,8 +336,6 @@ extern "C" fn argon2_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &ARGON2_NAME);
 }
 
-// Bcrypt ------------------------------------------------------------------------------
-
 static BCRYPT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const BCRYPT_METHODS: &[Method] = &[
@@ -401,8 +395,6 @@ extern "C" fn bcrypt_cost(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn bcrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &BCRYPT_NAME);
 }
-
-// MD5 and Plaintext ---------------------------------------------------------------------
 
 static MD5: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static PLAINTEXT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
@@ -465,8 +457,6 @@ extern "C" fn plaintext_verify(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn plaintext_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &PLAINTEXT_NAME);
 }
-
-// Sha ---------------------------------------------------------------------------------
 
 static SHA: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
@@ -555,8 +545,6 @@ extern "C" fn sha_verify(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn sha_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SHA_NAME);
 }
-
-// Scrypt ------------------------------------------------------------------------------
 
 static SCRYPT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
@@ -744,8 +732,6 @@ extern "C" fn scrypt_salt(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn scrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SCRYPT_NAME);
 }
-
-// ScryptModified ----------------------------------------------------------------------
 
 static SCRYPT_MODIFIED: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
@@ -961,8 +947,6 @@ extern "C" fn scrypt_modified_signer(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn scrypt_modified_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SCRYPT_MODIFIED_NAME);
 }
-
-// PHPass ------------------------------------------------------------------------------
 
 static PHPASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 /// `PHPass::$itoa64`.

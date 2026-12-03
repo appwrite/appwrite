@@ -69,8 +69,6 @@ fn bytes(value: &Zval) -> Option<&[u8]> {
     value.dereference().zend_str().map(|s| s.as_bytes())
 }
 
-// Key -----------------------------------------------------------------------------------
-
 const KEY_METHODS: &[Method] = &[
     Method { name: "getDescription", handler: key_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
     Method {
@@ -185,8 +183,6 @@ extern "C" fn key_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Label ---------------------------------------------------------------------------------
-
 const LABEL_METHODS: &[Method] = &[
     Method {
         name: "__construct",
@@ -221,8 +217,6 @@ extern "C" fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, valid && bytes(value).is_some_and(validator::alphanumeric));
     }
 }
-
-// UID -----------------------------------------------------------------------------------
 
 const UID_METHODS: &[Method] = &[
     Method {

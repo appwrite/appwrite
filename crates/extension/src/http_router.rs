@@ -176,8 +176,6 @@ fn state<R>(work: impl FnOnce(&mut State) -> R) -> R {
     STATE.with(|state| work(&mut state.borrow_mut()))
 }
 
-// Registration ----------------------------------------------------------------------------
-
 /// `BP_VAR_W`.
 const BP_VAR_W: i32 = 1;
 
@@ -274,8 +272,6 @@ pub fn request_shutdown() {
     }
 }
 
-// Static properties -----------------------------------------------------------------------
-
 /// Where PHP keeps the static property `which` this request (its reference resolved).
 fn slot(which: usize) -> Option<&'static mut Zval> {
     let mut slot = SLOTS.with(|slots| slots[which].get());
@@ -330,8 +326,6 @@ fn default_routes() -> Zval {
     zval
 }
 
-// Strings ---------------------------------------------------------------------------------
-
 /// `bytes` as the crate takes them: one char per byte (Latin-1), so the crate compares and
 /// splits what PHP compares and splits. ASCII, the usual case, is borrowed as it is.
 fn text(bytes: &[u8]) -> Cow<'_, str> {
@@ -385,8 +379,6 @@ fn element<'a>(array: &'a Zval, key: &[u8]) -> Option<&'a Zval> {
     // SAFETY: an element of the live table.
     unsafe { found.cast::<Zval>().as_ref() }.map(Zval::dereference)
 }
-
-// Arguments -------------------------------------------------------------------------------
 
 /// Argument `num` (from 1) of `function`, or the `ArgumentCountError` of a call with fewer than
 /// `required`.
@@ -469,8 +461,6 @@ fn method(value: &Zval) -> Option<Vec<u8>> {
     }
     engine::to_string(value)
 }
-
-// Handlers --------------------------------------------------------------------------------
 
 /// `getRoutes(): array`: `self::$routes`.
 extern "C" fn get_routes(_: &mut ExecuteData, retval: &mut Zval) {

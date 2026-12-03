@@ -218,8 +218,6 @@ mod json {
     }
 }
 
-// Nullable ------------------------------------------------------------------------------
-
 static NULLABLE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static NULLABLE_VALIDATOR: Property = Property::new("validator");
 
@@ -299,8 +297,6 @@ extern "C" fn nullable_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         *retval = valid;
     }
 }
-
-// ArrayList -----------------------------------------------------------------------------
 
 static ARRAY_LIST: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static ARRAY_LIST_VALIDATOR: Property = Property::new("validator");
@@ -421,8 +417,6 @@ extern "C" fn array_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let count = i64::try_from(elements.len()).unwrap_or(i64::MAX);
     set_bool(retval, length == 0 || count <= length);
 }
-
-// AllOf, AnyOf, NoneOf ------------------------------------------------------------------
 
 /// Which of the three a method serves: what each asks of its validators.
 #[derive(Clone, Copy)]
@@ -654,8 +648,6 @@ extern "C" fn any_of_validators(ex: &mut ExecuteData, retval: &mut Zval) {
     return_property(ex, retval, &ANY_OF, &OF_VALIDATORS);
 }
 
-// Multiple ------------------------------------------------------------------------------
-
 static MULTIPLE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static MULTIPLE_RULES: Property = Property::new("rules");
 static MULTIPLE_TYPE: Property = Property::new("type");
@@ -843,8 +835,6 @@ extern "C" fn multiple_type(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Assoc ---------------------------------------------------------------------------------
-
 static ASSOC: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static ASSOC_LENGTH: Property = Property::new("length");
 
@@ -915,8 +905,6 @@ extern "C" fn assoc_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, array.is_empty() || !is_list(&value));
 }
 
-// JSON ----------------------------------------------------------------------------------
-
 const JSON_METHODS: &[Method] = &[
     Method { name: "getDescription", handler: json_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
     Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
@@ -947,8 +935,6 @@ extern "C" fn json_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, decoded);
     }
 }
-
-// JSON\ArrayValidator, JSON\ObjectValidator ----------------------------------------------
 
 static JSON_ARRAY: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static JSON_OBJECT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
@@ -1116,8 +1102,6 @@ extern "C" fn json_array_length(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn json_object_length(ex: &mut ExecuteData, retval: &mut Zval) {
     json_has_valid_length(ex, retval, &JSON_OBJECT, "Utopia\\Validator\\JSON\\ObjectValidator::hasValidLength");
 }
-
-// JSON\FCM ------------------------------------------------------------------------------
 
 static FCM: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static FCM_ERROR: Property = Property::new("error");
@@ -1292,8 +1276,6 @@ extern "C" fn fcm_https_url(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, https);
     }
 }
-
-// Globstar ------------------------------------------------------------------------------
 
 static GLOBSTAR: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static GLOBSTAR_PATTERNS: Property = Property::new("patterns");

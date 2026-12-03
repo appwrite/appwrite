@@ -115,8 +115,6 @@ fn frozen() -> &'static Frozen {
     FROZEN.get().expect("built in MINIT")
 }
 
-// The engine ---------------------------------------------------------------------------------
-
 /// `zend_fcall_info`.
 #[repr(C)]
 struct FcallInfo {
@@ -256,8 +254,6 @@ fn instance_of_ce(ce: &ClassEntry, parent: &ClassEntry) -> bool {
 fn is_internal(ce: &ClassEntry) -> bool {
     ce.type_ == 1
 }
-
-// Registration ------------------------------------------------------------------------------
 
 /// A type in a method's signature.
 #[derive(Clone, Copy)]
@@ -611,8 +607,6 @@ unsafe fn frozen_array(ht: *mut HashTable) -> Zval {
     }
 }
 
-// What the handlers share ---------------------------------------------------------------
-
 /// Runs a body that calls no PHP code, a panic thrown as PHP's `Error`.
 #[inline(always)]
 pub(crate) fn guard(body: impl FnOnce()) {
@@ -911,8 +905,6 @@ fn list(values: &[*mut zval]) -> Zval {
     zval
 }
 
-// Option ---------------------------------------------------------------------------------
-
 extern "C" fn option_construct(ex: &mut ExecuteData, _: &mut Zval) {
     guard(|| {
         if !arity(ex, 1, 1) {
@@ -1079,8 +1071,6 @@ extern "C" fn option_get_states(ex: &mut ExecuteData, retval: &mut Zval) {
         }
     });
 }
-
-// Algorithms -----------------------------------------------------------------------------
 
 extern "C" fn first_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     FIRST_NAME.set(retval);
@@ -1295,8 +1285,6 @@ extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
         returns(ROUND_ROBIN, picked.map(|found| unsafe { &*found.cast::<Zval>() }), retval);
     });
 }
-
-// Balancer -------------------------------------------------------------------------------
 
 /// The options a run works on: slots of an options array it holds, on the stack for a handful.
 struct Kept {
@@ -1701,8 +1689,6 @@ fn run_overridden(this: &mut ZendObject) -> Option<Zval> {
     let algo = get(this, BALANCER, &ALGO, "algo")?;
     engine::call_method(&algo, &RUN_METHOD, &[&options]).filter(|value| type_of(value) != IS_NULL)
 }
-
-// Group ----------------------------------------------------------------------------------
 
 /// `$this->balancers` as `Group` reads it (a subclass may redeclare the protected property).
 fn balancers(this: &mut ZendObject) -> Option<Zval> {

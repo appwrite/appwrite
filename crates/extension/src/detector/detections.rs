@@ -132,8 +132,6 @@ pub fn runtime_of(ce: *const ClassEntry) -> Option<&'static dyn Runtime> {
     RUNTIMES_TABLE.get(index).map(|leaf| leaf.1)
 }
 
-// The classes ---------------------------------------------------------------------------
-
 /// `abstract class Detection {}`.
 pub fn detection() -> Class {
     Class { name: DETECTION_NAME, parent: None, is_abstract: true, methods: Vec::new(), declare: nothing }
@@ -305,8 +303,6 @@ fn framework_method(m: M, f: usize) -> Method {
     }
 }
 
-// What the leaves return, frozen in MINIT -------------------------------------------------
-
 /// The packagers whose commands differ, in the order of a command table; anything else (`''`,
 /// `bun`) gets the last entry, as every leaf's `match` defaults it.
 const PACKAGER_SLOTS: [&str; 4] = ["yarn", "npm", "pnpm", ""];
@@ -445,8 +441,6 @@ fn packager_data(p: usize) -> Option<&'static PackagerData> {
     PACKAGER_DATA.get()?.get(p)
 }
 
-// The bases' methods ----------------------------------------------------------------------
-
 /// `public function __construct() {}`.
 extern "C" fn construct(_: &mut ExecuteData, _: &mut Zval) {}
 
@@ -522,8 +516,6 @@ extern "C" fn fallback_file(ex: &mut ExecuteData, retval: &mut Zval) {
         *retval = value;
     }
 }
-
-// The leaves' methods ---------------------------------------------------------------------
 
 /// The command table entry for `$this->packager` (declared by the class at `declared_in`);
 /// `None` with an exception pending (a subclass that unset it).

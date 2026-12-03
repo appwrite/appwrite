@@ -44,8 +44,6 @@ fn bytes(value: &Zval) -> Option<&[u8]> {
     value.dereference().zend_str().map(|s| s.as_bytes())
 }
 
-// Email ---------------------------------------------------------------------------------
-
 const EMAIL_METHODS: &[Method] = &[
     Method {
         name: "__construct",
@@ -98,8 +96,6 @@ extern "C" fn email_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(allow_empty) = get(stored(&EMAIL), this, &ALLOW_EMPTY) else { return };
     set_bool(retval, EmailValidator::new(engine::truthy(&allow_empty)).is_valid_address(subject));
 }
-
-// The validators without state ----------------------------------------------------------------
 
 /// A validator of `packages/emails` with no constructor and no state: its description and its
 /// `isValid()`, in `<Name>.php`'s method order.

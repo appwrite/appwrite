@@ -106,8 +106,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     hashes::register()
 }
 
-// What the methods share --------------------------------------------------------------
-
 /// Throws a new `class` (looked up by name; `Exception` if missing) with `message`.
 pub fn fail(class: &str, message: &str) {
     let class = ClassEntry::try_find(class).unwrap_or_else(ext_php_rs::zend::ce::exception);
@@ -230,8 +228,6 @@ pub fn args<'a>(ex: &mut ExecuteData, function: &str, required: usize, total: us
     }
     Some((0..passed.min(total)).filter_map(|i| engine::arg(ex, i)).collect())
 }
-
-// The base's methods ----------------------------------------------------------------
 
 extern "C" fn set_option(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(mut args) = args(ex, "Utopia\\Auth\\Hash::setOption", 2, 2) else { return };

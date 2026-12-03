@@ -338,8 +338,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     Ok(())
 }
 
-// What the handlers share ---------------------------------------------------------------
-
 /// Runs a handler's body with a panic thrown as PHP's `Error` (`Rust panic: ...`), under
 /// `catch_unwind` only, which costs nothing unless it panics. A bailout (a fatal error in a
 /// `__toString()` the body calls) unwinds through it to the engine, as through the validators'

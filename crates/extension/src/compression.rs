@@ -101,8 +101,6 @@ const LZ4_DEFAULT_LEVEL: i64 = 0;
 const ZSTD_DEFAULT_LEVEL: i64 = 3;
 const DEFLATE_LEVEL_VALUE: i64 = 6;
 
-// Building the classes -------------------------------------------------------------------
-
 /// A type in a method's signature.
 #[derive(Clone, Copy)]
 enum Ty {
@@ -409,8 +407,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     Ok(())
 }
 
-// The output ------------------------------------------------------------------------------
-
 /// `IS_STRING`, and a string zval that counts references (`IS_STRING_EX`).
 const IS_STRING: u32 = 6;
 const IS_STRING_EX: u32 = IS_STRING | (1 << 8);
@@ -593,8 +589,6 @@ unsafe impl Sink for Output {
     }
 }
 
-// What the handlers share --------------------------------------------------------------
-
 /// Runs a handler's body, a panic thrown as PHP's `Error` (`Rust panic: ...`) and a bailout
 /// passed on to the engine.
 #[inline]
@@ -713,8 +707,6 @@ fn construct(ex: &mut ExecuteData, index: usize, property: &Property, default: i
     engine::initialize(class(index), this, property, long(level));
 }
 
-// The base ----------------------------------------------------------------------------------
-
 /// `strtolower($this->getName())`: the name of a native algorithm as it is, a PHP subclass's
 /// `getName()` called.
 extern "C" fn get_content_encoding(ex: &mut ExecuteData, retval: &mut Zval) {
@@ -814,8 +806,6 @@ extern "C" fn from_accept_encoding(ex: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn supported(_: &mut ExecuteData, retval: &mut Zval) {
     retval.set_bool(true);
 }
-
-// The algorithms ------------------------------------------------------------------------------
 
 extern "C" fn brotli_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_BROTLI.set(retval);
@@ -986,8 +976,6 @@ extern "C" fn zstd_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
         run(retval, |out| Zstd::new().decompress_into(bytes(&data), out));
     });
 }
-
-// XZ: ext-xz's functions, as the PHP class calls them ----------------------------------------
 
 /// Whether the function `name` is defined (lowercase).
 fn function_exists(name: &str) -> bool {

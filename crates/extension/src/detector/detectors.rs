@@ -169,8 +169,6 @@ fn declare_string(class: &mut ClassEntry, property: &'static engine::Property, d
     engine::declare_property(class, property, PropertyType::Mask(MAY_BE_STRING), BODY, default.map(engine::interned));
 }
 
-// Construction and inputs ---------------------------------------------------------------
-
 /// `public function __construct() {}` (the detectors' `parent::__construct()` does nothing).
 extern "C" fn construct(_: &mut ExecuteData, _: &mut Zval) {}
 
@@ -346,8 +344,6 @@ extern "C" fn runtime_construct(ex: &mut ExecuteData, _: &mut Zval) {
     });
 }
 
-// What detect() shares ------------------------------------------------------------------
-
 /// The values of an array property held for `detect()` (a reference to it is kept, so a method
 /// `detect()` calls that changes the property leaves these as they were), references resolved.
 fn values_of(array: &Zval) -> Vec<&Zval> {
@@ -451,8 +447,6 @@ fn set_packager(
 fn among<T: AsRef<[u8]>>(inputs: &[T], bytes: &[u8]) -> bool {
     inputs.iter().any(|input| input.as_ref() == bytes)
 }
-
-// Framework -----------------------------------------------------------------------------
 
 /// Whether `this`'s class overrides `dependencies()`, which `detect()` calls through `$this`.
 fn overrides_dependencies(this: &ZendObject) -> bool {
@@ -588,8 +582,6 @@ fn detect_framework(this: &mut ZendObject) -> Option<Zval> {
     None
 }
 
-// Packager ------------------------------------------------------------------------------
-
 extern "C" fn packager_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {
         let Some(this) = this(ex) else { return };
@@ -615,8 +607,6 @@ fn detect_packager(this: &mut ZendObject) -> Option<Zval> {
     }
     None
 }
-
-// Runtime -------------------------------------------------------------------------------
 
 extern "C" fn runtime_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {
@@ -667,8 +657,6 @@ fn detect_runtime(this: &mut ZendObject) -> Option<Zval> {
     }
     None
 }
-
-// Rendering -----------------------------------------------------------------------------
 
 extern "C" fn rendering_detect(ex: &mut ExecuteData, retval: &mut Zval) {
     guard_engine(|| {

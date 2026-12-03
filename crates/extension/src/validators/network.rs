@@ -146,8 +146,6 @@ fn url_component_lower(url: &[u8], component: UrlComponent) -> Vec<u8> {
     utopia_validators::url_component(url, component).flatten().map(|part| part.to_ascii_lowercase()).unwrap_or_default()
 }
 
-// Hostname ------------------------------------------------------------------------------
-
 static HOSTNAME: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static HOSTNAME_ALLOW_LIST: Property = Property::new("allowList");
 
@@ -233,8 +231,6 @@ extern "C" fn hostname_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, valid);
     }
 }
-
-// Domain --------------------------------------------------------------------------------
 
 static DOMAIN: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static DOMAIN_RESTRICTIONS: Property = Property::new("restrictions");
@@ -453,8 +449,6 @@ extern "C" fn domain_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, true);
 }
 
-// Host ----------------------------------------------------------------------------------
-
 static HOST: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static HOST_WHITELIST: Property = Property::new("whitelist");
 
@@ -521,8 +515,6 @@ extern "C" fn host_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, valid);
     }
 }
-
-// IP ------------------------------------------------------------------------------------
 
 static IP: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static IP_TYPE: Property = Property::new("type");
@@ -595,8 +587,6 @@ extern "C" fn ip_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     };
     set_bool(retval, valid);
 }
-
-// URL -----------------------------------------------------------------------------------
 
 static URL: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static URL_ALLOWED_SCHEMES: Property = Property::new("allowedSchemes");
@@ -737,8 +727,6 @@ extern "C" fn url_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
         set_bool(retval, valid);
     }
 }
-
-// Phone ---------------------------------------------------------------------------------
 
 static PHONE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static PHONE_ALLOW_EMPTY: Property = Property::new("allowEmpty");

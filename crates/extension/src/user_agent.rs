@@ -200,8 +200,6 @@ fn fields(value: &Zval) -> Option<Zval> {
     }
 }
 
-// Handlers ----------------------------------------------------------------------------------
-
 /// `private function __construct(private readonly string $value)`.
 extern "C" fn construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(arg) = engine::arg(ex, 0) else {

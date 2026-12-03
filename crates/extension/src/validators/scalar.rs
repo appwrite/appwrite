@@ -45,8 +45,6 @@ fn patch(class: &ClassEntry, methods: &[Method], tables: ArgInfoTables) {
     leaf::patch(class, methods, tables, UNPROMOTED);
 }
 
-// Boolean -------------------------------------------------------------------------------
-
 static BOOLEAN: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static BOOLEAN_LOOSE: Property = Property::new("loose");
 
@@ -108,8 +106,6 @@ extern "C" fn boolean_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, utopia_validators::boolean(loose, input(value)));
 }
 
-// FloatValidator ------------------------------------------------------------------------
-
 static FLOAT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static FLOAT_LOOSE: Property = Property::new("loose");
 
@@ -147,8 +143,6 @@ extern "C" fn float_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(loose) = loose(ex, stored(&FLOAT), &FLOAT_LOOSE) else { return };
     set_bool(retval, utopia_validators::float(loose, input(value)));
 }
-
-// Integer -------------------------------------------------------------------------------
 
 static INTEGER: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static INTEGER_BITS: Property = Property::new("bits");
@@ -283,8 +277,6 @@ extern "C" fn integer_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(state) = integer_state(ex) else { return };
     set_bool(retval, state.accepts(loose, input(value)));
 }
-
-// Numeric and Range ---------------------------------------------------------------------
 
 static NUMERIC: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static RANGE: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
@@ -443,8 +435,6 @@ extern "C" fn range_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(max) = get(scope, this, &RANGE_MAX) else { return };
     set_bool(retval, utopia_validators::number_le(number, engine::number(&max)));
 }
-
-// Port, HexColor and Wildcard -----------------------------------------------------------
 
 const PORT_METHODS: &[Method] = &[
     Method { name: "getDescription", handler: port_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },

@@ -366,8 +366,6 @@ fn bytes(value: &Zval) -> &[u8] {
     value.dereference().zend_str().map_or(&[], ZendStr::as_bytes)
 }
 
-// Static methods ----------------------------------------------------------------------------
-
 /// `getLanguages(): array`: the names as PHP's array keys hold them, so a numeric name is an int.
 extern "C" fn get_languages(_: &mut ExecuteData, retval: &mut Zval) {
     let names = STATE.with(|state| {
@@ -446,8 +444,6 @@ extern "C" fn set_language_from_json(ex: &mut ExecuteData, retval: &mut Zval) {
         retval.set_null();
     }
 }
-
-// Instance methods --------------------------------------------------------------------------
 
 /// `__construct(string $default)`.
 extern "C" fn construct(ex: &mut ExecuteData, _: &mut Zval) {

@@ -57,8 +57,6 @@ fn long_zval(value: i64) -> Zval {
     zval
 }
 
-// Text ----------------------------------------------------------------------------------
-
 static TEXT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static TEXT_LENGTH: Property = Property::new("length");
 static TEXT_MIN: Property = Property::new("min");
@@ -241,8 +239,6 @@ extern "C" fn text_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Identifier ----------------------------------------------------------------------------
-
 static IDENTIFIER: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const IDENTIFIER_METHODS: &[Method] = &[
@@ -299,8 +295,6 @@ extern "C" fn identifier_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(valid) = text_valid(stored(&IDENTIFIER), this, value) else { return };
     set_bool(retval, valid && bytes(value).is_some_and(utopia_validators::identifier));
 }
-
-// WhiteList -----------------------------------------------------------------------------
 
 static WHITE_LIST: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static WHITE_LIST_LIST: Property = Property::new("list");
@@ -465,8 +459,6 @@ extern "C" fn white_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, found);
 }
 
-// Contains ------------------------------------------------------------------------------
-
 static CONTAINS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static CONTAINS_PATTERNS: Property = Property::new("patterns");
 static CONTAINS_STRICT: Property = Property::new("strict");
@@ -560,8 +552,6 @@ extern "C" fn contains_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
     set_bool(retval, false);
 }
-
-// Label ---------------------------------------------------------------------------------
 
 const LABEL_METHODS: &[Method] = &[
     Method { name: "getDescription", handler: label_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },

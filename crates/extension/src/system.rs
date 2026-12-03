@@ -181,8 +181,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     leaf::class(NAME, METHODS).registration(register_class).register()
 }
 
-// The host -------------------------------------------------------------------------------
-
 /// The machine as `System.php` reads it: [`Machine`], but waiting through PHP's `sleep()` and
 /// reading files and disk space with PHP's warnings.
 struct PhpHost<'a> {
@@ -303,8 +301,6 @@ fn machine() -> System<PhpHost<'static>> {
     System::with_host(PhpHost::new(0, b""))
 }
 
-// Results --------------------------------------------------------------------------------
-
 /// Throws `error` as the class PHP throws in its case.
 fn throw(error: &Error) {
     let class = match error {
@@ -376,8 +372,6 @@ fn rows<T>(rows: IndexMap<String, T>, columns: [&str; 2], values: impl Fn(&T) ->
     table
 }
 
-// Arguments ------------------------------------------------------------------------------
-
 /// `int $duration = 1`; `None` with the `TypeError` pending.
 fn duration(ex: &mut ExecuteData) -> Option<i64> {
     match engine::arg(ex, 0) {
@@ -430,8 +424,6 @@ fn composer_directory() -> Option<Vec<u8>> {
     }
     None
 }
-
-// Handlers -------------------------------------------------------------------------------
 
 extern "C" fn get_os(_: &mut ExecuteData, retval: &mut Zval) {
     set_string(retval, machine().os());
