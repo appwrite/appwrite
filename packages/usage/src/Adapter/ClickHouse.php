@@ -61,6 +61,9 @@ class ClickHouse extends SQL
 
     private const INSERT_BATCH_SIZE = 1_000;
 
+    /** Ids per findIds() query, which bounds one request's size and the rows it reads. */
+    private const int FIND_IDS_CHUNK = 2_000;
+
     private const int SAMPLE_BATCH_SIZE = 1_000;
 
     private const ROUTE_LOG_MAX = 1_000;
@@ -514,10 +517,11 @@ class ClickHouse extends SQL
      *
      * @param string $sql
      * @param array<string, mixed> $params
+     * @param array<string, string> $settings Sent in the URL: ClickHouse ignores settings in a multipart body
      * @return string
      * @throws Exception
      */
-    private function query(string $sql, array $params = []): string
+    private function query(string $sql, array $params = [], array $settings = []): string
     {
         $queryId = $this->nextQueryId;
         $this->nextQueryId = null;
@@ -530,14 +534,17 @@ class ClickHouse extends SQL
         // string — avoids request-line length limits (HTTP 414) on large
         // `equal`/tag filters. ClickHouse does NOT parse
         // application/x-www-form-urlencoded bodies, so multipart is required.
-        // Only the tiny query_id, which has no size concern, stays in the URL.
+        // Only the tiny query_id and settings, which have no size concern, stay in the URL.
         $parts = ['query' => $sql];
         foreach ($params as $key => $value) {
             $parts['param_' . $key] = $this->formatParamValue($value);
         }
         $url = "{$scheme}://{$this->host}:{$this->port}/";
         if ($queryId !== null) {
-            $url .= '?' . http_build_query(['query_id' => $queryId]);
+            $settings['query_id'] = $queryId;
+        }
+        if ($settings !== []) {
+            $url .= '?' . http_build_query($settings);
         }
 
         $this->requestCount++;
@@ -627,9 +634,10 @@ class ClickHouse extends SQL
      * @param string $table Table name (for error messages)
      * @param string $sql INSERT envelope compiled by the builder
      * @param array<string> $data Array of JSON strings (one per row)
+     * @param array<string, string> $settings URL parameters; they override the async-insert ones
      * @throws Exception
      */
-    private function insert(string $table, string $sql, array $data, bool $durable = false): void
+    private function insert(string $table, string $sql, array $data, bool $durable = false, array $settings = []): void
     {
         if (empty($data)) {
             return;
@@ -647,6 +655,7 @@ class ClickHouse extends SQL
             $queryParams['async_insert'] = '1';
             $queryParams['wait_for_async_insert'] = ($durable || $this->asyncInsertWait) ? '1' : '0';
         }
+        $queryParams = \array_merge($queryParams, $settings);
         $url = "{$scheme}://{$this->host}:{$this->port}/?" . http_build_query($queryParams);
 
         $this->requestCount++;
@@ -2651,44 +2660,204 @@ class ClickHouse extends SQL
             $rows = [];
 
             foreach ($metricsBatch as $metricData) {
-                /** @var string $metric */
-                $metric = $metricData['metric'];
-                /** @var int $value */
-                $value = $metricData['value'];
-                /** @var array<string, mixed> $tags */
-                $tags = $metricData['tags'] ?? [];
-
-                $tenant = $this->sharedTables ? $this->resolveTenantFromMetric($metricData) : null;
-
-                $columns = Metric::extractColumns($tags, $type);
-
-                $rawTime = $metricData['time'] ?? null;
-                $emittedAt = ($rawTime instanceof DateTime || is_string($rawTime))
-                    ? $rawTime
-                    : null;
-
-                $row = array_merge([
-                    'id'     => $this->generateId(),
-                    'metric' => $metric,
-                    'value'  => $value,
-                    'time'   => $this->formatDateTime($emittedAt),
-                ], $columns);
-
-                if ($this->sharedTables) {
-                    $row['tenant'] = $tenant;
-                }
-
-                $encoded = json_encode($row);
-                if ($encoded === false) {
-                    throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
-                }
-                $rows[] = $encoded;
+                $rows[] = $this->encodeRow($metricData, $type, $this->generateId());
             }
 
             $this->insert($tableName, $insertSql, $rows);
         }
 
         return true;
+    }
+
+    /**
+     * Store every row in one synchronous INSERT that ClickHouse refuses, writing
+     * nothing, once its own clock has reached $deadline. Unlike addBatch() the
+     * rows are not split into 1,000-row statements, and a row's `id` is kept
+     * when it carries one, so a caller can write rows it can find again.
+     *
+     * Rows in one partition are written as one part, all or nothing. A caller
+     * that needs that keeps each call to one month of `time`.
+     *
+     * @param array<int, array<string, mixed>> $metrics As for addBatch(), plus an optional non-empty string `id`
+     * @param string $deadline Server time, `Y-m-d H:i:s.v` in UTC, as findIds() returns it
+     * @throws Exception When the request fails or the deadline has passed. Either way the rows may
+     *   still have been stored if the error came after the commit; find them, don't resend.
+     */
+    public function addBatchBefore(array $metrics, string $type, string $deadline): bool
+    {
+        if (empty($metrics)) {
+            return true;
+        }
+
+        $this->setOperationContext('addBatchBefore()');
+
+        $this->validateMetricsBatch($metrics, $type);
+        foreach ($metrics as $index => $metricData) {
+            if (array_key_exists('id', $metricData) && (!is_string($metricData['id']) || $metricData['id'] === '')) {
+                throw new Exception("Metric #{$index}: 'id' must be a non-empty string");
+            }
+        }
+
+        $tableName = $this->getTableForType($type);
+        $columns = $this->getInsertColumns($type);
+        $structure = implode(', ', array_map(fn (string $column) => $column . ' ' . $this->getInputType($column, $type), $columns));
+        $list = implode(', ', array_map($this->escapeIdentifier(...), $columns));
+
+        // input() streams the request body through the SELECT, so the WHERE runs
+        // on the server as the rows are written; one evaluated after the
+        // deadline throws before the part is committed.
+        $sql = 'INSERT INTO ' . $this->buildTableReference($tableName) . " ({$list})"
+            . " SELECT {$list} FROM input('" . str_replace(['\\', "'"], ['\\\\', "\\'"], $structure) . "')"
+            . " WHERE throwIf(now64(3) >= {deadline:DateTime64(3, 'UTC')}, 'deadline passed') = 0"
+            . ' FORMAT JSONEachRow';
+
+        $rows = [];
+        foreach ($metrics as $metricData) {
+            /** @var string|null $id */
+            $id = $metricData['id'] ?? null;
+            $rows[] = $this->encodeRow($metricData, $type, $id ?? $this->generateId());
+        }
+
+        // An async insert would be acknowledged before the deadline is checked.
+        $this->insert($tableName, $sql, $rows, settings: [
+            'async_insert' => '0',
+            'param_deadline' => $deadline,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * Which of $ids are stored under $tenant and $metric at one of $times, and
+     * the server's clock when the lookup started.
+     *
+     * On a replicated table the replica answering first fetches every part it
+     * already knows of (`SYSTEM SYNC REPLICA … LIGHTWEIGHT`): a replica that has
+     * not fetched a part would answer that its rows are missing. One that
+     * can't catch up within $timeout seconds throws instead of answering. A
+     * plain table has nothing to sync and the statement would fail on it.
+     *
+     * @param list<string> $times `Y-m-d H:i:s` in UTC; equality, not a range
+     * @param list<string> $ids Looked up in chunks of 2,000
+     * @return array{now: string, found: list<array{id: string, time: string}>} `now` as `Y-m-d H:i:s.v` in UTC
+     * @throws Exception
+     */
+    public function findIds(string $tenant, string $metric, array $times, array $ids, string $type = Usage::TYPE_EVENT, int $timeout = 3): array
+    {
+        $this->setOperationContext('findIds()');
+
+        $tableName = $this->getTableForType($type);
+        $table = $this->buildTableReference($tableName);
+
+        if ($this->isReplicated($tableName)) {
+            $this->query("SYSTEM SYNC REPLICA {$table} LIGHTWEIGHT", [], ['receive_timeout' => (string) $timeout]);
+        }
+
+        $where = 'metric = {metric:String}'
+            . " AND time IN {times:Array(DateTime64(3, 'UTC'))}"
+            . ' AND id IN {ids:Array(String)}';
+        $params = ['metric' => $metric, 'times' => $this->toArrayParam($times)];
+        if ($this->sharedTables) {
+            $where = 'tenant = {tenant:String} AND ' . $where;
+            $params['tenant'] = $tenant;
+        }
+
+        $now = null;
+        $found = [];
+        foreach ($ids === [] ? [[]] : array_chunk($ids, self::FIND_IDS_CHUNK) as $chunk) {
+            $result = $this->query(
+                "SELECT toString(now64(3, 'UTC')) AS now, groupArray((id, toString(time))) AS found FROM {$table} WHERE {$where} FORMAT JSON",
+                $params + ['ids' => $this->toArrayParam($chunk)],
+            );
+            $row = $this->decodeRows($result)[0] ?? [];
+            // The first chunk's clock: a deadline counted from it is the earliest.
+            $now ??= self::toStr($row['now'] ?? '');
+            foreach (is_array($row['found'] ?? null) ? $row['found'] : [] as $pair) {
+                if (is_array($pair)) {
+                    $found[] = ['id' => self::toStr($pair[0] ?? ''), 'time' => self::toStr($pair[1] ?? '')];
+                }
+            }
+        }
+
+        return ['now' => (string) $now, 'found' => $found];
+    }
+
+    private function isReplicated(string $tableName): bool
+    {
+        $result = $this->query(
+            'SELECT engine FROM system.tables WHERE database = {database:String} AND name = {table:String} FORMAT JSON',
+            ['database' => $this->database, 'table' => $tableName],
+        );
+
+        return str_starts_with(self::toStr($this->decodeRows($result)[0]['engine'] ?? ''), 'Replicated');
+    }
+
+    /**
+     * A ClickHouse array literal of strings. A JSON array is not one: ClickHouse
+     * refuses double-quoted elements in an Array(String) parameter.
+     *
+     * @param list<string> $values
+     */
+    private function toArrayParam(array $values): string
+    {
+        return '[' . implode(',', array_map(fn (string $value) => "'" . str_replace(['\\', "'"], ['\\\\', "\\'"], $value) . "'", $values)) . ']';
+    }
+
+    /**
+     * The type input() parses a column's JSON value as; the INSERT casts it to the live column.
+     */
+    private function getInputType(string $column, string $type): string
+    {
+        return match ($column) {
+            'id', 'metric' => 'String',
+            'value' => 'Int64',
+            'time' => "DateTime64(3, 'UTC')",
+            'tenant' => 'Nullable(String)',
+            default => $this->getColumnType($column, $type),
+        };
+    }
+
+    /**
+     * One row of the INSERT body, as JSON.
+     *
+     * @param array<string, mixed> $metricData
+     * @throws Exception
+     */
+    private function encodeRow(array $metricData, string $type, string $id): string
+    {
+        /** @var string $metric */
+        $metric = $metricData['metric'];
+        /** @var int $value */
+        $value = $metricData['value'];
+        /** @var array<string, mixed> $tags */
+        $tags = $metricData['tags'] ?? [];
+
+        $tenant = $this->sharedTables ? $this->resolveTenantFromMetric($metricData) : null;
+
+        $columns = Metric::extractColumns($tags, $type);
+
+        $rawTime = $metricData['time'] ?? null;
+        $emittedAt = ($rawTime instanceof DateTime || is_string($rawTime))
+            ? $rawTime
+            : null;
+
+        $row = array_merge([
+            'id'     => $id,
+            'metric' => $metric,
+            'value'  => $value,
+            'time'   => $this->formatDateTime($emittedAt),
+        ], $columns);
+
+        if ($this->sharedTables) {
+            $row['tenant'] = $tenant;
+        }
+
+        $encoded = json_encode($row);
+        if ($encoded === false) {
+            throw new Exception("Failed to JSON encode metric row: " . json_last_error_msg());
+        }
+
+        return $encoded;
     }
 
     /**

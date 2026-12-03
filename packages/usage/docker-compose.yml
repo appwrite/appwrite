@@ -26,6 +26,8 @@ services:
       - CLICKHOUSE_USER=default
       - CLICKHOUSE_PASSWORD=clickhouse
       - CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1
+    volumes:
+      - ./tests/E2E/clickhouse/keeper.xml:/etc/clickhouse-server/config.d/keeper.xml:ro
     ports:
       - "18223:8123"
     healthcheck:
