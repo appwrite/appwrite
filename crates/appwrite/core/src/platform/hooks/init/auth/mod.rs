@@ -48,7 +48,10 @@ pub(in crate::platform) async fn auth(
     }
 
     let mut role = if ctx.user.is_some() { roles::USERS } else { roles::GUESTS }.to_owned();
-    let mut scopes: Vec<String> = roles::scopes(&role).into_iter().map(str::to_owned).collect();
+    let role_scopes = |role: &str| -> Vec<String> {
+        state.hooks.role_scopes(role).unwrap_or_else(|| roles::scopes(role).into_iter().map(str::to_owned).collect())
+    };
+    let mut scopes: Vec<String> = role_scopes(&role);
     let mut authorization = true;
     let mut extra_roles: Vec<String> = Vec::new();
     // Email shown in scope errors ("User" when unknown).
@@ -146,7 +149,7 @@ pub(in crate::platform) async fn auth(
             if team_wide || (project_id != Project::CONSOLE && scope == project_prefix) {
                 let r =
                     if team_wide { admin_role.clone() } else { admin_role.rsplit('-').next().unwrap_or("").to_owned() };
-                scopes.extend(roles::scopes(&r).into_iter().map(str::to_owned));
+                scopes.extend(role_scopes(&r));
                 extra_roles.push(r.clone());
                 role = r;
             }
