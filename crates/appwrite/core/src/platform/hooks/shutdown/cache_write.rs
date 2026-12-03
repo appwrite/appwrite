@@ -10,6 +10,7 @@ use std::path::Path;
 
 use bytes::Bytes;
 use md5::{Digest, Md5};
+use php_std::json::Flags;
 use php_std::sort::{SortFlags, ksort};
 use php_std::{Array, ArrayKey, Str};
 use serde_json::{Map, Value};
@@ -260,7 +261,7 @@ fn render(template: &str, request: &Map<String, Value>, response: &Map<String, V
             Value::Bool(true) => "1".to_owned(),
             Value::Bool(false) | Value::Null => String::new(),
             Value::Number(n) => n.to_string(),
-            other => crate::json::to_string(other),
+            other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
         out = out.replace(&format!("{{{reference}}}"), &value);
     }

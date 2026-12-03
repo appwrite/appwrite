@@ -6,6 +6,7 @@
 mod page;
 
 use http::StatusCode;
+use php_std::json::Flags;
 use serde_json::Value;
 use utopia_http::Response;
 
@@ -63,6 +64,6 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
     };
     Response::json_bytes(
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        crate::json::to_vec(&model),
+        php_std::json::to_vec(&model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
     )
 }

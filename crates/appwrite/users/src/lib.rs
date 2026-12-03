@@ -11,13 +11,13 @@ mod base;
 mod http;
 
 use appwrite_core::action;
-use appwrite_core::platform::{Audit, Labels, Module, Route};
+use appwrite_core::platform::{Audit, Group, Labels, Module, Route};
 use utopia_http::Method;
 
 /// The Users module.
 pub struct Users;
 
-const GROUPS: &[&str] = &["api", "users"];
+const GROUPS: &[Group] = &[Group::Api, Group::Users];
 const READ: &[&str] = &["users.read"];
 const WRITE: &[&str] = &["users.write"];
 

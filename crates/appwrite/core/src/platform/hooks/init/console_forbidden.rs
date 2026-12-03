@@ -5,10 +5,12 @@
 use crate::Result;
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
+use crate::platform::Group;
 use crate::platform::context::Context;
 
 /// The groups of the project services the console has none of.
-pub(in crate::platform) const CONSOLE_FORBIDDEN: [&str; 4] = ["database", "functions", "sites", "messaging"];
+pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 4] =
+    [Group::Database, Group::Functions, Group::Sites, Group::Messaging];
 
 /// `general.php`'s init hook for the `database`, `functions`, `sites` and
 /// `messaging` groups: the console project has no databases, functions,
@@ -19,7 +21,7 @@ pub(in crate::platform) fn console_forbidden(ctx: &Context) -> Result<()> {
 
 /// [`console_forbidden`] for a route's groups, the project and the
 /// `X-Appwrite-Project` header.
-fn refuse_console(groups: &[&str], project_id: &str, header: &str) -> Result<()> {
+fn refuse_console(groups: &[Group], project_id: &str, header: &str) -> Result<()> {
     if !groups.iter().any(|g| CONSOLE_FORBIDDEN.contains(g)) || project_id != Project::CONSOLE {
         return Ok(());
     }
@@ -37,12 +39,12 @@ mod tests {
 
     #[test]
     fn console_is_refused_by_project_services() {
-        assert!(refuse_console(&["api", "users"], Project::CONSOLE, "").is_ok());
-        assert!(refuse_console(&["api", "database"], "project1", "project1").is_ok());
-        let missing = refuse_console(&["api", "database"], Project::CONSOLE, "").unwrap_err();
+        assert!(refuse_console(&[Group::Api, Group::Users], Project::CONSOLE, "").is_ok());
+        assert!(refuse_console(&[Group::Api, Group::Database], "project1", "project1").is_ok());
+        let missing = refuse_console(&[Group::Api, Group::Database], Project::CONSOLE, "").unwrap_err();
         assert_eq!(missing.kind, ErrorType::GeneralAccessForbidden);
         assert!(missing.public_message().starts_with("No Appwrite project was specified."));
-        let console = refuse_console(&["api", "messaging"], Project::CONSOLE, "console").unwrap_err();
+        let console = refuse_console(&[Group::Api, Group::Messaging], Project::CONSOLE, "console").unwrap_err();
         assert!(console.public_message().starts_with("This endpoint is not available for the console project."));
         for group in CONSOLE_FORBIDDEN {
             assert!(refuse_console(&[group], Project::CONSOLE, "").is_err());

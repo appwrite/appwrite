@@ -3,11 +3,13 @@
 //! Payloads are kept as pre-encoded JSON (`RawValue`) so the response body
 //! is reused verbatim instead of being re-serialised for every queue.
 
+use php_std::json::Flags;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::datetime;
+use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`.
 pub fn generate_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<String>, String> {
@@ -175,7 +177,7 @@ pub struct RealtimeTarget {
 
 /// `Realtime::CONSOLE_ALLOWLIST`: the route groups whose events reach
 /// realtime in the console project too.
-pub const CONSOLE_ALLOWLIST: [&str; 4] = ["presences", "teams", "account", "users"];
+pub const CONSOLE_ALLOWLIST: [Group; 4] = [Group::Presences, Group::Teams, Group::Account, Group::Users];
 
 /// `Realtime::SUPPORTED_ACTIONS`.
 const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];
@@ -400,7 +402,7 @@ pub fn realtime_message(
         user_id,
         data: Data { events, channels: &target.channels, timestamp: datetime::format_tz(&datetime::now()), payload },
     };
-    crate::json::to_vec(&message)
+    php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 /// Deletes queue message (`Message\Delete::toArray`).

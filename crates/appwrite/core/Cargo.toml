@@ -38,6 +38,7 @@ utopia-database = { workspace = true, default-features = false, features = ["mys
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
+utopia-geo.workspace = true
 utopia-http.workspace = true
 utopia-locale.workspace = true
 utopia-pools.workspace = true

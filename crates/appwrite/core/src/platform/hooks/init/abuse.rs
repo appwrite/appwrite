@@ -1,6 +1,7 @@
 //! Abuse limits (PHP: `app/controllers/shared/api.php`, the `api` group's
 //! init hook reading the `abuse` label; hooks.json `abuse`).
 
+use php_std::json::Flags;
 use serde_json::Value;
 use utopia_abuse::time_limit::{self, Redis, Store};
 use utopia_abuse::{TimeLimit, Verdict};
@@ -141,7 +142,7 @@ fn values(ctx: &Context) -> Vec<(String, String)> {
             Value::String(s) => s.clone(),
             Value::Bool(_) => "1".to_owned(),
             Value::Number(n) => n.to_string(),
-            other => crate::json::to_string(other),
+            other => php_std::json::to_string(other, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
         };
         // Sign in matches emails, and directories match usernames,
         // case-insensitively, so the limit must too.

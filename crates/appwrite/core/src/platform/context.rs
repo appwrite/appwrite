@@ -4,6 +4,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use bytes::Bytes;
 use http::StatusCode;
+use php_std::json::Flags;
 use php_std::value as php;
 use serde::Serialize;
 use serde_json::Value;
@@ -409,7 +410,11 @@ impl Context {
             };
             target.roles = presence.permissions_by_type("read").unwrap_or_default();
             let json = utopia_database::value::to_plain(&utopia_database::Value::from(presence)).to_json();
-            let Ok(payload) = serde_json::value::RawValue::from_string(crate::json::to_string(&json)) else { continue };
+            let Ok(payload) = serde_json::value::RawValue::from_string(
+                php_std::json::to_string(&json, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned()),
+            ) else {
+                continue;
+            };
             let message = crate::event::realtime_message(&self.project.id, &target, None, &events, &payload);
             if let Err(e) = self.state.publish("realtime", &message).await {
                 tracing::warn!(error = %e, "realtime publish failed");
@@ -476,7 +481,10 @@ impl Context {
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
-        Response::json_bytes(status, crate::json::to_vec(model))
+        Response::json_bytes(
+            status,
+            php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
+        )
     }
 
     pub fn ok<T: Serialize>(&self, model: &T) -> Response {
@@ -604,11 +612,15 @@ pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) 
     if state.refuse_in_shadow(crate::shadow::Blocked::Publish, "mqtt") {
         return;
     }
-    let message = crate::json::to_string(&serde_json::json!({
-        "action": "revoke",
-        "project": project_id,
-        "userId": user_id,
-    }));
+    let message = php_std::json::to_string(
+        &serde_json::json!({
+            "action": "revoke",
+            "project": project_id,
+            "userId": user_id,
+        }),
+        Flags::UNESCAPED_UNICODE,
+    )
+    .unwrap_or_else(|_| "{}".to_owned());
     if let Err(e) = state.publish("mqtt", message.as_bytes()).await {
         tracing::error!(error = %e, "Failed to revoke MQTT connections");
     }
