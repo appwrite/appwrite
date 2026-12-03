@@ -173,7 +173,7 @@ trait ProxyBase
 
     public function testCreateAPIRule(): void
     {
-        $domain = \uniqid() . '-api.custom.localhost';
+        $domain = \uniqid() . '-api.connected.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -275,7 +275,7 @@ trait ProxyBase
 
     public function testDeleteAPIRule(): void
     {
-        $domain = \uniqid() . '-delete-api.custom.localhost';
+        $domain = \uniqid() . '-delete-api.connected.localhost';
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
         $proxyClient->addHeader('x-appwrite-hostname', $domain);
@@ -330,7 +330,7 @@ trait ProxyBase
 
     public function testCreateRedirectRule(): void
     {
-        $domain = \uniqid() . '-redirect.custom.localhost';
+        $domain = \uniqid() . '-redirect.connected.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -356,7 +356,7 @@ trait ProxyBase
         $this->assertEquals(301, $response['headers']['status-code']);
         $this->assertEquals('https://jsonplaceholder.typicode.com/todos/1', $response['headers']['location']);
 
-        $domain = \uniqid() . '-redirect-307.custom.localhost';
+        $domain = \uniqid() . '-redirect-307.connected.localhost';
         $ruleId307 = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 307, 'site', $siteId);
         $this->assertNotEmpty($ruleId307);
 
@@ -387,7 +387,7 @@ trait ProxyBase
 
     public function testCreateFunctionRule(): void
     {
-        $domain = \uniqid() . '-function.custom.localhost';
+        $domain = \uniqid() . '-function.connected.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -442,7 +442,7 @@ trait ProxyBase
 
     public function testCreateSiteRule(): void
     {
-        $domain = \uniqid() . '-site.custom.localhost';
+        $domain = \uniqid() . '-site.connected.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -462,7 +462,7 @@ trait ProxyBase
         $this->assertNotEmpty($ruleId);
         $rule = $this->getRule($ruleId);
         $this->assertSame(200, $rule['headers']['status-code']);
-        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertContains($rule['body']['status'], ['verifying', 'unverified']);
 
         $response = $proxyClient->call(Client::METHOD_GET, '/contact');
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -522,6 +522,57 @@ trait ProxyBase
             $this->assertEquals(0, $rules['body']['total']);
             $this->assertCount(0, $rules['body']['rules']);
         });
+    }
+
+    public function testUnverifiedCustomDomainRuleIsNotRouted(): void
+    {
+        $siteId = $this->setupSite()['siteId'];
+
+        $pendingDomain = \uniqid() . '-site-pending.custom.localhost';
+        $pendingClient = new Client();
+        $pendingClient->setEndpoint('http://appwrite.test');
+        $pendingClient->addHeader('x-appwrite-hostname', $pendingDomain);
+
+        $unknown = $pendingClient->call(Client::METHOD_GET, '/contact');
+
+        $pendingRuleId = $this->setupSiteRule($pendingDomain, $siteId);
+        $rule = $this->getRule($pendingRuleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertSame('', $rule['body']['certificateStatus']);
+
+        $response = $pendingClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
+        $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
+        $this->assertStringNotContainsString('Contact page', $body);
+
+        $sitesDomain = \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $routedDomains = [
+            \uniqid() . '.' . $sitesDomain => ['verified'],
+            \uniqid() . '-site-pointed.connected.localhost' => ['verifying', 'unverified'],
+        ];
+        $routedRuleIds = [];
+        foreach ($routedDomains as $routedDomain => $statuses) {
+            $routedRuleId = $this->setupSiteRule($routedDomain, $siteId);
+            $routedRuleIds[] = $routedRuleId;
+
+            $rule = $this->getRule($routedRuleId);
+            $this->assertSame(200, $rule['headers']['status-code']);
+            $this->assertContains($rule['body']['status'], $statuses, $routedDomain);
+
+            $routedClient = new Client();
+            $routedClient->setEndpoint('http://appwrite.test');
+            $routedClient->addHeader('x-appwrite-hostname', $routedDomain);
+            $response = $routedClient->call(Client::METHOD_GET, '/contact');
+            $this->assertSame(200, $response['headers']['status-code'], $routedDomain);
+            $this->assertStringContainsString('Contact page', $response['body'], $routedDomain);
+        }
+
+        $this->cleanupRule($pendingRuleId);
+        foreach ($routedRuleIds as $routedRuleId) {
+            $this->cleanupRule($routedRuleId);
+        }
+        $this->cleanupSite($siteId);
     }
 
     public function testCreateSiteBranchRule(): void
@@ -641,7 +692,7 @@ trait ProxyBase
     {
         $first = $this->setupFunction();
         $second = $this->setupFunction();
-        $domain = \uniqid() . '-function-update.custom.localhost';
+        $domain = \uniqid() . '-function-update.connected.localhost';
         $ruleId = $this->setupFunctionRule($domain, $first['functionId']);
 
         /**
@@ -684,7 +735,7 @@ trait ProxyBase
     public function testUpdateRedirectRule(): void
     {
         $siteId = $this->setupSite()['siteId'];
-        $domain = \uniqid() . '-redirect-update.custom.localhost';
+        $domain = \uniqid() . '-redirect-update.connected.localhost';
         $ruleId = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 301, 'site', $siteId);
 
         /**

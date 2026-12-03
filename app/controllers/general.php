@@ -106,6 +106,10 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
         )[0] ?? new Document();
     }
 
+    if ($rule->getAttribute('status') === RULE_STATUS_CREATED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE) {
+        $rule = new Document();
+    }
+
     $errorView = __DIR__ . '/../views/general/error.phtml';
     $url = $platform['consoleUrl'] ?? '';
     $platformHostnames = $platform['hostnames'] ?? [];
