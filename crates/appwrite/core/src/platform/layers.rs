@@ -18,8 +18,10 @@ use super::{BoxFuture, State};
 use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
 /// In shadow mode, answers any method but `GET` and `HEAD` with a 405
-/// before anything else runs ([`crate::shadow`]); otherwise the inner
-/// service answers.
+/// before anything else runs ([`crate::shadow`]), unless the request may
+/// be a dry run of a write ([`crate::shadow::may_dry_run`]), which
+/// [`super::lifecycle::run`] decides once it knows the route; otherwise the
+/// inner service answers.
 #[derive(Clone)]
 pub(super) struct ShadowLayer {
     state: Arc<State>,
@@ -58,21 +60,26 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        if self.state.is_shadow() && !crate::shadow::serves(request.method()) {
-            let error = crate::Error::with_message(
-                crate::ErrorType::GeneralNotImplemented,
-                "Shadow mode serves GET and HEAD requests only.",
-            );
-            let mut response = error::error_response(&self.state, &error);
-            response.set("allow", "GET, HEAD");
-            // As [`NoCacheLayer`] marks every error: this one never reaches it.
-            response.set("cache-control", "no-cache, no-store, must-revalidate");
-            response.set("expires", "0");
-            response.set("pragma", "no-cache");
-            return Either::Left(ready(Ok(response)));
+        if self.state.is_shadow() && !crate::shadow::serves(request.method()) && !crate::shadow::may_dry_run(&request) {
+            return Either::Left(ready(Ok(shadow_refusal(&self.state))));
         }
         Either::Right(self.inner.call(request))
     }
+}
+
+/// Shadow mode's 405 for a request it does not serve.
+pub(super) fn shadow_refusal(state: &State) -> Response {
+    let error = crate::Error::with_message(
+        crate::ErrorType::GeneralNotImplemented,
+        "Shadow mode serves GET and HEAD requests only.",
+    );
+    let mut response = error::error_response(state, &error);
+    response.set("allow", "GET, HEAD");
+    // As [`NoCacheLayer`] marks every error: this one never reaches it.
+    response.set("cache-control", "no-cache, no-store, must-revalidate");
+    response.set("expires", "0");
+    response.set("pragma", "no-cache");
+    response
 }
 
 /// Answers `OPTIONS` with the CORS preflight alone; any other request goes

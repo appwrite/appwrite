@@ -228,6 +228,10 @@ impl Job {
     /// Runs onboarding and the cache write, then the rest in a background
     /// task; `response_size` is the bytes sent (`getSize()`).
     pub(in crate::platform) async fn schedule(mut self, response_size: usize) {
+        // A shadow process schedules nothing: a dry run's job is recorded ([`Job::capture`]).
+        if self.state.is_shadow() {
+            return;
+        }
         self.response_size = response_size;
         self.onboarding().await;
         // The response cache is written before the response goes out, as PHP's
@@ -235,6 +239,27 @@ impl Job {
         // (an overwrite's) must not be undone by a write still pending.
         self.cache_write().await;
         utopia_async::spawn(self.run());
+    }
+
+    /// A dry run's shutdown work ([`crate::shadow::DryRun`]), before the response is
+    /// returned: the steps that only publish (deletes, created users' events, queued
+    /// messages, events, audits, usage) run, and the publishers record them. The steps that
+    /// write elsewhere are skipped and named in the effects: onboarding (the platform
+    /// database), the abuse reset (the limits' Redis), the session limit and the edition's
+    /// shutdown hooks. The response cache is only written for reads.
+    pub(in crate::platform) async fn capture(mut self, run: &crate::shadow::DryRun, response_size: usize) {
+        self.response_size = response_size;
+        run.skipped("onboarding");
+        if !self.route.labels.abuse.is_empty() {
+            run.skipped("abuse-reset");
+        }
+        if self.session_user.is_some() {
+            run.skipped("session-limit");
+        }
+        run.skipped("edition-shutdown");
+        let project_payload = self.project.message_payload();
+        let trimmed = project_payload.clone();
+        self.dispatch(&project_payload, &trimmed).await;
     }
 
     async fn run(self) {

@@ -164,6 +164,10 @@ pub struct Labels {
     /// `cache.negotiate`: params that, set to `auto`, are picked from the
     /// `Accept` header: `(param, [(value, MIME type)])` in preference order.
     pub cache_negotiate: &'static [(&'static str, &'static [(&'static str, &'static str)])],
+    /// Rust only: a shadow process may run the route's writes as a dry run
+    /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
+    /// through the request's project database, the cache or the publishers.
+    pub dry_run: bool,
 }
 
 impl Labels {
@@ -180,6 +184,7 @@ impl Labels {
         cache_resource_type: "",
         cache_params: None,
         cache_negotiate: &[],
+        dry_run: false,
     };
 }
 
@@ -534,7 +539,7 @@ impl Platform {
     }
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
-    /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
+    /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
     /// hooks (scheduled with the size sent), metrics,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
