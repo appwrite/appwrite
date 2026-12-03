@@ -1,5 +1,9 @@
 //! Dates of Appwrite's documents, in the formats of `Utopia\Database\DateTime`.
 //!
+//! Typed (`Copy`, ordered) `time` values, which documents hold and compare;
+//! [`utopia_database::datetime`] has the same formats for text, and both
+//! parse with `php_std`.
+//!
 //! * storage format: `Y-m-d H:i:s.v` (UTC), what a document is written with
 //! * API format (`formatTz`): `Y-m-d\TH:i:s.vP`, always `+00:00`, what a
 //!   read document holds (the `datetime` filter) and responses show
@@ -77,19 +81,6 @@ fn utc(dt: OffsetDateTime) -> DateTime {
     PrimitiveDateTime::new(dt.date(), dt.time())
 }
 
-/// Converts a stored value into the API format; invalid input is returned unchanged.
-pub fn format_tz_str(stored: &str) -> String {
-    match parse(stored) {
-        Some(dt) => format_tz(&dt),
-        None => stored.to_owned(),
-    }
-}
-
-/// The UTC date of a Unix timestamp; the epoch when it is out of range.
-pub fn from_unix(secs: i64) -> DateTime {
-    utc(OffsetDateTime::from_unix_timestamp(secs).unwrap_or(OffsetDateTime::UNIX_EPOCH))
-}
-
 /// Seconds since the Unix epoch of a UTC date.
 pub fn unix(dt: &DateTime) -> i64 {
     dt.assume_utc().unix_timestamp()
@@ -151,8 +142,8 @@ mod tests {
     #[test]
     fn now_is_milliseconds_and_unix_round_trips() {
         assert_eq!(now().nanosecond() % 1_000_000, 0);
-        assert_eq!(format_db(&from_unix(0)), "1970-01-01 00:00:00.000");
-        assert_eq!(unix(&from_unix(1_700_000_000)), 1_700_000_000);
-        assert_eq!(format_db(&add_seconds(from_unix(0), 90)), "1970-01-01 00:01:30.000");
+        let epoch = parse("1970-01-01").unwrap();
+        assert_eq!(unix(&epoch), 0);
+        assert_eq!(format_db(&add_seconds(epoch, 90)), "1970-01-01 00:01:30.000");
     }
 }
