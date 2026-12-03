@@ -240,8 +240,17 @@ trait ProxyHelpers
 
     protected function cleanupFixedProject(string $projectId): void
     {
-        $project = $this->client->call(Client::METHOD_DELETE, '/projects/' . $projectId, $this->getConsoleHeaders());
+        $headers = $this->getConsoleHeaders();
+
+        $project = $this->client->call(Client::METHOD_GET, '/projects/' . $projectId, $headers);
+        $this->assertSame(200, $project['headers']['status-code'], 'Failed to get project: ' . \json_encode($project));
+        $teamId = $project['body']['teamId'];
+
+        $project = $this->client->call(Client::METHOD_DELETE, '/projects/' . $projectId, $headers);
         $this->assertSame(204, $project['headers']['status-code'], 'Failed to cleanup project: ' . \json_encode($project));
+
+        $team = $this->client->call(Client::METHOD_DELETE, '/teams/' . $teamId, $headers);
+        $this->assertSame(204, $team['headers']['status-code'], 'Failed to cleanup team: ' . \json_encode($team));
     }
 
     protected function createAPIRuleFor(string $projectId, string $domain): mixed
