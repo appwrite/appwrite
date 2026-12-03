@@ -209,6 +209,14 @@ final class GeneratorTest extends TestCase
         $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
     }
 
+    public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
+    {
+        $image = \explode('@', $this->render()['services']['openruntimes-executor']['image'])[0];
+        $tag = \substr($image, (int) \strrpos($image, ':') + 1);
+
+        $this->assertTrue(\version_compare($tag, '1.3.10', '>='), "Executor {$tag} is older than 1.3.10");
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
