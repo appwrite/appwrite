@@ -29,6 +29,13 @@ On Free, reviews stop when the included credits are used, until the next billing
 
 The **Review** page shows the credits used this billing cycle against your plan's allowance. On Pro and Scale, it shows the credits of the current project. Past the allowance, it shows how many extra credits you've used and about how much they add to your next invoice.
 
+{% only_dark %}
+![Review page with the review credits card for the current project, showing 1,240 of 2,000 credits used this cycle, with Manage budget and View usage buttons](/images/docs/reviews/dark/credits.avif)
+{% /only_dark %}
+{% only_light %}
+![Review page with the review credits card for the current project, showing 1,240 of 2,000 credits used this cycle, with Manage budget and View usage buttons](/images/docs/reviews/credits.avif)
+{% /only_light %}
+
 - Click **View usage** to see the credits in your organization's billing settings.
 - On plans with a budget cap, click **Manage budget** to change the cap.
 - On other plans, click **Upgrade for more credits** to change your plan.

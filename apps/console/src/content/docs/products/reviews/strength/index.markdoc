@@ -20,6 +20,13 @@ Repositories are reviewed at **Normal** strength unless you change it.
 2. Select the **Repositories** tab.
 3. Pick a strength in the repository's **Strength** column.
 
+{% only_dark %}
+![Strength picker open on a repository in the Repositories tab, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/dark/strength.avif)
+{% /only_dark %}
+{% only_light %}
+![Strength picker open on a repository in the Repositories tab, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/strength.avif)
+{% /only_light %}
+
 For a repository that a function or site deploys from, you can also pick the strength on that function's or site's **Reviews** tab, or under **Settings** > **Git**. See [Review functions and sites](/docs/products/reviews/functions-and-sites).
 
 Reviews that are already queued keep the strength they were queued with.

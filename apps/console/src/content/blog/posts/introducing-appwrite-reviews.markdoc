@@ -8,6 +8,7 @@ timeToRead: 7
 author: aditya-oberai
 category: announcements
 featured: true
+draft: false
 faqs:
   - question: "What is Appwrite Reviews?"
     answer: "Appwrite Reviews is AI code review for the pull requests in your Git repositories. Turn it on for a repository, and every pull request gets a review where it was opened: a summary, findings as inline comments on the lines they concern, a verdict, and a merge confidence grade from S to F. See the [Reviews docs](/docs/products/reviews)."
@@ -116,6 +117,13 @@ Two mentions do more than answer. `@appwrite review` reviews the whole pull requ
 
 The preference becomes a [learning](/docs/products/reviews/learnings), and later reviews and answers in that repository follow it. The reviewer only acts on comments from people with access to the repository, so people outside your team can't request reviews or add learnings. On GitLab and Gitea, mention the account that connected the provider instead; [Mention the reviewer](/docs/products/reviews/mentions) lists the handle for each provider.
 
+{% only_dark %}
+![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/dark/learnings.avif)
+{% /only_dark %}
+{% only_light %}
+![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/learnings.avif)
+{% /only_light %}
+
 For rules your team has agreed on, add instructions to an `appwrite.review.json` file in the root of the repository instead. They go through a pull request like any other code, and they can target paths, such as a rule that migrations must be reversible. The same file limits reviews to some branches or files and sets how picky the reviewer is. See [Configure a repository](/docs/products/reviews/configuration).
 
 # Code review for your functions and sites
@@ -123,6 +131,13 @@ For rules your team has agreed on, add instructions to an `appwrite.review.json`
 A function or site that deploys from Git can have its repository reviewed too. When you create one from a Git repository, **Review pull requests** is on by default, so the code is reviewed from its first pull request.
 
 Each function and site has a **Reviews** tab that lists the reviews of pull requests that change its code. A function in `functions/api` and a site in `apps/web` of the same repository each see only their own. [Review functions and sites](/docs/products/reviews/functions-and-sites) covers the settings.
+
+{% only_dark %}
+![Reviews tab of a function in the Appwrite Console with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/dark/function-reviews.avif)
+{% /only_dark %}
+{% only_light %}
+![Reviews tab of a function in the Appwrite Console with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/function-reviews.avif)
+{% /only_light %}
 
 # Choose a review strength
 
@@ -135,6 +150,13 @@ Each repository is reviewed at a strength, and the strength sets the models, the
 | Expert | Stronger models that split the work across subagents and run commands in a sandbox | 500 |
 
 Normal is the default and the right choice for most repositories, since it can run your tests to confirm a finding. Basic suits repositories with many small pull requests or no tests to run. Keep Expert for code where a missed bug is expensive, such as payments, authentication, or database migrations.
+
+{% only_dark %}
+![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/dark/strength.avif)
+{% /only_dark %}
+{% only_light %}
+![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/strength.avif)
+{% /only_light %}
 
 Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro and 20,000 on Scale, for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
 
