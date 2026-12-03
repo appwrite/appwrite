@@ -191,6 +191,23 @@ final class GeneratorTest extends TestCase
         $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $compose['services']['orchestrator']['environment']);
     }
 
+    public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
+    {
+        $compose = $this->render();
+
+        $image = $compose['services']['openruntimes-executor']['image'];
+        $this->assertIsString($image);
+
+        $separator = \strrpos($image, ':');
+        $this->assertNotFalse($separator, "Executor image {$image} has no tag");
+
+        $tag = \substr($image, $separator + 1);
+        $this->assertTrue(
+            \version_compare($tag, '1.3.10', '>='),
+            "Executor {$tag} follows symlinks when it deletes runtime temp directories; 1.3.10 or later is required",
+        );
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
