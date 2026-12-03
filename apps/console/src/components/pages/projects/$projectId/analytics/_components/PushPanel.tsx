@@ -43,8 +43,23 @@ const SDK_EVENTS_FILTERS = [
   },
 ] as const
 
-/** Messages listed under the funnel. */
-const MESSAGE_ROWS = 4
+/**
+ * Messages listed under the funnel: as many two-line rows (title, then
+ * Messaging's delivered count) as fit the card's fixed body height.
+ */
+const MESSAGE_ROWS = 3
+
+/**
+ * Opens as a share of the devices a push reached. Devices often don't report
+ * a receipt (iOS, or Android while the app isn't running), but every open
+ * proves one, and Messaging's delivered count is the fuller reach when known,
+ * so the rate never goes past 100%. Opens with no receipt or delivery
+ * reported have no reach to measure against.
+ */
+function openRate(received: number, opened: number, delivered = 0) {
+  if (received + delivered === 0) return null
+  return opened / Math.max(received, opened, delivered)
+}
 
 function eventFilter(eventName: string): AnalyticsFilter {
   return {
@@ -100,17 +115,16 @@ export function PushPanel({
     ).reduce((sum, point) => sum + point.events, 0)
   const received = totalAt(0, range)
   const opened = totalAt(1, range)
-  const rate = received > 0 ? opened / received : null
+  const rate = openRate(received, opened)
   const previous = comparisonRange
     ? {
         received: totalAt(2, comparisonRange),
         opened: totalAt(3, comparisonRange),
       }
     : null
-  const previousRate =
-    previous && previous.received > 0
-      ? previous.opened / previous.received
-      : null
+  const previousRate = previous
+    ? openRate(previous.received, previous.opened)
+    : null
   const change = (current: number, before: number | undefined) =>
     before && before > 0 ? analyticsChangePercent(current, before) : undefined
 
@@ -275,12 +289,13 @@ export function PushPanel({
               <FunnelBar
                 label={t('Opened')}
                 value={opened}
-                percent={received > 0 ? (opened / received) * 100 : 0}
+                percent={(rate ?? 0) * 100}
                 tone="brand"
               />
             </div>
 
-            <div className="min-h-0 flex-1">
+            {/* Clipped so a taller font can never spill past the card. */}
+            <div className="min-h-0 flex-1 overflow-hidden">
               <div className="mb-1 grid grid-cols-[minmax(0,1fr)_repeat(3,56px)] gap-2 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <span>{t('Message')}</span>
                 <span className="text-end">{t('Received')}</span>
@@ -396,6 +411,7 @@ function MessageRow({
   const t = useT()
   const title = (message?.data as { title?: string } | undefined)?.title
   const label = title || messageId
+  const rate = openRate(received, opened, message?.deliveredTotal)
   const cells = (
     <>
       <span className="min-w-0">
@@ -424,7 +440,7 @@ function MessageRow({
         {formatNumber(opened)}
       </span>
       <span className="text-end text-[12px] tabular-nums text-muted-foreground">
-        {received > 0 ? formatPercent((opened / received) * 100) : '—'}
+        {rate === null ? '—' : formatPercent(rate * 100)}
       </span>
     </>
   )
