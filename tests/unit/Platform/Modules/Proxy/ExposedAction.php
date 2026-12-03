@@ -31,4 +31,9 @@ final class ExposedAction extends Action
     {
         $this->markContested($held, $dbForPlatform, $authorization);
     }
+
+    public function exposeTransitionRule(Document $rule, string $from, Document $changes, Database $dbForPlatform, Authorization $authorization): ?Document
+    {
+        return $this->transitionRule($rule, $from, $changes, $dbForPlatform, $authorization);
+    }
 }

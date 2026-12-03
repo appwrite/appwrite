@@ -359,6 +359,23 @@ final class RuleOwnershipTest extends TestCase
         $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty(), 'A rule that verified first keeps no contest');
     }
 
+    public function testPromotionReadBeforeAContestCannotVerifyTheRule(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $read = $this->store->get('rules', $held->getId());
+        $promoted = new Document();
+        $this->store->beforeRecord[] = function () use ($read, &$promoted): void {
+            $promoted = $this->action()->exposeTransitionRule($read, RULE_STATUS_CERTIFICATE_GENERATING, new Document(['status' => RULE_STATUS_VERIFIED]), $this->dbForPlatform, new Authorization());
+        };
+
+        $this->refusedClaim();
+
+        $this->assertNull($promoted, 'A promotion landing as the contest is written must not verify the rule');
+        $stored = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $stored->getAttribute('status'));
+        $this->assertTrue(Action::isContested($stored), 'The holder must still prove its domain');
+    }
+
     public function testDemotionIsRetriedAfterABenignWrite(): void
     {
         $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
@@ -386,11 +403,10 @@ final class RuleOwnershipTest extends TestCase
         $this->assertTrue(Action::isContested($held));
     }
 
-    public function testDemotionOutOfAttemptsStillMovesTheRule(): void
+    public function testDemotionUnderConstantWritesStillMovesTheRule(): void
     {
         $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
-        $attempts = (new \ReflectionClassConstant(Action::class, 'DEMOTION_ATTEMPTS'))->getValue();
-        for ($write = 0; $write < $attempts; $write++) {
+        for ($write = 0; $write < 50; $write++) {
             $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['deploymentId' => 'deployment' . $write]);
         }
 

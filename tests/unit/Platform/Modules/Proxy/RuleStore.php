@@ -46,6 +46,11 @@ final class RuleStore
      */
     public array $interleaved = [];
 
+    /**
+     * @var list<callable(): void> Writes landing just before the next record check is created, one each
+     */
+    public array $beforeRecord = [];
+
     private ?\DateTime $requestTimestamp = null;
 
     private int $clock = 0;
@@ -159,6 +164,10 @@ final class RuleStore
 
     private function create(string $collection, Document $document): Document
     {
+        if ($collection === 'ruleRecords' && $this->beforeRecord !== []) {
+            (\array_shift($this->beforeRecord))();
+        }
+
         foreach ($this->documents[$collection] ?? [] as $stored) {
             $sameDomain = $collection === 'rules' && $stored->getAttribute('domain') === $document->getAttribute('domain');
             if ($stored->getId() === $document->getId() || $sameDomain) {
