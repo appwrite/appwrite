@@ -1266,7 +1266,7 @@ final class NotificationsTest extends TestCase
 
         $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
 
-        $this->assertNotNull($worker->adapter);
+        $this->assertInstanceOf(\Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook::class, $worker->adapter);
         $this->assertCount(1, $worker->adapter->captured, 'adapter must POST exactly once');
         $request = $worker->adapter->captured[0];
 
