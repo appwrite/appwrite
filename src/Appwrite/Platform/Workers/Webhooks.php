@@ -11,6 +11,7 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Template\Template;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Webhooks\Signatures;
 use Exception;
 use Psr\Http\Message\UriInterface;
 use Swoole\Coroutine\System as Resolver;
@@ -33,17 +34,6 @@ class Webhooks extends Action
 {
     private const MAX_FILE_SIZE = 5242880; // 5 MB
     private const TIMEOUT = 15;
-
-    /**
-     * Header suffix => hash_hmac algorithm, for the signatures sent next to the legacy HMAC-SHA1 one.
-     * Every delivery carries all of them; a receiver verifies the ones it requires.
-     */
-    public const SIGNATURE_ALGORITHMS = [
-        'SHA256' => 'sha256',
-        'SHA384' => 'sha384',
-        'SHA512' => 'sha512',
-        'SHA3-512' => 'sha3-512',
-    ];
 
     public static function getName(): string
     {
@@ -146,26 +136,6 @@ class Webhooks extends Action
     }
 
     /**
-     * Signatures of one delivery attempt, keyed by header name.
-     *
-     * Each is a base64 HMAC of "{deliveryId}.{timestamp}.{url}.{payload}": the delivery id lets a
-     * receiver drop repeats, and the timestamp lets it reject requests replayed later.
-     *
-     * @return array<string, string>
-     */
-    public static function signatures(string $signatureKey, string $deliveryId, int $timestamp, string $url, string $payload): array
-    {
-        $signed = $deliveryId . '.' . $timestamp . '.' . $url . '.' . $payload;
-
-        $headers = [];
-        foreach (self::SIGNATURE_ALGORITHMS as $name => $algorithm) {
-            $headers['X-' . APP_NAME . '-Webhook-Signature-' . $name] = \base64_encode(\hash_hmac($algorithm, $signed, $signatureKey, true));
-        }
-
-        return $headers;
-    }
-
-    /**
      * @param array $events
      * @param string $payload
      * @param Document $webhook
@@ -215,8 +185,8 @@ class Webhooks extends Action
                     'X-' . APP_NAME . '-Webhook-User-Id' => $user->getId(),
                     'X-' . APP_NAME . '-Webhook-Project-Id' => $project->getId(),
                     'X-' . APP_NAME . '-Webhook-Signature' => $signature,
-                    'X-' . APP_NAME . '-Webhook-Timestamp' => (string) $timestamp,
-                    ...self::signatures($signatureKey, $deliveryId, $timestamp, $rawUrl, $payload),
+                    Signatures::TIMESTAMP_HEADER => (string) $timestamp,
+                    ...Signatures::headers($signatureKey, $deliveryId, $timestamp, $rawUrl, $payload),
                 ],
             );
 

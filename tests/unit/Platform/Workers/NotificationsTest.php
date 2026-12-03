@@ -1242,7 +1242,7 @@ final class NotificationsTest extends TestCase
                 parent::__construct();
             }
 
-            protected function dispatchWebhook(array $recipient, array $payload, Client $clientForWebhooks): ?string
+            protected function dispatchWebhook(array $recipient, string $messageId, array $payload, Client $clientForWebhooks): ?string
             {
                 $adapter = new \Tests\Unit\Utopia\Messaging\Adapter\CapturingWebhook($clientForWebhooks);
                 $message = new \Appwrite\Utopia\Messaging\Messages\Webhook(
