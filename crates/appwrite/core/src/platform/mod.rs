@@ -409,7 +409,7 @@ impl Platform {
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
-            .layer(layers::TelemetryLayer::new(state.clone()))
+            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

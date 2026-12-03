@@ -227,8 +227,6 @@ pub struct Config {
     pub telemetry_endpoint: Option<String>,
     /// `_APP_TELEMETRY_SERVICE_NAME`.
     pub telemetry_service: String,
-    /// The metrics' `service.namespace`; set by the edition, not read from the environment.
-    pub telemetry_namespace: String,
     /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
     pub slow_request: Duration,
     pub queue_functions: String,
@@ -404,7 +402,6 @@ impl Config {
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
             telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
             telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
-            telemetry_namespace: "appwrite".to_owned(),
             slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),

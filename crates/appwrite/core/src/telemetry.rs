@@ -16,16 +16,11 @@ pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
         return Arc::new(NoTelemetry);
     };
     let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
-    match utopia_telemetry::OpenTelemetry::new(
-        endpoint,
-        &config.telemetry_namespace,
-        &config.telemetry_service,
-        &instance,
-    ) {
+    match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
         Ok(telemetry) => {
             tracing::info!(
                 endpoint,
-                namespace = config.telemetry_namespace,
+                namespace = config.edition,
                 service = config.telemetry_service,
                 "exporting metrics"
             );
@@ -80,8 +75,10 @@ impl HttpInstruments {
         }
     }
 
-    pub fn started(&self, method: &str, scheme: &str) {
+    /// The request stays active until the guard drops, completed or cancelled.
+    pub fn started(&self, method: &str, scheme: &str) -> Active {
         self.active_requests.add(1, &active(method, scheme));
+        Active { counter: self.active_requests.clone(), method: method.to_owned(), scheme: scheme.to_owned() }
     }
 
     pub fn ended(&self, served: &Served<'_>) {
@@ -94,7 +91,18 @@ impl HttpInstruments {
         self.request_duration.record(served.duration.as_secs_f64(), &attributes);
         self.request_body_size.record(served.request_size as f64, &attributes);
         self.response_body_size.record(served.response_size as f64, &attributes);
-        self.active_requests.add(-1, &active(served.method, served.scheme));
+    }
+}
+
+pub struct Active {
+    counter: UpDownCounter,
+    method: String,
+    scheme: String,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.counter.add(-1, &active(&self.method, &self.scheme));
     }
 }
 

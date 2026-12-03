@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::task::{Context, Poll};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_util::future::{Either, Ready, ready};
 use http::Method;
@@ -15,7 +15,7 @@ use utopia_pools::Timings;
 
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
-use crate::telemetry::{self, Matched, Served};
+use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
 /// In shadow mode, answers any method but `GET` and `HEAD` with a 405
 /// before anything else runs ([`crate::shadow`]); otherwise the inner
@@ -177,12 +177,13 @@ where
 /// sends the body: before that, the response's size is 0.
 #[derive(Clone)]
 pub(super) struct TelemetryLayer {
-    state: Arc<State>,
+    http: HttpInstruments,
+    slow: Duration,
 }
 
 impl TelemetryLayer {
-    pub(super) fn new(state: Arc<State>) -> Self {
-        Self { state }
+    pub(super) fn new(http: HttpInstruments, slow: Duration) -> Self {
+        Self { http, slow }
     }
 }
 
@@ -190,13 +191,14 @@ impl<S> Layer<S> for TelemetryLayer {
     type Service = Telemetry<S>;
 
     fn layer(&self, inner: S) -> Telemetry<S> {
-        Telemetry { state: self.state.clone(), inner }
+        Telemetry { http: self.http.clone(), slow: self.slow, inner }
     }
 }
 
 #[derive(Clone)]
 pub(super) struct Telemetry<S> {
-    state: Arc<State>,
+    http: HttpInstruments,
+    slow: Duration,
     inner: S,
 }
 
@@ -214,12 +216,12 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        let state = self.state.clone();
+        let (http, slow) = (self.http.clone(), self.slow);
         let start = Instant::now();
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
-        state.http.started(&method, &scheme);
+        let active = http.started(&method, &scheme);
         let pools = Arc::new(Timings::default());
         let response = pools.clone().scope(self.inner.call(request));
         Box::pin(async move {
@@ -234,9 +236,10 @@ where
                 response_size: response.size(),
                 duration: start.elapsed(),
             };
-            state.http.ended(&served);
+            http.ended(&served);
+            drop(active);
             let project = matched.as_ref().map(|m| m.project.as_str()).unwrap_or("");
-            telemetry::log_if_slow(state.config.slow_request, &served, project, &pools);
+            telemetry::log_if_slow(slow, &served, project, &pools);
             Ok(response)
         })
     }
@@ -286,5 +289,65 @@ where
             }
             Ok(response)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::FutureExt;
+    use utopia_telemetry::{Kind, MemoryTelemetry};
+
+    use super::*;
+
+    /// Answers once `answer` is set; until then, its future is pending.
+    #[derive(Clone)]
+    struct Inner {
+        answer: bool,
+    }
+
+    impl Service<Request> for Inner {
+        type Response = Response;
+        type Error = Infallible;
+        type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+        fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+            Poll::Ready(Ok(()))
+        }
+
+        fn call(&mut self, _request: Request) -> Self::Future {
+            if self.answer { Box::pin(async { Ok(Response::new()) }) } else { Box::pin(std::future::pending()) }
+        }
+    }
+
+    fn active(telemetry: &MemoryTelemetry) -> f64 {
+        let values = telemetry.values(Kind::UpDownCounter, "http.server.active_requests").unwrap_or_default();
+        values.into_iter().map(|n| n.as_f64()).sum()
+    }
+
+    fn request() -> Request {
+        Request::new("GET", "/v1/users", [("host", "localhost")], bytes::Bytes::new())
+    }
+
+    #[test]
+    fn a_request_dropped_mid_flight_is_no_longer_active() {
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: false });
+        let mut future = service.call(request());
+        assert!((&mut future).now_or_never().is_none());
+        assert_eq!(active(&telemetry), 1.0);
+        drop(future);
+        assert_eq!(active(&telemetry), 0.0);
+        assert!(telemetry.values(Kind::Histogram, "http.server.request.duration").is_none());
+    }
+
+    #[test]
+    fn a_completed_request_is_recorded_and_no_longer_active() {
+        let telemetry = MemoryTelemetry::new();
+        let mut service =
+            TelemetryLayer::new(HttpInstruments::new(&telemetry), Duration::ZERO).layer(Inner { answer: true });
+        assert!(service.call(request()).now_or_never().is_some());
+        assert_eq!(active(&telemetry), 0.0);
+        assert_eq!(telemetry.values(Kind::Histogram, "http.server.request.duration").unwrap().len(), 1);
     }
 }
