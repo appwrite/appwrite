@@ -283,6 +283,14 @@ class YieldingBuilder extends Utopia\Query\Builder\MySQL
 
         return 'y_' . $this->quote($attribute);
     }
+
+    /** Writes into a property through PHP's pointer to it; refused, PHP also notices the write had no effect. */
+    public function bind(mixed $value): string
+    {
+        @$this->bindings[] = $value;
+
+        return 'written';
+    }
 }
 Swoole\Coroutine\run(function () use ($out) {
     $builder = (new YieldingBuilder())->from('t')->filter([Query::equal('a', [1])]);
@@ -293,6 +301,8 @@ Swoole\Coroutine\run(function () use ($out) {
         $built->done();
     });
     $out('builder used by another coroutine meanwhile', fn () => $builder->limit(1)->getBindings());
+    $out('builder property written by another coroutine meanwhile', fn () => $builder->bind('foreign'));
+    $out('builder executor set by another coroutine meanwhile', fn () => $builder->setExecutor(fn () => []) === $builder);
     $built->wait();
     $out('builder used after the build', function () use ($builder) {
         $statement = $builder->limit(2)->build();
