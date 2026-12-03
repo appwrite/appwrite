@@ -60,6 +60,9 @@
         }
     },
     "shards": {
+        "postgres": [
+            "*"
+        ],
         "mariadb": [
             "MariaDB-",
             "Adapter-MariaDB-",
