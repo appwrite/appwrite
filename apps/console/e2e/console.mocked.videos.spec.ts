@@ -934,7 +934,10 @@ test.describe('videos (mocked API)', () => {
     expect(startupMs).toBeLessThan(1500)
     const hint = (await tile.locator('p').textContent()) ?? ''
     expect(hint.startsWith('Manifest (not counted): ')).toBe(true)
-    expect(duration(hint.split(': ')[1])).toBeGreaterThanOrEqual(1500)
+    // The hint is in 10 ms steps and timed by the player, not by the route's delay.
+    expect(duration(hint.split(': ')[1])).toBeGreaterThanOrEqual(
+      delays['master.m3u8'] - 100,
+    )
     await tile.screenshot({
       path: test.info().outputPath('videos-inspector-first-frame.png'),
     })
