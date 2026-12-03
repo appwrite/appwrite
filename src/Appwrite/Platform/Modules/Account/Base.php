@@ -133,12 +133,13 @@ abstract class Base extends Action
         /** @var User $userFromRequest */
         $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
 
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
-        }
+        $verifiedToken = $userFromRequest->isEmpty() ? false : ($userFromRequest->tokenVerify(null, $secret, $proofForToken)
+            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode));
 
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
+        // Email and phone tokens are filed under the userId their caller chose, which may not be the account's ID
+        if (!$verifiedToken) {
+            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+        }
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret

@@ -112,6 +112,7 @@ final class AccountTest extends Scope
         ]);
         $this->assertSame(201, $recipient['headers']['status-code']);
 
+        $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/graphql', $headers, [
             'query' => 'mutation issueThenUpdate($userId: String!, $email: String!) {
                 accountCreateEmailToken(userId: $userId, email: $email) {
@@ -122,12 +123,13 @@ final class AccountTest extends Scope
                 }
             }',
             'variables' => [
-                'userId' => Id::unique(),
+                'userId' => $alias,
                 'email' => $email,
             ],
         ]);
 
-        $this->assertSame($recipient['body']['$id'], $response['body']['data']['accountCreateEmailToken']['userId']);
+        // The email has an account, but a guest gets back the userId it sent rather than the account's
+        $this->assertSame($alias, $response['body']['data']['accountCreateEmailToken']['userId']);
         $this->assertNull($response['body']['data']['accountUpdateName']);
         $this->assertArrayHasKey('errors', $response['body']);
         $this->assertSame(['accountUpdateName'], $response['body']['errors'][0]['path']);

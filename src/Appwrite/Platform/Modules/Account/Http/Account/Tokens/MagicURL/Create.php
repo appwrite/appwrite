@@ -5,6 +5,7 @@ namespace Appwrite\Platform\Modules\Account\Http\Account\Tokens\MagicURL;
 use Appwrite\Abuse\Limit;
 use Appwrite\Auth\Key;
 use Appwrite\Detector\Detector;
+use Appwrite\Event\Context\Audit as AuditContext;
 use Appwrite\Event\Event;
 use Appwrite\Event\Message\Mail as MailMessage;
 use Appwrite\Event\Publisher\Mail as MailPublisher;
@@ -58,8 +59,6 @@ class Create extends Action
             ->label('scope', 'sessions.write')
             ->label('auth.type', 'magic-url')
             ->label('audits.event', 'session.create')
-            ->label('audits.resource', 'user/{response.userId}')
-            ->label('audits.userId', '{response.userId}')
             ->label('sdk', new Method(
                 namespace: 'account',
                 group: 'tokens',
@@ -78,7 +77,7 @@ class Create extends Action
                 Limit::attempts(['projectId', 'url', 'param.email'], 60),
                 Limit::attempts(['url', 'ip'], 60),
             ])
-            ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the email address has never been used, a new account is created using the provided userId. Otherwise, if the email address is already attached to an account, the user ID is ignored.', false, ['dbForProject'])
+            ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'Unique Id. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the email address has never been used, a new account is created using the provided userId. Otherwise the link is issued for the existing account, and the response returns the userId you provided.', false, ['dbForProject'])
             ->param('email', '', new EmailValidator(), 'User email.')
             ->param('url', '', fn ($redirectValidator) => $redirectValidator, 'URL to redirect the user back to your app from the magic URL login. Only URLs from hostnames in your project platform list are allowed. This requirement helps to prevent an [open redirect](https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html) attack against your project API.', true, ['redirectValidator'])
             ->param('phrase', false, new Boolean(), 'Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.', true)
@@ -94,6 +93,7 @@ class Create extends Action
             ->inject('platform')
             ->inject('authorization')
             ->inject('apiKey')
+            ->inject('auditContext')
             ->callback($this->action(...));
     }
 
@@ -114,6 +114,7 @@ class Create extends Action
         array $platform,
         Authorization $authorization,
         ?Key $apiKey,
+        AuditContext $auditContext,
     ): void {
         if (empty(System::getEnv('_APP_SMTP_HOST'))) {
             throw new Exception(Exception::GENERAL_SMTP_DISABLED, 'SMTP disabled');
@@ -124,6 +125,7 @@ class Create extends Action
             $phrase = (new Phrase())->generate();
         }
 
+        $userId = $userId === 'unique()' ? Id::unique() : $userId;
 
         $result = $dbForProject->findOne('users', [Query::equal('email', [$email])]);
         if (!$result->isEmpty()) {
@@ -146,8 +148,6 @@ class Create extends Action
             if (!$identityWithMatchingEmail->isEmpty()) {
                 throw new Exception(Exception::USER_EMAIL_ALREADY_EXISTS);
             }
-
-            $userId = $userId === 'unique()' ? Id::unique() : $userId;
 
             $emailMetadata = [
                 'emailCanonical' => null,
@@ -419,6 +419,13 @@ class Create extends Action
 
         $queueForEvents
             ->setPayload($response->output($token, Response::MODEL_TOKEN), sensitive: ['secret']);
+
+        $auditContext->resource = 'user/' . $recipient->getId();
+
+        // Only an API key may learn which account the email belongs to; the emailed link carries the account's own ID
+        if ($apiKey === null) {
+            $token->setAttribute('userId', $userId);
+        }
 
         if (!empty($phrase)) {
             $token->setAttribute('phrase', $phrase);

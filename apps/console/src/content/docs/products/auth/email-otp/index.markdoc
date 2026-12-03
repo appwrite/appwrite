@@ -22,7 +22,7 @@ Both allow passwordless login flows with different advantages.
 
 Email OTP authentication is done using a two-step authentication process. The authentication request is initiated from the client application and an email message is sent to the user's email inbox. The email will contain a 6-digit number the user can use to log in.
 
-Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, if the email address is already attached to an account, the **user ID is ignored**. Then, the user will receive an email with the one-time password.
+Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, the existing account keeps its own ID, and the `userId` you provided identifies this login attempt instead. Either way, the user receives an email with the one-time password, and the response looks the same, so it doesn't reveal whether the address has an account.
 
 {% multicode %}
 
@@ -109,7 +109,7 @@ mutation {
 
 # Login {% #login %}
 
-After initiating the email OTP authentication process, the returned user ID and secret are used to authenticate the user. The user will use their 6-digit one-time password to log in to your app.
+After initiating the email OTP authentication process, pass the returned `userId` back as is, together with the code, to create a session. For an existing account, the returned `userId` is not the account's ID: read that from `account.get()` once the user is signed in. The user will use their 6-digit one-time password to log in to your app.
 
 {% multicode %}
 
