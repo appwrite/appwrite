@@ -42,6 +42,7 @@ unsafe extern "C" {
     pub fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
 
     pub fn zend_parse_arg_bool_slow(arg: *const zval, dest: *mut bool, arg_num: u32) -> bool;
+    pub fn zend_parse_arg_double_slow(arg: *const zval, dest: *mut f64, arg_num: u32) -> bool;
     pub fn zend_parse_arg_long_slow(arg: *const zval, dest: *mut i64, arg_num: u32) -> bool;
     pub fn zend_parse_arg_number_slow(arg: *mut zval, dest: *mut *mut zval, arg_num: u32) -> bool;
     pub fn zend_parse_arg_str_slow(arg: *mut zval, dest: *mut *mut zend_string, arg_num: u32) -> bool;

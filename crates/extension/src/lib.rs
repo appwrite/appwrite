@@ -16,6 +16,7 @@
 //! `utopia-php/http` mirror's users without the extension. Composer loads those copies only when
 //! `utopia.libraries` leaves `database`, `database-validators` or `http-router` out.
 
+mod argument;
 mod auth;
 mod balancer;
 mod canvas;
