@@ -39,7 +39,7 @@ getrandom.workspace = true
 hex.workspace = true
 md-5 = { workspace = true, optional = true }
 mysql_async = { workspace = true, optional = true }
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash"] }
 rusqlite = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 tokio-postgres = { workspace = true, optional = true }
