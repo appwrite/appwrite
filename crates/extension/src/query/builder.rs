@@ -328,6 +328,10 @@ impl<D: Dialect + Text> State<D> {
 
     /// A pointer to `property` as PHP holds it, for `$this->pendingQueries[] = $query` and the like.
     fn share(&self, property: Property) -> *mut Zval {
+        if self.foreign() {
+            // No pointer: PHP then writes through the property handlers, which change nothing.
+            return busy::<D, _>(|_| std::ptr::null_mut());
+        }
         let value = match property {
             Property::Bindings => self.bound().unwrap_or_else(|_| empty()),
             Property::PendingQueries => self.pending().unwrap_or_else(|_| empty()),
@@ -359,12 +363,20 @@ impl<D: Dialect + Text> State<D> {
         }
     }
 
+    /// Whether another coroutine's call is using the builder: this one must then change nothing
+    /// the builder holds, the state around it included.
+    fn foreign(&self) -> bool {
+        self.holder.get().is_some_and(|holder| !holder.is_null() && !engine::on_stack(holder))
+    }
+
     /// Runs `work` on the builder: the one the crate lent when an override is running. A call
     /// from another coroutine while the builder is in use throws an `Error` instead, and its
     /// work runs on a builder of its own that is then dropped.
     fn with<T>(&self, work: impl FnOnce(&mut Builder<D>) -> T) -> T {
+        if self.foreign() {
+            return busy(work);
+        }
         let _held = match self.holder.get() {
-            Some(holder) if !holder.is_null() && !engine::on_stack(holder) => return busy(work),
             Some(_) => None,
             None => {
                 self.holder.set(Some(engine::frame()));
@@ -389,7 +401,9 @@ impl<D: Dialect + Text> State<D> {
         // One that is not UTF-8 fails the statement; it is kept a character a byte, for a
         // step called on its own to hand the bytes back.
         String::from_utf8(bytes.to_vec()).unwrap_or_else(|error| {
-            self.malformed.set(true);
+            if !self.foreign() {
+                self.malformed.set(true);
+            }
             wide(error.as_bytes()).into_owned()
         })
     }
@@ -5931,6 +5945,9 @@ macro_rules! builder_class {
                 self_: &'a mut ZendClassObject<$class>,
                 executor: Callback<'_>,
             ) -> &'a mut ZendClassObject<$class> {
+                if self_.0.foreign() {
+                    return busy::<$dialect, _>(|_| self_);
+                }
                 *self_.0.executor.borrow_mut() = Some(executor.0.shallow_clone());
                 self_
             }

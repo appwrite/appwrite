@@ -111,12 +111,18 @@ macro_rules! stateless {
         const $methods: &[Method] = &[
             Method {
                 name: "getDescription",
-                handler: $description,
+                handler: guarded!($description),
                 flags: PUBLIC,
                 params: &[],
                 returns: MAY_BE_STRING,
             },
-            Method { name: "isValid", handler: $is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+            Method {
+                name: "isValid",
+                handler: guarded!($is_valid),
+                flags: PUBLIC,
+                params: VALUE,
+                returns: MAY_BE_BOOL,
+            },
             Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
             Method {
                 name: "getType",
@@ -127,11 +133,11 @@ macro_rules! stateless {
             },
         ];
 
-        extern "C" fn $description(_: &mut ExecuteData, retval: &mut Zval) {
+        fn $description(_: &mut ExecuteData, retval: &mut Zval) {
             set_literal(retval, &$literal);
         }
 
-        extern "C" fn $is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+        fn $is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
             let Some(value) = value_arg(ex, concat!("Utopia\\Emails\\Validator\\", $name, "::isValid")) else {
                 return;
             };
