@@ -58,6 +58,14 @@ pub(in crate::platform) struct Job {
     mode: Mode,
     key_kind: Option<KeyType>,
     actor: Value,
+    /// Who the audit names (`$auditContext->user`), and the impersonator
+    /// behind them (`impersonatorUser`).
+    audit_actor: Value,
+    impersonator: Value,
+    /// What the audit resource's `{request.*}` and `{user.$id}` read: the
+    /// route's params, and the target user's id.
+    audit_request: serde_json::Map<String, Value>,
+    audit_user_id: String,
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
@@ -108,6 +116,26 @@ pub(in crate::platform) fn prepare(
         (None, Some(_), _) | (None, None, None) => event::empty_user(),
         (None, None, Some(u)) => u.message_payload(),
     };
+    let audit_actor = audits::actor(
+        context.roles_user(),
+        context.key.as_ref(),
+        context.mode == Mode::Admin,
+        &context.project.id,
+        &context.hostname,
+    );
+    let impersonator = match (&context.target_user, &context.user) {
+        (Some(_), Some(user)) => user.message_payload(),
+        _ => event::empty_user(),
+    };
+    // The route's params: its path params over the request's.
+    let mut audit_request = serde_json::Map::new();
+    if context.route.audit.is_some() {
+        audit_request = context.request.params().clone();
+        for (name, value) in &context.path_params {
+            audit_request.insert(name.clone(), value.clone());
+        }
+    }
+    let audit_user_id = context.roles_user().map(|u| u.id.clone()).unwrap_or_default();
     // The `session` group's session limit: the user of the session created.
     let session_user = if context.route.has_group(Group::Session) && status.is_success() {
         serde_json::from_slice::<Value>(&body)
@@ -165,6 +193,10 @@ pub(in crate::platform) fn prepare(
         key_kind: context.key.as_ref().filter(|k| k.role == roles::KEYS).map(|k| k.kind),
         disabled_metrics: context.key.as_ref().map(|k| k.disabled_metrics.clone()).unwrap_or_default(),
         actor,
+        audit_actor,
+        impersonator,
+        audit_request,
+        audit_user_id,
         has_user: context.user.is_some(),
         privileged: roles::is_privileged(&context.roles),
         params: context.events.params,
