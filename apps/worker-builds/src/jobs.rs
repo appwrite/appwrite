@@ -1,0 +1,734 @@
+//! OpenRuntimes `jobs-service` HTTP client (`POST /v1/jobs`) and `Deployments::payload()` builder,
+//! supporting both Cloud's S3 sidecar packing (`erofs`/`squashfs`/`tar`) and CE's local volume
+//! strategy.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use appwrite_core::auth::jwt;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use utopia_client::{Client, Method};
+
+use crate::config::Config;
+use crate::payload::{DeploymentPayload, PlatformPayload, ProjectPayload, ResourcePayload, RuntimeInfo, SpecInfo};
+
+const API_KEY_EPHEMERAL: &str = "ephemeral";
+const KEY_PURPOSE_CLAIM: &str = "purpose";
+const KEY_PURPOSE: &str = "api-key";
+const TOKEN_TYPE_SOURCE: &str = "source";
+
+/// Source descriptor for `jobs-service` sidecar artifacts.
+#[derive(Debug, Clone)]
+pub enum BuildSource {
+    /// Uploaded flat tarball stored on Appwrite's functions/sites device (fetched via presigned GET).
+    Uploaded,
+    /// Remote archive URL (e.g. GitHub/GitLab/Bitbucket/Gitea presigned tarball).
+    ArchiveUrl { url: String, subdir: String, headers: BTreeMap<String, String> },
+    /// Remote Git HTTPS clone URL (e.g. Origin).
+    GitClone { url: String, reference: String, subdir: String, headers: BTreeMap<String, String> },
+}
+
+/// Output & cache storage layout attached to a build job.
+#[derive(Debug, Clone)]
+pub enum StoragePlan {
+    /// Cloud S3 sidecar mode (`OPEN_RUNTIMES_BUILD_COMPRESSION=skip`, sidecar packs & uploads).
+    CloudS3 {
+        format: ArchiveFormat,
+        cache_key: String,
+        output_url: String,
+        cache_url: String,
+        cache_exists: bool,
+        source_upload_url: Option<String>,
+    },
+    /// CE S3 sidecar mode (`build.sh` compresses directly, sidecar uploads).
+    CeS3 {
+        compression: String,
+        artifact_name: String,
+        cache_key: String,
+        output_url: String,
+        cache_url: String,
+        cache_exists: bool,
+        source_upload_url: Option<String>,
+    },
+    /// CE local volume mount mode.
+    LocalVolume {
+        volume: String,
+        compression: String,
+        project_id: String,
+        deployment_id: String,
+        output_dir: String,
+        cache_dir: String,
+        cache_path: String,
+        staged_source_path: Option<String>,
+    },
+}
+
+/// Cloud sidecar archive format (`_APP_COMPUTE_BUILD_FORMAT`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveFormat {
+    Squashfs,
+    Erofs,
+    Tar,
+}
+
+impl ArchiveFormat {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw {
+            "squashfs" => Ok(Self::Squashfs),
+            "erofs" => Ok(Self::Erofs),
+            "tar" => Ok(Self::Tar),
+            other => Err(format!("Unsupported _APP_COMPUTE_BUILD_FORMAT \"{other}\"")),
+        }
+    }
+
+    pub fn artifact_name(self) -> &'static str {
+        match self {
+            Self::Squashfs => "code.sqfs",
+            Self::Erofs => "code.erofs",
+            Self::Tar => "code.tar.gz",
+        }
+    }
+
+    fn wire_format(self) -> &'static str {
+        match self {
+            Self::Squashfs => "squashfs",
+            Self::Erofs => "erofs",
+            Self::Tar => "tar",
+        }
+    }
+
+    fn wire_compression(self) -> &'static str {
+        match self {
+            Self::Squashfs => "lz4",
+            Self::Erofs => "lz4hc",
+            Self::Tar => "gzip",
+        }
+    }
+
+    fn block_size(self) -> Option<usize> {
+        match self {
+            Self::Squashfs => Some(128 * 1024),
+            Self::Erofs | Self::Tar => None,
+        }
+    }
+}
+
+/// Wire payload for `POST /v1/jobs` matching `OpenRuntimes\Orchestrator\Jobs::create()`.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateJobRequest {
+    pub id: String,
+    pub image: String,
+    pub command: String,
+    pub cpu: f64,
+    pub memory: i64,
+    pub timeout_seconds: i64,
+    pub workspace: String,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub meta: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub environment: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artifacts: Vec<Value>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub volumes: Vec<VolumeSpec>,
+    pub callback: CallbackSpec,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeSpec {
+    pub source: String,
+    pub path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CallbackSpec {
+    pub url: String,
+    pub events: Vec<&'static str>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub key: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct JobCreated {
+    #[serde(default)]
+    pub id: String,
+}
+
+/// HTTP client for OpenRuntimes `jobs-service`.
+#[derive(Clone)]
+pub struct JobsClient {
+    host: String,
+    secret: String,
+    client: Client,
+}
+
+impl JobsClient {
+    pub fn new(host: String, secret: String) -> Self {
+        let client = Client::new().with_timeout(Duration::from_secs(30));
+        Self { host: host.trim_end_matches('/').to_owned(), secret, client }
+    }
+
+    pub async fn create(&self, request: &CreateJobRequest) -> Result<JobCreated, String> {
+        if self.host.is_empty() {
+            return Err("_APP_JOBS_HOST is not configured".to_owned());
+        }
+        let url = format!("{}/v1/jobs", self.host);
+        let body = serde_json::to_vec(request).map_err(|e| format!("Failed encoding job payload: {e}"))?;
+        let mut req = self.client.request(Method::POST, &url).header("content-type", "application/json").body(body);
+        if !self.secret.is_empty() {
+            req = req.header("authorization", format!("Bearer {}", self.secret));
+        }
+        let resp = req.send().await.map_err(|e| format!("jobs-service request failed: {e}"))?;
+        if !resp.status().is_success() {
+            let text = String::from_utf8_lossy(resp.body().as_ref());
+            return Err(format!("jobs-service returned HTTP {}: {text}", resp.status().as_u16()));
+        }
+        serde_json::from_slice(resp.body().as_ref()).map_err(|e| format!("Invalid jobs-service response: {e}"))
+    }
+}
+
+/// Validates a variable key against Kubernetes' `IsEnvVarName` rule (`VariableKey::isEnvVarName`).
+pub fn is_env_var_name(key: &str) -> bool {
+    if key.is_empty() || key == "." || key == ".." || key.starts_with("..") {
+        return false;
+    }
+    let mut bytes = key.bytes();
+    let Some(first) = bytes.next() else { return false };
+    if !(first.is_ascii_alphabetic() || first == b'_' || first == b'-' || first == b'.') {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b == b'.')
+}
+
+/// Deterministic build-cache key matching `Deployments::cacheKey()`.
+pub fn cache_key(project_id: &str, resource_id: &str, image: &str) -> String {
+    let hex_digest = hex::encode(Sha256::digest(format!("{project_id}:{resource_id}:{image}").as_bytes()));
+    hex_digest[..48].to_owned()
+}
+
+/// Job ID matching `Executor::runtimeId($projectId, $deploymentId) . '-build'`.
+pub fn job_id(project_id: &str, deployment_id: &str) -> String {
+    format!("{project_id}-{deployment_id}-build")
+}
+
+/// Signs a short-lived HS256 download token matching `Appwrite\Deployment\Token::sign()`.
+pub fn sign_source_token(encryption_key: &str, deployment_id: &str, ttl_secs: i64) -> String {
+    let mut claims = Map::new();
+    claims.insert("deploymentId".to_owned(), Value::String(deployment_id.to_owned()));
+    claims.insert("type".to_owned(), Value::String(TOKEN_TYPE_SOURCE.to_owned()));
+    jwt::encode(encryption_key, claims, ttl_secs)
+}
+
+/// Signs the ephemeral API key JWT matching `Deployments::variables()`.
+pub fn sign_ephemeral_api_key(
+    encryption_key: &str,
+    project: &ProjectPayload,
+    scopes: &[String],
+    timeout_secs: i64,
+) -> String {
+    let mut claims = Map::new();
+    claims.insert(KEY_PURPOSE_CLAIM.to_owned(), Value::String(KEY_PURPOSE.to_owned()));
+    claims.insert("projectId".to_owned(), Value::String(project.id.clone()));
+    claims.insert("projectSequence".to_owned(), Value::String(project.sequence.clone()));
+    claims.insert("scopes".to_owned(), Value::Array(scopes.iter().cloned().map(Value::String).collect()));
+    let token = jwt::encode(encryption_key, claims, timeout_secs);
+    format!("{API_KEY_EPHEMERAL}_{token}")
+}
+
+/// Builds the full `CreateJobRequest` matching `Deployments::payload()`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_job_request(
+    config: &Config,
+    encryption_key: &str,
+    project: &ProjectPayload,
+    resource: &ResourcePayload,
+    deployment: &DeploymentPayload,
+    platform: &PlatformPayload,
+    runtime: &RuntimeInfo,
+    spec: SpecInfo,
+    build_command: &str,
+    scopes: &[String],
+    user_vars: &BTreeMap<String, String>,
+    timeout_secs: i64,
+    source: &BuildSource,
+    storage: &StoragePlan,
+) -> Result<CreateJobRequest, String> {
+    for key in user_vars.keys() {
+        if !is_env_var_name(key) {
+            return Err(format!(
+                "Variable key {} is not a valid environment variable name. Update or delete this variable, then retry the deployment.",
+                serde_json::to_string(key).unwrap_or_else(|_| format!("\"{key}\""))
+            ));
+        }
+    }
+
+    let is_site = resource.is_site();
+    let min_memory = if matches!(resource.framework.as_str(), "analog" | "tanstack-start") {
+        4096
+    } else if is_site {
+        2048
+    } else {
+        1024
+    };
+    let memory = spec.memory.max(min_memory);
+
+    let endpoint = config
+        .jobs
+        .endpoint
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("http://{}", platform.api_hostname));
+
+    // Source artifacts
+    let mut artifacts: Vec<Value> = Vec::new();
+    let mut stage_cmd: Option<String> = None;
+
+    match source {
+        BuildSource::GitClone { url, reference, subdir, headers } => {
+            let mut art = json!({
+                "id": "source",
+                "type": "clone",
+                "in": url,
+                "out": "source",
+                "ref": reference,
+            });
+            let subdir = subdir.trim_matches('/');
+            if !subdir.is_empty() {
+                art["subdir"] = Value::String(subdir.to_owned());
+            }
+            if !headers.is_empty() {
+                art["headers"] = json!(headers);
+            }
+            artifacts.push(art);
+            append_remote_source_archive(&mut artifacts, "source", storage, &mut stage_cmd);
+        }
+        BuildSource::ArchiveUrl { url, subdir, headers } => {
+            let mut dl = json!({
+                "id": "source",
+                "type": "download",
+                "in": url,
+                "out": "source.tar.gz",
+            });
+            if !headers.is_empty() {
+                dl["headers"] = json!(headers);
+            }
+            artifacts.push(dl);
+            let mut unarchive = json!({
+                "id": "extract",
+                "type": "unarchive",
+                "in": "source.tar.gz",
+                "out": "source",
+                "strip": true,
+                "depends": "source",
+            });
+            let subdir = subdir.trim_matches('/');
+            if !subdir.is_empty() {
+                unarchive["subdir"] = Value::String(subdir.to_owned());
+            }
+            artifacts.push(unarchive);
+            append_remote_source_archive(&mut artifacts, "extract", storage, &mut stage_cmd);
+        }
+        BuildSource::Uploaded => {
+            let ttl = timeout_secs + 300;
+            let token = sign_source_token(encryption_key, &deployment.id, ttl);
+            let query = if !project.parent_id.is_empty() {
+                format!(
+                    "type={TOKEN_TYPE_SOURCE}&project={}&environment={}&token={token}",
+                    url_encode(&project.parent_id),
+                    url_encode(&project.environment_id),
+                )
+            } else {
+                format!("type={TOKEN_TYPE_SOURCE}&project={}&token={token}", url_encode(&project.id),)
+            };
+            let source_url = format!(
+                "{endpoint}/v1/{}/{}/deployments/{}/download?{query}",
+                resource.collection, resource.id, deployment.id
+            );
+            artifacts.push(json!({
+                "id": "source",
+                "type": "download",
+                "in": source_url,
+                "out": "source.tar.gz",
+            }));
+            artifacts.push(json!({
+                "id": "extract",
+                "type": "unarchive",
+                "in": "source.tar.gz",
+                "out": "source",
+                "depends": "source",
+            }));
+        }
+    }
+
+    // Site manifest read-back post-job
+    if is_site {
+        artifacts.push(json!({
+            "id": "manifest",
+            "type": "read",
+            "in": "manifest.json",
+            "format": "json",
+            "depends": "job",
+        }));
+    }
+
+    // Storage artifacts, volumes, and build environment
+    let mut volumes = Vec::new();
+    let mut storage_env: BTreeMap<String, String> = BTreeMap::new();
+    let build_compression: &str;
+
+    match storage {
+        StoragePlan::CloudS3 { format, cache_key, output_url, cache_url, cache_exists, .. } => {
+            build_compression = "skip";
+            if *cache_exists {
+                artifacts.push(json!({
+                    "id": "cachePull",
+                    "type": "download",
+                    "in": cache_url,
+                    "out": format!("cache/{cache_key}.sqfs"),
+                }));
+            }
+            let mut archive = json!({
+                "id": "archive",
+                "type": "archive",
+                "in": "output",
+                "out": format.artifact_name(),
+                "format": format.wire_format(),
+                "compression": format.wire_compression(),
+                "depends": "job",
+            });
+            if let Some(bs) = format.block_size() {
+                archive["blockSize"] = Value::from(bs);
+            }
+            artifacts.push(archive);
+            artifacts.push(json!({
+                "id": "output",
+                "type": "upload",
+                "in": format.artifact_name(),
+                "out": output_url,
+                "depends": "archive",
+            }));
+            artifacts.push(json!({
+                "id": "cache",
+                "type": "upload",
+                "in": format!("cache/{cache_key}.sqfs"),
+                "out": cache_url,
+                "depends": "job",
+            }));
+            storage_env.insert("OPEN_RUNTIMES_BUILD_OUTPUT_DIR".into(), "/mnt/code/output".into());
+            storage_env
+                .insert("OPEN_RUNTIMES_BUILD_CACHE_ARTIFACT".into(), format!("/mnt/code/cache/{cache_key}.sqfs"));
+            storage_env.insert("npm_config_audit".into(), "false".into());
+        }
+        StoragePlan::CeS3 { compression, artifact_name, cache_key, output_url, cache_url, cache_exists, .. } => {
+            build_compression = compression.as_str();
+            if *cache_exists {
+                artifacts.push(json!({
+                    "id": "cachePull",
+                    "type": "download",
+                    "in": cache_url,
+                    "out": format!("cache/{cache_key}.sqfs"),
+                }));
+            }
+            artifacts.push(json!({
+                "id": "output",
+                "type": "upload",
+                "in": format!("output/{artifact_name}"),
+                "out": output_url,
+                "depends": "job",
+            }));
+            artifacts.push(json!({
+                "id": "cache",
+                "type": "upload",
+                "in": format!("cache/{cache_key}.sqfs"),
+                "out": cache_url,
+                "depends": "job",
+            }));
+            storage_env.insert("OPEN_RUNTIMES_BUILD_OUTPUT_DIR".into(), "/mnt/code/output".into());
+            storage_env
+                .insert("OPEN_RUNTIMES_BUILD_CACHE_ARTIFACT".into(), format!("/mnt/code/cache/{cache_key}.sqfs"));
+        }
+        StoragePlan::LocalVolume {
+            volume,
+            compression,
+            project_id,
+            deployment_id,
+            output_dir,
+            cache_dir,
+            cache_path,
+            ..
+        } => {
+            build_compression = compression.as_str();
+            volumes.push(VolumeSpec {
+                source: volume.clone(),
+                path: output_dir.clone(),
+                sub_path: Some(format!("app-{project_id}/{deployment_id}")),
+            });
+            volumes.push(VolumeSpec {
+                source: volume.clone(),
+                path: cache_dir.clone(),
+                sub_path: Some(format!("app-{project_id}/cache")),
+            });
+            storage_env.insert("OPEN_RUNTIMES_BUILD_OUTPUT_DIR".into(), output_dir.clone());
+            storage_env.insert("OPEN_RUNTIMES_BUILD_CACHE_ARTIFACT".into(), cache_path.clone());
+        }
+    }
+
+    // Build command: `/usr/local/server/helpers/build.sh [<quoted command>]`
+    let build_sh = if build_command.is_empty() {
+        "'/usr/local/server/helpers/build.sh'".to_owned()
+    } else {
+        format!("'/usr/local/server/helpers/build.sh' {}", shell_quote(build_command))
+    };
+    let command = match stage_cmd {
+        Some(stage) => format!("{stage} && {build_sh}"),
+        None => build_sh,
+    };
+
+    // Environment variables: user vars first, then system vars overriding them, then storage defaults
+    // (using PHP `+` semantics for storage_env so explicit user vars like npm_config_audit win).
+    let mut env = user_vars.clone();
+    let api_key = sign_ephemeral_api_key(encryption_key, project, scopes, timeout_secs);
+    let prefix = if is_site { "SITE" } else { "FUNCTION" };
+    let build_output = if !deployment.build_output.is_empty() {
+        deployment.build_output.clone()
+    } else {
+        resource.output_directory.clone()
+    };
+
+    let system_vars: Vec<(String, String)> = vec![
+        ("OPEN_RUNTIMES_ENTRYPOINT".into(), deployment.entrypoint.clone()),
+        ("OPEN_RUNTIMES_OUTPUT_DIRECTORY".into(), build_output),
+        ("APPWRITE_VERSION".into(), appwrite_core::VERSION.to_owned()),
+        ("APPWRITE_REGION".into(), project.region.clone()),
+        ("APPWRITE_DEPLOYMENT_TYPE".into(), deployment.r#type.clone()),
+        ("APPWRITE_VCS_REPOSITORY_ID".into(), deployment.provider_repository_id.clone()),
+        ("APPWRITE_VCS_REPOSITORY_NAME".into(), deployment.provider_repository_name.clone()),
+        ("APPWRITE_VCS_REPOSITORY_OWNER".into(), deployment.provider_repository_owner.clone()),
+        ("APPWRITE_VCS_REPOSITORY_URL".into(), deployment.provider_repository_url.clone()),
+        ("APPWRITE_VCS_REPOSITORY_BRANCH".into(), deployment.provider_branch.clone()),
+        ("APPWRITE_VCS_REPOSITORY_BRANCH_URL".into(), deployment.provider_branch_url.clone()),
+        ("APPWRITE_VCS_COMMIT_HASH".into(), deployment.provider_commit_hash.clone()),
+        ("APPWRITE_VCS_COMMIT_MESSAGE".into(), deployment.provider_commit_message.clone()),
+        ("APPWRITE_VCS_COMMIT_URL".into(), deployment.provider_commit_url.clone()),
+        ("APPWRITE_VCS_COMMIT_AUTHOR_NAME".into(), deployment.provider_commit_author.clone()),
+        ("APPWRITE_VCS_COMMIT_AUTHOR_URL".into(), deployment.provider_commit_author_url.clone()),
+        ("APPWRITE_VCS_ROOT_DIRECTORY".into(), deployment.provider_root_directory.clone()),
+        (format!("APPWRITE_{prefix}_API_ENDPOINT"), format!("{endpoint}/v1")),
+        (format!("APPWRITE_{prefix}_API_KEY"), api_key),
+        (format!("APPWRITE_{prefix}_ID"), resource.id.clone()),
+        (format!("APPWRITE_{prefix}_NAME"), resource.name.clone()),
+        (format!("APPWRITE_{prefix}_DEPLOYMENT"), deployment.id.clone()),
+        (format!("APPWRITE_{prefix}_PROJECT_ID"), project.id.clone()),
+        (format!("APPWRITE_{prefix}_RUNTIME_NAME"), runtime.name.clone()),
+        (format!("APPWRITE_{prefix}_RUNTIME_VERSION"), runtime.version.clone()),
+        (format!("APPWRITE_{prefix}_CPUS"), format_cpus(spec.cpus)),
+        (format!("APPWRITE_{prefix}_MEMORY"), memory.to_string()),
+        ("OPEN_RUNTIMES_NFT".into(), config.open_runtimes_nft.clone()),
+        ("OPEN_RUNTIMES_BUILD_INPUT_DIR".into(), "/mnt/code/source".into()),
+        ("OPEN_RUNTIMES_BUILD_COMPRESSION".into(), build_compression.to_owned()),
+    ];
+    for (k, v) in system_vars {
+        env.insert(k, v);
+    }
+    if is_site {
+        env.entry("OPEN_RUNTIMES_BUILD_MANIFEST".into()).or_insert_with(|| "/mnt/code/manifest.json".into());
+    }
+    for (k, v) in storage_env {
+        env.entry(k).or_insert(v);
+    }
+
+    let mut meta = BTreeMap::new();
+    meta.insert("projectId".into(), project.id.clone());
+    meta.insert("deploymentId".into(), deployment.id.clone());
+    meta.insert("resourceId".into(), resource.id.clone());
+    meta.insert("resourceType".into(), resource.collection.clone());
+
+    Ok(CreateJobRequest {
+        id: job_id(&project.id, &deployment.id),
+        image: runtime.image.clone(),
+        command,
+        cpu: spec.cpus,
+        memory,
+        timeout_seconds: timeout_secs,
+        workspace: "/mnt/code".into(),
+        meta,
+        environment: env,
+        artifacts,
+        volumes,
+        callback: CallbackSpec {
+            url: format!("{endpoint}/v1/jobs/event"),
+            events: vec!["log", "exit", "complete", "artifact"],
+            key: config.jobs.secret.expose().to_owned(),
+        },
+    })
+}
+
+fn append_remote_source_archive(
+    artifacts: &mut Vec<Value>,
+    depends: &str,
+    storage: &StoragePlan,
+    stage_cmd: &mut Option<String>,
+) {
+    artifacts.push(json!({
+        "id": "sourceArchive",
+        "type": "archive",
+        "in": "source",
+        "out": "source-root.tar.gz",
+        "compression": "gzip",
+        "depends": depends,
+    }));
+    artifacts.push(json!({
+        "id": "sourceSize",
+        "type": "stat",
+        "in": "source-root.tar.gz",
+        "depends": "sourceArchive",
+    }));
+    match storage {
+        StoragePlan::CloudS3 { source_upload_url: Some(url), .. }
+        | StoragePlan::CeS3 { source_upload_url: Some(url), .. } => {
+            artifacts.push(json!({
+                "id": "sourceUpload",
+                "type": "upload",
+                "in": "source-root.tar.gz",
+                "out": url,
+                "depends": "sourceArchive",
+            }));
+        }
+        StoragePlan::LocalVolume { staged_source_path: Some(staged), .. } => {
+            let dir = std::path::Path::new(staged)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_else(|| "/".to_owned());
+            *stage_cmd = Some(format!(
+                "{{ {{ 'mkdir' '-p' {} && 'cp' '/mnt/code/source-root.tar.gz' {}; }} || 'true'; }}",
+                shell_quote(&dir),
+                shell_quote(staged),
+            ));
+        }
+        _ => {}
+    }
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn format_cpus(cpus: f64) -> String {
+    if cpus.fract() == 0.0 { format!("{}", cpus as i64) } else { cpus.to_string() }
+}
+
+fn url_encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for byte in s.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(byte as char),
+            b => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_config::{Config as _, Environment};
+
+    use super::*;
+
+    #[test]
+    fn env_var_name_matches_php_variable_key_guard() {
+        assert!(is_env_var_name("API_KEY"));
+        assert!(is_env_var_name("MY-VAR.1"));
+        assert!(is_env_var_name("_PRIVATE"));
+        assert!(!is_env_var_name(""));
+        assert!(!is_env_var_name("."));
+        assert!(!is_env_var_name(".."));
+        assert!(!is_env_var_name("..foo"));
+        assert!(!is_env_var_name("1ABC"));
+        assert!(!is_env_var_name("BAD\tKEY"));
+    }
+
+    #[test]
+    fn cloud_erofs_site_job_payload_matches_php_wire_shape() {
+        let cfg = Config::load(&[&Environment::from_iter([
+            ("_APP_EDITION", "cloud"),
+            ("_APP_JOBS_ENDPOINT", "http://appwrite.cloud"),
+            ("_APP_JOBS_SECRET", "jobs-secret"),
+        ])])
+        .unwrap();
+
+        let project = ProjectPayload {
+            id: "proj-1".into(),
+            sequence: "42".into(),
+            region: "fra".into(),
+            parent_id: "parent-1".into(),
+            environment_id: "env-1".into(),
+            ..Default::default()
+        };
+        let resource = ResourcePayload {
+            id: "site-1".into(),
+            collection: "sites".into(),
+            name: "My Site".into(),
+            framework: "tanstack-start".into(),
+            output_directory: "dist".into(),
+            ..Default::default()
+        };
+        let deployment = DeploymentPayload {
+            id: "dep-1".into(),
+            r#type: "vcs".into(),
+            provider_commit_hash: "abc123".into(),
+            ..Default::default()
+        };
+        let runtime =
+            RuntimeInfo { image: "openruntimes/node:v5-22".into(), name: "Node.js".into(), version: "22".into() };
+        let storage = StoragePlan::CloudS3 {
+            format: ArchiveFormat::Erofs,
+            cache_key: cache_key("proj-1", "site-1", &runtime.image),
+            output_url: "s3://builds/app-proj-1/dep-1/code.erofs".into(),
+            cache_url: "s3://builds/app-proj-1/cache/k.sqfs".into(),
+            cache_exists: true,
+            source_upload_url: None,
+        };
+
+        let req = build_job_request(
+            &cfg,
+            "enc-key",
+            &project,
+            &resource,
+            &deployment,
+            &PlatformPayload { api_hostname: "cloud.appwrite.io".into(), ..Default::default() },
+            &runtime,
+            SpecInfo { cpus: 0.5, memory: 512 },
+            "npm run build",
+            &[],
+            &BTreeMap::new(),
+            900,
+            &BuildSource::Uploaded,
+            &storage,
+        )
+        .unwrap();
+
+        assert_eq!(req.id, "proj-1-dep-1-build");
+        // tanstack-start enforces 4096 MiB minimum build memory
+        assert_eq!(req.memory, 4096);
+        assert_eq!(req.environment.get("OPEN_RUNTIMES_BUILD_COMPRESSION").map(String::as_str), Some("skip"));
+        assert_eq!(req.environment.get("npm_config_audit").map(String::as_str), Some("false"));
+        assert_eq!(
+            req.environment.get("OPEN_RUNTIMES_BUILD_MANIFEST").map(String::as_str),
+            Some("/mnt/code/manifest.json")
+        );
+        // Uploaded source URL uses parentId + environmentId for Cloud environments
+        let source_in = req.artifacts[0]["in"].as_str().unwrap();
+        assert!(source_in.contains("project=parent-1&environment=env-1&token="), "{source_in}");
+        // Verify erofs archive artifact compression
+        let archive = req.artifacts.iter().find(|a| a["id"] == "archive").unwrap();
+        assert_eq!(archive["format"], "erofs");
+        assert_eq!(archive["compression"], "lz4hc");
+        assert!(archive.get("blockSize").is_none());
+    }
+}
