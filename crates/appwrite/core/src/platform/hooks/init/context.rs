@@ -56,13 +56,13 @@ const PREVIEW: &str = "/v1/storage/buckets/:bucketId/files/:fileId/preview";
 /// the bucket, file and token checks) or marks a `miss` for the action to
 /// fill. Shadow mode neither reads nor writes the response cache: a hit
 /// refreshes the entry and a stale one is deleted.
-pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
-    let token = resource_token(ctx).await?;
+pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
+    let token = resource_token(context).await?;
     // Why the caller made this request, shown next to it in Activity. Always
     // percent-decoded, so clients that cannot send non-ASCII header bytes can
     // send any language. Validated before trimming, so an encoded line break
     // or NUL at either end is refused rather than dropped.
-    let raw = ctx.request.header_line_or("x-appwrite-reason", "");
+    let raw = context.request.header_line_or("x-appwrite-reason", "");
     let reason = php_std::encoding::rawurldecode(raw.as_bytes());
     if !reason_valid(&reason) {
         return Err(Error::with_message(
@@ -74,32 +74,32 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
     }
     // Download, view and preview read the token after this hook. A cache
     // miss returns before the action, so keep it on the context either way.
-    ctx.resource_token = token.clone();
-    if !ctx.route.labels.cache || ctx.state.is_shadow() {
+    context.resource_token = token.clone();
+    if !context.route.labels.cache || context.state.is_shadow() {
         return Ok(());
     }
-    let roles = ctx.roles.clone();
+    let roles = context.roles.clone();
     let key_user = roles::is_key(&roles);
     let privileged = roles::is_privileged(&roles);
-    let preview = ctx.route.path == PREVIEW;
+    let preview = context.route.path == PREVIEW;
     // `$plan['imageTransformations'] === -1`.
-    let disabled = ctx.state.hooks.plan(ctx).is_some_and(|plan| {
+    let disabled = context.state.hooks.plan(context).is_some_and(|plan| {
         plan.get("imageTransformations").and_then(Value::as_i64) == Some(-1)
             && plan.get("imageTransformations").is_some_and(Value::is_i64)
     }) && !privileged;
 
     // `auto` params resolved from the Accept header: the response varies by Accept.
-    let negotiated = ctx.negotiated_params();
+    let negotiated = context.negotiated_params();
     let key = cache_write::identifier(
-        ctx.request.uri(),
-        &cache_write::keyed(ctx.request.params(), &negotiated),
-        ctx.route.labels.cache_params,
-        ctx.request.header_or_empty("x-appwrite-project"),
+        context.request.uri(),
+        &cache_write::keyed(context.request.params(), &negotiated),
+        context.route.labels.cache_params,
+        context.request.header_or_empty("x-appwrite-project"),
     );
-    let db = ctx.db()?;
+    let db = context.db()?;
     let authorization = db.authorization();
     let log = authorization.skip(db.get_document("cache", &key, Vec::new(), false)).await?;
-    let root = ctx.state.config.storage_cache.join(format!("app-{}", ctx.project.id));
+    let root = context.state.config.storage_cache.join(format!("app-{}", context.project.id));
     let cache = utopia_cache::Cache::new(utopia_cache::Filesystem::new(root));
     let data = cache
         .load(&key, CACHE_TTL, "")
@@ -110,14 +110,14 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
         Some(php_std::Value::Str(s)) if !s.as_bytes().is_empty() && s.as_bytes() != b"0" => Some(s.as_bytes().to_vec()),
         _ => None,
     };
-    let miss = |ctx: &mut Context| {
-        ctx.response_headers.push(("cache-control", "no-cache, no-store, must-revalidate".to_owned()));
-        ctx.response_headers.push(("pragma", "no-cache".to_owned()));
-        ctx.response_headers.push(("expires", "0".to_owned()));
-        ctx.response_headers.push(("x-appwrite-cache", "miss".to_owned()));
+    let miss = |context: &mut Context| {
+        context.response_headers.push(("cache-control", "no-cache, no-store, must-revalidate".to_owned()));
+        context.response_headers.push(("pragma", "no-cache".to_owned()));
+        context.response_headers.push(("expires", "0".to_owned()));
+        context.response_headers.push(("x-appwrite-cache", "miss".to_owned()));
     };
     let (Some(data), false) = (data, log.is_empty()) else {
-        miss(ctx);
+        miss(context);
         return Ok(());
     };
 
@@ -137,7 +137,7 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
         }
         let file_security = bucket.boolean("fileSecurity").unwrap_or(false);
         let read = bucket.permissions_by_type("read").unwrap_or_default();
-        let valid = ctx.authorization.is_valid(&Input::new(PermissionType::Read, read));
+        let valid = context.authorization.is_valid(&Input::new(PermissionType::Read, read));
         if !file_security && !valid && !is_token {
             return Err(Error::new(ErrorType::UserUnauthorized));
         }
@@ -161,7 +161,7 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
         if log.created_at().unwrap_or("") < file.created_at().unwrap_or("") {
             authorization.skip(db.delete_document("cache", log.id())).await?;
             cache.purge(&key, "").await.map_err(|e| Error::with_message(ErrorType::GeneralUnknown, e.to_string()))?;
-            miss(ctx);
+            miss(context);
             return Ok(());
         }
         // A console user's view does not count as a transformation.
@@ -200,12 +200,12 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
         if !negotiated.is_empty() {
             response.add("vary", "Accept");
         }
-        ctx.send(response);
+        context.send(response);
     } else {
-        ctx.response_headers.push(("cache-control", cache_control));
-        ctx.response_headers.push(("x-appwrite-cache", "hit".to_owned()));
+        context.response_headers.push(("cache-control", cache_control));
+        context.response_headers.push(("x-appwrite-cache", "hit".to_owned()));
         if !negotiated.is_empty() {
-            ctx.response_headers.push(("vary", "Accept".to_owned()));
+            context.response_headers.push(("vary", "Accept".to_owned()));
         }
     }
     Ok(())

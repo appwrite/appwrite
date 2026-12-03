@@ -18,45 +18,45 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base;
 
-async fn respond(ctx: &mut Context, user: &User) -> Result<Response> {
-    ctx.event_param("userId", user.id.clone());
-    Ok(ctx.ok(&UserModel { user, render: ctx.render() }))
+async fn respond(context: &mut Context, user: &User) -> Result<Response> {
+    context.event_param("userId", user.id.clone());
+    Ok(context.ok(&UserModel { user, render: context.render() }))
 }
 
 /// `getDocument('users', $userId)` then `updateDocument` with one attribute.
-async fn update_one(ctx: &mut Context, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
-    let user = base::user_or_404(ctx, user_id, &[]).await?;
+async fn update_one(context: &mut Context, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
+    let user = base::user_or_404(context, user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put(key, value);
-    let user = base::update_user(ctx, &user.id, updates, &[base::TARGETS]).await?;
-    respond(ctx, &user).await
+    let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
+    respond(context, &user).await
 }
 
 /// `PATCH /v1/users/:userId/status`.
-pub async fn status(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let status = php::truthy(&ctx.required("status", &Boolean::LOOSE)?);
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
+pub async fn status(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let status = php::truthy(&context.required("status", &Boolean::LOOSE)?);
+    let user = base::user_or_404(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put("status", DbValue::Bool(status));
-    let user = base::update_user(ctx, &user.id, updates, &[base::TARGETS]).await?;
+    let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
     // A blocked user can no longer be connected nor online.
     if !status {
-        ctx.mqtt_revoke(&user.id).await;
-        ctx.delete_presences(&user).await;
+        context.mqtt_revoke(&user.id).await;
+        context.delete_presences(&user).await;
     }
-    respond(ctx, &user).await
+    respond(context, &user).await
 }
 
 /// `PUT /v1/users/:userId/labels`.
-pub async fn labels(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
+pub async fn labels(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
     let mut allow: Vec<&'static str> = Vec::with_capacity(62);
     allow.extend(Text::NUMBERS);
     allow.extend(Text::ALPHABET_UPPER);
     allow.extend(Text::ALPHABET_LOWER);
     let validator = ArrayList::new(Text::new(36).with_allow_list(allow), 1000);
-    let value = ctx.required("labels", &validator)?;
+    let value = context.required("labels", &validator)?;
     let mut labels: Vec<String> = Vec::new();
     for v in php::array_values(&value) {
         let s = php::to_string(v).unwrap_or_default();
@@ -64,56 +64,57 @@ pub async fn labels(ctx: &mut Context) -> Result<Response> {
             labels.push(s);
         }
     }
-    update_one(ctx, &user_id, "labels", documents::strings(&labels)).await
+    update_one(context, &user_id, "labels", documents::strings(&labels)).await
 }
 
 /// `PATCH /v1/users/:userId/impersonator`.
-pub async fn impersonator(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let value = php::truthy(&ctx.required("impersonator", &Boolean::LOOSE)?);
-    update_one(ctx, &user_id, "impersonator", DbValue::Bool(value)).await
+pub async fn impersonator(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let value = php::truthy(&context.required("impersonator", &Boolean::LOOSE)?);
+    update_one(context, &user_id, "impersonator", DbValue::Bool(value)).await
 }
 
 /// `PATCH /v1/users/:userId/name`.
-pub async fn name(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let name = ctx.required_str("name", &Text::with_min(128, 0))?;
-    update_one(ctx, &user_id, "name", DbValue::from(name.as_str())).await
+pub async fn name(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let name = context.required_str("name", &Text::with_min(128, 0))?;
+    update_one(context, &user_id, "name", DbValue::from(name.as_str())).await
 }
 
 /// `PATCH /v1/users/:userId/verification`.
-pub async fn email_verification(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let value = php::truthy(&ctx.required("emailVerification", &Boolean::STRICT)?);
-    update_one(ctx, &user_id, "emailVerification", DbValue::Bool(value)).await
+pub async fn email_verification(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let value = php::truthy(&context.required("emailVerification", &Boolean::STRICT)?);
+    update_one(context, &user_id, "emailVerification", DbValue::Bool(value)).await
 }
 
 /// `PATCH /v1/users/:userId/verification/phone`.
-pub async fn phone_verification(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let value = php::truthy(&ctx.required("phoneVerification", &Boolean::STRICT)?);
-    update_one(ctx, &user_id, "phoneVerification", DbValue::Bool(value)).await
+pub async fn phone_verification(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let value = php::truthy(&context.required("phoneVerification", &Boolean::STRICT)?);
+    update_one(context, &user_id, "phoneVerification", DbValue::Bool(value)).await
 }
 
 /// `PATCH /v1/users/:userId/password`.
-pub async fn password(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let state = ctx.state.clone();
+pub async fn password(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let state = context.state.clone();
     let validator = AllOf::new(vec![
-        Box::new(PasswordStrength::from_policy(ctx.project.auth("passwordStrength"), true)) as Box<dyn Validator + '_>,
+        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), true))
+            as Box<dyn Validator + '_>,
         Box::new(PasswordDictionary {
             dictionary: &state.dictionary,
-            enabled: ctx.project.auth_bool("passwordDictionary", false),
+            enabled: context.project.auth_bool("passwordDictionary", false),
             allow_empty: true,
-            deny_list: ctx.project.auth_strings("passwordDictionaryDenyList"),
+            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
         }),
     ]);
-    let password = ctx.required_str("password", &validator)?;
+    let password = context.required_str("password", &validator)?;
     drop(validator);
 
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id, &[]).await?;
 
-    if ctx.project.auth_bool("personalDataCheck", false)
+    if context.project.auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             Some(&password),
             &user.id,
@@ -121,15 +122,16 @@ pub async fn password(ctx: &mut Context) -> Result<Response> {
             user.name.as_deref(),
             user.phone.as_deref(),
             false,
-            &ctx.project.auth_strings("personalDataDenyList"),
+            &context.project.auth_strings("personalDataDenyList"),
         )
     {
         return Err(Error::new(ErrorType::UserPasswordPersonalData));
     }
 
-    let policy = ctx.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
+    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
     let enabled = policy.get("enabled").map(php::truthy).unwrap_or(true);
-    let pwned = if password.is_empty() || !enabled { None } else { Some(ctx.state.pwned.is_pwned(&password).await?) };
+    let pwned =
+        if password.is_empty() || !enabled { None } else { Some(context.state.pwned.is_pwned(&password).await?) };
     if pwned == Some(true) && policy.get("users").map(php::truthy).unwrap_or(false) {
         return Err(Error::new(ErrorType::UserPasswordPwned));
     }
@@ -140,22 +142,22 @@ pub async fn password(ctx: &mut Context) -> Result<Response> {
         updates.put("password", DbValue::from(""));
         updates.put("passwordPwned", DbValue::Null);
         updates.put("passwordUpdate", datetime::value(&datetime::now()));
-        let user = base::update_password(ctx, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
-        if ctx.project.auth_bool("invalidateSessions", true) {
-            invalidate_sessions(ctx, &user).await?;
+        let user = base::update_password(context, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+        if context.project.auth_bool("invalidateSessions", true) {
+            invalidate_sessions(context, &user).await?;
         }
-        ctx.db()?.purge_cached_document("users", &user.id).await?;
-        ctx.event_param("userId", user.id.clone());
-        return Ok(ctx.ok(&UserModel { user: &user, render: ctx.render() }));
+        context.db()?.purge_cached_document("users", &user.id).await?;
+        context.event_param("userId", user.id.clone());
+        return Ok(context.ok(&UserModel { user: &user, render: context.render() }));
     }
 
-    let updated = finish_password(ctx, &user, password, pwned).await?;
-    respond(ctx, &updated).await
+    let updated = finish_password(context, &user, password, pwned).await?;
+    respond(context, &updated).await
 }
 
-async fn finish_password(ctx: &mut Context, user: &User, password: String, pwned: Option<bool>) -> Result<User> {
+async fn finish_password(context: &mut Context, user: &User, password: String, pwned: Option<bool>) -> Result<User> {
     if !password.is_empty() {
-        ctx.state.hooks.password_validator(ctx, &password, Some(user)).await?;
+        context.state.hooks.password_validator(context, &password, Some(user)).await?;
     }
     let new_hash = base::hash_password(password.clone()).await?;
     let proof = base::proof();
@@ -168,7 +170,7 @@ async fn finish_password(ctx: &mut Context, user: &User, password: String, pwned
     };
     let current = Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
 
-    let limit = ctx.project.auth_int("passwordHistory", 0);
+    let limit = context.project.auth_int("passwordHistory", 0);
     let mut history = user.password_history.clone();
     if limit > 0 {
         let candidate = password.clone();
@@ -201,20 +203,20 @@ async fn finish_password(ctx: &mut Context, user: &User, password: String, pwned
     updates.put("passwordUpdate", datetime::value(&datetime::now()));
     updates.put("hash", DbValue::from(proof.name()));
     updates.put("hashOptions", base::hash_options(proof.as_ref()));
-    let updated = base::update_password(ctx, user, updates, &[base::TARGETS, base::SESSIONS]).await?;
+    let updated = base::update_password(context, user, updates, &[base::TARGETS, base::SESSIONS]).await?;
 
-    if ctx.project.auth_bool("invalidateSessions", true) {
-        invalidate_sessions(ctx, &updated).await?;
+    if context.project.auth_bool("invalidateSessions", true) {
+        invalidate_sessions(context, &updated).await?;
     }
-    let db = ctx.db()?;
+    let db = context.db()?;
     db.purge_cached_document("users", &updated.id).await?;
-    ctx.mqtt_revoke(&updated.id).await;
+    context.mqtt_revoke(&updated.id).await;
     Ok(updated)
 }
 
 /// `User::invalidateAuthentication`: deletes sessions and challenges.
-async fn invalidate_sessions(ctx: &mut Context, user: &User) -> Result<()> {
-    let db = ctx.db()?;
+async fn invalidate_sessions(context: &mut Context, user: &User) -> Result<()> {
+    let db = context.db()?;
     for session in &user.sessions {
         db.delete_document("sessions", &session.id).await?;
     }
@@ -229,11 +231,11 @@ async fn invalidate_sessions(ctx: &mut Context, user: &User) -> Result<()> {
 }
 
 /// `PATCH /v1/users/:userId/email`.
-pub async fn email(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let email = ctx.required_str("email", &EmailValidator { allow_empty: true })?.to_lowercase();
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
-    let db = ctx.db()?;
+pub async fn email(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let email = context.required_str("email", &EmailValidator { allow_empty: true })?.to_lowercase();
+    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let db = context.db()?;
     if !email.is_empty() {
         if base::identity_email_taken(&db, &email, Some(user.sequence)).await? {
             return Err(Error::new(ErrorType::UserEmailAlreadyExists));
@@ -243,7 +245,7 @@ pub async fn email(ctx: &mut Context) -> Result<Response> {
         }
     }
     let meta = base::Metadata::of(Some(&email));
-    base::check_email_policy(ctx, &meta)?;
+    base::check_email_policy(context, &meta)?;
 
     let mut updates = Document::default();
     updates.put("email", DbValue::from(email.as_str()));
@@ -302,15 +304,15 @@ pub async fn email(ctx: &mut Context) -> Result<Response> {
         Err(e) => return Err(e.into()),
     };
     db.purge_cached_document("users", &updated.id).await?;
-    respond(ctx, &updated).await
+    respond(context, &updated).await
 }
 
 /// `PATCH /v1/users/:userId/phone`.
-pub async fn phone(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let number = ctx.required_str("number", &Phone { allow_empty: true })?;
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
-    let db = ctx.db()?;
+pub async fn phone(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let number = context.required_str("number", &Phone { allow_empty: true })?;
+    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let db = context.db()?;
     if !number.is_empty() && base::target_by_identifier(&db, &number).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
     }
@@ -371,7 +373,7 @@ pub async fn phone(ctx: &mut Context) -> Result<Response> {
         Err(e) => return Err(e.into()),
     };
     db.purge_cached_document("users", &updated.id).await?;
-    respond(ctx, &updated).await
+    respond(context, &updated).await
 }
 
 /// The stored phone of `number`: none when it is empty.

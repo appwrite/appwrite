@@ -22,8 +22,8 @@ pub(super) enum KeyOwner {
 /// before the action as in PHP: the update and its cache purges are done
 /// by the time the response is sent. Not in shadow mode: neither the
 /// update, its lock nor its purges.
-pub(super) async fn track_key_usage(ctx: &Context, owner: KeyOwner, key: crate::database::project::Key) {
-    if ctx.state.is_shadow() {
+pub(super) async fn track_key_usage(context: &Context, owner: KeyOwner, key: crate::database::project::Key) {
+    if context.state.is_shadow() {
         return;
     }
     const SERVERS: [&str; 13] = [
@@ -43,13 +43,13 @@ pub(super) async fn track_key_usage(ctx: &Context, owner: KeyOwner, key: crate::
     ];
     let now = datetime::now();
     let stale = key.accessed_at.map(|a| a < datetime::add_seconds(now, -86_400)).unwrap_or(true);
-    let sdk = ctx.request.header_or_empty("x-sdk-name").to_lowercase();
+    let sdk = context.request.header_or_empty("x-sdk-name").to_lowercase();
     let new_sdk = !sdk.is_empty() && SERVERS.contains(&sdk.as_str()) && !key.sdks.contains(&sdk);
     if !stale && !new_sdk {
         return;
     }
-    let state = ctx.state.clone();
-    let project = ctx.project.clone();
+    let state = context.state.clone();
+    let project = context.project.clone();
     let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
     let owner_sequence = match &owner {
         KeyOwner::Project => project.sequence.clone(),

@@ -19,21 +19,21 @@ struct Common {
     password: String,
 }
 
-fn common(ctx: &Context, password: &dyn Validator) -> Result<Common> {
+fn common(context: &Context, password: &dyn Validator) -> Result<Common> {
     Ok(Common {
-        user_id: ctx.required_str("userId", &CustomId)?,
-        email: ctx.required_str("email", &EmailValidator::default())?,
-        password: ctx.required_str("password", password)?,
+        user_id: context.required_str("userId", &CustomId)?,
+        email: context.required_str("email", &EmailValidator::default())?,
+        password: context.required_str("password", password)?,
     })
 }
 
-fn name(ctx: &Context) -> Result<Option<String>> {
-    ctx.optional_str("name", "", &Text::new(128))
+fn name(context: &Context) -> Result<Option<String>> {
+    context.optional_str("name", "", &Text::new(128))
 }
 
-async fn finish(ctx: &mut Context, c: Common, name: Option<String>, hash: Box<dyn Hash>) -> Result<Response> {
+async fn finish(context: &mut Context, c: Common, name: Option<String>, hash: Box<dyn Hash>) -> Result<Response> {
     let user = base::create_user(
-        ctx,
+        context,
         NewUser {
             hash,
             user_id: c.user_id,
@@ -45,7 +45,7 @@ async fn finish(ctx: &mut Context, c: Common, name: Option<String>, hash: Box<dy
         },
     )
     .await?;
-    Ok(ctx.created(&UserModel { user: &user, render: ctx.render() }))
+    Ok(context.created(&UserModel { user: &user, render: context.render() }))
 }
 
 /// Setter failures that PHP does not catch surface as 500 errors.
@@ -62,27 +62,27 @@ fn argument(e: utopia_auth::Error) -> Error {
     }
 }
 
-pub async fn argon2(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &hash::Argon2)?;
-    let n = name(ctx)?;
-    finish(ctx, c, n, Box::new(Argon2::new())).await
+pub async fn argon2(context: &mut Context) -> Result<Response> {
+    let c = common(context, &hash::Argon2)?;
+    let n = name(context)?;
+    finish(context, c, n, Box::new(Argon2::new())).await
 }
 
-pub async fn bcrypt(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &hash::Bcrypt)?;
-    let n = name(ctx)?;
-    finish(ctx, c, n, Box::new(Bcrypt::new())).await
+pub async fn bcrypt(context: &mut Context) -> Result<Response> {
+    let c = common(context, &hash::Bcrypt)?;
+    let n = name(context)?;
+    finish(context, c, n, Box::new(Bcrypt::new())).await
 }
 
-pub async fn md5(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &Password::default())?;
-    let n = name(ctx)?;
-    finish(ctx, c, n, Box::new(Md5::new())).await
+pub async fn md5(context: &mut Context) -> Result<Response> {
+    let c = common(context, &Password::default())?;
+    let n = name(context)?;
+    finish(context, c, n, Box::new(Md5::new())).await
 }
 
-pub async fn sha(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &Password::default())?;
-    let version = ctx.optional_str(
+pub async fn sha(context: &mut Context) -> Result<Response> {
+    let c = common(context, &Password::default())?;
+    let version = context.optional_str(
         "passwordVersion",
         "",
         &WhiteList::new(&[
@@ -99,28 +99,28 @@ pub async fn sha(ctx: &mut Context) -> Result<Response> {
             "sha3-512",
         ]),
     )?;
-    let n = name(ctx)?;
+    let n = name(context)?;
     let mut hash = Sha::new();
     if let Some(version) = version.as_deref().filter(|v| !v.is_empty()) {
         hash.set_version_name(version.as_bytes()).map_err(uncaught)?;
     }
-    finish(ctx, c, n, Box::new(hash)).await
+    finish(context, c, n, Box::new(hash)).await
 }
 
-pub async fn phpass(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &hash::PHPass)?;
-    let n = name(ctx)?;
-    finish(ctx, c, n, Box::new(PHPass::new())).await
+pub async fn phpass(context: &mut Context) -> Result<Response> {
+    let c = common(context, &hash::PHPass)?;
+    let n = name(context)?;
+    finish(context, c, n, Box::new(PHPass::new())).await
 }
 
-pub async fn scrypt(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &Password::default())?;
-    let salt = ctx.required_str("passwordSalt", &Text::new(128))?;
-    let cpu = ctx.required("passwordCpu", &Range::new(2, 65536))?;
-    let memory = ctx.required("passwordMemory", &Range::new(1, 16))?;
-    let parallel = ctx.required("passwordParallel", &Range::new(1, 4))?;
-    let length = ctx.required("passwordLength", &Range::new(16, 128))?;
-    let n = name(ctx)?;
+pub async fn scrypt(context: &mut Context) -> Result<Response> {
+    let c = common(context, &Password::default())?;
+    let salt = context.required_str("passwordSalt", &Text::new(128))?;
+    let cpu = context.required("passwordCpu", &Range::new(2, 65536))?;
+    let memory = context.required("passwordMemory", &Range::new(1, 16))?;
+    let parallel = context.required("passwordParallel", &Range::new(1, 4))?;
+    let length = context.required("passwordLength", &Range::new(16, 128))?;
+    let n = name(context)?;
     let as_int = |v: &serde_json::Value| Range::value(v).unwrap_or(0);
     let mut hash = Scrypt::new();
     hash.set_salt(salt.as_bytes())
@@ -129,19 +129,19 @@ pub async fn scrypt(ctx: &mut Context) -> Result<Response> {
         .and_then(|h| h.set_parallel_cost(as_int(&parallel)))
         .and_then(|h| h.set_length(as_int(&length)))
         .map_err(argument)?;
-    finish(ctx, c, n, Box::new(hash)).await
+    finish(context, c, n, Box::new(hash)).await
 }
 
-pub async fn scrypt_modified(ctx: &mut Context) -> Result<Response> {
-    let c = common(ctx, &Password::default())?;
-    let salt = ctx.required_str("passwordSalt", &Text::new(128))?;
-    let separator = ctx.required_str("passwordSaltSeparator", &Text::new(128))?;
-    let signer = ctx.required_str("passwordSignerKey", &Text::new(128))?;
-    let n = name(ctx)?;
+pub async fn scrypt_modified(context: &mut Context) -> Result<Response> {
+    let c = common(context, &Password::default())?;
+    let salt = context.required_str("passwordSalt", &Text::new(128))?;
+    let separator = context.required_str("passwordSaltSeparator", &Text::new(128))?;
+    let signer = context.required_str("passwordSignerKey", &Text::new(128))?;
+    let n = name(context)?;
     let mut hash = ScryptModified::new();
     hash.set_salt(salt.as_bytes())
         .and_then(|h| h.set_salt_separator(separator.as_bytes()))
         .and_then(|h| h.set_signer_key(signer.as_bytes()))
         .map_err(argument)?;
-    finish(ctx, c, n, Box::new(hash)).await
+    finish(context, c, n, Box::new(hash)).await
 }

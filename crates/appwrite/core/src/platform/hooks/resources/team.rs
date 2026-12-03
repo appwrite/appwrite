@@ -68,8 +68,11 @@ pub(in crate::platform) async fn team(
 
 /// The `$id` and `$sequence` of the `team` resource ([`team`]), `None` when
 /// it is empty.
-pub(in crate::platform) async fn load_team(platform_db: &Database, ctx: &Context) -> Result<Option<(String, String)>> {
-    let team = team(platform_db, &ctx.project, &ctx.route, &ctx.request, &ctx.path_params).await?;
+pub(in crate::platform) async fn load_team(
+    platform_db: &Database,
+    context: &Context,
+) -> Result<Option<(String, String)>> {
+    let team = team(platform_db, &context.project, &context.route, &context.request, &context.path_params).await?;
     if team.is_empty() {
         return Ok(None);
     }

@@ -11,7 +11,7 @@ use crate::platform::{BoxFuture, Group, Labels, Route};
 
 /// Fallback route for unmatched paths (`general.php` wildcard).
 pub(in crate::platform) fn wildcard_route() -> Route {
-    fn not_found(_ctx: &mut Context) -> BoxFuture<'_, Result<Response>> {
+    fn not_found(_context: &mut Context) -> BoxFuture<'_, Result<Response>> {
         Box::pin(async { Err(Error::new(ErrorType::GeneralRouteNotFound)) })
     }
     Route {

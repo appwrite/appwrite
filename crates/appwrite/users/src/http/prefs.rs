@@ -13,27 +13,27 @@ use appwrite_core::validators::uid;
 use crate::base;
 
 /// `GET /v1/users/:userId/prefs`.
-pub async fn get(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
-    Ok(ctx.ok(&prefs_value(&user.prefs)))
+pub async fn get(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let user = base::user_or_404(context, &user_id, &[]).await?;
+    Ok(context.ok(&prefs_value(&user.prefs)))
 }
 
 /// `PATCH /v1/users/:userId/prefs`.
-pub async fn update(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let prefs = ctx.required("prefs", &Assoc::default())?;
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
+pub async fn update(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let prefs = context.required("prefs", &Assoc::default())?;
+    let user = base::user_or_404(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     // The request model's value: the `json` filter encodes it as PHP does.
     updates.put("prefs", utopia_database::Value::from_json(&prefs));
-    let updated = base::update_user(ctx, &user.id, updates, &[base::TARGETS]).await?;
-    ctx.event_param("userId", updated.id.clone());
-    let payload = base::user_payload(ctx, &updated);
-    ctx.events.payload = Some(payload);
+    let updated = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
+    context.event_param("userId", updated.id.clone());
+    let payload = base::user_payload(context, &updated);
+    context.events.payload = Some(payload);
     let body = match prefs {
         Value::Object(m) if !m.is_empty() => Value::Object(m),
         _ => Value::Object(Map::new()),
     };
-    Ok(ctx.ok(&body))
+    Ok(context.ok(&body))
 }

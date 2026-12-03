@@ -268,8 +268,6 @@ impl Context {
         self.target_user.as_ref().or(self.user.as_ref())
     }
 
-    // ---- parameters -------------------------------------------------------
-
     /// Raw parameter: path params override request params.
     pub fn param(&self, key: &str) -> Option<&Value> {
         if let Some((_, v)) = self.path_params.iter().find(|(k, _)| *k == key) {
@@ -345,8 +343,6 @@ impl Context {
         let v = self.optional(key, Value::Bool(default), &utopia_validators::object::Boolean::LOOSE)?;
         Ok(php::truthy(&v))
     }
-
-    // ---- events -----------------------------------------------------------
 
     /// `$queueForEvents->setParam($key, $value)`.
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
@@ -473,8 +469,6 @@ impl Context {
     pub fn metric(&mut self, key: &str, value: i64) {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));
     }
-
-    // ---- responses --------------------------------------------------------
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {

@@ -322,7 +322,7 @@ async fn send(platform: &Platform, method: &str, target: &str, body: &str) -> (u
 
 async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [
         ("host", "localhost"),
         ("content-type", "application/json"),
@@ -557,7 +557,7 @@ impl utopia_database::hook::Lifecycle for Updates {
 }
 
 impl Hooks for Watching {
-    fn database(&self, _ctx: &Context, db: &Database) -> appwrite_core::Result<()> {
+    fn database(&self, _context: &Context, db: &Database) -> appwrite_core::Result<()> {
         db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(Updates(self.0.clone()))))
             .map(drop)
             .map_err(|e| appwrite_core::Error::internal(e.to_string()))

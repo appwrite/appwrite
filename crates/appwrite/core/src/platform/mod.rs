@@ -277,9 +277,9 @@ impl Route {
 macro_rules! action {
     ($f:path) => {{
         fn __action(
-            ctx: &mut $crate::platform::Context,
+            context: &mut $crate::platform::Context,
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
-            Box::pin($f(ctx))
+            Box::pin($f(context))
         }
         __action as $crate::platform::Action
     }};
@@ -343,14 +343,14 @@ pub trait Hooks: Send + Sync + 'static {
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
-    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
+    fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
     fn password_validator<'a>(
         &'a self,
-        _ctx: &'a Context,
+        _context: &'a Context,
         _password: &'a str,
         _user: Option<&'a User>,
     ) -> BoxFuture<'a, Result<()>> {
@@ -361,7 +361,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// rendered as the session document holds it (`null` when unset). Cloud renders
     /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
     /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
-    fn session_attributes(&self, _ctx: &Context) -> &'static [&'static str] {
+    fn session_attributes(&self, _context: &Context) -> &'static [&'static str] {
         &[]
     }
 
@@ -378,19 +378,19 @@ pub trait Hooks: Send + Sync + 'static {
     /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
     /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
-    fn credentials<'a>(&'a self, _ctx: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
+    fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
     /// Whether the `user` resource reads the session cookie (CE always does).
-    fn session_cookie(&self, _ctx: &Context) -> bool {
+    fn session_cookie(&self, _context: &Context) -> bool {
         true
     }
 
     /// Whether a bearer credential the edition resolved authenticates the request: any URL
     /// passes the origin check, and an origin no platform allows reads the response without
     /// credentials (Cloud's `originValidator` and `cors`).
-    fn bearer(&self, _ctx: &Context) -> bool {
+    fn bearer(&self, _context: &Context) -> bool {
         false
     }
 
@@ -400,14 +400,14 @@ pub trait Hooks: Send + Sync + 'static {
     }
 
     /// Runs after authentication, before the action.
-    fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn init<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
     /// Runs on the request's project database when it is first opened, after CE's listeners:
     /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
     /// Not called for the console, whose database is the platform's.
-    fn database(&self, _ctx: &Context, _db: &Database) -> Result<()> {
+    fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
         Ok(())
     }
 
