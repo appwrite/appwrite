@@ -48,6 +48,12 @@ If you want to generate a certificate for a specific domain, pass it as a parame
 docker compose exec appwrite ssl domain="api.myapp.com"
 ```
 
+# Custom domains used by another project {% #domain-used-by-another-project %}
+
+A custom domain gets a certificate once it is verified.
+
+{% partial file="contested-domain.md" /%}
+
 # Development and localhost {% #development-and-localhost %}
 
 You can't issue a [signed certificate for localhost](https://letsencrypt.org/docs/certificates-for-localhost/). This is because nobody uniquely owns that hostname and not an Appwrite specific limitation, just the way the internet works. By default, Appwrite will issue a self-signed certificate that is good enough for development.
