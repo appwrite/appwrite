@@ -369,9 +369,6 @@ impl Context {
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
-        if self.state.refuse_in_shadow(crate::shadow::Blocked::Publish, "realtime") {
-            return;
-        }
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
@@ -609,9 +606,6 @@ fn request_hostname(request: &Request, trusted_proxies: &[String]) -> String {
 
 /// `$mqtt->revoke($projectId, $userId)`, for hooks without a [`Context`].
 pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) {
-    if state.refuse_in_shadow(crate::shadow::Blocked::Publish, "mqtt") {
-        return;
-    }
     let message = php_std::json::to_string(
         &serde_json::json!({
             "action": "revoke",

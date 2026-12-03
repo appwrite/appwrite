@@ -206,8 +206,12 @@ impl State {
     }
 
     /// `PUBLISH <channel> <message>` on the pub/sub connection; nothing
-    /// with a `none://` one (PHP's `PubSub\Adapter\None`).
+    /// with a `none://` one (PHP's `PubSub\Adapter\None`), and nothing but
+    /// a counted refusal in shadow mode.
     pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        if self.refuse_in_shadow(Blocked::Publish, channel) {
+            return Ok(());
+        }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
