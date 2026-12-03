@@ -524,9 +524,13 @@ fn connection_message(e: &tokio_postgres::Error) -> String {
     }
 }
 
-/// The error of a failed statement: the server's SQLSTATE and its message
-/// (`ERROR:  ...`, then its `DETAIL:` and `HINT:` lines); a closed
-/// connection is `08006`.
+/// libpq's `PGRES_FATAL_ERROR`, the result status pdo_pgsql reports as the
+/// driver code (`errorInfo[1]`) of a failed statement.
+const FATAL_ERROR: i64 = 7;
+
+/// The error of a failed statement: the server's SQLSTATE, the driver code
+/// [`FATAL_ERROR`] and its message (`ERROR:  ...`, then its `DETAIL:` and
+/// `HINT:` lines); a closed connection is `08006`.
 fn error_of(e: &tokio_postgres::Error) -> Error {
     if let Some(db) = e.as_db_error() {
         let mut message = format!("{}:  {}", db.severity(), db.message());
@@ -538,12 +542,12 @@ fn error_of(e: &tokio_postgres::Error) -> Error {
             message.push_str("\nHINT:  ");
             message.push_str(hint);
         }
-        return error(db.code().code(), None, &message);
+        return error(db.code().code(), Some(FATAL_ERROR), &message);
     }
     if e.is_closed() || std::error::Error::source(e).is_some_and(|s| s.is::<std::io::Error>()) {
         return error("08006", None, "server closed the connection unexpectedly");
     }
-    error("HY000", None, &e.to_string())
+    error("HY000", Some(FATAL_ERROR), &e.to_string())
 }
 
 #[cfg(test)]
