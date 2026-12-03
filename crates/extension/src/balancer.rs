@@ -16,7 +16,7 @@ use ext_php_rs::ffi::{
 use ext_php_rs::flags::{ClassFlags, DataType, MethodFlags};
 use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
-use utopia_balancer::{Algorithm, First, Last, RoundRobin};
+use utopia_balancer::{Algorithm, First, Last, Random, RoundRobin, Source};
 
 use crate::classes::engine::{self, Callee, Declared, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING};
 use crate::classes::engine::{Property, PropertyType};
@@ -1187,6 +1187,16 @@ extern "C" fn random_run(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
+/// PHP's default engine, which `mt_srand()` seeds and `array_rand()` draws from.
+struct PhpEngine;
+
+impl Source for PhpEngine {
+    fn range(&mut self, min: i64, max: i64) -> i64 {
+        // SAFETY: a draw from the request's engine, on its thread.
+        unsafe { php_mt_rand_range(min, max) }
+    }
+}
+
 /// `$options[\array_rand($options)] ?? null` on PHP's default engine.
 fn random_pick(options: &Zval) -> Option<Zval> {
     let ht = table(options);
@@ -1197,8 +1207,9 @@ fn random_pick(options: &Zval) -> Option<Zval> {
         return None;
     }
     if packed && used == count {
-        // SAFETY: a list without holes, where `array_rand()` draws one index from the same engine.
-        let index = unsafe { php_mt_rand_range(0, i64::from(count) - 1) };
+        // A list without holes, where `array_rand()` draws one index from the same engine.
+        let index = PhpEngine.range(0, i64::from(count) - 1);
+        // SAFETY: a position within the list.
         let value = unsafe { &*(*ht).__bindgen_anon_1.arPacked.add(index as usize).cast::<Zval>() };
         return Some(copy(value));
     }
@@ -1256,37 +1267,19 @@ extern "C" fn round_robin_set_index(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-/// `$this->index++` then the option there, else the first and index 0; a kept list goes through the crate.
-fn round_robin(
-    this: &mut ZendObject,
-    list: Option<&[&Zval]>,
-    at: impl Fn(i64) -> Option<*mut zval>,
-) -> Option<Option<*mut zval>> {
+/// `$this->index++` then the option at that key, else the one at key 0 and index 0: the crate's rotation by key.
+fn round_robin(this: &mut ZendObject, at: impl Fn(i64) -> Option<*mut zval>) -> Option<Option<*mut zval>> {
     let index = get(this, ROUND_ROBIN, &INDEX, "index")?.long().unwrap_or_default();
     let mut rotation = RoundRobin::new(index);
-    if let Some(list) = list {
-        let picked = match rotation.pick(list) {
-            Ok(picked) => picked,
-            Err(error) => {
-                throw_new(ce::type_error(), &error.to_string());
-                return None;
-            }
-        };
-        set(this, ROUND_ROBIN, &INDEX, "index", long(rotation.index()));
-        return Some(picked.and_then(|i| at(i as i64)));
-    }
-    let Some(next) = index.checked_add(1) else {
-        let error = Algorithm::<Zval>::pick(&mut rotation, &[]).expect_err("an index at its maximum cannot move");
-        throw_new(ce::type_error(), &error.to_string());
-        return None;
+    let picked = match rotation.pick_key(|key| at(key).is_some()) {
+        Ok(picked) => picked,
+        Err(error) => {
+            throw_new(ce::type_error(), &error.to_string());
+            return None;
+        }
     };
-    set(this, ROUND_ROBIN, &INDEX, "index", long(next));
-    if let Some(option) = at(next) {
-        return Some(Some(option));
-    }
-    let first = at(0);
-    set(this, ROUND_ROBIN, &INDEX, "index", long(0));
-    Some(first)
+    set(this, ROUND_ROBIN, &INDEX, "index", long(rotation.index()));
+    Some(picked.and_then(at))
 }
 
 extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
@@ -1297,7 +1290,7 @@ extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
         // SAFETY: a live table, read for the indexes `run()` looks up.
         let at = |i: i64| unsafe { zend_hash_index_find(ht, i as u64) }.cast::<zval>();
         let at = |i: i64| Some(at(i)).filter(|found| !found.is_null());
-        let Some(picked) = round_robin(this, None, at) else { return };
+        let Some(picked) = round_robin(this, at) else { return };
         // SAFETY: an element of the argument's table.
         returns(ROUND_ROBIN, picked.map(|found| unsafe { &*found.cast::<Zval>() }), retval);
     });
@@ -1633,8 +1626,7 @@ fn run_fast(this: &mut ZendObject, retval: &mut Zval) -> bool {
     } else if std::ptr::eq(ce, class(LAST)) {
         (LAST, Last.pick(units).ok().flatten())
     } else if std::ptr::eq(ce, class(RANDOM)) {
-        // SAFETY: one index of the list, drawn as `array_rand()` draws it on PHP's default engine.
-        (RANDOM, Some(unsafe { php_mt_rand_range(0, count as i64 - 1) } as usize))
+        (RANDOM, Random::with_source(PhpEngine).pick(units).ok().flatten())
     } else if std::ptr::eq(ce, class(ROUND_ROBIN)) {
         let Some(index) = engine::private_slot(object, &INDEX) else { return false };
         if type_of(index) != IS_LONG {
@@ -1676,12 +1668,11 @@ fn run(ex: &mut ExecuteData, this: &mut ZendObject) -> Option<Zval> {
     } else if runs(algo_ce, LAST) {
         (LAST, Last.pick(refs).ok().flatten())
     } else if runs(algo_ce, RANDOM) {
-        // SAFETY: one index of the list `array_rand()` would draw from, on PHP's default engine.
-        (RANDOM, Some(unsafe { php_mt_rand_range(0, refs.len() as i64 - 1) } as usize))
+        (RANDOM, Random::with_source(PhpEngine).pick(refs).ok().flatten())
     } else if runs(algo_ce, ROUND_ROBIN) {
         // SAFETY: the algorithm object, alive while `algo` holds it.
         let rotation = unsafe { &mut *algo.value.obj.cast::<ZendObject>() };
-        let picked = round_robin(rotation, Some(refs), |i| Some(kept.as_slice()[i as usize]))?;
+        let picked = round_robin(rotation, |i| usize::try_from(i).ok().and_then(|i| kept.as_slice().get(i).copied()))?;
         let mut result = Zval::new();
         // SAFETY: a slot of the held options array.
         let value = picked.map(|slot| unsafe { &*slot.cast::<Zval>() });
