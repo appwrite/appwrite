@@ -512,6 +512,44 @@ final class RuleOwnershipTest extends TestCase
         $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty());
     }
 
+    /**
+     * Appwrite's rules belong to the console project, which is never stored in the projects
+     * collection, so a claim must not read the rule as orphaned, with or without a proof.
+     */
+    #[DataProvider('consoleClaims')]
+    public function testClaimOnAConsoleRuleIsRefusedAsExisting(bool $proven): void
+    {
+        if ($proven) {
+            ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        }
+
+        $held = $this->store->put('rules', new Document([
+            '$id' => 'consoleRule',
+            'domain' => self::DOMAIN,
+            'projectId' => 'console',
+            'projectInternalId' => '',
+            'type' => 'api',
+            'status' => RULE_STATUS_VERIFIED,
+            'owner' => '',
+            'certificateId' => 'consoleCertificate',
+        ]));
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
+        $this->assertSame([], $this->store->deleted);
+        $this->assertFalse($this->store->get('rules', $held->getId())->isEmpty());
+    }
+
+    /**
+     * @return \Iterator<string, array{bool}>
+     */
+    public static function consoleClaims(): \Iterator
+    {
+        yield 'without ownership proof' => [false];
+        yield 'with ownership proof' => [true];
+    }
+
     private function action(): ExposedAction
     {
         return new ExposedAction(ZoneValidator::class);
