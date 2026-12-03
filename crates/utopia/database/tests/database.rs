@@ -1,5 +1,5 @@
 //! Behaviour of the `Database` facade, the same cases on every adapter: a
-//! schema, document reads and writes, queries, permissions and tenancy as a
+//! schema, document reads and writes, queries, permissions, dates and tenancy as a
 //! caller sees them, whatever stores the documents.
 
 #![cfg(all(feature = "memory", feature = "sqlite"))]
@@ -13,6 +13,7 @@ use utopia_database::adapter::memory::Memory;
 use utopia_database::adapter::sql::driver::Config;
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::database::Hook;
+use utopia_database::datetime::Timestamp;
 use utopia_database::hook::{Permissions, Tenancy};
 use utopia_database::{Adapter, Attribute, Authorization, Collection, Database, Document, Index, Kind, PermissionType};
 use utopia_database::{Array, Query, Value};
@@ -178,6 +179,42 @@ async fn permissions(adapter: Arc<dyn Adapter>) {
     assert_eq!(denied.kind(), Kind::Authorization);
 }
 
+async fn dates(adapter: Arc<dyn Adapter>) {
+    let database = open(adapter, unchecked(), None).await;
+    database.create(None).await.unwrap();
+    let attributes = vec![Attribute::datetime("published").required(false)];
+    let collection = Collection::create("editions", "Editions", attributes, vec![], None, true, Array::new()).unwrap();
+    database.create_collection(collection).await.unwrap();
+
+    let first = Timestamp::parse("2024-01-02T05:04:05.678+02:00").unwrap();
+    let later = first.add_seconds(86_400);
+    for (id, at) in [("later", later), ("first", first)] {
+        let mut edition = doc(json!({"$id": id, "$permissions": ["read(\"any\")"]}));
+        edition.put("published", at.into());
+        database.create_document("editions", edition).await.unwrap();
+    }
+
+    let read = database.get_document("editions", "first", vec![], false).await.unwrap();
+    assert_eq!(read.get("published"), Some(&Value::from("2024-01-02T03:04:05.678+00:00")));
+    assert_eq!(Timestamp::of(read.get("published")), Some(first));
+    let created = Timestamp::of(read.get("$createdAt")).unwrap();
+    assert!(created > later && created <= Timestamp::now());
+
+    let found = database
+        .find(
+            "editions",
+            vec![Query::greater_than("published", first.format()), Query::order_asc("published", None)],
+            PermissionType::Read,
+        )
+        .await
+        .unwrap();
+    assert_eq!(ids(&found), ["later"]);
+    let found =
+        database.find("editions", vec![Query::order_asc("published", None)], PermissionType::Read).await.unwrap();
+    let dates: Vec<Option<Timestamp>> = found.iter().map(|edition| Timestamp::of(edition.get("published"))).collect();
+    assert_eq!(dates, [Some(first), Some(later)]);
+}
+
 async fn tenants(adapter: Arc<dyn Adapter>) {
     let database = open(adapter, unchecked(), Some(1)).await;
     database.create(None).await.unwrap();
@@ -220,6 +257,11 @@ macro_rules! suite {
             #[utopia_async::test]
             async fn permissions() {
                 super::permissions($adapter).await;
+            }
+
+            #[utopia_async::test]
+            async fn dates() {
+                super::dates($adapter).await;
             }
 
             #[utopia_async::test]

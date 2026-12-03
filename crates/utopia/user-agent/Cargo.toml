@@ -11,7 +11,7 @@ publish.workspace = true
 [dependencies]
 aho-corasick.workspace = true
 memchr.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["pcre"] }
 
 [package.metadata.utopia]
 category = "utilities"

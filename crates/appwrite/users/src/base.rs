@@ -7,6 +7,7 @@ use utopia_auth::hashes::{Argon2, Sha};
 use utopia_database::Permission;
 use utopia_database::Role;
 use utopia_database::database::Callback;
+use utopia_database::datetime::Timestamp;
 use utopia_database::validator::query::cursor::Cursor as CursorValidator;
 use utopia_database::value::{from_plain, list, to_text};
 use utopia_database::{Database, Document, Kind, Query, Value};
@@ -15,7 +16,6 @@ use utopia_query::Method;
 
 use appwrite_core::database::documents::{self, Attributes, Target, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::datetime;
 use appwrite_core::platform::Context;
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
@@ -285,10 +285,10 @@ pub fn owner_permissions(user_id: &str) -> Value {
 pub fn new_target(user: &User, provider_type: &str, identifier: &str) -> Document {
     let mut target = Document::default();
     target.put("$permissions", owner_permissions(&user.id));
-    target.put("userId", Value::from(user.id.as_str()));
+    target.put("userId", user.id.as_str().into());
     target.put("userInternalId", documents::internal_id(user.sequence));
-    target.put("providerType", Value::from(provider_type));
-    target.put("identifier", Value::from(identifier));
+    target.put("providerType", provider_type.into());
+    target.put("identifier", identifier.into());
     target
 }
 
@@ -382,7 +382,7 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
         None => (None, proof()),
     };
 
-    let now = datetime::value(&datetime::now());
+    let now = Value::from(Timestamp::now());
     let history: Vec<String> = match (&hashed, history_limit) {
         (Some(h), limit) if limit != 0 => vec![h.clone()],
         _ => Vec::new(),
@@ -410,16 +410,16 @@ pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> 
     user.put("password", text(hashed.as_deref()));
     user.put("passwordHistory", documents::strings(&history));
     user.put("passwordUpdate", if hashed.is_some() { now.clone() } else { Value::Null });
-    user.put("hash", Value::from(hash.name()));
+    user.put("hash", hash.name().into());
     user.put("hashOptions", hash_options(hash.as_ref()));
     user.put("registration", now);
     user.put("reset", Value::Bool(false));
-    user.put("name", Value::from(name.as_str()));
+    user.put("name", name.as_str().into());
     user.put("prefs", Value::Object(Default::default()));
     user.put("sessions", Value::Null);
     user.put("tokens", Value::Null);
     user.put("memberships", Value::Null);
-    user.put("search", Value::from(search.as_str()));
+    user.put("search", search.as_str().into());
     meta.apply(&mut user);
     user.put("passwordPwned", input.password_pwned.map(Value::Bool).unwrap_or(Value::Null));
 

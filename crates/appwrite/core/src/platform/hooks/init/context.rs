@@ -6,17 +6,18 @@
 
 use http::StatusCode;
 use serde_json::Value;
+use utopia_database::datetime::Timestamp;
 use utopia_database::validator::authorization::Input;
 use utopia_database::{Document, PermissionType};
 use utopia_http::Response;
 
+use crate::Result;
 use crate::auth::roles;
 use crate::database::documents::Attributes;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::hooks::resources::resource_token::resource_token;
 use crate::platform::hooks::shutdown::cache_write;
-use crate::{Result, datetime};
 
 /// `APP_LIMIT_AUDIT_REASON_LENGTH`.
 const REASON_LENGTH: usize = 256;
@@ -166,12 +167,11 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         }
         // A console user's view does not count as a transformation.
         if !privileged {
-            let now = datetime::now();
-            let stale =
-                file.datetime("transformedAt").is_none_or(|at| at < datetime::add_seconds(now, -PROJECT_ACCESS));
+            let now = Timestamp::now();
+            let stale = file.datetime("transformedAt").is_none_or(|at| at < now.add_seconds(-PROJECT_ACCESS));
             if stale {
                 let mut updates = Document::default();
-                updates.put("transformedAt", datetime::value(&now));
+                updates.put("transformedAt", now.into());
                 let collection = format!("bucket_{}", file.string_or_empty("bucketInternalId"));
                 authorization.skip(db.update_document(&collection, file.id(), updates)).await?;
             }
@@ -182,10 +182,10 @@ pub(in crate::platform) async fn context(context: &mut Context) -> Result<()> {
         }
     }
 
-    let now = datetime::now();
-    if log.datetime("accessedAt").is_none_or(|at| at < datetime::add_seconds(now, -CACHE_UPDATE)) {
+    let now = Timestamp::now();
+    if log.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-CACHE_UPDATE)) {
         let mut updates = Document::default();
-        updates.put("accessedAt", datetime::value(&now));
+        updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("cache", log.id(), updates)).await?;
         // Refreshes the file's time, which the TTL reads.
         let saved = cache.save(&key, &php_std::Value::Str(php_std::Str::from(data.clone())), "", 0).await;

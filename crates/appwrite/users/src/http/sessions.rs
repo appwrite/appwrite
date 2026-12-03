@@ -3,12 +3,12 @@
 use serde_json::{Map, Value, json};
 use utopia_database::Document;
 use utopia_database::Value as DbValue;
+use utopia_database::datetime::Timestamp;
 use utopia_http::Response;
 use utopia_validators::object::Range;
 
 use appwrite_core::auth::jwt;
 use appwrite_core::database::documents::{self, Session, Token, text};
-use appwrite_core::datetime;
 use appwrite_core::platform::Context;
 use appwrite_core::response::{JwtModel, SESSION_SENSITIVE, SessionListModel, SessionModel, TokenModel};
 use appwrite_core::validators::{CustomId, KeywordId, uid};
@@ -39,7 +39,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
     let user_agent = context.user_agent("UNKNOWN");
     let detected = appwrite_core::detector::detect(&user_agent);
     let duration = context.project.auth_int("duration", 31_536_000);
-    let expire = datetime::add_seconds(datetime::now(), duration);
+    let expire = Timestamp::now().add_seconds(duration);
     let country = context.geo().country_code(&context.client_ip()).await.to_lowercase();
     let mut session = Document::default();
     session.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
@@ -51,7 +51,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
     session.put("factors", documents::strings(&["server".to_owned()]));
     session.put("ip", DbValue::from(context.client_ip().as_str()));
     session.put("countryCode", DbValue::from(country.as_str()));
-    session.put("expire", datetime::value(&expire));
+    session.put("expire", expire.into());
     session.put("osCode", DbValue::from(detected.os_code.as_str()));
     session.put("osName", DbValue::from(detected.os_name.as_str()));
     session.put("osVersion", DbValue::from(detected.os_version.as_str()));
@@ -170,7 +170,7 @@ pub async fn token(context: &mut Context) -> Result<Response> {
     let user = base::user_or_404(context, &user_id, &[]).await?;
 
     let secret = utopia_auth::proofs::Token::new(length as i64).map_err(|e| Error::internal(e.to_string()))?.token();
-    let expire_at = datetime::add_seconds(datetime::now(), expire);
+    let expire_at = Timestamp::now().add_seconds(expire);
     let mut token = Document::default();
     token.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
     token.put("userId", DbValue::from(user.id.as_str()));
@@ -178,7 +178,7 @@ pub async fn token(context: &mut Context) -> Result<Response> {
     // `TOKEN_TYPE_GENERIC`.
     token.put("type", DbValue::Int(8));
     token.put("secret", DbValue::from(base::token_hash(&secret)?.as_str()));
-    token.put("expire", datetime::value(&expire_at));
+    token.put("expire", expire_at.into());
     token.put("userAgent", DbValue::from(context.user_agent("UNKNOWN").as_str()));
     token.put("ip", DbValue::from(context.client_ip().as_str()));
     let db = context.db()?;

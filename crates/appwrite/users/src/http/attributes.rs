@@ -3,6 +3,7 @@
 use php_std::value as php;
 use serde_json::Value;
 use utopia_auth::proofs::Password;
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Kind, Query, Value as DbValue};
 use utopia_emails::EmailValidator;
 use utopia_http::Response;
@@ -10,7 +11,6 @@ use utopia_validators::object::{AllOf, ArrayList, Boolean, Text, Validator};
 
 use appwrite_core::database::documents::{self, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::datetime;
 use appwrite_core::platform::Context;
 use appwrite_core::response::UserModel;
 use appwrite_core::validators::{PasswordDictionary, PasswordStrength, Phone, uid};
@@ -141,7 +141,7 @@ pub async fn password(context: &mut Context) -> Result<Response> {
         let mut updates = Document::default();
         updates.put("password", DbValue::from(""));
         updates.put("passwordPwned", DbValue::Null);
-        updates.put("passwordUpdate", datetime::value(&datetime::now()));
+        updates.put("passwordUpdate", Timestamp::now().into());
         let user = base::update_password(context, &user, updates, &[base::TARGETS, base::SESSIONS]).await?;
         if context.project.auth_bool("invalidateSessions", true) {
             invalidate_sessions(context, &user).await?;
@@ -200,7 +200,7 @@ async fn finish_password(context: &mut Context, user: &User, password: String, p
     updates.put("password", DbValue::from(new_hash.as_str()));
     updates.put("passwordHistory", documents::strings(&history));
     updates.put("passwordPwned", pwned.map(DbValue::Bool).unwrap_or(DbValue::Null));
-    updates.put("passwordUpdate", datetime::value(&datetime::now()));
+    updates.put("passwordUpdate", Timestamp::now().into());
     updates.put("hash", DbValue::from(proof.name()));
     updates.put("hashOptions", base::hash_options(proof.as_ref()));
     let updated = base::update_password(context, user, updates, &[base::TARGETS, base::SESSIONS]).await?;

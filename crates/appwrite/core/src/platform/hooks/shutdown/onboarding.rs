@@ -5,11 +5,11 @@
 use php_std::json::Flags;
 use serde_json::{Map, Value};
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 
 use super::Job;
 use crate::auth::KeyType;
 use crate::database::{Databases, filters};
-use crate::datetime;
 use crate::platform::context::Mode;
 
 /// The onboarding stages (`app/config/onboarding.php`).
@@ -141,7 +141,7 @@ impl Job {
             }
             None => "guest",
         };
-        let at = datetime::format_db(&datetime::now());
+        let at = Timestamp::now().format();
         for method in methods {
             let mut row = Map::new();
             row.insert("status".into(), Value::String("completed".into()));

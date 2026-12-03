@@ -4,14 +4,15 @@
 //! account API key's user.
 
 use serde_json::Value;
+use utopia_database::datetime::Timestamp;
 
+use crate::Result;
 use crate::auth;
 use crate::database::project;
 use crate::database::{Project, documents};
 use crate::error::{Error, ErrorType};
 use crate::platform::Credential;
 use crate::platform::context::{Context, Mode, Store};
-use crate::{Result, datetime};
 
 /// The `user` resource for the `api` group's init hooks.
 pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<()> {
@@ -162,7 +163,7 @@ async fn account_key_user(context: &mut Context) -> Result<()> {
     let Some(stored) = keys.iter().find(|k| k.secret == key) else {
         return Ok(());
     };
-    if stored.expire.is_some_and(|e| e < datetime::now()) {
+    if stored.expire.is_some_and(|e| e < Timestamp::now()) {
         return Err(Error::new(ErrorType::AccountKeyExpired));
     }
     context.user = Some(user);
