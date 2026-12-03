@@ -11252,6 +11252,37 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_email_not_found', $response['body']['type']);
     }
 
+    public function testCreateEmailVerificationOTPNamesRequestingAgent(): void
+    {
+        $data = $this->createFreshAccountWithSession();
+        $session = $data['session'];
+        $email = $data['email'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_POST, '/account/verifications/email/otp', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'cookie' => 'a_session_' . $this->getProject()['$id'] . '=' . $session,
+        ]);
+
+        $this->assertEquals(201, $response['headers']['status-code']);
+
+        $lastEmail = $this->getLastEmailByAddress($email);
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
+
+        // The e2e client requests with a desktop Chrome on Windows user agent, so
+        // every part of the email's "requested using ..." sentence is known. A
+        // desktop carries no device brand, which must not read as UNKNOWN.
+        $content = $lastEmail['text'] . ($lastEmail['html'] ?? '');
+        $this->assertStringContainsString('Chrome', $content);
+        $this->assertStringContainsString('desktop', $content);
+        $this->assertStringContainsString('Windows', $content);
+        $this->assertStringNotContainsString('UNKNOWN', $content);
+    }
+
     public function testUpdateEmailVerificationOTP(): void
     {
         $projectId = $this->getProject()['$id'];

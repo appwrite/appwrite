@@ -248,10 +248,7 @@ class Create extends Action
 
                 $bodyTemplate = $templatesPath . '/' . $smtpBaseTemplate . '.tpl';
 
-                $detector = new Detector($request->getUserAgent('UNKNOWN'));
-                $agentOs = $detector->getOS();
-                $agentClient = $detector->getClient();
-                $agentDevice = $detector->getDevice();
+                $agent = new Detector($request->getUserAgent('UNKNOWN'))->getAgentNames();
 
                 $message = Template::fromFile($templatesPath . '/email-mfa-challenge.tpl');
                 $message
@@ -327,9 +324,9 @@ class Create extends Action
                     'user' => $user->getAttribute('name'),
                     'project' => $projectName,
                     'otp' => $code,
-                    'agentDevice' => $agentDevice['deviceBrand'] ?? 'UNKNOWN',
-                    'agentClient' => $agentClient['clientName'] ?? 'UNKNOWN',
-                    'agentOs' => $agentOs['osName'] ?? 'UNKNOWN',
+                    'agentDevice' => $agent['device'],
+                    'agentClient' => $agent['client'],
+                    'agentOs' => $agent['os'],
                 ];
 
                 if ($smtpBaseTemplate === APP_BRANDED_EMAIL_BASE_TEMPLATE) {
