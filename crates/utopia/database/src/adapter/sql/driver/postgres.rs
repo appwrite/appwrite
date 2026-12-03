@@ -29,6 +29,10 @@ use crate::value::{Str, Value};
 /// `42P18`: a parameter whose type the server could not determine.
 const INDETERMINATE_DATATYPE: &str = "42P18";
 
+/// The words of a statement that creates an extension.
+const CREATE: &[u8] = b"CREATE";
+const EXTENSION: &[u8] = b"EXTENSION";
+
 /// The extension types a row can hold (read by name in [`text`]), as the
 /// database names them.
 const EXTENSION_TYPES: &str =
@@ -40,9 +44,6 @@ pub(crate) struct Conn {
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
-    /// Whether a statement created an extension, whose types the client
-    /// has yet to learn.
-    extended: bool,
 }
 
 impl Conn {
@@ -70,7 +71,7 @@ impl Conn {
                 tracing::debug!("[Database] PostgreSQL connection ended: {e}");
             }
         });
-        let conn = Conn { client, transaction: false, extended: false };
+        let conn = Conn { client, transaction: false };
         conn.learn_types().await.map_err(|e| error_of(&e))?;
         Ok(conn)
     }
@@ -98,9 +99,10 @@ impl Conn {
         Ok(())
     }
 
-    /// Learns the types of an extension a statement created.
-    async fn learn_extension(&mut self) -> Result<()> {
-        if std::mem::take(&mut self.extended) {
+    /// Learns the types of an extension a statement (or any statement of a
+    /// script) created.
+    async fn learn_extension(&self, sql: &str) -> Result<()> {
+        if creates_extension(sql) {
             self.learn_types().await.map_err(|e| error_of(&e))?;
         }
         Ok(())
@@ -121,7 +123,6 @@ impl Conn {
             (first, second) if first == "ROLLBACK" && second != "TO" && second != "PREPARED" => {
                 self.transaction = false;
             }
-            (first, second) if first == "CREATE" && second == "EXTENSION" => self.extended = true,
             _ => {}
         }
     }
@@ -144,7 +145,7 @@ impl Conn {
         match result {
             Ok(rows) => {
                 self.track(sql);
-                self.learn_extension().await?;
+                self.learn_extension(sql).await?;
                 Ok(rows)
             }
             Err(e) => Err(error_of(&e)),
@@ -208,7 +209,7 @@ impl Conn {
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<u64> {
         let messages = self.client.simple_query(sql).await.map_err(|e| error_of(&e))?;
         self.track(sql);
-        self.learn_extension().await?;
+        self.learn_extension(sql).await?;
         Ok(messages
             .iter()
             .find_map(|m| match m {
@@ -228,6 +229,20 @@ impl Conn {
     pub(crate) async fn close(self) {
         drop(self.client);
     }
+}
+
+/// Whether a statement (or a statement of a script) is `CREATE EXTENSION`,
+/// in any case and spacing.
+fn creates_extension(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    (0..b.len())
+        .filter(|&i| b[i..].get(..EXTENSION.len()).is_some_and(|word| word.eq_ignore_ascii_case(EXTENSION)))
+        .any(|i| {
+            let before = b[..i].trim_ascii_end();
+            before.len() < i
+                && before.len() >= CREATE.len()
+                && before[before.len() - CREATE.len()..].eq_ignore_ascii_case(CREATE)
+        })
 }
 
 /// A value bound as text, for the server to read as the type it declares.
