@@ -283,50 +283,6 @@ impl Drop for Unfinished {
     }
 }
 
-/// Runs each request as its own task, so a request the client drops still runs to its end, as
-/// a Swoole worker finishes a request whose client left. A query cut off mid-statement would
-/// otherwise cost its pooled connection, and the connection's prepared statements with it.
-#[derive(Clone)]
-pub(super) struct DetachLayer;
-
-impl<S> Layer<S> for DetachLayer {
-    type Service = Detach<S>;
-
-    fn layer(&self, inner: S) -> Detach<S> {
-        Detach { inner }
-    }
-}
-
-#[derive(Clone)]
-pub(super) struct Detach<S> {
-    inner: S,
-}
-
-impl<S> Service<Request> for Detach<S>
-where
-    S: Service<Request, Response = Response, Error = Infallible>,
-    S::Future: Send + 'static,
-{
-    type Response = Response;
-    type Error = Infallible;
-    type Future = BoxFuture<'static, Result<Response, Infallible>>;
-
-    fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
-        self.inner.poll_ready(cx)
-    }
-
-    fn call(&mut self, request: Request) -> Self::Future {
-        let task = utopia_async::spawn(self.inner.call(request));
-        Box::pin(async move {
-            match task.await {
-                Ok(response) => response,
-                Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-                Err(e) => panic!("request task {} was cancelled", e.id()),
-            }
-        })
-    }
-}
-
 /// Keeps clients and proxies from caching an error: `Cache-Control`,
 /// `Expires` and `Pragma`, over any the response set.
 ///
@@ -421,37 +377,6 @@ mod tests {
         drop(future);
         assert_eq!(active(&telemetry), 0.0);
         assert!(telemetry.values(Kind::Histogram, "http.server.request.duration").is_none());
-    }
-
-    #[utopia_async::test]
-    async fn a_request_the_client_drops_still_runs_to_its_end() {
-        #[derive(Clone)]
-        struct Finishes(Arc<std::sync::atomic::AtomicBool>);
-
-        impl Service<Request> for Finishes {
-            type Response = Response;
-            type Error = Infallible;
-            type Future = BoxFuture<'static, Result<Response, Infallible>>;
-
-            fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
-                Poll::Ready(Ok(()))
-            }
-
-            fn call(&mut self, _request: Request) -> Self::Future {
-                let done = self.0.clone();
-                Box::pin(async move {
-                    utopia_async::sleep(Duration::from_millis(50)).await;
-                    done.store(true, std::sync::atomic::Ordering::SeqCst);
-                    Ok(Response::new())
-                })
-            }
-        }
-
-        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let mut service = DetachLayer.layer(Finishes(done.clone()));
-        drop(service.call(request()));
-        utopia_async::sleep(Duration::from_millis(200)).await;
-        assert!(done.load(std::sync::atomic::Ordering::SeqCst));
     }
 
     #[test]
