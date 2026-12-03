@@ -39,7 +39,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "description": "Appwrite Monitors alert your team when project usage crosses a threshold or an endpoint check fails, with escalations, acknowledgements, and project events.",
     "date": "2026-12-03",
     "lastUpdated": "2026-12-03",
-    "timeToRead": 6,
+    "timeToRead": 8,
     "author": "aditya-oberai",
     "category": "announcements",
     "featured": true,
