@@ -92,6 +92,7 @@ error_types! {
     UserRecoveryCodesAlreadyExists => ("user_recovery_codes_already_exists", 409, "The current user already generated recovery codes and they can only be read once for security reasons."),
     UserRecoveryCodesNotFound => ("user_recovery_codes_not_found", 404, "Recovery codes could not be found on the current user."),
     UserAuthenticatorNotFound => ("user_authenticator_not_found", 404, "Authenticator could not be found on the current user."),
+    UserAuthenticatorLastFactor => ("user_authenticator_last_factor", 400, "This authenticator is the last verified factor of a user with MFA enabled. Disable MFA before deleting it."),
     UserPasskeyNotFound => ("user_passkey_not_found", 404, "Passkey with the requested ID could not be found on the current user."),
     UserInvalidCredentials => ("user_invalid_credentials", 401, "Invalid credentials. Please check the email and password."),
     UserEmailNotFound => ("user_email_not_found", 400, "User email could not be found."),
