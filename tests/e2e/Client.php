@@ -117,6 +117,7 @@ class Client
         try {
             $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
         } catch (\Throwable $error) {
+            $responseHeaders['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $this->record($method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
             throw $error;
         }
@@ -186,6 +187,7 @@ class Client
         } while ($running && $status === CURLM_OK);
 
         $responses = [];
+        $failure = null;
         foreach ($handles as $index => $ch) {
             curl_multi_remove_handle($multi, $ch);
             [$method, $path, , $params] = $requests[$index];
@@ -193,12 +195,18 @@ class Client
             try {
                 $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], $body);
             } catch (\Throwable $error) {
+                $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $this->record($method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
-                throw $error;
+                $failure ??= $error;
+                continue;
             }
             $this->record($method, $path, $requests[$index][2], $params, $responses[$index]);
         }
         curl_multi_close($multi);
+
+        if ($failure !== null) {
+            throw $failure;
+        }
 
         return $responses;
     }
