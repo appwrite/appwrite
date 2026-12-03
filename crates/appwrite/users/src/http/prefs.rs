@@ -26,7 +26,8 @@ pub async fn update(context: &mut Context) -> Result<Response> {
     let user = base::user_or_404(context, &user_id).await?;
     let mut updates = Document::default();
     // The request model's value: the `json` filter encodes it as PHP does.
-    updates.put("prefs", utopia_database::Value::from_json(&prefs));
+    let stored = if prefs.as_object().is_some_and(Map::is_empty) { Value::Array(Vec::new()) } else { prefs.clone() };
+    updates.put("prefs", utopia_database::Value::from_json(&stored));
     let updated = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
     context.event_param("userId", updated.id.clone());
     let payload = base::user_payload(context, &updated);
