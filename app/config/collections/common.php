@@ -130,6 +130,8 @@ return [
             Attribute::string(key: 'identifier', size: 64),
             Attribute::string(key: 'name', size: 128),
             Attribute::datetime(key: 'accessedAt'),
+            // COSE algorithm of a passkey's key; null for passkeys registered before it was recorded (ES256 or RS256)
+            Attribute::integer(key: 'algorithm'),
         ],
         'indexes' => [
             Index::key(key: '_key_userInternalId', attributes: ['userInternalId'], lengths: [Database::LENGTH_KEY], orders: [OrderDirection::Asc]),

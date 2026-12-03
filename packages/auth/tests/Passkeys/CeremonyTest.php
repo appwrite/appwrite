@@ -6,6 +6,7 @@ namespace Utopia\Auth\Tests\Passkeys;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Utopia\Auth\Passkeys\Algorithm;
 use Utopia\Auth\Passkeys\Ceremony;
 use Utopia\Auth\Passkeys\Credential;
 use Utopia\Auth\Passkeys\Exception;
@@ -31,6 +32,10 @@ final class CeremonyTest extends TestCase
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'residentKey'));
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'userVerification'));
         $this->assertSame('none', Authenticator::string($options, 'attestation'));
+        $this->assertSame([['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -257]], $options['pubKeyCredParams']);
+
+        $ceremony = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
+        $this->assertSame([['type' => 'public-key', 'alg' => -257]], $ceremony->register('user@example.com', 'User')->options['pubKeyCredParams']);
     }
 
     public function testExistingPasskeysAreExcludedAndShareTheUserHandle(): void
@@ -62,6 +67,18 @@ final class CeremonyTest extends TestCase
 
         $signedIn = $this->signIn($authenticator, $registered);
         $this->assertSame($registered->identifier, $signedIn->identifier);
+        $this->assertSame(Algorithm::ES256, $registered->algorithm);
+        $this->assertSame(Algorithm::ES256, $signedIn->algorithm);
+
+        // Passkeys keep signing in after their algorithm stops being offered
+        $narrowed = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
+        $challenge = $narrowed->authenticate();
+        $this->assertSame($registered->identifier, $narrowed->verifyAuthentication($challenge->state, $authenticator->authenticate($challenge->options, self::ORIGIN), $signedIn->record)->identifier);
+
+        // but new passkeys must use an offered one
+        $offered = $narrowed->register('user@example.com', 'User');
+        $this->expectException(Exception::class);
+        $narrowed->verifyRegistration($offered->state, (new Authenticator())->register($offered->options, self::ORIGIN));
     }
 
     public function testIdentifyMatchesTheRegisteredPasskey(): void
@@ -80,7 +97,7 @@ final class CeremonyTest extends TestCase
         $stored = \json_decode(\json_encode($registered->record, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
         $this->assertIsArray($stored);
 
-        $this->assertSame($registered->identifier, $this->signIn($authenticator, new Credential($registered->identifier, $stored))->identifier);
+        $this->assertSame($registered->identifier, $this->signIn($authenticator, new Credential($registered->identifier, $stored, $registered->algorithm))->identifier);
     }
 
     public function testSyncedPasskeyAllowsNonIncreasingCounter(): void
