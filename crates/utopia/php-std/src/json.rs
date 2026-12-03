@@ -390,6 +390,12 @@ impl serde_json::ser::Formatter for Serde {
         self.encoder.double(value, self.flags);
         writer.write_all(&self.encoder.out)
     }
+
+    /// PHP has no `f32`: its shortest decimal, as a PHP float.
+    fn write_f32<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, value: f32) -> std::io::Result<()> {
+        let value = value.to_string().parse().unwrap_or(f64::from(value));
+        self.write_f64(writer, value)
+    }
 }
 
 /// Appends the bytes of `s` from `pos` that `php_json_escape_string` copies
@@ -1673,6 +1679,8 @@ mod tests {
             assert_eq!(to_string(&value, flags).unwrap(), enc(&value, flags), "{value}");
         }
         assert_eq!(to_string(&json!("a/\u{e9}"), Flags::NONE).unwrap(), "\"a\\/\\u00e9\"");
+        assert_eq!(to_string(&[1.0f32, 0.1, 1e15], Flags::NONE).unwrap(), "[1,0.1,1000000000000000]");
+        assert_eq!(to_string(&[1e15, 1e17, 1e-5, -0.0], Flags::NONE).unwrap(), "[1000000000000000,1.0e+17,1.0e-5,-0]");
     }
 
     #[test]
