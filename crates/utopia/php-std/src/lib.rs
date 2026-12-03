@@ -23,10 +23,12 @@
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
 
+#[cfg(feature = "hash")]
 mod argon2;
 pub mod csv;
 pub mod datetime;
 pub mod encoding;
+#[cfg(feature = "filter")]
 pub mod filter;
 pub mod format;
 pub mod glob;
@@ -36,6 +38,7 @@ pub mod mb;
 pub mod net;
 pub mod number;
 pub mod path;
+#[cfg(feature = "pcre")]
 pub mod pcre;
 pub mod random;
 pub mod serialize;
@@ -45,6 +48,7 @@ pub mod system;
 pub mod types;
 pub mod url;
 pub mod value;
+#[cfg(feature = "yaml")]
 pub mod yaml;
 
 pub use types::{Array, ArrayKey, EngineError, Extension, Never, Str, Value};
