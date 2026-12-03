@@ -3,6 +3,7 @@
 //! triggers `$queueForEvents`; hooks.json `events`).
 
 use bytes::Bytes;
+use php_std::json::Flags;
 use serde_json::Value;
 use serde_json::value::RawValue;
 use utopia_database::value::to_text;
@@ -56,7 +57,10 @@ impl Job {
                 let mut trimmed: serde_json::Map<String, Value> =
                     serde_json::from_slice(&self.payload).unwrap_or_default();
                 trimmed.retain(|k, _| !self.sensitive.contains(&k.as_str()) && !hidden.contains(&k.as_str()));
-                let bytes = Bytes::from(crate::json::to_vec(&Value::Object(trimmed)));
+                let bytes = Bytes::from(
+                    php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
+                        .unwrap_or_else(|_| b"{}".to_vec()),
+                );
                 self.realtime(events, user_id, &raw(&bytes)).await;
             }
         }

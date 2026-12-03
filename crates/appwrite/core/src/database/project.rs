@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use crate::datetime::DateTime as NaiveDateTime;
+use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
 use utopia_database::{Database, Document, PermissionType};
@@ -197,7 +198,8 @@ impl Project {
                         utopia_system::env_or("_APP_CONSOLE_GITLAB_ENDPOINT", "https://gitlab.com").into_owned(),
                     ),
                 );
-                secret = crate::json::to_string(&Value::Object(gitlab));
+                secret = php_std::json::to_string(&Value::Object(gitlab), Flags::UNESCAPED_UNICODE)
+                    .unwrap_or_else(|_| "{}".to_owned());
             }
             oauth.insert(format!("{provider}Enabled"), Value::Bool(true));
             oauth.insert(format!("{provider}Secret"), Value::String(secret));

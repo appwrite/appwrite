@@ -3,6 +3,7 @@
 //! Payloads are kept as pre-encoded JSON (`RawValue`) so the response body
 //! is reused verbatim instead of being re-serialised for every queue.
 
+use php_std::json::Flags;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
@@ -400,7 +401,7 @@ pub fn realtime_message(
         user_id,
         data: Data { events, channels: &target.channels, timestamp: datetime::format_tz(&datetime::now()), payload },
     };
-    crate::json::to_vec(&message)
+    php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 /// Deletes queue message (`Message\Delete::toArray`).

@@ -3,7 +3,7 @@
 //!
 //! | PHP | Rust |
 //! |---|---|
-//! | `json_encode($v, $flags, $depth)` | [`encode`] ([`Value`]) |
+//! | `json_encode($v, $flags, $depth)` | [`encode`] ([`Value`]), [`to_vec`] and [`to_string`] (`serde::Serialize`) |
 //! | `json_decode($s, $assoc, $depth, $flags)` | [`decode`] ([`Value`]), [`decode_value`] (`serde_json::Value`, `$assoc = true`) |
 //! | `json_validate($s, $depth, $flags)` | [`validate`] |
 //! | `json_last_error()`, `json_last_error_msg()` | [`ErrorCode::code`], [`ErrorCode::message`] of the returned error |
@@ -316,6 +316,80 @@ pub fn push_int(out: &mut Vec<u8>, i: i64) {
         out.push(b'-');
     }
     out.extend_from_slice(&buf[pos..]);
+}
+
+/// `json_encode($value, $flags)` of a value serde serializes (a struct, a
+/// `serde_json::Value`), its strings and floats written as [`encode`] writes
+/// them. serde decides the layout, so `JSON_PRETTY_PRINT`,
+/// `JSON_FORCE_OBJECT` and `JSON_NUMERIC_CHECK` do not apply, and writes
+/// `null` for a float that is not finite, where PHP fails.
+pub fn to_vec<T: serde::Serialize + ?Sized>(value: &T, flags: Flags) -> Result<Vec<u8>, serde_json::Error> {
+    let mut out = Vec::with_capacity(512);
+    let formatter = Serde {
+        flags: flags.without(Flags::NUMERIC_CHECK),
+        encoder: Encoder { out: Vec::new(), depth: 0, max_depth: 0, error: ErrorCode::None },
+    };
+    value.serialize(&mut serde_json::Serializer::with_formatter(&mut out, formatter))?;
+    Ok(out)
+}
+
+/// [`to_vec`] as text.
+pub fn to_string<T: serde::Serialize + ?Sized>(value: &T, flags: Flags) -> Result<String, serde_json::Error> {
+    let json = to_vec(value, flags)?;
+    Ok(String::from_utf8(json).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+}
+
+/// The serde formatter of [`to_vec`]: strings and floats through [`Encoder`].
+struct Serde {
+    flags: Flags,
+    encoder: Encoder,
+}
+
+impl Serde {
+    /// Writes `s` escaped as [`Encoder::string`] does, without its quotes.
+    fn escaped<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, s: &[u8]) -> std::io::Result<()> {
+        self.encoder.out.clear();
+        // Text from a `&str` is UTF-8, which PHP always encodes.
+        let _ = self.encoder.string(s, self.flags);
+        let quoted = &self.encoder.out;
+        writer.write_all(&quoted[1..quoted.len() - 1])
+    }
+}
+
+impl serde_json::ser::Formatter for Serde {
+    fn write_string_fragment<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        fragment: &str,
+    ) -> std::io::Result<()> {
+        self.escaped(writer, fragment.as_bytes())
+    }
+
+    fn write_char_escape<W: ?Sized + std::io::Write>(
+        &mut self,
+        writer: &mut W,
+        escape: serde_json::ser::CharEscape,
+    ) -> std::io::Result<()> {
+        use serde_json::ser::CharEscape;
+        let byte = match escape {
+            CharEscape::Quote => b'"',
+            CharEscape::ReverseSolidus => b'\\',
+            CharEscape::Solidus => b'/',
+            CharEscape::Backspace => 0x08,
+            CharEscape::FormFeed => 0x0c,
+            CharEscape::LineFeed => b'\n',
+            CharEscape::CarriageReturn => b'\r',
+            CharEscape::Tab => b'\t',
+            CharEscape::AsciiControl(byte) => byte,
+        };
+        self.escaped(writer, &[byte])
+    }
+
+    fn write_f64<W: ?Sized + std::io::Write>(&mut self, writer: &mut W, value: f64) -> std::io::Result<()> {
+        self.encoder.out.clear();
+        self.encoder.double(value, self.flags);
+        writer.write_all(&self.encoder.out)
+    }
 }
 
 /// Appends the bytes of `s` from `pos` that `php_json_escape_string` copies
@@ -1587,6 +1661,18 @@ mod tests {
 
     fn enc(j: &Json, flags: Flags) -> String {
         encode(&v(j.clone()), flags, DEFAULT_DEPTH).unwrap()
+    }
+
+    #[test]
+    fn serializes_like_encode() {
+        let flags = Flags::UNESCAPED_UNICODE;
+        for value in [
+            json!({"a": "x/y", "b": 1.0, "c": 1.5, "d": "\u{e9}", "e": "\u{2028}\"\\\n\u{1}<", "f": [1e15, 1e-7, -0.0]}),
+            json!(["", "\u{1f600}", 0.1, 100000000000000.0, null, true]),
+        ] {
+            assert_eq!(to_string(&value, flags).unwrap(), enc(&value, flags), "{value}");
+        }
+        assert_eq!(to_string(&json!("a/\u{e9}"), Flags::NONE).unwrap(), "\"a\\/\\u00e9\"");
     }
 
     #[test]

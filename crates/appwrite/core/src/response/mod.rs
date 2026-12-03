@@ -11,6 +11,7 @@ pub use models::*;
 
 use crate::datetime;
 use crate::datetime::DateTime as NaiveDateTime;
+use php_std::json::Flags;
 
 /// A `X-Appwrite-Response-Format` version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -224,7 +225,7 @@ pub fn current<T: serde::Serialize>(model: &T) -> Vec<u8> {
     }
     CURRENT.with(|c| c.set(true));
     let _reset = Reset;
-    crate::json::to_vec(model)
+    php_std::json::to_vec(model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 /// Datetime field (`''` when unset).

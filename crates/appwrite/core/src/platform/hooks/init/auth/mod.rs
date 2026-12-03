@@ -9,6 +9,7 @@ mod admin;
 mod keys;
 
 use http::Method;
+use php_std::json::Flags;
 use serde_json::Value;
 use utopia_database::Database;
 
@@ -254,7 +255,8 @@ pub(in crate::platform) async fn auth(
     // Scopes.
     if !ctx.route.scopes.iter().any(|s| ctx.scopes.iter().any(|x| x == s)) {
         let label = roles::label(&role).or_else(|| state.hooks.role_label(&role)).unwrap_or("").to_lowercase();
-        let allowed = crate::json::to_string(&ctx.route.scopes);
+        let allowed =
+            php_std::json::to_string(&ctx.route.scopes, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned());
         let email = actor_email.unwrap_or_else(|| "User".to_owned());
         return Err(Error::with_message(
             ErrorType::GeneralUnauthorizedScope,

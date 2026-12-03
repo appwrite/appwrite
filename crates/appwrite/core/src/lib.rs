@@ -31,7 +31,6 @@ pub mod detector;
 pub mod error;
 pub mod event;
 pub mod geo;
-pub mod json;
 pub mod locale;
 pub mod locking;
 pub mod network;
