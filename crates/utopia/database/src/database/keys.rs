@@ -74,7 +74,7 @@ impl Database {
     /// The collection key, the document key and the hash key of a document's
     /// cache entry (`getCacheKeys()`): the hash key is the document key with
     /// the md5 of the selects (sorted), whether relationships resolve, and
-    /// the active filter signatures.
+    /// the filter signatures [`Database::document_filter_signatures`] gives.
     pub async fn cache_keys(
         &self,
         collection: &str,
@@ -90,7 +90,7 @@ impl Database {
             let payload = assoc(vec![
                 ("selects", Value::Array(sorted)),
                 ("relationships", Value::Bool(relationships)),
-                ("filters", self.active_filter_signatures()),
+                ("filters", self.document_filter_signatures()),
             ]);
             hash_key = format!("{document_key}:{}", md5_hex(json(&payload)));
         }
@@ -182,10 +182,28 @@ impl Database {
         format!("{}::{}::{tenant}::{collection}", adapter.database(), adapter.namespace())
     }
 
+    /// The filter signatures a document's cache field hashes, as PHP's
+    /// `getCacheKeys()` ends up hashing them. PHP memoises the hash per
+    /// worker on whether any filter is active, not on which, and a worker's
+    /// first document read skips no filter. So a read that skips some
+    /// filters still uses the field of all of them, and only a read with
+    /// none active uses the field of none.
+    pub(crate) fn document_filter_signatures(&self) -> Value {
+        let active = self.active_filter_signatures();
+        if matches!(&active, Value::Array(a) if a.is_empty()) {
+            return active;
+        }
+        self.filter_signatures(false)
+    }
+
     /// The signatures of the filters in effect, by name, sorted by name
     /// (`getActiveFilterSignatures()`): none while filtering is off; this
     /// database's codecs over the global filters; excluded filters left out.
     pub(crate) fn active_filter_signatures(&self) -> Value {
+        self.filter_signatures(true)
+    }
+
+    fn filter_signatures(&self, exclude: bool) -> Value {
         if !self.is_filtering() {
             return Value::Array(Array::new());
         }
@@ -200,7 +218,7 @@ impl Database {
                 signatures.push((name, signature));
             }
         }
-        if let Some(excluded) = self.filter_exclusions() {
+        if let Some(excluded) = self.filter_exclusions().filter(|_| exclude) {
             signatures.retain(|(n, _)| !excluded.iter().any(|(e, _)| e == n));
         }
         let mut map: Array = signatures
@@ -296,6 +314,30 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
             assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:67667c8bc0a2866e495c36f5f64abf38");
+        });
+    }
+
+    /// A read that skips some filters shares the field of a read that skips
+    /// none, as PHP's memoised hash makes it; skipping every filter does not.
+    #[test]
+    fn a_read_skipping_some_filters_shares_the_document_field() {
+        let _filters = super::super::fixtures::global_filters();
+        block_on(async {
+            let db = uncached(StubAdapter::new());
+            db.set_database("appwrite").set_namespace("_1");
+            let full = db.cache_keys("users", Some("u1"), &[]).await.unwrap().2;
+
+            let skipped = ["json".to_owned()];
+            let (active, partial) = db
+                .skip_filters(Some(&skipped[..]), async {
+                    (db.active_filter_signatures(), db.cache_keys("users", Some("u1"), &[]).await.unwrap().2)
+                })
+                .await;
+            assert_ne!(active, db.active_filter_signatures(), "json is a filter the read skips");
+            assert_eq!(partial, full);
+
+            let none = db.skip_filters(None::<&[String]>, db.cache_keys("users", Some("u1"), &[])).await.unwrap().2;
+            assert_ne!(none, full);
         });
     }
 }
