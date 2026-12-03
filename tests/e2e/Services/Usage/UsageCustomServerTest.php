@@ -771,25 +771,25 @@ final class UsageCustomServerTest extends Scope
             'x-appwrite-key' => $this->getProject()['apiKey'],
         ];
 
-        $bucket = $this->client->call(Client::METHOD_POST, '/storage/buckets', $headers, [
-            'bucketId' => Id::unique(),
-            'name' => 'Deleted',
-        ]);
-        $this->assertSame(201, $bucket['headers']['status-code']);
+        $resources = [
+            'function' => ['/functions', ['functionId' => Id::unique(), 'name' => 'Deleted', 'runtime' => 'node-22', 'entrypoint' => 'index.js']],
+            'site' => ['/sites', ['siteId' => Id::unique(), 'name' => 'Deleted', 'framework' => 'other', 'buildRuntime' => 'node-22']],
+            'bucket' => ['/storage/buckets', ['bucketId' => Id::unique(), 'name' => 'Deleted']],
+            'database' => ['/tablesdb', ['databaseId' => Id::unique(), 'name' => 'Deleted']],
+        ];
+        $deleted = [];
+        foreach ($resources as $resourceType => [$path, $params]) {
+            $response = $this->client->call(Client::METHOD_POST, $path, $headers, $params);
+            $this->assertSame(201, $response['headers']['status-code'], \json_encode($response['body']));
+            $resourceId = $response['body']['$id'];
 
-        $database = $this->client->call(Client::METHOD_POST, '/tablesdb', $headers, [
-            'databaseId' => Id::unique(),
-            'name' => 'Deleted',
-        ]);
-        $this->assertSame(201, $database['headers']['status-code']);
-
-        $response = $this->client->call(Client::METHOD_DELETE, '/storage/buckets/' . $bucket['body']['$id'], $headers);
-        $this->assertSame(204, $response['headers']['status-code']);
-        $response = $this->client->call(Client::METHOD_DELETE, '/tablesdb/' . $database['body']['$id'], $headers);
-        $this->assertSame(204, $response['headers']['status-code']);
+            $response = $this->client->call(Client::METHOD_DELETE, $path . '/' . $resourceId, $headers);
+            $this->assertSame(204, $response['headers']['status-code']);
+            $deleted[$resourceType] = $resourceId;
+        }
 
         $usageHeaders = \array_merge($headers, ['x-appwrite-key' => $this->getNewKey(['usage.read'])]);
-        foreach (['bucket' => $bucket['body']['$id'], 'database' => $database['body']['$id']] as $resourceType => $resourceId) {
+        foreach ($deleted as $resourceType => $resourceId) {
             $this->assertEventually(function () use ($usageHeaders, $resourceType, $resourceId) {
                 $response = $this->client->call(Client::METHOD_GET, '/usage/gauges', $usageHeaders, [
                     'metrics' => ['storage'],
