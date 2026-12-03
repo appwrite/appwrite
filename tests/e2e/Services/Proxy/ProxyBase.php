@@ -180,7 +180,7 @@ trait ProxyBase
 
     public function testCreateAPIRule(): void
     {
-        $domain = \uniqid() . '-api.connected.webapp.com';
+        $domain = \uniqid() . '-api.custom.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -282,7 +282,7 @@ trait ProxyBase
 
     public function testDeleteAPIRule(): void
     {
-        $domain = \uniqid() . '-delete-api.connected.webapp.com';
+        $domain = \uniqid() . '-delete-api.custom.localhost';
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
         $proxyClient->addHeader('x-appwrite-hostname', $domain);
@@ -337,7 +337,7 @@ trait ProxyBase
 
     public function testCreateRedirectRule(): void
     {
-        $domain = \uniqid() . '-redirect.connected.webapp.com';
+        $domain = \uniqid() . '-redirect.custom.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -363,7 +363,7 @@ trait ProxyBase
         $this->assertEquals(301, $response['headers']['status-code']);
         $this->assertEquals('https://jsonplaceholder.typicode.com/todos/1', $response['headers']['location']);
 
-        $domain = \uniqid() . '-redirect-307.connected.webapp.com';
+        $domain = \uniqid() . '-redirect-307.custom.localhost';
         $ruleId307 = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 307, 'site', $siteId);
         $this->assertNotEmpty($ruleId307);
 
@@ -394,7 +394,7 @@ trait ProxyBase
 
     public function testCreateFunctionRule(): void
     {
-        $domain = \uniqid() . '-function.connected.webapp.com';
+        $domain = \uniqid() . '-function.custom.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -449,7 +449,7 @@ trait ProxyBase
 
     public function testCreateSiteRule(): void
     {
-        $domain = \uniqid() . '-site.connected.webapp.com';
+        $domain = \uniqid() . '-site.custom.localhost';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -469,7 +469,7 @@ trait ProxyBase
         $this->assertNotEmpty($ruleId);
         $rule = $this->getRule($ruleId);
         $this->assertSame(200, $rule['headers']['status-code']);
-        $this->assertContains($rule['body']['status'], ['verifying', 'unverified']);
+        $this->assertSame('unverified', $rule['body']['status']);
 
         $response = $proxyClient->call(Client::METHOD_GET, '/contact');
         $this->assertEquals(200, $response['headers']['status-code']);
@@ -531,54 +531,57 @@ trait ProxyBase
         });
     }
 
-    public function testUnverifiedCustomDomainRuleIsNotRouted(): void
+    public function testContestedCustomDomainRuleIsNotRouted(): void
     {
+        $holder = $this->getProject();
+        $claimant = $this->getProject(true);
         $siteId = $this->setupSite()['siteId'];
 
-        $pendingDomain = \uniqid() . '-site-pending.custom.localhost';
-        $pendingClient = new Client();
-        $pendingClient->setEndpoint('http://appwrite.test');
-        $pendingClient->addHeader('x-appwrite-hostname', $pendingDomain);
+        $domain = \uniqid() . '-site-contested.custom.localhost';
+        $proxyClient = new Client();
+        $proxyClient->setEndpoint('http://appwrite.test');
+        $proxyClient->addHeader('x-appwrite-hostname', $domain);
 
-        $unknown = $pendingClient->call(Client::METHOD_GET, '/contact');
+        $unknown = $proxyClient->call(Client::METHOD_GET, '/contact');
 
-        $pendingRuleId = $this->setupSiteRule($pendingDomain, $siteId);
-        $rule = $this->getRule($pendingRuleId);
+        $ruleId = $this->setupSiteRule($domain, $siteId);
+        $rule = $this->getRule($ruleId);
         $this->assertSame(200, $rule['headers']['status-code']);
         $this->assertSame('unverified', $rule['body']['status']);
-        $this->assertSame('', $rule['body']['certificateStatus']);
 
-        $response = $pendingClient->call(Client::METHOD_GET, '/contact');
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
+
+        $claim = $this->createAPIRuleFor($claimant['$id'], $domain);
+        $this->assertSame(409, $claim['headers']['status-code']);
+        $this->assertSame('rule_claim_required', $claim['body']['type']);
+
+        $rule = $this->getRule($ruleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('unverified', $rule['body']['status']);
+        $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
+
+        $response = $proxyClient->call(Client::METHOD_GET, '/contact');
         $this->assertSame($unknown['headers']['status-code'], $response['headers']['status-code']);
         $body = \is_string($response['body']) ? $response['body'] : \json_encode($response['body']);
         $this->assertStringNotContainsString('Contact page', $body);
 
-        $sitesDomain = \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
-        $routedDomains = [
-            \uniqid() . '.' . $sitesDomain => ['verified'],
-            \uniqid() . '-site-pointed.connected.webapp.com' => ['verifying', 'unverified'],
-        ];
-        $routedRuleIds = [];
-        foreach ($routedDomains as $routedDomain => $statuses) {
-            $routedRuleId = $this->setupSiteRule($routedDomain, $siteId);
-            $routedRuleIds[] = $routedRuleId;
+        $sitesDomain = \uniqid() . '.' . \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
+        $sitesRuleId = $this->setupSiteRule($sitesDomain, $siteId);
+        $rule = $this->getRule($sitesRuleId);
+        $this->assertSame(200, $rule['headers']['status-code']);
+        $this->assertSame('verified', $rule['body']['status']);
 
-            $rule = $this->getRule($routedRuleId);
-            $this->assertSame(200, $rule['headers']['status-code']);
-            $this->assertContains($rule['body']['status'], $statuses, $routedDomain);
+        $sitesClient = new Client();
+        $sitesClient->setEndpoint('http://appwrite.test');
+        $sitesClient->addHeader('x-appwrite-hostname', $sitesDomain);
+        $response = $sitesClient->call(Client::METHOD_GET, '/contact');
+        $this->assertSame(200, $response['headers']['status-code']);
+        $this->assertStringContainsString('Contact page', $response['body']);
 
-            $routedClient = new Client();
-            $routedClient->setEndpoint('http://appwrite.test');
-            $routedClient->addHeader('x-appwrite-hostname', $routedDomain);
-            $response = $routedClient->call(Client::METHOD_GET, '/contact');
-            $this->assertSame(200, $response['headers']['status-code'], $routedDomain);
-            $this->assertStringContainsString('Contact page', $response['body'], $routedDomain);
-        }
-
-        $this->cleanupRule($pendingRuleId);
-        foreach ($routedRuleIds as $routedRuleId) {
-            $this->cleanupRule($routedRuleId);
-        }
+        $this->cleanupRule($ruleId);
+        $this->cleanupRule($sitesRuleId);
         $this->cleanupSite($siteId);
     }
 
@@ -699,7 +702,7 @@ trait ProxyBase
     {
         $first = $this->setupFunction();
         $second = $this->setupFunction();
-        $domain = \uniqid() . '-function-update.connected.webapp.com';
+        $domain = \uniqid() . '-function-update.custom.localhost';
         $ruleId = $this->setupFunctionRule($domain, $first['functionId']);
 
         /**
@@ -742,7 +745,7 @@ trait ProxyBase
     public function testUpdateRedirectRule(): void
     {
         $siteId = $this->setupSite()['siteId'];
-        $domain = \uniqid() . '-redirect-update.connected.webapp.com';
+        $domain = \uniqid() . '-redirect-update.custom.localhost';
         $ruleId = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 301, 'site', $siteId);
 
         /**
@@ -1215,7 +1218,7 @@ trait ProxyBase
         $this->assertSame('unverified', $rule['body']['status']);
         $this->assertOwnershipRequired($rule['body'], $domain, $holder['$id']);
 
-        // The CNAME still reaches the instance, but no longer says whose domain it is
+        // The A record still reaches the instance, but no longer says whose domain it is
         $rule = $this->updateRuleStatus($ruleId);
         $this->assertSame(400, $rule['headers']['status-code']);
         $this->assertSame('rule_verification_failed', $rule['body']['type']);
