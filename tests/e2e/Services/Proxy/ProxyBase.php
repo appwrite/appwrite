@@ -12,7 +12,6 @@ trait ProxyBase
 {
     use ProxyHelpers;
 
-    private const string OWNERSHIP_RECORD_TYPE = 'TXT';
     private const string CONTESTED_ZONE = 'contested.webapp.com';
     private const string HOLDER_PROOF_ZONE = 'holder-proof-%s.webapp.com';
     private const string CLAIMANT_PROOF_ZONE = 'claimant-proof-%s.webapp.com';
@@ -181,7 +180,7 @@ trait ProxyBase
 
     public function testCreateAPIRule(): void
     {
-        $domain = \uniqid() . '-api.connected.localhost';
+        $domain = \uniqid() . '-api.connected.webapp.com';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -283,7 +282,7 @@ trait ProxyBase
 
     public function testDeleteAPIRule(): void
     {
-        $domain = \uniqid() . '-delete-api.connected.localhost';
+        $domain = \uniqid() . '-delete-api.connected.webapp.com';
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
         $proxyClient->addHeader('x-appwrite-hostname', $domain);
@@ -338,7 +337,7 @@ trait ProxyBase
 
     public function testCreateRedirectRule(): void
     {
-        $domain = \uniqid() . '-redirect.connected.localhost';
+        $domain = \uniqid() . '-redirect.connected.webapp.com';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -364,7 +363,7 @@ trait ProxyBase
         $this->assertEquals(301, $response['headers']['status-code']);
         $this->assertEquals('https://jsonplaceholder.typicode.com/todos/1', $response['headers']['location']);
 
-        $domain = \uniqid() . '-redirect-307.connected.localhost';
+        $domain = \uniqid() . '-redirect-307.connected.webapp.com';
         $ruleId307 = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 307, 'site', $siteId);
         $this->assertNotEmpty($ruleId307);
 
@@ -395,7 +394,7 @@ trait ProxyBase
 
     public function testCreateFunctionRule(): void
     {
-        $domain = \uniqid() . '-function.connected.localhost';
+        $domain = \uniqid() . '-function.connected.webapp.com';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -450,7 +449,7 @@ trait ProxyBase
 
     public function testCreateSiteRule(): void
     {
-        $domain = \uniqid() . '-site.connected.localhost';
+        $domain = \uniqid() . '-site.connected.webapp.com';
 
         $proxyClient = new Client();
         $proxyClient->setEndpoint('http://appwrite.test');
@@ -557,7 +556,7 @@ trait ProxyBase
         $sitesDomain = \explode(',', System::getEnv('_APP_DOMAIN_SITES', ''))[0];
         $routedDomains = [
             \uniqid() . '.' . $sitesDomain => ['verified'],
-            \uniqid() . '-site-pointed.connected.localhost' => ['verifying', 'unverified'],
+            \uniqid() . '-site-pointed.connected.webapp.com' => ['verifying', 'unverified'],
         ];
         $routedRuleIds = [];
         foreach ($routedDomains as $routedDomain => $statuses) {
@@ -700,7 +699,7 @@ trait ProxyBase
     {
         $first = $this->setupFunction();
         $second = $this->setupFunction();
-        $domain = \uniqid() . '-function-update.connected.localhost';
+        $domain = \uniqid() . '-function-update.connected.webapp.com';
         $ruleId = $this->setupFunctionRule($domain, $first['functionId']);
 
         /**
@@ -743,7 +742,7 @@ trait ProxyBase
     public function testUpdateRedirectRule(): void
     {
         $siteId = $this->setupSite()['siteId'];
-        $domain = \uniqid() . '-redirect-update.connected.localhost';
+        $domain = \uniqid() . '-redirect-update.connected.webapp.com';
         $ruleId = $this->setupRedirectRule($domain, 'https://jsonplaceholder.typicode.com/todos/1', 301, 'site', $siteId);
 
         /**
@@ -1318,7 +1317,7 @@ trait ProxyBase
     {
         return \array_values(\array_filter(
             $rule['records'] ?? [],
-            fn (array $record): bool => $record['type'] === self::OWNERSHIP_RECORD_TYPE,
+            fn (array $record): bool => $record['type'] === Action::OWNERSHIP_TYPE,
         ));
     }
 

@@ -268,8 +268,9 @@ final class AvatarsCustomServerTest extends Scope
 
     /**
      * The remote file is served by this Appwrite instance through an API rule on a
-     * nip.io name that resolves to loopback, which the test environment allows
-     * through _APP_ALLOWED_INTERNAL_ADDRESSES; router protection refuses bare IPs.
+     * fixture name that verifies and resolves to loopback, which the test environment
+     * allows through _APP_ALLOWED_INTERNAL_ADDRESSES; router protection refuses bare IPs
+     * and unverified rules.
      */
     public function testGetRemoteFileTooLarge(): void
     {
@@ -331,7 +332,7 @@ final class AvatarsCustomServerTest extends Scope
             \fclose($handle);
         }
 
-        $domain = 'avatars-' . \uniqid() . '.127.0.0.1.nip.io';
+        $domain = 'avatars-' . \uniqid() . '.loopback.webapp.com';
 
         $rule = $this->client->call(Client::METHOD_POST, '/proxy/rules/api', \array_merge([
             'content-type' => 'application/json',
@@ -373,7 +374,7 @@ final class AvatarsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
 
-        $domain = 'avatars-favicon-' . \uniqid() . '.127.0.0.1.nip.io';
+        $domain = 'avatars-favicon-' . \uniqid() . '.loopback.webapp.com';
 
         $rule = $this->client->call(Client::METHOD_POST, '/proxy/rules/api', $headers, [
             'domain' => $domain,
@@ -400,7 +401,7 @@ final class AvatarsCustomServerTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders());
 
-        $domain = 'avatars-favicon-trunc-' . \uniqid() . '.127.0.0.1.nip.io';
+        $domain = 'avatars-favicon-trunc-' . \uniqid() . '.loopback.webapp.com';
 
         $rule = $this->client->call(Client::METHOD_POST, '/proxy/rules/api', $headers, [
             'domain' => $domain,
