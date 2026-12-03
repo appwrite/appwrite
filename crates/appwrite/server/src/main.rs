@@ -110,3 +110,87 @@ async fn shutdown_signal() {
     }
     tracing::info!("shutdown signal received");
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
+
+    use appwrite_core::platform::Module;
+
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    }
+
+    /// The `Path` and `PathPrefix` values of the Traefik rule that sends requests to this binary.
+    fn traefik_paths() -> (Vec<String>, Vec<String>) {
+        let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
+        let rule = compose
+            .lines()
+            .find_map(|line| line.split_once("traefik.http.routers.appwrite_rust_http.rule=").map(|(_, rule)| rule))
+            .expect("the appwrite_rust_http router");
+        let values = |matcher: &str| -> Vec<String> {
+            rule.split(matcher).skip(1).filter_map(|rest| rest.split_once('`').map(|(value, _)| value.to_owned())).collect()
+        };
+        (values("Path(`"), values("PathPrefix(`"))
+    }
+
+    /// Every `METHOD path` the PHP API registers, aliases included.
+    fn php_routes() -> BTreeSet<(String, String)> {
+        fn walk(directory: &Path, routes: &mut BTreeSet<(String, String)>) {
+            for entry in std::fs::read_dir(directory).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, routes);
+                    continue;
+                }
+                if path.extension().is_none_or(|extension| extension != "php") {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                let quoted = |marker: &str| -> Vec<String> {
+                    source
+                        .split(marker)
+                        .skip(1)
+                        .filter_map(|rest| rest.split_once('\'').map(|(value, _)| value.to_owned()))
+                        .collect()
+                };
+                // A module action: one method, its path and its aliases.
+                if let Some((_, rest)) = source.split_once("setHttpMethod(Action::HTTP_REQUEST_METHOD_") {
+                    let method = rest.split_once(')').map(|(method, _)| method.to_owned()).unwrap_or_default();
+                    for path in [quoted("setHttpPath('"), quoted("httpAlias('")].concat() {
+                        routes.insert((method.clone(), path));
+                    }
+                }
+                // A controller: `Http::get('/v1/...')`.
+                for method in ["get", "post", "put", "patch", "delete"] {
+                    for path in quoted(&format!("Http::{method}('")) {
+                        routes.insert((method.to_uppercase(), path));
+                    }
+                }
+            }
+        }
+        let mut routes = BTreeSet::new();
+        walk(&root().join("src/Appwrite/Platform/Modules"), &mut routes);
+        walk(&root().join("app/controllers"), &mut routes);
+        routes
+    }
+
+    /// Traefik sends this binary every path its rule matches, so the Users module must serve
+    /// exactly the PHP routes under it: one PHP adds there is otherwise a 404, and one Rust
+    /// serves outside it is never reached.
+    #[test]
+    fn traefik_sends_rust_exactly_the_routes_the_users_module_serves() {
+        let (paths, prefixes) = traefik_paths();
+        assert!(!paths.is_empty() || !prefixes.is_empty(), "the rule matches no path");
+        let routed = |path: &str| paths.iter().any(|p| p == path) || prefixes.iter().any(|p| path.starts_with(p));
+        let php: BTreeSet<(String, String)> = php_routes().into_iter().filter(|(_, path)| routed(path)).collect();
+        let rust: BTreeSet<(String, String)> = appwrite_users::Users
+            .routes()
+            .into_iter()
+            .map(|route| (route.method.to_string(), route.path.to_owned()))
+            .collect();
+        assert!(!php.is_empty(), "no PHP route under {paths:?} {prefixes:?}");
+        assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
+    }
+}
