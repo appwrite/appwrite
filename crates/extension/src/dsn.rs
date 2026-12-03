@@ -17,7 +17,12 @@ use std::cell::OnceCell;
 
 use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
+use crate::libraries::Library;
 use crate::string::{Bytes, PhpString, Shared};
+
+/// `dsn`: `Utopia\DSN\DSN`.
+pub const LIBRARY: Library =
+    Library { name: "dsn", classes: |module| module.class::<Dsn>(), retarget, ..Library::NONE };
 
 /// What PHP throws for a DSN `parse_url` cannot split. Rust reads the DSN as
 /// UTF-8, so a DSN of other bytes is refused with it too.

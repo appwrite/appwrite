@@ -22,6 +22,10 @@ use crate::classes::engine::{
     self, Callee, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING, Property, too_few,
 };
 use crate::classes::leaf::{self, CLASS, FunctionHandler, Method, PRIVATE, stored};
+use crate::libraries::Library;
+
+/// `database`: `Utopia\Database\Id`, `Role`, `Permission` and `DateTime`.
+pub const LIBRARY: Library = Library { name: "database", startup: register, request_shutdown, ..Library::NONE };
 
 const ID_NAME: &str = "Utopia\\Database\\Id";
 const ROLE_NAME: &str = "Utopia\\Database\\Role";

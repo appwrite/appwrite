@@ -36,6 +36,10 @@ use crate::classes::engine::{
     long_arg, too_few,
 };
 use crate::classes::leaf::{self, Method, set_bool};
+use crate::libraries::Library;
+
+/// `system`: `Utopia\System\System`.
+pub const LIBRARY: Library = Library { name: "system", startup: register, ..Library::NONE };
 
 const NAME: &str = "Utopia\\System\\System";
 

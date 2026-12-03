@@ -28,6 +28,10 @@ use crate::classes::engine::{
     self, Key, KeyRef, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_STRING, Property, string, too_few,
 };
 use crate::classes::leaf::{self, Method, PUBLIC, this};
+use crate::libraries::Library;
+
+/// `auth`: `Utopia\Auth\Hash` and the hashes.
+pub const LIBRARY: Library = Library { name: "auth", startup: register, ..Library::NONE };
 
 /// The base class's name, which the hashes extend.
 pub const BASE: &str = "Utopia\\Auth\\Hash";

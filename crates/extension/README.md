@@ -137,12 +137,21 @@ The extension reads it once, when PHP loads the module, so changing it takes a r
 deploy. Each library is canaried on Cloud this way before it becomes the default. A process that
 sets `utopia.libraries` does not read it: its list alone decides.
 
-CI runs `crates/extension/tests/run.sh` in the development image. It finds the switchable libraries
-from the `enabled()` calls in `src/lib.rs` and requires a parity corpus at `tests/<name>.php` for
-each. For every one it runs `packages/<name>/tests` on the extension and diffs the corpus on both
-implementations, first one library at a time, then with all of them on. A new library needs only
-its `enabled()` call, its corpus, its package tests and its name in `NAMES` (`src/libraries.rs`)
-and in `run.sh`'s `every`; there is no CI step to add.
+Each binding module describes its library with a `Library` (`src/libraries.rs`): its package's
+name, whether it is switchable, the libraries it needs, and its hooks into the module's lifecycle.
+`LIBRARIES` lists them, each after the libraries it needs, and `php --ri utopia` prints every one
+with its kind and whether the process registers it:
+
+```text
+Library => Kind => Registered
+dsn => stable => yes
+```
+
+CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
+from `php --ri utopia` and requires a parity corpus at `tests/<name>.php` for each. For every one it
+runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
+one library at a time, then with all of them on. A new library needs only its `Library` (with
+`switchable: true`) in `LIBRARIES`, its corpus and its package tests; there is no CI step to add.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
 exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds

@@ -43,6 +43,10 @@ use crate::classes::engine::{
     call_method_cached, has_exception, too_few,
 };
 use crate::classes::leaf::{self, CLASS, Method, stored};
+use crate::libraries::Library;
+
+/// `http-router`: `Utopia\Http\Router`.
+pub const LIBRARY: Library = Library { name: "http-router", startup: register, request_shutdown, ..Library::NONE };
 
 const NAME: &str = "Utopia\\Http\\Router";
 const ROUTE: &str = "Utopia\\Http\\Route";

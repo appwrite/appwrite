@@ -30,6 +30,10 @@ use utopia_compression::{Allocator, Brotli, Compression, Deflate, Error, Gzip, L
 
 use crate::classes::engine::{self, Key, Literal, MAY_BE_LONG, MAY_BE_STRING, Property};
 use crate::classes::leaf::{FunctionHandler, stored, this};
+use crate::libraries::Library;
+
+/// `compression`: every class of `Utopia\Compression`.
+pub const LIBRARY: Library = Library { name: "compression", startup: register, ..Library::NONE };
 
 // The classes, in the order they are registered (the base first).
 const BASE: usize = 0;

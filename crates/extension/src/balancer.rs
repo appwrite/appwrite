@@ -21,6 +21,10 @@ use utopia_balancer::{Algorithm, First, Last, RoundRobin};
 use crate::classes::engine::{self, Callee, Declared, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING};
 use crate::classes::engine::{Property, PropertyType};
 use crate::classes::leaf::{FunctionHandler, stored, this};
+use crate::libraries::Library;
+
+/// `balancer`: every class of `Utopia\Balancer`.
+pub const LIBRARY: Library = Library { name: "balancer", startup: register, request_shutdown, ..Library::NONE };
 
 // The classes, in the order they are registered (a parent before its children).
 const OPTION: usize = 0;
