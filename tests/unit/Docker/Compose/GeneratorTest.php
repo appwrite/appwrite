@@ -145,6 +145,17 @@ final class GeneratorTest extends TestCase
         $this->assertTrue(\version_compare($tag, '0.25.5', '>='), 'Executor image tag ' . $tag . ' is older than 0.25.5');
     }
 
+    public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void
+    {
+        $image = $this->render()['services']['openruntimes-executor']['image'];
+
+        $this->assertIsString($image);
+
+        $tag = \substr($image, \strrpos($image, ':') + 1);
+
+        $this->assertTrue(\version_compare($tag, '0.25.6', '>='), 'Executor image tag ' . $tag . ' is older than 0.25.6');
+    }
+
     /**
      * @param array<string, mixed> $params
      * @return array<string, mixed>
