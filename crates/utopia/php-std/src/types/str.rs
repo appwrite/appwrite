@@ -22,10 +22,17 @@ pub struct Str(Repr);
 
 #[derive(Clone)]
 enum Repr {
-    Inline { len: u8, buf: [u8; INLINE] },
+    Inline(Inline),
     Static(&'static [u8]),
     Shared(Bytes),
 }
+
+/// An inline string: its bytes, then its length in the last byte. Word
+/// aligned, so it is written and copied as whole words: a copy made in
+/// pieces and read back whole right after stalls the read.
+#[derive(Clone, Copy)]
+#[repr(C, align(8))]
+struct Inline([u8; INLINE + 1]);
 
 impl Str {
     /// The empty string.
@@ -56,15 +63,20 @@ impl Str {
         if len > INLINE {
             return Str(Repr::Shared(b.slice(range)));
         }
-        // A whole buffer's worth when the input has it: one fixed-size copy
-        // rather than a variable one (bytes past `len` are never read).
-        match b.get(range.start..range.start + INLINE) {
-            Some(window) if range.end <= b.len() => {
-                let mut buf = [0u8; INLINE];
-                buf.copy_from_slice(window);
-                Str(Repr::Inline { len: len as u8, buf })
+        // A whole buffer's worth when the input has it: fixed-size copies
+        // rather than a variable one (bytes past `len` are never read), the
+        // length put in the last word before it is stored.
+        match b.get(range.start..range.start + INLINE + 1) {
+            Some(window) => {
+                let mut buf = [0u8; INLINE + 1];
+                buf[..16].copy_from_slice(&window[..16]);
+                let mut last = [0u8; 8];
+                last.copy_from_slice(&window[16..]);
+                let last = u64::from_le_bytes(last) & !(0xff << 56) | (len as u64) << 56;
+                buf[16..].copy_from_slice(&last.to_le_bytes());
+                Str(Repr::Inline(Inline(buf)))
             }
-            _ => Self::inline(&b[range]),
+            None => Self::inline(&b[range]),
         }
     }
 
@@ -77,7 +89,7 @@ impl Str {
     fn inline(b: &[u8]) -> Self {
         let n = b.len();
         debug_assert!(n <= INLINE);
-        let mut buf = [0u8; INLINE];
+        let mut buf = [0u8; INLINE + 1];
         // Two overlapping fixed-size copies instead of a `memcpy` call: short
         // strings are what decoders make most.
         if n >= 16 {
@@ -94,13 +106,14 @@ impl Str {
                 *d = *s;
             }
         }
-        Str(Repr::Inline { len: n as u8, buf })
+        buf[INLINE] = n as u8;
+        Str(Repr::Inline(Inline(buf)))
     }
 
     /// The bytes of the string.
     pub fn as_bytes(&self) -> &[u8] {
         match &self.0 {
-            Repr::Inline { len, buf } => &buf[..*len as usize],
+            Repr::Inline(Inline(buf)) => &buf[..buf[INLINE] as usize],
             Repr::Static(s) => s,
             Repr::Shared(b) => b,
         }
@@ -126,7 +139,7 @@ impl Str {
         match &self.0 {
             Repr::Shared(b) => b.clone(),
             Repr::Static(s) => Bytes::from_static(s),
-            Repr::Inline { .. } => Bytes::copy_from_slice(self.as_bytes()),
+            Repr::Inline(_) => Bytes::copy_from_slice(self.as_bytes()),
         }
     }
 }

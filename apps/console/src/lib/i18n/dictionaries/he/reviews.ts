@@ -382,8 +382,8 @@ export const heReviewsDictionary: Record<string, string> = {
     'קרדיטים מעבר להקצאה מחויבים עם השימוש שלכם, עד תקרת התקציב.',
   'Reviews stop when the included credits are used, so you are never billed for extra credits.':
     'הסקירות נעצרות כשהקרדיטים הכלולים נוצלו, כך שלא תחויבו על קרדיטים נוספים.',
-  'A normal review costs 50 credits. Answers to comments are free.':
-    'סקירה רגילה עולה 50 קרדיטים. תשובות לתגובות הן בחינם.',
+  'A normal review costs 50 credits, and an answer to a question costs 1.':
+    'סקירה רגילה עולה 50 קרדיטים, ותשובה לשאלה עולה קרדיט אחד.',
   'Manage budget': 'ניהול תקציב',
   'Upgrade for more credits': 'שדרוג לעוד קרדיטים',
 

@@ -240,3 +240,34 @@ $reentrant = new Reentrant();
 $reentrant->inner = $parser->parse(Tokenizer::filter($tokenizer->tokenize('SELECT a FROM t WHERE a = 0' . str_repeat(' OR a = 1', 150))));
 $outer = $parser->parse(Tokenizer::filter($tokenizer->tokenize('SELECT b FROM u WHERE b = 0' . str_repeat(' OR b = 1', 150))));
 $out('serialize while serializing', fn () => [md5($reentrant->serialize($outer)), $reentrant->calls > 0]);
+
+// int, float and bool parameters (src/argument.rs) take what a userland parameter of the type takes,
+// converted to the same value, with the same deprecations and warnings, outside strict_types and in it.
+$outcome = function (callable $call, mixed $value): array {
+    $warnings = [];
+    set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+        $warnings[] = $message;
+
+        return true;
+    });
+    try {
+        $result = $call($value);
+    } catch (\TypeError) {
+        $result = 'TypeError';
+    } finally {
+        restore_error_handler();
+    }
+
+    return [$result, $warnings];
+};
+foreach (['weak', 'strict'] as $mode) {
+    foreach (require __DIR__ . "/fixtures/coercion/$mode.php" as $type => [$userland, $extension]) {
+        foreach ([5, 1.5, 2.0, '7', ' 8', '9 ', '1.5', '3abc', 'abc', '', true, false, null, []] as $value) {
+            $out("coerce $mode $type " . json_encode($value), function () use ($outcome, $userland, $extension, $value) {
+                $expected = $outcome($userland, $value);
+
+                return [...$outcome($extension, $value), $outcome($extension, $value) === $expected];
+            });
+        }
+    }
+}

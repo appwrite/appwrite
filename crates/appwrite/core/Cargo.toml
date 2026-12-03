@@ -45,6 +45,7 @@ utopia-abuse.workspace = true
 utopia-lock.workspace = true
 utopia-query.workspace = true
 utopia-system.workspace = true
+utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 

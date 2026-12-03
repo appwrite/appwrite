@@ -3,7 +3,9 @@ use serde::ser::{SerializeMap, Serializer};
 use serde_json::{Map, Value};
 
 use super::{Render, dt};
-use crate::database::documents::{Authenticator, Challenge, Identity, Membership, Session, Target, Team, Token, User};
+use crate::database::documents::{
+    Attributes, Authenticator, Challenge, Identity, Membership, Session, Target, Team, Token, User,
+};
 
 fn s(v: &Option<String>) -> &str {
     v.as_deref().unwrap_or("")
@@ -191,6 +193,11 @@ pub struct SessionModel<'a> {
     /// Overrides the stored secret (the encoded store on creation).
     pub secret: Option<&'a str>,
     pub render: Render,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::session_attributes`]), each as the session
+    /// document holds it: `null` when it holds none, as PHP's `output()`
+    /// renders a rule that is not required.
+    pub attributes: &'a [&'static str],
 }
 
 impl Serialize for SessionModel<'_> {
@@ -232,6 +239,9 @@ impl Serialize for SessionModel<'_> {
             m.serialize_entry("secret", secret)?;
         }
         m.serialize_entry("mfaUpdatedAt", &dt(&x.mfa_updated_at))?;
+        for key in self.attributes {
+            m.serialize_entry(key, &x.document.json(key).unwrap_or(Value::Null))?;
+        }
         m.end()
     }
 }
@@ -585,5 +595,51 @@ impl Serialize for ErrorModel<'_> {
             m.serialize_entry("trace", &Vec::<Value>::new())?;
         }
         m.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_database::{Document, Value as DbValue};
+
+    use super::*;
+
+    fn rendered(session: &Session, attributes: &[&'static str]) -> Map<String, Value> {
+        let model = SessionModel {
+            session,
+            user_name: "",
+            country_name: "",
+            current: false,
+            secret: None,
+            render: Render::default(),
+            attributes,
+        };
+        match serde_json::to_value(&model).unwrap() {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_session_renders_an_edition_s_attributes_after_ce_s_as_stored() {
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("s1"));
+        document.put("isp", DbValue::from("Example ISP"));
+        document.put("latitude", DbValue::Float(27.7172));
+        document.put("timeZone", DbValue::Null);
+        let session = Session::from(&document);
+
+        let ce = rendered(&session, &[]);
+        assert_eq!(ce.keys().next_back().map(String::as_str), Some("mfaUpdatedAt"));
+        assert!(!ce.contains_key("isp"));
+
+        let edition = rendered(&session, &["city", "timeZone", "latitude", "isp"]);
+        let keys: Vec<&str> = edition.keys().map(String::as_str).collect();
+        assert_eq!(&keys[..ce.len()], ce.keys().map(String::as_str).collect::<Vec<_>>().as_slice());
+        assert_eq!(&keys[ce.len()..], ["city", "timeZone", "latitude", "isp"]);
+        assert_eq!(edition["city"], Value::Null);
+        assert_eq!(edition["timeZone"], Value::Null);
+        assert_eq!(edition["latitude"], serde_json::json!(27.7172));
+        assert_eq!(edition["isp"], serde_json::json!("Example ISP"));
     }
 }

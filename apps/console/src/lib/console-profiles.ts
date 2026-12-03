@@ -47,7 +47,7 @@ export type ConsoleProfileFeatures = {
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
-  /** Console notifications center (header bell and inbox popover) */
+  /** Console notifications center (header bell and inbox popover). On for Cloud and self-hosted. */
   notifications: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
@@ -220,7 +220,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: true,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
@@ -268,7 +268,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: false,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,

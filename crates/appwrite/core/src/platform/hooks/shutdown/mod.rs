@@ -32,15 +32,17 @@ use bytes::Bytes;
 use http::StatusCode;
 use serde_json::Value;
 use serde_json::value::RawValue;
+use utopia_database::Authorization;
 
 use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::database::documents::User;
 use crate::event::{self, FunctionMessage, WebhookMessage};
+use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
-use crate::platform::{Route, State};
+use crate::platform::{Finished, Route, State};
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -48,6 +50,9 @@ use crate::platform::{Route, State};
 #[derive(Clone)]
 pub(in crate::platform) struct Job {
     state: Arc<State>,
+    authorization: Arc<Authorization>,
+    /// The request's `geo` ([`Context::geo`]): the state's when `None`.
+    geo: Option<Arc<Geo>>,
     project: Arc<Project>,
     route: Arc<Route>,
     mode: Mode,
@@ -150,6 +155,8 @@ pub(in crate::platform) fn prepare(
         .collect();
     Job {
         state: ctx.state.clone(),
+        authorization: ctx.authorization.clone(),
+        geo: ctx.geo.clone(),
         project: ctx.project.clone(),
         route: ctx.route.clone(),
         mode: ctx.mode,
@@ -205,6 +212,17 @@ impl Job {
         // The session limit only deletes rows and purges their cache, which
         // the work below neither reads nor orders against: it runs alongside.
         utopia_async::join!(self.session_limit(), self.dispatch(&project_payload, &trimmed));
+
+        // The edition's shutdown hooks: its groups' come after the `api` group's.
+        let finished = Finished {
+            state: self.state.clone(),
+            project: self.project.clone(),
+            route: self.route.clone(),
+            event: self.event.clone().or_else(|| self.route.event.map(str::to_owned)).filter(|e| !e.is_empty()),
+            params: self.params.clone(),
+            authorization: self.authorization.clone(),
+        };
+        self.state.hooks.shutdown(&finished).await;
     }
 
     /// The messages, purges and records of the request, in PHP's order.

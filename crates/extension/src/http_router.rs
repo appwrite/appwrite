@@ -1,5 +1,5 @@
-//! `Utopia\Http\Router` of `packages/http` over [`utopia_http::Router`], switched on by
-//! `http-router` (off by default: see the README).
+//! `Utopia\Http\Router` of `packages/http` over [`utopia_http::Router`], registered by default
+//! (`http-router`; `Router.php` stays as the rollback: see the README).
 //!
 //! Built by hand ([`crate::classes`]): the class `Router.php` declares, with its public static
 //! methods (names, parameters, defaults, return types), its two constants and its four protected
@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::args::ArgInfoTables;
-use ext_php_rs::ffi::{zend_class_entry, zend_hash_str_find, zend_property_info, zend_string, zend_type, zval};
+use ext_php_rs::ffi::{zend_hash_str_find, zend_string, zend_type};
 use ext_php_rs::flags::{MethodFlags, PropertyFlags};
 use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
@@ -42,7 +42,12 @@ use crate::classes::engine::{
     self, Callee, Key, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_NULL, MAY_BE_STRING, MethodCache, bool_arg,
     call_method_cached, has_exception, too_few,
 };
-use crate::classes::leaf::{self, Method, stored};
+use crate::classes::leaf::{self, CLASS, Method, stored};
+use crate::ffi::{object_init_ex, zend_declare_typed_property, zend_std_get_static_property};
+use crate::libraries::Library;
+
+/// `http-router`: `Utopia\Http\Router`.
+pub const LIBRARY: Library = Library { name: "http-router", startup: register, request_shutdown, ..Library::NONE };
 
 const NAME: &str = "Utopia\\Http\\Router";
 const ROUTE: &str = "Utopia\\Http\\Route";
@@ -54,8 +59,6 @@ const WILDCARD_TOKEN: &str = "*";
 
 /// `MAY_BE_VOID`: a `void` return.
 const MAY_BE_VOID: u32 = 1 << 14;
-/// A parameter or return typed as a class, set after registration ([`class_types`]).
-const CLASS: u32 = 0;
 
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);
 
@@ -174,19 +177,6 @@ fn state<R>(work: impl FnOnce(&mut State) -> R) -> R {
 }
 
 // Registration ----------------------------------------------------------------------------
-
-unsafe extern "C" {
-    fn zend_declare_typed_property(
-        ce: *mut zend_class_entry,
-        name: *mut zend_string,
-        property: *mut zval,
-        access_type: i32,
-        doc_comment: *mut zend_string,
-        ty: zend_type,
-    ) -> *mut zend_property_info;
-    fn zend_std_get_static_property(ce: *mut zend_class_entry, name: *mut zend_string, kind: i32) -> *mut zval;
-    fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
-}
 
 /// `BP_VAR_W`.
 const BP_VAR_W: i32 = 1;

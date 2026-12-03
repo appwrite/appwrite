@@ -24,6 +24,7 @@ use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use php_std::json;
 use utopia_query::Method;
 
+use crate::argument::{Bool, Int};
 use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
 use crate::emails::{construct, string, thrown};
@@ -181,107 +182,6 @@ impl<'a> Arr<'a> {
 
     fn values(&self) -> impl Iterator<Item = &'a Zval> {
         self.table().into_iter().flat_map(engine::values)
-    }
-}
-
-/// An `int` parameter, converted the way PHP converts one outside `strict_types`: a bool, a
-/// float or a numeric string becomes the int it holds; anything else is a `TypeError`.
-pub struct Int(pub(super) i64);
-
-impl StubLiteral for Int {
-    fn stub_literal(&self) -> String {
-        self.0.to_string()
-    }
-}
-
-impl<'a> FromZval<'a> for Int {
-    const TYPE: DataType = DataType::Long;
-
-    fn from_zval(zval: &'a Zval) -> Option<Self> {
-        if let Some(long) = zval.long() {
-            return Some(Self(long));
-        }
-        if let Some(bool) = zval.bool() {
-            return Some(Self(i64::from(bool)));
-        }
-        let number = match zval.double() {
-            Some(number) => number,
-            None => {
-                zval.zend_str()?;
-                if !call("is_numeric", vec![zval]).ok()?.bool()? {
-                    return None;
-                }
-                if let Some(long) = call("filter_var", vec![&call("trim", vec![zval]).ok()?, &257i64]).ok()?.long() {
-                    return Some(Self(long));
-                }
-                call("floatval", vec![zval]).ok()?.double()?
-            }
-        };
-        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
-        if number.is_finite() && number >= i64::MIN as f64 && number < i64::MAX as f64 {
-            Some(Self(number as i64))
-        } else {
-            None
-        }
-    }
-}
-
-/// A `float` parameter, converted the way PHP converts one outside `strict_types`.
-#[derive(Clone, Copy)]
-pub struct Float(pub(super) f64);
-
-impl StubLiteral for Float {
-    fn stub_literal(&self) -> String {
-        self.0.to_string()
-    }
-}
-
-impl<'a> FromZval<'a> for Float {
-    const TYPE: DataType = DataType::Double;
-
-    fn from_zval(zval: &'a Zval) -> Option<Self> {
-        if let Some(number) = zval.double() {
-            return Some(Self(number));
-        }
-        #[allow(clippy::cast_precision_loss)]
-        if let Some(long) = zval.long() {
-            return Some(Self(long as f64));
-        }
-        if let Some(bool) = zval.bool() {
-            return Some(Self(f64::from(u8::from(bool))));
-        }
-        zval.zend_str()?;
-        if !call("is_numeric", vec![zval]).ok()?.bool()? {
-            return None;
-        }
-        call("floatval", vec![zval]).ok()?.double().map(Self)
-    }
-}
-
-/// A `bool` parameter, converted the way PHP converts one outside `strict_types`.
-#[derive(Clone, Copy)]
-pub struct Bool(pub(super) bool);
-
-impl StubLiteral for Bool {
-    fn stub_literal(&self) -> String {
-        self.0.to_string()
-    }
-}
-
-impl<'a> FromZval<'a> for Bool {
-    const TYPE: DataType = DataType::Bool;
-
-    fn from_zval(zval: &'a Zval) -> Option<Self> {
-        if let Some(bool) = zval.bool() {
-            return Some(Self(bool));
-        }
-        if let Some(long) = zval.long() {
-            return Some(Self(long != 0));
-        }
-        if let Some(double) = zval.double() {
-            return Some(Self(double != 0.0));
-        }
-        zval.zend_str().map(|text| Self(!text.as_bytes().is_empty() && text.as_bytes() != b"0"))
     }
 }
 

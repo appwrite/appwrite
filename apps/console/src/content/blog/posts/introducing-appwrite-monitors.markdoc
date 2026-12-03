@@ -34,6 +34,13 @@ Today we are launching **Appwrite Monitors**, alerts built into your Appwrite pr
 
 # What Appwrite Monitors gives you
 
+{% only_dark %}
+![Monitors tab listing three usage monitors, an HTTP check, and an SMTP check, each with its severity and latest result, and the executions monitor firing](/images/docs/monitors/dark/monitors.avif)
+{% /only_dark %}
+{% only_light %}
+![Monitors tab listing three usage monitors, an HTTP check, and an SMTP check, each with its severity and latest result, and the executions monitor firing](/images/docs/monitors/monitors.avif)
+{% /only_light %}
+
 - **Usage monitors**: Set a threshold on a metric such as outbound bandwidth, database reads, or executions, for the whole project or one resource.
 - **Monitors from your charts**: Drag a threshold onto a chart on the **Usage** page and create a monitor at that level.
 - **Endpoint checks**: Check an HTTP status or certificate, a DNS record, a TCP port, or a mail server every 30 seconds to every hour.
@@ -45,16 +52,16 @@ Today we are launching **Appwrite Monitors**, alerts built into your Appwrite pr
 
 # Watch any usage metric
 
-A usage monitor compares one metric with a threshold. Choose the metric, then what it **Applies to**: the whole project, or a single database, bucket, function, or site. On Appwrite Cloud, a dedicated database can also be watched for CPU, memory, and connections.
-
-Counters such as requests and outbound bandwidth are summed over a window you choose, from 5 minutes to 30 days, and compared at each check. Gauges such as storage used compare the latest reading. To help you pick a threshold, the Console fills one in from your recent usage and charts it against the last 24 hours, so you see how often the monitor would have fired before you create it.
-
 {% only_dark %}
 ![Create monitor page with outbound bandwidth greater than 10 GB counted over 1 hour, above a chart of the last 24 hours of usage](/images/docs/monitors/dark/usage-condition.avif)
 {% /only_dark %}
 {% only_light %}
 ![Create monitor page with outbound bandwidth greater than 10 GB counted over 1 hour, above a chart of the last 24 hours of usage](/images/docs/monitors/usage-condition.avif)
 {% /only_light %}
+
+A usage monitor compares one metric with a threshold. Choose the metric, then what it **Applies to**: the whole project, or a single database, bucket, function, or site. On Appwrite Cloud, a dedicated database can also be watched for CPU, memory, and connections.
+
+Counters such as requests and outbound bandwidth are summed over a window you choose, from 5 minutes to 30 days, and compared at each check. Gauges such as storage used compare the latest reading. To help you pick a threshold, the Console fills one in from your recent usage and charts it against the last 24 hours, so you see how often the monitor would have fired before you create it.
 
 Monitors are part of the API, so you can create them with a server SDK, from a setup script or alongside the rest of your project's configuration. This one opens an alert when the project sends more than 1 GB in an hour:
 
@@ -97,6 +104,13 @@ This works on every chart the **Usage** page draws, including realtime messages,
 
 # Check your endpoints from Appwrite Cloud
 
+{% only_dark %}
+![Checks, Notify, and Severity on the Create monitor page for an endpoint check that runs every minute, fails after 10 seconds, and notifies owners](/images/docs/monitors/dark/probe-checks.avif)
+{% /only_dark %}
+{% only_light %}
+![Checks, Notify, and Severity on the Create monitor page for an endpoint check that runs every minute, fails after 10 seconds, and notifies owners](/images/docs/monitors/probe-checks.avif)
+{% /only_light %}
+
 Not every problem shows up in usage. On paid Appwrite Cloud plans, endpoint checks connect to a target on a schedule and open an alert when the check fails:
 
 - **HTTP** sends a request with the method, headers, and body you choose, and expects a status code, any 2xx by default. For an HTTPS URL, it can also warn a set number of days before the certificate expires.
@@ -108,8 +122,6 @@ Checks run every 30 seconds to every hour, with a timeout from 5 seconds to 1 mi
 
 # Alerts that open and close on their own
 
-An alert records one period during which a monitor's condition holds or its check keeps failing. Appwrite opens it as **Firing** and marks it **Resolved** when the monitor recovers. If the monitor fires again later, that's a new alert.
-
 {% only_dark %}
 ![Alerts tab with one firing alert and two resolved alerts, grouped by date](/images/docs/monitors/dark/alert-history.avif)
 {% /only_dark %}
@@ -117,9 +129,18 @@ An alert records one period during which a monitor's condition holds or its chec
 ![Alerts tab with one firing alert and two resolved alerts, grouped by date](/images/docs/monitors/alert-history.avif)
 {% /only_light %}
 
+An alert records one period during which a monitor's condition holds or its check keeps failing. Appwrite opens it as **Firing** and marks it **Resolved** when the monitor recovers. If the monitor fires again later, that's a new alert.
+
 The **Alerts** tab lists firing and resolved alerts, each with when it started, the usage reading or check result that opened it, and when it recovered. **Acknowledge** a firing alert to show your team someone is handling it. The count on the tab only includes firing alerts nobody has acknowledged yet.
 
 # Decide who hears about it
+
+{% only_dark %}
+![Notifications settings of a monitor with the recipients picker open, listing the Owners and Developers roles and the On-call rotation escalation](/images/docs/monitors/dark/recipients.avif)
+{% /only_dark %}
+{% only_light %}
+![Notifications settings of a monitor with the recipients picker open, listing the Owners and Developers roles and the On-call rotation escalation](/images/docs/monitors/recipients.avif)
+{% /only_light %}
 
 Each monitor notifies the **Owners** or **Developers** of your organization, or both. Confirmed members in those roles get an email and a Console notification when the monitor fires and again when it resolves, and members with a registered device can also get a push. [Appwrite Beep](/blog/post/introducing-appwrite-beep), our mobile app launching alongside Monitors, brings those pushes to your phone.
 
@@ -145,11 +166,25 @@ Right-click a notification to acknowledge a firing alert without leaving the pag
 
 # Escalate until someone acknowledges
 
+{% only_dark %}
+![Create escalation dialog that notifies developers when an alert fires, then owners and Priya Shah 900 seconds later, and repeats once](/images/docs/monitors/dark/escalation.avif)
+{% /only_dark %}
+{% only_light %}
+![Create escalation dialog that notifies developers when an alert fires, then owners and Priya Shah 900 seconds later, and repeats once](/images/docs/monitors/escalation.avif)
+{% /only_light %}
+
 For alerts that can't wait, an **escalation** notifies people in steps. Create one under your organization's **Settings** > **Escalations**: each step names the roles or members to notify and how long to wait before it. Then pick the escalation as a monitor's recipient.
 
 Appwrite follows the steps while the alert is firing, and stops when someone acknowledges it or the monitor recovers. If someone undoes their acknowledgement while the alert is still firing, the escalation picks up from its next step.
 
 # React to alerts in your own code
+
+{% only_dark %}
+![Create webhook form named Alerts and subscribed to the monitors.*.alerts.*.create and monitors.*.alerts.*.update events](/images/docs/monitors/dark/alert-webhook.avif)
+{% /only_dark %}
+{% only_light %}
+![Create webhook form named Alerts and subscribed to the monitors.*.alerts.*.create and monitors.*.alerts.*.update events](/images/docs/monitors/alert-webhook.avif)
+{% /only_light %}
 
 Every alert on a project monitor is also a [project event](/docs/products/monitors/alerts#use-project-events), with the alert as its payload:
 

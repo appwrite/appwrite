@@ -1146,10 +1146,6 @@
     "TS2345: Argument of type 'DedicatedDatabaseOperation' is not assignable to parameter of type 'Updater<DedicatedDatabase | null | undefined, DedicatedDatabase | null | undefined>'.": 1,
     "TS6133: 'MysqlListTablesOptions' is declared but its value is never read.": 1
   },
-  "src/lib/react-query/hooks/organizations.ts": {
-    "TS2454: Variable 'result' is used before being assigned.": 1,
-    "TS2571: Object is of type 'unknown'.": 6
-  },
   "src/lib/react-query/hooks/postgres-databases.ts": {
     "TS18048: 'updatedAccount' is possibly 'undefined'.": 1,
     "TS2339: Property 'prefs' does not exist on type '{}'.": 2,

@@ -814,4 +814,56 @@ final class V25Test extends TestCase
 
         $this->assertSame([$stored, 'type:usage'], $database->getDocument('users', 'user')->getAttribute('alertsUnsubscribed'));
     }
+
+    public function testAddsTokensExpireIndex(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+
+        $database = (new Database(new Memory(), new Cache(new NoCache())))
+            ->setDatabase('appwrite')
+            ->setNamespace('_project')
+            ->setAuthorization($authorization);
+        $database->create();
+
+        $collections = Config::getParam('collections', []);
+        $tokens = $collections['projects']['tokens'];
+        $legacyIndexes = \array_values(\array_filter(
+            $tokens['indexes'],
+            static fn (Index $index): bool => $index->key !== '_key_expire',
+        ));
+
+        $database->createCollection(Collection::create(
+            id: 'tokens',
+            attributes: $tokens['attributes'],
+            indexes: $legacyIndexes,
+        ));
+
+        $migration = new class ($database, $tokens) extends V25 {
+            /**
+             * @param array<string, mixed> $tokens
+             */
+            public function __construct(Database $database, array $tokens)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'project', '$sequence' => '1']);
+                $this->collections = ['projects' => ['tokens' => $tokens]];
+            }
+        };
+
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $indexKeys = \array_map(
+            static fn (Index $index): string => $index->key,
+            $database->getCollection('tokens')->indexes(),
+        );
+
+        $this->assertContains('_key_expire', $indexKeys);
+    }
 }

@@ -1,6 +1,6 @@
 //! `Utopia\Emails\Validator\Email`, `EmailCorporate`, `EmailDomain`, `EmailLocal` and
-//! `EmailNotDisposable` of `packages/emails` over [`utopia_emails`]'s validators, switched on by
-//! `emails-validators` (off by default: see the README).
+//! `EmailNotDisposable` of `packages/emails` over [`utopia_emails`]'s validators, registered by
+//! default (`emails-validators`): they have no PHP implementation left.
 //!
 //! Built by hand like `packages/validators`' leaves ([`crate::validators::text`]): they extend
 //! `Utopia\Validator\Validator`, and `Email` keeps `$allowEmpty` in the property `Email.php`
@@ -21,6 +21,11 @@ use crate::classes::engine::{self, Literal, MAY_BE_BOOL, MAY_BE_STRING, Property
 use crate::classes::leaf::{
     self, Method, PUBLIC, VALUE, build, is_array, set_bool, set_literal, stored, this, type_string, value_arg,
 };
+use crate::libraries::Library;
+
+/// `emails-validators`: `Utopia\Emails\Validator\*`, which extend `Utopia\Validator\Validator`.
+pub const LIBRARY: Library =
+    Library { name: "emails-validators", needs: &["validators"], startup: register, ..Library::NONE };
 
 const EMAIL_NAME: &str = "Utopia\\Emails\\Validator\\Email";
 

@@ -137,6 +137,9 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["local_dy
 # application that installs an SDK decides where they go. Without one, every instrument is a no-op.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
+# OTLP/HTTP for utopia-telemetry. The blocking client: the SDK's periodic reader is a plain thread.
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
+futures-executor = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
 # #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.
 proc-macro2 = "1"
@@ -173,15 +176,14 @@ rusqlite = { version = "0.41", features = ["bundled", "functions"] }
 # Socket options std and tokio do not expose (TCP keepalive times, for
 # utopia-async's hyper connector).
 socket2 = { version = "0.6", features = ["all"] }
-# The connector trait hyper-rustls implements, to open single connections
-# (utopia-telemetry's OTLP transport keeps its own pool).
+# The connector trait hyper-rustls implements, to open single connections.
 tower-service = "0.3"
 # The service boundary of utopia-http's server and the layers Appwrite's API composes around
 # its request lifecycle: `Service`, `Layer` and `ServiceBuilder` only. No middleware features
 # (timeouts, limits, buffers): the server's own limits stay in `ServerOptions`.
 tower = { version = "0.5", default-features = false }
 tracing = "0.1"
-# Mozilla's root certificates (utopia-telemetry's OTLP transport).
+# Mozilla's root certificates.
 webpki-roots = "1"
 
 # The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the

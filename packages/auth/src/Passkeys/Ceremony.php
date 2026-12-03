@@ -4,6 +4,12 @@ declare(strict_types=1);
 
 namespace Utopia\Auth\Passkeys;
 
+use CBOR\Decoder;
+use CBOR\Normalizable;
+use CBOR\StringStream;
+use Cose\Algorithm\Manager;
+use Cose\Algorithm\Signature\Signature;
+use Cose\Key\Key;
 use Symfony\Component\Serializer\Encoder\JsonEncode;
 use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 use Symfony\Component\Serializer\SerializerInterface;
@@ -23,6 +29,7 @@ use Webauthn\PublicKeyCredentialParameters;
 use Webauthn\PublicKeyCredentialRequestOptions;
 use Webauthn\PublicKeyCredentialRpEntity;
 use Webauthn\PublicKeyCredentialUserEntity;
+use Webauthn\U2FPublicKey;
 
 /**
  * WebAuthn registration and sign-in for one relying party: discoverable credentials, required user
@@ -35,16 +42,22 @@ class Ceremony
      */
     public const int TIMEOUT = 300;
 
-    private const int ALGORITHM_ES256 = -7;
-
-    private const int ALGORITHM_RS256 = -257;
-
     private readonly SerializerInterface $serializer;
 
     private readonly CeremonyStepManagerFactory $steps;
 
-    public function __construct(public readonly RelyingParty $relyingParty)
-    {
+    /**
+     * @param array<Algorithm> $algorithms offered at registration, most preferred first
+     */
+    public function __construct(
+        public readonly RelyingParty $relyingParty,
+        public readonly array $algorithms = [Algorithm::ES256, Algorithm::RS256],
+    ) {
+        // An empty list would let the library fall back to its own defaults
+        if ($algorithms === []) {
+            throw new \InvalidArgumentException('At least one algorithm is required.');
+        }
+
         $attestation = new AttestationStatementSupportManager();
 
         $this->serializer = (new WebauthnSerializerFactory($attestation))->create();
@@ -52,6 +65,11 @@ class Ceremony
         $this->steps = new CeremonyStepManagerFactory();
         $this->steps->setAttestationStatementSupportManager($attestation);
         $this->steps->setCounterChecker(new Counter());
+        // Verify every supported algorithm so dropping one from the offered list doesn't lock out existing passkeys
+        $this->steps->setAlgorithmManager(Manager::create()->add(...\array_map(
+            fn (Algorithm $algorithm): Signature => $algorithm->getSignature(),
+            Algorithm::cases(),
+        )));
     }
 
     /**
@@ -70,10 +88,10 @@ class Ceremony
             rp: PublicKeyCredentialRpEntity::create($this->relyingParty->name, $this->relyingParty->id),
             user: PublicKeyCredentialUserEntity::create($name, $userHandle, $displayName),
             challenge: \random_bytes(32),
-            pubKeyCredParams: [
-                PublicKeyCredentialParameters::createPk(self::ALGORITHM_ES256),
-                PublicKeyCredentialParameters::createPk(self::ALGORITHM_RS256),
-            ],
+            pubKeyCredParams: \array_map(
+                fn (Algorithm $algorithm): PublicKeyCredentialParameters => PublicKeyCredentialParameters::createPk($algorithm->value),
+                $this->algorithms,
+            ),
             authenticatorSelection: AuthenticatorSelectionCriteria::create(
                 userVerification: AuthenticatorSelectionCriteria::USER_VERIFICATION_REQUIREMENT_REQUIRED,
                 residentKey: AuthenticatorSelectionCriteria::RESIDENT_KEY_REQUIREMENT_REQUIRED,
@@ -241,7 +259,27 @@ class Ceremony
         return new Credential(
             $this->getIdentifier($record->publicKeyCredentialId),
             $this->toArray($this->serializer->serialize($record, 'json')),
+            $this->getAlgorithm($record->credentialPublicKey),
         );
+    }
+
+    /**
+     * The algorithm a COSE public key declares.
+     */
+    private function getAlgorithm(string $publicKey): Algorithm
+    {
+        if (U2FPublicKey::isU2FKey($publicKey)) {
+            $publicKey = U2FPublicKey::convertToCoseKey($publicKey);
+        }
+
+        $decoded = Decoder::create()->decode(new StringStream($publicKey));
+        $data = $decoded instanceof Normalizable ? $decoded->normalize() : null;
+        if (!\is_array($data)) {
+            throw new Exception('Invalid credential public key.');
+        }
+
+        /** @var array<int|string, mixed> $data */
+        return Algorithm::from(Key::create($data)->alg());
     }
 
     /**

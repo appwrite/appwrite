@@ -19,6 +19,7 @@ use Appwrite\Platform\Action;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Auth\Proof;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -85,6 +86,30 @@ abstract class Base extends Action
 
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
+
+    /**
+     * The account behind the token stored under $tokenId, when $secret matches that token. Only that token counts, so
+     * an ID is worth one code and the route's per-ID limit caps guesses per code, as it did per account before.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyFiledToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        $token = $authorization->skip(fn () => $dbForProject->getDocument('tokens', $tokenId));
+        // An account is read even for an unknown ID, so a dead ID answers in the time a live one takes
+        /** @var User $owner */
+        $owner = $authorization->skip(fn () => $dbForProject->getDocument('users', $token->getAttribute('userId', $tokenId)));
+
+        foreach ($proofs as $proof) {
+            $verified = $owner->isEmpty() ? false : $owner->tokenVerify($type, $secret, $proof);
+            if ($verified && $verified->getId() === $token->getId()) {
+                return [$owner, $verified];
+            }
+        }
+
+        return [$owner, false];
+    }
 
     protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
     {

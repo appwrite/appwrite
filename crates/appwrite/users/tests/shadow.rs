@@ -2,7 +2,9 @@
 //! a shadow process writes nothing to the databases, the cache or Redis,
 //! and any other method is a 405. The same read without shadow mode writes
 //! (a key's access time, its lock, the usage job), which shows the counting
-//! sees writes when there are some.
+//! sees writes when there are some. A broker the binary supplies
+//! ([`Hooks::broker`]) gets nothing from a shadow read either, and neither do an edition's
+//! database and shutdown hooks ([`Hooks::database`], [`Hooks::shutdown`]), which see a live write.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -11,8 +13,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use appwrite_core::config::Config;
-use appwrite_core::database::{Connections, Databases};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_core::platform::{
+    Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
+};
+use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -192,7 +197,8 @@ fn strings(values: &[&str]) -> Value {
 /// databases, to read them back.
 async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", Vec::new(), std::time::Duration::ZERO);
+    let databases =
+        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO);
     let platform = databases.platform(Databases::unchecked()).unwrap();
     platform.create(None).await.unwrap();
     let mut keys = Attribute::string("keys", 16384);
@@ -282,6 +288,16 @@ async fn platform(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
 ) -> Platform {
+    with_hooks(pools, cache, redis_port, shadow, Arc::new(DefaultHooks)).await
+}
+
+async fn with_hooks(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<CountingCache>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
@@ -290,24 +306,28 @@ async fn platform(
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
         cache,
-        abuse: redis.clone(),
+        abuse: Some(redis.clone()),
         locks: redis.clone(),
-        pubsub: redis.clone(),
+        pubsub: Some(redis.clone()),
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(DefaultHooks), shadow, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
 async fn send(platform: &Platform, method: &str, target: &str, body: &str) -> (u16, String) {
+    send_with_key(platform, method, target, body, KEY).await
+}
+
+async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
     let headers = [
         ("host", "localhost"),
         ("content-type", "application/json"),
         ("x-appwrite-project", "p1"),
-        ("x-appwrite-key", KEY),
+        ("x-appwrite-key", key),
         ("x-sdk-name", "Node.js"),
     ];
     let request = utopia_http::Request::new(method, target, headers, Bytes::from(body.to_owned()));
@@ -392,8 +412,9 @@ async fn the_write_guard_refuses_what_gets_past_the_skips() {
 
     let shadow = Arc::new(Shadow::default());
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
-    let databases = Databases::new(pools.clone(), cache, "_console", Vec::new(), std::time::Duration::ZERO)
-        .with_shadow(Some(shadow.clone()));
+    let databases =
+        Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), std::time::Duration::ZERO)
+            .with_shadow(Some(shadow.clone()));
     let platform = databases.platform(Databases::unchecked()).unwrap();
 
     let found = platform.find("keys", vec![], PermissionType::Read).await.unwrap();
@@ -421,4 +442,231 @@ async fn the_write_guard_refuses_what_gets_past_the_skips() {
     assert_eq!(rows(&platform_db, &project_db).await, before);
     assert!(shadow.blocked(appwrite_core::shadow::Blocked::Database) >= 3);
     remove_databases("guard");
+}
+
+/// Jobs a supplied broker was given, by queue.
+#[derive(Default)]
+struct Recording(Mutex<Vec<(String, serde_json::Value)>>);
+
+impl Broker for Recording {
+    fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+        self.0.lock().unwrap().push((queue.to_owned(), payload.clone()));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// Hooks that supply [`Recording`] as the broker, as an edition supplies its own, and add to
+/// the usage message, as Cloud adds its team ids.
+struct Supplying(Arc<Recording>);
+
+impl Hooks for Supplying {
+    fn usage(&self, project: &appwrite_core::database::Project, query: &str, message: &mut serde_json::Value) {
+        message["project"]["teamInternalId"] = project.team_internal_id.clone().into();
+        message["query"] = query.into();
+    }
+
+    fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
+        let broker: Arc<dyn Broker> = self.0.clone();
+        Box::pin(async move { Ok(Some(broker)) })
+    }
+}
+
+#[utopia_async::test]
+async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from_a_live_one() {
+    let pools = pools("broker").await;
+    seed(&pools).await;
+
+    let broker = Arc::new(Recording::default());
+    let commands = Commands::default();
+    let port = fake_redis(commands.clone());
+    let shadow = Arc::new(Shadow::default());
+    let hooks = Arc::new(Supplying(broker.clone()));
+    let shadowed = with_hooks(&pools, Arc::new(CountingCache::default()), port, Some(shadow), hooks.clone()).await;
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert!(broker.0.lock().unwrap().is_empty(), "a shadow read handed a job to the supplied broker");
+
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
+    let (status, body) = send(&live, "GET", "/v1/users/u1?queries%5B%5D=x", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    let jobs = broker.0.lock().unwrap().clone();
+    let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
+    assert_eq!(usage.1["project"]["$id"], "p1");
+    assert_eq!(usage.1["query"], "queries%5B%5D=x", "the usage hook saw the request's query string");
+    // The supplied broker took the jobs: nothing went to the Redis queues.
+    assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
+    remove_databases("broker");
+}
+
+/// Shadow mode's cache keeps no versions, so a shadow process cannot tell that PHP purged a
+/// project: it reads the project, and the keys with it, from the database on every request
+/// rather than keeping a copy that would miss the key PHP just created.
+#[utopia_async::test]
+async fn a_shadow_read_sees_a_key_created_after_the_project_was_read() {
+    let pools = pools("fresh-key").await;
+    let (platform_db, _) = seed(&pools).await;
+    let port = fake_redis(Commands::default());
+    let shadowed = platform(&pools, Arc::new(CountingCache::default()), port, Some(Arc::new(Shadow::default()))).await;
+
+    let (status, body) = send(&shadowed, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+
+    // PHP creates a second key, as a test's getNewKey() does, and uses it at once.
+    let project = platform_db.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut key = Document::default();
+    key.put("$id", Value::from("k2"));
+    key.put("resourceType", Value::from("projects"));
+    key.put("resourceInternalId", Value::from(sequence.as_str()));
+    key.put("name", Value::from("Sessions"));
+    key.put("secret", Value::from("standard_fedcba9876543210"));
+    key.put("scopes", strings(&["users.read"]));
+    key.put("sdks", strings(&[]));
+    platform_db.create_document("keys", key).await.unwrap();
+
+    let (status, body) = send_with_key(&shadowed, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 200, "{body}");
+    remove_databases("fresh-key");
+}
+
+/// What an edition's database and shutdown hooks saw.
+#[derive(Default)]
+struct Seen {
+    /// `collection/id` of each document the request's project database updated.
+    updated: Mutex<Vec<String>>,
+    /// `event userId` of each request the shutdown hook ran for.
+    finished: Mutex<Vec<String>>,
+}
+
+/// Records the project database's updates through a hook it adds there, as Cloud adds its change
+/// capture, and the requests its shutdown hook runs for.
+struct Watching(Arc<Seen>);
+
+struct Updates(Arc<Seen>);
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Updates {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentUpdated { collection, document } = event {
+            self.0.updated.lock().unwrap().push(format!("{collection}/{}", document.id()));
+        }
+        Ok(())
+    }
+}
+
+impl Hooks for Watching {
+    fn database(&self, _ctx: &Context, db: &Database) -> appwrite_core::Result<()> {
+        db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(Updates(self.0.clone()))))
+            .map(drop)
+            .map_err(|e| appwrite_core::Error::internal(e.to_string()))
+    }
+
+    fn shutdown<'a>(&'a self, request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let event = request.event.clone().unwrap_or_default();
+            let user = request.param("userId").unwrap_or_default();
+            self.0.finished.lock().unwrap().push(format!("{event} {user}"));
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_of_a_shadow_one() {
+    let pools = pools("edition").await;
+    seed(&pools).await;
+    let port = fake_redis(Commands::default());
+    let seen = Arc::new(Seen::default());
+    let hooks = Arc::new(Watching(seen.clone()));
+
+    let shadowed =
+        with_hooks(&pools, Arc::new(CountingCache::default()), port, Some(Arc::new(Shadow::default())), hooks.clone())
+            .await;
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert!(seen.finished.lock().unwrap().is_empty(), "the shutdown hook ran for a shadow read");
+
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
+    let (status, body) = send(&live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    assert_eq!(*seen.updated.lock().unwrap(), ["users/u1"], "the database hook missed the write");
+    assert_eq!(*seen.finished.lock().unwrap(), ["users.[userId].update.name u1"]);
+
+    // A failed write has no shutdown work.
+    let (status, _) = send(&live, "PATCH", "/v1/users/missing/name", r#"{"name":"Bob"}"#).await;
+    assert_eq!(status, 404);
+    settle().await;
+    assert_eq!(seen.finished.lock().unwrap().len(), 1, "the shutdown hook ran for a failed write");
+    remove_databases("edition");
+}
+
+/// A live process keeps its copy of a project, keys included, while the cached document's
+/// version holds, and drops it when PHP purges the document: the purge removes the version
+/// (`__utopia_version__`, in the same hash) on the cache both processes share, so the next read
+/// takes a fresh one. A project write in PHP (a region move, a key created) purges it.
+#[utopia_async::test]
+async fn a_live_read_keeps_the_project_until_php_purges_it() {
+    let pools = pools("purge").await;
+    let (_, _) = seed(&pools).await;
+    // The cache PHP and the API share, with versions, as Redis keeps them.
+    let shared = Arc::new(Memory::new());
+    let php = Databases::new(
+        pools.clone(),
+        Arc::new(utopia_cache::Cache::from_dyn(shared.clone())),
+        "_console",
+        filters::FILTERS_PHP,
+        Vec::new(),
+        std::time::Duration::ZERO,
+    )
+    .platform(Databases::unchecked())
+    .unwrap();
+
+    let mut config = Config::from_env();
+    config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    config.statement_timeout = std::time::Duration::ZERO;
+    let port = fake_redis(Commands::default());
+    let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{port}/")).unwrap();
+    let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
+    let backends = Backends {
+        cache: shared.clone(),
+        abuse: Some(redis.clone()),
+        locks: redis.clone(),
+        pubsub: Some(redis.clone()),
+        queue: Some(redis),
+        pools: pools.clone(),
+    };
+    let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
+    let live = Platform::new(Arc::new(state)).module(&appwrite_users::Users);
+
+    // The first read records the key's access and SDK in the background, which purges the
+    // project; once that is done, a second read keeps the copy the rest of the test relies on.
+    let (status, body) = send(&live, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+    settle().await;
+    let (status, body) = send(&live, "GET", "/v1/users", "").await;
+    assert_eq!(status, 200, "{body}");
+
+    // A second key, written with no purge: the copy the read kept does not have it.
+    let project = php.get_document("projects", "p1", Vec::new(), false).await.unwrap();
+    let sequence = project.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let mut key = Document::default();
+    key.put("$id", Value::from("k2"));
+    key.put("resourceType", Value::from("projects"));
+    key.put("resourceInternalId", Value::from(sequence.as_str()));
+    key.put("name", Value::from("Second"));
+    key.put("secret", Value::from("standard_fedcba9876543210"));
+    key.put("scopes", strings(&["users.read"]));
+    key.put("sdks", strings(&[]));
+    php.create_document("keys", key).await.unwrap();
+    let (status, _) = send_with_key(&live, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 401, "the read kept no copy of the project");
+
+    // PHP purges the project, as every project write does: the next read takes it fresh.
+    php.purge_cached_document("projects", "p1").await.unwrap();
+    let (status, body) = send_with_key(&live, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
+    assert_eq!(status, 200, "{body}");
+    remove_databases("purge");
 }

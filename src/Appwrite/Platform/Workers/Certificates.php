@@ -194,7 +194,7 @@ class Certificates extends Action
 
         try {
             // Verify DNS records
-            $this->validateDomain($rule, $domain, $dbForPlatform, $validationDomain);
+            $this->validateDomain($rule, $domain, $dbForPlatform, $authorization, $validationDomain);
             // Reset logs and status for the rule
             $rule->setAttribute('logs', '');
             $rule->setAttribute('status', RULE_STATUS_CERTIFICATE_GENERATING);
@@ -208,7 +208,7 @@ class Certificates extends Action
             $rule->setAttribute('logs', $logs);
         } finally {
             // Update rule and emit events
-            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus);
+            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus, RULE_STATUS_CREATED, $authorization);
         }
 
         // Issue a TLS certificate when domain is verified
@@ -319,6 +319,13 @@ class Certificates extends Action
             return;
         }
 
+        if ($this->needsOwnershipProof($rule, $dbForPlatform, $authorization)) {
+            Console::warning('Certificate generation for ' . $domain->get() . ' is skipped as another project contested the domain and its ownership is not proven.');
+            return;
+        }
+
+        $from = $rule->getAttribute('status');
+
         // Get associated certificate for the rule
         $certificate = $dbForPlatform->getDocument('certificates', $rule->getAttribute('certificateId') ?? '');
 
@@ -349,7 +356,7 @@ class Certificates extends Action
             // already passed for this rule: a second run of the same check can
             // only agree, or fail on a transient and contradict that result.
             if (!$skipRenewCheck && !$skipDomainValidation) {
-                $this->validateDomain($rule, $domain, $dbForPlatform, $validationDomain);
+                $this->validateDomain($rule, $domain, $dbForPlatform, $authorization, $validationDomain);
             }
 
             $awaitingProvider = !$certificates->isInstantGeneration($domain->get(), $domainType);
@@ -505,7 +512,7 @@ class Certificates extends Action
             // Update rule and emit events
             $rule->setAttribute('certificateId', $certificate->getId());
             $rule->setAttribute('logs', $logs);
-            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus);
+            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus, $from, $authorization);
 
             // A renewal was already live, so only a first issuance tells the owners
             if (!$renewing && $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
@@ -575,6 +582,9 @@ class Certificates extends Action
      * @param Webhook $queueForWebhooks Webhook publisher for webhooks
      * @param FunctionPublisher $publisherForFunctions Function publisher for functions
      * @param Realtime $queueForRealtime Realtime publisher for realtime events
+     * @param string $from Status the job read the rule in. A new status is stored only on the rule as
+     *  read: otherwise the rule keeps its stored status, which is set back on $rule
+     * @param ValidatorAuthorization $authorization
      *
      * @return void
      */
@@ -585,13 +595,29 @@ class Certificates extends Action
         Webhook $queueForWebhooks,
         FunctionPublisher $publisherForFunctions,
         Realtime $queueForRealtime,
-        Bus $bus
+        Bus $bus,
+        string $from,
+        ValidatorAuthorization $authorization,
     ): void {
-        $rule = $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
-            'status' => $rule->getAttribute('status'),
+        $status = $rule->getAttribute('status');
+        $kept = new Document([
             'certificateId' => $rule->getAttribute('certificateId'),
             'logs' => $rule->getAttribute('logs'),
-        ]));
+        ]);
+
+        $stored = $status === $from
+            ? null
+            : $this->transitionRule($rule, $from, new Document(['status' => $status, ...$kept->getArrayCopy()]), $dbForPlatform, $authorization);
+
+        if ($stored === null) {
+            if ($status !== $from) {
+                Console::warning('Rule for ' . $rule->getAttribute('domain', '') . ' changed while it was checked, so it keeps its status.');
+            }
+            $stored = $dbForPlatform->updateDocument('rules', $rule->getId(), $kept);
+            $rule->setAttribute('status', $stored->getAttribute('status'));
+        }
+
+        $rule = $stored;
         $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
 
         $projectId = (string) $rule->getAttribute('projectId', '');
@@ -655,16 +681,17 @@ class Certificates extends Action
      * @param Document $rule Rule to validate
      * @param Domain $domain Domain to validate
      * @param Database $dbForPlatform Database the record checks are stored in
+     * @param ValidatorAuthorization $authorization
      * @param string|null $validationDomain Override for main domain check
      *
      * @return void
      * @throws Exception
      */
-    private function validateDomain(Document $rule, Domain $domain, Database $dbForPlatform, ?string $validationDomain = null): void
+    private function validateDomain(Document $rule, Domain $domain, Database $dbForPlatform, ValidatorAuthorization $authorization, ?string $validationDomain = null): void
     {
         $mainDomain = $validationDomain ?? $this->getMainDomain();
         $isMainDomain = !isset($mainDomain) || $domain->get() === $mainDomain;
-        $isAppwriteOwned = $rule->getAttribute('owner') === 'Appwrite';
+        $isAppwriteOwned = $rule->getAttribute('owner') === RULE_OWNER_APPWRITE;
 
         // Skip DNS verification for the main domain and Appwrite-owned subdomains
         // (auto-generated under _APP_DOMAIN_FUNCTIONS / _APP_DOMAIN_SITES). Appwrite
@@ -676,7 +703,7 @@ class Certificates extends Action
         }
 
         try {
-            $this->verifyRule($rule);
+            $this->verifyRule($rule, $dbForPlatform, $authorization);
         } finally {
             // The checks are stored whether or not the domain passed. The rule write that
             // follows reads them back for the events.

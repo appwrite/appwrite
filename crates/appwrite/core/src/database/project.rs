@@ -96,6 +96,8 @@ pub struct Project {
     pub region: String,
     pub team_id: Option<String>,
     pub team_internal_id: String,
+    /// `parentInternalId`: the project an environment belongs to (Cloud), `None` otherwise.
+    pub parent_internal_id: Option<String>,
     pub permissions: Vec<String>,
     pub created_at: Option<NaiveDateTime>,
     pub accessed_at: Option<NaiveDateTime>,
@@ -119,6 +121,9 @@ pub struct Project {
     pub templates: Value,
     /// `smtpBaseTemplate`.
     pub smtp_base_template: Option<String>,
+    /// The document as read, for the attributes only an edition built on CE reads (Cloud's
+    /// `blocks`, `status`, `parentId`); empty for the console and an unknown project.
+    pub document: Document,
 }
 
 impl Project {
@@ -206,6 +211,7 @@ impl Project {
             region: region.to_owned(),
             team_id: None,
             team_internal_id: String::new(),
+            parent_internal_id: None,
             permissions: Vec::new(),
             created_at: None,
             accessed_at: None,
@@ -228,6 +234,7 @@ impl Project {
             smtp: Value::Array(Vec::new()),
             templates: Value::Array(Vec::new()),
             smtp_base_template: None,
+            document: Document::default(),
         }
     }
 
@@ -357,6 +364,7 @@ impl From<&Document> for Project {
             region: d.string("region").unwrap_or_else(|| "default".to_owned()),
             team_id: d.string("teamId"),
             team_internal_id: d.string_or_empty("teamInternalId"),
+            parent_internal_id: d.string("parentInternalId"),
             permissions: d.permissions().unwrap_or_default(),
             created_at: d.datetime("$createdAt"),
             accessed_at: d.datetime("accessedAt"),
@@ -387,6 +395,7 @@ impl From<&Document> for Project {
             smtp: json_or_empty("smtp"),
             templates: json_or_empty("templates"),
             smtp_base_template: d.string("smtpBaseTemplate"),
+            document: d.clone(),
         }
     }
 }
@@ -476,7 +485,10 @@ impl ProjectStore {
         // The generation is read before the document: a purge in between
         // changes it, so the copy kept below is never taken for current.
         let generation = match platform.cache().lease(&document_key).await {
-            Ok(generation) => Some(generation),
+            Ok(generation) if !generation.is_empty() => Some(generation),
+            // A cache that keeps no versions (shadow mode's read-only one) cannot tell a
+            // purge from the copy kept, so none is kept.
+            Ok(_) => None,
             Err(e) => {
                 tracing::warn!(error = %e, "project cache lookup failed");
                 None
@@ -541,6 +553,7 @@ mod tests {
         project.set("$permissions", utopia_database::value::list([r#"read("team:t")"#.into()])).unwrap();
         project.put("keys", utopia_database::value::list([key.into()]));
         project.put("platforms", utopia_database::value::list([platform.into()]));
+        project.put("status", "paused".into());
         let p = Project::from(&project);
         assert_eq!(p.sequence, "42");
         assert_eq!(p.keys[0].sequence, 7);
@@ -549,5 +562,7 @@ mod tests {
         assert_eq!(p.created_at, datetime::parse("2025-03-04 10:11:12.345"));
         assert_eq!(p.read_roles(), vec!["team:t"]);
         assert_eq!(p.auths, Value::Array(Vec::new()));
+        assert_eq!(p.document.get("status"), Some(&"paused".into()));
+        assert!(Project::empty().document.is_empty());
     }
 }

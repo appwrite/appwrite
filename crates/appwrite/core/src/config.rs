@@ -14,6 +14,12 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
+/// Rust API's one pool takes it whole.
+pub fn instance_connections(max: i64, clients: i64) -> usize {
+    (max / clients.max(1)).max(1) as usize
+}
+
 /// Number of CPUs available to the process (sizes the Rust runtime's
 /// worker and connection pools).
 pub fn cpus() -> usize {
@@ -90,19 +96,29 @@ impl RedisDsn {
     pub fn is_redis(&self) -> bool {
         matches!(self.scheme.as_str(), "redis" | "redis-multiplexing")
     }
+
+    /// Whether the DSN is `none://`: the concern is off, as Cloud's
+    /// `app/init/registers.php` builds its `cache`, `pubsub` and `timelimit`
+    /// connections for it (nothing cached, published or counted).
+    pub fn is_none(&self) -> bool {
+        self.scheme == "none"
+    }
 }
 
 /// The Redis servers of each concern. Each is `_APP_REDIS_*` unless Cloud's
 /// connection variable for it is set (`app/init/registers.php` in Cloud).
 #[derive(Debug, Clone)]
 pub struct RedisServers {
-    /// `_APP_CONNECTIONS_CACHE`: the cache the databases share.
+    /// `_APP_CONNECTIONS_CACHE`: the cache the databases share; `none://`
+    /// caches nothing.
     pub cache: RedisDsn,
-    /// `_APP_CONNECTIONS_TIMELIMIT`, else the cache's: the abuse limits.
+    /// `_APP_CONNECTIONS_TIMELIMIT`, else the cache's: the abuse limits;
+    /// `none://` counts nothing.
     pub abuse: RedisDsn,
-    /// `_APP_CONNECTIONS_LOCKS`.
+    /// `_APP_CONNECTIONS_LOCKS` (Redis only, as in PHP).
     pub locks: RedisDsn,
-    /// `_APP_CONNECTIONS_PUBSUB`: realtime fan-out.
+    /// `_APP_CONNECTIONS_PUBSUB`: realtime fan-out; `none://` publishes
+    /// nothing.
     pub pubsub: RedisDsn,
     /// `_APP_CONNECTIONS_QUEUE`: the queues PHP workers consume. A broker
     /// other than Redis (Cloud's `nats`) leaves the publisher off.
@@ -193,6 +209,14 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
+    /// Where the image installs server-ce's `app/init/database/filters.php`:
+    /// the path PHP's filter signatures carry, and so the document cache
+    /// keys (`database::filters::register`). A property of the image, not
+    /// read from the environment: [`filters::FILTERS_PHP`] in CE's; a binary
+    /// built for another layout sets its own.
+    ///
+    /// [`filters::FILTERS_PHP`]: crate::database::filters::FILTERS_PHP
+    pub filters_path: String,
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
@@ -205,6 +229,12 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
+    pub telemetry_endpoint: Option<String>,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub telemetry_service: String,
+    /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
+    pub slow_request: Duration,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -364,6 +394,7 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
+            filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
@@ -372,9 +403,13 @@ impl Config {
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
-            db_pool_size: env_int("_APP_RUST_DB_POOL", (cpus * 8).max(16) as i64) as usize,
+            db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
+                .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
+            telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
+            telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
@@ -635,6 +670,27 @@ mod tests {
         assert_eq!(servers.abuse.url(), "redis://cache-1:6380/");
         assert_eq!(servers.abuse.source, "_APP_CONNECTIONS_CACHE");
         assert_eq!(servers.locks.url(), "redis://:secret@redis:6379/");
+    }
+
+    /// Cloud's `none://` turns a concern off; the abuse limits follow a
+    /// cache that is off unless they have their own connection.
+    #[test]
+    fn none_connections_are_none() {
+        let off = servers(&[
+            ("_APP_CONNECTIONS_TIMELIMIT", "timelimit=none://localhost"),
+            ("_APP_CONNECTIONS_PUBSUB", "pubsub=none://localhost"),
+        ]);
+        assert!(off.abuse.is_none());
+        assert!(!off.abuse.is_redis());
+        assert_eq!(off.abuse.source, "_APP_CONNECTIONS_TIMELIMIT");
+        assert!(off.pubsub.is_none());
+        assert!(!off.cache.is_none());
+        assert!(off.cache.is_redis());
+
+        let off = servers(&[("_APP_CONNECTIONS_CACHE", "cache=none://localhost")]);
+        assert!(off.cache.is_none());
+        assert!(off.abuse.is_none(), "the abuse limits follow the cache");
+        assert!(off.locks.is_redis());
     }
 
     #[test]

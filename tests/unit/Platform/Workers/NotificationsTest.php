@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
-use Ahc\Jwt\JWT;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
@@ -712,13 +711,12 @@ final class NotificationsTest extends TestCase
         $this->assertSame('project-internal-x', $rows[0]->getAttribute('parentResourceInternalId'));
     }
 
-    public function testTrackingLogoInjectedIntoEmailHtml(): void
+    public function testEmailCarriesNoTrackingLogo(): void
     {
         $spy = new SpyEmailAdapter();
         $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
 
-        // Force the cloud SMTP branch (project has no smtp config) and
-        // provide the tracking secret so injectTrackingLogo actually runs.
+        // Force the cloud SMTP branch (project has no smtp config), with the tracking secret set.
         $previousSmtpHost = \getenv('_APP_SMTP_HOST');
         $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
         $previousDomain = \getenv('_APP_DOMAIN');
@@ -751,77 +749,7 @@ final class NotificationsTest extends TestCase
 
         $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
 
-        $body = $spy->captured->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo <img> must be present');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-        $this->assertStringContainsString('alt="Appwrite logo"', $body);
-        $this->assertStringContainsString('width="25"', $body);
-        $this->assertStringContainsString('height="24"', $body);
-        $this->assertStringNotContainsString('display:none', $body);
-        $this->assertStringContainsString('http://api.example.test/v1/notifications/logos/appwrite?jwt=', \html_entity_decode($body));
-        $this->assertStringNotContainsString('console.example.test/v1/notifications/logos/appwrite', \html_entity_decode($body));
-
-        \preg_match('/logos\/appwrite\?jwt=([^"&]+)/', \html_entity_decode($body), $matches);
-        $this->assertNotEmpty($matches[1] ?? '');
-
-        $claims = (new JWT('test-key-32bytes-min-aaaaaaaaaaaaaa', 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->decode(\urldecode($matches[1]));
-        $this->assertSame(\md5('logo-key'), $claims['messageId'] ?? null);
-        $this->assertSame(NOTIFICATION_TYPE_EMAIL, $claims['channel'] ?? null);
-        $this->assertSame($this->recipientHash(
-            NOTIFICATION_TYPE_EMAIL,
-            'user@example.test',
-            RESOURCE_TYPE_USERS,
-            'user-7',
-            'user-7-internal',
-        ), $claims['recipientHash'] ?? null);
-        $this->assertSame('project-x', $claims['projectId'] ?? null);
-        $this->assertSame('project-internal-x', $claims['projectInternalId'] ?? null);
-        $this->assertSame('notification_track', $claims['purpose'] ?? null);
-        $this->assertArrayNotHasKey('alertId', $claims);
-
-        // The logo must sit BEFORE the last </body>.
-        $lastBodyClose = \strripos($body, '</body>');
-        $logoPosition = \strripos($body, '<img src=');
-        $this->assertNotFalse($lastBodyClose, 'rendered email must include a closing </body>');
-        $this->assertNotFalse($logoPosition);
-        $this->assertLessThan($lastBodyClose, $logoPosition, 'logo must be spliced before the final </body>');
-    }
-
-    public function testTrackingLogoDoesNotUseOpenSslKeyFallback(): void
-    {
-        $spy = new SpyEmailAdapter();
-        $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
-
-        $previousSmtpHost = \getenv('_APP_SMTP_HOST');
-        $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        $previousOpenSslKey = \getenv('_APP_OPENSSL_KEY_V1');
-        \putenv('_APP_SMTP_HOST=spy.smtp.test');
-        \putenv('_APP_NOTIFICATIONS_TRACKING_SECRET=');
-        \putenv('_APP_OPENSSL_KEY_V1=openssl-key-must-not-sign-tracking');
-
-        try {
-            $worker = new Notifications();
-
-            $payload = [
-                'project' => ['$id' => 'project-x'],
-                'recipients' => [
-                    $this->userRecipient('user@example.test', NOTIFICATION_TYPE_EMAIL, 'user-8'),
-                ],
-                'subject' => 'Heads up',
-                'body' => 'plain body',
-                'deduplicationKey' => 'logo-key-no-tracking-secret',
-            ];
-
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
-        } finally {
-            \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
-            \putenv($previousTrackingSecret === false ? '_APP_NOTIFICATIONS_TRACKING_SECRET' : '_APP_NOTIFICATIONS_TRACKING_SECRET=' . $previousTrackingSecret);
-            \putenv($previousOpenSslKey === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $previousOpenSslKey);
-        }
-
-        $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
-        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite?jwt=', $spy->captured->getContent());
+        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite', $spy->captured->getContent());
     }
 
     public function testPersistAlertReturnsAlertIdAndStoresResource(): void
@@ -1041,16 +969,6 @@ final class NotificationsTest extends TestCase
         $message = $spy->captured;
         $this->assertSame('happy@example.test', $message->getTo()[0]['email'] ?? '');
         $this->assertSame('Welcome aboard', $message->getSubject());
-
-        $body = $message->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo must be injected');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-
-        $closing = \strripos($body, '</body>');
-        $logo = \strripos($body, '<img src=');
-        $this->assertNotFalse($closing);
-        $this->assertNotFalse($logo);
-        $this->assertLessThan($closing, $logo, 'logo must precede the closing </body>');
 
         $this->assertSame(1, $worker->persistAlertCalls, 'email channel must persist exactly once after a successful send');
         $messageId = \md5('happy-email');
