@@ -6,12 +6,13 @@ use serde_json::Value;
 use utopia_abuse::time_limit::{self, Redis, Store};
 use utopia_abuse::{TimeLimit, Verdict};
 use utopia_cache::redis::aio::ConnectionManager;
+use utopia_database::datetime::Timestamp;
 
+use crate::Result;
 use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::Limit;
 use crate::platform::context::Context;
-use crate::{Result, datetime};
 
 /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
 const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
@@ -34,7 +35,7 @@ pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
     let trusted = roles::is_key(&ctx.roles) || roles::is_privileged(&ctx.roles);
     let multiplier = if ctx.state.config.abuse_increased_projects.contains(&ctx.project.id) { 100 } else { 1 };
     ctx.abuse_params = if limits.is_empty() { Vec::new() } else { values(ctx) };
-    let now = datetime::unix(&datetime::now());
+    let now = Timestamp::now().unix();
     let mut closest: Option<i64> = None;
     let mut reserved: Vec<&Limit> = Vec::new();
     for limit in limits {

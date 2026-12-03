@@ -2,12 +2,12 @@
 
 use php_std::value as php;
 use serde_json::Value;
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value as DbValue};
 use utopia_http::Response;
 use utopia_validators::object::{Boolean, Text, WhiteList};
 
 use appwrite_core::database::documents::{self, Challenge, User};
-use appwrite_core::datetime;
 use appwrite_core::platform::Context;
 use appwrite_core::response::{MfaChallengeSecretModel, MfaFactorsModel, MfaRecoveryCodesModel, UserModel};
 use appwrite_core::validators::uid;
@@ -52,7 +52,7 @@ pub async fn challenge(ctx: &mut Context) -> Result<Response> {
     let user = base::user_or_404(ctx, &user_id, &[]).await?;
     let db = ctx.db()?;
     let challenge = documents::get::<Challenge>(&db, "challenges", &challenge_id).await?;
-    let now = datetime::now();
+    let now = Timestamp::now();
     let valid = matches!(&challenge, Some(c) if c.user_id == user.id
         && c.kind.as_deref() == Some("custom")
         && c.expire.map(|e| e >= now).unwrap_or(false));

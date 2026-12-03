@@ -4,11 +4,12 @@
 
 use serde_json::Value;
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 
+use crate::Result;
 use crate::database::documents::Attributes;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::{Result, datetime};
 
 /// `APP_RESOURCE_TOKEN_ACCESS`.
 const RESOURCE_TOKEN_ACCESS: i64 = 24 * 60 * 60;
@@ -50,7 +51,7 @@ pub(in crate::platform) async fn resource_token(ctx: &mut Context) -> Result<Opt
     if token.is_empty() {
         return Ok(None);
     }
-    let now = datetime::now();
+    let now = Timestamp::now();
     if token.datetime("expire").is_some_and(|expire| expire < now) {
         return Ok(None);
     }
@@ -64,10 +65,10 @@ pub(in crate::platform) async fn resource_token(ctx: &mut Context) -> Result<Opt
         return Ok(None);
     };
     if !ctx.state.is_shadow()
-        && token.datetime("accessedAt").is_none_or(|at| at < datetime::add_seconds(now, -RESOURCE_TOKEN_ACCESS))
+        && token.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-RESOURCE_TOKEN_ACCESS))
     {
         let mut updates = Document::default();
-        updates.put("accessedAt", datetime::value(&now));
+        updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("resourceTokens", token.id(), updates)).await?;
     }
     Ok(Some(ResourceToken {

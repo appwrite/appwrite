@@ -7,8 +7,8 @@ use php_std::json::Flags;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
+use utopia_database::datetime::Timestamp;
 
-use crate::datetime;
 use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`.
@@ -400,7 +400,7 @@ pub fn realtime_message(
         roles: &target.roles,
         permissions_changed: target.permissions_changed,
         user_id,
-        data: Data { events, channels: &target.channels, timestamp: datetime::format_tz(&datetime::now()), payload },
+        data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
     };
     php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
 }
