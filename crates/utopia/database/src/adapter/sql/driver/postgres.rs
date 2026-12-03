@@ -29,12 +29,20 @@ use crate::value::{Str, Value};
 /// `42P18`: a parameter whose type the server could not determine.
 const INDETERMINATE_DATATYPE: &str = "42P18";
 
+/// The extension types a row can hold (read by name in [`text`]), as the
+/// database names them.
+const EXTENSION_TYPES: &str =
+    "SELECT format_type(oid, NULL) FROM pg_type WHERE typname IN ('geometry', 'geography', 'vector') AND typtype = 'b'";
+
 /// One connection.
 pub(crate) struct Conn {
     client: Client,
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
+    /// Whether a statement created an extension, whose types the client
+    /// has yet to learn.
+    extended: bool,
 }
 
 impl Conn {
@@ -62,7 +70,40 @@ impl Conn {
                 tracing::debug!("[Database] PostgreSQL connection ended: {e}");
             }
         });
-        Ok(Conn { client, transaction: false })
+        let conn = Conn { client, transaction: false, extended: false };
+        conn.learn_types().await.map_err(|e| error_of(&e))?;
+        Ok(conn)
+    }
+
+    /// Has the client look up the [`EXTENSION_TYPES`] the database has.
+    /// A statement looks up an unknown column type while its own rows wait
+    /// unread: once they fill the client's buffer, the lookup's reply is
+    /// never read, and a large result (a hundred vectors) hangs.
+    async fn learn_types(&self) -> std::result::Result<(), tokio_postgres::Error> {
+        let names: Vec<String> = self
+            .client
+            .simple_query(EXTENSION_TYPES)
+            .await?
+            .iter()
+            .filter_map(|m| match m {
+                tokio_postgres::SimpleQueryMessage::Row(row) => row.get(0).map(str::to_owned),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        let columns: Vec<String> = names.iter().map(|name| format!("NULL::{name}")).collect();
+        self.client.prepare(&format!("SELECT {}", columns.join(", "))).await?;
+        Ok(())
+    }
+
+    /// Learns the types of an extension a statement created.
+    async fn learn_extension(&mut self) -> Result<()> {
+        if std::mem::take(&mut self.extended) {
+            self.learn_types().await.map_err(|e| error_of(&e))?;
+        }
+        Ok(())
     }
 
     /// Whether a transaction is open (still after the connection closed:
@@ -80,6 +121,7 @@ impl Conn {
             (first, second) if first == "ROLLBACK" && second != "TO" && second != "PREPARED" => {
                 self.transaction = false;
             }
+            (first, second) if first == "CREATE" && second == "EXTENSION" => self.extended = true,
             _ => {}
         }
     }
@@ -102,6 +144,7 @@ impl Conn {
         match result {
             Ok(rows) => {
                 self.track(sql);
+                self.learn_extension().await?;
                 Ok(rows)
             }
             Err(e) => Err(error_of(&e)),
@@ -165,6 +208,7 @@ impl Conn {
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<u64> {
         let messages = self.client.simple_query(sql).await.map_err(|e| error_of(&e))?;
         self.track(sql);
+        self.learn_extension().await?;
         Ok(messages
             .iter()
             .find_map(|m| match m {
