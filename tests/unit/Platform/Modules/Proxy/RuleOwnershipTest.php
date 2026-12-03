@@ -6,14 +6,13 @@ namespace Tests\Unit\Platform\Modules\Proxy;
 
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Proxy\Action;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Utopia\Bus\Bus;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
-use Utopia\Database\Exception\Duplicate;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DNS\Message\Record;
-use Utopia\Validator\Validator;
 
 final class RuleOwnershipTest extends TestCase
 {
@@ -23,10 +22,22 @@ final class RuleOwnershipTest extends TestCase
 
     private const string TARGET = 'fra.cloud.appwrite.io';
 
+    private const string HOLDER = 'holder';
+
+    private const string CLAIMANT = 'shop';
+
+    private const string CLAIM_MESSAGE = 'Domain is already used by another project. Add a TXT record _appwrite.shop.example.com with the value shop, to claim the domain.';
+
+    private const string CONTEST_MESSAGE = 'Another project tried to add this domain. Add a TXT record _appwrite.shop.example.com with the value holder, then verify the domain again.';
+
     /**
      * @var array<string, string|false>
      */
     private array $env = [];
+
+    private RuleStore $store;
+
+    private Database $dbForPlatform;
 
     protected function setUp(): void
     {
@@ -38,8 +49,11 @@ final class RuleOwnershipTest extends TestCase
         \putenv('_APP_DNS=1.1.1.1');
         \putenv('_APP_DOMAIN_TARGET_CNAME=' . self::TARGET);
 
-        RuleOwnershipTestDNS::$zone = [self::DOMAIN => [Record::TYPE_CNAME => [self::TARGET]]];
-        RuleOwnershipTestDNS::$unresolvable = [];
+        ZoneValidator::$zone = [self::DOMAIN => [Record::TYPE_CNAME => [self::TARGET]]];
+        ZoneValidator::$unresolvable = [];
+
+        $this->store = new RuleStore();
+        $this->dbForPlatform = $this->store->wire($this->createStub(Database::class));
     }
 
     protected function tearDown(): void
@@ -48,32 +62,32 @@ final class RuleOwnershipTest extends TestCase
             \putenv($value === false ? $key : $key . '=' . $value);
         }
 
-        RuleOwnershipTestDNS::$zone = [];
-        RuleOwnershipTestDNS::$unresolvable = [];
+        ZoneValidator::$zone = [];
+        ZoneValidator::$unresolvable = [];
     }
 
     public function testDomainWithoutOwnershipProofVerifiesByItsTargetAlone(): void
     {
         $this->expectNotToPerformAssertions();
 
-        $this->action()->exposeVerifyRule($this->rule('shop'));
+        $this->verify($this->rule(self::CLAIMANT));
     }
 
     public function testOwnershipProofOfTheClaimingProjectVerifies(): void
     {
         $this->expectNotToPerformAssertions();
 
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
 
-        $this->action()->exposeVerifyRule($this->rule('shop'));
+        $this->verify($this->rule(self::CLAIMANT));
     }
 
     public function testOwnershipProofOfAnotherProjectFailsVerification(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
 
         try {
-            $this->action()->exposeVerifyRule($this->rule('squatter'));
+            $this->verify($this->rule('squatter'));
             $this->fail('A hostname proven to belong to another project must not verify');
         } catch (Exception $err) {
             $this->assertSame(Exception::RULE_VERIFICATION_FAILED, $err->getType());
@@ -82,62 +96,55 @@ final class RuleOwnershipTest extends TestCase
 
     public function testOwnershipProofClaimsADomainHeldByALiveProject(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        $this->hold('squatter', RULE_STATUS_CERTIFICATE_GENERATING);
 
-        $deleted = [];
-        $rule = $this->action()->exposeCreateRule($this->rule('shop'), $this->heldDomain($deleted), new Authorization(), $this->createStub(Bus::class));
+        $rule = $this->action()->exposeCreateRule($this->rule(self::CLAIMANT), $this->dbForPlatform, new Authorization(), $this->createStub(Bus::class));
 
-        $this->assertSame(['squatterRule'], $deleted);
-        $this->assertSame('shop', $rule->getAttribute('projectId'));
+        $this->assertSame(['squatterRule'], $this->store->deleted);
+        $this->assertSame(self::CLAIMANT, $rule->getAttribute('projectId'));
     }
 
     public function testClaimingADomainDeletesTheReleasedRulesCertificate(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        $this->hold('squatter', RULE_STATUS_CERTIFICATE_GENERATING, certificateId: 'squatterCertificate');
 
-        $deleted = [];
-        $this->action()->exposeCreateRule($this->rule('shop'), $this->heldDomain($deleted, certificateId: 'squatterCertificate'), new Authorization(), $this->createStub(Bus::class));
+        $this->action()->exposeCreateRule($this->rule(self::CLAIMANT), $this->dbForPlatform, new Authorization(), $this->createStub(Bus::class));
 
-        $this->assertSame(['squatterRule', 'squatterCertificate'], $deleted);
+        $this->assertSame(['squatterRule', 'squatterCertificate'], $this->store->deleted);
     }
 
     public function testDomainHeldByALiveProjectStaysWithoutOwnershipProof(): void
     {
-        $deleted = [];
+        $this->hold('squatter', RULE_STATUS_CERTIFICATE_GENERATING);
 
-        try {
-            $this->action()->exposeCreateRule($this->rule('shop'), $this->heldDomain($deleted), new Authorization(), $this->createStub(Bus::class));
-            $this->fail('A hostname held by a live project must not be claimed without proof');
-        } catch (Exception $err) {
-            $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
-        }
+        $err = $this->refusedClaim();
 
-        $this->assertSame([], $deleted);
+        $this->assertSame(Exception::RULE_CLAIM_REQUIRED, $err->getType());
+        $this->assertSame(409, $err->getCode());
+        $this->assertSame(self::CLAIM_MESSAGE, $err->getMessage());
+        $this->assertSame([], $this->store->deleted);
     }
 
     public function testDomainHeldByTheClaimingProjectIsNotReplaced(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        $this->hold(self::CLAIMANT, RULE_STATUS_CERTIFICATE_GENERATING);
 
-        $deleted = [];
+        $err = $this->refusedClaim();
 
-        try {
-            $this->action()->exposeCreateRule($this->rule('shop'), $this->heldDomain($deleted, 'shop'), new Authorization(), $this->createStub(Bus::class));
-            $this->fail('A project proving the domain is its own must not replace the rule it already has for it');
-        } catch (Exception $err) {
-            $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
-        }
-
-        $this->assertSame([], $deleted);
+        $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType(), 'A project proving the domain is its own must not replace the rule it already has for it');
+        $this->assertSame([], $this->store->deleted);
     }
 
     public function testUnresolvableOwnershipProofFailsVerification(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
-        RuleOwnershipTestDNS::$unresolvable = [Record::TYPE_TXT];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        ZoneValidator::$unresolvable = [Record::TYPE_TXT];
 
         try {
-            $this->action()->exposeVerifyRule($this->rule('squatter'));
+            $this->verify($this->rule('squatter'));
             $this->fail('A proof that cannot be resolved must not be read as a domain nobody claimed');
         } catch (Exception $err) {
             $this->assertSame(Exception::RULE_VERIFICATION_FAILED, $err->getType());
@@ -146,24 +153,242 @@ final class RuleOwnershipTest extends TestCase
 
     public function testUnresolvableOwnershipProofDoesNotClaimAHeldDomain(): void
     {
-        RuleOwnershipTestDNS::$zone[self::PROOF] = [Record::TYPE_TXT => ['shop']];
-        RuleOwnershipTestDNS::$unresolvable = [Record::TYPE_TXT];
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::CLAIMANT]];
+        ZoneValidator::$unresolvable = [Record::TYPE_TXT];
+        $this->hold('squatter', RULE_STATUS_CERTIFICATE_GENERATING);
 
-        $deleted = [];
+        $err = $this->refusedClaim();
 
-        try {
-            $this->action()->exposeCreateRule($this->rule('shop'), $this->heldDomain($deleted), new Authorization(), $this->createStub(Bus::class));
-            $this->fail('A domain held by a live project must stay put while its owner cannot be heard from');
-        } catch (Exception $err) {
-            $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
-        }
-
-        $this->assertSame([], $deleted);
+        $this->assertSame(Exception::RULE_CLAIM_REQUIRED, $err->getType(), 'A domain held by a live project must stay put while its owner cannot be heard from');
+        $this->assertSame([], $this->store->deleted);
     }
 
-    private function action(): RuleOwnershipTestAction
+    /**
+     * @return \Iterator<string, array{string}>
+     */
+    public static function unverifiedStatuses(): \Iterator
     {
-        return new RuleOwnershipTestAction(RuleOwnershipTestDNS::class);
+        yield 'created' => [RULE_STATUS_CREATED];
+        yield 'verifying' => [RULE_STATUS_CERTIFICATE_GENERATING];
+        yield 'unverified' => [RULE_STATUS_CERTIFICATE_GENERATION_FAILED];
+    }
+
+    #[DataProvider('unverifiedStatuses')]
+    public function testRefusedClaimMakesAnUnprovenHolderProveTheDomain(string $status): void
+    {
+        $held = $this->hold(self::HOLDER, $status);
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_CLAIM_REQUIRED, $err->getType());
+        $this->assertSame(self::CLAIM_MESSAGE, $err->getMessage());
+
+        $held = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $held->getAttribute('status'), 'A contested rule waits for its proof in created');
+
+        $marker = $this->store->get('ruleRecords', $this->markerId($held));
+        $this->assertSame(Action::OWNERSHIP_TYPE, $marker->getAttribute('type'));
+        $this->assertSame(self::DOMAIN, $marker->getAttribute('name'));
+        $this->assertSame(self::HOLDER, $marker->getAttribute('expected'));
+        $this->assertSame('missing', $marker->getAttribute('status'));
+        $this->assertSame(self::CONTEST_MESSAGE, $marker->getAttribute('message'));
+        $this->assertTrue($marker->getAttribute('required'));
+        $this->assertTrue($this->action()->isContested($held));
+
+        try {
+            $this->verify($held);
+            $this->fail('A contested rule must not verify on its CNAME alone');
+        } catch (Exception $err) {
+            $this->assertSame(Exception::RULE_VERIFICATION_FAILED, $err->getType());
+            $this->assertSame(self::CONTEST_MESSAGE, $err->getMessage());
+        }
+    }
+
+    public function testUncontestedStoredRuleVerifiesOnItsTargetAlone(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CREATED);
+
+        $this->verify($held);
+
+        $this->assertSame(['CNAME'], $this->typesOf($held));
+    }
+
+    public function testVerifiedRuleRenewsOnItsTargetAlone(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_VERIFIED);
+        $this->mark($held);
+        $held = $this->store->get('rules', $held->getId());
+
+        $this->verify($held);
+
+        $this->assertSame(['CNAME'], $this->typesOf($held));
+    }
+
+    public function testContestedHolderWithTheProofVerifies(): void
+    {
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CREATED);
+        $this->mark($held);
+        $held = $this->store->get('rules', $held->getId());
+
+        $this->verify($held);
+
+        $this->assertSame(['CNAME', Action::OWNERSHIP_TYPE], $this->typesOf($held));
+        $this->action()->exposeUpdateRecords($held, $this->dbForPlatform);
+
+        $proof = $this->store->get('ruleRecords', $this->markerId($held));
+        $this->assertSame('verified', $proof->getAttribute('status'));
+        $this->assertFalse($proof->getAttribute('required'));
+        $this->assertSame('', $proof->getAttribute('message'));
+        $this->assertFalse($this->action()->isContested($this->store->get('rules', $held->getId())));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, bool, bool}> Holder status, a stored proof, a published proof
+     */
+    public static function provenHolders(): \Iterator
+    {
+        yield 'stored proof' => [RULE_STATUS_CERTIFICATE_GENERATING, true, false];
+        yield 'published proof' => [RULE_STATUS_CERTIFICATE_GENERATING, false, true];
+        yield 'verified rule' => [RULE_STATUS_VERIFIED, false, false];
+    }
+
+    #[DataProvider('provenHolders')]
+    public function testRefusedClaimLeavesAProvenHolderUntouched(string $status, bool $stored, bool $published): void
+    {
+        $held = $this->hold(self::HOLDER, $status);
+        if ($stored) {
+            $this->mark($held, ['status' => 'verified', 'required' => false, 'message' => '']);
+        }
+        if ($published) {
+            ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
+        }
+        $before = $this->store->get('rules', $held->getId());
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_CLAIM_REQUIRED, $err->getType());
+        $after = $this->store->get('rules', $held->getId());
+        $this->assertSame($before->getArrayCopy(), $after->getArrayCopy(), 'A holder that proved its domain is neither marked nor demoted');
+        $this->assertSame([], $this->store->updates);
+    }
+
+    /**
+     * @return \Iterator<string, array{bool}>
+     */
+    public static function contests(): \Iterator
+    {
+        yield 'uncontested' => [false];
+        yield 'contested' => [true];
+    }
+
+    #[DataProvider('contests')]
+    public function testOwnershipProofNeverStandsInForAMissingTarget(bool $contested): void
+    {
+        ZoneValidator::$zone = [self::PROOF => [Record::TYPE_TXT => [self::HOLDER]]];
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CREATED);
+        if ($contested) {
+            $this->mark($held);
+        }
+        $held = $this->store->get('rules', $held->getId());
+
+        try {
+            $this->verify($held);
+            $this->fail('A domain that does not point here must not verify on its ownership proof');
+        } catch (Exception $err) {
+            $this->assertSame(Exception::RULE_VERIFICATION_FAILED, $err->getType());
+            $this->assertNotSame(self::CONTEST_MESSAGE, $err->getMessage());
+        }
+
+        $this->assertSame(['CNAME'], $this->typesOf($held));
+    }
+
+    public function testUpdateRecordsKeepsARequiredOwnershipRecord(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CREATED);
+        $this->mark($held);
+        $this->store->put('ruleRecords', new Document([
+            '$id' => \md5($held->getSequence() . ':A'),
+            'ruleInternalId' => $held->getSequence(),
+            'type' => 'A',
+            'required' => false,
+        ]));
+
+        $checked = $this->store->get('rules', $held->getId());
+        $checked->setAttribute('records', [[
+            'type' => 'CNAME',
+            'name' => self::DOMAIN,
+            'expected' => self::TARGET,
+            'current' => [self::TARGET],
+            'regions' => [],
+            'status' => 'verified',
+            'message' => '',
+            'required' => false,
+        ]]);
+
+        $rule = $this->action()->exposeUpdateRecords($checked, $this->dbForPlatform);
+
+        $types = \array_map(fn (Document $record) => $record->getAttribute('type'), $rule->getAttribute('records', []));
+        \sort($types);
+        $this->assertSame(['CNAME', Action::OWNERSHIP_TYPE], $types, 'A check that started before the contest keeps the marker and drops only stale rows');
+        $this->assertTrue($this->action()->isContested($rule));
+    }
+
+    public function testUnsavedRuleIsNeverContested(): void
+    {
+        $marker = ['type' => Action::OWNERSHIP_TYPE, 'required' => true];
+
+        $unsaved = $this->rule(self::HOLDER)->setAttribute('records', [$marker]);
+        $stored = $this->rule(self::HOLDER)->setAttribute('$sequence', '9')->setAttribute('records', [$marker]);
+
+        $this->assertFalse($this->action()->isContested($unsaved));
+        $this->assertTrue($this->action()->isContested($stored));
+    }
+
+    public function testDemotionThatMeetsAVerificationLeavesTheHolderUnmarked(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['status' => RULE_STATUS_VERIFIED]);
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_CLAIM_REQUIRED, $err->getType());
+        $this->assertSame(RULE_STATUS_VERIFIED, $this->store->get('rules', $held->getId())->getAttribute('status'));
+        $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty(), 'A rule that verified first keeps no contest');
+    }
+
+    public function testDemotionIsRetriedAfterABenignWrite(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['deploymentId' => 'deployment2']);
+
+        $this->refusedClaim();
+
+        $held = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $held->getAttribute('status'));
+        $this->assertSame('deployment2', $held->getAttribute('deploymentId'));
+        $this->assertTrue($this->action()->isContested($held));
+    }
+
+    private function action(): ExposedAction
+    {
+        return new ExposedAction(ZoneValidator::class);
+    }
+
+    private function verify(Document $rule): void
+    {
+        $this->action()->exposeVerifyRule($rule, $this->dbForPlatform, new Authorization());
+    }
+
+    private function refusedClaim(): Exception
+    {
+        try {
+            $this->action()->exposeCreateRule($this->rule(self::CLAIMANT), $this->dbForPlatform, new Authorization(), $this->createStub(Bus::class));
+        } catch (Exception $err) {
+            return $err;
+        }
+
+        $this->fail('A hostname held by a live project must not be claimed without proof');
     }
 
     private function rule(string $projectId): Document
@@ -178,129 +403,59 @@ final class RuleOwnershipTest extends TestCase
     }
 
     /**
-     * Platform database where a live project already holds the domain.
-     *
-     * @param array<string> $deleted Collects the IDs of released rules
-     * @param string $holder Project holding the domain
-     * @param string $certificateId Certificate issued for the held rule
+     * A live project's stored rule for the domain
      */
-    private function heldDomain(array &$deleted, string $holder = 'squatter', string $certificateId = ''): Database
+    private function hold(string $holder, string $status, string $certificateId = ''): Document
     {
-        $held = new Document([
+        $this->store->put('projects', new Document(['$id' => $holder]));
+
+        return $this->store->put('rules', new Document([
             '$id' => $holder . 'Rule',
             'domain' => self::DOMAIN,
             'projectId' => $holder,
             'projectInternalId' => '9',
+            'type' => 'api',
+            'status' => $status,
+            'owner' => '',
+            'deploymentId' => 'deployment1',
             'certificateId' => $certificateId,
-        ]);
-
-        $dbForPlatform = $this->createStub(Database::class);
-        $dbForPlatform->method('createDocument')->willReturnCallback(
-            function (string $collection, Document $document) use (&$deleted): Document {
-                if ($deleted === []) {
-                    throw new Duplicate();
-                }
-
-                return $document;
-            }
-        );
-        $dbForPlatform->method('findOne')->willReturn($held);
-        $dbForPlatform->method('getDocument')->willReturnCallback(
-            fn (string $collection, string $id) => $collection === 'projects' ? new Document(['$id' => $id]) : new Document()
-        );
-        $dbForPlatform->method('deleteDocument')->willReturnCallback(
-            function (string $collection, string $id) use (&$deleted): bool {
-                $deleted[] = $id;
-
-                return true;
-            }
-        );
-
-        return $dbForPlatform;
+        ]));
     }
-}
-
-final class RuleOwnershipTestAction extends Action
-{
-    public function exposeVerifyRule(Document $rule): void
-    {
-        $this->verifyRule($rule);
-    }
-
-    public function exposeCreateRule(Document $rule, Database $dbForPlatform, Authorization $authorization, Bus $bus): Document
-    {
-        return $this->createRule($rule, $dbForPlatform, $authorization, $bus);
-    }
-}
-
-/**
- * DNS validator answering from an in-memory zone, so rule verification runs
- * without a resolver and without the coroutines the real validator fans out over.
- */
-final class RuleOwnershipTestDNS extends Validator
-{
-    /**
-     * @var array<string, array<int, array<string>>> Records of the zone, by name then by type
-     */
-    public static array $zone = [];
 
     /**
-     * @var array<int> Record types the resolvers cannot answer at all
+     * Store the ownership record of a rule another project contested
+     *
+     * @param array<string, mixed> $attributes
      */
-    public static array $unresolvable = [];
+    private function mark(Document $rule, array $attributes = []): void
+    {
+        $this->store->put('ruleRecords', new Document([
+            '$id' => $this->markerId($rule),
+            'projectInternalId' => $rule->getAttribute('projectInternalId'),
+            'ruleInternalId' => $rule->getSequence(),
+            'ruleId' => $rule->getId(),
+            'type' => Action::OWNERSHIP_TYPE,
+            'name' => self::DOMAIN,
+            'expected' => $rule->getAttribute('projectId'),
+            'current' => [],
+            'regions' => [],
+            'status' => 'missing',
+            'message' => self::CONTEST_MESSAGE,
+            'required' => true,
+            ...$attributes,
+        ]));
+    }
+
+    private function markerId(Document $rule): string
+    {
+        return \md5($rule->getSequence() . ':' . Action::OWNERSHIP_TYPE);
+    }
 
     /**
-     * @var array<string>
+     * @return list<string> Record types verifyRule() left on the rule
      */
-    public array $records = [];
-
-    public int $count = 0;
-
-    public string $reason = '';
-
-    /**
-     * @param array<string> $dnsServers
-     */
-    public function __construct(private string $target, private int $type = Record::TYPE_CNAME, private array $dnsServers = [])
+    private function typesOf(Document $rule): array
     {
-    }
-
-    public function getDescription(): string
-    {
-        if ($this->reason !== '') {
-            return $this->reason;
-        }
-
-        return 'Resolvers ' . \implode(',', $this->dnsServers) . ' found no ' . $this->type . ' record of value ' . $this->target . '.';
-    }
-
-    public function isValid(mixed $value): bool
-    {
-        $this->records = [];
-        $this->count = 0;
-        $this->reason = '';
-
-        // A query the resolvers cannot answer leaves no records behind, exactly
-        // like a name that genuinely has none, and says so only through the reason
-        if (\in_array($this->type, self::$unresolvable, true)) {
-            $this->reason = 'DNS query failed.';
-
-            return false;
-        }
-
-        $this->records = \is_string($value) ? (self::$zone[$value][$this->type] ?? []) : [];
-        $this->count = \count($this->records);
-
-        return \in_array($this->target, $this->records, true);
-    }
-
-    public function isArray(): bool
-    {
-        return false;
-    }
-
-    public function getType(): string
-    {
-        return self::TYPE_STRING;
+        return \array_column($rule->getAttribute('records', []), 'type');
     }
 }

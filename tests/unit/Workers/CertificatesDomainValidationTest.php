@@ -13,11 +13,15 @@ use Appwrite\Event\Publisher\Mail as MailPublisher;
 use Appwrite\Event\Publisher\Notification as NotificationPublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Event\Webhook;
+use Appwrite\Platform\Modules\Proxy\Action;
 use Appwrite\Platform\Workers\Certificates;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\Stub;
 use PHPUnit\Framework\TestCase;
 use Tests\Unit\Event\MockPublisher;
+use Tests\Unit\Platform\Modules\Proxy\ExposedAction;
+use Tests\Unit\Platform\Modules\Proxy\RuleStore;
+use Tests\Unit\Platform\Modules\Proxy\ZoneValidator;
 use Utopia\Bus\Bus;
 use Utopia\Cdn\Certificates\Provider;
 use Utopia\Database\Database;
@@ -92,6 +96,77 @@ final class CertificatesDomainValidationTest extends TestCase
         $this->assertNull($this->thrown, 'A DNS failure must end the job, not hand it back to the queue');
     }
 
+    public function testAContestDuringGenerationLeavesTheRuleUnverified(): void
+    {
+        $store = new RuleStore();
+        $rule = $this->storeRule($store);
+
+        $certificates = $this->createMock(Provider::class);
+        $certificates->method('isRenewRequired')->willReturn(true);
+        $certificates->method('isInstantGeneration')->willReturn(true);
+        $certificates->expects($this->once())->method('issueCertificate')->willReturnCallback(function () use ($store, $rule): ?string {
+            (new ExposedAction(ZoneValidator::class))->exposeMarkContested($store->get('rules', $rule->getId()), $this->platform($store), new Authorization());
+
+            return null;
+        });
+
+        $this->runJob($certificates, $this->platform($store), skipDomainValidation: true);
+
+        $stored = $store->get('rules', $rule->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $stored->getAttribute('status'), 'A contest landing while the certificate was issued must stop the promotion to verified');
+        $this->assertTrue((new ExposedAction())->isContested($stored));
+    }
+
+    public function testGenerationSkipsAContestedRuleWithoutItsProof(): void
+    {
+        $store = new RuleStore();
+        $rule = $this->storeRule($store);
+        $store->put('ruleRecords', new Document([
+            '$id' => \md5($rule->getSequence() . ':' . Action::OWNERSHIP_TYPE),
+            'ruleInternalId' => $rule->getSequence(),
+            'type' => Action::OWNERSHIP_TYPE,
+            'name' => self::DOMAIN,
+            'expected' => 'project-1',
+            'status' => 'missing',
+            'required' => true,
+        ]));
+
+        $certificates = $this->createMock(Provider::class);
+        $certificates->method('isRenewRequired')->willReturn(true);
+        $certificates->method('isInstantGeneration')->willReturn(true);
+        $certificates->expects($this->never())->method('issueCertificate');
+
+        $this->runJob($certificates, $this->platform($store), skipDomainValidation: true);
+
+        $this->assertSame(RULE_STATUS_CERTIFICATE_GENERATING, $store->get('rules', $rule->getId())->getAttribute('status'));
+        $this->assertSame([], $store->updates, 'A skipped issuance demotes nothing');
+    }
+
+    public function testABenignWriteDuringGenerationStillVerifiesTheRule(): void
+    {
+        $store = new RuleStore();
+        $rule = $this->storeRule($store);
+
+        $certificates = $this->createMock(Provider::class);
+        $certificates->method('isRenewRequired')->willReturn(true);
+        $certificates->method('isInstantGeneration')->willReturn(true);
+        $certificates->expects($this->once())->method('issueCertificate')->willReturnCallback(function () use ($store, $rule): ?string {
+            $store->touch('rules', $rule->getId(), ['deploymentId' => 'deployment-2']);
+
+            return null;
+        });
+
+        $this->runJob($certificates, $this->platform($store), skipDomainValidation: true);
+
+        $stored = $store->get('rules', $rule->getId());
+        $this->assertSame(RULE_STATUS_VERIFIED, $stored->getAttribute('status'));
+        $this->assertSame('cert-1', $stored->getAttribute('certificateId'));
+        $this->assertSame('deployment-2', $stored->getAttribute('deploymentId'));
+
+        $ruleUpdates = \array_values(\array_filter($store->updates, fn (array $update) => $update['collection'] === 'rules'));
+        $this->assertSame(['status', 'certificateId', 'logs'], \end($ruleUpdates)['attributes'], 'The retried promotion writes only what the job changed');
+    }
+
     /**
      * Runs one generation job for a rule in `verifying`.
      *
@@ -132,6 +207,7 @@ final class CertificatesDomainValidationTest extends TestCase
                 default => new Document(),
             });
         $dbForPlatform->method('findOne')->willReturn($rule);
+        $dbForPlatform->method('withRequestTimestamp')->willReturnCallback(fn (?\DateTime $requestTimestamp, callable $callback): mixed => $callback());
         $dbForPlatform->method('updateDocument')
             ->willReturnCallback(function (string $collection, string $id, Document $document) use (&$writes): Document {
                 $writes[$collection] = $document->getArrayCopy();
@@ -139,6 +215,13 @@ final class CertificatesDomainValidationTest extends TestCase
                 return new Document(\array_merge(['$id' => $id], $document->getArrayCopy()));
             });
 
+        $this->runJob($certificates, $dbForPlatform, $skipDomainValidation);
+
+        return $writes;
+    }
+
+    private function runJob(Provider&Stub $certificates, Database $dbForPlatform, bool $skipDomainValidation): void
+    {
         $message = (new Message())->setPayload((new CertificateMessage(
             project: new Document(['$id' => 'project-1', '$sequence' => '1']),
             domain: new Document(['domain' => self::DOMAIN, 'domainType' => 'site']),
@@ -148,7 +231,7 @@ final class CertificatesDomainValidationTest extends TestCase
         ))->toArray());
 
         try {
-            (new Certificates())->action(
+            (new Certificates(ZoneValidator::class))->action(
                 $message,
                 $dbForPlatform,
                 new MailPublisher(new MockPublisher(), new Queue('v1-mails')),
@@ -169,7 +252,36 @@ final class CertificatesDomainValidationTest extends TestCase
             // records are what these tests read.
             $this->thrown = $error;
         }
+    }
 
-        return $writes;
+    private function platform(RuleStore $store): Database
+    {
+        return $store->wire($this->createStub(Database::class));
+    }
+
+    /**
+     * A site rule in `verifying` with its certificate, as stored
+     */
+    private function storeRule(RuleStore $store): Document
+    {
+        $store->put('certificates', new Document([
+            '$id' => 'cert-1',
+            'domain' => self::DOMAIN,
+            'attempts' => 0,
+            'logs' => '',
+        ]));
+
+        return $store->put('rules', new Document([
+            '$id' => md5(self::DOMAIN),
+            'domain' => self::DOMAIN,
+            'type' => 'deployment',
+            'deploymentResourceType' => 'site',
+            'deploymentId' => 'deployment-1',
+            'status' => RULE_STATUS_CERTIFICATE_GENERATING,
+            'owner' => '',
+            'certificateId' => 'cert-1',
+            'projectId' => 'project-1',
+            'projectInternalId' => '1',
+        ]));
     }
 }
