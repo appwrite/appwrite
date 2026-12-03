@@ -103,6 +103,23 @@ pub(super) fn actor(user: Option<&User>, key: Option<&ApiKey>, admin: bool, proj
     )
 }
 
+/// The impersonator behind an audit's actor (PHP's `impersonatorUser`
+/// resource): typed as stored, else `admin` in admin mode and `user`
+/// otherwise.
+pub(super) fn impersonator(user: &User, admin: bool) -> Value {
+    let mut payload = user.message_payload();
+    if user.kind.is_none() {
+        let kind = if admin { "admin" } else { "user" };
+        match &mut payload {
+            Value::Object(fields) => {
+                fields.insert("type".to_owned(), Value::String(kind.to_owned()));
+            }
+            other => *other = serde_json::json!({ "type": kind }),
+        }
+    }
+    payload
+}
+
 /// Renders an audit resource (`user/{request.userId}`,
 /// `user/{response.$id}`) as PHP's `Appwrite\Reference\Renderer` does:
 /// each `{namespace.key}` is replaced by that key of the request's params,
@@ -252,6 +269,21 @@ mod tests {
         assert_eq!(actor(None, None, false, "project1", "cloud.test"), guest);
         // An OAuth2 key names no audit user of its own.
         assert_eq!(actor(None, Some(&key(KeyType::OAuth2, "owner", false)), false, "project1", "cloud.test"), guest);
+    }
+
+    #[test]
+    fn an_impersonator_with_no_stored_type_is_typed_by_the_mode() {
+        let named = json!({"$id": "user1", "$sequence": "42", "name": "Ada", "email": "ada@example.com"});
+        let typed = |kind: &str| {
+            let mut value = named.clone();
+            value["type"] = json!(kind);
+            value
+        };
+        assert_eq!(impersonator(&user(None), true), typed("admin"));
+        assert_eq!(impersonator(&user(None), false), typed("user"));
+        assert_eq!(impersonator(&user(Some("hidden")), true), typed("hidden"));
+        // A stored empty type stays empty, and so is left out.
+        assert_eq!(impersonator(&user(Some("")), true), named);
     }
 
     fn render(template: &str) -> String {

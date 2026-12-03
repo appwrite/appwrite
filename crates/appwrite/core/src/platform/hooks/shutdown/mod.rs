@@ -124,7 +124,7 @@ pub(in crate::platform) fn prepare(
         &context.hostname,
     );
     let impersonator = match (&context.target_user, &context.user) {
-        (Some(_), Some(user)) => user.message_payload(),
+        (Some(_), Some(user)) => audits::impersonator(user, context.mode == Mode::Admin),
         _ => event::empty_user(),
     };
     // The route's params: its path params over the request's.
