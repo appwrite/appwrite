@@ -30,6 +30,10 @@ use ext_php_rs::zend::{ClassEntry, ExecuteData};
 
 use crate::classes::engine::{self, Callee, Property};
 use crate::classes::leaf::FunctionHandler;
+use crate::libraries::Library;
+
+/// `detector`: every class of `Utopia\Detector`.
+pub const LIBRARY: Library = Library { name: "detector", startup: register, ..Library::NONE };
 
 // The classes, in the order they are registered (a parent before its children). The detectors'
 // signatures name the detections, so those come first.

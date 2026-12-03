@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "12ed1ba3a92a72d3668bf32fcd4d52ff",
+    "content-hash": "1678c6eb03acbded1e2b8d90dcbe449f",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.3",
+            "version": "10.3.9",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "447270c89408f7d332790805a079f31f7cd139c0"
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/447270c89408f7d332790805a079f31f7cd139c0",
-                "reference": "447270c89408f7d332790805a079f31f7cd139c0",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
                 "shasum": ""
             },
             "require": {
@@ -4435,7 +4435,7 @@
                 "utopia-php/console": "^0.1 || ^0.2",
                 "utopia-php/mongo": "^1.5.4",
                 "utopia-php/pools": "^2.0",
-                "utopia-php/query": "^0.8.0 || ^0.9.0",
+                "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
             },
             "require-dev": {
@@ -4479,10 +4479,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.3"
+                "source": "https://github.com/utopia-php/database/tree/10.3.9"
             },
-            "time": "2026-11-30T14:05:24+00:00",
-            "published-time": "2026-11-30T14:12:27+00:00"
+            "time": "2026-12-02T08:57:04+00:00",
+            "published-time": "2026-12-02T08:58:22+00:00"
         },
         {
             "name": "utopia-php/mongo",
@@ -4911,16 +4911,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.21.6",
+            "version": "5.22.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734"
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/a6df190184abd2ca199ad43074022aae88532734",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
                 "shasum": ""
             },
             "require": {
@@ -4958,9 +4958,10 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.21.6"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
             },
-            "time": "2026-11-26T12:02:53+00:00"
+            "time": "2026-12-03T00:40:12+00:00",
+            "published-time": "2026-12-03T00:40:34+00:00"
         },
         {
             "name": "brianium/paratest",

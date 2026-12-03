@@ -29,6 +29,12 @@
 //! `sleep`) goes through a [`Host`]. The parsers keep PHP's exact semantics,
 //! including integer arithmetic that overflows into floats and results that
 //! are integers or floats depending on the division ([`Number`]).
+//!
+//! Features: `async` (default) makes [`Machine`] wait between two samples on
+//! `utopia-async`'s timer. Without it the crate has no async runtime
+//! dependency and [`Machine`] blocks the thread for the wait; a [`Host`] can
+//! wait its own way (the PHP extension calls PHP's `sleep()`), and the
+//! measurement futures complete on their first poll when its wait does.
 
 #![warn(missing_docs)]
 
@@ -334,8 +340,17 @@ impl Host for Machine {
     }
 
     /// Sleeps on the async runtime's timer.
+    #[cfg(feature = "async")]
     async fn sleep(&self, seconds: u64) {
         utopia_async::sleep(Duration::from_secs(seconds)).await;
+    }
+
+    /// Blocks the thread: without the `async` feature there is no timer to
+    /// wait on.
+    #[cfg(not(feature = "async"))]
+    fn sleep(&self, seconds: u64) -> impl Future<Output = ()> + Send {
+        std::thread::sleep(Duration::from_secs(seconds));
+        std::future::ready(())
     }
 }
 
@@ -1102,5 +1117,78 @@ mod tests {
         assert_eq!(stat.guest, Number::Int(9));
         let disks = diskstats(b"   8       0 sda 1 2 3 4\n\t8\t\t1\tsdb 5\n").unwrap();
         assert_eq!(disks.keys().collect::<Vec<_>>(), ["", "sdb"]);
+    }
+
+    /// Files by path: `None` is a file that is readable but fails to read.
+    type Files = Vec<(&'static str, Option<&'static str>)>;
+
+    /// Linux with 8 GiB of RAM and these files.
+    struct Cgroup(Files);
+
+    impl Host for Cgroup {
+        fn uname(&self, _: Uname) -> String {
+            "Linux".into()
+        }
+        fn read(&self, path: &str) -> Option<Vec<u8>> {
+            if path == "/proc/meminfo" {
+                return Some(b"MemTotal:       8388608 kB\n".to_vec());
+            }
+            self.0
+                .iter()
+                .find(|(file, _)| *file == path)
+                .and_then(|(_, contents)| contents.map(|c| c.as_bytes().to_vec()))
+        }
+        fn is_readable(&self, path: &str) -> bool {
+            self.0.iter().any(|(file, _)| *file == path)
+        }
+        fn exec(&self, _: &str) -> Option<Vec<u8>> {
+            None
+        }
+        fn scandir(&self, _: &str) -> Option<Vec<String>> {
+            None
+        }
+        fn disk_total_space(&self, _: &str) -> Option<f64> {
+            None
+        }
+        fn disk_free_space(&self, _: &str) -> Option<f64> {
+            None
+        }
+        fn sleep(&self, _: u64) -> impl Future<Output = ()> + Send {
+            std::future::ready(())
+        }
+    }
+
+    /// The cases of `packages/system`'s `CgroupMemoryTest`, which replaced PHP's file functions and
+    /// so ran only on the PHP class.
+    #[test]
+    fn memory_follows_the_cgroup_limit() {
+        const V2: &str = "/sys/fs/cgroup/memory.max";
+        const V1: &str = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
+        let cases: [(&str, Files, i64); 19] = [
+            ("v2 limit", vec![(V2, Some("536870912\n"))], 512),
+            ("v1 limit", vec![(V1, Some("268435456\n"))], 256),
+            ("v2 takes precedence", vec![(V2, Some("536870912")), (V1, Some("268435456"))], 512),
+            ("missing cgroups", vec![], 8192),
+            ("v2 unlimited", vec![(V2, Some("max\n"))], 8192),
+            ("v2 unlimited takes precedence", vec![(V2, Some("max")), (V1, Some("268435456"))], 8192),
+            ("v1 unlimited sentinel", vec![(V1, Some("9223372036854771712"))], 8192),
+            ("v1 negative unlimited", vec![(V1, Some("-1"))], 8192),
+            ("limit exceeds host", vec![(V2, Some("17179869184"))], 8192),
+            ("round down to MiB", vec![(V2, Some("1572864"))], 1),
+            ("sub MiB limit", vec![(V2, Some("524288"))], 0),
+            ("zero limit", vec![(V2, Some("0"))], 0),
+            ("empty limit", vec![(V2, Some(""))], 8192),
+            ("invalid limit", vec![(V2, Some("invalid"))], 8192),
+            ("negative limit", vec![(V2, Some("-2"))], 8192),
+            ("fractional bytes", vec![(V2, Some("536870912.5"))], 8192),
+            ("overflow", vec![(V2, Some("18446744073709551615"))], 8192),
+            ("read failure", vec![(V2, None)], 8192),
+            ("v1 fallback on read failure", vec![(V2, None), (V1, Some("268435456"))], 256),
+        ];
+        for (case, files, expected) in cases {
+            let system = System::with_host(Cgroup(files));
+            assert_eq!(system.memory().unwrap(), expected, "{case}");
+            assert_eq!(system.memory_total().unwrap(), 8192, "{case}");
+        }
     }
 }

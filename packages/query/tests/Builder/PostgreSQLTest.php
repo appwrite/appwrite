@@ -264,6 +264,42 @@ class PostgreSQLTest extends TestCase
         $this->assertSame('SELECT COUNT(*) AS "cnt" FROM "t" GROUP BY "status" HAVING COUNT(*) > ?', $result->query);
     }
 
+    public function testHavingResolvesAliasesInsideLogicalQueries(): void
+    {
+        $result = new Builder()
+            ->from('orders')
+            ->count('*', 'cnt')
+            ->sum('amount', 'total')
+            ->groupBy(['status'])
+            ->having([
+                Query::or([
+                    Query::greaterThan('cnt', 1),
+                    Query::and([
+                        Query::equal('status', ['refunded']),
+                        Query::lessThan('total', 100),
+                    ]),
+                ]),
+            ])
+            ->build();
+        $this->assertBindingCount($result);
+
+        $this->assertSame('SELECT COUNT(*) AS "cnt", SUM("amount") AS "total" FROM "orders" GROUP BY "status" HAVING (COUNT(*) > ? OR ("status" IN (?) AND SUM("amount") < ?))', $result->query);
+        $this->assertSame([1, 'refunded', 100], $result->bindings);
+    }
+
+    public function testHavingWithEmptyLogicalQueries(): void
+    {
+        $result = new Builder()
+            ->from('t')
+            ->count('*', 'cnt')
+            ->groupBy(['status'])
+            ->having([Query::or([]), Query::and([])])
+            ->build();
+        $this->assertBindingCount($result);
+
+        $this->assertSame('SELECT COUNT(*) AS "cnt" FROM "t" GROUP BY "status" HAVING 1 = 0 AND 1 = 1', $result->query);
+    }
+
     public function testDistinctWrapsWithDoubleQuotes(): void
     {
         $result = new Builder()

@@ -9,6 +9,7 @@ import {
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import {
+  providersQueryOptions,
   useTopic,
   useTopicSubscribers,
   useProject,
@@ -18,11 +19,13 @@ import {
   canShowTopicSettingsTab,
   canWriteTopics} from '@/lib/console-access-checks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ServiceHeader, type Tab } from '../../../shared/ServiceHeader'
 import { CopyableId } from '@/components/global/shared/CopyableId'
 import { DetailResourceHeaderTitle } from '@/components/global/shared/ResourceTitleSwitcher'
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
+import { MessagingProviderIcon } from '@/components/global/shared/MessagingProviderIcon'
+import { Badge } from '@/components/ui/badge'
 import { EmptyState } from '@/components/global/shared/EmptyState'
 import { Pagination } from '@/components/global/shared/Pagination'
 import { Button } from '@/components/ui/button'
@@ -54,6 +57,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger} from '@/components/ui/dropdown-menu'
+const HEAD_CLASS =
+  'px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider'
+
 export type TopicSubscribersInitialData = {
   subscribers: Models.Subscriber[]
   total: number
@@ -188,6 +194,19 @@ export function View({
     initialSubscribers,
   ])
 
+  // Same first page the Providers tab opens on, to name each target's provider.
+  const { data: providersData } = useQuery({
+    ...providersQueryOptions(projectId),
+    enabled: !!projectId,
+  })
+  const providersById = useMemo(() => {
+    const map: Record<string, Models.Provider> = {}
+    for (const provider of providersData?.providers ?? []) {
+      map[provider.$id] = provider
+    }
+    return map
+  }, [providersData])
+
   const existingSubscriberTargetIds = useMemo(
     () => new Set(subscribers.map((s) => s.targetId)),
     [subscribers],
@@ -296,13 +315,6 @@ export function View({
     }
   }, [showSettingsTab, activeTab, projectId, topicId, navigate])
 
-  const getTypeIcon = (type: string) => {
-    if (type === 'email') return Mail
-    if (type === 'sms') return Phone
-    if (type === 'push') return Bell
-    return Hash
-  }
-
   if (!topicResolved) {
     return (
       <div className="flex items-center justify-center py-16">
@@ -391,104 +403,37 @@ export function View({
                   <Table>
                     <TableHeader>
                       <TableRow className="hover:bg-transparent border-b border-border">
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          {t('Subscriber ID')}
+                        <TableHead className={HEAD_CLASS}>
+                          {t('Subscriber')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          {t('Name')}
+                        <TableHead className={`${HEAD_CLASS} hidden md:table-cell`}>
+                          {t('User')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          {t('Target ID')}
+                        <TableHead className={`${HEAD_CLASS} hidden sm:table-cell`}>
+                          {t('Channel')}
                         </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          {t('Target')}
-                        </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          {t('Type')}
-                        </TableHead>
-                        <TableHead className="px-4 py-3 text-[12px] font-semibold text-muted-foreground uppercase tracking-wider text-end">
-                          {t('Created')}
+                        <TableHead className={`${HEAD_CLASS} hidden text-end lg:table-cell`}>
+                          {t('Subscribed')}
                         </TableHead>
                         <TableHead className="px-4 py-3 w-[52px]" />
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {subscribers.map((subscriber) => {
-                        const target = subscriber.target
-                        const TypeIcon = getTypeIcon(subscriber.providerType)
-                        const nameLabel = (() => {
-                          if (!target) return '-'
-                          const fromName = target.name?.trim()
-                          if (fromName) return fromName
-                          const fromId = target.identifier?.trim()
-                          if (fromId) return fromId
-                          if (target.userId) return target.userId
-                          return '-'
-                        })()
-
-                        return (
-                          <TableRow key={subscriber.$id}>
-                            <TableCell className="px-4 py-3">
-                              <CopyableId id={subscriber.$id} size="xs" />
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <span className="text-[13px] text-foreground">
-                                {nameLabel}
-                              </span>
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <CopyableId id={subscriber.targetId} size="xs" />
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <span className="text-[13px] text-muted-foreground">
-                                {target?.identifier ||
-                                  target?.name ||
-                                  subscriber.targetId}
-                              </span>
-                            </TableCell>
-                            <TableCell className="px-4 py-3">
-                              <div className="flex items-center gap-2">
-                                <TypeIcon className="h-4 w-4 text-muted-foreground" />
-                                <span className="text-[13px] text-muted-foreground capitalize">
-                                  {subscriber.providerType}
-                                </span>
-                              </div>
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-end">
-                              {subscriber.$createdAt ? (
-                                <DateTooltip
-                                  date={subscriber.$createdAt}
-                                  className="text-[12px] text-muted-foreground font-mono"
-                                />
-                              ) : (
-                                <span className="text-[12px] text-muted-foreground/50 italic">
-                                  N/A
-                                </span>
-                              )}
-                            </TableCell>
-                            <TableCell className="px-4 py-3 text-end">
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <RowActionsMenuTrigger aria-label={t('Subscriber actions')} />
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="end">
-                                  <DropdownMenuItem
-                                    disabled={!canManageSubscribers}
-                                    title={subscribersPermissionTooltip}
-                                    onClick={() =>
-                                      setSubscriberPendingDelete(subscriber)
-                                    }
-                                  >
-                                    <MenuItemContent icon={Trash2}>
-                                      {t('Remove')}
-                                    </MenuItemContent>
-                                  </DropdownMenuItem>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
+                      {subscribers.map((subscriber) => (
+                        <SubscriberRow
+                          key={subscriber.$id}
+                          projectId={projectId!}
+                          subscriber={subscriber}
+                          provider={
+                            subscriber.target?.providerId
+                              ? providersById[subscriber.target.providerId]
+                              : undefined
+                          }
+                          canManage={canManageSubscribers}
+                          permissionTooltip={subscribersPermissionTooltip}
+                          onRemove={() => setSubscriberPendingDelete(subscriber)}
+                        />
+                      ))}
                     </TableBody>
                   </Table>
                 </div>
@@ -571,5 +516,149 @@ export function View({
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+const CHANNEL_ICONS = { email: Mail, sms: Phone, push: Bell } as const
+const CHANNEL_LABELS = { email: 'Email', sms: 'SMS', push: 'Push' } as const
+
+/**
+ * A push target is named after its device when the app set a name; the
+ * default name is its token, which says nothing to a person.
+ */
+function subscriberLabel(target: Models.Target | undefined) {
+  if (!target) return null
+  if (target.providerType !== 'push') return target.identifier || null
+  const name = target.name?.trim()
+  return name && name !== target.identifier ? name : null
+}
+
+/**
+ * One subscriber: the address or device the topic reaches, who it belongs
+ * to, and the channel and provider it goes out through. Opens the user.
+ */
+function SubscriberRow({
+  projectId,
+  subscriber,
+  provider,
+  canManage,
+  permissionTooltip,
+  onRemove,
+}: {
+  projectId: string
+  subscriber: Models.Subscriber
+  provider: Models.Provider | undefined
+  canManage: boolean
+  permissionTooltip?: string
+  onRemove: () => void
+}) {
+  const t = useT()
+  const navigate = useNavigate()
+  const target = subscriber.target
+  const channel = subscriber.providerType as keyof typeof CHANNEL_ICONS
+  const ChannelIcon = CHANNEL_ICONS[channel] ?? Hash
+  const label = subscriberLabel(target) ?? t('Push device')
+  const userName = subscriber.userName?.trim()
+
+  return (
+    <TableRow
+      className={subscriber.userId ? 'cursor-pointer' : undefined}
+      onClick={(event) => {
+        // Copy buttons and the row menu keep their own clicks.
+        if ((event.target as HTMLElement).closest('button, [role="menuitem"]')) {
+          return
+        }
+        if (!subscriber.userId) return
+        void navigate({
+          to: '/projects/$projectId/auth/users/$userId',
+          params: { projectId, userId: subscriber.userId },
+        })
+      }}
+    >
+      <TableCell className="px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40"
+            aria-hidden
+          >
+            {provider ? (
+              <MessagingProviderIcon
+                serviceKey={provider.provider}
+                providerType={channel}
+                className="h-4 w-4"
+              />
+            ) : (
+              <ChannelIcon className="h-4 w-4 text-muted-foreground" />
+            )}
+          </span>
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <p
+                className="max-w-[360px] truncate text-[13px] font-medium text-foreground"
+                title={target?.identifier || label}
+              >
+                {label}
+              </p>
+              {target?.expired && (
+                <Badge variant="warning" className="text-[10px] shrink-0">
+                  {t('Expired')}
+                </Badge>
+              )}
+            </div>
+            <div className="mt-0.5">
+              <CopyableId id={subscriber.targetId} size="xs" />
+            </div>
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className="hidden px-4 py-3 md:table-cell">
+        <span
+          className="block max-w-[240px] truncate text-[13px] text-foreground"
+          title={userName || subscriber.userId}
+        >
+          {userName || subscriber.userId || '-'}
+        </span>
+      </TableCell>
+      <TableCell className="hidden px-4 py-3 sm:table-cell">
+        <div className="flex items-center gap-2">
+          <ChannelIcon className="h-4 w-4 shrink-0 text-muted-foreground" />
+          <div className="min-w-0">
+            <p className="text-[13px] text-foreground">
+              {t(CHANNEL_LABELS[channel] ?? subscriber.providerType)}
+            </p>
+            {provider && (
+              <p
+                className="max-w-[200px] truncate text-[12px] text-muted-foreground"
+                title={provider.name}
+              >
+                {provider.name}
+              </p>
+            )}
+          </div>
+        </div>
+      </TableCell>
+      <TableCell className="hidden px-4 py-3 text-end lg:table-cell">
+        <DateTooltip
+          date={subscriber.$createdAt}
+          className="text-[12px] text-muted-foreground"
+        />
+      </TableCell>
+      <TableCell className="px-4 py-3 text-end">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <RowActionsMenuTrigger aria-label={t('Subscriber actions')} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              disabled={!canManage}
+              title={permissionTooltip}
+              onClick={onRemove}
+            >
+              <MenuItemContent icon={Trash2}>{t('Remove')}</MenuItemContent>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </TableCell>
+    </TableRow>
   )
 }

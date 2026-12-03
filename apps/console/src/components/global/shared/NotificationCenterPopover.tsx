@@ -292,6 +292,8 @@ function NotificationMenuItems({
 }) {
   const t = useT()
   const router = useRouter()
+  // Project pushes go to Appwrite Beep, so muting them needs Beep.
+  const pushes = useConsoleProfile().features.beep
   const { Item, Separator, Sub, SubTrigger, SubContent } =
     MENU_PRIMITIVES[variant]
   const projectId = notification.projectId?.trim() ?? ''
@@ -337,7 +339,7 @@ function NotificationMenuItems({
           ? row(Circle, t('Mark as unread'))
           : row(MailOpen, t('Mark as read'))}
       </Item>
-      {projectId ? (
+      {projectId && pushes ? (
         <>
           <Separator />
           <Item onSelect={() => onToggleMuteProject(projectId, !projectMuted)}>
@@ -408,7 +410,8 @@ function NotificationRow({
   const isUnread = !notification.read
   const severity = severityOf(notification.type)
   const resolved = isResolvedAlert(notification)
-  const alertCtasEnabled = useConsoleProfile().features.alertCtas
+  const { features } = useConsoleProfile()
+  const alertCtasEnabled = features.alertCtas
   const links = alertCtasEnabled ? getNotificationLinks(notification) : []
   const isAlert =
     notification.subjectType === 'alerts' && !!notification.subjectId
@@ -464,7 +467,7 @@ function NotificationRow({
                   <span>{t('Acknowledged')}</span>
                 </>
               ) : null}
-              {projectMuted ? (
+              {projectMuted && features.beep ? (
                 <>
                   <span aria-hidden>·</span>
                   <span>{t('Pushes muted')}</span>
@@ -655,7 +658,9 @@ export function NotificationCenterPopover() {
   const markAllReadMutation = useMarkAllConsoleNotificationsRead()
   const acknowledgeMutation = useAcknowledgeAlert()
   const beepPrefs = useBeepPrefs(account as ConsoleAccountCache | undefined)
-  const snooze = snoozeOf(beepPrefs.beep, null)
+  // Snoozing and muting pause Appwrite Beep pushes, so they need Beep.
+  const pushes = useConsoleProfile().features.beep
+  const snooze = pushes ? snoozeOf(beepPrefs.beep, null) : null
 
   const visible = useMemo(
     () =>
@@ -888,12 +893,14 @@ export function NotificationCenterPopover() {
                     <CheckCheck className="h-4 w-4" />
                   )}
                 </HeaderButton>
-                <SnoozeMenu
-                  snoozedUntil={snooze?.until ?? null}
-                  disabled={!account}
-                  onSnooze={handleSnooze}
-                  onResume={handleResume}
-                />
+                {pushes ? (
+                  <SnoozeMenu
+                    snoozedUntil={snooze?.until ?? null}
+                    disabled={!account}
+                    onSnooze={handleSnooze}
+                    onResume={handleResume}
+                  />
+                ) : null}
                 <HeaderButton
                   label={t('Notification settings')}
                   onClick={() => setShowSettings(true)}

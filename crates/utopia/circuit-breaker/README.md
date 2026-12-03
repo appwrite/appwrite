@@ -112,7 +112,7 @@ utopia_async::run(async {
 
 ## Share the verdict between processes
 
-Breakers with the same key and store share their state: when one opens the circuit, the others see it open. Use `Redis` across hosts, or a `Table` within one process. Each breaker still measures its own window.
+Breakers with the same key and store share their state: when one opens the circuit, the others see it open. Use `Redis` across hosts, or a `Table` within one process. By default each breaker measures its own window; set `shared_window: true` to share the rolling window across processes too, and `ttl: Some(seconds)` so dynamic per-tenant keys expire automatically in the store.
 
 ```rust
 use std::sync::Arc;
@@ -120,13 +120,20 @@ use std::sync::Arc;
 use utopia_circuit_breaker::{CircuitBreaker, Options, SharedTable, State, Table};
 
 let table = SharedTable::default();
-let options = Options { key: "users-api".into(), ..Options::default() };
+let options = Options {
+    key: "users-api".into(),
+    minimum_throughput: 2,
+    shared_window: true,
+    ttl: Some(900),
+    ..Options::default()
+};
 let first = CircuitBreaker::with_cache(options.clone(), Arc::new(Table::new(table.clone(), "breaker:")))?;
 let second = CircuitBreaker::with_cache(options, Arc::new(Table::new(table, "breaker:")))?;
 
 utopia_async::run(async {
-    first.trip().await?;
-    assert_eq!(second.state().await?, State::Open);
+    first.call(|| "fallback", async { Err::<&str, _>("fail") }).await?;
+    second.call(|| "fallback", async { Err::<&str, _>("fail") }).await?;
+    assert_eq!(first.state().await?, State::Open);
     Ok::<_, utopia_circuit_breaker::Error>(())
 })?;
 ```
@@ -154,7 +161,7 @@ assert_eq!(telemetry.values(Kind::Counter, "breaker.calls"), Some(vec![1.into()]
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/circuit-breaker`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/circuit-breaker). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/circuit-breaker`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/circuit-breaker). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 

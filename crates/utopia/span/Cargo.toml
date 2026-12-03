@@ -11,7 +11,7 @@ publish.workspace = true
 [features]
 default = ["http"]
 # The default Sentry transport: HTTP/1.1 over TLS on hyper.
-http = ["dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-rustls", "dep:hyper-util", "dep:rustls", "tokio/net"]
+http = ["dep:bytes", "dep:http-body-util", "dep:hyper", "dep:hyper-rustls", "dep:hyper-util", "dep:rustls", "tokio/net", "tokio/sync"]
 
 [dependencies]
 getrandom.workspace = true

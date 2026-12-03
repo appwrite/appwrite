@@ -45,7 +45,7 @@ jobs:
       modes: ${{ steps.changes.outputs.modes }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -85,7 +85,7 @@ jobs:
       security-events: write
     steps:
       - name: Check out code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -135,7 +135,7 @@ jobs:
   checks:
     name: Checks
     timeout-minutes: 20
-    needs: changes
+    needs: [changes, package-extension]
     if: needs.changes.outputs.server == 'true'
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
@@ -144,7 +144,7 @@ jobs:
       || 'ubuntu-24.04' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -156,8 +156,25 @@ jobs:
           tools: composer:v2
           coverage: none
 
+      - name: Download the utopia extension
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: utopia-extension
+          path: ${{ runner.temp }}/utopia
+
+      - name: Load the utopia extension
+        env:
+          LIBRARY: ${{ runner.temp }}/utopia/libutopia.so
+        run: |
+          if ldd "$LIBRARY" | grep -q 'not found'; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libheif1
+          fi
+          printf 'extension=%s\nutopia.libraries=system\n' "$LIBRARY" | sudo tee "$(php -r 'echo PHP_CONFIG_FILE_SCAN_DIR;')/99-utopia.ini"
+          php --ri utopia > /dev/null
+
       - name: Setup Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
 
@@ -219,12 +236,12 @@ jobs:
       || 'ubuntu-24.04' }}
     steps:
       - name: Check out the repo
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
 
@@ -236,7 +253,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -261,7 +278,7 @@ jobs:
       SEMGREP_SEND_METRICS: 'off'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -326,7 +343,7 @@ jobs:
       extension: ${{ steps.changed.outputs.extension }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -411,8 +428,8 @@ jobs:
 
   package-extension:
     name: Packages / Extension
-    needs: packages
-    if: needs.packages.outputs.extension == 'true'
+    needs: [changes, packages]
+    if: needs.packages.outputs.extension == 'true' || needs.changes.outputs.server == 'true'
     # The same runner as the package jobs, so the extension links against the libc and the PHP
     # they load it into.
     runs-on: >-
@@ -423,7 +440,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -490,7 +507,7 @@ jobs:
       LINKED: ${{ matrix.linked && '--linked' || '' }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -565,7 +582,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -620,9 +637,10 @@ jobs:
 
       # The extension is built here, under kache, rather than by the Dockerfile: the release profile's
       # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
-      # The published image (extension.yml) and Build keep them.
+      # The published image (extension.yml) and Build keep them. The extension must not pull in
+      # tokio: Rust I/O runs outside Swoole's hooks, and a runtime does not survive Swoole's fork.
       # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
-      # utopia-queue's and utopia-lock's a real Redis server.
+      # utopia-queue's, utopia-lock's and utopia-abuse's a real Redis server.
       - name: Check crates and build the extension
         run: |
           mkdir -p "$RUNNER_TEMP/extension"
@@ -642,9 +660,12 @@ jobs:
             rustup component add clippy rustfmt &&
             cargo fmt --all --check &&
             cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
+            if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
+              awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
             cargo test --locked --workspace --exclude utopia-extension --all-features &&
             cargo test --locked -p utopia-queue -- --ignored &&
             cargo test --locked -p utopia-lock --test redis -- --ignored &&
+            cargo test --locked -p utopia-abuse --test redis -- --ignored &&
             cargo fmt --all --check --manifest-path apps/worker-executions/Cargo.toml &&
             cargo clippy --manifest-path apps/worker-executions/Cargo.toml --all-targets --locked -- -D warnings &&
             cargo test --locked --manifest-path apps/worker-executions/Cargo.toml -- --include-ignored &&
@@ -713,7 +734,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
@@ -789,7 +810,7 @@ jobs:
       COMPOSE_PROFILES: ''
     steps:
       - name: checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -842,7 +863,7 @@ jobs:
         engine: [mariadb, mysql]
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -892,6 +913,143 @@ jobs:
         if: always()
         run: tests/compat/database/services.sh down || true
 
+  build-rust:
+    name: Build / Rust
+    needs: changes
+    # gcrunner refuses jobs from forks, and the registry this pushes to is the runners'.
+    if: >-
+      needs.changes.outputs.extension == 'true'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: gcrunner=${{ github.run_id }}/runner=build
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Expose the runner registry to workflow expressions
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      - name: Build and push the Rust API
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: Dockerfile.rust
+          push: true
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-${{ github.sha }}
+          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
+          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
+
+  # The Users E2E suite through Traefik, which sends /v1/users to the Rust API
+  # (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
+  # on the engines Appwrite Cloud runs: MariaDB and MySQL.
+  e2e-rust:
+    name: Tests / E2E / Users on Rust (${{ matrix.engine }})
+    needs: [changes, build, build-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb, mysql]
+    env:
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      _APP_DB_ADAPTER: ${{ matrix.engine }}
+      _APP_DB_HOST: ${{ matrix.engine }}
+      _APP_DB_PORT: '3306'
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users must
+      # carry it and a PHP route must not. Traefik picks the router up a few seconds after
+      # the container starts, so each path gets up to 30s to switch.
+      - name: Verify /v1/users is served by Rust
+        run: |
+          docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
+          backend() {
+            docker compose exec -T appwrite curl -s -o /dev/null -D - -H 'Host: appwrite.test' "http://appwrite.test$1" \
+              | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
+          }
+          for path in /v1/users /v1/users/unknown; do
+            for attempt in $(seq 1 15); do
+              served="$(backend "$path")"
+              [ "$served" = "rust" ] && break
+              sleep 2
+            done
+            echo "$path: ${served:-php}"
+            if [ "$served" != "rust" ]; then
+              echo "::error::$path did not reach the Rust API"
+              exit 1
+            fi
+          done
+          served="$(backend /v1/health/version)"
+          echo "/v1/health/version: ${served:-php}"
+          if [ -n "$served" ]; then
+            echo "::error::/v1/health/version should be served by PHP"
+            exit 1
+          fi
+
+      - name: Run the Users suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
+            --exclude-group abuseEnabled
+
+      # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
+      # matching) passes all the same, so count what Traefik sent to the Rust API: the suite
+      # makes about 400 requests to /v1/users.
+      - name: Verify the suite reached the Rust API
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          served=$(docker compose logs --no-log-prefix traefik | grep -c '"appwrite_rust_http@docker"' || true)
+          echo "Requests Traefik sent to the Rust API: ${served}"
+          if [ "${served}" -lt 100 ]; then
+            echo "::error::the Users suite did not reach the Rust API"
+            exit 1
+          fi
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Rust API ==="
+          docker compose logs --timestamps appwrite-rust | tail -n 500
+          echo "=== Traefik ==="
+          docker compose logs --timestamps traefik | tail -n 200
+
   e2e_general:
     name: Tests / E2E / General
     runs-on: >-
@@ -908,7 +1066,7 @@ jobs:
       COMPOSE_PROFILES: ''
     steps:
       - name: checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -964,7 +1122,7 @@ jobs:
       COMPOSE_PROFILES: ''
     steps:
       - name: checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -1027,7 +1185,7 @@ jobs:
       PROCESSES: ${{ matrix.service.processes }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -1197,7 +1355,7 @@ jobs:
       STORAGE_DEVICE: ${{ matrix.config.storage_device }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -1223,7 +1381,7 @@ jobs:
           _APP_STORAGE_S3_ENDPOINT: http://minio:9000
           _APP_EXECUTOR_CONNECTION_STORAGE: ${{ matrix.config.storage_device == 's3' && 's3://minio:minio12345@localhost?region=us-east-1&url=http%3A%2F%2Fminio%3A9000' || 'local://localhost' }}
           _APP_CONNECTIONS_STORAGE_CACHE: ${{ matrix.config.storage_cache_percent && 's3://minio:minio12345@minio/appwrite?region=us-east-1' || '' }}
-          _APP_STORAGE_CACHE_PERCENT: ${{ matrix.config.storage_cache_percent || '0' }}
+          _APP_STORAGE_CACHE_PERCENT: ${{ matrix.config.storage_cache_percent || '100' }}
           # Few enough workers for the outage test to run each one out of device connections.
           _APP_WORKER_PER_CORE: ${{ matrix.config.worker_per_core || '6' }}
           _APP_DATABASE_SHARED_TABLES: ${{ matrix.mode != 'dedicated' && 'database_db_main' || '' }}
@@ -1353,7 +1511,7 @@ jobs:
       COMPOSE_PROFILES: mariadb,mongodb
     steps:
       - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 1
@@ -1555,6 +1713,8 @@ jobs:
       - build
       - unit
       - database-compat
+      - build-rust
+      - e2e-rust
       - e2e_general
       - e2e_security
       - e2e_service

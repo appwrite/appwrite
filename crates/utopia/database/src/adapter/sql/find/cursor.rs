@@ -632,7 +632,7 @@ fn join_alias_of<'a>(attribute: &str, join_aliases: &'a [String]) -> Option<&'a 
 mod tests {
     use utopia_query::{Method, Value as Q};
 
-    use super::super::super::pdo::Pdo;
+    use super::super::super::driver::{Config, Connection};
     use super::super::super::{Engine, Sql};
     use crate::query::Query;
 
@@ -641,8 +641,8 @@ mod tests {
     /// line 1842), a list as a JSON array.
     #[utopia_async::test]
     async fn a_vector_order_keeps_the_vectors_keys() {
-        let pdo = Pdo::connect("sqlite::memory:", None, None).await.unwrap();
-        let sql = Sql::new(Engine::Postgres, pdo);
+        let connection = Connection::connect(Config::memory()).await.unwrap();
+        let sql = Sql::new(Engine::Postgres, connection);
         let binding = |vector: Q| {
             let values = std::iter::once(vector).collect();
             let mut query = Query::from(utopia_query::Query::new(Method::VectorCosine, "emb", values, ""));

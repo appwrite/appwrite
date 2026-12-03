@@ -1,6 +1,6 @@
 //! `Utopia\Database\Validator\Key`, `Label` and `UID` of utopia-php/database over
-//! [`utopia_database::validator`], switched on by `database-validators` (off by default, apart
-//! from `database`: see the README).
+//! [`utopia_database::validator`], registered by default as `database-validators` (apart from
+//! `database`, so `utopia.libraries` can bring either's PHP back alone: see the README).
 //!
 //! Built by hand like `packages/validators`' leaves ([`crate::validators::text`]): they extend
 //! `Utopia\Validator\Validator` and keep their state in the properties `Key.php` declares, in its
@@ -23,6 +23,12 @@ use crate::classes::engine::{
 use crate::classes::leaf::{
     self, Method, PUBLIC, VALUE_MIXED, build, is_array, set_bool, set_built, stored, this, type_string, value_arg,
 };
+use crate::libraries::Library;
+
+/// `database-validators`: `Utopia\Database\Validator\Key`, `Label` and `UID`, which extend
+/// `Utopia\Validator\Validator`.
+pub const LIBRARY: Library =
+    Library { name: "database-validators", needs: &["validators"], startup: register, ..Library::NONE };
 
 const KEY_NAME: &str = "Utopia\\Database\\Validator\\Key";
 const LABEL_NAME: &str = "Utopia\\Database\\Validator\\Label";

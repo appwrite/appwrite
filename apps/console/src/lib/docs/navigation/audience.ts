@@ -5,6 +5,10 @@ import {
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
 import {
+  isMonitorsDocsEnabled,
+  isMonitorsDocsHref,
+} from '../monitors-docs-feature'
+import {
   isReviewsDocsEnabled,
   isReviewsDocsHref,
 } from '../reviews-docs-feature'
@@ -68,6 +72,9 @@ export function getDocsGlobalNav(audience: DocsAudience): DocsNavTree {
   }
   if (!isVideosDocsEnabled()) {
     navigation = withoutHref(navigation, isVideosDocsHref)
+  }
+  if (!isMonitorsDocsEnabled()) {
+    navigation = withoutHref(navigation, isMonitorsDocsHref)
   }
   if (!isReviewsDocsEnabled()) {
     navigation = withoutHref(navigation, isReviewsDocsHref)

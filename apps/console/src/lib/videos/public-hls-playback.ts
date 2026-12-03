@@ -85,6 +85,28 @@ export function publicHlsPlayback(
   if (ready.length === 0) return null
   const largest = ready[0]
 
+  const renditions: Models.VideoRendition[] = ready.map((rendition) => ({
+    $id: rendition.$id,
+    $createdAt: '',
+    $updatedAt: '',
+    videoId,
+    profileId: '',
+    name: '',
+    startedAt: '',
+    endedAt: '',
+    width: rendition.width,
+    height: rendition.height,
+    videoBitRate: 0,
+    audioBitRate: 0,
+    targetDuration: 0,
+    status: VideoRenditionStatus.Ready,
+    error: '',
+    progress: 100,
+    output: VideoOutput.Hls,
+    codec: '' as VideoCodecId,
+    size: 0,
+  }))
+
   const video: Models.Video = {
     $id: videoId,
     $createdAt: '',
@@ -112,29 +134,9 @@ export function publicHlsPlayback(
     // Unknown for a public manifest; the timeline state reads empty as unknown.
     timelineStatus: '' as VideoTimelineStatus,
     timelineError: '',
+    // The model lists them lowest resolution first
+    renditions: [...renditions].reverse(),
   }
-
-  const renditions: Models.VideoRendition[] = ready.map((rendition) => ({
-    $id: rendition.$id,
-    $createdAt: '',
-    $updatedAt: '',
-    videoId,
-    profileId: '',
-    name: '',
-    startedAt: '',
-    endedAt: '',
-    width: rendition.width,
-    height: rendition.height,
-    videoBitRate: 0,
-    audioBitRate: 0,
-    targetDuration: 0,
-    status: VideoRenditionStatus.Ready,
-    error: '',
-    progress: 100,
-    output: VideoOutput.Hls,
-    codec: '' as VideoCodecId,
-    size: 0,
-  }))
 
   return { video, renditions }
 }

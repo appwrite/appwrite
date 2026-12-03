@@ -2969,31 +2969,25 @@ final class VideosCustomServerTest extends Scope
      */
     public function testSegmentUnavailableUntilRenditionReady(): void
     {
-        $create = $this->client->call(Client::METHOD_POST, '/videos', $this->headers(), [
-            'videoId' => Id::unique(),
-            'bucketId' => $this->getVideoBucket()['$id'],
-            'fileId' => $this->getVideoFile()['$id'],
-        ]);
-        $this->assertEquals(201, $create['headers']['status-code']);
-        $videoId = $create['body']['$id'];
+        $videoId = $this->createVideo();
+        // Wait for the worker to settle the rendition: it never writes the row
+        // again, so the park below is the last word on its status.
+        $renditionId = $this->createReadyRendition($videoId, 'hls');
 
-        $rendition = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
-            'profileId' => $this->profile('360p')['$id'],
-            'output' => 'hls',
-        ]);
-        $this->assertEquals(202, $rendition['headers']['status-code']);
+        $playlists = $this->renditionPlaylists($videoId, $renditionId);
+        $segmentUri = $this->firstPlaylistSegmentUri((string) \reset($playlists));
+        $this->assertNotSame('', $segmentUri, 'Playlist did not reference a segment');
+        $segmentPath = $this->manifestRequestPath($segmentUri);
 
-        // Park off the encode path so the worker cannot settle the row to ready
-        // between this write and the playback request.
-        $this->timeTravelRendition($this->getProject()['$id'], $rendition['body']['$id'], status: 'aborted');
+        $segment = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(200, $segment['headers']['status-code']);
 
-        $response = $this->client->call(
-            Client::METHOD_GET,
-            '/videos/' . $videoId . '/outputs/hls/renditions/' . $rendition['body']['$id'] . '/segments/nope',
-            $this->headers()
-        );
-        $this->assertEquals(404, $response['headers']['status-code']);
-        $this->assertEquals('video_rendition_not_found', $response['body']['type']);
+        // `ended` is the state where segment rows and bytes exist but the rendition is not yet `ready`.
+        $this->timeTravelRendition($this->getProject()['$id'], $renditionId, status: 'ended');
+
+        $response = $this->client->call(Client::METHOD_GET, $segmentPath, $this->headers());
+        $this->assertSame(404, $response['headers']['status-code']);
+        $this->assertSame('video_rendition_not_found', $response['body']['type']);
     }
 
     /**
@@ -3143,6 +3137,8 @@ final class VideosCustomServerTest extends Scope
         $this->assertStringContainsString('segmentAlignment="true"', (string) $mpd['body']);
         $this->assertStringContainsString('startWithSAP="1"', (string) $mpd['body']);
         $this->assertStringNotContainsString('bitstreamSwitching=', (string) $mpd['body']);
+        // A single audio track needs no title to be told apart.
+        $this->assertStringNotContainsString('<Label', (string) $mpd['body']);
 
         $this->assertSame(
             1,
@@ -3680,6 +3676,69 @@ final class VideosCustomServerTest extends Scope
         );
         $this->assertEquals(200, $dashMatch['headers']['status-code']);
         $this->assertStringContainsString('video/iso.segment', (string) ($dashMatch['headers']['content-type'] ?? ''));
+    }
+
+    /**
+     * Every audio track of a source is a choice in each manifest, under the
+     * same title. HLS titles every track. DASH titles the ones a player cannot
+     * tell apart by language: it keeps a single track of those, and the others
+     * could not be chosen.
+     */
+    public function testManifestsNameAudioTracks(): void
+    {
+        // Audio tracks tagged eng, eng, spa and nothing, in that order.
+        $videoId = $this->createReadyVideo($this->getFourAudiosVideoFile())['$id'];
+        $this->createReadyRendition($videoId, 'hls');
+        $this->createReadyRendition($videoId, 'dash');
+        $this->createReadyRendition($videoId, 'cmaf');
+
+        /**
+         * Test for SUCCESS
+         */
+        foreach (['hls', 'cmaf'] as $output) {
+            $master = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.m3u8', $this->headers());
+            $this->assertEquals(200, $master['headers']['status-code']);
+
+            $names = [];
+            foreach (\explode("\n", (string) $master['body']) as $line) {
+                if (\str_starts_with($line, '#EXT-X-MEDIA:TYPE=AUDIO')) {
+                    $names[] = $this->attributeValue($line, 'NAME');
+                }
+            }
+
+            // A number is the track's place among the audio tracks, whatever
+            // stream the packager made of it.
+            $this->assertSame(['eng 0', 'eng 1', 'spa', 'Audio 3'], $names, 'Audio track names of the ' . $output . ' master');
+        }
+
+        foreach (['dash', 'cmaf'] as $output) {
+            $mpd = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId . '/outputs/' . $output . '/master.mpd', $this->headers());
+            $this->assertEquals(200, $mpd['headers']['status-code']);
+
+            $document = new \DOMDocument();
+            $this->assertNotFalse(@$document->loadXML((string) $mpd['body']), 'MPD is not valid XML');
+
+            $languages = [];
+            $labels = [];
+            foreach ($document->getElementsByTagName('AdaptationSet') as $set) {
+                if ($set->getAttribute('contentType') !== 'audio') {
+                    continue;
+                }
+
+                $languages[] = $set->getAttribute('lang');
+                $label = $set->getElementsByTagName('Label')->item(0);
+                $labels[] = $label?->textContent;
+
+                // The schema puts Label ahead of every Representation.
+                if ($label !== null) {
+                    $this->assertSame('Label', $set->firstElementChild?->nodeName);
+                }
+            }
+
+            $this->assertSame(['eng', 'eng', 'spa', ''], $languages, 'Audio languages of the ' . $output . ' MPD');
+            // The Spanish track is the only one of its language and needs no title.
+            $this->assertSame(['eng 0', 'eng 1', null, 'Audio 3'], $labels, 'Audio track titles of the ' . $output . ' MPD');
+        }
     }
 
     /**

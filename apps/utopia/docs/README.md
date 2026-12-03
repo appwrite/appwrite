@@ -8,7 +8,7 @@ The **Map** (`/map`) draws every library and Appwrite as a chord, grouped by cat
 
 ## Share cards
 
-Every page carries Open Graph and Twitter tags (`src/lib/share.ts`). The site-wide cover is `public/og.png`: the logo and the tagline, drawn by hand. Each library and category has its own card, with its category, title, crate, description and counts, rendered by `bun run og` (`scripts/og.tsx`: satori lays it out in the site's fonts from `scripts/og/fonts`, resvg rasterises it) into `public/og/`, which is not committed; `bun run build` runs it first. Image addresses are absolute, on the site's public address (`SITE` in `src/lib/share.ts`, <https://utopia-docs.appwrite.network> for now).
+Every page carries Open Graph and Twitter tags (`src/lib/share.ts`). The site-wide cover is `public/og.png`: the logo and the tagline, drawn by hand. Each library and category has its own card, with its category, title, crate, description and counts, rendered by `bun run og` (`scripts/og.tsx`: satori lays it out in the site's fonts from `scripts/og/fonts`, resvg rasterises it) into `public/og/`, which is not committed; `bun run build` runs it first. Image addresses are absolute, on the site's public address (`SITE` in `src/lib/share.ts`, <https://utopia-rs.dev>).
 
 ## Run
 
@@ -23,7 +23,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 
 ## Deploy
 
-<https://utopia-docs.appwrite.network> is Appwrite Sites: project `utopia`, site `docs`, connected to this repository's `main`. Sites builds from the repository root, because the generator reads the whole repository: install `bun install --frozen-lockfile --cwd apps/utopia/docs`, build `bun run --cwd apps/utopia/docs build` (one shell runs both, so neither can `cd`), output `./apps/utopia/docs/dist/client`. A push to `main` that touches a source of the site deploys it.
+<https://utopia-rs.dev> (also <https://utopia-docs.appwrite.network>) is Appwrite Sites: project `utopia`, site `docs`, connected to this repository's `main`. Sites builds from the repository root, because the generator reads the whole repository: install `bun install --frozen-lockfile --cwd apps/utopia/docs`, build `bun run --cwd apps/utopia/docs build` (one shell runs both, so neither can `cd`), output `./apps/utopia/docs/dist/client`. A push to `main` that touches a source of the site deploys it.
 
 ## Where the content comes from
 
@@ -31,7 +31,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 |---|---|
 | Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock` |
 | Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, else `content/categories.json`, which also holds the category titles |
-| Status | the library's `stable` or `enabled` gate in `crates/extension/src/lib.rs`, and whether its PHP package still declares classes |
+| Status | the library's `Library` in `crates/extension/src` (stable, or `switchable: true`), and whether its PHP package still declares classes |
 | PHP classes served from Rust | `crates/extension/tests/libraries.expected`, matched to packages by their PSR-4 namespaces |
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
 | Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`) |

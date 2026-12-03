@@ -15,6 +15,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Hooks\Hooks;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Platform\Modules\Account\Base;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\ContentType;
 use Appwrite\SDK\Method;
@@ -37,7 +38,7 @@ use Utopia\Validator\AllOf;
 use Utopia\Validator\Text;
 use Utopia\Validator\Validator;
 
-class Update extends Action
+class Update extends Base
 {
     use HTTP;
 
@@ -113,13 +114,14 @@ class Update extends Action
         /** @var User $profile */
         $profile = $dbForProject->getDocument('users', $userId);
 
-        // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
-        if ($profile->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
+        $verifiedToken = $profile->isEmpty() ? false : $profile->tokenVerify(TOKEN_TYPE_RECOVERY_OTP, $secret, $proofForCode);
+
+        // createRecoveryOTP hands callers the token's ID in place of the account's, so the response can't tell which accounts exist
+        if (!$verifiedToken) {
+            [$profile, $verifiedToken] = $this->verifyFiledToken($userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
         }
 
-        $verifiedToken = $profile->tokenVerify(TOKEN_TYPE_RECOVERY_OTP, $secret, $proofForCode);
-
+        // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {
             throw new Exception(Exception::USER_INVALID_TOKEN);
         }

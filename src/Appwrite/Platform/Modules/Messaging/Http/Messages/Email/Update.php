@@ -264,7 +264,7 @@ class Update extends Action
             $message->setAttribute('status', $status);
         }
 
-        $message = $dbForProject->updateDocument('messages', $message->getId(), $message);
+        $message = $this->saveUnclaimed($dbForProject, $message);
 
         if ($status === MessageStatus::PROCESSING) {
             $publisherForMessaging->enqueue(new MessagingMessage(
