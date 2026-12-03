@@ -183,60 +183,43 @@ export const heProjectMiscDictionary: Record<string, string> = {
   // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
   'Upload video once and stream it everywhere, with adaptive renditions and captions.':
     'העלו סרטון פעם אחת והזרימו אותו לכל מקום, עם גרסאות קידוד מותאמות וכתוביות.',
-  'Upload a video':
-    'העלאת סרטון',
+  'Upload a video': 'העלאת סרטון',
   'Add a video file; Appwrite transcodes it into streaming renditions.':
     'הוסיפו קובץ וידאו, ו-Appwrite יקודד אותו לגרסאות סטרימינג.',
-  'Upload video':
-    'העלאת סרטון',
-  'Manage videos':
-    'ניהול סרטונים',
+  'Upload video': 'העלאת סרטון',
+  'Manage videos': 'ניהול סרטונים',
   'Attach captions in any language so every viewer can follow along.':
     'צרפו כתוביות בכל שפה כדי שכל צופה יוכל לעקוב.',
-  'Open videos':
-    'פתיחת סרטונים',
-  'Play it in your app':
-    'ניגון באפליקציה שלכם',
+  'Open videos': 'פתיחת סרטונים',
+  'Play it in your app': 'ניגון באפליקציה שלכם',
   'Point your player at the HLS or DASH manifest to start streaming.':
     'כוונו את הנגן שלכם ל-manifest של HLS או DASH כדי להתחיל בסטרימינג.',
-  'Set up playback':
-    'הגדרת ניגון',
+  'Set up playback': 'הגדרת ניגון',
   'See who visits your sites and apps, where they come from, and what they do.':
     'ראו מי מבקר באתרים ובאפליקציות שלכם, מאיפה הם מגיעים ומה הם עושים.',
-  'Add a property':
-    'הוספת נכס',
+  'Add a property': 'הוספת נכס',
   'Track a website, mobile app, or AI agent as its own property.':
     'עקבו אחרי אתר, אפליקציית מובייל או סוכן AI כנכס נפרד.',
-  'Add property':
-    'הוספת נכס',
-  'Manage properties':
-    'ניהול נכסים',
-  'Record your first visit':
-    'תיעוד הביקור הראשון',
+  'Add property': 'הוספת נכס',
+  'Manage properties': 'ניהול נכסים',
+  'Record your first visit': 'תיעוד הביקור הראשון',
   'Turn on analytics for a site, or send page views and events from your app.':
     'הפעילו אנליטיקה לאתר, או שלחו צפיות בדפים ואירועים מהאפליקציה שלכם.',
-  'Start tracking':
-    'התחלת מעקב',
-  'View traffic':
-    'צפייה בתנועה',
+  'Start tracking': 'התחלת מעקב',
+  'View traffic': 'צפייה בתנועה',
   'Watch your endpoints and usage, and get alerted the moment something needs you.':
     'עקבו אחרי ה-Endpoints והשימוש שלכם, וקבלו התראה ברגע שמשהו דורש את תשומת לבכם.',
-  'Create a monitor':
-    'יצירת מוניטור',
+  'Create a monitor': 'יצירת מוניטור',
   'Check an endpoint, a domain, or a usage limit on a schedule.':
     'בדקו Endpoint, דומיין או מגבלת שימוש לפי לוח זמנים.',
-  'Manage monitors':
-    'ניהול מוניטורים',
+  'Manage monitors': 'ניהול מוניטורים',
   'Get an AI review on every pull request, with findings that learn from your team.':
     'קבלו סקירת AI לכל Pull request, עם ממצאים שלומדים מהצוות שלכם.',
-  'Turn on code review':
-    'הפעלת סקירת קוד',
+  'Turn on code review': 'הפעלת סקירת קוד',
   'Add a repository, and its next pull request gets a review.':
     'הוסיפו repo, וה-Pull request הבא שלו יקבל סקירה.',
-  'Manage repositories':
-    'ניהול Repos',
-  'Observe':
-    'ניטור',
+  'Manage repositories': 'ניהול Repos',
+  Observe: 'ניטור',
   Build: 'בנייה',
   Deploy: 'פריסה',
 
@@ -1858,8 +1841,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Open your coding agent and ask one of these prompts to confirm Appwrite MCP is working.':
     'פתחו את סוכן הפיתוח שלכם ובקשו אחת מהבקשות האלה כדי לוודא ש-Appwrite MCP פועל.',
   'Explore Appwrite': 'גלו את Appwrite',
-  'Open a product in this project and keep building with your agent.':
-    'פתחו מוצר בפרויקט הזה והמשיכו לבנות עם הסוכן שלכם.',
   'Use Appwrite MCP to list the databases in project {projectName}':
     'השתמשו ב-Appwrite MCP כדי להציג את מסדי הנתונים בפרויקט {projectName}',
   'Use Appwrite MCP to list the storage buckets in project {projectName}':
@@ -1872,7 +1853,109 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Install Appwrite MCP': 'התקנת Appwrite MCP',
   'Build with an agent': 'בנו עם סוכן',
   'Connect your coding agent': 'חיבור סוכן הפיתוח שלכם',
-  'Connect Appwrite with your agents': 'חברו את Appwrite לסוכנים שלכם',
+  'Run this in your terminal.': 'הריצו את זה בטרמינל.',
+  'Install it with one click.': 'התקינו בלחיצה אחת.',
+  'Then run `/mcp` in Claude Code, select `appwrite` and choose Authenticate.':
+    'אחר כך הריצו `/mcp` ב-Claude Code, בחרו `appwrite` ואז Authenticate.',
+  'Or install the Appwrite plugin, which adds deploy commands too:':
+    'או התקינו את התוסף של Appwrite, שמוסיף גם פקודות פריסה:',
+  'To share it with everyone working in a repository, add it to the project:':
+    'כדי לשתף אותו עם כל מי שעובד במאגר, הוסיפו אותו לפרויקט:',
+  'It adds Appwrite MCP and opens the sign-in in your browser. Start a new Codex session to use it.':
+    'הפקודה מוסיפה את Appwrite MCP ופותחת את ההתחברות בדפדפן. פתחו סשן Codex חדש כדי להשתמש בו.',
+  'Or install the Appwrite plugin from the OpenAI catalog, then connect it in ChatGPT:':
+    'או התקינו את התוסף של Appwrite מהקטלוג של OpenAI, ואז חברו אותו ב-ChatGPT:',
+  'Add this to your global OpenCode config, `~/.config/opencode/opencode.json`.':
+    'הוסיפו את זה להגדרות הגלובליות של OpenCode, `~/.config/opencode/opencode.json`.',
+  'Then run `opencode mcp auth appwrite` and approve the sign-in in your browser.':
+    'אחר כך הריצו `opencode mcp auth appwrite` ואשרו את ההתחברות בדפדפן.',
+  'Then start a new Grok session, run `/mcps`, select `appwrite` and press `i` to sign in.':
+    'אחר כך פתחו סשן Grok חדש, הריצו `/mcps`, בחרו `appwrite` והקישו `i` כדי להתחבר.',
+  'Cursor opens and asks to install it. Then open Cursor Settings, go to MCP and choose Needs login next to `appwrite`.':
+    'Cursor ייפתח ויבקש להתקין אותו. אחר כך פתחו את Cursor Settings, עברו ל-MCP ובחרו Needs login ליד `appwrite`.',
+  'Or add it to `~/.cursor/mcp.json`:':
+    'או הוסיפו אותו ל-`~/.cursor/mcp.json`:',
+  'VS Code asks you to trust the server and sign in when it starts.':
+    'VS Code יבקש מכם לסמוך על השרת ולהתחבר כשהשרת עולה.',
+  'Or add it from a terminal:': 'או הוסיפו אותו מהטרמינל:',
+  'Run this in your terminal. Windsurf is now Devin Desktop, and the `devin` command comes with it.':
+    'הריצו את זה בטרמינל. Windsurf נקרא עכשיו Devin Desktop, והפקודה `devin` מגיעה איתו.',
+  'Then run `devin mcp login appwrite`, or sign in from the MCP list in the agent panel.':
+    'אחר כך הריצו `devin mcp login appwrite`, או התחברו מרשימת ה-MCP בחלונית הסוכן.',
+  'On an older Windsurf, add this to `~/.codeium/windsurf/mcp_config.json` instead:':
+    'בגרסה ישנה של Windsurf, הוסיפו במקום זאת את זה ל-`~/.codeium/windsurf/mcp_config.json`:',
+  'Add this to your Zed settings, `~/.config/zed/settings.json`.':
+    'הוסיפו את זה להגדרות של Zed, `~/.config/zed/settings.json`.',
+  'Zed reloads its settings and asks you to sign in to Appwrite.':
+    'Zed יטען מחדש את ההגדרות ויבקש מכם להתחבר ל-Appwrite.',
+  'Add this to `~/.gemini/config/mcp_config.json`.':
+    'הוסיפו את זה ל-`~/.gemini/config/mcp_config.json`.',
+  'Then open the MCP manager, reload the servers and sign in to `appwrite`.':
+    'אחר כך פתחו את מנהל ה-MCP, טענו מחדש את השרתים והתחברו ל-`appwrite`.',
+  'Add it as a custom connector in the Claude app or on claude.ai.':
+    'הוסיפו אותו כמחבר מותאם אישית באפליקציית Claude או ב-claude.ai.',
+  'In Claude, open Settings, go to Connectors and choose Add custom connector. Name it `appwrite`, paste the URL and choose Connect.':
+    'ב-Claude, פתחו את Settings, עברו ל-Connectors ובחרו Add custom connector. תנו לו את השם `appwrite`, הדביקו את ה-URL ובחרו Connect.',
+  'Connect the Appwrite app in ChatGPT.':
+    'חברו את אפליקציית Appwrite ב-ChatGPT.',
+  'Open in ChatGPT': 'פתיחה ב-ChatGPT',
+  'Choose Connect and sign in with your Appwrite account. The same app works in Codex.':
+    'בחרו Connect והתחברו עם חשבון ה-Appwrite שלכם. אותה אפליקציה עובדת גם ב-Codex.',
+  'Or create a connector in developer mode with this URL:':
+    'או צרו מחבר במצב מפתחים עם ה-URL הזה:',
+  'Point your MCP client at this URL.': 'הגדירו את ה-URL הזה בלקוח ה-MCP שלכם.',
+  'Clients that support remote MCP servers sign in with your Appwrite account.':
+    'לקוחות שתומכים בשרתי MCP מרוחקים מתחברים עם חשבון ה-Appwrite שלכם.',
+  'Clients that only support local servers can reach it through mcp-remote:':
+    'לקוחות שתומכים רק בשרתים מקומיים יכולים להתחבר אליו דרך mcp-remote:',
+  'Replace `YOUR_API_KEY` with an API key from this project. The server runs with uv, so install it first if you do not have it.':
+    'החליפו את `YOUR_API_KEY` במפתח API מהפרויקט הזה. השרת רץ עם uv, אז התקינו אותו קודם אם הוא לא מותקן אצלכם.',
+  'Add this to `~/.codex/config.toml`.':
+    'הוסיפו את זה ל-`~/.codex/config.toml`.',
+  'Add this to `~/.cursor/mcp.json`.': 'הוסיפו את זה ל-`~/.cursor/mcp.json`.',
+  'Add this to `claude_desktop_config.json`.':
+    'הוסיפו את זה ל-`claude_desktop_config.json`.',
+  'Add this to your MCP client configuration.':
+    'הוסיפו את זה להגדרות של לקוח ה-MCP שלכם.',
+  'More ways and details': 'דרכים נוספות ופרטים',
+  'Server URL': 'URL של השרת',
+  'Your Appwrite account, through your browser. No API key needed.':
+    'חשבון ה-Appwrite שלכם, דרך הדפדפן. אין צורך במפתח API.',
+  'Read the self-hosted MCP guide': 'קראו את המדריך ל-MCP באירוח עצמי',
+  'Read the MCP server docs': 'קראו את הדוקומנטציה של שרת ה-MCP',
+  'Read the {agent} guide': 'קראו את המדריך ל-{agent}',
+  'Or let your agent set it up: copy a prompt that installs Appwrite MCP, the CLI and the SDK for this project.':
+    'או תנו לסוכן שלכם להגדיר הכול: העתיקו פרומפט שמתקין את Appwrite MCP, את ה-CLI ואת ה-SDK לפרויקט הזה.',
+  'Copy setup prompt': 'העתקת פרומפט ההגדרה',
+  'Connect your agent': 'חיבור הסוכן שלכם',
+  'Manage connection': 'ניהול החיבור',
+  'Run Appwrite MCP on your machine with an API key from this project, and your agent can work with it.':
+    'הריצו את Appwrite MCP במחשב שלכם עם מפתח API מהפרויקט הזה, והסוכן שלכם יוכל לעבוד איתו.',
+  'Add Appwrite MCP to your agent. It signs in with your Appwrite account, no API key needed.':
+    'הוסיפו את Appwrite MCP לסוכן שלכם. ההתחברות מתבצעת עם חשבון ה-Appwrite שלכם, ואין צורך במפתח API.',
+  'Once your agent is connected, paste a prompt to see what it can do with Appwrite in this project.':
+    'אחרי שהסוכן שלכם מחובר, הדביקו פרומפט כדי לראות מה הוא יכול לעשות עם Appwrite בפרויקט הזה.',
+  'Code editors': 'עורכי קוד',
+  'Chat apps': 'אפליקציות צ׳אט',
+  'Any MCP client': 'כל לקוח MCP',
+  'Use Appwrite MCP to summarize my Appwrite project "{projectName}": its databases, storage buckets, functions, sites, and users.':
+    'השתמש ב-Appwrite MCP כדי לסכם את פרויקט ה-Appwrite שלי "{projectName}": מסדי הנתונים, באקטי האחסון, הפונקציות, האתרים והמשתמשים שלו.',
+  'In my Appwrite project "{projectName}", create a database with a tasks table that has title, status, and due date columns, then add five sample rows.':
+    'בפרויקט ה-Appwrite שלי "{projectName}", צור מסד נתונים עם טבלת tasks שיש בה עמודות לכותרת, לסטטוס ולתאריך יעד, ואז הוסף חמש שורות לדוגמה.',
+  'In my Appwrite project "{projectName}", create three test users with verified emails, then list every user with the date they signed up.':
+    'בפרויקט ה-Appwrite שלי "{projectName}", צור שלושה משתמשי בדיקה עם אימיילים מאומתים, ואז הצג את כל המשתמשים עם תאריך ההרשמה של כל אחד.',
+  'In my Appwrite project "{projectName}", create a storage bucket named avatars that only accepts images up to 5 MB.':
+    'בפרויקט ה-Appwrite שלי "{projectName}", צור באקט אחסון בשם avatars שמקבל רק תמונות עד 5 MB.',
+  'In my Appwrite project "{projectName}", create a Node.js function that returns the current time as JSON, deploy it, and run it once to show me the response.':
+    'בפרויקט ה-Appwrite שלי "{projectName}", צור פונקציית Node.js שמחזירה את השעה הנוכחית כ-JSON, פרוס אותה והרץ אותה פעם אחת כדי להראות לי את התגובה.',
+  'Build a one-page landing site for my Appwrite project "{projectName}", deploy it to Appwrite Sites, and send me the live URL.':
+    'בנה דף נחיתה של עמוד אחד לפרויקט ה-Appwrite שלי "{projectName}", פרוס אותו ל-Appwrite Sites ושלח לי את ה-URL החי.',
+  'Check the messaging providers in my Appwrite project "{projectName}" and tell me what I need to send a welcome email to new users.':
+    'בדוק את ספקי ההודעות בפרויקט ה-Appwrite שלי "{projectName}" ואמור לי מה אני צריך כדי לשלוח אימייל ברוכים הבאים למשתמשים חדשים.',
+  'Review the permissions on every table and storage bucket in my Appwrite project "{projectName}" and flag anything anyone can read or write.':
+    'עבור על ההרשאות בכל טבלה ובכל באקט אחסון בפרויקט ה-Appwrite שלי "{projectName}" וסמן כל דבר שכל אחד יכול לקרוא או לכתוב.',
+  'Search the Appwrite docs and explain how to add Google sign-in to my app, then check whether my Appwrite project "{projectName}" is ready for it.':
+    'חפש בדוקומנטציה של Appwrite והסבר איך להוסיף התחברות עם Google לאפליקציה שלי, ואז בדוק אם פרויקט ה-Appwrite שלי "{projectName}" מוכן לזה.',
   'Choose your agent': 'בחרו סוכן',
   'List databases, buckets, and users from your editor.':
     'הציגו מסדי נתונים, באקטים ומשתמשים מהעורך.',
@@ -1904,11 +1987,6 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'בחרו עורך, התקינו Appwrite MCP, ואז אשרו עם OAuth.',
   'MCP is authorized. Finish install in your editor if you still need to.':
     'MCP מאושר. השלימו את ההתקנה בעורך אם עדיין צריך.',
-  'Paste this prompt into any coding agent. It follows a public setup page to install Appwrite MCP for this project.':
-    'הדביקו את הפרומפט בכל סוכן פיתוח. הוא יעקוב אחר דף ההתקנה הציבורי כדי להתקין Appwrite MCP לפרויקט הזה.',
-  'Or install Appwrite MCP manually': 'או התקינו Appwrite MCP ידנית',
-  'Skip for this project': 'דילוג בפרויקט זה',
-  'Preferences are unavailable.': 'ההעדפות אינן זמינות.',
   'Failed to update preferences': 'עדכון ההעדפות נכשל',
   'Install MCP': 'התקנת MCP',
   'Open MCP': 'פתיחת MCP',
@@ -2284,7 +2362,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   '30d': '30 יום',
   '90d': '90 יום',
   'Delivery rate': 'שיעור מסירה',
-  'Deliveries': 'מסירות',
+  Deliveries: 'מסירות',
   'No messages sent yet': 'עדיין לא נשלחו הודעות',
   "Couldn't load sent messages": 'לא ניתן היה לטעון הודעות שנשלחו',
   'No failed deliveries': 'אין מסירות שנכשלו',
@@ -2300,7 +2378,7 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Top messages': 'ההודעות המובילות',
   'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
     'מסירות שלא הגיעו ליעדן במהלך התקופה שנבחרה, למשל בגלל שגיאת ספק, כתובת לא תקינה או טוקן push שפג תוקפו.',
-  'Sending': 'בשליחה',
+  Sending: 'בשליחה',
   'so far': 'עד כה',
   'Scheduled delivery': 'שליחה מתוזמנת',
   'This message goes out on {date}.': 'ההודעה תישלח ב-{date}.',
@@ -2322,9 +2400,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Push notification': 'התראת push',
   'No subject': 'ללא נושא',
   'No title': 'ללא כותרת',
-  'CC': 'עותק',
-  'BCC': 'עותק מוסתר',
-  'HTML': 'HTML',
+  CC: 'עותק',
+  BCC: 'עותק מוסתר',
+  HTML: 'HTML',
   'Plain text': 'טקסט פשוט',
   'Custom data': 'נתונים מותאמים אישית',
   'Content available': 'Content available',
@@ -2343,8 +2421,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   '{count} subscribers': '{count} מנויים',
   'No provider data': 'אין נתוני ספקים',
   'Push device': 'מכשיר push',
-  'Subscribed': 'מועד ההרשמה',
-    'Messages that reached the most targets during the selected period.':
+  Subscribed: 'מועד ההרשמה',
+  'Messages that reached the most targets during the selected period.':
     'ההודעות שהגיעו למספר הגדול ביותר של יעדים במהלך התקופה שנבחרה.',
   'Deliveries per channel during the selected period, with the share that reached their target.':
     'מסירות לפי ערוץ במהלך התקופה שנבחרה, כולל השיעור שהגיע ליעדו.',
@@ -3586,34 +3664,28 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'חברי הצוות מצטרפים בהתחברות הראשונה',
   'No invites to send. Anyone on your domains gets in with the roles you set.':
     'אין צורך לשלוח הזמנות. כל מי שבדומיינים שלכם נכנס עם התפקידים שהגדרתם.',
-  'Make it the only way in':
-    'הפכו אותה לדרך היחידה להיכנס',
+  'Make it the only way in': 'הפכו אותה לדרך היחידה להיכנס',
   'Require SSO, so people on your domains reach the organization only through your identity provider. Owners always keep access.':
     'הפעילו חיוב SSO, כך שאנשים בדומיינים שלכם יגיעו לארגון רק דרך ספק הזהויות שלכם. לבעלים תמיד נשארת גישה.',
-  'Bring your identity provider':
-    'הביאו את ספק הזהויות שלכם',
+  'Bring your identity provider': 'הביאו את ספק הזהויות שלכם',
   'Okta, Microsoft Entra ID, Google Workspace, Keycloak, or anything that speaks OpenID Connect.':
     'Okta,‏ Microsoft Entra ID,‏ Google Workspace,‏ Keycloak, או כל ספק שתומך ב-OpenID Connect.',
   'Let your customers sign in with their company login':
     'תנו ללקוחות שלכם להתחבר עם חשבון החברה שלהם',
   "Users on a team's verified domains sign in to your app through that team's identity provider, and join the team with its roles.":
     'משתמשים בדומיינים המאומתים של צוות מתחברים לאפליקציה שלכם דרך ספק הזהויות של אותו צוות, ומצטרפים לצוות עם התפקידים שלו.',
-  'An identity provider for each customer':
-    'ספק זהויות לכל לקוח',
+  'An identity provider for each customer': 'ספק זהויות לכל לקוח',
   'Give every customer a team with its own domains and its own identity provider.':
     'תנו לכל לקוח צוות עם דומיינים משלו וספק זהויות משלו.',
-  'Users join on their first sign-in':
-    'משתמשים מצטרפים בהתחברות הראשונה',
+  'Users join on their first sign-in': 'משתמשים מצטרפים בהתחברות הראשונה',
   'No invites to send. They land in the team with the roles you chose.':
     'אין צורך לשלוח הזמנות. הם מגיעים לצוות עם התפקידים שבחרתם.',
-  'Require SSO, team by team':
-    'חיוב SSO, צוות אחר צוות',
+  'Require SSO, team by team': 'חיוב SSO, צוות אחר צוות',
   "Members on a team's domains get its roles only after signing in through its identity provider.":
     'חברים בדומיינים של צוות מקבלים את התפקידים שלו רק אחרי התחברות דרך ספק הזהויות שלו.',
   'One add-on covers every team in this project, in each of its environments.':
     'תוסף אחד מכסה את כל הצוותים בפרויקט הזה, בכל אחת מהסביבות שלו.',
-  'Prorated for the current billing cycle.':
-    'מחושב יחסית למחזור החיוב הנוכחי.',
+  'Prorated for the current billing cycle.': 'מחושב יחסית למחזור החיוב הנוכחי.',
   'Your company': 'החברה שלכם',
   'Your customer': 'הלקוח שלכם',
   "With this add-on, people on your organization's verified domains sign in to the Console through its identity providers.":
@@ -4198,13 +4270,15 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'מוניטור מותאם אישית',
   'Create a monitor for this site': 'יצירת מוניטור לאתר הזה',
   'Create a monitor for this function': 'יצירת מוניטור לפונקציה הזו',
-  'Add a domain to check its uptime.': 'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
-  'Uptime': 'זמינות',
+  'Add a domain to check its uptime.':
+    'הוסיפו דומיין כדי לבדוק את הזמינות שלו.',
+  Uptime: 'זמינות',
   'Execution spike': 'קפיצה בהרצות',
   'Compute usage': 'שימוש במחשוב',
   'Executions in an hour pass a limit.': 'מספר ההרצות בשעה עובר מגבלה.',
   'GB-hours in a day pass a limit.': 'שעות-GB ביום עוברות מגבלה.',
-  'Deployments and builds grow past a size.': 'הפריסות והבניות גדלות מעבר לגודל מסוים.',
+  'Deployments and builds grow past a size.':
+    'הפריסות והבניות גדלות מעבר לגודל מסוים.',
   'Checks the site responds every minute.': 'בודק שהאתר מגיב בכל דקה.',
   'Delete monitor': 'מחיקת מוניטור',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':

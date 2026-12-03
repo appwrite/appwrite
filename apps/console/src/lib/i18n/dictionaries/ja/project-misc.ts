@@ -95,60 +95,43 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   // Onboarding: Init 5 products (Videos, Analytics, Monitors, Code review)
   'Upload video once and stream it everywhere, with adaptive renditions and captions.':
     '動画を一度アップロードするだけで、アダプティブなレンディションと字幕付きでどこにでも配信できます。',
-  'Upload a video':
-    '動画をアップロード',
+  'Upload a video': '動画をアップロード',
   'Add a video file; Appwrite transcodes it into streaming renditions.':
     '動画ファイルを追加すると、Appwrite がストリーミング用のレンディションにトランスコードします。',
-  'Upload video':
-    '動画のアップロード',
-  'Manage videos':
-    '動画の管理',
+  'Upload video': '動画のアップロード',
+  'Manage videos': '動画の管理',
   'Attach captions in any language so every viewer can follow along.':
     'どの言語の字幕も追加でき、すべての視聴者が内容を理解できます。',
-  'Open videos':
-    '動画を開く',
-  'Play it in your app':
-    'アプリで再生',
+  'Open videos': '動画を開く',
+  'Play it in your app': 'アプリで再生',
   'Point your player at the HLS or DASH manifest to start streaming.':
     'プレーヤーに HLS または DASH のマニフェストを指定して、ストリーミングを開始します。',
-  'Set up playback':
-    '再生を設定',
+  'Set up playback': '再生を設定',
   'See who visits your sites and apps, where they come from, and what they do.':
     'サイトやアプリの訪問者、流入元、行動を把握できます。',
-  'Add a property':
-    'プロパティを追加',
+  'Add a property': 'プロパティを追加',
   'Track a website, mobile app, or AI agent as its own property.':
     'Web サイト、モバイルアプリ、AI エージェントをそれぞれのプロパティとして計測します。',
-  'Add property':
-    'プロパティの追加',
-  'Manage properties':
-    'プロパティの管理',
-  'Record your first visit':
-    '最初の訪問を記録',
+  'Add property': 'プロパティの追加',
+  'Manage properties': 'プロパティの管理',
+  'Record your first visit': '最初の訪問を記録',
   'Turn on analytics for a site, or send page views and events from your app.':
     'サイトでアナリティクスを有効にするか、アプリからページビューとイベントを送信します。',
-  'Start tracking':
-    '計測を開始',
-  'View traffic':
-    'トラフィックを表示',
+  'Start tracking': '計測を開始',
+  'View traffic': 'トラフィックを表示',
   'Watch your endpoints and usage, and get alerted the moment something needs you.':
     'エンドポイントと使用量を監視し、対応が必要になった瞬間にアラートを受け取れます。',
-  'Create a monitor':
-    'モニターを作成',
+  'Create a monitor': 'モニターを作成',
   'Check an endpoint, a domain, or a usage limit on a schedule.':
     'エンドポイント、ドメイン、使用量の上限をスケジュールに沿ってチェックします。',
-  'Manage monitors':
-    'モニターの管理',
+  'Manage monitors': 'モニターの管理',
   'Get an AI review on every pull request, with findings that learn from your team.':
     'すべてのプルリクエストに AI レビューが付き、指摘はチームから学習します。',
-  'Turn on code review':
-    'コードレビューを有効化',
+  'Turn on code review': 'コードレビューを有効化',
   'Add a repository, and its next pull request gets a review.':
     'リポジトリを追加すると、次のプルリクエストからレビューされます。',
-  'Manage repositories':
-    'リポジトリの管理',
-  'Observe':
-    '監視',
+  'Manage repositories': 'リポジトリの管理',
+  Observe: '監視',
   'Nice - you\\u2019re already moving.': '順調です。すでに進んでいます。',
   'You\\u2019re gaining steam - keep going.':
     '勢いが出てきました。このまま続けましょう。',
@@ -1354,8 +1337,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Open your coding agent and ask one of these prompts to confirm Appwrite MCP is working.':
     'コーディングエージェントを開き、次のプロンプトのいずれかを試して Appwrite MCP が動作していることを確認してください。',
   'Explore Appwrite': 'Appwrite を探索',
-  'Open a product in this project and keep building with your agent.':
-    'このプロジェクトのプロダクトを開き、エージェントと一緒に構築を続けましょう。',
   'Use Appwrite MCP to list the databases in project {projectName}':
     'Appwrite MCP でプロジェクト {projectName} のデータベースを一覧表示して',
   'Use Appwrite MCP to list the storage buckets in project {projectName}':
@@ -1368,7 +1349,111 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Install Appwrite MCP': 'Appwrite MCP をインストール',
   'Build with an agent': 'エージェントで構築',
   'Connect your coding agent': 'コーディングエージェントを接続',
-  'Connect Appwrite with your agents': 'Appwrite をエージェントに接続',
+  'Run this in your terminal.': 'ターミナルで次のコマンドを実行してください。',
+  'Install it with one click.': 'ワンクリックでインストールできます。',
+  'Then run `/mcp` in Claude Code, select `appwrite` and choose Authenticate.':
+    '続いて Claude Code で `/mcp` を実行し、`appwrite` を選択して Authenticate を選んでください。',
+  'Or install the Appwrite plugin, which adds deploy commands too:':
+    'または、デプロイ用のコマンドも追加される Appwrite プラグインをインストールします:',
+  'To share it with everyone working in a repository, add it to the project:':
+    'リポジトリで作業する全員と共有するには、プロジェクトに追加します:',
+  'It adds Appwrite MCP and opens the sign-in in your browser. Start a new Codex session to use it.':
+    'Appwrite MCP が追加され、ブラウザでサインイン画面が開きます。使用するには Codex の新しいセッションを開始してください。',
+  'Or install the Appwrite plugin from the OpenAI catalog, then connect it in ChatGPT:':
+    'または、OpenAI のカタログから Appwrite プラグインをインストールし、ChatGPT で接続します:',
+  'Add this to your global OpenCode config, `~/.config/opencode/opencode.json`.':
+    'OpenCode のグローバル設定 `~/.config/opencode/opencode.json` に次を追加してください。',
+  'Then run `opencode mcp auth appwrite` and approve the sign-in in your browser.':
+    '続いて `opencode mcp auth appwrite` を実行し、ブラウザでサインインを承認してください。',
+  'Then start a new Grok session, run `/mcps`, select `appwrite` and press `i` to sign in.':
+    '続いて Grok の新しいセッションを開始し、`/mcps` を実行して `appwrite` を選択し、`i` を押してサインインしてください。',
+  'Cursor opens and asks to install it. Then open Cursor Settings, go to MCP and choose Needs login next to `appwrite`.':
+    'Cursor が開き、インストールの確認が表示されます。続いて Cursor Settings を開き、MCP で `appwrite` の横にある Needs login を選んでください。',
+  'Or add it to `~/.cursor/mcp.json`:':
+    'または `~/.cursor/mcp.json` に追加します:',
+  'VS Code asks you to trust the server and sign in when it starts.':
+    'サーバーの起動時に、VS Code からサーバーの信頼とサインインを求められます。',
+  'Or add it from a terminal:': 'またはターミナルから追加します:',
+  'Run this in your terminal. Windsurf is now Devin Desktop, and the `devin` command comes with it.':
+    'ターミナルで次のコマンドを実行してください。Windsurf は現在 Devin Desktop となり、`devin` コマンドが付属しています。',
+  'Then run `devin mcp login appwrite`, or sign in from the MCP list in the agent panel.':
+    '続いて `devin mcp login appwrite` を実行するか、エージェントパネルの MCP 一覧からサインインしてください。',
+  'On an older Windsurf, add this to `~/.codeium/windsurf/mcp_config.json` instead:':
+    '旧バージョンの Windsurf では、代わりに `~/.codeium/windsurf/mcp_config.json` に次を追加します:',
+  'Add this to your Zed settings, `~/.config/zed/settings.json`.':
+    'Zed の設定 `~/.config/zed/settings.json` に次を追加してください。',
+  'Zed reloads its settings and asks you to sign in to Appwrite.':
+    'Zed が設定を再読み込みし、Appwrite へのサインインを求めます。',
+  'Add this to `~/.gemini/config/mcp_config.json`.':
+    '`~/.gemini/config/mcp_config.json` に次を追加してください。',
+  'Then open the MCP manager, reload the servers and sign in to `appwrite`.':
+    '続いて MCP マネージャーを開き、サーバーを再読み込みして `appwrite` にサインインしてください。',
+  'Add it as a custom connector in the Claude app or on claude.ai.':
+    'Claude アプリまたは claude.ai でカスタムコネクタとして追加します。',
+  'In Claude, open Settings, go to Connectors and choose Add custom connector. Name it `appwrite`, paste the URL and choose Connect.':
+    'Claude で Settings を開き、Connectors で Add custom connector を選びます。名前を `appwrite` にして URL を貼り付け、Connect を選んでください。',
+  'Connect the Appwrite app in ChatGPT.':
+    'ChatGPT で Appwrite アプリを接続します。',
+  'Open in ChatGPT': 'ChatGPT で開く',
+  'Choose Connect and sign in with your Appwrite account. The same app works in Codex.':
+    'Connect を選び、Appwrite アカウントでサインインしてください。同じアプリを Codex でも使えます。',
+  'Or create a connector in developer mode with this URL:':
+    'または、開発者モードでこの URL を使ってコネクタを作成します:',
+  'Point your MCP client at this URL.':
+    'MCP クライアントにこの URL を設定してください。',
+  'Clients that support remote MCP servers sign in with your Appwrite account.':
+    'リモート MCP サーバーに対応したクライアントは、Appwrite アカウントでサインインします。',
+  'Clients that only support local servers can reach it through mcp-remote:':
+    'ローカルサーバーにのみ対応したクライアントは、mcp-remote 経由で接続できます:',
+  'Replace `YOUR_API_KEY` with an API key from this project. The server runs with uv, so install it first if you do not have it.':
+    '`YOUR_API_KEY` をこのプロジェクトの API キーに置き換えてください。サーバーは uv で動作するため、未インストールの場合は先にインストールしてください。',
+  'Add this to `~/.codex/config.toml`.':
+    '`~/.codex/config.toml` に次を追加してください。',
+  'Add this to `~/.cursor/mcp.json`.':
+    '`~/.cursor/mcp.json` に次を追加してください。',
+  'Add this to `claude_desktop_config.json`.':
+    '`claude_desktop_config.json` に次を追加してください。',
+  'Add this to your MCP client configuration.':
+    'MCP クライアントの設定に次を追加してください。',
+  'More ways and details': 'その他の方法と詳細',
+  'Server URL': 'サーバー URL',
+  'Your Appwrite account, through your browser. No API key needed.':
+    'ブラウザ経由で Appwrite アカウントを使用します。API キーは不要です。',
+  'Read the self-hosted MCP guide': 'セルフホスト版 MCP のガイドを読む',
+  'Read the MCP server docs': 'MCP サーバーのドキュメントを読む',
+  'Read the {agent} guide': '{agent} のガイドを読む',
+  'Or let your agent set it up: copy a prompt that installs Appwrite MCP, the CLI and the SDK for this project.':
+    'エージェントにセットアップを任せることもできます。このプロジェクト向けに Appwrite MCP、CLI、SDK をインストールするプロンプトをコピーしてください。',
+  'Copy setup prompt': 'セットアップ用プロンプトをコピー',
+  'Connect your agent': 'エージェントを接続',
+  'Manage connection': '接続を管理',
+  'Run Appwrite MCP on your machine with an API key from this project, and your agent can work with it.':
+    'このプロジェクトの API キーを使ってお使いのマシンで Appwrite MCP を実行すると、エージェントがこのプロジェクトを操作できるようになります。',
+  'Add Appwrite MCP to your agent. It signs in with your Appwrite account, no API key needed.':
+    'お使いのエージェントに Appwrite MCP を追加します。Appwrite アカウントでサインインするため、API キーは不要です。',
+  'Once your agent is connected, paste a prompt to see what it can do with Appwrite in this project.':
+    'エージェントを接続したら、プロンプトを貼り付けて、このプロジェクトで Appwrite を使って何ができるかを試してみましょう。',
+  'Code editors': 'コードエディター',
+  'Chat apps': 'チャットアプリ',
+  'Any MCP client': '任意の MCP クライアント',
+  'Use Appwrite MCP to summarize my Appwrite project "{projectName}": its databases, storage buckets, functions, sites, and users.':
+    'Appwrite MCP を使って、Appwrite プロジェクト「{projectName}」のデータベース、ストレージバケット、関数、サイト、ユーザーの概要をまとめてください。',
+  'In my Appwrite project "{projectName}", create a database with a tasks table that has title, status, and due date columns, then add five sample rows.':
+    'Appwrite プロジェクト「{projectName}」に、タイトル、ステータス、期限日の列を持つ tasks テーブルを含むデータベースを作成し、サンプル行を 5 件追加してください。',
+  'In my Appwrite project "{projectName}", create three test users with verified emails, then list every user with the date they signed up.':
+    'Appwrite プロジェクト「{projectName}」で、メールアドレス確認済みのテストユーザーを 3 人作成し、全ユーザーを登録日とともに一覧表示してください。',
+  'In my Appwrite project "{projectName}", create a storage bucket named avatars that only accepts images up to 5 MB.':
+    'Appwrite プロジェクト「{projectName}」に、5 MB までの画像のみを受け付ける avatars という名前のストレージバケットを作成してください。',
+  'In my Appwrite project "{projectName}", create a Node.js function that returns the current time as JSON, deploy it, and run it once to show me the response.':
+    'Appwrite プロジェクト「{projectName}」に、現在時刻を JSON で返す Node.js の関数を作成してデプロイし、一度実行してレスポンスを見せてください。',
+  'Build a one-page landing site for my Appwrite project "{projectName}", deploy it to Appwrite Sites, and send me the live URL.':
+    'Appwrite プロジェクト「{projectName}」用に 1 ページのランディングサイトを作成して Appwrite Sites にデプロイし、公開 URL を教えてください。',
+  'Check the messaging providers in my Appwrite project "{projectName}" and tell me what I need to send a welcome email to new users.':
+    'Appwrite プロジェクト「{projectName}」のメッセージングプロバイダーを確認し、新規ユーザーにウェルカムメールを送るために必要なことを教えてください。',
+  'Review the permissions on every table and storage bucket in my Appwrite project "{projectName}" and flag anything anyone can read or write.':
+    'Appwrite プロジェクト「{projectName}」のすべてのテーブルとストレージバケットの権限を確認し、誰でも読み書きできるものがあれば指摘してください。',
+  'Search the Appwrite docs and explain how to add Google sign-in to my app, then check whether my Appwrite project "{projectName}" is ready for it.':
+    'Appwrite のドキュメントを検索して、アプリに Google サインインを追加する方法を説明し、Appwrite プロジェクト「{projectName}」の準備ができているか確認してください。',
   'Choose your agent': 'エージェントを選択',
   'List databases, buckets, and users from your editor.':
     'エディターからデータベース、バケット、ユーザーを一覧表示できます。',
@@ -1400,11 +1485,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'エディターを選び、Appwrite MCP をインストールしてから OAuth で承認します。',
   'MCP is authorized. Finish install in your editor if you still need to.':
     'MCP は承認済みです。まだならエディター側のインストールを完了してください。',
-  'Paste this prompt into any coding agent. It follows a public setup page to install Appwrite MCP for this project.':
-    'このプロンプトをコーディングエージェントに貼り付けてください。公開セットアップページに従って、このプロジェクト向けに Appwrite MCP をインストールします。',
-  'Or install Appwrite MCP manually': 'または Appwrite MCP を手動インストール',
-  'Skip for this project': 'このプロジェクトではスキップ',
-  'Preferences are unavailable.': '設定を保存できません。',
   'Failed to update preferences': '設定の更新に失敗しました',
   'Install MCP': 'MCP をインストール',
   'Open MCP': 'MCP を開く',
@@ -1681,7 +1761,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   "Couldn't load apps usage": 'アプリの使用量を読み込めませんでした',
   'Installs across your OAuth2 apps: organizations that installed an app plus users who authorized one.':
     'OAuth2 アプリ全体のインストール数です。アプリをインストールした組織と、アプリを承認したユーザーの合計です。',
-  'OAuth2 apps registered in your project.': 'プロジェクトに登録されている OAuth2 アプリです。',
+  'OAuth2 apps registered in your project.':
+    'プロジェクトに登録されている OAuth2 アプリです。',
   'Installs and registered apps for your OAuth2 server.':
     'OAuth2 サーバーのインストール数と登録済みアプリです。',
   "Couldn't load agent usage": 'Agent 使用量を読み込めませんでした',
@@ -1765,7 +1846,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   '30d': '30日',
   '90d': '90日',
   'Delivery rate': '配信率',
-  'Deliveries': '配信',
+  Deliveries: '配信',
   'No messages sent yet': '送信されたメッセージはまだありません',
   "Couldn't load sent messages": '送信メッセージを読み込めませんでした',
   'No failed deliveries': '配信の失敗はありません',
@@ -1781,17 +1862,19 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Top messages': '上位のメッセージ',
   'Deliveries that did not reach their target during the selected period, such as a provider error, an invalid address or an expired push token.':
     '選択した期間にターゲットへ届かなかった配信です。プロバイダーのエラー、無効なアドレス、期限切れのプッシュトークンなどが含まれます。',
-  'Sending': '送信中',
+  Sending: '送信中',
   'so far': 'これまで',
   'Scheduled delivery': '予約配信',
-  'This message goes out on {date}.': 'このメッセージは {date} に送信されます。',
+  'This message goes out on {date}.':
+    'このメッセージは {date} に送信されます。',
   'This message is scheduled.': 'このメッセージは予約済みです。',
   'Reschedule it, or cancel to turn it back into a draft.':
     '日時を変更するか、予約をキャンセルして下書きに戻せます。',
   'What the providers returned for the deliveries that failed.':
     '失敗した配信についてプロバイダーが返したエラーです。',
   'Waiting for the first deliveries': '最初の配信を待っています',
-  'No deliveries recorded for this message': 'このメッセージの配信は記録されていません',
+  'No deliveries recorded for this message':
+    'このメッセージの配信は記録されていません',
   'Past usage retention': '使用状況の保持期間外',
   'This message was sent more than {days} days ago, longer than your plan keeps usage.':
     'このメッセージは {days} 日以上前に送信されました。ご利用のプランが使用状況を保持する期間を過ぎています。',
@@ -1803,9 +1886,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Push notification': 'プッシュ通知',
   'No subject': '件名なし',
   'No title': 'タイトルなし',
-  'CC': 'CC',
-  'BCC': 'BCC',
-  'HTML': 'HTML',
+  CC: 'CC',
+  BCC: 'BCC',
+  HTML: 'HTML',
   'Plain text': 'プレーンテキスト',
   'Custom data': 'カスタムデータ',
   'Content available': 'Content available',
@@ -1824,8 +1907,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   '{count} subscribers': '{count} 件の購読者',
   'No provider data': 'プロバイダーのデータはありません',
   'Push device': 'プッシュデバイス',
-  'Subscribed': '登録日時',
-    'Messages that reached the most targets during the selected period.':
+  Subscribed: '登録日時',
+  'Messages that reached the most targets during the selected period.':
     '選択した期間に最も多くのターゲットへ届いたメッセージです。',
   'Deliveries per channel during the selected period, with the share that reached their target.':
     '選択した期間のチャネル別の配信と、ターゲットに届いた割合です。',
@@ -3631,13 +3714,16 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'この環境ではプロジェクトのアドオンが使われます。変更はプロジェクトの設定で行ってください。',
   "You don't have permission to manage this project's add-ons.":
     'このプロジェクトのアドオンを管理する権限がありません。',
-  "Couldn't load the add-on's status.": 'アドオンの状態を読み込めませんでした。',
+  "Couldn't load the add-on's status.":
+    'アドオンの状態を読み込めませんでした。',
   'Keep add-on': 'アドオンを維持',
   'Disable add-on': 'アドオンを無効にする',
   'Enable the Single sign-on add-on': 'シングルサインオンアドオンを有効にする',
   'Disable the Single sign-on add-on': 'シングルサインオンアドオンを無効にする',
-  'Single sign-on add-on has been enabled': 'シングルサインオンアドオンが有効になりました',
-  'Single sign-on add-on has been re-enabled': 'シングルサインオンアドオンが再度有効になりました',
+  'Single sign-on add-on has been enabled':
+    'シングルサインオンアドオンが有効になりました',
+  'Single sign-on add-on has been re-enabled':
+    'シングルサインオンアドオンが再度有効になりました',
   'Single sign-on add-on is already active for this project':
     'シングルサインオンアドオンはこのプロジェクトですでに有効です',
   'Single sign-on add-on will be removed at the end of your current billing cycle':
@@ -3648,32 +3734,26 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '会社のログインで Appwrite にサインイン',
   'People on your verified domains sign in to the Console through your identity provider, and join this organization with the roles you choose.':
     '検証済みドメインのユーザーは ID プロバイダー経由でコンソールにサインインし、選択したロールでこの組織に参加します。',
-  'Teammates join on their first sign-in':
-    'チームメイトは初回サインインで参加',
+  'Teammates join on their first sign-in': 'チームメイトは初回サインインで参加',
   'No invites to send. Anyone on your domains gets in with the roles you set.':
     '招待を送る必要はありません。ドメインのユーザーは、設定したロールで参加できます。',
-  'Make it the only way in':
-    '唯一のサインイン方法にする',
+  'Make it the only way in': '唯一のサインイン方法にする',
   'Require SSO, so people on your domains reach the organization only through your identity provider. Owners always keep access.':
     'SSO を必須にすると、ドメインのユーザーは ID プロバイダー経由でのみ組織にアクセスできます。オーナーは常にアクセスできます。',
-  'Bring your identity provider':
-    'お使いの ID プロバイダーをそのまま利用',
+  'Bring your identity provider': 'お使いの ID プロバイダーをそのまま利用',
   'Okta, Microsoft Entra ID, Google Workspace, Keycloak, or anything that speaks OpenID Connect.':
     'Okta、Microsoft Entra ID、Google Workspace、Keycloak など、OpenID Connect 対応のプロバイダーを利用できます。',
   'Let your customers sign in with their company login':
     '顧客が会社のログインでサインインできるようにする',
   "Users on a team's verified domains sign in to your app through that team's identity provider, and join the team with its roles.":
     'チームの検証済みドメインのユーザーは、そのチームの ID プロバイダー経由でアプリにサインインし、チームのロールで参加します。',
-  'An identity provider for each customer':
-    '顧客ごとに ID プロバイダー',
+  'An identity provider for each customer': '顧客ごとに ID プロバイダー',
   'Give every customer a team with its own domains and its own identity provider.':
     '顧客ごとに、独自のドメインと ID プロバイダーを持つチームを用意できます。',
-  'Users join on their first sign-in':
-    'ユーザーは初回サインインで参加',
+  'Users join on their first sign-in': 'ユーザーは初回サインインで参加',
   'No invites to send. They land in the team with the roles you chose.':
     '招待を送る必要はありません。選択したロールでチームに参加します。',
-  'Require SSO, team by team':
-    'チームごとに SSO を必須化',
+  'Require SSO, team by team': 'チームごとに SSO を必須化',
   "Members on a team's domains get its roles only after signing in through its identity provider.":
     'チームのドメインのメンバーは、そのチームの ID プロバイダー経由でサインインした後にのみロールを取得します。',
   'One add-on covers every team in this project, in each of its environments.':
@@ -4038,7 +4118,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'was claimed into': 'は次の組織に受け取られました:',
   'Claim links work once.': '転送リンクは 1 回しか使用できません。',
   'Open project': 'プロジェクトを開く',
-  'This project was already claimed': 'このプロジェクトはすでに受け取られています',
+  'This project was already claimed':
+    'このプロジェクトはすでに受け取られています',
   'The link was used': 'このリンクは使用済みです。使用日時:',
   "and won't work again. If you claimed it with another account, sign in with that one.":
     'もう一度使用することはできません。別のアカウントで受け取った場合は、そのアカウントでサインインしてください。',
@@ -4273,14 +4354,17 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Custom monitor': 'カスタムモニター',
   'Create a monitor for this site': 'このサイトのモニターを作成',
   'Create a monitor for this function': 'この関数のモニターを作成',
-  'Add a domain to check its uptime.': '稼働状況を確認するにはドメインを追加してください。',
-  'Uptime': '稼働状況',
+  'Add a domain to check its uptime.':
+    '稼働状況を確認するにはドメインを追加してください。',
+  Uptime: '稼働状況',
   'Execution spike': '実行数の急増',
   'Compute usage': 'コンピュート使用量',
   'Executions in an hour pass a limit.': '1時間の実行数が上限を超えたとき。',
   'GB-hours in a day pass a limit.': '1日の GB 時間が上限を超えたとき。',
-  'Deployments and builds grow past a size.': 'デプロイとビルドが一定のサイズを超えたとき。',
-  'Checks the site responds every minute.': 'サイトが応答するかを1分ごとに確認します。',
+  'Deployments and builds grow past a size.':
+    'デプロイとビルドが一定のサイズを超えたとき。',
+  'Checks the site responds every minute.':
+    'サイトが応答するかを1分ごとに確認します。',
   'Delete monitor': 'モニターを削除',
   'Every time a monitor fired: when, how far over its threshold, and when it recovered.':
     'モニターが発生したすべての記録: 発生時刻、しきい値をどれだけ超えたか、回復した時刻。',
@@ -4898,5 +4982,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '関数が stdout と stderr に出力した行がここに表示されます。',
   'Lines your site writes to stdout and stderr show up here.':
     'サイトが stdout と stderr に出力した行がここに表示されます。',
-  'Lines your database writes show up here.': 'データベースが出力した行がここに表示されます。',
+  'Lines your database writes show up here.':
+    'データベースが出力した行がここに表示されます。',
 }
