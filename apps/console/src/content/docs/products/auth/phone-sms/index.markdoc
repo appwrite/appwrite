@@ -21,7 +21,7 @@ Send an SMS message to initiate the authentication process. If the phone number 
 {% multicode %}
 
 ```client-web
-import { Client, Account, ID } from "appwrite";
+import { Client, Account } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -30,11 +30,10 @@ const client = new Client()
 const account = new Account(client);
 
 const token = await account.createPhoneToken({
-    userId: ID.unique(),
     phone: '+14255550123'
 });
 
-const userId = token.userId;
+const tokenId = token.$id;
 ```
 
 ```client-flutter
@@ -47,11 +46,10 @@ final client = Client()
 final account = Account(client);
 
 final token = await account.createPhoneToken(
-    userId: ID.unique(),
     phone: '+14255550123'
 );
 
-final userId = token.userId;
+final tokenId = token.$id;
 ```
 ```client-apple
 import Appwrite
@@ -63,11 +61,10 @@ let client = Client()
 let account = Account(client);
 
 let token = try await account.createPhoneToken(
-    userId: ID.unique(),
     phone: "+14255550123"
 );
 
-let userId = token.userId;
+let tokenId = token.id;
 ```
 
 ```client-android-kotlin
@@ -82,16 +79,15 @@ val client = Client(context)
 val account = Account(client);
 
 val token = account.createPhoneToken(
-    userId = ID.unique(),
     phone = "+14255550123"
 );
 
-val userId = token.userId;
+val tokenId = token.id;
 ```
 
 ```graphql
 mutation {
-    accountCreatePhoneToken(userId: "unique()", phone: "+14255550123") {
+    accountCreatePhoneToken(phone: "+14255550123") {
         _id
         userId
         secret
@@ -109,7 +105,7 @@ After initiating the phone authentication process, pass the returned token's `$i
 {% multicode %}
 
 ```client-web
-import { Client, Account, ID } from "appwrite";
+import { Client, Account } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -118,7 +114,7 @@ const client = new Client()
 const account = new Account(client);
 
 const session = await account.createSession({
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 });
 ```
@@ -133,7 +129,7 @@ final client = Client()
 final account = Account(client);
 
 final session = await account.createSession(
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 );
 ```
@@ -147,8 +143,8 @@ let client = Client()
 let account = Account(client);
 
 let session = try await account.createSession(
-    userId: userId,
-    secret: "<SECRET>"
+    secret: "<SECRET>",
+    tokenId: tokenId
 );
 ```
 ```client-android-kotlin
@@ -163,14 +159,14 @@ val client = Client(context)
 val account = Account(client);
 
 val session = account.createSession(
-    userId = userId,
+    tokenId = tokenId,
     secret = "<SECRET>"
 );
 ```
 
 ```graphql
 mutation {
-    accountCreateSession(userId: "<USER_ID>", secret: "<SECRET>") {
+    accountCreateSession(tokenId: "<TOKEN_ID>", secret: "<SECRET>") {
         _id
         userId
         provider

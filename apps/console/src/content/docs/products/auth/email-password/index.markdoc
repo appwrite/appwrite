@@ -11,7 +11,7 @@ Email and password login is the most commonly used authentication method. Appwri
 You can use the Appwrite Client SDKs to create an account using email and password.
 
 ```client-web
-import { Client, Account, ID } from "appwrite";
+import { Client, Account } from "appwrite";
 
 const client = new Client()
     .setProject('<PROJECT_ID>') // Your project ID
@@ -178,7 +178,7 @@ const token = await account.createRecoveryOTP({
     email: 'email@example.com'
 });
 
-const userId = token.userId;
+const tokenId = token.$id;
 ```
 
 ```client-flutter
@@ -194,7 +194,7 @@ final token = await account.createRecoveryOTP(
     email: 'email@example.com',
 );
 
-final userId = token.userId;
+final tokenId = token.$id;
 ```
 
 ```client-apple
@@ -210,7 +210,7 @@ let token = try await account.createRecoveryOTP(
     email: "email@example.com"
 )
 
-let userId = token.userId
+let tokenId = token.id
 ```
 
 ```client-android-kotlin
@@ -227,7 +227,7 @@ val token = account.createRecoveryOTP(
     email = "email@example.com"
 )
 
-val userId = token.userId
+val tokenId = token.id
 ```
 {% /multicode %}
 
@@ -238,7 +238,7 @@ Next, ask the user for the code from the email and a new password. Confirm the r
 {% multicode %}
 ```client-web
 const response = await account.updateRecoveryOTP({
-    userId,
+    tokenId,
     secret: '<CODE>',
     password: '<NEW_PASSWORD>'
 });
@@ -246,7 +246,7 @@ const response = await account.updateRecoveryOTP({
 
 ```client-flutter
 final response = await account.updateRecoveryOTP(
-    userId: userId,
+    tokenId: tokenId,
     secret: '<CODE>',
     password: '<NEW_PASSWORD>',
 );
@@ -254,15 +254,15 @@ final response = await account.updateRecoveryOTP(
 
 ```client-apple
 let response = try await account.updateRecoveryOTP(
-    userId: userId,
     secret: "<CODE>",
-    password: "<NEW_PASSWORD>"
+    password: "<NEW_PASSWORD>",
+    tokenId: tokenId
 )
 ```
 
 ```client-android-kotlin
 val response = account.updateRecoveryOTP(
-    userId = userId,
+    tokenId = tokenId,
     secret = "<CODE>",
     password = "<NEW_PASSWORD>"
 )

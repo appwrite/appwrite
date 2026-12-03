@@ -36,11 +36,10 @@ const client = new Client()
 const account = new Account(client);
 
 const sessionToken = await account.createEmailToken({
-    userId: ID.unique(),
     email: 'email@example.com'
 });
 
-const userId = sessionToken.userId;
+const tokenId = sessionToken.$id;
 ```
 
 ```client-flutter
@@ -53,11 +52,10 @@ final client = Client()
 final account = Account(client);
 
 final sessionToken = await account.createEmailToken(
-    userId: ID.unique(),
     email: 'email@example.com'
 );
 
-final userId = sessionToken.userId;
+final tokenId = sessionToken.$id;
 ```
 ```client-apple
 import Appwrite
@@ -69,11 +67,10 @@ let client = Client()
 let account = Account(client);
 
 let sessionToken = try await account.createEmailToken(
-    userId: ID.unique(),
     email: "email@example.com"
 );
 
-let userId = sessionToken.userId;
+let tokenId = sessionToken.id;
 ```
 
 ```client-android-kotlin
@@ -88,15 +85,14 @@ val client = Client(context)
 val account = Account(client);
 
 val sessionToken = account.createEmailToken(
-    userId = ID.unique(),
     email = "email@example.com"
 );
 
-val userId = sessionToken.userId;
+val tokenId = sessionToken.id;
 ```
 ```graphql
 mutation {
-    accountCreateEmailToken(userId: "unique()", email: "email@example.com") {
+    accountCreateEmailToken(email: "email@example.com") {
         _id
         userId
         secret
@@ -123,7 +119,7 @@ const client = new Client()
 const account = new Account(client);
 
 const session = await account.createSession({
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 });
 ```
@@ -138,7 +134,7 @@ final client = Client()
 final account = Account(client);
 
 final session = await account.createSession(
-    userId: userId,
+    tokenId: tokenId,
     secret: '<SECRET>'
 );
 ```
@@ -152,8 +148,8 @@ let client = Client()
 let account = Account(client);
 
 let session = try await account.createSession(
-    userId: userId,
-    secret: "<SECRET>"
+    secret: "<SECRET>",
+    tokenId: tokenId
 );
 ```
 ```client-android-kotlin
@@ -168,14 +164,14 @@ val client = Client(context)
 val account = Account(client);
 
 val session = account.createSession(
-    userId = userId,
+    tokenId = tokenId,
     secret = "<SECRET>"
 );
 ```
 
 ```graphql
 mutation {
-    accountcreateSession(userId: "<USER_ID>", secret: "<SECRET>") {
+    accountCreateSession(tokenId: "<TOKEN_ID>", secret: "<SECRET>") {
         _id
         userId
         provider
@@ -232,7 +228,6 @@ const client = new Client()
 const account = new Account(client);
 
 const promise = account.createEmailToken({
-        userId: ID.unique(),
         email: 'email@example.com',
         phrase: true
     });

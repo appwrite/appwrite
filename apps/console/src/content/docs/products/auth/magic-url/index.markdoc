@@ -12,7 +12,7 @@ Initialize the log in process with the [Create Magic URL Token](/docs/references
 
 {% multicode %}
 ```client-web
-import { Client, Account, ID } from "appwrite";
+import { Client, Account } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1') // Your API Endpoint
@@ -21,7 +21,6 @@ const client = new Client()
 const account = new Account(client);
 
 const token = await account.createMagicURLToken({
-    userId: ID.unique(),
     email: 'email@example.com',
     url: 'https://example.com/verify'
 });
@@ -30,7 +29,6 @@ const token = await account.createMagicURLToken({
 ```graphql
 mutation {
     accountCreateMagicURLToken(
-        userId: "ID.unique()",
         email: "email@example.com",
         url: "https://example.com/verify"
     ) {
@@ -46,11 +44,11 @@ mutation {
 {% /multicode %}
 
 The `url` parameter specifies where users will be redirected after clicking the magic link.
-The secret and userId will be automatically appended as query parameters to this URL.
+The `tokenId` and `secret` will be automatically appended as query parameters to this URL.
 
 # Login {% #login %}
 
-After the user clicks the magic link in their email, they will be redirected to your specified URL with the secret and userId as query parameters. Use these parameters to create a session.
+After the user clicks the magic link in their email, they will be redirected to your specified URL with `tokenId` and `secret` as query parameters. Use these parameters to create a session.
 
 {% multicode %}
 
@@ -65,17 +63,17 @@ const account = new Account(client);
 
 const urlParams = new URLSearchParams(window.location.search);
 const secret = urlParams.get('secret');
-const userId = urlParams.get('userId');
+const tokenId = urlParams.get('tokenId');
 
 const user = await account.createSession({
-    userId,
+    tokenId,
     secret
 });
 ```
 ```graphql
 mutation {
     accountCreateSession(
-        userId: "unique()",
+        tokenId: "<TOKEN_ID>",
         secret: "<SECRET>"
     ) {
         _id
