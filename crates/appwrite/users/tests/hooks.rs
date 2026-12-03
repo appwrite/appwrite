@@ -476,3 +476,35 @@ async fn an_edition_s_credentials_resolve_around_ce_s() {
 
     remove_files("credentials");
 }
+
+/// Roles of its own: its guests may read users, which CE's guests may not, and other roles grant
+/// nothing. `init` answers with the scopes it sees.
+struct Roles;
+
+impl Hooks for Roles {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Some(match role {
+            "guests" => vec!["public".to_owned(), "users.read".to_owned()],
+            _ => Vec::new(),
+        })
+    }
+
+    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Err(Error::with_message(ErrorType::Custom(&REACHED), ctx.scopes.join(" "))) })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_s_roles_grant_their_own_scopes() {
+    let pools = pools("roles").await;
+    let ce = platform(&pools, Arc::new(appwrite_core::platform::DefaultHooks)).await;
+    let edition = platform(&pools, Arc::new(Roles)).await;
+
+    // CE's guests hold no users.read; the edition's do, and hold only what it lists.
+    let (status, kind, _, _) = call(&ce, &[]).await;
+    assert_eq!((status, kind.as_str()), (401, "general_unauthorized_scope"));
+    let (status, kind, message, _) = call(&edition, &[]).await;
+    assert_eq!((status, kind.as_str(), message.as_str()), (409, "reached", "public users.read"));
+
+    remove_files("roles");
+}
