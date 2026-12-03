@@ -13,7 +13,7 @@ use crate::platform::context::Context;
 pub(in crate::platform) async fn resolve(ctx: &mut Context, users_db: &Database) -> Result<()> {
     // Impersonation.
     if let Some(user) = &ctx.user
-        && user.impersonator == Some(true)
+        && user.may_impersonate()
     {
         let pick = |header: &str, a: &str, b: &str| -> String {
             if let Some(h) = ctx.request.header(header) {

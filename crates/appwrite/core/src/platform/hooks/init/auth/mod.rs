@@ -262,13 +262,13 @@ pub(in crate::platform) async fn auth(
         ));
     }
 
-    if let Some(u) = ctx.roles_user().filter(|_| !key_actor) {
-        if u.status == Some(false) {
-            return Err(Error::new(ErrorType::UserBlocked));
-        }
-        if u.reset == Some(true) {
-            return Err(Error::new(ErrorType::UserPasswordResetRequired));
-        }
+    // The actor too: a blocked impersonator must not act through its target.
+    let blocked = [ctx.roles_user(), ctx.user.as_ref()].into_iter().flatten().any(|u| u.status == Some(false));
+    if blocked && !key_actor {
+        return Err(Error::new(ErrorType::UserBlocked));
+    }
+    if !key_actor && ctx.roles_user().is_some_and(|u| u.reset == Some(true)) {
+        return Err(Error::new(ErrorType::UserPasswordResetRequired));
     }
 
     // MFA.

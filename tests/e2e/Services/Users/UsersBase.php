@@ -3160,6 +3160,14 @@ trait UsersBase
         ]);
         $this->assertEquals(403, $account['headers']['status-code']);
         $this->assertEquals('user_blocked', $account['body']['type']);
+
+        $user = $this->client->call(Client::METHOD_GET, '/users/' . $targetId, $accountHeaders);
+        $this->assertEquals(403, $user['headers']['status-code']);
+        $this->assertEquals('user_blocked', $user['body']['type']);
+
+        $users = $this->client->call(Client::METHOD_GET, '/users', $accountHeaders);
+        $this->assertEquals(403, $users['headers']['status-code']);
+        $this->assertEquals('user_blocked', $users['body']['type']);
     }
 
     /**
