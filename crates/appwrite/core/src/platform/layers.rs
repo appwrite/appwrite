@@ -221,11 +221,20 @@ where
         let method = request.method().to_owned();
         let scheme = request.protocol();
         let request_size = request.size();
+        let mut unfinished = Unfinished {
+            slow,
+            start,
+            method: method.clone(),
+            path: request.path().to_owned(),
+            project: request.header("x-appwrite-project").unwrap_or_default().to_owned(),
+            pools: Arc::new(Timings::default()),
+        };
         let active = http.started(&method, &scheme);
-        let pools = Arc::new(Timings::default());
+        let pools = unfinished.pools.clone();
         let response = pools.clone().scope(self.inner.call(request));
         Box::pin(async move {
             let mut response = response.await?;
+            unfinished.finished();
             let matched = response.extensions_mut().remove::<Matched>();
             let served = Served {
                 method: &method,
@@ -242,6 +251,35 @@ where
             telemetry::log_if_slow(slow, &served, project, &pools);
             Ok(response)
         })
+    }
+}
+
+/// A request the client dropped before it finished, logged when it ran past the slow threshold.
+struct Unfinished {
+    slow: Duration,
+    start: Instant,
+    method: String,
+    path: String,
+    project: String,
+    pools: Arc<Timings>,
+}
+
+impl Unfinished {
+    fn finished(&mut self) {
+        self.slow = Duration::ZERO;
+    }
+}
+
+impl Drop for Unfinished {
+    fn drop(&mut self) {
+        telemetry::log_unfinished(
+            self.slow,
+            self.start.elapsed(),
+            &self.method,
+            &self.path,
+            &self.project,
+            &self.pools,
+        );
     }
 }
 

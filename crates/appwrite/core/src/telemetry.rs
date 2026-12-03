@@ -133,6 +133,33 @@ pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pool
     );
 }
 
+/// Logs a request dropped before it finished (the client gave up) once it ran past `threshold`,
+/// with the same split of its time as [`log_if_slow`].
+pub fn log_unfinished(
+    threshold: Duration,
+    total: Duration,
+    method: &str,
+    path: &str,
+    project: &str,
+    pools: &utopia_pools::Timings,
+) {
+    if threshold.is_zero() || total <= threshold {
+        return;
+    }
+    let wait = pools.wait();
+    tracing::warn!(
+        method,
+        path,
+        project,
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(pools.held().saturating_sub(wait)),
+        other_ms = millis(total.saturating_sub(pools.held())),
+        connections = pools.pops(),
+        "slow request dropped unfinished"
+    );
+}
+
 fn millis(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
