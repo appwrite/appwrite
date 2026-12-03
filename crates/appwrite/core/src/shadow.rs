@@ -14,8 +14,9 @@
 //!   labels before it runs, raw statements included, and reports each;
 //! * [`WriteGuard`], on every database, counts and logs what it refuses: a
 //!   statement of a write event, and any write that reached the adapter;
-//! * [`ReadOnlyCache`], under every cache: loads only, and never asks Redis
-//!   for a version, since taking one writes it;
+//! * [`ReadOnlyCache`], under every cache: loads, versioned entries included, so a read is
+//!   served from PHP's cache as it would be live; a cache-aside fill after a miss is skipped
+//!   without a lease (taking one writes it) and is not a refusal; a purge, flush or touch is;
 //! * the queue publisher and the realtime and MQTT publishes refuse to send.
 //!
 //! Every refusal is logged (`rust_shadow_write_blocked`) and counted in
@@ -209,6 +210,11 @@ impl ReadOnlyCache {
         self.shadow.block(Blocked::Cache, what);
         std::future::ready(Ok(answer))
     }
+
+    /// A cache-aside fill: not written, and not a refusal.
+    fn skip<T>(answer: T) -> std::future::Ready<utopia_cache::Result<T>> {
+        std::future::ready(Ok(answer))
+    }
 }
 
 impl utopia_cache::Adapter for ReadOnlyCache {
@@ -223,7 +229,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         _: &str,
         _: i64,
     ) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        self.refuse("save", false)
+        Self::skip(false)
     }
 
     fn touch(&self, _: &str, _: &str) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
@@ -263,19 +269,15 @@ impl utopia_cache::Adapter for ReadOnlyCache {
     }
 
     fn save_many(&self, _: &str, _: &Fields, _: i64) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        self.refuse("save_many", false)
+        Self::skip(false)
     }
 
     fn supports_versioning(&self) -> bool {
-        false
+        self.inner.dyn_supports_versioning()
     }
 
     fn version(&self, _: &str) -> impl Future<Output = utopia_cache::Result<String>> + Send {
-        self.shadow.block(Blocked::Cache, "version");
-        std::future::ready(Err(utopia_cache::Error::Unavailable {
-            message: "Shadow mode keeps no cache versions".to_owned(),
-            previous: None,
-        }))
+        Self::skip(String::new())
     }
 
     fn load_versioned(&self, _: &str) -> impl Future<Output = utopia_cache::Result<Snapshot>> + Send {
@@ -293,7 +295,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         _: &str,
         _: &str,
     ) -> impl Future<Output = utopia_cache::Result<Option<String>>> + Send {
-        self.refuse("compare_and_swap", None)
+        Self::skip(None)
     }
 
     async fn load_bytes(&self, key: &str, hash: &str) -> utopia_cache::Result<Option<Vec<u8>>> {
@@ -307,7 +309,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         _: &str,
         _: i64,
     ) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        self.refuse("save_bytes", false)
+        Self::skip(false)
     }
 
     fn compare_and_swap_bytes(
@@ -317,7 +319,7 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         _: &str,
         _: &str,
     ) -> impl Future<Output = utopia_cache::Result<Option<String>>> + Send {
-        self.refuse("compare_and_swap_bytes", None)
+        Self::skip(None)
     }
 
     fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
@@ -361,14 +363,16 @@ mod tests {
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert!(!cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
         assert!(!cache.save("other", &CacheValue::from("w"), "", 0).await.unwrap());
-        cache.purge("k", "").await.unwrap();
-        assert!(!cache.supports_versioning());
+        assert_eq!(cache.supports_versioning(), Cache::from_dyn(backing.clone()).supports_versioning());
         assert_eq!(cache.lease("k").await.unwrap(), "");
         assert!(!cache.save_with_lease("k", &CacheValue::from("w"), "", "v1").await.unwrap());
+        // Fills are skipped quietly; an invalidation is a refusal.
+        assert_eq!(shadow.blocked(Blocked::Cache), 0);
+        cache.purge("k", "").await.unwrap();
 
         let backing = Cache::from_dyn(backing);
         assert_eq!(backing.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert_eq!(backing.load("other", 60, "").await.unwrap(), None);
-        assert_eq!(shadow.blocked(Blocked::Cache), 3);
+        assert_eq!(shadow.blocked(Blocked::Cache), 1);
     }
 }

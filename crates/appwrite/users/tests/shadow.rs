@@ -141,6 +141,31 @@ impl Adapter for CountingCache {
     fn name(&self, key: Option<&str>) -> &str {
         self.inner.name(key)
     }
+
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        // Taking a version writes it.
+        self.wrote();
+        self.inner.version(key).await
+    }
+
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<utopia_cache::Snapshot> {
+        self.inner.load_versioned(key).await
+    }
+
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        self.wrote();
+        self.inner.compare_and_swap(key, data, hash, version).await
+    }
 }
 
 /// One SQLite connection per pool name: the platform database (`console`)
