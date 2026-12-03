@@ -134,7 +134,7 @@ type OAuth2ServerUpdatePayload = {
   publicRefreshTokenDuration?: number
   installationAccessTokenDuration?: number
   confidentialPkce: boolean
-  verificationUrl: string
+  verificationUrl?: string
   userCodeLength?: number
   userCodeFormat: string
   deviceCodeDuration?: number
@@ -249,7 +249,9 @@ function buildUpdatePayload(
     publicRefreshTokenDuration: seconds(merged.publicRefreshToken),
     installationAccessTokenDuration: seconds(merged.installationAccessToken),
     confidentialPkce: merged.confidentialPkce,
-    verificationUrl: merged.verificationUrl.trim(),
+    // The API rejects an empty URL, so device flow is turned off by leaving
+    // the field out, which resets it to its empty default.
+    verificationUrl: merged.verificationUrl.trim() || undefined,
     userCodeLength: merged.userCodeLength ?? undefined,
     userCodeFormat: merged.userCodeFormat,
     deviceCodeDuration: seconds(merged.deviceCode),
