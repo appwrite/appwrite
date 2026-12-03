@@ -393,7 +393,7 @@ impl Link {
         let _ = (sql, &values);
         match self {
             #[cfg(feature = "postgres")]
-            Link::Postgres(c) => c.query(sql, values).await,
+            Link::Postgres(c) => c.query(sql).await,
             #[cfg(feature = "mariadb")]
             Link::Mysql(c) => c.query(sql, values).await,
             #[cfg(feature = "sqlite")]

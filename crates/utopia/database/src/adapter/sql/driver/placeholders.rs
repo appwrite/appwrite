@@ -1,15 +1,16 @@
 //! The adapters' placeholders in the engine's own syntax.
 //!
 //! The adapters write statements with positional (`?`) and named (`:name`)
-//! placeholders, as PHP's adapters do. The engines prepare their own: `$n`
-//! on PostgreSQL, `?` on MySQL and SQLite. [`bind`] finds the placeholders
-//! of a statement (outside quoted strings, quoted identifiers, comments,
-//! PostgreSQL's dollar quotes and `::` casts), rewrites them and lists the
-//! value each one takes, in order.
+//! placeholders, as PHP's adapters do. MySQL and SQLite prepare their own
+//! `?`; on PostgreSQL the values are written into the statement as
+//! literals, as PHP's `pdo_pgsql` does with emulated prepares. [`bind`]
+//! finds the placeholders of a statement (outside quoted strings, quoted
+//! identifiers, comments, PostgreSQL's dollar quotes and `::` casts),
+//! rewrites them and lists the value each one takes, in order.
 
 use std::borrow::Cow;
 
-use super::{Param, invalid_parameter};
+use super::{Param, error, invalid_parameter};
 use crate::error::Result;
 use crate::value::Value;
 
@@ -219,7 +220,8 @@ pub(crate) fn several_statements(sql: &str, dialect: Dialect) -> bool {
 }
 
 /// `sql` with its placeholders in the engine's syntax, and the value each
-/// takes, in order.
+/// takes, in order (none on PostgreSQL, where they are written as
+/// [`literal`]s).
 ///
 /// Without bound values the statement is sent as written (it may hold no
 /// placeholder, or text that only looks like one). Otherwise a statement
@@ -265,13 +267,13 @@ pub(crate) fn bind<'a>(
             return Err(invalid_parameter("parameter was not defined"));
         };
         used[slot] = true;
-        values.push(params[slot].1.clone());
+        let value = &params[slot].1;
         match dialect {
-            Dialect::Postgres => {
-                out.push('$');
-                out.push_str(&values.len().to_string());
+            Dialect::Postgres => out.push_str(&literal(value)?),
+            Dialect::Mysql | Dialect::Sqlite => {
+                out.push('?');
+                values.push(value.clone());
             }
-            Dialect::Mysql | Dialect::Sqlite => out.push('?'),
         }
     }
     out.push_str(&sql[last..]);
@@ -279,6 +281,26 @@ pub(crate) fn bind<'a>(
         return Err(invalid_parameter("number of bound variables does not match number of tokens"));
     }
     Ok((Cow::Owned(out), values))
+}
+
+/// A value as `pdo_pgsql` writes it into a statement, by the type PHP's
+/// adapter binds it as: `NULL`, a boolean as `1` or `0`, an integer as its
+/// digits, anything else quoted as `PQescapeStringConn` quotes it (quotes
+/// doubled, cut at a NUL byte).
+fn literal(value: &Value) -> Result<String> {
+    let text = match value {
+        Value::Null => return Ok("NULL".to_owned()),
+        Value::Bool(b) => return Ok(if *b { "1" } else { "0" }.to_owned()),
+        Value::Int(i) => return Ok(i.to_string()),
+        Value::Float(f) => crate::adapter::sql::exec::format_float(*f).into_bytes(),
+        Value::Str(s) => s.as_bytes().to_vec(),
+        other => crate::value::to_text(other).into_bytes(),
+    };
+    let end = text.iter().position(|c| *c == 0).unwrap_or(text.len());
+    let Ok(text) = std::str::from_utf8(&text[..end]) else {
+        return Err(error("HY000", None, "invalid multibyte character"));
+    };
+    Ok(format!("'{}'", text.replace('\'', "''")))
 }
 
 #[cfg(test)]
@@ -290,18 +312,18 @@ mod tests {
     }
 
     #[test]
-    fn named_placeholders_become_numbered_ones_on_postgres() {
+    fn named_placeholders_become_literals_on_postgres() {
         let (sql, values) = bind(
             "/* url: http://x:8080 */ SELECT ':a', \"b:c\", x::text, $$:d$$ FROM t WHERE a = :a AND b = :b OR c = :a -- :e",
             Dialect::Postgres,
-            &[named(":a", "1"), named(":b", "2")],
+            &[named(":a", "it's"), (Param::from(":b"), Value::Bool(true))],
         )
         .unwrap();
         assert_eq!(
             sql,
-            "/* url: http://x:8080 */ SELECT ':a', \"b:c\", x::text, $$:d$$ FROM t WHERE a = $1 AND b = $2 OR c = $3 -- :e"
+            "/* url: http://x:8080 */ SELECT ':a', \"b:c\", x::text, $$:d$$ FROM t WHERE a = 'it''s' AND b = 1 OR c = 'it''s' -- :e"
         );
-        assert_eq!(values, vec![Value::from("1"), Value::from("2"), Value::from("1")]);
+        assert!(values.is_empty());
     }
 
     #[test]
@@ -311,7 +333,7 @@ mod tests {
         assert_eq!(sql, "SELECT ? , '?', `?`, ? # ?");
         assert_eq!(values, vec![Value::Int(1), Value::Int(2)]);
         let (sql, _) = bind("SELECT ?? , ?", Dialect::Postgres, &params[1..]).unwrap();
-        assert_eq!(sql, "SELECT ? , $1");
+        assert_eq!(sql, "SELECT ? , 1");
     }
 
     #[test]
