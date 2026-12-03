@@ -70,15 +70,22 @@ final class CeremonyTest extends TestCase
         $this->assertSame(Algorithm::ES256, $registered->algorithm);
         $this->assertSame(Algorithm::ES256, $signedIn->algorithm);
 
+
+        $rsa = new Authenticator(algorithm: Algorithm::RS256);
+        $registered = $this->register($rsa);
+        $this->assertSame(Algorithm::RS256, $registered->algorithm);
+
         // Passkeys keep signing in after their algorithm stops being offered
-        $narrowed = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
+        $narrowed = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::ES256]);
         $challenge = $narrowed->authenticate();
-        $this->assertSame($registered->identifier, $narrowed->verifyAuthentication($challenge->state, $authenticator->authenticate($challenge->options, self::ORIGIN), $signedIn->record)->identifier);
+        $signedIn = $narrowed->verifyAuthentication($challenge->state, $rsa->authenticate($challenge->options, self::ORIGIN), $registered->record);
+        $this->assertSame($registered->identifier, $signedIn->identifier);
+        $this->assertSame(Algorithm::RS256, $signedIn->algorithm);
 
         // but new passkeys must use an offered one
         $offered = $narrowed->register('user@example.com', 'User');
         $this->expectException(Exception::class);
-        $narrowed->verifyRegistration($offered->state, (new Authenticator())->register($offered->options, self::ORIGIN));
+        $narrowed->verifyRegistration($offered->state, (new Authenticator(algorithm: Algorithm::RS256))->register($offered->options, self::ORIGIN));
     }
 
     public function testIdentifyMatchesTheRegisteredPasskey(): void
