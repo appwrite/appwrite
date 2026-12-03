@@ -14,7 +14,8 @@ use Utopia\Database\Query;
 /**
  * Platform database kept in memory: rules with their ruleRecords, projects and
  * certificates. A write under a request timestamp conflicts once the document
- * changed after it, as the real database does.
+ * changed after it, as the real database does. A rule is cached as read, with its
+ * records, until a write to the rule itself or a purge drops it.
  */
 final class RuleStore
 {
@@ -24,6 +25,11 @@ final class RuleStore
      * @var array<string, array<string, Document>> Documents by collection, then by ID
      */
     private array $documents = [];
+
+    /**
+     * @var array<string, array<string, Document>> Documents as last read, by collection, then by ID
+     */
+    private array $cache = [];
 
     /**
      * @var list<string> IDs of deleted documents, in order
@@ -48,7 +54,7 @@ final class RuleStore
 
     public function wire(Database&Stub $database): Database
     {
-        $database->method('getDocument')->willReturnCallback(fn (string $collection, string $id): Document => $this->get($collection, $id));
+        $database->method('getDocument')->willReturnCallback(fn (string $collection, string $id): Document => $this->read($collection, $id));
         $database->method('findOne')->willReturnCallback(function (string $collection, array $queries = []): Document {
             $domain = $this->valueOf($queries, 'domain');
             foreach ($this->documents[$collection] ?? [] as $document) {
@@ -63,7 +69,7 @@ final class RuleStore
         $database->method('createDocument')->willReturnCallback(fn (string $collection, Document $document): Document => $this->create($collection, $document));
         $database->method('updateDocument')->willReturnCallback(fn (string $collection, string $id, Document $document): Document => $this->update($collection, $id, $document));
         $database->method('deleteDocument')->willReturnCallback(function (string $collection, string $id): bool {
-            unset($this->documents[$collection][$id]);
+            unset($this->documents[$collection][$id], $this->cache[$collection][$id]);
             $this->deleted[] = $id;
 
             return true;
@@ -86,7 +92,9 @@ final class RuleStore
                 $this->requestTimestamp = $previous;
             }
         });
-        $database->method('purgeCachedDocument')->willReturn(true);
+        $database->method('purgeCachedDocument')->willReturnCallback(function (string $collection, string $id): void {
+            unset($this->cache[$collection][$id]);
+        });
 
         return $database;
     }
@@ -116,6 +124,7 @@ final class RuleStore
         $stored = $this->documents[$collection][$id];
         $stored->setAttributes($attributes);
         $stored->setAttribute('$updatedAt', $this->tick());
+        unset($this->cache[$collection][$id]);
     }
 
     public function get(string $collection, string $id): Document
@@ -166,17 +175,48 @@ final class RuleStore
             (\array_shift($this->interleaved))($this);
         }
 
-        $stored = $this->documents[$collection][$id];
+        $stored = $this->documents[$collection][$id] ?? null;
+        if ($stored === null) {
+            return new Document();
+        }
+
         if ($this->requestTimestamp !== null && new \DateTime((string) $stored->getUpdatedAt()) > $this->requestTimestamp) {
             throw new Conflict('Document was updated after the request timestamp');
+        }
+
+        $changed = false;
+        foreach ($document->getArrayCopy() as $key => $value) {
+            if ($stored->getAttribute($key) !== $value) {
+                $changed = true;
+                break;
+            }
+        }
+
+        if (!$changed) {
+            return $this->get($collection, $id);
         }
 
         $attributes = \array_filter($document->getArrayCopy(), fn (string $key) => $key !== '$updatedAt', ARRAY_FILTER_USE_KEY);
         $this->updates[] = ['collection' => $collection, 'id' => $id, 'attributes' => \array_keys($attributes)];
         $stored->setAttributes($attributes);
         $stored->setAttribute('$updatedAt', $this->tick());
+        unset($this->cache[$collection][$id]);
 
         return $this->get($collection, $id);
+    }
+
+    private function read(string $collection, string $id): Document
+    {
+        $cached = $this->cache[$collection][$id] ?? null;
+        if ($cached === null) {
+            $cached = $this->get($collection, $id);
+            if ($cached->isEmpty()) {
+                return $cached;
+            }
+            $this->cache[$collection][$id] = $cached;
+        }
+
+        return new Document($cached->getArrayCopy());
     }
 
     /**
