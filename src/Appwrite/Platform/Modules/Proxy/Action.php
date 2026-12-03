@@ -255,7 +255,8 @@ class Action extends PlatformAction
      */
     protected function markContested(Document $held, Database $dbForPlatform, Authorization $authorization): void
     {
-        $held = $this->withRecords($held, $dbForPlatform, $authorization);
+        // Records loaded with an earlier read can predate a stored proof, so they are read again
+        $held = $this->withRecords((clone $held)->removeAttribute('records'), $dbForPlatform, $authorization);
         if (!$this->isContestable($held, $dbForPlatform, $authorization)) {
             return;
         }
