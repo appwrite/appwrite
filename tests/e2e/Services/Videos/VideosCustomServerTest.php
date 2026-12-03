@@ -1175,6 +1175,63 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals('heb', $response['body']['language']);
     }
 
+    /**
+     * A source file's content is served back through the video, so attaching one needs
+     * files.read as well as the videos scope, like email attachments do.
+     */
+    public function testSourceFilesRequireFilesReadScope(): void
+    {
+        $videoId = $this->createVideo();
+        $captionId = $this->createCaption($videoId);
+
+        $videosOnly = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write']),
+        ];
+
+        $video = $this->client->call(Client::METHOD_POST, '/videos', $videosOnly, [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(401, $video['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $video['body']['type']);
+
+        $caption = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/captions', $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+            'name' => 'English',
+            'language' => 'eng',
+        ]);
+        $this->assertEquals(401, $caption['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $caption['body']['type']);
+
+        $replaced = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getCaptionFile()['$id'],
+        ]);
+        $this->assertEquals(401, $replaced['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $replaced['body']['type']);
+
+        // Changing a caption without replacing its file needs no files.read.
+        $renamed = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId . '/captions/' . $captionId, $videosOnly, [
+            'name' => 'Renamed',
+        ]);
+        $this->assertEquals(200, $renamed['headers']['status-code']);
+
+        // Holding files.read opens the gate.
+        $withFilesRead = $this->client->call(Client::METHOD_POST, '/videos', [
+            ...$videosOnly,
+            'x-appwrite-key' => $this->getNewKey(['videos.read', 'videos.write', 'files.read']),
+        ], [
+            'videoId' => Id::unique(),
+            'bucketId' => $this->getVideoBucket()['$id'],
+            'fileId' => $this->getVideoFile()['$id'],
+        ]);
+        $this->assertEquals(201, $withFilesRead['headers']['status-code']);
+    }
+
     public function testDeleteCaption(): void
     {
         $videoId = $this->createVideo();
