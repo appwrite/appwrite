@@ -20,7 +20,7 @@ Deployable applications that live in this repository but are not part of the PHP
 
 ## CI
 
-The `changes` job in [.github/scripts/changes.sh](../.github/scripts/changes.sh) decides which suites a run needs. A pull request that only touches `apps/console` skips the server build and E2E suite, and a server-only pull request skips the console checks and E2E.
+The `changes` job in [.github/scripts/changes.mjs](../.github/scripts/changes.mjs) decides which suites a run needs. A pull request that only touches `apps/console` skips the server build and E2E suite, and a server-only pull request skips the console checks and E2E.
 
 | Workflow                                                              | Runs                                                                                      |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
