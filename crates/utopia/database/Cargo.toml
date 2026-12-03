@@ -29,6 +29,8 @@ redis = ["engine", "dep:redis"]
 sqlite = ["engine", "dep:rusqlite"]
 # The in-memory adapter.
 memory = ["engine"]
+# The Overlay adapter: a dry run of writes over another adapter, which it only reads.
+overlay = ["memory"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
