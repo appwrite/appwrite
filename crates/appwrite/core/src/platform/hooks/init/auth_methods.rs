@@ -12,23 +12,23 @@ use crate::platform::{Authentication, Group};
 /// The `auth` group: the console refuses denied countries, and the project's
 /// disabled authentication methods are refused to all but keys and
 /// privileged users.
-pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
-    if !ctx.route.has_group(Group::Auth) {
+pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
+    if !context.route.has_group(Group::Auth) {
         return Ok(());
     }
-    let denylist = &ctx.state.config.console_countries_denylist;
-    if !denylist.is_empty() && ctx.project.is_console() {
-        let country = ctx.geo().country_code(&ctx.ip).await.to_uppercase();
+    let denylist = &context.state.config.console_countries_denylist;
+    if !denylist.is_empty() && context.project.is_console() {
+        let country = context.geo().country_code(&context.ip).await.to_uppercase();
         if denylist.contains(&country) {
             return Err(Error::new(ErrorType::GeneralRegionAccessDenied));
         }
     }
-    if roles::is_key(&ctx.roles) || roles::is_privileged(&ctx.roles) {
+    if roles::is_key(&context.roles) || roles::is_privileged(&context.roles) {
         return Ok(());
     }
     // `app/config/auth.php`: the method, its `auths` key, the default and
     // the message when it is off.
-    let (key, default, name) = match ctx.route.labels.authentication {
+    let (key, default, name) = match context.route.labels.authentication {
         Some(Authentication::EmailPassword) => ("emailPassword", true, "Email / Password"),
         Some(Authentication::MagicUrl) => ("usersAuthMagicURL", true, "Magic URL"),
         Some(Authentication::Anonymous) => ("anonymous", true, "Anonymous"),
@@ -42,7 +42,7 @@ pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
         }
     };
     // PHP refuses `=== false`, and a passkey `!== true`.
-    let value = ctx.project.auths.get(key);
+    let value = context.project.auths.get(key);
     let refused = if default { value == Some(&Value::Bool(false)) } else { value != Some(&Value::Bool(true)) };
     if refused {
         return Err(Error::with_message(

@@ -18,31 +18,32 @@ use utopia_emails::EmailValidator;
 use crate::base::{self, NewUser};
 
 /// `POST /v1/users`.
-pub async fn create(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &CustomId)?;
-    let email = ctx.optional("email", Value::Null, &Nullable(EmailValidator::default()))?;
-    let phone = ctx.optional("phone", Value::Null, &Nullable(Phone::default()))?;
-    let state = ctx.state.clone();
+pub async fn create(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &CustomId)?;
+    let email = context.optional("email", Value::Null, &Nullable(EmailValidator::default()))?;
+    let phone = context.optional("phone", Value::Null, &Nullable(Phone::default()))?;
+    let state = context.state.clone();
     let password_validator = Nullable(AllOf::new(vec![
-        Box::new(PasswordStrength::from_policy(ctx.project.auth("passwordStrength"), false)) as Box<dyn Validator + '_>,
+        Box::new(PasswordStrength::from_policy(context.project.auth("passwordStrength"), false))
+            as Box<dyn Validator + '_>,
         Box::new(PasswordDictionary {
             dictionary: &state.dictionary,
-            enabled: ctx.project.auth_bool("passwordDictionary", false),
+            enabled: context.project.auth_bool("passwordDictionary", false),
             allow_empty: false,
-            deny_list: ctx.project.auth_strings("passwordDictionaryDenyList"),
+            deny_list: context.project.auth_strings("passwordDictionaryDenyList"),
         }),
     ]));
-    let password = ctx.optional("password", json!(""), &password_validator)?;
-    let name = ctx.optional_str("name", "", &Text::new(128))?;
+    let password = context.optional("password", json!(""), &password_validator)?;
+    let name = context.optional_str("name", "", &Text::new(128))?;
 
     let email = email.as_str().map(str::to_owned);
     let phone = phone.as_str().map(str::to_owned);
     let password = password.as_str().map(str::to_owned);
 
-    let policy = ctx.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
+    let policy = context.project.auth("passwordPwned").cloned().unwrap_or(Value::Null);
     let enabled = policy.get("enabled").map(php_std::value::truthy).unwrap_or(true);
     let password_pwned = match password.as_deref() {
-        Some(p) if !p.is_empty() && enabled => Some(ctx.state.pwned.is_pwned(p).await?),
+        Some(p) if !p.is_empty() && enabled => Some(context.state.pwned.is_pwned(p).await?),
         _ => None,
     };
     if password_pwned == Some(true) && policy.get("users").map(php_std::value::truthy).unwrap_or(false) {
@@ -50,23 +51,23 @@ pub async fn create(ctx: &mut Context) -> Result<Response> {
     }
 
     let user = base::create_user(
-        ctx,
+        context,
         NewUser { hash: Box::new(Plaintext::new()), user_id, email, password, phone, name, password_pwned },
     )
     .await?;
-    Ok(ctx.created(&UserModel { user: &user, render: ctx.render() }))
+    Ok(context.created(&UserModel { user: &user, render: context.render() }))
 }
 
 /// `GET /v1/users`.
-pub async fn list(ctx: &mut Context) -> Result<Response> {
-    let mut queries = ctx.queries(&collections::USERS)?;
-    let search = ctx.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = ctx.optional_bool("total", true)?;
+pub async fn list(context: &mut Context) -> Result<Response> {
+    let mut queries = context.queries(&collections::USERS)?;
+    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
+    let include_total = context.optional_bool("total", true)?;
 
     if !search.is_empty() {
         queries.push(Query::search("search", &search));
     }
-    let db = ctx.db()?;
+    let db = context.db()?;
     base::resolve_cursor(&db, "users", &mut queries, "User").await?;
 
     // Targets are loaded below for every user at once.
@@ -97,28 +98,28 @@ pub async fn list(ctx: &mut Context) -> Result<Response> {
         }
     }
 
-    Ok(ctx.ok(&UserListModel { total, users: &users, render: ctx.render() }))
+    Ok(context.ok(&UserListModel { total, users: &users, render: context.render() }))
 }
 
 /// `GET /v1/users/:userId`.
-pub async fn get(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let user = base::user_or_404(ctx, &user_id, &[base::TARGETS]).await?;
-    Ok(ctx.ok(&UserModel { user: &user, render: ctx.render() }))
+pub async fn get(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let user = base::user_or_404(context, &user_id, &[base::TARGETS]).await?;
+    Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }
 
 /// `DELETE /v1/users/:userId`.
-pub async fn delete(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let user = base::user_or_404(ctx, &user_id, &[base::TARGETS]).await?;
-    let db = ctx.db()?;
+pub async fn delete(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let user = base::user_or_404(context, &user_id, &[base::TARGETS]).await?;
+    let db = context.db()?;
     // The delete reads the user back; nothing reads its sub-queries.
     let skipped = filters::names(filters::USERS_SUBQUERIES);
     db.skip_filters(Some(skipped.as_slice()), db.delete_document("users", &user_id)).await?;
-    ctx.mqtt_revoke(&user.id).await;
+    context.mqtt_revoke(&user.id).await;
     base::delete_user_identities(&db, user.sequence).await?;
     base::delete_user_targets(&db, user.sequence).await?;
-    ctx.delete_presences(&user).await;
+    context.delete_presences(&user).await;
 
     let document = json!({
         "$id": user.id,
@@ -129,10 +130,10 @@ pub async fn delete(ctx: &mut Context) -> Result<Response> {
         "phone": user.phone,
         "name": user.name,
     });
-    let message = appwrite_core::event::delete_message(&ctx.project.message_payload(), "document", document);
-    ctx.events.deletes.push(message);
-    ctx.event_param("userId", user.id.clone());
-    let payload = base::user_payload(ctx, &user);
-    ctx.events.payload = Some(payload);
-    Ok(ctx.no_content())
+    let message = appwrite_core::event::delete_message(&context.project.message_payload(), "document", document);
+    context.events.deletes.push(message);
+    context.event_param("userId", user.id.clone());
+    let payload = base::user_payload(context, &user);
+    context.events.payload = Some(payload);
+    Ok(context.no_content())
 }

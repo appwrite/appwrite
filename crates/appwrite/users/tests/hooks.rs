@@ -45,8 +45,8 @@ struct Plan(Map<String, Json>);
 struct Edition;
 
 impl Hooks for Edition {
-    fn plan(&self, ctx: &Context) -> Option<Map<String, Json>> {
-        ctx.extensions.get::<Plan>().map(|plan| plan.0.clone())
+    fn plan(&self, context: &Context) -> Option<Map<String, Json>> {
+        context.extensions.get::<Plan>().map(|plan| plan.0.clone())
     }
 
     fn project<'a>(&'a self, phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
@@ -61,9 +61,9 @@ impl Hooks for Edition {
         })
     }
 
-    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            match ctx.state.hooks.plan(ctx) {
+            match context.state.hooks.plan(context) {
                 Some(plan) if plan["name"] == "Pro" => Err(Error::new(ErrorType::Custom(&KEPT))),
                 _ => Err(Error::new(ErrorType::Custom(&NO_PLAN))),
             }
@@ -86,9 +86,9 @@ impl Hooks for Environments {
         })
     }
 
-    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if ctx.project.id == "env" && ctx.mode == Mode::Default {
+            if context.project.id == "env" && context.mode == Mode::Default {
                 return Err(Error::new(ErrorType::Custom(&SERVED)));
             }
             Ok(())
@@ -245,7 +245,7 @@ async fn list(platform: &Platform, project: &str, key: &str) -> (u16, String) {
 /// `GET /v1/users` in `project`'s `environment` (none when empty), with `key` or as a guest.
 async fn list_in(platform: &Platform, project: &str, environment: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [
         ("host", "localhost"),
         ("x-appwrite-project", project),
@@ -331,22 +331,22 @@ async fn the_project_hook_refuses_before_ce_s_own_checks() {
 struct Credentials;
 
 impl Hooks for Credentials {
-    fn credentials<'a>(&'a self, ctx: &'a mut Context, step: Credential) -> BoxFuture<'a, Result<()>> {
+    fn credentials<'a>(&'a self, context: &'a mut Context, step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let scopes = ctx.request.header("x-test-key").map(str::to_owned);
+            let scopes = context.request.header("x-test-key").map(str::to_owned);
             match step {
-                Credential::Mode if ctx.request.header("x-test-admin").is_some() => ctx.mode = Mode::Admin,
-                Credential::User if ctx.request.header("x-test-user").is_some() => {
+                Credential::Mode if context.request.header("x-test-admin").is_some() => context.mode = Mode::Admin,
+                Credential::User if context.request.header("x-test-user").is_some() => {
                     let mut user = Document::default();
-                    user.put("$id", Value::from(ctx.request.header_or_empty("x-test-user")));
+                    user.put("$id", Value::from(context.request.header_or_empty("x-test-user")));
                     user.put("status", Value::Bool(true));
-                    ctx.user = Some(appwrite_core::database::documents::User::from(&user));
+                    context.user = Some(appwrite_core::database::documents::User::from(&user));
                 }
                 Credential::Key if scopes.is_some() => {
                     let scopes = scopes.unwrap_or_default();
-                    ctx.key = Some(ApiKey {
+                    context.key = Some(ApiKey {
                         kind: KeyType::OAuth2,
-                        role: ctx.request.header("x-test-role").unwrap_or("robot").to_owned(),
+                        role: context.request.header("x-test-role").unwrap_or("robot").to_owned(),
                         scopes: scopes.split(',').filter(|s| !s.is_empty()).map(str::to_owned).collect(),
                         name: "Robot".to_owned(),
                         project_id: String::new(),
@@ -358,7 +358,7 @@ impl Hooks for Credentials {
                     });
                 }
                 Credential::KeyResolved
-                    if ctx.key.is_none() && !ctx.request.header_or_empty("x-appwrite-key").is_empty() =>
+                    if context.key.is_none() && !context.request.header_or_empty("x-appwrite-key").is_empty() =>
                 {
                     return Err(Error::new(ErrorType::Custom(&KEY_REFUSED)));
                 }
@@ -368,23 +368,23 @@ impl Hooks for Credentials {
         })
     }
 
-    fn session_cookie(&self, ctx: &Context) -> bool {
-        ctx.request.header("x-test-no-cookie").is_none()
+    fn session_cookie(&self, context: &Context) -> bool {
+        context.request.header("x-test-no-cookie").is_none()
     }
 
-    fn bearer(&self, ctx: &Context) -> bool {
-        ctx.request.header("x-test-key").is_some()
+    fn bearer(&self, context: &Context) -> bool {
+        context.request.header("x-test-key").is_some()
     }
 
     fn role_label(&self, role: &str) -> Option<&'static str> {
         (role == "robot").then_some("Robot")
     }
 
-    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            let mode = if ctx.mode == Mode::Admin { "admin" } else { "default" };
-            let permissions = if ctx.authorization.status() { "checked" } else { "skipped" };
-            let seen = format!("{} {mode} {permissions}", ctx.role);
+            let mode = if context.mode == Mode::Admin { "admin" } else { "default" };
+            let permissions = if context.authorization.status() { "checked" } else { "skipped" };
+            let seen = format!("{} {mode} {permissions}", context.role);
             Err(Error::with_message(ErrorType::Custom(&REACHED), seen))
         })
     }
@@ -394,7 +394,7 @@ impl Hooks for Credentials {
 /// and the response's headers.
 async fn call(platform: &Platform, headers: &[(&str, &str)]) -> (u16, String, String, HashMap<String, String>) {
     let mut service = platform.clone().into_service();
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = vec![("host", "localhost"), ("x-appwrite-project", "active")];
     all.extend_from_slice(headers);
     let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new());
@@ -489,8 +489,8 @@ impl Hooks for Roles {
         })
     }
 
-    fn init<'a>(&'a self, ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
-        Box::pin(async move { Err(Error::with_message(ErrorType::Custom(&REACHED), ctx.scopes.join(" "))) })
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move { Err(Error::with_message(ErrorType::Custom(&REACHED), context.scopes.join(" "))) })
     }
 }
 

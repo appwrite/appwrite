@@ -15,8 +15,8 @@ pub(in crate::platform) const CONSOLE_FORBIDDEN: [Group; 4] =
 /// `general.php`'s init hook for the `database`, `functions`, `sites` and
 /// `messaging` groups: the console project has no databases, functions,
 /// sites or messaging, and a request that names no project is told so.
-pub(in crate::platform) fn console_forbidden(ctx: &Context) -> Result<()> {
-    refuse_console(ctx.route.groups, &ctx.project.id, ctx.request.header_or_empty("x-appwrite-project"))
+pub(in crate::platform) fn console_forbidden(context: &Context) -> Result<()> {
+    refuse_console(context.route.groups, &context.project.id, context.request.header_or_empty("x-appwrite-project"))
 }
 
 /// [`console_forbidden`] for a route's groups, the project and the

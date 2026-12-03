@@ -34,38 +34,38 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
         Some(m) => (m.route.clone(), m.params),
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
-    let mut ctx = Context::new(state.clone(), request, route, params);
+    let mut context = Context::new(state.clone(), request, route, params);
     let result = async {
         // Every init hook is bound to a group (`api`, `web`, ...): a route
         // outside them (the OAuth2 callbacks) runs its action alone.
-        if ctx.route.has_group(Group::Api) {
-            authenticate(&mut ctx).await?;
-            state.hooks.init(&mut ctx).await?;
-        } else if ctx.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
-            resources::project::resolve_alone(&mut ctx).await;
+        if context.route.has_group(Group::Api) {
+            authenticate(&mut context).await?;
+            state.hooks.init(&mut context).await?;
+        } else if context.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
+            resources::project::resolve_alone(&mut context).await;
         }
         // Hooks run group by group, in the route's order: these groups'
         // come after every `api` hook.
-        console_forbidden::console_forbidden(&ctx)?;
+        console_forbidden::console_forbidden(&context)?;
         // A hook sent the response (`$response->isSent()`): no action
         // (`finalize` sends it).
-        if ctx.sent.is_some() {
+        if context.sent.is_some() {
             return Ok(Response::new());
         }
-        let action = ctx.route.action;
-        action(&mut ctx).await
+        let action = context.route.action;
+        action(&mut context).await
     }
     .await;
     // The error hook still resolves the project (its name titles the error page).
-    if result.is_err() && !ctx.route.has_group(Group::Api) {
-        resources::project::resolve_alone(&mut ctx).await;
+    if result.is_err() && !context.route.has_group(Group::Api) {
+        resources::project::resolve_alone(&mut context).await;
     }
     let matched = Matched {
-        route: (!std::ptr::eq(Arc::as_ptr(&ctx.route), Arc::as_ptr(&platform.routes.wildcard)))
-            .then_some(ctx.route.path),
-        project: ctx.project.id.clone(),
+        route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
+            .then_some(context.route.path),
+        project: context.project.id.clone(),
     };
-    let mut response = finalize(ctx, result);
+    let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);
     response
 }
@@ -73,74 +73,74 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`
 /// I6), in PHP's order: each resource is resolved where a hook first
 /// injects it.
-pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
-    let state = ctx.state.clone();
-    let platform_db = ctx.platform_db()?;
+pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
+    let state = context.state.clone();
+    let platform_db = context.platform_db()?;
 
-    let header_project = ctx.request.header_or_empty("x-appwrite-project").to_owned();
-    let supplied_project = resources::project::resolve(ctx, &platform_db, &header_project).await?;
+    let header_project = context.request.header_or_empty("x-appwrite-project").to_owned();
+    let supplied_project = resources::project::resolve(context, &platform_db, &header_project).await?;
     // -- rule (the custom domain the request comes from) -------------------
-    ctx.rule = hostnames::rule_domain(&state, &platform_db, &ctx.project, &ctx.request).await?;
+    context.rule = hostnames::rule_domain(&state, &platform_db, &context.project, &context.request).await?;
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's
     // project check read in PHP).
-    let named = ctx.project.id.clone();
+    let named = context.project.id.clone();
     state
         .hooks
         .project(ProjectPhase {
-            request: &ctx.request,
-            route: &ctx.route,
+            request: &context.request,
+            route: &context.route,
             region: &state.config.region,
             geo_secret: state.config.geo_secret.as_deref(),
-            geo: &mut ctx.geo,
+            geo: &mut context.geo,
             platform_db: &platform_db,
-            extensions: &mut ctx.extensions,
+            extensions: &mut context.extensions,
             projects: &state.projects,
-            project: &mut ctx.project,
-            found: &mut ctx.project_found,
+            project: &mut context.project,
+            found: &mut context.project_found,
         })
         .await?;
-    resources::mode::resolve(ctx, &supplied_project, &named);
-    state.hooks.credentials(ctx, Credential::Mode).await?;
-    admin_console::admin_console(ctx)?;
-    request::formats(ctx);
-    resources::user::resolve(ctx).await?;
-    let key_header = ctx.request.header_or_empty("x-appwrite-key").to_owned();
-    state.hooks.credentials(ctx, Credential::Key).await?;
-    let team_sequence = if ctx.key.is_some() {
+    resources::mode::resolve(context, &supplied_project, &named);
+    state.hooks.credentials(context, Credential::Mode).await?;
+    admin_console::admin_console(context)?;
+    request::formats(context);
+    resources::user::resolve(context).await?;
+    let key_header = context.request.header_or_empty("x-appwrite-key").to_owned();
+    state.hooks.credentials(context, Credential::Key).await?;
+    let team_sequence = if context.key.is_some() {
         String::new()
     } else {
-        resources::key::resolve(ctx, &platform_db, &header_project, &named, &key_header).await?
+        resources::key::resolve(context, &platform_db, &header_project, &named, &key_header).await?
     };
-    state.hooks.credentials(ctx, Credential::KeyResolved).await?;
-    request::filters(ctx).await?;
-    request::force_https(ctx)?;
-    security::security(ctx)?;
-    certificates::certify(ctx).await?;
-    auth::auth(ctx, &platform_db, &header_project, &team_sequence).await?;
+    state.hooks.credentials(context, Credential::KeyResolved).await?;
+    request::filters(context).await?;
+    request::force_https(context)?;
+    security::security(context)?;
+    certificates::certify(context).await?;
+    auth::auth(context, &platform_db, &header_project, &team_sequence).await?;
 
     // The hooks routes opt into, in PHP's order.
-    abuse::abuse(ctx).await?;
-    context::context(ctx).await?;
-    session_active::session_active(ctx)?;
-    mfa_fresh::mfa_fresh(ctx)?;
-    recent_session::recent_session(ctx)?;
-    auth_methods::auth_methods(ctx).await?;
+    abuse::abuse(context).await?;
+    context::context(context).await?;
+    session_active::session_active(context)?;
+    mfa_fresh::mfa_fresh(context)?;
+    recent_session::recent_session(context)?;
+    auth_methods::auth_methods(context).await?;
     Ok(())
 }
 
 /// Builds the final response (success or error) with the headers that
 /// depend on the request's context, and prepares the shutdown work.
-pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
-    let allowed = ctx.allowed_hostnames();
-    let origin = ctx.request.header_or_empty("origin");
+pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
+    let allowed = context.allowed_hostnames();
+    let origin = context.request.header_or_empty("origin");
     let mut cors = network::cors_headers(origin, &allowed);
     // A bearer is a header credential: any origin reads what it returns, without credentials.
-    if ctx.state.hooks.bearer(&ctx) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
+    if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);
     }
-    let https = ctx
+    let https = context
         .request
         .header("x-forwarded-proto")
         .map(|p| p.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"))
@@ -149,9 +149,9 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
     // A response a hook sent stays as it was sent (with the CORS and
     // security headers when they came before it); an error after it only
     // skips the shutdown hooks.
-    if let Some(mut sent) = ctx.sent.take() {
-        ctx.failed |= result.is_err();
-        if ctx.sent_secured {
+    if let Some(mut sent) = context.sent.take() {
+        context.failed |= result.is_err();
+        if context.sent_secured {
             for (k, v) in &cors {
                 sent.add(k, v);
             }
@@ -163,22 +163,22 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
         } else {
             sent.set("server", "swoole-http-server");
         }
-        return send(ctx, sent, true, false);
+        return send(context, sent, true, false);
     }
 
     let mut response = match result {
         Ok(response) => response,
-        Err(error) => error::error(&ctx, error),
+        Err(error) => error::error(&context, error),
     };
     let is_error = response.status().as_u16() >= 400;
     // CORS headers come from the `api` group's init hook, and the error hook.
-    let api = ctx.route.has_group(Group::Api);
+    let api = context.route.has_group(Group::Api);
     if api || is_error {
         for (k, v) in &cors {
             response.add(k, v);
         }
     }
-    if !ctx.secured {
+    if !context.secured {
         // Swoole's own header: PHP failed before `general.php` set it.
         response.set("server", "swoole-http-server");
     } else {
@@ -188,11 +188,11 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
             response.set("strict-transport-security", "max-age=10886400");
         }
     }
-    for (k, v) in &ctx.response_headers {
+    for (k, v) in &context.response_headers {
         response.add(k, v);
     }
     // Errors' `no-cache` headers come next: [`super::layers::NoCacheLayer`].
-    send(ctx, response, api, true)
+    send(context, response, api, true)
 }
 
 /// The shutdown work of a success, prepared while the context exists: it
@@ -201,12 +201,12 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
 /// `action`: the action answered, rather than an init hook
 /// (`$response->send()`). A shadow process has no shutdown work: no usage,
 /// audits, events, realtime, queues, deletes, abuse resets or onboarding.
-fn send(ctx: Context, mut response: Response, api: bool, action: bool) -> Response {
+fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
     let is_error = response.status().as_u16() >= 400;
-    if !is_error && api && !ctx.failed && !ctx.state.is_shadow() {
+    if !is_error && api && !context.failed && !context.state.is_shadow() {
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
-        let job = shutdown::prepare(ctx, response.status(), response.content_type().to_owned(), body, action);
+        let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
         response.extensions_mut().insert(job);
     }
     response

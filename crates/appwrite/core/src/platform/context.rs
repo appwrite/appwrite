@@ -268,8 +268,6 @@ impl Context {
         self.target_user.as_ref().or(self.user.as_ref())
     }
 
-    // ---- parameters -------------------------------------------------------
-
     /// Raw parameter: path params override request params.
     pub fn param(&self, key: &str) -> Option<&Value> {
         if let Some((_, v)) = self.path_params.iter().find(|(k, _)| *k == key) {
@@ -346,8 +344,6 @@ impl Context {
         Ok(php::truthy(&v))
     }
 
-    // ---- events -----------------------------------------------------------
-
     /// `$queueForEvents->setParam($key, $value)`.
     pub fn event_param(&mut self, key: &str, value: impl Into<String>) {
         let value = value.into();
@@ -369,9 +365,6 @@ impl Context {
     /// ->trigger()`: tells the user's realtime connections, now and with no
     /// payload, that their sessions are gone (an account just claimed).
     pub async fn realtime_sessions_deleted(&self, user_id: &str) {
-        if self.state.refuse_in_shadow(crate::shadow::Blocked::Publish, "realtime") {
-            return;
-        }
         let params = [("userId".to_owned(), user_id.to_owned())];
         let Ok(events) = crate::event::generate_events("users.[userId].sessions.delete", &params) else { return };
         let Some(target) = events.first().and_then(|e| crate::event::realtime_target(e, None)) else { return };
@@ -476,8 +469,6 @@ impl Context {
     pub fn metric(&mut self, key: &str, value: i64) {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));
     }
-
-    // ---- responses --------------------------------------------------------
 
     /// JSON response with PHP encoding.
     pub fn json<T: Serialize>(&self, status: StatusCode, model: &T) -> Response {
@@ -609,9 +600,6 @@ fn request_hostname(request: &Request, trusted_proxies: &[String]) -> String {
 
 /// `$mqtt->revoke($projectId, $userId)`, for hooks without a [`Context`].
 pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) {
-    if state.refuse_in_shadow(crate::shadow::Blocked::Publish, "mqtt") {
-        return;
-    }
     let message = php_std::json::to_string(
         &serde_json::json!({
             "action": "revoke",

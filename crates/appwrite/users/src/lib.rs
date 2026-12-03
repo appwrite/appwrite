@@ -25,8 +25,18 @@ const fn audit(event: &'static str, resource: &'static str) -> Option<Audit> {
     Some(Audit { event, resource })
 }
 
+/// A Users route: `METHOD "path"`, then its labels by name. A route without
+/// an `event` or `audit` leaves it out.
 macro_rules! route {
-    ($method:ident, $path:literal, $name:literal, $sdk:literal, $scopes:expr, $event:expr, $audit:expr, $action:path) => {
+    (
+        $method:ident $path:literal,
+        name: $name:literal,
+        sdk: $sdk:literal,
+        scopes: $scopes:expr,
+        $(event: $event:literal,)?
+        $(audit: $audit:expr,)?
+        action: $action:path
+    ) => {
         Route {
             method: Method::$method,
             path: $path,
@@ -34,8 +44,8 @@ macro_rules! route {
             namespace: "users",
             sdk_method: $sdk,
             scopes: $scopes,
-            event: $event,
-            audit: $audit,
+            event: None $(.or(Some($event)))?,
+            audit: None $(.or($audit))?,
             groups: GROUPS,
             labels: Labels::NONE,
             action: action!($action),
@@ -53,427 +63,395 @@ impl Module for Users {
         vec![
             // Users
             route!(
-                POST,
-                "/v1/users",
-                "createUser",
-                "create",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                users::create
+                POST "/v1/users",
+                name: "createUser",
+                sdk: "create",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: users::create
             ),
             route!(
-                POST,
-                "/v1/users/argon2",
-                "createArgon2User",
-                "createArgon2User",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::argon2
+                POST "/v1/users/argon2",
+                name: "createArgon2User",
+                sdk: "createArgon2User",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::argon2
             ),
             route!(
-                POST,
-                "/v1/users/bcrypt",
-                "createBcryptUser",
-                "createBcryptUser",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::bcrypt
+                POST "/v1/users/bcrypt",
+                name: "createBcryptUser",
+                sdk: "createBcryptUser",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::bcrypt
             ),
             route!(
-                POST,
-                "/v1/users/md5",
-                "createMD5User",
-                "createMD5User",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::md5
+                POST "/v1/users/md5",
+                name: "createMD5User",
+                sdk: "createMD5User",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::md5
             ),
             route!(
-                POST,
-                "/v1/users/sha",
-                "createSHAUser",
-                "createSHAUser",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::sha
+                POST "/v1/users/sha",
+                name: "createSHAUser",
+                sdk: "createSHAUser",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::sha
             ),
             route!(
-                POST,
-                "/v1/users/phpass",
-                "createPHPassUser",
-                "createPHPassUser",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::phpass
+                POST "/v1/users/phpass",
+                name: "createPHPassUser",
+                sdk: "createPHPassUser",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::phpass
             ),
             route!(
-                POST,
-                "/v1/users/scrypt",
-                "createScryptUser",
-                "createScryptUser",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::scrypt
+                POST "/v1/users/scrypt",
+                name: "createScryptUser",
+                sdk: "createScryptUser",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::scrypt
             ),
             route!(
-                POST,
-                "/v1/users/scrypt-modified",
-                "createScryptModifiedUser",
-                "createScryptModifiedUser",
-                WRITE,
-                None,
-                audit("user.create", "user/{response.$id}"),
-                hashes::scrypt_modified
+                POST "/v1/users/scrypt-modified",
+                name: "createScryptModifiedUser",
+                sdk: "createScryptModifiedUser",
+                scopes: WRITE,
+                audit: audit("user.create", "user/{response.$id}"),
+                action: hashes::scrypt_modified
             ),
-            route!(GET, "/v1/users", "listUsers", "list", READ, None, None, users::list),
-            route!(GET, "/v1/users/:userId", "getUser", "get", READ, None, None, users::get),
             route!(
-                DELETE,
-                "/v1/users/:userId",
-                "deleteUser",
-                "delete",
-                WRITE,
-                Some("users.[userId].delete"),
-                audit("user.delete", "user/{request.userId}"),
-                users::delete
+                GET "/v1/users",
+                name: "listUsers",
+                sdk: "list",
+                scopes: READ,
+                action: users::list
+            ),
+            route!(
+                GET "/v1/users/:userId",
+                name: "getUser",
+                sdk: "get",
+                scopes: READ,
+                action: users::get
+            ),
+            route!(
+                DELETE "/v1/users/:userId",
+                name: "deleteUser",
+                sdk: "delete",
+                scopes: WRITE,
+                event: "users.[userId].delete",
+                audit: audit("user.delete", "user/{request.userId}"),
+                action: users::delete
             ),
             // Attributes
             route!(
-                PATCH,
-                "/v1/users/:userId/status",
-                "updateUserStatus",
-                "updateStatus",
-                WRITE,
-                Some("users.[userId].update.status"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::status
+                PATCH "/v1/users/:userId/status",
+                name: "updateUserStatus",
+                sdk: "updateStatus",
+                scopes: WRITE,
+                event: "users.[userId].update.status",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::status
             ),
             route!(
-                PUT,
-                "/v1/users/:userId/labels",
-                "updateUserLabels",
-                "updateLabels",
-                WRITE,
-                Some("users.[userId].update.labels"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::labels
+                PUT "/v1/users/:userId/labels",
+                name: "updateUserLabels",
+                sdk: "updateLabels",
+                scopes: WRITE,
+                event: "users.[userId].update.labels",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::labels
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/impersonator",
-                "updateUserImpersonator",
-                "updateImpersonator",
-                WRITE,
-                Some("users.[userId].update.impersonator"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::impersonator
+                PATCH "/v1/users/:userId/impersonator",
+                name: "updateUserImpersonator",
+                sdk: "updateImpersonator",
+                scopes: WRITE,
+                event: "users.[userId].update.impersonator",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::impersonator
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/name",
-                "updateUserName",
-                "updateName",
-                WRITE,
-                Some("users.[userId].update.name"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::name
+                PATCH "/v1/users/:userId/name",
+                name: "updateUserName",
+                sdk: "updateName",
+                scopes: WRITE,
+                event: "users.[userId].update.name",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::name
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/password",
-                "updateUserPassword",
-                "updatePassword",
-                WRITE,
-                Some("users.[userId].update.password"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::password
+                PATCH "/v1/users/:userId/password",
+                name: "updateUserPassword",
+                sdk: "updatePassword",
+                scopes: WRITE,
+                event: "users.[userId].update.password",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::password
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/email",
-                "updateUserEmail",
-                "updateEmail",
-                WRITE,
-                Some("users.[userId].update.email"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::email
+                PATCH "/v1/users/:userId/email",
+                name: "updateUserEmail",
+                sdk: "updateEmail",
+                scopes: WRITE,
+                event: "users.[userId].update.email",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::email
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/phone",
-                "updateUserPhone",
-                "updatePhone",
-                WRITE,
-                Some("users.[userId].update.phone"),
-                audit("user.update", "user/{response.$id}"),
-                attributes::phone
+                PATCH "/v1/users/:userId/phone",
+                name: "updateUserPhone",
+                sdk: "updatePhone",
+                scopes: WRITE,
+                event: "users.[userId].update.phone",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: attributes::phone
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/verification",
-                "updateUserEmailVerification",
-                "updateEmailVerification",
-                WRITE,
-                Some("users.[userId].update.verification"),
-                audit("verification.update", "user/{request.userId}"),
-                attributes::email_verification
+                PATCH "/v1/users/:userId/verification",
+                name: "updateUserEmailVerification",
+                sdk: "updateEmailVerification",
+                scopes: WRITE,
+                event: "users.[userId].update.verification",
+                audit: audit("verification.update", "user/{request.userId}"),
+                action: attributes::email_verification
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/verification/phone",
-                "updateUserPhoneVerification",
-                "updatePhoneVerification",
-                WRITE,
-                Some("users.[userId].update.verification"),
-                audit("verification.update", "user/{response.$id}"),
-                attributes::phone_verification
+                PATCH "/v1/users/:userId/verification/phone",
+                name: "updateUserPhoneVerification",
+                sdk: "updatePhoneVerification",
+                scopes: WRITE,
+                event: "users.[userId].update.verification",
+                audit: audit("verification.update", "user/{response.$id}"),
+                action: attributes::phone_verification
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/mfa",
-                "updateUserMFA",
-                "updateMFA",
-                WRITE,
-                Some("users.[userId].update.mfa"),
-                audit("user.update", "user/{response.$id}"),
-                mfa::update
+                PATCH "/v1/users/:userId/mfa",
+                name: "updateUserMFA",
+                sdk: "updateMFA",
+                scopes: WRITE,
+                event: "users.[userId].update.mfa",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: mfa::update
             ),
             // Preferences
-            route!(GET, "/v1/users/:userId/prefs", "getUserPrefs", "getPrefs", READ, None, None, prefs::get),
             route!(
-                PATCH,
-                "/v1/users/:userId/prefs",
-                "updateUserPrefs",
-                "updatePrefs",
-                WRITE,
-                Some("users.[userId].update.prefs"),
-                None,
-                prefs::update
+                GET "/v1/users/:userId/prefs",
+                name: "getUserPrefs",
+                sdk: "getPrefs",
+                scopes: READ,
+                action: prefs::get
+            ),
+            route!(
+                PATCH "/v1/users/:userId/prefs",
+                name: "updateUserPrefs",
+                sdk: "updatePrefs",
+                scopes: WRITE,
+                event: "users.[userId].update.prefs",
+                action: prefs::update
             ),
             // Targets
             route!(
-                POST,
-                "/v1/users/:userId/targets",
-                "createUserTarget",
-                "createTarget",
-                WRITE,
-                Some("users.[userId].targets.[targetId].create"),
-                audit("target.create", "target/response.$id"),
-                targets::create
-            ),
-            route!(GET, "/v1/users/:userId/targets", "listUserTargets", "listTargets", READ, None, None, targets::list),
-            route!(
-                GET,
-                "/v1/users/:userId/targets/:targetId",
-                "getUserTarget",
-                "getTarget",
-                READ,
-                None,
-                None,
-                targets::get
+                POST "/v1/users/:userId/targets",
+                name: "createUserTarget",
+                sdk: "createTarget",
+                scopes: WRITE,
+                event: "users.[userId].targets.[targetId].create",
+                audit: audit("target.create", "target/response.$id"),
+                action: targets::create
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/targets/:targetId",
-                "updateUserTarget",
-                "updateTarget",
-                WRITE,
-                Some("users.[userId].targets.[targetId].update"),
-                audit("target.update", "target/{response.$id}"),
-                targets::update
+                GET "/v1/users/:userId/targets",
+                name: "listUserTargets",
+                sdk: "listTargets",
+                scopes: READ,
+                action: targets::list
             ),
             route!(
-                DELETE,
-                "/v1/users/:userId/targets/:targetId",
-                "deleteUserTarget",
-                "deleteTarget",
-                WRITE,
-                Some("users.[userId].targets.[targetId].delete"),
-                audit("target.delete", "target/{request.$targetId}"),
-                targets::delete
+                GET "/v1/users/:userId/targets/:targetId",
+                name: "getUserTarget",
+                sdk: "getTarget",
+                scopes: READ,
+                action: targets::get
+            ),
+            route!(
+                PATCH "/v1/users/:userId/targets/:targetId",
+                name: "updateUserTarget",
+                sdk: "updateTarget",
+                scopes: WRITE,
+                event: "users.[userId].targets.[targetId].update",
+                audit: audit("target.update", "target/{response.$id}"),
+                action: targets::update
+            ),
+            route!(
+                DELETE "/v1/users/:userId/targets/:targetId",
+                name: "deleteUserTarget",
+                sdk: "deleteTarget",
+                scopes: WRITE,
+                event: "users.[userId].targets.[targetId].delete",
+                audit: audit("target.delete", "target/{request.$targetId}"),
+                action: targets::delete
             ),
             // Sessions, tokens, JWTs
             route!(
-                POST,
-                "/v1/users/:userId/sessions",
-                "createUserSession",
-                "createSession",
-                &["users.write", "sessions.write"],
-                Some("users.[userId].sessions.[sessionId].create"),
-                audit("session.create", "user/{request.userId}"),
-                sessions::create
+                POST "/v1/users/:userId/sessions",
+                name: "createUserSession",
+                sdk: "createSession",
+                scopes: &["users.write", "sessions.write"],
+                event: "users.[userId].sessions.[sessionId].create",
+                audit: audit("session.create", "user/{request.userId}"),
+                action: sessions::create
             ),
             route!(
-                GET,
-                "/v1/users/:userId/sessions",
-                "listUserSessions",
-                "listSessions",
-                &["users.read", "sessions.read"],
-                None,
-                None,
-                sessions::list
+                GET "/v1/users/:userId/sessions",
+                name: "listUserSessions",
+                sdk: "listSessions",
+                scopes: &["users.read", "sessions.read"],
+                action: sessions::list
             ),
             route!(
-                DELETE,
-                "/v1/users/:userId/sessions/:sessionId",
-                "deleteUserSession",
-                "deleteSession",
-                &["users.write", "sessions.write"],
-                Some("users.[userId].sessions.[sessionId].delete"),
-                audit("session.delete", "user/{request.userId}"),
-                sessions::delete
+                DELETE "/v1/users/:userId/sessions/:sessionId",
+                name: "deleteUserSession",
+                sdk: "deleteSession",
+                scopes: &["users.write", "sessions.write"],
+                event: "users.[userId].sessions.[sessionId].delete",
+                audit: audit("session.delete", "user/{request.userId}"),
+                action: sessions::delete
             ),
             route!(
-                DELETE,
-                "/v1/users/:userId/sessions",
-                "deleteUserSessions",
-                "deleteSessions",
-                &["users.write", "sessions.write"],
-                Some("users.[userId].sessions.delete"),
-                audit("session.delete", "user/{user.$id}"),
-                sessions::delete_all
+                DELETE "/v1/users/:userId/sessions",
+                name: "deleteUserSessions",
+                sdk: "deleteSessions",
+                scopes: &["users.write", "sessions.write"],
+                event: "users.[userId].sessions.delete",
+                audit: audit("session.delete", "user/{user.$id}"),
+                action: sessions::delete_all
             ),
             route!(
-                POST,
-                "/v1/users/:userId/tokens",
-                "createUserToken",
-                "createToken",
-                WRITE,
-                Some("users.[userId].tokens.[tokenId].create"),
-                audit("tokens.create", "user/{request.userId}"),
-                sessions::token
+                POST "/v1/users/:userId/tokens",
+                name: "createUserToken",
+                sdk: "createToken",
+                scopes: WRITE,
+                event: "users.[userId].tokens.[tokenId].create",
+                audit: audit("tokens.create", "user/{request.userId}"),
+                action: sessions::token
             ),
-            route!(POST, "/v1/users/:userId/jwts", "createUserJWT", "createJWT", WRITE, None, None, sessions::jwt),
+            route!(
+                POST "/v1/users/:userId/jwts",
+                name: "createUserJWT",
+                sdk: "createJWT",
+                scopes: WRITE,
+                action: sessions::jwt
+            ),
             // Memberships and identities
             route!(
-                GET,
-                "/v1/users/:userId/memberships",
-                "listUserMemberships",
-                "listMemberships",
-                READ,
-                None,
-                None,
-                memberships::list
+                GET "/v1/users/:userId/memberships",
+                name: "listUserMemberships",
+                sdk: "listMemberships",
+                scopes: READ,
+                action: memberships::list
             ),
-            route!(GET, "/v1/users/identities", "listIdentities", "listIdentities", READ, None, None, identities::list),
             route!(
-                DELETE,
-                "/v1/users/identities/:identityId",
-                "deleteIdentity",
-                "deleteIdentity",
-                WRITE,
-                Some("users.[userId].identities.[identityId].delete"),
-                audit("identity.delete", "identity/{request.$identityId}"),
-                identities::delete
+                GET "/v1/users/identities",
+                name: "listIdentities",
+                sdk: "listIdentities",
+                scopes: READ,
+                action: identities::list
+            ),
+            route!(
+                DELETE "/v1/users/identities/:identityId",
+                name: "deleteIdentity",
+                sdk: "deleteIdentity",
+                scopes: WRITE,
+                event: "users.[userId].identities.[identityId].delete",
+                audit: audit("identity.delete", "identity/{request.$identityId}"),
+                action: identities::delete
             ),
             // MFA
             route!(
-                GET,
-                "/v1/users/:userId/mfa/factors",
-                "listUserMFAFactors",
-                "listMFAFactors",
-                READ,
-                None,
-                None,
-                mfa::factors
+                GET "/v1/users/:userId/mfa/factors",
+                name: "listUserMFAFactors",
+                sdk: "listMFAFactors",
+                scopes: READ,
+                action: mfa::factors
             ),
             route!(
-                GET,
-                "/v1/users/:userId/mfa/challenges/:challengeId",
-                "getUserMFAChallenge",
-                "getMFAChallenge",
-                READ,
-                None,
-                None,
-                mfa::challenge
+                GET "/v1/users/:userId/mfa/challenges/:challengeId",
+                name: "getUserMFAChallenge",
+                sdk: "getMFAChallenge",
+                scopes: READ,
+                action: mfa::challenge
             ),
             route!(
-                GET,
-                "/v1/users/:userId/mfa/recovery-codes",
-                "getUserMFARecoveryCodes",
-                "getMFARecoveryCodes",
-                WRITE,
-                None,
-                None,
-                mfa::get_recovery_codes
+                GET "/v1/users/:userId/mfa/recovery-codes",
+                name: "getUserMFARecoveryCodes",
+                sdk: "getMFARecoveryCodes",
+                scopes: WRITE,
+                action: mfa::get_recovery_codes
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/mfa/recovery-codes",
-                "createUserMFARecoveryCodes",
-                "createMFARecoveryCodes",
-                WRITE,
-                Some("users.[userId].create.mfa.recovery-codes"),
-                audit("user.update", "user/{response.$id}"),
-                mfa::create_recovery_codes
+                PATCH "/v1/users/:userId/mfa/recovery-codes",
+                name: "createUserMFARecoveryCodes",
+                sdk: "createMFARecoveryCodes",
+                scopes: WRITE,
+                event: "users.[userId].create.mfa.recovery-codes",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: mfa::create_recovery_codes
             ),
             route!(
-                PUT,
-                "/v1/users/:userId/mfa/recovery-codes",
-                "updateUserMFARecoveryCodes",
-                "updateMFARecoveryCodes",
-                WRITE,
-                Some("users.[userId].update.mfa.recovery-codes"),
-                audit("user.update", "user/{response.$id}"),
-                mfa::update_recovery_codes
+                PUT "/v1/users/:userId/mfa/recovery-codes",
+                name: "updateUserMFARecoveryCodes",
+                sdk: "updateMFARecoveryCodes",
+                scopes: WRITE,
+                event: "users.[userId].update.mfa.recovery-codes",
+                audit: audit("user.update", "user/{response.$id}"),
+                action: mfa::update_recovery_codes
             ),
             route!(
-                DELETE,
-                "/v1/users/:userId/mfa/authenticators/:type",
-                "deleteUserMFAAuthenticator",
-                "deleteMFAAuthenticator",
-                WRITE,
-                Some("users.[userId].delete.mfa"),
-                audit("user.update", "user/{request.userId}"),
-                mfa::delete_authenticator
+                DELETE "/v1/users/:userId/mfa/authenticators/:type",
+                name: "deleteUserMFAAuthenticator",
+                sdk: "deleteMFAAuthenticator",
+                scopes: WRITE,
+                event: "users.[userId].delete.mfa",
+                audit: audit("user.update", "user/{request.userId}"),
+                action: mfa::delete_authenticator
             ),
             // Passkeys
             route!(
-                GET,
-                "/v1/users/:userId/passkeys",
-                "listUserPasskeys",
-                "listPasskeys",
-                READ,
-                None,
-                None,
-                passkeys::list
+                GET "/v1/users/:userId/passkeys",
+                name: "listUserPasskeys",
+                sdk: "listPasskeys",
+                scopes: READ,
+                action: passkeys::list
             ),
             route!(
-                GET,
-                "/v1/users/:userId/passkeys/:passkeyId",
-                "getUserPasskey",
-                "getPasskey",
-                READ,
-                None,
-                None,
-                passkeys::get
+                GET "/v1/users/:userId/passkeys/:passkeyId",
+                name: "getUserPasskey",
+                sdk: "getPasskey",
+                scopes: READ,
+                action: passkeys::get
             ),
             route!(
-                PATCH,
-                "/v1/users/:userId/passkeys/:passkeyId",
-                "updateUserPasskey",
-                "updatePasskey",
-                WRITE,
-                None,
-                audit("passkey.update", "user/{request.userId}"),
-                passkeys::update
+                PATCH "/v1/users/:userId/passkeys/:passkeyId",
+                name: "updateUserPasskey",
+                sdk: "updatePasskey",
+                scopes: WRITE,
+                audit: audit("passkey.update", "user/{request.userId}"),
+                action: passkeys::update
             ),
             route!(
-                DELETE,
-                "/v1/users/:userId/passkeys/:passkeyId",
-                "deleteUserPasskey",
-                "deletePasskey",
-                WRITE,
-                None,
-                audit("passkey.delete", "user/{request.userId}"),
-                passkeys::delete
+                DELETE "/v1/users/:userId/passkeys/:passkeyId",
+                name: "deleteUserPasskey",
+                sdk: "deletePasskey",
+                scopes: WRITE,
+                audit: audit("passkey.delete", "user/{request.userId}"),
+                action: passkeys::delete
             ),
         ]
     }

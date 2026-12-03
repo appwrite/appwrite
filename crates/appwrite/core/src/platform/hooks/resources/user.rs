@@ -15,12 +15,12 @@ use crate::platform::Credential;
 use crate::platform::context::{Context, Mode, Store};
 
 /// The `user` resource for the `api` group's init hooks.
-pub(in crate::platform) async fn resolve(ctx: &mut Context) -> Result<()> {
+pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<()> {
     // A user resource that throws is not kept: PHP resolves it again for the
     // error hook and once more after it, each time sending its headers.
-    if let Err(e) = load(ctx).await {
-        session_from_request(ctx);
-        session_from_request(ctx);
+    if let Err(e) = load(context).await {
+        session_from_request(context);
+        session_from_request(context);
         return Err(e);
     }
     Ok(())
@@ -43,25 +43,28 @@ pub(in crate::platform) fn session_store(data: &str) -> (String, String) {
 /// The session the request carries (cookie, `X-Appwrite-Session`, then
 /// `X-Fallback-Cookies`) as `(id, secret)`, adding the `X-Debug-Fallback`
 /// headers PHP's user resource adds.
-pub(in crate::platform) fn session_from_request(ctx: &mut Context) -> (String, String) {
-    let cookie_name =
-        if ctx.mode == Mode::Admin { "a_session_console".to_owned() } else { format!("a_session_{}", ctx.project.id) };
-    let cookie = if ctx.state.hooks.session_cookie(ctx) {
-        ctx.request.cookie(&cookie_name).or_else(|| ctx.request.cookie(&format!("{cookie_name}_legacy")))
+pub(in crate::platform) fn session_from_request(context: &mut Context) -> (String, String) {
+    let cookie_name = if context.mode == Mode::Admin {
+        "a_session_console".to_owned()
+    } else {
+        format!("a_session_{}", context.project.id)
+    };
+    let cookie = if context.state.hooks.session_cookie(context) {
+        context.request.cookie(&cookie_name).or_else(|| context.request.cookie(&format!("{cookie_name}_legacy")))
     } else {
         None
     };
     let mut store = cookie.map(session_store).unwrap_or_default();
     if store.0.is_empty()
         && store.1.is_empty()
-        && let Some(h) = ctx.request.header("x-appwrite-session")
+        && let Some(h) = context.request.header("x-appwrite-session")
     {
         store = session_store(h);
     }
-    ctx.response_headers.push(("x-debug-fallback", "false".to_owned()));
+    context.response_headers.push(("x-debug-fallback", "false".to_owned()));
     if store.0.is_empty() && store.1.is_empty() {
-        ctx.response_headers.push(("x-debug-fallback", "true".to_owned()));
-        if let Some(raw) = ctx.request.header("x-fallback-cookies")
+        context.response_headers.push(("x-debug-fallback", "true".to_owned()));
+        if let Some(raw) = context.request.header("x-fallback-cookies")
             && let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw)
             && let Some(Value::String(v)) = map.get(&cookie_name)
         {
@@ -71,40 +74,48 @@ pub(in crate::platform) fn session_from_request(ctx: &mut Context) -> (String, S
     store
 }
 
-async fn load(ctx: &mut Context) -> Result<()> {
-    let state = ctx.state.clone();
-    let store = session_from_request(ctx);
-    let key =
-        if ctx.mode == Mode::Admin { "a_session_console".to_owned() } else { format!("a_session_{}", ctx.project.id) };
-    ctx.store = Store { key, id: store.0.clone(), secret: store.1.clone() };
+async fn load(context: &mut Context) -> Result<()> {
+    let state = context.state.clone();
+    let store = session_from_request(context);
+    let key = if context.mode == Mode::Admin {
+        "a_session_console".to_owned()
+    } else {
+        format!("a_session_{}", context.project.id)
+    };
+    context.store = Store { key, id: store.0.clone(), secret: store.1.clone() };
 
     // An unknown project has no users (PHP: an empty `User`), but the
     // fallback headers above are already sent, and an account key still
     // names its user.
-    if !ctx.project_found && ctx.mode != Mode::Admin {
-        account_key_user(ctx).await?;
-        return state.hooks.credentials(ctx, Credential::User).await;
+    if !context.project_found && context.mode != Mode::Admin {
+        account_key_user(context).await?;
+        return state.hooks.credentials(context, Credential::User).await;
     }
-    let users_db = if ctx.mode == Mode::Admin || ctx.project.is_console() { ctx.platform_db()? } else { ctx.db()? };
+    let users_db = if context.mode == Mode::Admin || context.project.is_console() {
+        context.platform_db()?
+    } else {
+        context.db()?
+    };
 
     if !store.0.is_empty()
         && let Some(user) = documents::load_user(&users_db, &store.0).await?
         && let Some(session) = auth::session_verify(&user.sessions, &store.1).cloned()
     {
-        ctx.session = Some(session);
-        ctx.user = Some(user);
+        context.session = Some(session);
+        context.user = Some(user);
     }
 
     // JWT
-    let jwt = ctx.request.header_or_empty("x-appwrite-jwt").to_owned();
-    if !jwt.is_empty() && ctx.project_found {
-        if ctx.user.is_some() {
+    let jwt = context.request.header_or_empty("x-appwrite-jwt").to_owned();
+    if !jwt.is_empty() && context.project_found {
+        if context.user.is_some() {
             return Err(Error::new(ErrorType::UserJwtAndCookieSet));
         }
         let claims = auth::jwt::decode_accepted(&state.config.openssl_keys, &jwt, 3600, 0)
             .map_err(|e| Error::with_message(ErrorType::UserJwtInvalid, format!("Failed to verify JWT. {e}")))?;
         let claim = |k: &str| claims.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
-        let expected = if ctx.mode == Mode::Admin { Project::CONSOLE.to_owned() } else { ctx.project.id.clone() };
+        let expected =
+            if context.mode == Mode::Admin { Project::CONSOLE.to_owned() } else { context.project.id.clone() };
         let project_claim = claim("projectId");
         let session_id = claim("sessionId");
         let bound = if !project_claim.is_empty() { project_claim == expected } else { !session_id.is_empty() };
@@ -116,16 +127,16 @@ async fn load(ctx: &mut Context) -> Result<()> {
             if !session_id.is_empty() && !auth::session_active(&user, &session_id) {
                 // Session gone: authenticate nobody.
             } else {
-                ctx.session = user.sessions.iter().find(|s| s.id == session_id).cloned();
-                ctx.user = Some(user);
+                context.session = user.sessions.iter().find(|s| s.id == session_id).cloned();
+                context.user = Some(user);
             }
         }
     }
 
-    account_key_user(ctx).await?;
-    state.hooks.credentials(ctx, Credential::User).await?;
+    account_key_user(context).await?;
+    state.hooks.credentials(context, Credential::User).await?;
 
-    super::impersonation::resolve(ctx, &users_db).await?;
+    super::impersonation::resolve(context, &users_db).await?;
     Ok(())
 }
 
@@ -134,16 +145,16 @@ async fn load(ctx: &mut Context) -> Result<()> {
 /// one fails). Its keys are kept for `ApiKey::decode`.
 ///
 /// PHP: the end of the `user` resource ("Account based on account API key").
-async fn account_key_user(ctx: &mut Context) -> Result<()> {
-    let key = ctx.request.header_or_empty("x-appwrite-key").to_owned();
-    let user_id = ctx.request.header_or_empty("x-appwrite-user").to_owned();
+async fn account_key_user(context: &mut Context) -> Result<()> {
+    let key = context.request.header_or_empty("x-appwrite-key").to_owned();
+    let user_id = context.request.header_or_empty("x-appwrite-user").to_owned();
     if user_id.is_empty() || key.is_empty() {
         return Ok(());
     }
-    if ctx.user.is_some() {
+    if context.user.is_some() {
         return Err(Error::new(ErrorType::UserApiKeyAndSessionSet));
     }
-    let platform = ctx.platform_db()?;
+    let platform = context.platform_db()?;
     let authorization = platform.authorization();
     let Some(user) = authorization.skip(documents::load_user(&platform, &user_id)).await? else {
         return Ok(());
@@ -155,7 +166,7 @@ async fn account_key_user(ctx: &mut Context) -> Result<()> {
     if stored.expire.is_some_and(|e| e < Timestamp::now()) {
         return Err(Error::new(ErrorType::AccountKeyExpired));
     }
-    ctx.user = Some(user);
-    ctx.account_keys = keys;
+    context.user = Some(user);
+    context.account_keys = keys;
     Ok(())
 }

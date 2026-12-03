@@ -92,24 +92,24 @@ pub(in crate::platform) struct Job {
 /// content type and (uncompressed) body; the sent size is set when it is
 /// scheduled.
 pub(in crate::platform) fn prepare(
-    ctx: Context,
+    context: Context,
     status: StatusCode,
     content_type: String,
     body: Bytes,
     action: bool,
 ) -> Job {
-    let info = RequestInfo::of(&ctx);
+    let info = RequestInfo::of(&context);
     // PHP's events carry the `user` resource's context: empty for a project
     // or an organization key, the account for an account key.
     // An action may name the event's user itself (`setUser()`).
-    let actor = match (&ctx.events.actor, &ctx.key, ctx.roles_user()) {
+    let actor = match (&context.events.actor, &context.key, context.roles_user()) {
         (Some(actor), _, _) => actor.clone(),
         (None, Some(key), Some(u)) if key.kind == KeyType::Account => u.message_payload(),
         (None, Some(_), _) | (None, None, None) => event::empty_user(),
         (None, None, Some(u)) => u.message_payload(),
     };
     // The `session` group's session limit: the user of the session created.
-    let session_user = if ctx.route.has_group(Group::Session) && status.is_success() {
+    let session_user = if context.route.has_group(Group::Session) && status.is_success() {
         serde_json::from_slice::<Value>(&body)
             .ok()
             .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))
@@ -122,61 +122,63 @@ pub(in crate::platform) fn prepare(
     // sent (`send()`) leaves it empty, so the shutdown writes nothing. Writing
     // it back would recreate an entry the deletes worker purged since the
     // hit read it, and serve the old bytes for good.
-    let cache = if ctx.route.labels.cache && action {
-        let negotiated = ctx.negotiated_params();
+    let cache = if context.route.labels.cache && action {
+        let negotiated = context.negotiated_params();
         let key = cache_write::identifier(
-            ctx.request.uri(),
-            &cache_write::keyed(ctx.request.params(), &negotiated),
-            ctx.route.labels.cache_params,
-            ctx.request.header_or_empty("x-appwrite-project"),
+            context.request.uri(),
+            &cache_write::keyed(context.request.params(), &negotiated),
+            context.route.labels.cache_params,
+            context.request.header_or_empty("x-appwrite-project"),
         );
         // The route's params: its path params over the request's.
-        let mut params = ctx.request.params().clone();
-        for (name, value) in &ctx.path_params {
+        let mut params = context.request.params().clone();
+        for (name, value) in &context.path_params {
             params.insert(name.clone(), value.clone());
         }
-        let missed = ctx.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
-        cache_write::Entry::of(key, &ctx.route.labels, &params, status.as_u16(), &content_type, &body)
+        let missed =
+            context.response_headers.iter().any(|(name, value)| *name == "x-appwrite-cache" && value == "miss");
+        cache_write::Entry::of(key, &context.route.labels, &params, status.as_u16(), &content_type, &body)
             .map(|entry| cache_write::Entry { missed, ..entry })
     } else {
         None
     };
-    let payload = ctx.events.payload.clone().unwrap_or(body);
-    let listened = std::mem::take(&mut *ctx.listened.lock().unwrap_or_else(|e| e.into_inner()));
+    let payload = context.events.payload.clone().unwrap_or(body);
+    let listened = std::mem::take(&mut *context.listened.lock().unwrap_or_else(|e| e.into_inner()));
     // `create-trigger-events`: each created user, as the listener renders it.
     let created_users = listened
         .users
         .iter()
         .map(|document| {
             let user = User::from(document);
-            let payload = crate::response::current(&crate::response::UserModel { user: &user, render: ctx.render() });
+            let payload =
+                crate::response::current(&crate::response::UserModel { user: &user, render: context.render() });
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
     Job {
-        state: ctx.state.clone(),
-        authorization: ctx.authorization.clone(),
-        geo: ctx.geo.clone(),
-        project: ctx.project.clone(),
-        route: ctx.route.clone(),
-        mode: ctx.mode,
-        key_kind: ctx.key.as_ref().filter(|k| k.role == roles::KEYS).map(|k| k.kind),
-        disabled_metrics: ctx.key.as_ref().map(|k| k.disabled_metrics.clone()).unwrap_or_default(),
+        state: context.state.clone(),
+        authorization: context.authorization.clone(),
+        geo: context.geo.clone(),
+        project: context.project.clone(),
+        route: context.route.clone(),
+        mode: context.mode,
+        key_kind: context.key.as_ref().filter(|k| k.role == roles::KEYS).map(|k| k.kind),
+        disabled_metrics: context.key.as_ref().map(|k| k.disabled_metrics.clone()).unwrap_or_default(),
         actor,
-        has_user: ctx.user.is_some(),
-        privileged: roles::is_privileged(&ctx.roles),
-        params: ctx.events.params,
-        event: ctx.events.event,
+        has_user: context.user.is_some(),
+        privileged: roles::is_privileged(&context.roles),
+        params: context.events.params,
+        event: context.events.event,
         payload,
-        sensitive: ctx.events.sensitive,
+        sensitive: context.events.sensitive,
         created_users,
         functions_changed: listened.functions,
         cache,
         session_user,
-        abuse_trusted: roles::is_key(&ctx.roles) || roles::is_privileged(&ctx.roles),
-        abuse_params: ctx.abuse_params,
-        deletes: ctx.events.deletes,
-        queued: ctx.events.queued,
+        abuse_trusted: roles::is_key(&context.roles) || roles::is_privileged(&context.roles),
+        abuse_params: context.abuse_params,
+        deletes: context.events.deletes,
+        queued: context.events.queued,
         metrics: listened.metrics,
         request: info,
         status,

@@ -10,15 +10,15 @@ use crate::platform::context::{Context, Mode};
 /// Updates project and user `accessedAt` (once per 24h), without the
 /// sub-queries (`updateDocument` returns the document decoded, and nothing
 /// reads it). Not in shadow mode: neither the updates nor their locks.
-pub(super) async fn track_access(ctx: &mut Context) {
-    if ctx.state.is_shadow() {
+pub(super) async fn track_access(context: &mut Context) {
+    if context.state.is_shadow() {
         return;
     }
     let now = Timestamp::now();
     let threshold = now.add_seconds(-86_400);
-    let state = ctx.state.clone();
-    if !ctx.project.is_console() && ctx.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
-        let project = ctx.project.clone();
+    let state = context.state.clone();
+    if !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
+        let project = context.project.clone();
         let state = state.clone();
         utopia_async::spawn(async move {
             let Ok(db) = state.databases.platform(Databases::unchecked()) else { return };
@@ -41,15 +41,15 @@ pub(super) async fn track_access(ctx: &mut Context) {
                 .await;
         });
     }
-    let Some(user) = &ctx.user else { return };
-    if ctx.target_user.is_some() || user.accessed_at.map(|a| a >= threshold).unwrap_or(false) {
+    let Some(user) = &context.user else { return };
+    if context.target_user.is_some() || user.accessed_at.map(|a| a >= threshold).unwrap_or(false) {
         return;
     }
     let user_id = user.id.clone();
     let user_seq = user.sequence;
-    let (db, lock_key) = if !ctx.project.is_console() && ctx.mode != Mode::Admin {
-        match state.databases.project(&ctx.project, Databases::unchecked()) {
-            Ok(db) => (db, format!("lock:project:{}:users:{}:accessedAt", ctx.project.sequence, user_seq)),
+    let (db, lock_key) = if !context.project.is_console() && context.mode != Mode::Admin {
+        match state.databases.project(&context.project, Databases::unchecked()) {
+            Ok(db) => (db, format!("lock:project:{}:users:{}:accessedAt", context.project.sequence, user_seq)),
             Err(_) => return,
         }
     } else {
@@ -73,7 +73,7 @@ pub(super) async fn track_access(ctx: &mut Context) {
             }
         })
         .await;
-    if let Some(user) = ctx.user.as_mut() {
+    if let Some(user) = context.user.as_mut() {
         user.accessed_at = Some(now);
     }
 }

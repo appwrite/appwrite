@@ -13,8 +13,8 @@ pub use probe::probe;
 /// The Health module.
 pub struct Health;
 
-async fn version(ctx: &mut Context) -> Result<Response> {
-    Ok(ctx.ok(&serde_json::json!({ "version": appwrite_core::VERSION })))
+async fn version(context: &mut Context) -> Result<Response> {
+    Ok(context.ok(&serde_json::json!({ "version": appwrite_core::VERSION })))
 }
 
 impl Module for Health {

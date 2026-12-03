@@ -78,8 +78,8 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
 /// what it uses: one that changes the user purges it anyway, so the whole
 /// document would be read and cached for nothing. (The document read is
 /// cached apart from the whole one: its filters are part of the cache key.)
-pub async fn user_or_404(ctx: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn user_or_404(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(keep);
     let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
@@ -125,8 +125,8 @@ pub async fn resolve_cursor(db: &Database, collection: &str, queries: &mut [Quer
 
 /// JSON of the `user` model as the latest format renders it (an event
 /// payload, which PHP takes before the response's format filters).
-pub fn user_payload(ctx: &Context, user: &User) -> Bytes {
-    Bytes::from(appwrite_core::response::current(&UserModel { user, render: ctx.render() }))
+pub fn user_payload(context: &Context, user: &User) -> Bytes {
+    Bytes::from(appwrite_core::response::current(&UserModel { user, render: context.render() }))
 }
 
 /// `updateDocument('users', $id, $updates)`: the user as stored, decoded
@@ -134,8 +134,8 @@ pub fn user_payload(ctx: &Context, user: &User) -> Bytes {
 /// action reads from it). The update runs none ([`user_or_404`]): it would
 /// run them on its locked read of the user too. The kept ones run once on
 /// its result, as its decode would.
-pub async fn update_user(ctx: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn update_user(context: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(&[]);
     let mut updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", id, updates)).await?;
     if updated.is_empty() {
@@ -152,8 +152,8 @@ pub async fn update_user(ctx: &mut Context, id: &str, updates: Document, keep: &
 /// user's recovery tokens are deleted and the update made in one
 /// transaction, so no recovery lands between the two
 /// (`User::deleteRecoveryTokens`).
-pub async fn update_password(ctx: &mut Context, user: &User, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn update_password(context: &mut Context, user: &User, updates: Document, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(&[]);
     let id = user.id.clone();
     let sequence = user.sequence.to_string();
@@ -243,27 +243,27 @@ impl Metadata {
 }
 
 /// Email policy gates (`disposable`, `canonical`, `free`, `corporate`).
-pub fn check_email_policy(ctx: &Context, meta: &Metadata) -> Result<()> {
-    let project = &ctx.project;
-    if ctx.plan_allows("supportsDisposableEmailValidation")
+pub fn check_email_policy(context: &Context, meta: &Metadata) -> Result<()> {
+    let project = &context.project;
+    if context.plan_allows("supportsDisposableEmailValidation")
         && project.auth_bool("disposableEmails", false)
         && meta.is_disposable == Some(true)
     {
         return Err(Error::new(ErrorType::UserEmailDisposable));
     }
-    if ctx.plan_allows("supportsCanonicalEmailValidation")
+    if context.plan_allows("supportsCanonicalEmailValidation")
         && project.auth_bool("canonicalEmails", false)
         && !meta.is_canonical.unwrap_or(true)
     {
         return Err(Error::new(ErrorType::UserEmailNotCanonical));
     }
-    if ctx.plan_allows("supportsFreeEmailValidation")
+    if context.plan_allows("supportsFreeEmailValidation")
         && project.auth_bool("freeEmails", false)
         && meta.is_free == Some(true)
     {
         return Err(Error::new(ErrorType::UserEmailFree));
     }
-    if ctx.plan_allows("supportsCorporateEmailValidation")
+    if context.plan_allows("supportsCorporateEmailValidation")
         && project.auth_bool("corporateEmails", false)
         && !meta.is_corporate.unwrap_or(true)
     {
@@ -335,10 +335,10 @@ pub struct NewUser {
 }
 
 /// `Users\Base::createUser`.
-pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> {
+    let db = context.db()?;
     let name = input.name.unwrap_or_default();
-    let history_limit = ctx.project.auth_int("passwordHistory", 0);
+    let history_limit = context.project.auth_int("passwordHistory", 0);
     let email = input.email.filter(|e| !e.is_empty()).map(|e| e.to_lowercase());
 
     if let Some(email) = &email
@@ -349,7 +349,7 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
 
     let user_id = id_or_unique(input.user_id);
 
-    if ctx.project.auth_bool("personalDataCheck", false)
+    if context.project.auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             input.password.as_deref(),
             &user_id,
@@ -359,7 +359,7 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
             true,
             // Hashed imports cannot be checked against the deny list.
             &if input.hash.name() == "plaintext" {
-                ctx.project.auth_strings("personalDataDenyList")
+                context.project.auth_strings("personalDataDenyList")
             } else {
                 Vec::new()
             },
@@ -369,13 +369,13 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
     }
 
     let meta = Metadata::of(email.as_deref());
-    check_email_policy(ctx, &meta)?;
+    check_email_policy(context, &meta)?;
 
     let plaintext = input.hash.name() == "plaintext";
     let password = input.password.filter(|p| !p.is_empty());
     let (hashed, hash) = match &password {
         Some(p) if plaintext => {
-            ctx.state.hooks.password_validator(ctx, p, None).await?;
+            context.state.hooks.password_validator(context, p, None).await?;
             (Some(hash_password(p.clone()).await?), proof())
         }
         Some(p) => (Some(p.clone()), input.hash),

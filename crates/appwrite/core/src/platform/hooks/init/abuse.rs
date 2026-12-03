@@ -11,8 +11,8 @@ use utopia_database::datetime::Timestamp;
 use crate::Result;
 use crate::auth::roles;
 use crate::error::{Error, ErrorType};
-use crate::platform::Limit;
 use crate::platform::context::Context;
+use crate::platform::{Limit, Part};
 
 /// `APP_LIMIT_UPLOAD_CHUNK_SIZE`.
 const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
@@ -30,18 +30,19 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// A failure limit's hit is reserved here, and given back by the shutdown
 /// hook when the request succeeds; a refused request gives back the hits
 /// it reserved, since being refused is not a failed attempt.
-pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
-    let limits: &'static [Limit] = ctx.route.labels.abuse;
-    let trusted = roles::is_key(&ctx.roles) || roles::is_privileged(&ctx.roles);
-    let multiplier = if ctx.state.config.abuse_increased_projects.contains(&ctx.project.id) { 100 } else { 1 };
-    ctx.abuse_params = if limits.is_empty() { Vec::new() } else { values(ctx) };
+pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
+    let limits: &'static [Limit] = context.route.labels.abuse;
+    let trusted = roles::is_key(&context.roles) || roles::is_privileged(&context.roles);
+    let multiplier = if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
+    context.abuse_params = if limits.is_empty() { Vec::new() } else { values(context) };
     let now = Timestamp::now().unix();
     let mut closest: Option<i64> = None;
     let mut reserved: Vec<&Limit> = Vec::new();
     for limit in limits {
-        let check = ctx.state.config.abuse && limit.counts(trusted) && !ctx.state.is_shadow();
-        let key = limit.key(&ctx.abuse_params);
-        let verdict = verdict(ctx.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, check, now).await;
+        let check = context.state.config.abuse && limit.counts(trusted) && !context.state.is_shadow();
+        let key = limit.key(&context.abuse_params);
+        let verdict =
+            verdict(context.state.abuse.as_ref(), key, limit.limit * multiplier, limit.seconds, check, now).await;
         // A limiter outage fails open.
         let verdict = match verdict {
             Ok(verdict) => verdict,
@@ -52,13 +53,13 @@ pub(in crate::platform) async fn abuse(ctx: &mut Context) -> Result<()> {
         };
         if verdict.limit != 0 && closest.is_none_or(|c| verdict.remaining < c) {
             closest = Some(verdict.remaining);
-            ctx.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
-            ctx.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
-            ctx.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
+            context.response_headers.push(("x-ratelimit-limit", verdict.limit.to_string()));
+            context.response_headers.push(("x-ratelimit-remaining", verdict.remaining.to_string()));
+            context.response_headers.push(("x-ratelimit-reset", verdict.reset.to_string()));
         }
         if check && verdict.limited {
             for hit in reserved {
-                release(ctx, hit, now).await;
+                release(context, hit, now).await;
             }
             return Err(Error::new(ErrorType::GeneralRateLimitExceeded));
         }
@@ -107,34 +108,35 @@ pub(in crate::platform) async fn release_limit(
     }
 }
 
-async fn release(ctx: &Context, limit: &Limit, now: i64) {
-    release_limit(ctx.state.abuse.as_ref(), limit, &ctx.abuse_params, now).await;
+async fn release(context: &Context, limit: &Limit, now: i64) {
+    release_limit(context.state.abuse.as_ref(), limit, &context.abuse_params, now).await;
 }
 
 /// `Limit::values()`: every part a limit can be kept per, for this request:
 /// the project, the user, the client and the request's and the route's
 /// non-empty parameters (`param.<name>`).
-fn values(ctx: &Context) -> Vec<(String, String)> {
+fn values(context: &Context) -> Vec<(String, String)> {
     // `getContentRangeChunk(APP_LIMIT_UPLOAD_CHUNK_SIZE)`: the chunk the
     // range starts in, keyed on the server's chunk size (a size bound that
     // saturates is no valid range).
-    let chunk = match ctx.request.content_range() {
+    let chunk = match context.request.content_range() {
         Some(r) if r.size.is_none_or(|size| size < i64::MAX) => r.start / UPLOAD_CHUNK_SIZE,
         _ => 0,
     };
     let mut values = vec![
-        ("projectId".to_owned(), ctx.project.id.clone()),
-        ("userId".to_owned(), ctx.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
-        ("userAgent".to_owned(), ctx.request.header_or_empty("user-agent").to_owned()),
-        ("ip".to_owned(), ctx.ip.clone()),
-        ("url".to_owned(), ctx.route.path.to_owned()),
-        ("method".to_owned(), ctx.request.method().to_string()),
-        ("chunkId".to_owned(), chunk.to_string()),
+        (Part::ProjectId.to_string(), context.project.id.clone()),
+        (Part::UserId.to_string(), context.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
+        (Part::UserAgent.to_string(), context.request.header_or_empty("user-agent").to_owned()),
+        (Part::Ip.to_string(), context.ip.clone()),
+        (Part::Url.to_string(), context.route.path.to_owned()),
+        (Part::Method.to_string(), context.request.method().to_string()),
+        (Part::ChunkId.to_string(), chunk.to_string()),
     ];
     // `array_merge($request->getParams(), $pathParams)`: path params are not
     // part of the request input, and the query must not override them.
-    let request = ctx.request.params().iter().filter(|(name, _)| !ctx.path_params.iter().any(|(k, _)| k == *name));
-    let path = ctx.path_params.iter().map(|(k, v)| (k, v));
+    let request =
+        context.request.params().iter().filter(|(name, _)| !context.path_params.iter().any(|(k, _)| k == *name));
+    let path = context.path_params.iter().map(|(k, v)| (k, v));
     for (name, value) in request.chain(path) {
         if php_std::value::empty(value) {
             continue;
@@ -177,5 +179,18 @@ mod tests {
         let peeked = verdict(None, "k".to_owned(), 2, 60, false, now).await.unwrap();
         assert!(!peeked.limited);
         assert_eq!((peeked.limit, peeked.remaining), (2, 1), "the count stays at zero");
+    }
+
+    /// The key PHP's `Limit::key()` builds, so both count in the same entry.
+    #[test]
+    fn the_key_names_each_part_as_php_does() {
+        let limit = Limit::failures(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600);
+        let values = [
+            ("projectId".to_owned(), "p1".to_owned()),
+            ("url".to_owned(), "/v1/account/sessions/email".to_owned()),
+            ("param.email".to_owned(), "a@b.c".to_owned()),
+        ];
+        assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
+        assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
     }
 }

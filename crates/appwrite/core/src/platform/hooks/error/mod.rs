@@ -17,11 +17,11 @@ use crate::platform::context::Context;
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
-pub(in crate::platform) fn error(ctx: &Context, error: Error) -> Response {
-    let state = &ctx.state;
+pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
+    let state = &context.state;
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`.
-    if ctx.route.labels.error_page && ctx.request.header_or_empty("x-sdk-name").is_empty() {
+    if context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty() {
         if error.status() >= 500 {
             tracing::error!(error = %error, location = %error.location, "request failed");
         }
@@ -32,7 +32,7 @@ pub(in crate::platform) fn error(ctx: &Context, error: Error) -> Response {
             format!("{}://{host}", state.config.link_scheme)
         };
         let html = page::render(
-            &ctx.project.name,
+            &context.project.name,
             error.public_message(),
             error.kind.name(),
             error.status(),

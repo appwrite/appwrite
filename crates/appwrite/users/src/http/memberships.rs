@@ -16,17 +16,17 @@ use appwrite_core::validators::uid;
 use crate::base;
 
 /// `GET /v1/users/:userId/memberships`.
-pub async fn list(ctx: &mut Context) -> Result<Response> {
-    let user_id = ctx.required_str("userId", &uid())?;
-    let mut queries = ctx.queries(&collections::MEMBERSHIPS)?;
-    let search = ctx.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
-    let include_total = ctx.optional_bool("total", true)?;
-    let user = base::user_or_404(ctx, &user_id, &[]).await?;
+pub async fn list(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &uid())?;
+    let mut queries = context.queries(&collections::MEMBERSHIPS)?;
+    let search = context.optional_str("search", "", &Text::new(256))?.unwrap_or_default();
+    let include_total = context.optional_bool("total", true)?;
+    let user = base::user_or_404(context, &user_id, &[]).await?;
     if !search.is_empty() {
         queries.push(Query::search("search", &search));
     }
     queries.push(Query::equal("userInternalId", [user.sequence.to_string()]));
-    let db = ctx.db()?;
+    let db = context.db()?;
     base::resolve_cursor(&db, "memberships", &mut queries, "Membership").await?;
     let filters = Query::group_by_type(&queries)?.filters;
     let memberships: Vec<Membership> = documents::all(&db.find("memberships", queries, PermissionType::Read).await?);
@@ -36,13 +36,13 @@ pub async fn list(ctx: &mut Context) -> Result<Response> {
     let team_names = team_names(&db, &team_ids).await?;
     let user_name = user.name.clone().unwrap_or_default();
     let user_email = user.email.clone().unwrap_or_default();
-    let render = ctx.render();
+    let render = context.render();
     let models: Vec<MembershipModel<'_>> = memberships
         .iter()
         .zip(team_names.iter())
         .map(|(m, team_name)| MembershipModel::new(m, &user_name, &user_email, team_name, render))
         .collect();
-    Ok(ctx.ok(&MembershipListModel { total, memberships: models }))
+    Ok(context.ok(&MembershipListModel { total, memberships: models }))
 }
 
 /// The name of each team in `team_ids`, in the same order: empty for a team
