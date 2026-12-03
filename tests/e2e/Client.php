@@ -114,7 +114,42 @@ class Client
 
         $responseBody = curl_exec($ch);
 
-        return $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        $this->record($method, $path, $headers, $params, $response);
+
+        return $response;
+    }
+
+    /**
+     * Append the request and its response to `_APP_E2E_RECORD`'s directory, one JSON line per
+     * request in a file per process, for comparing two runs of a suite (PHP and Rust serving it).
+     */
+    private function record(string $method, string $path, array $headers, mixed $params, array $response): void
+    {
+        $directory = \getenv('_APP_E2E_RECORD');
+        if ($directory === false || $directory === '') {
+            return;
+        }
+
+        $test = '';
+        foreach (\debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (\str_starts_with($frame['function'] ?? '', 'test') && isset($frame['class'])) {
+                $test = (isset($frame['object']) ? $frame['object']::class : $frame['class']) . '::' . $frame['function'];
+            }
+        }
+
+        $line = \json_encode([
+            'test' => $test,
+            'method' => $method,
+            'path' => $path,
+            'headers' => \array_change_key_case($headers, CASE_LOWER),
+            'params' => $params,
+            'status' => $response['headers']['status-code'] ?? 0,
+            'responseHeaders' => $response['headers'],
+            'body' => $response['body'],
+        ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        \file_put_contents($directory . '/' . \getmypid() . '.jsonl', $line . "\n", FILE_APPEND | LOCK_EX);
     }
 
     /**
@@ -149,6 +184,7 @@ class Client
             curl_multi_remove_handle($multi, $ch);
             [$method, $path, , $params] = $requests[$index];
             $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], curl_multi_getcontent($ch));
+            $this->record($method, $path, $requests[$index][2], $params, $responses[$index]);
         }
         curl_multi_close($multi);
 
