@@ -114,17 +114,22 @@ class Client
 
         $responseBody = curl_exec($ch);
 
-        $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        try {
+            $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        } catch (\Throwable $error) {
+            $this->record($method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
+            throw $error;
+        }
         $this->record($method, $path, $headers, $params, $response);
 
         return $response;
     }
 
     /**
-     * Append the request and its response to `_APP_E2E_RECORD`'s directory, one JSON line per
+     * Append the request and its response, or the error that kept it from being read, to `_APP_E2E_RECORD`'s directory, one JSON line per
      * request in a file per process, for comparing two runs of a suite (PHP and Rust serving it).
      */
-    private function record(string $method, string $path, array $headers, mixed $params, array $response): void
+    private function record(string $method, string $path, array $headers, mixed $params, array $response, string $error = ''): void
     {
         $directory = \getenv('_APP_E2E_RECORD');
         if ($directory === false || $directory === '') {
@@ -142,11 +147,12 @@ class Client
             'test' => $test,
             'method' => $method,
             'path' => $path,
-            'headers' => \array_change_key_case($headers, CASE_LOWER),
+            'headers' => \array_change_key_case(\array_merge($this->headers, $headers), CASE_LOWER),
             'params' => $params,
             'status' => $response['headers']['status-code'] ?? 0,
             'responseHeaders' => $response['headers'],
             'body' => $response['body'],
+            'error' => $error,
         ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
 
         \file_put_contents($directory . '/' . \getmypid() . '.jsonl', $line . "\n", FILE_APPEND | LOCK_EX);
@@ -183,7 +189,13 @@ class Client
         foreach ($handles as $index => $ch) {
             curl_multi_remove_handle($multi, $ch);
             [$method, $path, , $params] = $requests[$index];
-            $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], curl_multi_getcontent($ch));
+            $body = curl_multi_getcontent($ch);
+            try {
+                $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], $body);
+            } catch (\Throwable $error) {
+                $this->record($method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
+                throw $error;
+            }
             $this->record($method, $path, $requests[$index][2], $params, $responses[$index]);
         }
         curl_multi_close($multi);
