@@ -5397,7 +5397,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews/billing",
     "title": "Credits and billing",
     "description": "Learn how Appwrite Reviews is billed in credits, how many credits each plan includes every month, and what extra credits cost.",
-    "excerpt": "Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its strength: 10 for Basic, 50 for Normal, and 500 for Expert. Answers to mentions are free. A review you request in a comment costs credits like any other review. Credits by plan Each plan includes credits every month: | Plan | Credits per month | Allowance | Past the allowance | |------|-------------------|-----------|--------------------| | Free | 100 | Shared by the organization's projects |…",
+    "excerpt": "Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its strength: 10 for Basic, 50 for Normal, and 500 for Expert. An answer to a question in a mention costs 1 credit. A review you request in a comment costs credits like any other review, and resolving or dismissing a finding by replying to it is free. Credits by plan Each plan includes credits every month: | Plan | Credits per month |…",
     "breadcrumbs": [
       "products",
       "Reviews",

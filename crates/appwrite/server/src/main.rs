@@ -45,10 +45,10 @@ fn serve() {
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
         .with_target(false)
+        .with_ansi(false)
         .init();
 
-    let workers =
-        appwrite_core::config::env_int("_APP_RUST_WORKERS", appwrite_core::config::cpus() as i64).max(1) as usize;
+    let workers = appwrite_core::config::env_int("_APP_CPU_NUM", appwrite_core::config::cpus() as i64).max(1) as usize;
     let runtime = utopia_async::Builder::multi_thread()
         .threads(workers)
         .blocking_threads((workers * 4).max(8))
@@ -71,6 +71,7 @@ fn serve() {
                 std::process::exit(1);
             }
         };
+        let telemetry = state.telemetry.clone();
         let platform = Platform::new(state).module(&appwrite_users::Users).module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
@@ -90,7 +91,9 @@ fn serve() {
             ..ServerOptions::default()
         };
         tracing::info!(workers, "appwrite rust api starting");
-        if let Err(e) = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await {
+        let served = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await;
+        telemetry.collect().await;
+        if let Err(e) = served {
             tracing::error!(error = %e, "server error");
             std::process::exit(1);
         }

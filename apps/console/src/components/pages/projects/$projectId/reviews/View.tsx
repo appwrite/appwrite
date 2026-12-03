@@ -339,7 +339,8 @@ export function View() {
     !reviewsLoading &&
     total === 0
 
-  // Every tab has a toolbar; the product intro before the first repository has none.
+  // Every tab but Integration has a toolbar; the product intro before the first
+  // repository has none.
   const hasToolbar = !firstRun
 
   return (
@@ -442,7 +443,10 @@ export function View() {
             chooseDisabledTooltip={writeTooltip}
           />
         ) : activeTab === 'integration' ? (
-          <Integration projectId={projectId} />
+          // The only tab with no toolbar, so it keeps its own gap under the tabs.
+          <div className="pt-4 sm:pt-6">
+            <Integration projectId={projectId} />
+          </div>
         ) : activeTab === 'performance' ? (
           <Performance projectId={projectId} filters={performanceFilters} />
         ) : activeTab === 'learnings' ? (

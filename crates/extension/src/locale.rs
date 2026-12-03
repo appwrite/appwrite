@@ -29,7 +29,11 @@ use utopia_locale::{DEFAULT_DYNAMIC_KEY, Error, Languages, Missing, Translations
 use crate::classes::engine::{
     self, Literal, MAY_BE_ARRAY, MAY_BE_NULL, MAY_BE_STRING, Property, array_arg, get, set, str_zval_arg, too_few,
 };
-use crate::classes::leaf::{self, Method, PUBLIC, set_str, stored, this};
+use crate::classes::leaf::{self, CLASS, Method, PUBLIC, set_str, stored, this};
+use crate::libraries::Library;
+
+/// `locale`: `Utopia\Locale\Locale`.
+pub const LIBRARY: Library = Library { name: "locale", startup: register, request_shutdown, ..Library::NONE };
 
 /// `MAY_BE_VOID`: a `void` return.
 const MAY_BE_VOID: u32 = 1 << 14;
@@ -118,14 +122,13 @@ thread_local! {
 }
 
 /// Forgets every language at the end of a request, as PHP resets static properties.
-pub extern "C" fn request_shutdown(_type: i32, _module_number: i32) -> i32 {
+pub fn request_shutdown() {
     STATE.with(|state| {
         state.exceptions.set(std::ptr::null());
         state.known.clear();
         state.arrays.clear();
         *state.languages.borrow_mut() = Languages::new();
     });
-    0
 }
 
 impl State {
@@ -624,14 +627,14 @@ const METHODS: &[Method] = &[
         handler: set_fallback,
         flags: PUBLIC,
         params: &[("name", MAY_BE_STRING, None)],
-        returns: 0,
+        returns: CLASS,
     },
     Method {
         name: "setDefault",
         handler: set_default,
         flags: PUBLIC,
         params: &[("name", MAY_BE_STRING, None)],
-        returns: 0,
+        returns: CLASS,
     },
     Method {
         name: "getText",

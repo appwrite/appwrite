@@ -28,5 +28,7 @@ utopia-validators = { workspace = true, features = ["object"] }
 http-body-util.workspace = true
 tower.workspace = true
 utopia-cache.workspace = true
-utopia-database = { workspace = true, features = ["pool", "sqlite"] }
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
+utopia-telemetry.workspace = true
+tracing-subscriber.workspace = true

@@ -57,8 +57,9 @@ async function mockApi(
       'debug:consoleProfile',
       JSON.stringify({ id: 'cloud' }),
     )
-    if (variant === 'signup') {
-      localStorage.setItem('debug:onboardingVariant', 'signup')
+    // The sign-up flow is the default; only the classic one is picked.
+    if (variant !== 'signup') {
+      localStorage.setItem('debug:onboardingVariant', variant)
     }
   }, options.variant ?? 'signup')
   await page.context().addCookies([
@@ -289,10 +290,13 @@ test('a new account goes through onboarding and lands in its first project', asy
   expect(api.claims).toEqual(['github'])
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 2: how they found Appwrite, with the prompt that surfaced it.
+  // Step 2: how they found Appwrite (required), with the prompt that
+  // surfaced it.
   await expect(
     page.getByRole('heading', { name: 'How did you first hear about us?' }),
   ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Skip' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page
     .getByRole('radio', { name: 'Coding agent (Claude Code, Cursor, Codex)' })
     .click()
@@ -301,12 +305,13 @@ test('a new account goes through onboarding and lands in its first project', asy
     .fill('best backend for a Next.js app with auth')
   await page.getByRole('button', { name: 'Continue' }).click()
 
-  // Step 3: role is required, what they build is optional.
+  // Step 3: both the role and what they build are required.
   await expect(
     page.getByRole('heading', { name: 'Who are you building for?' }),
   ).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('radio', { name: 'A startup' }).click()
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeDisabled()
   await page.getByRole('button', { name: 'Web app' }).click()
   await page.getByRole('button', { name: 'Continue' }).click()
 
@@ -358,7 +363,9 @@ test('a new account goes through onboarding and lands in its first project', asy
     .first()
     .click()
   await expect(page).toHaveURL(new RegExp(`/organizations/${ORGANIZATION_ID}$`))
-  await expect(page.getByText('My first project')).toBeVisible()
+  await expect(
+    page.getByRole('link', { name: 'Open My first project' }),
+  ).toBeVisible()
   await expect(
     page.getByRole('dialog', { name: 'Create your first project' }),
   ).toHaveCount(0)
@@ -413,7 +420,7 @@ test('an existing account is not sent through onboarding', async ({ page }) => {
   expect(api.onboarding()).toEqual({})
 })
 
-test('with the current onboarding picked, a new account stays on the console', async ({
+test('with the classic onboarding picked, a new account stays on the console', async ({
   page,
 }) => {
   const api = await mockApi(page, { createdAgoMs: 60_000, variant: 'current' })
@@ -513,4 +520,82 @@ test('the SDK path follows the SDK picked', async ({ page }) => {
   await expect(page.getByText('database = tables_db.create(')).toBeVisible()
   await expect(page.getByText('appwrite init project')).toHaveCount(0)
   await expect.poll(() => api.onboarding().sdk).toBe('python')
+})
+
+test('the first prompt is written for the platform picked in it', async ({
+  page,
+}) => {
+  await mockApi(page, { createdAgoMs: 60_000, resumeAt: 'connect' })
+  // Copy writes here; a real clipboard is not available headless.
+  await page.addInitScript(() => {
+    const copies: string[] = []
+    Object.defineProperty(window, '__copies', { value: copies })
+    navigator.clipboard.writeText = async (text: string) => {
+      copies.push(text)
+    }
+  })
+  const copyPrompt = async () => {
+    await page.getByRole('button', { name: 'Copy' }).last().click()
+    return page.evaluate(() => {
+      const copies = (window as unknown as { __copies: string[] }).__copies
+      return copies[copies.length - 1]
+    })
+  }
+  const pickPlatform = async (name: string) => {
+    await page.getByRole('button', { name: /^Platform/ }).click()
+    await page.getByRole('menuitem', { name }).click()
+    // The menu fades out; a click on the picker before it is gone closes it.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+  }
+
+  await page.goto('/onboarding?step=connect')
+  await page.getByRole('radio', { name: /With an AI agent/ }).click()
+
+  // TanStack Start by default, deployed on Appwrite Sites.
+  await expect(
+    page.getByRole('button', { name: 'Platform: TanStack Start' }),
+  ).toBeVisible()
+  let prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a team task board with TanStack Start in my Appwrite project',
+  )
+  expect(prompt).toContain(
+    'Deploy it on Appwrite Sites and send me the live URL.',
+  )
+
+  // A mobile framework runs in a simulator instead.
+  await pickPlatform('Flutter')
+  await expect(
+    page.getByRole('button', { name: 'Platform: Flutter' }),
+  ).toBeVisible()
+  prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a team task board for mobile with Flutter in my Appwrite project',
+  )
+  expect(prompt).toContain(
+    'Run it in a simulator and tell me how to open it on my phone.',
+  )
+  expect(prompt).not.toContain('Appwrite Sites')
+
+  // The pick stays with the next idea; a blog renders on the server.
+  await page.getByRole('tab', { name: 'Blog' }).click()
+  await pickPlatform('SvelteKit')
+  prompt = await copyPrompt()
+  expect(prompt).toContain('Build a blog with SvelteKit in my Appwrite project')
+  expect(prompt).toContain('with server-side rendering')
+
+  // "Other" asks for the framework in place, and leaves it to the agent
+  // until one is typed.
+  await pickPlatform('Other')
+  const field = page.getByRole('textbox', { name: 'Your framework' })
+  await expect(field).toBeFocused()
+  prompt = await copyPrompt()
+  expect(prompt).toContain(
+    'Build a blog with a framework of your choice in my Appwrite project',
+  )
+  await field.fill('Remix')
+  prompt = await copyPrompt()
+  expect(prompt).toContain('Build a blog with Remix in my Appwrite project')
+  await page.getByRole('tab', { name: 'Task board' }).click()
+  await expect(field).toHaveValue('Remix')
 })

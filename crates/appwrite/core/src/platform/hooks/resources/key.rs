@@ -11,12 +11,15 @@ use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 
 /// Decodes `X-Appwrite-Key` and requires the project, user or organization
-/// header its type names. Returns the sequence of the organization that owns
+/// header its type names. A key bound to the project an edition serves in
+/// place of the one `named` (see [`crate::platform::Hooks::project`]) was
+/// decoded against it, so it needs no header naming it. Returns the sequence of the organization that owns
 /// an organization key (empty for other keys).
 pub(in crate::platform) async fn resolve(
     ctx: &mut Context,
     platform_db: &Database,
     header_project: &str,
+    named: &str,
     key_header: &str,
 ) -> Result<String> {
     let state = ctx.state.clone();
@@ -45,7 +48,8 @@ pub(in crate::platform) async fn resolve(
         let Some(key) = ApiKey::decode(&ctx.project, key_header, &state.config.openssl_keys, &owners) else {
             return Ok(String::new());
         };
-        if !key.project_id.is_empty() && (header_project.is_empty() || header_project != key.project_id) {
+        let served = ctx.project.id != named && key.project_id == ctx.project.id;
+        if !key.project_id.is_empty() && !served && (header_project.is_empty() || header_project != key.project_id) {
             return Err(Error::new(ErrorType::ProjectIdMissing));
         }
         let user_header = ctx.request.header_or_empty("x-appwrite-user");

@@ -12,7 +12,8 @@ impl Job {
         }
         // `general.php` looks the IP up for every API request; here it runs
         // after the response, from the in-process cache when it can.
-        let country = match self.state.geo.country_code(&self.request.ip).await.as_str() {
+        let country = match self.geo.as_deref().unwrap_or(&self.state.geo).country_code(&self.request.ip).await.as_str()
+        {
             "--" => String::new(),
             code => code.to_lowercase(),
         };
@@ -68,7 +69,8 @@ impl Job {
         if !self.disabled_metrics.is_empty() {
             metrics.retain(|m| !self.disabled_metrics.iter().any(|p| m.key.ends_with(p.as_str())));
         }
-        let message = event::usage_message(self.project.trimmed_payload(), &metrics);
+        let mut message = event::usage_message(self.project.trimmed_payload(), &metrics);
+        self.state.hooks.usage(&self.project, &self.request.query, &mut message);
         self.publish(&self.state.config.queue_usage, &message).await;
     }
 }

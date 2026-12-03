@@ -42,7 +42,8 @@ use utopia_query::schema::{
 use super::ast::{failed, float, narrow, null, slots, wide};
 use super::exception;
 use super::tokenizer::class;
-use super::value::{Arr, Bool, Int, call, empty};
+use super::value::{Arr, call, empty};
+use crate::argument::{Bool, Int};
 use crate::emails::{construct, string};
 use crate::string::PhpString;
 

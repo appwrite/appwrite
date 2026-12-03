@@ -10,22 +10,25 @@ macro_rules! error_types {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum ErrorType {
             $( $variant, )*
+            /// A type an edition built on CE defines (Cloud's `project_paused`), as its PHP
+            /// extends `Appwrite\Extend\Exception` with types of its own.
+            Custom(&'static CustomType),
         }
 
         impl ErrorType {
             /// Wire `type` string.
             pub const fn name(self) -> &'static str {
-                match self { $( ErrorType::$variant => $name, )* }
+                match self { $( ErrorType::$variant => $name, )* ErrorType::Custom(t) => t.name }
             }
 
             /// Default HTTP status code.
             pub const fn code(self) -> u16 {
-                match self { $( ErrorType::$variant => $code, )* }
+                match self { $( ErrorType::$variant => $code, )* ErrorType::Custom(t) => t.code }
             }
 
             /// Default message.
             pub const fn description(self) -> &'static str {
-                match self { $( ErrorType::$variant => $description, )* }
+                match self { $( ErrorType::$variant => $description, )* ErrorType::Custom(t) => t.description }
             }
         }
     };
@@ -155,6 +158,15 @@ error_types! {
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
+/// An error type of an edition built on CE, as its `errors.php` entry: wire name, default HTTP
+/// code and description.
+#[derive(Debug, PartialEq, Eq)]
+pub struct CustomType {
+    pub name: &'static str,
+    pub code: u16,
+    pub description: &'static str,
+}
+
 /// Status codes that pass through to clients; everything else becomes 500.
 const PUBLIC_CODES: [u16; 16] = [400, 401, 402, 403, 404, 405, 408, 409, 410, 412, 416, 422, 429, 451, 501, 503];
 
@@ -269,5 +281,17 @@ mod tests {
         let e = Error::new(ErrorType::UserNotFound);
         assert_eq!(e.status(), 404);
         assert_eq!(e.kind.name(), "user_not_found");
+    }
+
+    #[test]
+    fn a_custom_type_carries_its_own_name_code_and_description() {
+        static PAUSED: CustomType =
+            CustomType { name: "project_paused", code: 403, description: "The project has been paused." };
+        let e = Error::new(ErrorType::Custom(&PAUSED));
+        assert_eq!(e.kind.name(), "project_paused");
+        assert_eq!(e.status(), 403);
+        assert_eq!(e.public_message(), "The project has been paused.");
+        assert_eq!(e.kind, ErrorType::Custom(&PAUSED));
+        assert_ne!(e.kind, ErrorType::ProjectNotFound);
     }
 }

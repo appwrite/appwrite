@@ -206,6 +206,11 @@ pub(in crate::platform) async fn auth(
     for r in &ctx.roles {
         ctx.authorization.add_role(r);
     }
+    // An OAuth2 token of the project's owner, in admin mode, acts as the console's owner does.
+    let oauth2_owner = ctx.key.as_ref().is_some_and(|k| k.kind == KeyType::OAuth2 && k.role == roles::OWNER);
+    if oauth2_owner && ctx.user.is_some() && !ctx.project.is_console() && ctx.mode == Mode::Admin {
+        authorization = false;
+    }
     if !authorization {
         ctx.authorization.set_status(false);
     }
@@ -248,7 +253,7 @@ pub(in crate::platform) async fn auth(
 
     // Scopes.
     if !ctx.route.scopes.iter().any(|s| ctx.scopes.iter().any(|x| x == s)) {
-        let label = roles::label(&role).unwrap_or("").to_lowercase();
+        let label = roles::label(&role).or_else(|| state.hooks.role_label(&role)).unwrap_or("").to_lowercase();
         let allowed = crate::json::to_string(&ctx.route.scopes);
         let email = actor_email.unwrap_or_else(|| "User".to_owned());
         return Err(Error::with_message(

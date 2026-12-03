@@ -27,6 +27,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 use tower::{Service, ServiceBuilder};
+use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
 pub use context::{Context, EventState, Mode, Store};
@@ -34,8 +35,10 @@ pub use hooks::resources::resource_token::ResourceToken;
 pub use state::{Backends, BootError, State};
 
 use crate::Result;
+use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::User;
+use crate::queue::Broker;
 
 /// Boxed future returned by actions.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -204,13 +207,56 @@ pub trait Module: Send + Sync {
     fn routes(&self) -> Vec<Route>;
 }
 
+/// Inputs available to an edition after project resolution and before authentication.
+/// A refusal here takes precedence over subsequent authentication and route checks.
+pub struct ProjectPhase<'a> {
+    pub request: &'a Request,
+    pub route: &'a Route,
+    pub region: &'a str,
+    /// Credentials for an edition's alternate geo resolver.
+    pub geo_secret: Option<&'a str>,
+    /// The geo resolver to use for this request once the project selects it.
+    pub geo: &'a mut Option<Arc<crate::geo::Geo>>,
+    pub platform_db: &'a Database,
+    pub extensions: &'a mut http::Extensions,
+    projects: &'a crate::database::project::ProjectStore,
+    project: &'a mut Arc<Project>,
+    found: &'a mut bool,
+}
+
+impl ProjectPhase<'_> {
+    /// The project to serve. Its edition-specific attributes are in [`Project::document`],
+    /// which is empty for both the console and an unknown project.
+    pub fn project(&self) -> &Project {
+        self.project
+    }
+
+    /// Whether the project to serve exists, including the console.
+    pub fn project_found(&self) -> bool {
+        *self.found
+    }
+
+    /// Resolve another project through the same platform store as the named project.
+    pub async fn lookup_project(&self, id: &str) -> Result<Option<Arc<Project>>> {
+        self.projects.get(self.platform_db, id).await
+    }
+
+    /// Serve this project for the rest of the request. Mode and key checks retain the named ID.
+    pub fn serve_project(&mut self, project: Arc<Project>) {
+        *self.project = project;
+        *self.found = true;
+    }
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
 /// request at most, so dynamic dispatch is negligible.
 pub trait Hooks: Send + Sync + 'static {
-    /// Plan flags for a project (`$plan`); `None` means no plan restrictions.
-    fn plan(&self, _project: &Project) -> Option<Map<String, Value>> {
+    /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
+    /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
+    /// CE's own hooks read it before [`Hooks::init`] runs.
+    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
         None
     }
 
@@ -224,10 +270,116 @@ pub trait Hooks: Send + Sync + 'static {
         Box::pin(async { Ok(()) })
     }
 
+    /// The attributes an edition's `session` model adds after CE's for this request, each
+    /// rendered as the session document holds it (`null` when unset). Cloud renders
+    /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
+    /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
+    fn session_attributes(&self, _ctx: &Context) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Runs once the request's project is resolved, before the mode, the user, the key and
+    /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
+    /// (Cloud's region and resource blocks), whose refusal wins over CE's.
+    /// It may serve another project in place of the one named with [`ProjectPhase::serve_project`] (Cloud's
+    /// environments): the user, the key and the action then act in it, while the mode and the
+    /// key's project check still compare the request against the project it named.
+    fn project<'a>(&'a self, _phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
+    /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
+    /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
+    fn credentials<'a>(&'a self, _ctx: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Whether the `user` resource reads the session cookie (CE always does).
+    fn session_cookie(&self, _ctx: &Context) -> bool {
+        true
+    }
+
+    /// Whether a bearer credential the edition resolved authenticates the request: any URL
+    /// passes the origin check, and an origin no platform allows reads the response without
+    /// credentials (Cloud's `originValidator` and `cors`).
+    fn bearer(&self, _ctx: &Context) -> bool {
+        false
+    }
+
+    /// The label of a role CE does not have (`roles.php`'s `label`), for the scope error.
+    fn role_label(&self, _role: &str) -> Option<&'static str> {
+        None
+    }
+
     /// Runs after authentication, before the action.
     fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
+
+    /// Runs on the request's project database when it is first opened, after CE's listeners:
+    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Not called for the console, whose database is the platform's.
+    fn database(&self, _ctx: &Context, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after a successful `api` request's shutdown work, in the same background task: the
+    /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
+    /// has no shutdown work.
+    fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    /// Edits a request's usage message before it is published: `message` is
+    /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
+    /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
+    fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
+    /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
+    /// broker. Shadow mode refuses every job before it reaches the broker returned here.
+    fn broker<'a>(
+        &'a self,
+        _config: &'a Config,
+    ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+/// A successful `api` request, as [`Hooks::shutdown`] sees it after the response.
+pub struct Finished {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    pub route: Arc<Route>,
+    /// The event an action set (`setEvent()`), over the route's; `None` when it has none or the
+    /// action reset it.
+    pub event: Option<String>,
+    /// The event's params (`$queueForEvents->getParam()`).
+    pub params: Vec<(String, String)>,
+    /// The request's authorization, shared by its databases.
+    pub authorization: Arc<Authorization>,
+}
+
+impl Finished {
+    /// An event param (`getParam()`).
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+/// Where [`Hooks::credentials`] runs, in PHP's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credential {
+    /// After CE's `mode`, before the `user` resource: a credential that raises the mode.
+    Mode,
+    /// At the end of the `user` resource, after the account key's user and before the
+    /// impersonation: the user a credential speaks for.
+    User,
+    /// Before CE's `apiKey`: a key set here replaces CE's decoding of `X-Appwrite-Key`.
+    Key,
+    /// After CE's `apiKey`, before the `auth` hook refuses a key header that resolved no key.
+    KeyResolved,
 }
 
 /// CE hooks (no-ops).
@@ -290,7 +442,7 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent),
+    /// hooks (scheduled with the size sent), metrics,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -304,8 +456,9 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state))
+            .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
+            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

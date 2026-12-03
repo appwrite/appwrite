@@ -83,7 +83,7 @@ pub(in crate::platform) async fn context(ctx: &mut Context) -> Result<()> {
     let privileged = roles::is_privileged(&roles);
     let preview = ctx.route.path == PREVIEW;
     // `$plan['imageTransformations'] === -1`.
-    let disabled = ctx.state.hooks.plan(&ctx.project).is_some_and(|plan| {
+    let disabled = ctx.state.hooks.plan(ctx).is_some_and(|plan| {
         plan.get("imageTransformations").and_then(Value::as_i64) == Some(-1)
             && plan.get("imageTransformations").is_some_and(Value::is_i64)
     }) && !privileged;

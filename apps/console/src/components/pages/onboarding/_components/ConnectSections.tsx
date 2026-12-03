@@ -36,8 +36,12 @@ import { useCreateApiKey } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
+  DEFAULT_ONBOARDING_PROMPT_PLATFORM,
   fillOnboardingPrompt,
+  getOnboardingPromptLaunch,
   ONBOARDING_FIRST_PROMPTS,
+  ONBOARDING_OTHER_PROMPT_PLATFORM,
+  ONBOARDING_PROMPT_PLATFORMS,
   pickOnboardingFirstPrompt,
 } from '@/lib/onboarding/connect'
 import {
@@ -50,6 +54,7 @@ import {
 } from '@/lib/onboarding/first-request'
 import { createSimulatedApiKeySecret } from '@/lib/onboarding/simulation'
 import { ONBOARDING_MONO_LABEL_CLASS } from './OnboardingShell'
+import { PromptPlatformPicker } from './PromptPlatformPicker'
 
 /** The project the connect step targets (real, simulated, or none yet). */
 export type OnboardingConnectProject = {
@@ -127,9 +132,12 @@ function McpStatus({ connected }: { connected: boolean }) {
   )
 }
 
+/** Marks where the framework goes, so the picker can take its place. */
+const PROMPT_FRAMEWORK_SLOT = '\u0001'
+
 /**
  * Agent path: MCP install per client (with a live connected status), and a
- * first prompt per app idea.
+ * first prompt per app idea, for the platform picked in its text.
  */
 export function AgentPath({
   project,
@@ -170,6 +178,41 @@ export function AgentPath({
     ONBOARDING_FIRST_PROMPTS.find((item) => item.id === promptId) ??
     ONBOARDING_FIRST_PROMPTS[0]!
   const projectName = project?.name ?? t('My first project')
+  const [platformId, setPlatformId] = useState<string>(
+    DEFAULT_ONBOARDING_PROMPT_PLATFORM,
+  )
+  const [otherFramework, setOtherFramework] = useState('')
+  const platform = ONBOARDING_PROMPT_PLATFORMS.find(
+    (item) => item.id === platformId,
+  )
+  const otherName = otherFramework.trim()
+  const promptTemplate = t(prompt.template)
+  const platformPhrase = t(
+    platform?.phrase ?? ONBOARDING_OTHER_PROMPT_PLATFORM.phrase,
+  )
+  const promptSentences = {
+    launch: t(getOnboardingPromptLaunch(prompt, platform?.kind ?? 'web')),
+    analytics: features.analytics ? t(prompt.analytics) : null,
+    videos: features.videos && prompt.videos ? t(prompt.videos) : null,
+  }
+  // What Copy puts on the clipboard: the framework by name, or the agent's
+  // pick when "Other" was left empty.
+  const promptText = fillOnboardingPrompt(promptTemplate, projectName, {
+    ...promptSentences,
+    platform:
+      platform || otherName
+        ? platformPhrase.replace('{framework}', platform?.label ?? otherName)
+        : t(ONBOARDING_OTHER_PROMPT_PLATFORM.unnamedPhrase),
+  })
+  // What it shows: the same text, with the picker where the framework goes.
+  const [promptBefore = '', promptAfter = ''] = fillOnboardingPrompt(
+    promptTemplate,
+    projectName,
+    {
+      ...promptSentences,
+      platform: platformPhrase.replace('{framework}', PROMPT_FRAMEWORK_SLOT),
+    },
+  ).split(PROMPT_FRAMEWORK_SLOT)
 
   const consentsQuery = useQuery({
     ...accountConsentsQueryOptions(),
@@ -253,10 +296,7 @@ export function AgentPath({
         )}
       >
         <ConnectCodeExample
-          code={fillOnboardingPrompt(t(prompt.template), projectName, {
-            analytics: features.analytics ? t(prompt.analytics) : null,
-            videos: features.videos && prompt.videos ? t(prompt.videos) : null,
-          })}
+          code={promptText}
           language="plaintext"
           tabs={ONBOARDING_FIRST_PROMPTS.map((item) => ({
             id: item.id,
@@ -269,7 +309,26 @@ export function AgentPath({
           }}
           selectorAriaLabel={t('Select an idea')}
           wrapLines
-        />
+        >
+          <p
+            className="whitespace-pre-wrap p-4 font-mono text-[12px] leading-[22px] [overflow-wrap:anywhere]"
+            style={{ color: 'var(--code-plain)' }}
+          >
+            {promptBefore}
+            <PromptPlatformPicker
+              value={platformId}
+              other={otherFramework}
+              onChange={(id) => {
+                setPlatformId(id)
+                track(ONBOARDING_EVENTS.promptPlatformSelected, {
+                  platform: id,
+                })
+              }}
+              onOtherChange={setOtherFramework}
+            />
+            {promptAfter}
+          </p>
+        </ConnectCodeExample>
       </Section>
     </div>
   )
@@ -441,7 +500,7 @@ export function SdkPath({
               <KeyRound className="h-4 w-4 shrink-0 text-muted-foreground" />
               <code
                 dir="ltr"
-                className="min-w-0 flex-1 truncate font-mono text-[13px] text-[var(--brand-cta)]"
+                className="min-w-0 flex-1 truncate font-mono text-[13px] text-foreground"
               >
                 {revealed ? secret : maskSecret(secret)}
               </code>

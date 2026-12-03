@@ -1,5 +1,5 @@
 name: Images
-description: Pull (or, on GitHub-hosted runners, load) the CI Appwrite image and the compose service images.
+description: Pull (or, on GitHub-hosted runners, load) the CI Appwrite image, the compose service images and the orchestrator's job sidecar image.
 
 inputs:
   username:
@@ -42,10 +42,20 @@ runs:
         fi
         pull=$!
 
+        pull_sidecar() {
+          local sidecar
+          sidecar=$(docker compose config --format json | jq -r '
+            .services.orchestrator // empty
+            | (.environment.JOB_SIDECAR_IMAGE // (.image | sub("/orchestrator:"; "/job-sidecar:")))
+          ')
+          [ -n "$sidecar" ] || return 0
+          docker pull --quiet "$sidecar"
+        }
+
         # Docker Hub registry timeouts are a common transient CI failure, so retry
         # the pull; `up` stays single-shot so genuine health failures still surface.
         for attempt in 1 2 3; do
-          if docker compose pull --quiet --ignore-buildable; then
+          if docker compose pull --quiet --ignore-buildable && pull_sidecar; then
             break
           elif [ "$attempt" -eq 3 ]; then
             echo "::error::docker compose pull failed after 3 attempts; aborting"
