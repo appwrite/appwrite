@@ -147,10 +147,7 @@ fn real_main(args: &[String]) -> Result<bool, String> {
     };
     let root = root()?;
     // A library not converted by design has no crate or cases to run.
-    if matches!(
-        command.as_str(),
-        "run" | "fuzz" | "record" | "coverage" | "check" | "ci" | "sync" | "bench" | "call"
-    ) {
+    if matches!(command.as_str(), "run" | "fuzz" | "record" | "coverage" | "check" | "ci" | "sync" | "bench" | "call") {
         for arg in cli.positional.iter().skip(1).take(if command == "call" { 1 } else { usize::MAX }) {
             let lib = arg.trim_start_matches('!').split('@').next().unwrap_or(arg);
             if let Some(reason) = spec::retired_reason(&root, lib) {
