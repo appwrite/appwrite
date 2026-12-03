@@ -10,14 +10,19 @@ use ext_php_rs::flags::DataType;
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendHashTable, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
-use php_std::value::{Number, numeric_bytes_ex};
 use utopia_dsn::Error;
 
 use std::cell::OnceCell;
 
+use crate::argument::Int;
 use crate::classes::leaf::FunctionHandler;
 use crate::classes::{engine, retarget};
+use crate::libraries::Library;
 use crate::string::{Bytes, PhpString, Shared};
+
+/// `dsn`: `Utopia\DSN\DSN`.
+pub const LIBRARY: Library =
+    Library { name: "dsn", classes: |module| module.class::<Dsn>(), retarget, ..Library::NONE };
 
 /// What PHP throws for a DSN `parse_url` cannot split. Rust reads the DSN as
 /// UTF-8, so a DSN of other bytes is refused with it too.
@@ -90,33 +95,6 @@ impl IntoZval for Param<'_> {
     }
 }
 
-/// A `?int` parameter of `DSN.php`: an int, a bool, a float (truncated, as
-/// PHP does with a deprecation) or a numeric string. Anything else is a
-/// `TypeError`; `null` is handled by the `Option` around it.
-pub struct PhpInt(i64);
-
-impl FromZval<'_> for PhpInt {
-    const TYPE: DataType = DataType::Long;
-
-    #[expect(clippy::cast_possible_truncation, reason = "PHP truncates a float argument to an int")]
-    fn from_zval(zval: &Zval) -> Option<Self> {
-        if let Some(long) = zval.long() {
-            return Some(Self(long));
-        }
-        if let Some(bool) = zval.bool() {
-            return Some(Self(i64::from(bool)));
-        }
-        let float = |f: f64| (f.is_finite() && f >= i64::MIN as f64 && f < i64::MAX as f64).then_some(Self(f as i64));
-        if let Some(double) = zval.double() {
-            return float(double);
-        }
-        match numeric_bytes_ex(zval.zend_str()?.as_bytes())?.0 {
-            Number::Int(int) => Some(Self(int)),
-            Number::Float(double) => float(double),
-        }
-    }
-}
-
 /// `from()`'s `array $params = []`: an array argument whose default is empty.
 pub struct Params<'a>(Option<&'a ZendHashTable>);
 
@@ -171,7 +149,7 @@ impl Dsn {
         host: PhpString<'_>,
         user: Option<PhpString<'_>>,
         password: Option<PhpString<'_>>,
-        port: Option<PhpInt>,
+        port: Option<Int>,
         path: PhpString<'_>,
         params: Params<'_>,
     ) -> PhpResult<Self> {

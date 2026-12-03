@@ -26,6 +26,10 @@ use crate::classes::engine::{
     initialize, set, str_zval_arg, too_few,
 };
 use crate::classes::leaf::{self, CLASS, Method, PRIVATE, PUBLIC, stored, this};
+use crate::libraries::Library;
+
+/// `user-agent`: `Utopia\UserAgent\UserAgent`.
+pub const LIBRARY: Library = Library { name: "user-agent", startup: register, request_shutdown, ..Library::NONE };
 
 /// A public static method.
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);

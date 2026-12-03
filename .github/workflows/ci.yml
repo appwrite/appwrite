@@ -637,7 +637,8 @@ jobs:
 
       # The extension is built here, under kache, rather than by the Dockerfile: the release profile's
       # fat LTO and single codegen unit cost ~5 minutes on one core and change nothing the tests see.
-      # The published image (extension.yml) and Build keep them.
+      # The published image (extension.yml) and Build keep them. The extension must not pull in
+      # tokio: Rust I/O runs outside Swoole's hooks, and a runtime does not survive Swoole's fork.
       # utopia-queue's and worker-executions' ignored tests need a real JetStream server, and
       # utopia-queue's, utopia-lock's and utopia-abuse's a real Redis server.
       - name: Check crates and build the extension
@@ -659,6 +660,8 @@ jobs:
             rustup component add clippy rustfmt &&
             cargo fmt --all --check &&
             cargo clippy --workspace --all-targets --all-features --locked -- -D warnings &&
+            if cargo tree --locked -p utopia-extension -e normal --target all --prefix none --format "{p}" |
+              awk "{print \$1}" | grep -qxE "tokio|mio"; then echo "utopia-extension depends on tokio" >&2; false; fi &&
             cargo test --locked --workspace --exclude utopia-extension --all-features &&
             cargo test --locked -p utopia-queue -- --ignored &&
             cargo test --locked -p utopia-lock --test redis -- --ignored &&
