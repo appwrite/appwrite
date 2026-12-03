@@ -116,7 +116,7 @@ class Update extends Action
                 return $dbForProject->updateDocument('authenticators', $passkeyId, new Document([
                     'verified' => true,
                     'identifier' => $verified->identifier,
-                    'algorithm' => $verified->algorithm->value,
+                    'algorithm' => $verified->algorithm?->value,
                     'data' => [
                         'record' => $verified->record,
                     ],
