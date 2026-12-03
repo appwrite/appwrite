@@ -26,6 +26,7 @@ use super::leaf::{
     self, Method, PRIVATE, PUBLIC, VALUE, VALUE_MIXED, build, is_array, set_bool, set_built, set_literal, set_str,
     stored, this, type_string, value_arg,
 };
+use crate::panic::guarded;
 
 /// The descriptions the classes return as they are.
 static HOSTNAME_DESCRIPTION: Literal = Literal::new(utopia_validators::HOSTNAME_DESCRIPTION);
@@ -152,21 +153,27 @@ static HOSTNAME_ALLOW_LIST: Property = Property::new("allowList");
 const HOSTNAME_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: hostname_construct,
+        handler: guarded!(hostname_construct),
         flags: PUBLIC,
         params: &[("allowList", MAY_BE_ARRAY, Some("[]"))],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: hostname_description,
+        handler: guarded!(hostname_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: hostname_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(hostname_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn hostname_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -175,14 +182,14 @@ fn hostname_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, HOSTNAME_METHODS, tables, &[]);
 }
 
-extern "C" fn hostname_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn hostname_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(allow_list) = array_or_empty(ex, 0) else { return };
     if let Some(this) = this(ex) {
         set(stored(&HOSTNAME), this, &HOSTNAME_ALLOW_LIST, allow_list);
     }
 }
 
-extern "C" fn hostname_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn hostname_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &HOSTNAME_DESCRIPTION);
 }
 
@@ -224,7 +231,7 @@ fn hostname_valid(value: &Zval, list: impl FnOnce() -> Option<Zval>) -> Option<b
     hostname_listed(&list()?, value)
 }
 
-extern "C" fn hostname_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn hostname_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Hostname::isValid") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(valid) = hostname_valid(value, || get(stored(&HOSTNAME), this, &HOSTNAME_ALLOW_LIST)) {
@@ -243,7 +250,7 @@ static RESTRICTION_PREFIX_DENY_LIST: Literal = Literal::new("prefixDenyList");
 const DOMAIN_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: domain_construct,
+        handler: guarded!(domain_construct),
         flags: PUBLIC,
         params: &[
             ("restrictions", MAY_BE_ARRAY, Some("[]")),
@@ -254,7 +261,7 @@ const DOMAIN_METHODS: &[Method] = &[
     },
     Method {
         name: "createRestriction",
-        handler: domain_create_restriction,
+        handler: guarded!(domain_create_restriction),
         flags: PUBLIC_STATIC,
         params: &[
             ("hostname", MAY_BE_STRING, None),
@@ -263,10 +270,16 @@ const DOMAIN_METHODS: &[Method] = &[
         ],
         returns: MAY_BE_ARRAY,
     },
-    Method { name: "getDescription", handler: domain_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: domain_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(domain_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isValid", handler: guarded!(domain_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn domain_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -277,7 +290,7 @@ fn domain_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, DOMAIN_METHODS, tables, &[]);
 }
 
-extern "C" fn domain_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn domain_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(restrictions) = array_or_empty(ex, 0) else { return };
     let Some(hostnames) = bool_or(ex, 1, true) else { return };
     let Some(allow_empty) = bool_or(ex, 2, false) else { return };
@@ -289,7 +302,7 @@ extern "C" fn domain_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn domain_create_restriction(ex: &mut ExecuteData, retval: &mut Zval) {
+fn domain_create_restriction(ex: &mut ExecuteData, retval: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(hostname) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Domain::createRestriction", passed, 1, 3);
@@ -319,7 +332,7 @@ extern "C" fn domain_create_restriction(ex: &mut ExecuteData, retval: &mut Zval)
     retval.set_hashtable(restriction);
 }
 
-extern "C" fn domain_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn domain_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &DOMAIN_DESCRIPTION);
 }
 
@@ -411,7 +424,7 @@ fn domain_restriction(value: &[u8], restriction: &Zval) -> Option<bool> {
     Some(true)
 }
 
-extern "C" fn domain_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn domain_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Domain::isValid") else { return };
     let Some(this) = this(ex) else { return };
     let scope = stored(&DOMAIN);
@@ -455,15 +468,21 @@ static HOST_WHITELIST: Property = Property::new("whitelist");
 const HOST_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: host_construct,
+        handler: guarded!(host_construct),
         flags: PUBLIC,
         params: &[("whitelist", MAY_BE_ARRAY, None)],
         returns: 0,
     },
-    Method { name: "getDescription", handler: host_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: host_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(host_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isValid", handler: guarded!(host_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn host_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -472,7 +491,7 @@ fn host_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, HOST_METHODS, tables, &[]);
 }
 
-extern "C" fn host_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn host_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(whitelist) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Host::__construct", passed, 1, 1);
@@ -484,7 +503,7 @@ extern "C" fn host_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn host_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn host_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(whitelist) = get(stored(&HOST), this, &HOST_WHITELIST) else { return };
     // Built at its exact size when every host is a string, as most lists are.
@@ -498,7 +517,7 @@ extern "C" fn host_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn host_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn host_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Host::isValid") else { return };
     let Some(this) = this(ex) else { return };
     // `(new URL())->isValid($value)`: the defaults leave only `filter_var()`.
@@ -522,15 +541,21 @@ static IP_TYPE: Property = Property::new("type");
 const IP_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: ip_construct,
+        handler: guarded!(ip_construct),
         flags: PUBLIC,
         params: &[("type", MAY_BE_STRING, Some("self::ALL"))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: ip_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: ip_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(ip_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isValid", handler: guarded!(ip_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn ip_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -545,7 +570,7 @@ fn ip_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, IP_METHODS, tables, &["type"]);
 }
 
-extern "C" fn ip_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn ip_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let kind = match engine::arg(ex, 0) {
         Some(arg) => match str_zval_arg(ex, 1, arg) {
             Some(kind) => kind,
@@ -564,11 +589,11 @@ extern "C" fn ip_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn ip_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn ip_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &IP_DESCRIPTION);
 }
 
-extern "C" fn ip_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn ip_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\IP::isValid") else { return };
     let Some(this) = this(ex) else { return };
     let Some(kind) = get(stored(&IP), this, &IP_TYPE) else { return };
@@ -598,7 +623,7 @@ static URL_HTTPS_OR_LOOPBACK: Property = Property::new("httpsOrLoopback");
 const URL_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: url_construct,
+        handler: guarded!(url_construct),
         flags: PUBLIC,
         params: &[
             ("allowedSchemes", MAY_BE_ARRAY, Some("[]")),
@@ -609,17 +634,23 @@ const URL_METHODS: &[Method] = &[
         ],
         returns: 0,
     },
-    Method { name: "getDescription", handler: url_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: url_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(url_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isValid", handler: guarded!(url_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
     Method {
         name: "isPrivateUseSchemeURI",
-        handler: url_is_private_use_scheme,
+        handler: guarded!(url_is_private_use_scheme),
         flags: PRIVATE,
         params: VALUE,
         returns: MAY_BE_BOOL,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn url_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -632,7 +663,7 @@ fn url_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, URL_METHODS, tables, &[]);
 }
 
-extern "C" fn url_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn url_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(schemes) = array_or_empty(ex, 0) else { return };
     let Some(allow_empty) = bool_or(ex, 1, false) else { return };
     let Some(allow_fragments) = bool_or(ex, 2, true) else { return };
@@ -648,7 +679,7 @@ extern "C" fn url_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn url_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn url_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let scope = stored(&URL);
     let Some(transport) = get(scope, this, &URL_HTTPS_OR_LOOPBACK) else { return };
@@ -670,7 +701,7 @@ fn private_use_scheme(value: &Zval) -> bool {
     bytes(value).is_some_and(utopia_validators::private_use_scheme)
 }
 
-extern "C" fn url_is_private_use_scheme(ex: &mut ExecuteData, retval: &mut Zval) {
+fn url_is_private_use_scheme(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\URL::isPrivateUseSchemeURI") else { return };
     set_bool(retval, private_use_scheme(value));
 }
@@ -720,7 +751,7 @@ fn url_valid(scope: &ClassEntry, this: &mut ext_php_rs::types::ZendObject, value
     Some(true)
 }
 
-extern "C" fn url_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn url_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\URL::isValid") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(valid) = url_valid(stored(&URL), this, value) {
@@ -735,22 +766,34 @@ static PHONE_NORMALIZE: Property = Property::new("normalize");
 const PHONE_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: phone_construct,
+        handler: guarded!(phone_construct),
         flags: PUBLIC,
         params: &[("allowEmpty", MAY_BE_BOOL, Some("false")), ("normalize", MAY_BE_BOOL, Some("false"))],
         returns: 0,
     },
     Method {
         name: "normalize",
-        handler: phone_normalize,
+        handler: guarded!(phone_normalize),
         flags: PUBLIC_STATIC,
         params: &[("value", MAY_BE_STRING, None)],
         returns: MAY_BE_STRING,
     },
-    Method { name: "getDescription", handler: phone_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: phone_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(phone_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(phone_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn phone_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -760,7 +803,7 @@ fn phone_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, PHONE_METHODS, tables, &[]);
 }
 
-extern "C" fn phone_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn phone_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(allow_empty) = bool_or(ex, 0, false) else { return };
     let Some(normalize) = bool_or(ex, 1, false) else { return };
     if let Some(this) = this(ex) {
@@ -770,7 +813,7 @@ extern "C" fn phone_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn phone_normalize(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phone_normalize(ex: &mut ExecuteData, retval: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(value) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Phone::normalize", passed, 1, 1);
@@ -780,11 +823,11 @@ extern "C" fn phone_normalize(ex: &mut ExecuteData, retval: &mut Zval) {
     set_str(retval, &utopia_validators::phone_normalize(&value));
 }
 
-extern "C" fn phone_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn phone_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &PHONE_DESCRIPTION);
 }
 
-extern "C" fn phone_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phone_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Phone::isValid") else { return };
     let Some(number) = bytes(value).map(<[u8]>::to_vec) else {
         set_bool(retval, false);

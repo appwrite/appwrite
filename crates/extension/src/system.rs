@@ -38,6 +38,7 @@ use crate::classes::engine::{
 use crate::classes::leaf::{self, Method, set_bool};
 use crate::ffi::sapi_getenv;
 use crate::libraries::Library;
+use crate::panic::guarded;
 
 /// `system`: `Utopia\System\System`.
 pub const LIBRARY: Library = Library { name: "system", startup: register, ..Library::NONE };
@@ -56,72 +57,108 @@ const DIRECTORY: &[leaf::Param] = &[("directory", MAY_BE_STRING, None)];
 
 /// `System.php`'s public methods, in its order.
 const METHODS: &[Method] = &[
-    Method { name: "getOS", handler: get_os, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getArch", handler: get_arch, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getArchEnum", handler: get_arch_enum, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getHostname", handler: get_hostname, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "getCPUCores", handler: get_cpu_cores, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_LONG },
-    Method { name: "getCPU", handler: get_cpu, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_DOUBLE },
+    Method { name: "getOS", handler: guarded!(get_os), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "getArch", handler: guarded!(get_arch), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getArchEnum",
+        handler: guarded!(get_arch_enum),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "getHostname",
+        handler: guarded!(get_hostname),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method {
+        name: "getCPUCores",
+        handler: guarded!(get_cpu_cores),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_LONG,
+    },
+    Method { name: "getCPU", handler: guarded!(get_cpu), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_DOUBLE },
     Method {
         name: "getCPUUsage",
-        handler: get_cpu_usage,
+        handler: guarded!(get_cpu_usage),
         flags: PUBLIC_STATIC,
         params: DURATION,
         returns: MAY_BE_DOUBLE,
     },
     Method {
         name: "getMemoryTotal",
-        handler: get_memory_total,
+        handler: guarded!(get_memory_total),
         flags: PUBLIC_STATIC,
         params: &[],
         returns: MAY_BE_LONG,
     },
-    Method { name: "getMemory", handler: get_memory, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_LONG },
-    Method { name: "getMemoryFree", handler: get_memory_free, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_LONG },
+    Method {
+        name: "getMemory",
+        handler: guarded!(get_memory),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_LONG,
+    },
+    Method {
+        name: "getMemoryFree",
+        handler: guarded!(get_memory_free),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_LONG,
+    },
     Method {
         name: "getMemoryAvailable",
-        handler: get_memory_available,
+        handler: guarded!(get_memory_available),
         flags: PUBLIC_STATIC,
         params: &[],
         returns: MAY_BE_LONG,
     },
     Method {
         name: "getDiskTotal",
-        handler: get_disk_total,
+        handler: guarded!(get_disk_total),
         flags: PUBLIC_STATIC,
         params: DIRECTORY,
         returns: MAY_BE_LONG,
     },
     Method {
         name: "getDiskFree",
-        handler: get_disk_free,
+        handler: guarded!(get_disk_free),
         flags: PUBLIC_STATIC,
         params: DIRECTORY,
         returns: MAY_BE_LONG,
     },
-    Method { name: "getIOUsage", handler: get_io_usage, flags: PUBLIC_STATIC, params: DURATION, returns: MAY_BE_ARRAY },
+    Method {
+        name: "getIOUsage",
+        handler: guarded!(get_io_usage),
+        flags: PUBLIC_STATIC,
+        params: DURATION,
+        returns: MAY_BE_ARRAY,
+    },
     Method {
         name: "getNetworkUsage",
-        handler: get_network_usage,
+        handler: guarded!(get_network_usage),
         flags: PUBLIC_STATIC,
         params: DURATION,
         returns: MAY_BE_ARRAY,
     },
     Method {
         name: "getEnv",
-        handler: get_env,
+        handler: guarded!(get_env),
         flags: PUBLIC_STATIC,
         params: &[("name", MAY_BE_STRING, None), ("default", MAY_BE_STRING | MAY_BE_NULL, Some("null"))],
         returns: MAY_BE_STRING | MAY_BE_NULL,
     },
-    Method { name: "isArm64", handler: is_arm64, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "isArmV7", handler: is_armv7, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "isArmV8", handler: is_armv8, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "isX86", handler: is_x86, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "isPPC", handler: is_ppc, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "isArm64", handler: guarded!(is_arm64), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "isArmV7", handler: guarded!(is_armv7), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "isArmV8", handler: guarded!(is_armv8), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "isX86", handler: guarded!(is_x86), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "isPPC", handler: guarded!(is_ppc), flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_BOOL },
     Method {
         name: "isArch",
-        handler: is_arch,
+        handler: guarded!(is_arch),
         flags: PUBLIC_STATIC,
         params: &[("arch", MAY_BE_STRING, None)],
         returns: MAY_BE_BOOL,
@@ -425,50 +462,50 @@ fn composer_directory() -> Option<Vec<u8>> {
     None
 }
 
-extern "C" fn get_os(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_os(_: &mut ExecuteData, retval: &mut Zval) {
     set_string(retval, machine().os());
 }
 
-extern "C" fn get_arch(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_arch(_: &mut ExecuteData, retval: &mut Zval) {
     set_string(retval, machine().arch());
 }
 
-extern "C" fn get_hostname(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_hostname(_: &mut ExecuteData, retval: &mut Zval) {
     set_string(retval, machine().hostname());
 }
 
-extern "C" fn get_arch_enum(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_arch_enum(_: &mut ExecuteData, retval: &mut Zval) {
     answer(retval, machine().arch_enum(), |retval, arch| {
         retval.set_zend_string(ZendStr::new(arch.name().as_bytes(), false));
     });
 }
 
-extern "C" fn get_cpu_cores(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_cpu_cores(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.cpu_cores(), set_long);
 }
 
-extern "C" fn get_cpu(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_cpu(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.cpu(), set_double);
 }
 
-extern "C" fn get_memory_total(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_memory_total(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.memory_total(), set_long);
 }
 
-extern "C" fn get_memory(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_memory(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.memory(), set_long);
 }
 
-extern "C" fn get_memory_free(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_memory_free(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.memory_free(), set_long);
 }
 
-extern "C" fn get_memory_available(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_memory_available(_: &mut ExecuteData, retval: &mut Zval) {
     let system = machine();
     answer(retval, system.memory_available(), set_long);
 }
@@ -487,11 +524,11 @@ fn disk(ex: &mut ExecuteData, retval: &mut Zval, measure: fn(&System<PhpHost<'_>
     answer(retval, measure(&system), set_long);
 }
 
-extern "C" fn get_disk_total(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_disk_total(ex: &mut ExecuteData, retval: &mut Zval) {
     disk(ex, retval, |system| system.disk_total(""));
 }
 
-extern "C" fn get_disk_free(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_disk_free(ex: &mut ExecuteData, retval: &mut Zval) {
     disk(ex, retval, |system| system.disk_free(""));
 }
 
@@ -500,7 +537,7 @@ fn seconds(duration: i64) -> u64 {
     u64::try_from(duration).unwrap_or(0)
 }
 
-extern "C" fn get_cpu_usage(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_cpu_usage(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(duration) = duration(ex) else { return };
     let system = System::with_host(PhpHost::new(duration, b""));
     if let Some(result) = now(system.cpu_usage(seconds(duration))) {
@@ -508,7 +545,7 @@ extern "C" fn get_cpu_usage(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn get_io_usage(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_io_usage(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(duration) = duration(ex) else { return };
     let system = System::with_host(PhpHost::new(duration, b""));
     if let Some(result) = now(system.io_usage(seconds(duration))) {
@@ -518,7 +555,7 @@ extern "C" fn get_io_usage(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn get_network_usage(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_network_usage(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(duration) = duration(ex) else { return };
     let system = System::with_host(PhpHost::new(duration, b""));
     if let Some(result) = now(system.network_usage(seconds(duration))) {
@@ -529,7 +566,7 @@ extern "C" fn get_network_usage(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 /// `getEnv(string $name, ?string $default = null): ?string`: `getenv($name) ?: $default`.
-extern "C" fn get_env(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_env(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\System\\System::getEnv", 0, 1, 2);
         return;
@@ -586,27 +623,27 @@ fn set_default(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn is_arm64(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_arm64(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, machine().is_arm64());
 }
 
-extern "C" fn is_armv7(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_armv7(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, machine().is_armv7());
 }
 
-extern "C" fn is_armv8(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_armv8(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, machine().is_armv8());
 }
 
-extern "C" fn is_x86(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_x86(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, machine().is_x86());
 }
 
-extern "C" fn is_ppc(_: &mut ExecuteData, retval: &mut Zval) {
+fn is_ppc(_: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, machine().is_ppc());
 }
 
-extern "C" fn is_arch(ex: &mut ExecuteData, retval: &mut Zval) {
+fn is_arch(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\System\\System::isArch", 0, 1, 1);
         return;

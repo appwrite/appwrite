@@ -37,7 +37,6 @@ use ext_php_rs::types::{ZendHashTable, ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ce};
 use utopia_http::{Located, Router};
 
-use crate::balancer::guard_engine;
 use crate::classes::engine::{
     self, Callee, Key, MAY_BE_ARRAY, MAY_BE_BOOL, MAY_BE_NULL, MAY_BE_STRING, MethodCache, bool_arg,
     call_method_cached, has_exception, too_few,
@@ -45,6 +44,7 @@ use crate::classes::engine::{
 use crate::classes::leaf::{self, CLASS, Method, stored};
 use crate::ffi::{object_init_ex, zend_declare_typed_property, zend_std_get_static_property};
 use crate::libraries::Library;
+use crate::panic::guard_engine;
 
 /// `http-router`: `Utopia\Http\Router`.
 pub const LIBRARY: Library = Library { name: "http-router", startup: register, request_shutdown, ..Library::NONE };

@@ -16,7 +16,6 @@ use ext_php_rs::types::{ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use utopia_database::{Permission, PermissionType, Role, datetime, id};
 
-use crate::balancer::{guard, guard_engine};
 use crate::classes::engine::{
     self, Callee, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING, Property, too_few,
 };
@@ -26,6 +25,7 @@ use crate::ffi::{
     zend_declare_typed_property, zend_lookup_class_ex, zend_std_get_static_property, zend_throw_exception_object,
 };
 use crate::libraries::Library;
+use crate::panic::{guard, guard_engine, guarded};
 
 /// `database`: `Utopia\Database\Id`, `Role`, `Permission` and `DateTime`.
 pub const LIBRARY: Library = Library { name: "database", startup: register, request_shutdown, ..Library::NONE };
@@ -1080,7 +1080,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-extern "C" fn datetime_construct(_: &mut ExecuteData, _: &mut Zval) {}
+fn datetime_construct(_: &mut ExecuteData, _: &mut Zval) {}
 
 /// `now(): string`.
 extern "C" fn datetime_now(_: &mut ExecuteData, retval: &mut Zval) {
@@ -1413,7 +1413,7 @@ const PERMISSION_METHODS: &[Method] = &[
 const DATE_PARAM: &[leaf::Param] = &[("date", CLASS, None)];
 
 const DATETIME_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: datetime_construct, flags: PRIVATE, params: &[], returns: 0 },
+    Method { name: "__construct", handler: guarded!(datetime_construct), flags: PRIVATE, params: &[], returns: 0 },
     static_method("now", datetime_now, &[], MAY_BE_STRING),
     static_method("nowAfter", datetime_now_after, &[("previous", MAY_BE_STRING | MAY_BE_NULL, None)], MAY_BE_STRING),
     static_method("format", datetime_format, DATE_PARAM, MAY_BE_STRING),

@@ -22,6 +22,7 @@ use crate::classes::leaf::{
     self, Method, PUBLIC, VALUE, build, is_array, set_bool, set_literal, stored, this, type_string, value_arg,
 };
 use crate::libraries::Library;
+use crate::panic::guarded;
 
 /// `emails-validators`: `Utopia\Emails\Validator\*`, which extend `Utopia\Validator\Validator`.
 pub const LIBRARY: Library =
@@ -47,15 +48,21 @@ fn bytes(value: &Zval) -> Option<&[u8]> {
 const EMAIL_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: email_construct,
+        handler: guarded!(email_construct),
         flags: PUBLIC,
         params: &[("allowEmpty", MAY_BE_BOOL, Some("false"))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: email_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: email_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(email_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isValid", handler: guarded!(email_is_valid), flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn email_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -66,7 +73,7 @@ fn email_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
 }
 
 /// `__construct(bool $allowEmpty = false)`: `$this->allowEmpty = $allowEmpty`.
-extern "C" fn email_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn email_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let allow_empty = match engine::arg(ex, 0) {
         Some(arg) => match bool_arg(ex, 1, arg) {
             Some(allow_empty) => allow_empty,
@@ -81,11 +88,11 @@ extern "C" fn email_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn email_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn email_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &EMAIL_DESCRIPTION);
 }
 
-extern "C" fn email_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn email_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Emails\\Validator\\Email::isValid") else { return };
     let Some(subject) = bytes(value) else {
         set_bool(retval, false);
@@ -110,8 +117,14 @@ macro_rules! stateless {
                 returns: MAY_BE_STRING,
             },
             Method { name: "isValid", handler: $is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-            Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-            Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+            Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+            Method {
+                name: "getType",
+                handler: guarded!(type_string),
+                flags: PUBLIC,
+                params: &[],
+                returns: MAY_BE_STRING,
+            },
         ];
 
         extern "C" fn $description(_: &mut ExecuteData, retval: &mut Zval) {

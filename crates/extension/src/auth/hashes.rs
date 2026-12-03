@@ -24,6 +24,7 @@ use crate::classes::engine::{
 use crate::classes::leaf::{
     self, CLASS, Method, PRIVATE, PROTECTED, PUBLIC, set_bool, set_literal, set_str, stored, this,
 };
+use crate::panic::guarded;
 
 /// What each hash's `getName()` returns, and its constructor stores as the `type` option:
 /// interned, as PHP's literals are.
@@ -239,31 +240,31 @@ fn as_int(value: &Zval) -> Option<i64> {
 static ARGON2: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const ARGON2_METHODS: &[Method] = &[
-    constructor(argon2_construct),
-    hash_method(argon2_hash),
-    verify_method(password_verify),
+    constructor(guarded!(argon2_construct)),
+    hash_method(guarded!(argon2_hash)),
+    verify_method(guarded!(password_verify)),
     Method {
         name: "setMemoryCost",
-        handler: argon2_memory,
+        handler: guarded!(argon2_memory),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: STATIC,
     },
     Method {
         name: "setTimeCost",
-        handler: argon2_time,
+        handler: guarded!(argon2_time),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: STATIC,
     },
     Method {
         name: "setThreads",
-        handler: argon2_threads,
+        handler: guarded!(argon2_threads),
         flags: PUBLIC,
         params: &[("threads", MAY_BE_LONG, None)],
         returns: STATIC,
     },
-    name_method(argon2_name),
+    name_method(guarded!(argon2_name)),
 ];
 
 fn argon2_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -271,7 +272,7 @@ fn argon2_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, ARGON2_METHODS, tables, &[]);
 }
 
-extern "C" fn argon2_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn argon2_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let class = stored(&ARGON2);
     let Some(this) = this(ex) else { return };
     let _ = set_type(this, class, &ARGON2_NAME)
@@ -281,7 +282,7 @@ extern "C" fn argon2_construct(ex: &mut ExecuteData, _: &mut Zval) {
 }
 
 /// `password_hash($value, PASSWORD_ARGON2ID, $this->getOptions())`.
-extern "C" fn argon2_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn argon2_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\Argon2::hash", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     let Some(options) = options_of(this, stored(&ARGON2)) else { return };
@@ -309,7 +310,7 @@ extern "C" fn argon2_hash(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 /// `password_verify($value, $hash)`, `Argon2`'s and `Bcrypt`'s.
-extern "C" fn password_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn password_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hash::verify", 2, 2) else { return };
     set_bool(retval, super::native::password_verify(&args[0], &args[1]));
 }
@@ -323,33 +324,33 @@ fn int_setter(ex: &mut ExecuteData, retval: &mut Zval, function: &str, class: &C
     }
 }
 
-extern "C" fn argon2_memory(ex: &mut ExecuteData, retval: &mut Zval) {
+fn argon2_memory(ex: &mut ExecuteData, retval: &mut Zval) {
     int_setter(ex, retval, "Utopia\\Auth\\Hashes\\Argon2::setMemoryCost", stored(&ARGON2), &KEY_MEMORY_COST);
 }
-extern "C" fn argon2_time(ex: &mut ExecuteData, retval: &mut Zval) {
+fn argon2_time(ex: &mut ExecuteData, retval: &mut Zval) {
     int_setter(ex, retval, "Utopia\\Auth\\Hashes\\Argon2::setTimeCost", stored(&ARGON2), &KEY_TIME_COST);
 }
-extern "C" fn argon2_threads(ex: &mut ExecuteData, retval: &mut Zval) {
+fn argon2_threads(ex: &mut ExecuteData, retval: &mut Zval) {
     int_setter(ex, retval, "Utopia\\Auth\\Hashes\\Argon2::setThreads", stored(&ARGON2), &KEY_THREADS);
 }
-extern "C" fn argon2_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn argon2_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &ARGON2_NAME);
 }
 
 static BCRYPT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const BCRYPT_METHODS: &[Method] = &[
-    constructor(bcrypt_construct),
-    hash_method(bcrypt_hash),
-    verify_method(password_verify),
+    constructor(guarded!(bcrypt_construct)),
+    hash_method(guarded!(bcrypt_hash)),
+    verify_method(guarded!(password_verify)),
     Method {
         name: "setCost",
-        handler: bcrypt_cost,
+        handler: guarded!(bcrypt_cost),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: STATIC,
     },
-    name_method(bcrypt_name),
+    name_method(guarded!(bcrypt_name)),
 ];
 
 fn bcrypt_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -357,14 +358,14 @@ fn bcrypt_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, BCRYPT_METHODS, tables, &[]);
 }
 
-extern "C" fn bcrypt_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn bcrypt_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let class = stored(&BCRYPT);
     let Some(this) = this(ex) else { return };
     let _ = set_type(this, class, &BCRYPT_NAME).and_then(|()| set(this, class, &KEY_COST, long(8)));
 }
 
 /// `password_hash($value, PASSWORD_BCRYPT, $this->getOptions())`.
-extern "C" fn bcrypt_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn bcrypt_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\Bcrypt::hash", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     let Some(options) = options_of(this, stored(&BCRYPT)) else { return };
@@ -382,7 +383,7 @@ extern "C" fn bcrypt_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     set_str(retval, &super::native::crypt(&args[0], &setting));
 }
 
-extern "C" fn bcrypt_cost(ex: &mut ExecuteData, retval: &mut Zval) {
+fn bcrypt_cost(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(cost) = int(ex, "Utopia\\Auth\\Hashes\\Bcrypt::setCost") else { return };
     if !(4..=31).contains(&cost) {
         return fail("InvalidArgumentException", "Cost must be between 4 and 31");
@@ -392,20 +393,24 @@ extern "C" fn bcrypt_cost(ex: &mut ExecuteData, retval: &mut Zval) {
         return_this(ex, retval);
     }
 }
-extern "C" fn bcrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn bcrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &BCRYPT_NAME);
 }
 
 static MD5: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static PLAINTEXT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
-const MD5_METHODS: &[Method] =
-    &[constructor(md5_construct), hash_method(md5_hash), verify_method(md5_verify), name_method(md5_name)];
+const MD5_METHODS: &[Method] = &[
+    constructor(guarded!(md5_construct)),
+    hash_method(guarded!(md5_hash)),
+    verify_method(guarded!(md5_verify)),
+    name_method(guarded!(md5_name)),
+];
 const PLAINTEXT_METHODS: &[Method] = &[
-    constructor(plaintext_construct),
-    hash_method(plaintext_hash),
-    verify_method(plaintext_verify),
-    name_method(plaintext_name),
+    constructor(guarded!(plaintext_construct)),
+    hash_method(guarded!(plaintext_hash)),
+    verify_method(guarded!(plaintext_verify)),
+    name_method(guarded!(plaintext_name)),
 ];
 
 fn md5_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -424,37 +429,37 @@ fn plaintext_of(_: &mut ZendObject, value: &[u8]) -> Option<Vec<u8>> {
     Some(value.to_vec())
 }
 
-extern "C" fn md5_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn md5_construct(ex: &mut ExecuteData, _: &mut Zval) {
     if let Some(this) = this(ex) {
         let _ = set_type(this, stored(&MD5), &MD5_NAME);
     }
 }
-extern "C" fn md5_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn md5_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some([value]) = string_zvals::<1>(ex, "Utopia\\Auth\\Hashes\\MD5::hash") else { return };
     set_str(retval, &super::native::md5_hex(bytes(&value)));
 }
-extern "C" fn md5_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn md5_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     verify_by_hashing(ex, retval, "Utopia\\Auth\\Hashes\\MD5::verify", stored(&MD5), md5_of);
 }
-extern "C" fn md5_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn md5_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &MD5_NAME);
 }
 
-extern "C" fn plaintext_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn plaintext_construct(ex: &mut ExecuteData, _: &mut Zval) {
     if let Some(this) = this(ex) {
         let _ = set_type(this, stored(&PLAINTEXT), &PLAINTEXT_NAME);
     }
 }
-extern "C" fn plaintext_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn plaintext_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     // `return $value;`: the string passed, shared.
     if let Some([value]) = string_zvals::<1>(ex, "Utopia\\Auth\\Hashes\\Plaintext::hash") {
         *retval = value;
     }
 }
-extern "C" fn plaintext_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn plaintext_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     verify_by_hashing(ex, retval, "Utopia\\Auth\\Hashes\\Plaintext::verify", stored(&PLAINTEXT), plaintext_of);
 }
-extern "C" fn plaintext_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn plaintext_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &PLAINTEXT_NAME);
 }
 
@@ -474,17 +479,17 @@ const SHA_VERSIONS: [(&str, &str); 9] = [
 ];
 
 const SHA_METHODS: &[Method] = &[
-    constructor(sha_construct),
+    constructor(guarded!(sha_construct)),
     Method {
         name: "setVersion",
-        handler: sha_version,
+        handler: guarded!(sha_version),
         flags: PUBLIC,
         params: &[("version", MAY_BE_STRING, None)],
         returns: STATIC,
     },
-    hash_method(sha_hash),
-    verify_method(sha_verify),
-    name_method(sha_name),
+    hash_method(guarded!(sha_hash)),
+    verify_method(guarded!(sha_verify)),
+    name_method(guarded!(sha_name)),
 ];
 
 fn sha_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -497,13 +502,13 @@ fn sha_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, SHA_METHODS, tables, &[]);
 }
 
-extern "C" fn sha_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn sha_construct(ex: &mut ExecuteData, _: &mut Zval) {
     if let Some(this) = this(ex) {
         let _ = set(this, stored(&SHA), &KEY_VERSION, string(b"sha256"));
     }
 }
 
-extern "C" fn sha_version(ex: &mut ExecuteData, retval: &mut Zval) {
+fn sha_version(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\Sha::setVersion", 1, 1) else { return };
     if !SHA_VERSIONS.iter().any(|(_, value)| value.as_bytes() == args[0].as_slice()) {
         let versions: Vec<&str> = SHA_VERSIONS.iter().map(|(_, value)| *value).collect();
@@ -532,62 +537,62 @@ fn sha_of(this: &mut ZendObject, value: &[u8]) -> Option<Vec<u8>> {
     None
 }
 
-extern "C" fn sha_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn sha_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some([value]) = string_zvals::<1>(ex, "Utopia\\Auth\\Hashes\\Sha::hash") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(hashed) = sha_of(this, bytes(&value)) {
         set_str(retval, &hashed);
     }
 }
-extern "C" fn sha_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn sha_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     verify_by_hashing(ex, retval, "Utopia\\Auth\\Hashes\\Sha::verify", stored(&SHA), sha_of);
 }
-extern "C" fn sha_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn sha_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SHA_NAME);
 }
 
 static SCRYPT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const SCRYPT_METHODS: &[Method] = &[
-    constructor(scrypt_construct),
-    hash_method(scrypt_hash),
-    verify_method(scrypt_verify),
+    constructor(guarded!(scrypt_construct)),
+    hash_method(guarded!(scrypt_hash)),
+    verify_method(guarded!(scrypt_verify)),
     Method {
         name: "setCpuCost",
-        handler: scrypt_cpu,
+        handler: guarded!(scrypt_cpu),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: CLASS,
     },
     Method {
         name: "setMemoryCost",
-        handler: scrypt_memory,
+        handler: guarded!(scrypt_memory),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: STATIC,
     },
     Method {
         name: "setParallelCost",
-        handler: scrypt_parallel,
+        handler: guarded!(scrypt_parallel),
         flags: PUBLIC,
         params: &[("cost", MAY_BE_LONG, None)],
         returns: STATIC,
     },
     Method {
         name: "setLength",
-        handler: scrypt_length,
+        handler: guarded!(scrypt_length),
         flags: PUBLIC,
         params: &[("length", MAY_BE_LONG, None)],
         returns: STATIC,
     },
     Method {
         name: "setSalt",
-        handler: scrypt_salt,
+        handler: guarded!(scrypt_salt),
         flags: PUBLIC,
         params: &[("salt", MAY_BE_STRING, None)],
         returns: STATIC,
     },
-    name_method(scrypt_name),
+    name_method(guarded!(scrypt_name)),
 ];
 
 fn scrypt_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -596,7 +601,7 @@ fn scrypt_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, SCRYPT_METHODS, tables, &[("setCpuCost", "Utopia\\Auth\\Hashes\\Scrypt")]);
 }
 
-extern "C" fn scrypt_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn scrypt_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let class = stored(&SCRYPT);
     let Some(this) = this(ex) else { return };
     let salt = php_std::encoding::bin2hex(&utopia_auth::random_bytes(16));
@@ -648,14 +653,14 @@ fn scrypt_of(this: &mut ZendObject, value: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-extern "C" fn scrypt_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\Scrypt::hash", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(hashed) = scrypt_of(this, &args[0]) {
         set_str(retval, &hashed);
     }
 }
-extern "C" fn scrypt_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     verify_by_hashing(ex, retval, "Utopia\\Auth\\Hashes\\Scrypt::verify", stored(&SCRYPT), scrypt_of);
 }
 
@@ -679,7 +684,7 @@ fn scrypt_setter(
     }
 }
 
-extern "C" fn scrypt_cpu(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_cpu(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_setter(
         ex,
         retval,
@@ -689,7 +694,7 @@ extern "C" fn scrypt_cpu(ex: &mut ExecuteData, retval: &mut Zval) {
         "CPU cost must be > 1 and a power of 2",
     );
 }
-extern "C" fn scrypt_memory(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_memory(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_setter(
         ex,
         retval,
@@ -699,7 +704,7 @@ extern "C" fn scrypt_memory(ex: &mut ExecuteData, retval: &mut Zval) {
         "Memory cost must be >= 1",
     );
 }
-extern "C" fn scrypt_parallel(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_parallel(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_setter(
         ex,
         retval,
@@ -709,7 +714,7 @@ extern "C" fn scrypt_parallel(ex: &mut ExecuteData, retval: &mut Zval) {
         "Parallel cost must be >= 1",
     );
 }
-extern "C" fn scrypt_length(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_length(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_setter(
         ex,
         retval,
@@ -719,7 +724,7 @@ extern "C" fn scrypt_length(ex: &mut ExecuteData, retval: &mut Zval) {
         "Length must be >= 16 bytes",
     );
 }
-extern "C" fn scrypt_salt(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_salt(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\Scrypt::setSalt", 1, 1) else { return };
     if args[0].is_empty() || args[0] == b"0" {
         return fail("InvalidArgumentException", "Salt cannot be empty");
@@ -729,52 +734,52 @@ extern "C" fn scrypt_salt(ex: &mut ExecuteData, retval: &mut Zval) {
         return_this(ex, retval);
     }
 }
-extern "C" fn scrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SCRYPT_NAME);
 }
 
 static SCRYPT_MODIFIED: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const SCRYPT_MODIFIED_METHODS: &[Method] = &[
-    constructor(scrypt_modified_construct),
-    hash_method(scrypt_modified_hash),
-    verify_method(scrypt_modified_verify),
+    constructor(guarded!(scrypt_modified_construct)),
+    hash_method(guarded!(scrypt_modified_hash)),
+    verify_method(guarded!(scrypt_modified_verify)),
     Method {
         name: "generateDerivedKey",
-        handler: scrypt_modified_derive,
+        handler: guarded!(scrypt_modified_derive),
         flags: PRIVATE,
         params: VALUE,
         returns: MAY_BE_STRING,
     },
     Method {
         name: "hashKeys",
-        handler: scrypt_modified_keys,
+        handler: guarded!(scrypt_modified_keys),
         flags: PRIVATE,
         params: &[("signerKeyBytes", MAY_BE_STRING, None), ("derivedKeyBytes", MAY_BE_STRING, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "setSalt",
-        handler: scrypt_modified_salt,
+        handler: guarded!(scrypt_modified_salt),
         flags: PUBLIC,
         params: &[("salt", MAY_BE_STRING, None)],
         returns: STATIC,
     },
     Method {
         name: "setSaltSeparator",
-        handler: scrypt_modified_separator,
+        handler: guarded!(scrypt_modified_separator),
         flags: PUBLIC,
         params: &[("separator", MAY_BE_STRING, None)],
         returns: STATIC,
     },
     Method {
         name: "setSignerKey",
-        handler: scrypt_modified_signer,
+        handler: guarded!(scrypt_modified_signer),
         flags: PUBLIC,
         params: &[("key", MAY_BE_STRING, None)],
         returns: STATIC,
     },
-    name_method(scrypt_modified_name),
+    name_method(guarded!(scrypt_modified_name)),
 ];
 
 fn scrypt_modified_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -782,7 +787,7 @@ fn scrypt_modified_register(class: &'static mut ClassEntry, tables: ArgInfoTable
     patch(class, SCRYPT_MODIFIED_METHODS, tables, &[]);
 }
 
-extern "C" fn scrypt_modified_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn scrypt_modified_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let class = stored(&SCRYPT_MODIFIED);
     let Some(this) = this(ex) else { return };
     let encode = |bytes: Vec<u8>| string(php_std::encoding::base64_encode(&bytes).as_bytes());
@@ -850,14 +855,14 @@ fn scrypt_modified_of(this: &mut ZendObject, value: &[u8]) -> Option<Vec<u8>> {
     Some(php_std::encoding::base64_encode(&encrypted).into_bytes())
 }
 
-extern "C" fn scrypt_modified_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\ScryptModified::hash", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(hashed) = scrypt_modified_of(this, &args[0]) {
         set_str(retval, &hashed);
     }
 }
-extern "C" fn scrypt_modified_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     verify_by_hashing(
         ex,
         retval,
@@ -866,14 +871,14 @@ extern "C" fn scrypt_modified_verify(ex: &mut ExecuteData, retval: &mut Zval) {
         scrypt_modified_of,
     );
 }
-extern "C" fn scrypt_modified_derive(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_derive(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\ScryptModified::generateDerivedKey", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(key) = scrypt_modified_derive_of(this, &args[0]) {
         set_str(retval, &key);
     }
 }
-extern "C" fn scrypt_modified_keys(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_keys(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\ScryptModified::hashKeys", 2, 2) else { return };
     if let Some(encrypted) = scrypt_modified_keys_of(&args[0], &args[1]) {
         set_str(retval, &encrypted);
@@ -914,7 +919,7 @@ fn scrypt_modified_setter(
     }
 }
 
-extern "C" fn scrypt_modified_salt(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_salt(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_modified_setter(
         ex,
         retval,
@@ -924,7 +929,7 @@ extern "C" fn scrypt_modified_salt(ex: &mut ExecuteData, retval: &mut Zval) {
         "Salt must be base64 encoded",
     );
 }
-extern "C" fn scrypt_modified_separator(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_separator(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_modified_setter(
         ex,
         retval,
@@ -934,7 +939,7 @@ extern "C" fn scrypt_modified_separator(ex: &mut ExecuteData, retval: &mut Zval)
         "Salt separator must be base64 encoded",
     );
 }
-extern "C" fn scrypt_modified_signer(ex: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_signer(ex: &mut ExecuteData, retval: &mut Zval) {
     scrypt_modified_setter(
         ex,
         retval,
@@ -944,7 +949,7 @@ extern "C" fn scrypt_modified_signer(ex: &mut ExecuteData, retval: &mut Zval) {
         "Signer key must be base64 encoded",
     );
 }
-extern "C" fn scrypt_modified_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn scrypt_modified_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &SCRYPT_MODIFIED_NAME);
 }
 
@@ -953,59 +958,59 @@ static PHPASS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static ITOA64: Property = Property::new("itoa64");
 
 const PHPASS_METHODS: &[Method] = &[
-    constructor(phpass_construct),
-    hash_method(phpass_hash),
-    verify_method(phpass_verify),
+    constructor(guarded!(phpass_construct)),
+    hash_method(guarded!(phpass_hash)),
+    verify_method(guarded!(phpass_verify)),
     Method {
         name: "getRandomBytes",
-        handler: phpass_random,
+        handler: guarded!(phpass_random),
         flags: PROTECTED,
         params: &[("count", MAY_BE_LONG, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "encode64",
-        handler: phpass_encode64,
+        handler: guarded!(phpass_encode64),
         flags: PROTECTED,
         params: &[("input", MAY_BE_STRING, None), ("count", MAY_BE_LONG, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "gensaltPrivate",
-        handler: phpass_gensalt_private,
+        handler: guarded!(phpass_gensalt_private),
         flags: PRIVATE,
         params: &[("input", MAY_BE_STRING, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "gensaltBlowfish",
-        handler: phpass_gensalt_blowfish,
+        handler: guarded!(phpass_gensalt_blowfish),
         flags: PRIVATE,
         params: &[("input", MAY_BE_STRING, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "cryptPrivate",
-        handler: phpass_crypt_private,
+        handler: guarded!(phpass_crypt_private),
         flags: PRIVATE,
         params: &[("password", MAY_BE_STRING, None), ("setting", MAY_BE_STRING, None)],
         returns: MAY_BE_STRING,
     },
     Method {
         name: "setIterationCount",
-        handler: phpass_iterations,
+        handler: guarded!(phpass_iterations),
         flags: PUBLIC,
         params: &[("count", MAY_BE_LONG, None)],
         returns: CLASS,
     },
     Method {
         name: "setPortableHashes",
-        handler: phpass_portable,
+        handler: guarded!(phpass_portable),
         flags: PUBLIC,
         params: &[("portable", MAY_BE_BOOL, None)],
         returns: CLASS,
     },
-    name_method(phpass_name),
+    name_method(guarded!(phpass_name)),
 ];
 
 fn phpass_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -1016,7 +1021,7 @@ fn phpass_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     patch(class, PHPASS_METHODS, tables, &[("setIterationCount", name), ("setPortableHashes", name)]);
 }
 
-extern "C" fn phpass_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn phpass_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let class = stored(&PHPASS);
     let Some(this) = this(ex) else { return };
     // `microtime() . getmypid()`.
@@ -1191,7 +1196,7 @@ fn phpass_of(this: &mut ZendObject, value: &[u8]) -> Option<Vec<u8>> {
     Some(if hashed.len() == 34 { hashed } else { b"*".to_vec() })
 }
 
-extern "C" fn phpass_hash(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\PHPass::hash", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(hashed) = phpass_of(this, &args[0]) {
@@ -1199,7 +1204,7 @@ extern "C" fn phpass_hash(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn phpass_verify(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\PHPass::verify", 2, 2) else { return };
     let Some(this) = this(ex) else { return };
     let Some(mut computed) = crypt_private_of(this, &args[0], &args[1]) else { return };
@@ -1209,7 +1214,7 @@ extern "C" fn phpass_verify(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, utopia_auth::hash_equals(&args[1], &computed));
 }
 
-extern "C" fn phpass_random(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_random(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(count) = int(ex, "Utopia\\Auth\\Hashes\\PHPass::getRandomBytes") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(bytes) = random_of(this, count) {
@@ -1217,7 +1222,7 @@ extern "C" fn phpass_random(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn phpass_encode64(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_encode64(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(mut args) = args(ex, "Utopia\\Auth\\Hashes\\PHPass::encode64", 2, 2) else { return };
     let count_arg = args.remove(1);
     let Some(input) = str_arg(ex, 1, args.remove(0)) else { return };
@@ -1228,21 +1233,21 @@ extern "C" fn phpass_encode64(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn phpass_gensalt_private(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_gensalt_private(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\PHPass::gensaltPrivate", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(salt) = gensalt_private_of(this, &args[0]) {
         set_str(retval, &salt);
     }
 }
-extern "C" fn phpass_gensalt_blowfish(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_gensalt_blowfish(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\PHPass::gensaltBlowfish", 1, 1) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(salt) = gensalt_blowfish_of(this, &args[0]) {
         set_str(retval, &salt);
     }
 }
-extern "C" fn phpass_crypt_private(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_crypt_private(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(args) = strings(ex, "Utopia\\Auth\\Hashes\\PHPass::cryptPrivate", 2, 2) else { return };
     let Some(this) = this(ex) else { return };
     if let Some(hashed) = crypt_private_of(this, &args[0], &args[1]) {
@@ -1250,7 +1255,7 @@ extern "C" fn phpass_crypt_private(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-extern "C" fn phpass_iterations(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_iterations(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(count) = int(ex, "Utopia\\Auth\\Hashes\\PHPass::setIterationCount") else { return };
     if !(4..=31).contains(&count) {
         return fail("InvalidArgumentException", "Iteration count must be between 4 and 31");
@@ -1260,7 +1265,7 @@ extern "C" fn phpass_iterations(ex: &mut ExecuteData, retval: &mut Zval) {
         return_this(ex, retval);
     }
 }
-extern "C" fn phpass_portable(ex: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_portable(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(mut args) = args(ex, "Utopia\\Auth\\Hashes\\PHPass::setPortableHashes", 1, 1) else { return };
     let Some(portable) = bool_arg(ex, 1, args.remove(0)) else { return };
     let Some(this) = this(ex) else { return };
@@ -1268,6 +1273,6 @@ extern "C" fn phpass_portable(ex: &mut ExecuteData, retval: &mut Zval) {
         return_this(ex, retval);
     }
 }
-extern "C" fn phpass_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn phpass_name(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &PHPASS_NAME);
 }

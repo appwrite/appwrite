@@ -16,7 +16,6 @@
 //! returns `""`. `XZ` calls `xzencode()` and `xzdecode()` as the PHP class does, so it works
 //! exactly when ext-xz is loaded.
 
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::args::{Arg, ArgInfoTables};
@@ -32,6 +31,7 @@ use crate::classes::engine::{self, Key, Literal, MAY_BE_LONG, MAY_BE_STRING, Pro
 use crate::classes::leaf::{FunctionHandler, stored, this};
 use crate::ffi::{_efree, _emalloc, _erealloc, zend_memory_usage};
 use crate::libraries::Library;
+use crate::panic::{guard_engine, guarded};
 
 /// `compression`: every class of `Utopia\Compression`.
 pub const LIBRARY: Library = Library { name: "compression", startup: register, ..Library::NONE };
@@ -296,7 +296,7 @@ pub fn register() -> ext_php_rs::error::Result<()> {
                 public_abstract("compress", DATA, Ty::None),
                 public_abstract("decompress", DATA, Ty::None),
                 // Made abstract once registered (see `make_abstract`).
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
                 public_static("fromName", from_name, &[("name", Ty::Str, None)], Ty::NullableBase),
                 public_static(
                     "fromAcceptEncoding",
@@ -311,8 +311,8 @@ pub fn register() -> ext_php_rs::error::Result<()> {
         Class {
             name: "Utopia\\Compression\\Algorithms\\Brotli",
             methods: vec![
-                public("getName", brotli_name, &[], Ty::Str),
-                public("getContentEncoding", brotli_encoding, &[], Ty::Str),
+                public("getName", guarded!(brotli_name), &[], Ty::Str),
+                public("getContentEncoding", guarded!(brotli_encoding), &[], Ty::Str),
                 public("getLevel", brotli_get_level, &[], Ty::Int),
                 public("useGenericMode", brotli_generic_mode, &[], Ty::Void),
                 public("useTextMode", brotli_generic_mode, &[], Ty::Void),
@@ -320,7 +320,7 @@ pub fn register() -> ext_php_rs::error::Result<()> {
                 public("setLevel", brotli_set_level, LEVEL, Ty::Void),
                 public("compress", brotli_compress, DATA, Ty::Str),
                 public("decompress", brotli_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: |class| {
                 declare_int(class, &BROTLI_LEVEL, false, Some(BROTLI_DEFAULT_LEVEL));
@@ -331,10 +331,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
         Class {
             name: "Utopia\\Compression\\Algorithms\\Deflate",
             methods: vec![
-                public("getName", deflate_name, &[], Ty::Str),
+                public("getName", guarded!(deflate_name), &[], Ty::Str),
                 public("compress", deflate_compress, DATA, Ty::Str),
                 public("decompress", deflate_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: |class| declare_int(class, &DEFLATE_LEVEL, true, Some(DEFLATE_LEVEL_VALUE)),
             promoted: false,
@@ -342,10 +342,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
         Class {
             name: "Utopia\\Compression\\Algorithms\\GZIP",
             methods: vec![
-                public("getName", gzip_name, &[], Ty::Str),
+                public("getName", guarded!(gzip_name), &[], Ty::Str),
                 public("compress", gzip_compress, DATA, Ty::Str),
                 public("decompress", gzip_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: declare_nothing,
             promoted: false,
@@ -356,10 +356,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
                 public("__construct", lz4_construct, &[("level", Ty::Int, Some("0"))], Ty::None),
                 public("getLevel", lz4_get_level, &[], Ty::Int),
                 public("setLevel", lz4_set_level, LEVEL, Ty::Void),
-                public("getName", lz4_name, &[], Ty::Str),
+                public("getName", guarded!(lz4_name), &[], Ty::Str),
                 public("compress", lz4_compress, DATA, Ty::Str),
                 public("decompress", lz4_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: |class| declare_int(class, &LZ4_LEVEL, false, None),
             promoted: true,
@@ -367,10 +367,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
         Class {
             name: "Utopia\\Compression\\Algorithms\\Snappy",
             methods: vec![
-                public("getName", snappy_name, &[], Ty::Str),
+                public("getName", guarded!(snappy_name), &[], Ty::Str),
                 public("compress", snappy_compress, DATA, Ty::Str),
                 public("decompress", snappy_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: declare_nothing,
             promoted: false,
@@ -378,10 +378,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
         Class {
             name: "Utopia\\Compression\\Algorithms\\XZ",
             methods: vec![
-                public("getName", xz_name, &[], Ty::Str),
+                public("getName", guarded!(xz_name), &[], Ty::Str),
                 public("compress", xz_compress, DATA, Ty::Str),
                 public("decompress", xz_decompress, DATA, Ty::Str),
-                public_static("isSupported", xz_supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(xz_supported), &[], Ty::Bool),
             ],
             declare: declare_nothing,
             promoted: false,
@@ -392,10 +392,10 @@ pub fn register() -> ext_php_rs::error::Result<()> {
                 public("__construct", zstd_construct, &[("level", Ty::Int, Some("3"))], Ty::None),
                 public("getLevel", zstd_get_level, &[], Ty::Int),
                 public("setLevel", zstd_set_level, LEVEL, Ty::Void),
-                public("getName", zstd_name, &[], Ty::Str),
+                public("getName", guarded!(zstd_name), &[], Ty::Str),
                 public("compress", zstd_compress, DATA, Ty::Str),
                 public("decompress", zstd_decompress, DATA, Ty::Str),
-                public_static("isSupported", supported, &[], Ty::Bool),
+                public_static("isSupported", guarded!(supported), &[], Ty::Bool),
             ],
             declare: |class| declare_int(class, &ZSTD_LEVEL, false, None),
             promoted: true,
@@ -589,13 +589,6 @@ unsafe impl Sink for Output {
     }
 }
 
-/// Runs a handler's body, a panic thrown as PHP's `Error` (`Rust panic: ...`) and a bailout
-/// passed on to the engine.
-#[inline]
-fn guard(body: impl FnOnce()) {
-    ext_php_rs::zend::run_handler(AssertUnwindSafe(body));
-}
-
 /// `Class::method`, the executing method's name as PHP's errors give it.
 fn function_name(ex: &ExecuteData) -> String {
     // SAFETY: the executing function, its scope and its name live as long as the call.
@@ -710,7 +703,7 @@ fn construct(ex: &mut ExecuteData, index: usize, property: &Property, default: i
 /// `strtolower($this->getName())`: the name of a native algorithm as it is, a PHP subclass's
 /// `getName()` called.
 extern "C" fn get_content_encoding(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(this) = this(ex) else { return };
         if let Some(literal) = index_of(this.ce).and_then(name_literal) {
             return literal.set(retval);
@@ -742,7 +735,7 @@ fn create(retval: &mut Zval, algorithm: &Compression) {
 
 /// `Compression::fromName($name)`.
 extern "C" fn from_name(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(arg) = arg(ex, 1, 1, 1) else { return };
         let Some(name) = engine::str_zval_arg(ex, 1, arg) else { return };
         match Compression::from_name_bytes(bytes(&name)) {
@@ -754,7 +747,7 @@ extern "C" fn from_name(ex: &mut ExecuteData, retval: &mut Zval) {
 
 /// `Compression::fromAcceptEncoding($acceptEncoding, $supported)`.
 extern "C" fn from_accept_encoding(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(first) = arg(ex, 1, 1, 2) else { return };
         let Some(accept) = engine::str_zval_arg(ex, 1, first) else { return };
         let supported = match engine::arg(ex, 1) {
@@ -803,46 +796,46 @@ extern "C" fn from_accept_encoding(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 /// `isSupported()` of an algorithm the crate provides: `true`.
-extern "C" fn supported(_: &mut ExecuteData, retval: &mut Zval) {
+fn supported(_: &mut ExecuteData, retval: &mut Zval) {
     retval.set_bool(true);
 }
 
-extern "C" fn brotli_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn brotli_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_BROTLI.set(retval);
 }
-extern "C" fn deflate_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn deflate_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_DEFLATE.set(retval);
 }
-extern "C" fn gzip_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn gzip_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_GZIP.set(retval);
 }
-extern "C" fn lz4_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn lz4_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_LZ4.set(retval);
 }
-extern "C" fn snappy_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn snappy_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_SNAPPY.set(retval);
 }
-extern "C" fn xz_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn xz_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_XZ.set(retval);
 }
-extern "C" fn zstd_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn zstd_name(_: &mut ExecuteData, retval: &mut Zval) {
     NAME_ZSTD.set(retval);
 }
-extern "C" fn brotli_encoding(_: &mut ExecuteData, retval: &mut Zval) {
+fn brotli_encoding(_: &mut ExecuteData, retval: &mut Zval) {
     ENCODING_BROTLI.set(retval);
 }
 
 extern "C" fn brotli_get_level(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| get_level(ex, retval, BROTLI, &BROTLI_LEVEL));
+    guard_engine(|| get_level(ex, retval, BROTLI, &BROTLI_LEVEL));
 }
 
 extern "C" fn brotli_set_level(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| set_level(ex, BROTLI, &BROTLI_LEVEL, 0, 11));
+    guard_engine(|| set_level(ex, BROTLI, &BROTLI_LEVEL, 0, 11));
 }
 
 /// `useGenericMode()`, `useTextMode()` and `useFontMode()`: each sets `BROTLI_GENERIC`, as in PHP.
 extern "C" fn brotli_generic_mode(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(this) = this(ex) else { return };
         engine::set(class(BROTLI), this, &BROTLI_MODE, long(BROTLI_GENERIC));
     });
@@ -850,7 +843,7 @@ extern "C" fn brotli_generic_mode(ex: &mut ExecuteData, _: &mut Zval) {
 
 /// `brotli_compress($data, $this->getLevel(), $this->mode)`.
 extern "C" fn brotli_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         let Some(this) = this(ex) else { return };
         let level = if exact(this, BROTLI) {
@@ -865,7 +858,7 @@ extern "C" fn brotli_compress(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 extern "C" fn brotli_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Brotli::new().decompress_into(bytes(&data), out));
     });
@@ -873,7 +866,7 @@ extern "C" fn brotli_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
 
 /// `gzdeflate($data, $this->level)`: always 6, unless something reached the private property.
 extern "C" fn deflate_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         let Some(this) = this(ex) else { return };
         let Some(level) = engine::get(class(DEFLATE), this, &DEFLATE_LEVEL) else { return };
@@ -885,41 +878,41 @@ extern "C" fn deflate_compress(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 extern "C" fn deflate_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Deflate::new().decompress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn gzip_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Gzip::new().compress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn gzip_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Gzip::new().decompress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn lz4_construct(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| construct(ex, LZ4, &LZ4_LEVEL, LZ4_DEFAULT_LEVEL));
+    guard_engine(|| construct(ex, LZ4, &LZ4_LEVEL, LZ4_DEFAULT_LEVEL));
 }
 
 extern "C" fn lz4_get_level(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| get_level(ex, retval, LZ4, &LZ4_LEVEL));
+    guard_engine(|| get_level(ex, retval, LZ4, &LZ4_LEVEL));
 }
 
 extern "C" fn lz4_set_level(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| set_level(ex, LZ4, &LZ4_LEVEL, 0, 12));
+    guard_engine(|| set_level(ex, LZ4, &LZ4_LEVEL, 0, 12));
 }
 
 /// `lz4_compress($data, $this->level)`.
 extern "C" fn lz4_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         let Some(this) = this(ex) else { return };
         let Some(level) = read_int(this, LZ4, &LZ4_LEVEL) else { return };
@@ -928,41 +921,41 @@ extern "C" fn lz4_compress(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 extern "C" fn lz4_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Lz4::new().decompress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn snappy_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Snappy::new().compress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn snappy_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Snappy::new().decompress_into(bytes(&data), out));
     });
 }
 
 extern "C" fn zstd_construct(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| construct(ex, ZSTD, &ZSTD_LEVEL, ZSTD_DEFAULT_LEVEL));
+    guard_engine(|| construct(ex, ZSTD, &ZSTD_LEVEL, ZSTD_DEFAULT_LEVEL));
 }
 
 extern "C" fn zstd_get_level(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| get_level(ex, retval, ZSTD, &ZSTD_LEVEL));
+    guard_engine(|| get_level(ex, retval, ZSTD, &ZSTD_LEVEL));
 }
 
 extern "C" fn zstd_set_level(ex: &mut ExecuteData, _: &mut Zval) {
-    guard(|| set_level(ex, ZSTD, &ZSTD_LEVEL, 1, 22));
+    guard_engine(|| set_level(ex, ZSTD, &ZSTD_LEVEL, 1, 22));
 }
 
 /// `zstd_compress($data, $this->level)`.
 extern "C" fn zstd_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         let Some(this) = this(ex) else { return };
         let Some(level) = read_int(this, ZSTD, &ZSTD_LEVEL) else { return };
@@ -971,7 +964,7 @@ extern "C" fn zstd_compress(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 extern "C" fn zstd_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         run(retval, |out| Zstd::new().decompress_into(bytes(&data), out));
     });
@@ -1005,20 +998,20 @@ fn call_php(ex: &mut ExecuteData, retval: &mut Zval, name: &str, args: &[&Zval])
 }
 
 extern "C" fn xz_compress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         call_php(ex, retval, "xzencode", &[&data]);
     });
 }
 
 extern "C" fn xz_decompress(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
+    guard_engine(|| {
         let Some(data) = data(ex) else { return };
         call_php(ex, retval, "xzdecode", &[&data]);
     });
 }
 
 /// `\function_exists('xzencode')`.
-extern "C" fn xz_supported(_: &mut ExecuteData, retval: &mut Zval) {
+fn xz_supported(_: &mut ExecuteData, retval: &mut Zval) {
     retval.set_bool(function_exists("xzencode"));
 }
