@@ -146,13 +146,14 @@ fn json_decode(value: &Zval) -> Option<(Zval, bool)> {
 /// decoder and error code ext/json exports for other extensions. Used once the first call
 /// has checked that the error code is where this reads it.
 mod json {
-    use std::ffi::{c_char, c_int};
+    use std::ffi::c_int;
     use std::sync::OnceLock;
 
-    use ext_php_rs::ffi::{zend_long, zval};
+    use ext_php_rs::ffi::zend_long;
     use ext_php_rs::types::{ZendStr, Zval};
 
     use super::call;
+    use crate::ffi::php_json_decode_ex;
 
     /// `zend_json_globals` (ext/json/php_json.h).
     #[repr(C)]
@@ -164,13 +165,6 @@ mod json {
 
     unsafe extern "C" {
         static mut json_globals: Globals;
-        fn php_json_decode_ex(
-            return_value: *mut zval,
-            str: *const c_char,
-            str_len: usize,
-            options: zend_long,
-            depth: zend_long,
-        ) -> c_int;
     }
 
     const ERROR_NONE: c_int = 0;

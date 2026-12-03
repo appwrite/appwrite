@@ -8,6 +8,8 @@
 //! compression, scheduling the shutdown hooks) is a layer around it
 //! ([`super::layers`]).
 
+use std::sync::Arc;
+
 use http::Method;
 use utopia_http::{Request, Response};
 
@@ -19,6 +21,7 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
 use super::{Credential, Platform, ProjectPhase};
+use crate::telemetry::Matched;
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
@@ -57,7 +60,14 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     if result.is_err() && !ctx.route.has_group("api") {
         resources::project::resolve_alone(&mut ctx).await;
     }
-    finalize(ctx, result)
+    let matched = Matched {
+        route: (!std::ptr::eq(Arc::as_ptr(&ctx.route), Arc::as_ptr(&platform.routes.wildcard)))
+            .then_some(ctx.route.path),
+        project: ctx.project.id.clone(),
+    };
+    let mut response = finalize(ctx, result);
+    response.extensions_mut().insert(matched);
+    response
 }
 
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`
@@ -82,6 +92,8 @@ pub(super) async fn authenticate(ctx: &mut Context) -> Result<()> {
             request: &ctx.request,
             route: &ctx.route,
             region: &state.config.region,
+            geo_secret: state.config.geo_secret.as_deref(),
+            geo: &mut ctx.geo,
             platform_db: &platform_db,
             extensions: &mut ctx.extensions,
             projects: &state.projects,

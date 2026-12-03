@@ -21,6 +21,7 @@ use Appwrite\Geo\Geo;
 use Appwrite\Locking\Lock;
 use Appwrite\Network\Cors;
 use Appwrite\Platform\Appwrite;
+use Appwrite\Platform\Modules\Proxy\Action as ProxyAction;
 use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
@@ -104,6 +105,10 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 Query::limit(1)
             ])
         )[0] ?? new Document();
+    }
+
+    if ($rule->getAttribute('status') !== RULE_STATUS_VERIFIED && $rule->getAttribute('owner') !== RULE_OWNER_APPWRITE && ProxyAction::isContested($rule)) {
+        $rule = new Document();
     }
 
     $errorView = __DIR__ . '/../views/general/error.phtml';

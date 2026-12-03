@@ -1849,9 +1849,28 @@ class Deletes extends Action
     {
         Console::info('Delete expired tokens');
 
+        /** @var Database $dbForProject */
         $dbForProject = $getProjectDB($project);
+        $collection = $dbForProject->findCollection('tokens');
+        if ($collection === null) {
+            return;
+        }
+
         $expire = DateTime::format(new \DateTime());
 
+        foreach ($collection->indexes() as $index) {
+            if (($index->attributes[0] ?? null) === 'expire') {
+                $this->deleteByGroup('tokens', [
+                    Query::select([...$this->selects, 'expire']),
+                    Query::lessThan('expire', $expire),
+                    Query::orderAsc('expire'),
+                    Query::orderAsc(),
+                ], $dbForProject);
+                return;
+            }
+        }
+
+        // Fallback for databases that have not received `_key_expire` yet and only have {`type`, `expire`}.
         $types = [
             TOKEN_TYPE_LOGIN,
             TOKEN_TYPE_VERIFICATION,
@@ -1865,9 +1884,6 @@ class Deletes extends Action
             TOKEN_TYPE_VERIFICATION_OTP,
             TOKEN_TYPE_RECOVERY_OTP,
         ];
-
-        // Current index is on {`type`, `expire`}
-        // Should be changed to {`expire`}
 
         foreach ($types as $type) {
             $this->deleteByGroup('tokens', [

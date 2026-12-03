@@ -36,7 +36,7 @@ pub async fn create(ctx: &mut Context) -> Result<Response> {
     let detected = appwrite_core::detector::detect(&user_agent);
     let duration = ctx.project.auth_int("duration", 31_536_000);
     let expire = datetime::add_seconds(datetime::now(), duration);
-    let country = ctx.state.geo.country_code(&ctx.client_ip()).await.to_lowercase();
+    let country = ctx.geo().country_code(&ctx.client_ip()).await.to_lowercase();
     let mut session = Document::default();
     session.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
     session.put("userId", DbValue::from(user.id.as_str()));
@@ -74,6 +74,7 @@ pub async fn create(ctx: &mut Context) -> Result<Response> {
         current: false,
         secret: Some(&encoded),
         render: ctx.render(),
+        attributes: ctx.state.hooks.session_attributes(ctx),
     };
     ctx.event_param("userId", user.id.clone());
     ctx.event_param("sessionId", session.id.clone());
@@ -89,6 +90,7 @@ pub async fn list(ctx: &mut Context) -> Result<Response> {
     let names: Vec<String> =
         user.sessions.iter().map(|s| country_name(ctx, s.country_code.as_deref().unwrap_or(""))).collect();
     let render = ctx.render();
+    let attributes = ctx.state.hooks.session_attributes(ctx);
     let sessions: Vec<SessionModel<'_>> = user
         .sessions
         .iter()
@@ -100,6 +102,7 @@ pub async fn list(ctx: &mut Context) -> Result<Response> {
             current: false,
             secret: None,
             render,
+            attributes,
         })
         .collect();
     let total = if include_total { sessions.len() as i64 } else { 0 };
@@ -128,6 +131,7 @@ pub async fn delete(ctx: &mut Context) -> Result<Response> {
         current: false,
         secret: None,
         render: ctx.render(),
+        attributes: ctx.state.hooks.session_attributes(ctx),
     };
     ctx.event_param("userId", user.id.clone());
     ctx.event_param("sessionId", session.id.clone());

@@ -14,6 +14,12 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
+/// Rust API's one pool takes it whole.
+pub fn instance_connections(max: i64, clients: i64) -> usize {
+    (max / clients.max(1)).max(1) as usize
+}
+
 /// Number of CPUs available to the process (sizes the Rust runtime's
 /// worker and connection pools).
 pub fn cpus() -> usize {
@@ -223,6 +229,12 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
+    pub telemetry_endpoint: Option<String>,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub telemetry_service: String,
+    /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
+    pub slow_request: Duration,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -391,9 +403,13 @@ impl Config {
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
-            db_pool_size: env_int("_APP_RUST_DB_POOL", (cpus * 8).max(16) as i64) as usize,
+            db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
+                .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
+            telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
+            telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),

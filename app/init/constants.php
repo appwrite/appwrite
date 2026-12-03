@@ -348,6 +348,9 @@ const RULE_STATUS_CERTIFICATE_GENERATING = 'verifying';
 const RULE_STATUS_CERTIFICATE_GENERATION_FAILED = 'unverified';
 const RULE_STATUS_VERIFIED = 'verified';
 
+// Rule owners
+const RULE_OWNER_APPWRITE = 'Appwrite';
+
 // Message types
 const MESSAGE_SEND_TYPE_INTERNAL = 'internal';
 const MESSAGE_SEND_TYPE_EXTERNAL = 'external';

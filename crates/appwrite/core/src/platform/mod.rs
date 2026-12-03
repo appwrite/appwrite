@@ -213,6 +213,10 @@ pub struct ProjectPhase<'a> {
     pub request: &'a Request,
     pub route: &'a Route,
     pub region: &'a str,
+    /// Credentials for an edition's alternate geo resolver.
+    pub geo_secret: Option<&'a str>,
+    /// The geo resolver to use for this request once the project selects it.
+    pub geo: &'a mut Option<Arc<crate::geo::Geo>>,
     pub platform_db: &'a Database,
     pub extensions: &'a mut http::Extensions,
     projects: &'a crate::database::project::ProjectStore,
@@ -264,6 +268,14 @@ pub trait Hooks: Send + Sync + 'static {
         _user: Option<&'a User>,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The attributes an edition's `session` model adds after CE's for this request, each
+    /// rendered as the session document holds it (`null` when unset). Cloud renders
+    /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
+    /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
+    fn session_attributes(&self, _ctx: &Context) -> &'static [&'static str] {
+        &[]
     }
 
     /// Runs once the request's project is resolved, before the mode, the user, the key and
@@ -430,7 +442,7 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent),
+    /// hooks (scheduled with the size sent), metrics,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -444,8 +456,9 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state))
+            .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
+            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

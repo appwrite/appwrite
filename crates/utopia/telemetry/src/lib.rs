@@ -10,7 +10,7 @@
 //!
 //! Backends: [`NoTelemetry`] records nothing, [`MemoryTelemetry`] keeps every
 //! data point for tests, and `OpenTelemetry` (feature `otlp`, on by default)
-//! aggregates measurements and exports them as OTLP over HTTP. Implement
+//! records into the OpenTelemetry SDK, which exports OTLP over HTTP. Implement
 //! [`Telemetry`] to add another.
 //!
 //! ```
@@ -44,9 +44,7 @@
 //! | `Counter::lazy()` and the other deprecated `lazy()` shims | the `Telemetry` methods: instruments are lazy already |
 //! | `Utopia\Telemetry\Adapter\None` | [`NoTelemetry`] |
 //! | `Utopia\Telemetry\Adapter\Test` | [`MemoryTelemetry`] |
-//! | `Utopia\Telemetry\Adapter\OpenTelemetry` | `OpenTelemetry` (feature `otlp`) |
-//! | `Adapter\OpenTelemetry\MetricExporter` | part of `OpenTelemetry`: metrics without data points are dropped, gauges have no start time |
-//! | `Adapter\OpenTelemetry\Transport\Swoole` | `HttpTransport` (keep-alive connection pool), behind the `Transport` trait |
+//! | `Utopia\Telemetry\Adapter\OpenTelemetry` | `OpenTelemetry` (feature `otlp`), over the `opentelemetry_sdk` and `opentelemetry-otlp` crates |
 //! | `Utopia\Telemetry\Exception` | [`Error::Telemetry`] |
 //! | `int\|float` amounts | [`Number`] |
 //! | attribute values (`string\|int\|float\|bool`) | [`Value`] |
@@ -69,14 +67,14 @@ pub use error::Error;
 pub use memory::{Kind, MemoryTelemetry, Point};
 pub use none::NoTelemetry;
 #[cfg(feature = "otlp")]
-pub use otlp::{HttpTransport, OpenTelemetry, Transport};
+pub use otlp::{EXPORT_INTERVAL, OpenTelemetry};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
 
-/// A boxed future, as [`Telemetry::collect`] and transports return.
+/// A boxed future, as [`Telemetry::collect`] returns.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// A measurement: an integer or a float. Integers stay integers through

@@ -376,6 +376,7 @@ class Exception extends \Exception
     public const string RULE_RESOURCE_NOT_FOUND = 'rule_resource_not_found';
     public const string RULE_NOT_FOUND = 'rule_not_found';
     public const string RULE_ALREADY_EXISTS = 'rule_already_exists';
+    public const string RULE_CLAIM_REQUIRED = 'rule_claim_required';
     public const string RULE_VERIFICATION_FAILED = 'rule_verification_failed';
 
     /** Keys */

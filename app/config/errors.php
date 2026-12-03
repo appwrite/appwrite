@@ -1311,6 +1311,11 @@ return [
         'description' => 'Domain is already used. Please try again with a different domain.',
         'code' => 409,
     ],
+    Exception::RULE_CLAIM_REQUIRED => [
+        'name' => Exception::RULE_CLAIM_REQUIRED,
+        'description' => 'Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.',
+        'code' => 409,
+    ],
     Exception::RULE_VERIFICATION_FAILED => [
         'name' => Exception::RULE_VERIFICATION_FAILED,
         'description' => 'Domain verification failed. Please check if your DNS records are correct and try again.',

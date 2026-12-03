@@ -55,6 +55,21 @@ final class S3StreamingTest extends TestCase
         });
     }
 
+    public function testAcceptEncodingIsSentButNotSigned(): void
+    {
+        $this->serve(function (Device $device, string $marker): void {
+            $body = '';
+            $device->stream('/headers', static function (string $chunk) use (&$body): void {
+                $body .= $chunk;
+            });
+            $headers = json_decode((string) file_get_contents($marker . '.headers'), true);
+            $this->assertSame('abcdefgh', $body);
+            $this->assertSame('identity', $headers['accept-encoding']);
+            $this->assertStringContainsString('SignedHeaders=', $headers['authorization']);
+            $this->assertStringNotContainsString('accept-encoding', $headers['authorization']);
+        });
+    }
+
     public function testIgnoredRangeIsRejectedBeforeDelivery(): void
     {
         $this->serve(function (Device $device): void {
@@ -140,7 +155,7 @@ final class S3StreamingTest extends TestCase
                 fclose($pipe);
             }
             proc_close($process);
-            foreach ([$marker, $marker . '.requests'] as $file) {
+            foreach ([$marker, $marker . '.requests', $marker . '.headers'] as $file) {
                 if (file_exists($file)) {
                     unlink($file);
                 }

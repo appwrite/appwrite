@@ -23,6 +23,12 @@ use crate::classes::engine::{
 use crate::classes::leaf::{
     self, Method, PUBLIC, VALUE_MIXED, build, is_array, set_bool, set_built, stored, this, type_string, value_arg,
 };
+use crate::libraries::Library;
+
+/// `database-validators`: `Utopia\Database\Validator\Key`, `Label` and `UID`, which extend
+/// `Utopia\Validator\Validator`.
+pub const LIBRARY: Library =
+    Library { name: "database-validators", needs: &["validators"], startup: register, ..Library::NONE };
 
 const KEY_NAME: &str = "Utopia\\Database\\Validator\\Key";
 const LABEL_NAME: &str = "Utopia\\Database\\Validator\\Label";

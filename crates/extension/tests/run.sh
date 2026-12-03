@@ -1,11 +1,18 @@
 #!/bin/sh
-# Parity corpus of every switchable library in src/lib.rs (see README) against its PHP package,
+# Parity corpus of every switchable library (see README) against its PHP package,
 # alone and with all on; then the package tests of the classes that have no PHP left.
 set -eu
 
 tests=crates/extension/tests
-libraries=$(grep -o 'enabled("[a-z-]*")' crates/extension/src/lib.rs | sed 's/enabled("\(.*\)")/\1/' | sort -u)
+# php --ri utopia lists every library with its kind: "<name> => stable|switchable => yes|no".
+every=$(php --ri utopia | awk -F ' => ' '$2 == "stable" || $2 == "switchable" { print $1 }' | paste -sd, -)
+libraries=$(php --ri utopia | awk -F ' => ' '$2 == "switchable" { print $1 }')
 all=$(echo "$libraries" | paste -sd, -)
+[ -n "$every" ] || { echo "php --ri utopia lists no library" >&2; exit 1; }
+# Every library but $1, for utopia.libraries.
+without() {
+    echo ",$every," | sed "s/,$1,/,/; s/^,//; s/,\$//"
+}
 output=$(mktemp -d)
 trap 'rm -r "$output"' EXIT
 
@@ -79,7 +86,6 @@ done
 # set, only the libraries it names, whatever _APP_EXTENSION_LIBRARIES says.
 echo "== utopia.libraries" >&2
 gate="$tests/libraries.php"
-every=dsn,domains,emails,image,locale,user-agent,validators,auth,detector,compression,query,balancer,database-validators,emails-validators,system,http-router,database
 _APP_EXTENSION_LIBRARIES= php "$gate" > "$output/libraries.unset"
 diff "$tests/libraries.expected" "$output/libraries.unset" ||
     { echo "the default classes changed: update tests/libraries.expected" >&2; exit 1; }
@@ -166,7 +172,7 @@ echo "== database (against vendor/)" >&2
 # shellcheck disable=SC2046
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
     $(printf 'vendor/utopia-php/database/tests/unit/%sTest.php ' Id Role Permission DateTime)
-php -d utopia.libraries="$(echo "$every" | sed 's/,database$//')" "$tests/database.php" > "$output/database.php.jsonl"
+php -d utopia.libraries="$(without database)" "$tests/database.php" > "$output/database.php.jsonl"
 php "$tests/database.php" > "$output/database.rust.jsonl"
 _APP_EXTENSION_LIBRARIES=$all php "$tests/database.php" > "$output/database.all.jsonl"
 diff "$output/database.php.jsonl" "$output/database.rust.jsonl"
@@ -178,7 +184,7 @@ echo "== database-validators (against vendor/)" >&2
 # shellcheck disable=SC2046
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php \
     $(printf 'vendor/utopia-php/database/tests/unit/Validator/%sTest.php ' Key Label UID Roles Permissions)
-php -d utopia.libraries="$(echo "$every" | sed 's/,database-validators,/,/')" "$tests/database-validators.php" \
+php -d utopia.libraries="$(without database-validators)" "$tests/database-validators.php" \
     > "$output/database-validators.php.jsonl"
 php "$tests/database-validators.php" > "$output/database-validators.rust.jsonl"
 _APP_EXTENSION_LIBRARIES=$all php "$tests/database-validators.php" > "$output/database-validators.all.jsonl"
@@ -192,7 +198,7 @@ diff "$output/database-validators.php.jsonl" "$output/database-validators.all.js
 echo "== http-router (against PHP)" >&2
 # shellcheck disable=SC2046
 vendor/bin/phpunit --no-configuration --bootstrap vendor/autoload.php $(printf 'packages/http/tests/%sTest.php ' Router Route Http)
-php -d utopia.libraries="$(echo "$every" | sed 's/,http-router//')" "$tests/http-router.php" > "$output/http-router.php.jsonl"
+php -d utopia.libraries="$(without http-router)" "$tests/http-router.php" > "$output/http-router.php.jsonl"
 php "$tests/http-router.php" > "$output/http-router.rust.jsonl"
 _APP_EXTENSION_LIBRARIES=$all php "$tests/http-router.php" > "$output/http-router.all.jsonl"
 diff "$output/http-router.php.jsonl" "$output/http-router.rust.jsonl"
