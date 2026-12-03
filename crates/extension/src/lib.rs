@@ -33,6 +33,7 @@ mod ffi;
 mod http_router;
 mod libraries;
 mod locale;
+mod panic;
 mod query;
 mod string;
 mod system;
