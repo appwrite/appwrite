@@ -6095,14 +6095,17 @@ final class AccountCustomClientTest extends Scope
         $this->assertTrue($response['body']['emailVerification']);
         $this->assertFalse($response['body']['phoneVerification']);
 
-        // The phone's owner signs in by OTP, and the response echoes the caller's userId rather than revealing the account's
+        // The phone's owner signs in by OTP, and the response carries a fresh token ID rather than the account's or the caller's
         $alias = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', $headers, [
             'userId' => $alias,
             'phone' => $number,
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
-        $this->assertSame($alias, $response['body']['userId']);
+        $tokenId = $response['body']['$id'];
+        $this->assertSame($tokenId, $response['body']['userId']);
+        $this->assertNotSame($alias, $tokenId);
+        $this->assertNotSame($data['id'], $tokenId);
 
         $sms = $this->getLastRequestForProject(
             $projectId,
@@ -6120,8 +6123,9 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        // The deprecated route takes the returned userId, which is the token's ID
         $response = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $headers, [
-            'userId' => $alias,
+            'userId' => $tokenId,
             'secret' => \explode(' ', $sms['data']['message'])[0],
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -7416,6 +7420,7 @@ final class AccountCustomClientTest extends Scope
         });
         $this->assertStringContainsString('userId=' . $userId, (string) $lastEmail['text']);
         $this->assertStringNotContainsString('userId=' . $handle, (string) $lastEmail['text']);
+        $this->assertStringContainsString('tokenId=' . $response['body']['$id'], (string) $lastEmail['text']);
 
         /**
          * Test for FAILURE
@@ -11676,7 +11681,7 @@ final class AccountCustomClientTest extends Scope
         for ($i = 0; $i < 2; $i++) {
             $token = $this->client->call(Client::METHOD_POST, '/account/recovery/otp', $headers, ['email' => $email]);
             $this->assertEquals(201, $token['headers']['status-code']);
-            $ids[] = $token['body']['userId'];
+            $ids[] = $token['body']['$id'];
             $code = $codeOf($this->getLastEmailByAddress($email, function (array $mail) use ($codeOf, $seen) {
                 $this->assertNotContains($codeOf($mail), $seen);
             }));
@@ -11685,7 +11690,7 @@ final class AccountCustomClientTest extends Scope
         }
 
         $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $ids[1],
+            'tokenId' => $ids[1],
             'secret' => $codes[0],
             'password' => 'newer-password-otp',
         ]);

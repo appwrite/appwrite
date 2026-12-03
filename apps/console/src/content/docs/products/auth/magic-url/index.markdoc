@@ -8,7 +8,7 @@ Magic URL is a password-less way to authenticate users. When a user logs in by p
 
 # Send email {% #init %}
 
-Initialize the log in process with the [Create Magic URL Token](/docs/references/cloud/client-web/account#createMagicURLToken) route. If the email has never been used, a **new account is created** using the provided `userId`, then the user will receive an email. If the email is already attached to an account, the existing account keeps its own ID and the user receives a magic link in their email. The link carries the account's ID, so the response doesn't reveal whether the address has an account.
+Initialize the log in process with the [Create Magic URL Token](/docs/references/cloud/client-web/account#createMagicURLToken) route. If the email has never been used, a **new account is created** using the provided `userId`, then the user will receive an email. If the email is already attached to an account, the existing account keeps its own ID and the user receives a magic link in their email. The response doesn't reveal whether the address has an account. The link carries `tokenId` and `secret` query parameters to create the session with, plus `userId` for SDKs released before `tokenId`.
 
 {% multicode %}
 ```client-web
