@@ -271,3 +271,32 @@ foreach (['weak', 'strict'] as $mode) {
         }
     }
 }
+
+// A builder lent to an override that yields (src/query/builder.rs): the override's own calls reach
+// it, another coroutine's call meanwhile throws rather than reach the builder that is in use, and
+// the build finishes as it would alone.
+class YieldingBuilder extends Utopia\Query\Builder\MySQL
+{
+    protected function resolveAttribute(string $attribute): string
+    {
+        Swoole\Coroutine::sleep(0.01);
+
+        return 'y_' . $this->quote($attribute);
+    }
+}
+Swoole\Coroutine\run(function () use ($out) {
+    $builder = (new YieldingBuilder())->from('t')->filter([Query::equal('a', [1])]);
+    $built = new Swoole\Coroutine\WaitGroup();
+    $built->add();
+    Swoole\Coroutine::create(function () use ($builder, $out, $built) {
+        $out('builder build that yields', fn () => [$builder->build()->query, $builder->getBindings()]);
+        $built->done();
+    });
+    $out('builder used by another coroutine meanwhile', fn () => $builder->limit(1)->getBindings());
+    $built->wait();
+    $out('builder used after the build', function () use ($builder) {
+        $statement = $builder->limit(2)->build();
+
+        return [$statement->query, $statement->bindings];
+    });
+});

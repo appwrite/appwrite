@@ -33,7 +33,7 @@ use ext_php_rs::ffi::{zend_function, zend_hash_str_find};
 use ext_php_rs::flags::{ClassFlags, DataType};
 use ext_php_rs::prelude::*;
 use ext_php_rs::types::{ArrayKey, ZendCallable, ZendClassObject, ZendHashTable, ZendObject, Zval};
-use ext_php_rs::zend::{ClassEntry, ExecutorGlobals, ce};
+use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use php_std::types::KeyRef;
 use php_std::{ArrayKey as Key, Str};
 use utopia_query::builder::{
@@ -50,6 +50,7 @@ use super::schema::slot_of;
 use super::tokenizer::class;
 use super::value::{Arr, called_scope, case_method, clone_object, empty, enum_case, method_case, parts};
 use crate::argument::{Bool, Float, Int};
+use crate::classes::engine;
 use crate::emails::{Text as Bytes, construct, string, thrown};
 use crate::string::PhpString;
 
@@ -241,10 +242,33 @@ fn raised(error: &Error) -> PhpException {
     }
 }
 
+/// Frees the builder for other calls when the outermost one using it returns or unwinds.
+struct Release<'a>(&'a Cell<Option<*const ExecuteData>>);
+
+impl Drop for Release<'_> {
+    fn drop(&mut self) {
+        self.0.set(None);
+    }
+}
+
+/// `work` for a call another coroutine's build is in the way of: the `Error`, and a builder
+/// of its own to run on, so that the one in use is not reached.
+#[cold]
+fn busy<D: Dialect, T>(work: impl FnOnce(&mut Builder<D>) -> T) -> T {
+    if !engine::has_exception() {
+        engine::error("Cannot use a builder while another coroutine is using it");
+    }
+    work(&mut Builder::new())
+}
+
 /// The builder a PHP object owns, and the pointer lent to it while an override runs.
 pub struct State<D: Dialect + Text> {
     own: NonNull<Builder<D>>,
     lent: Cell<*mut Builder<D>>,
+    /// The frame of the call using the builder while one is (null outside any call). Only a
+    /// call it makes may use the builder meanwhile: a coroutine that yields in an override
+    /// leaves the builder lent, and another one on the same thread must not reach it.
+    holder: Cell<Option<*const ExecuteData>>,
     /// Whether a JSON dialect was given a string that is not UTF-8: its statements then fail
     /// as `json_encode()` does.
     malformed: Cell<bool>,
@@ -292,6 +316,7 @@ impl<D: Dialect + Text> State<D> {
         State {
             own: NonNull::from(Box::leak(Box::new(builder))),
             lent: Cell::new(std::ptr::null_mut()),
+            holder: Cell::new(None),
             malformed: Cell::new(malformed),
             named: Cell::new(false),
             executor: RefCell::new(None),
@@ -334,8 +359,18 @@ impl<D: Dialect + Text> State<D> {
         }
     }
 
-    /// Runs `work` on the builder: the one the crate lent when an override is running.
+    /// Runs `work` on the builder: the one the crate lent when an override is running. A call
+    /// from another coroutine while the builder is in use throws an `Error` instead, and its
+    /// work runs on a builder of its own that is then dropped.
     fn with<T>(&self, work: impl FnOnce(&mut Builder<D>) -> T) -> T {
+        let _held = match self.holder.get() {
+            Some(holder) if !holder.is_null() && !engine::on_stack(holder) => return busy(work),
+            Some(_) => None,
+            None => {
+                self.holder.set(Some(engine::frame()));
+                Some(Release(&self.holder))
+            }
+        };
         if self.touched.get() {
             self.absorb();
         }
