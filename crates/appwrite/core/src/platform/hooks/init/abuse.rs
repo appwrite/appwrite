@@ -9,7 +9,7 @@ use utopia_cache::redis::aio::ConnectionManager;
 
 use crate::auth::roles;
 use crate::error::{Error, ErrorType};
-use crate::platform::Limit;
+use crate::platform::{Limit, Part};
 use crate::platform::context::Context;
 use crate::{Result, datetime};
 
@@ -122,13 +122,13 @@ fn values(ctx: &Context) -> Vec<(String, String)> {
         _ => 0,
     };
     let mut values = vec![
-        ("projectId".to_owned(), ctx.project.id.clone()),
-        ("userId".to_owned(), ctx.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
-        ("userAgent".to_owned(), ctx.request.header_or_empty("user-agent").to_owned()),
-        ("ip".to_owned(), ctx.ip.clone()),
-        ("url".to_owned(), ctx.route.path.to_owned()),
-        ("method".to_owned(), ctx.request.method().to_string()),
-        ("chunkId".to_owned(), chunk.to_string()),
+        (Part::ProjectId.to_string(), ctx.project.id.clone()),
+        (Part::UserId.to_string(), ctx.user.as_ref().map(|u| u.id.clone()).unwrap_or_default()),
+        (Part::UserAgent.to_string(), ctx.request.header_or_empty("user-agent").to_owned()),
+        (Part::Ip.to_string(), ctx.ip.clone()),
+        (Part::Url.to_string(), ctx.route.path.to_owned()),
+        (Part::Method.to_string(), ctx.request.method().to_string()),
+        (Part::ChunkId.to_string(), chunk.to_string()),
     ];
     // `array_merge($request->getParams(), $pathParams)`: path params are not
     // part of the request input, and the query must not override them.
@@ -176,5 +176,18 @@ mod tests {
         let peeked = verdict(None, "k".to_owned(), 2, 60, false, now).await.unwrap();
         assert!(!peeked.limited);
         assert_eq!((peeked.limit, peeked.remaining), (2, 1), "the count stays at zero");
+    }
+
+    /// The key PHP's `Limit::key()` builds, so both count in the same entry.
+    #[test]
+    fn the_key_names_each_part_as_php_does() {
+        let limit = Limit::failures(&[Part::ProjectId, Part::Url, Part::Param("email")], 10, 3600);
+        let values = [
+            ("projectId".to_owned(), "p1".to_owned()),
+            ("url".to_owned(), "/v1/account/sessions/email".to_owned()),
+            ("param.email".to_owned(), "a@b.c".to_owned()),
+        ];
+        assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
+        assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
     }
 }

@@ -188,9 +188,8 @@ impl Labels {
 /// may take in a window, what counts as a hit, and who it counts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit {
-    /// The parts the count is kept per (`projectId`, `userId`, `userAgent`,
-    /// `ip`, `url`, `method`, `chunkId` or `param.<name>`).
-    pub by: &'static [&'static str],
+    /// The parts the count is kept per.
+    pub by: &'static [Part],
     /// Hits per window.
     pub limit: i64,
     /// The window, in seconds.
@@ -204,12 +203,12 @@ pub struct Limit {
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
-    pub const fn attempts(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: false, everyone: false }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
-    pub const fn failures(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: true, everyone: false }
     }
 
@@ -229,11 +228,41 @@ impl Limit {
         self.by
             .iter()
             .map(|part| {
-                let value = values.iter().find(|(k, _)| k == part).map(|(_, v)| v.as_str()).unwrap_or("");
+                let part = part.to_string();
+                let value = values.iter().find(|(k, _)| *k == part).map(|(_, v)| v.as_str()).unwrap_or("");
                 format!("{part}:{value}")
             })
             .collect::<Vec<_>>()
             .join(",")
+    }
+}
+
+/// What an abuse count is kept per (PHP: `Limit::PARTS`, or `param.<name>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    ProjectId,
+    UserId,
+    UserAgent,
+    Ip,
+    Url,
+    Method,
+    ChunkId,
+    /// `param.<name>`: a request or path parameter.
+    Param(&'static str),
+}
+
+impl std::fmt::Display for Part {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Part::ProjectId => formatter.write_str("projectId"),
+            Part::UserId => formatter.write_str("userId"),
+            Part::UserAgent => formatter.write_str("userAgent"),
+            Part::Ip => formatter.write_str("ip"),
+            Part::Url => formatter.write_str("url"),
+            Part::Method => formatter.write_str("method"),
+            Part::ChunkId => formatter.write_str("chunkId"),
+            Part::Param(name) => write!(formatter, "param.{name}"),
+        }
     }
 }
 
