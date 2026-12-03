@@ -3,7 +3,7 @@ layout: changelog
 title: "Appwrite Beep for iOS and Android"
 date: 2026-12-03
 cover: /images/blog/introducing-appwrite-beep/cover.avif
-tags: monitors, alerts, mobile, cloud
+tags: monitors
 ---
 
 Appwrite Beep is the new Appwrite Cloud app for your phone. It sends a push the moment one of your monitors fires, with buttons to acknowledge or snooze the alert right from the notification.
