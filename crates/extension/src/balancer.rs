@@ -1,7 +1,6 @@
 //! `Utopia\Balancer` over [`utopia_balancer`], built by hand like the detector (see the README).
 
 use std::ffi::{CStr, c_char, c_void};
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -27,6 +26,7 @@ use crate::ffi::{
     zend_hash_real_init_packed, zend_release_fcall_info_cache, zend_verify_return_error,
 };
 use crate::libraries::Library;
+use crate::panic::{guard, guard_engine, guarded};
 
 /// `balancer`: every class of `Utopia\Balancer`.
 pub const LIBRARY: Library = Library { name: "balancer", startup: register, request_shutdown, ..Library::NONE };
@@ -114,8 +114,6 @@ static FROZEN: OnceLock<Frozen> = OnceLock::new();
 fn frozen() -> &'static Frozen {
     FROZEN.get().expect("built in MINIT")
 }
-
-// The engine ---------------------------------------------------------------------------------
 
 /// `zend_fcall_info`.
 #[repr(C)]
@@ -256,8 +254,6 @@ fn instance_of_ce(ce: &ClassEntry, parent: &ClassEntry) -> bool {
 fn is_internal(ce: &ClassEntry) -> bool {
     ce.type_ == 1
 }
-
-// Registration ------------------------------------------------------------------------------
 
 /// A type in a method's signature.
 #[derive(Clone, Copy)]
@@ -462,10 +458,15 @@ fn classes() -> Vec<Class> {
             methods: vec![abstract_method("run", OPTIONS_PARAM, RUN_RETURNS), abstract_method("getName", &[], Ty::Str)],
             declare: nothing,
         },
-        algorithm("Utopia\\Balancer\\Algorithm\\First", FIRST, first_get_name, first_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\Last", LAST, last_get_name, last_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\Random", RANDOM, random_get_name, random_run),
-        algorithm("Utopia\\Balancer\\Algorithm\\RoundRobin", ROUND_ROBIN, round_robin_get_name, round_robin_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\First", FIRST, guarded!(first_get_name), first_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\Last", LAST, guarded!(last_get_name), last_run),
+        algorithm("Utopia\\Balancer\\Algorithm\\Random", RANDOM, guarded!(random_get_name), random_run),
+        algorithm(
+            "Utopia\\Balancer\\Algorithm\\RoundRobin",
+            ROUND_ROBIN,
+            guarded!(round_robin_get_name),
+            round_robin_run,
+        ),
         Class {
             name: BALANCER_NAME,
             parent: None,
@@ -608,58 +609,6 @@ unsafe fn frozen_array(ht: *mut HashTable) -> Zval {
         zval.value.arr = ht;
         zval.u1.type_info = u32::from(IS_ARRAY);
         zval
-    }
-}
-
-// What the handlers share ---------------------------------------------------------------
-
-/// Runs a body that calls no PHP code, a panic thrown as PHP's `Error`.
-#[inline(always)]
-pub(crate) fn guard(body: impl FnOnce()) {
-    if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
-        panicked(payload.as_ref());
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn panicked(payload: &(dyn std::any::Any + Send)) {
-    let message = payload
-        .downcast_ref::<&str>()
-        .map(|s| (*s).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "non-string panic payload".to_owned());
-    if !engine::has_exception() {
-        engine::error(&format!("Rust panic: {message}"));
-    }
-}
-
-/// Runs a body that calls PHP code under `zend_try` (`run_handler` without its thread-local bookkeeping).
-pub(crate) fn guard_engine<F: FnOnce()>(body: F) {
-    struct Frame<F> {
-        body: std::mem::ManuallyDrop<F>,
-        panic: Option<Box<dyn std::any::Any + Send>>,
-    }
-    unsafe extern "C" fn trampoline<F: FnOnce()>(frame: *const c_void) -> *const c_void {
-        // SAFETY: the frame below, which the engine passes back once.
-        let state = unsafe { &mut *frame.cast_mut().cast::<Frame<F>>() };
-        let body = unsafe { std::mem::ManuallyDrop::take(&mut state.body) };
-        if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
-            state.panic = Some(payload);
-        }
-        frame
-    }
-    let mut frame = Frame { body: std::mem::ManuallyDrop::new(body), panic: None };
-    let mut done = std::ptr::null_mut();
-    // SAFETY: a bailout is passed on once this frame holds nothing to drop; what the body held leaks.
-    unsafe {
-        if ext_php_rs::ffi::ext_php_rs_zend_try_catch(trampoline::<F>, (&raw mut frame).cast(), &raw mut done) {
-            std::mem::forget(frame);
-            ext_php_rs::ffi::ext_php_rs_zend_bailout();
-        }
-    }
-    if let Some(payload) = frame.panic {
-        panicked(payload.as_ref());
     }
 }
 
@@ -911,8 +860,6 @@ fn list(values: &[*mut zval]) -> Zval {
     zval
 }
 
-// Option ---------------------------------------------------------------------------------
-
 extern "C" fn option_construct(ex: &mut ExecuteData, _: &mut Zval) {
     guard(|| {
         if !arity(ex, 1, 1) {
@@ -1080,21 +1027,19 @@ extern "C" fn option_get_states(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-// Algorithms -----------------------------------------------------------------------------
-
-extern "C" fn first_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn first_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     FIRST_NAME.set(retval);
 }
 
-extern "C" fn last_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn last_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     LAST_NAME.set(retval);
 }
 
-extern "C" fn random_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn random_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     RANDOM_NAME.set(retval);
 }
 
-extern "C" fn round_robin_get_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn round_robin_get_name(_: &mut ExecuteData, retval: &mut Zval) {
     ROUND_ROBIN_NAME.set(retval);
 }
 
@@ -1295,8 +1240,6 @@ extern "C" fn round_robin_run(ex: &mut ExecuteData, retval: &mut Zval) {
         returns(ROUND_ROBIN, picked.map(|found| unsafe { &*found.cast::<Zval>() }), retval);
     });
 }
-
-// Balancer -------------------------------------------------------------------------------
 
 /// The options a run works on: slots of an options array it holds, on the stack for a handful.
 struct Kept {
@@ -1701,8 +1644,6 @@ fn run_overridden(this: &mut ZendObject) -> Option<Zval> {
     let algo = get(this, BALANCER, &ALGO, "algo")?;
     engine::call_method(&algo, &RUN_METHOD, &[&options]).filter(|value| type_of(value) != IS_NULL)
 }
-
-// Group ----------------------------------------------------------------------------------
 
 /// `$this->balancers` as `Group` reads it (a subclass may redeclare the protected property).
 fn balancers(this: &mut ZendObject) -> Option<Zval> {

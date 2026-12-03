@@ -42,7 +42,7 @@ use crate::geo::Geo;
 use crate::platform::context::{Context, Mode};
 use crate::platform::hooks::init::usage_context::RequestInfo;
 use crate::platform::hooks::resources::database_listeners::UsageMetric;
-use crate::platform::{Finished, Route, State};
+use crate::platform::{Finished, Group, Route, State};
 
 /// The shutdown work of a successful `api` request, prepared from its
 /// context when the response is final, and scheduled with the response's
@@ -109,7 +109,7 @@ pub(in crate::platform) fn prepare(
         (None, None, Some(u)) => u.message_payload(),
     };
     // The `session` group's session limit: the user of the session created.
-    let session_user = if ctx.route.has_group("session") && status.is_success() {
+    let session_user = if ctx.route.has_group(Group::Session) && status.is_success() {
         serde_json::from_slice::<Value>(&body)
             .ok()
             .and_then(|b| b.get("userId").and_then(Value::as_str).map(str::to_owned))

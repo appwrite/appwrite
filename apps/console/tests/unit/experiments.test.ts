@@ -26,13 +26,11 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists alerts and Reviews', () => {
+  test('lists Reviews', () => {
     expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'alerts',
       'reviews',
     ])
-    expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Reviews')
+    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Reviews')
     for (const experiment of EXPERIMENTS) {
       expect(experiment.description.length).toBeGreaterThan(0)
     }
@@ -106,9 +104,9 @@ describe('experiments catalog', () => {
     }
   })
 
-  test('usage alerts are off in every profile until the experiment turns them on', () => {
+  test('usage alerts are on in every profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.alerts).toBe(false)
+      expect(profile.features.alerts).toBe(true)
     }
   })
 })
@@ -236,6 +234,7 @@ describe('usage alerts flag', () => {
   }
 
   test('a deep link to monitors lands on the overview while the flag is off', () => {
+    setExperimentEnabled('alerts', false)
     const thrown = enter(MonitorsRoute)
     expect(isRedirect(thrown)).toBe(true)
     expect(
@@ -243,8 +242,7 @@ describe('usage alerts flag', () => {
     ).toMatchObject({ to: '/projects/$projectId/overview', params })
   })
 
-  test('the pages open once the experiment turns the flag on', () => {
-    setExperimentEnabled('alerts', true)
+  test('the pages open while the flag is on', () => {
     expect(enter(MonitorsRoute)).toBeNull()
 
     setExperimentEnabled('alerts', false)

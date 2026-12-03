@@ -27,7 +27,7 @@ publish = true
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-users = { path = "crates/appwrite/users" }
-php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0" }
+php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
 utopia-async = { path = "crates/utopia/async", version = "0.1.0" }
 utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
@@ -42,6 +42,7 @@ utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
 utopia-domains = { path = "crates/utopia/domains", version = "0.1.0" }
 utopia-emails = { path = "crates/utopia/emails", version = "0.1.0" }
 utopia-dsn = { path = "crates/utopia/dsn", version = "0.1.0" }
+utopia-geo = { path = "crates/utopia/geo", version = "0.1.0" }
 utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
 utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }

@@ -17,7 +17,6 @@
 mod detections;
 mod detectors;
 
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -336,38 +335,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
     by_address.sort_unstable();
     let _ = BY_ADDRESS.set(by_address);
     Ok(())
-}
-
-// What the handlers share ---------------------------------------------------------------
-
-/// Runs a handler's body with a panic thrown as PHP's `Error` (`Rust panic: ...`), under
-/// `catch_unwind` only, which costs nothing unless it panics. A bailout (a fatal error in a
-/// `__toString()` the body calls) unwinds through it to the engine, as through the validators'
-/// handlers; [`guard_engine`] is for the bodies that call PHP methods.
-#[inline(always)]
-fn guard(body: impl FnOnce()) {
-    if let Err(payload) = std::panic::catch_unwind(AssertUnwindSafe(body)) {
-        panicked(payload.as_ref());
-    }
-}
-
-#[cold]
-#[inline(never)]
-fn panicked(payload: &(dyn std::any::Any + Send)) {
-    let message = payload
-        .downcast_ref::<&str>()
-        .map(|s| (*s).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "non-string panic payload".to_owned());
-    if !engine::has_exception() {
-        engine::error(&format!("Rust panic: {message}"));
-    }
-}
-
-/// Runs a body that calls PHP methods (`detect()`): a panic thrown as PHP's `Error`, and a
-/// bailout inside a method it calls passed on to the engine once this frame is cleaned up.
-fn guard_engine(body: impl FnOnce()) {
-    ext_php_rs::zend::run_handler(AssertUnwindSafe(body));
 }
 
 /// Whether the method was called with at least `required` of its `total` arguments; `false`

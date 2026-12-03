@@ -7,7 +7,7 @@ use utopia_http::Response;
 use crate::Result;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::platform::{BoxFuture, Labels, Route};
+use crate::platform::{BoxFuture, Group, Labels, Route};
 
 /// Fallback route for unmatched paths (`general.php` wildcard).
 pub(in crate::platform) fn wildcard_route() -> Route {
@@ -23,7 +23,7 @@ pub(in crate::platform) fn wildcard_route() -> Route {
         scopes: &["global"],
         event: None,
         audit: None,
-        groups: &["api"],
+        groups: &[Group::Api],
         labels: Labels::NONE,
         action: not_found,
     }

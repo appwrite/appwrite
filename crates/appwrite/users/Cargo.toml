@@ -18,7 +18,7 @@ utopia-async.workspace = true
 tracing.workspace = true
 php-std.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }
-utopia-database.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-query.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
 utopia-http.workspace = true

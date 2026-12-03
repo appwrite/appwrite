@@ -1,6 +1,7 @@
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 use serde_json::{Map, Value};
+use utopia_database::datetime::Timestamp;
 
 use super::{Render, dt};
 use crate::database::documents::{
@@ -319,9 +320,9 @@ impl Serialize for MfaChallengeModel<'_> {
 /// `passkeyChallenge`: a registration or sign-in ceremony's options.
 pub struct PasskeyChallengeModel<'a> {
     pub id: &'a str,
-    pub created_at: &'a Option<crate::datetime::DateTime>,
+    pub created_at: &'a Option<Timestamp>,
     pub passkey_id: &'a str,
-    pub expire: &'a Option<crate::datetime::DateTime>,
+    pub expire: &'a Option<Timestamp>,
     pub public_key: &'a Value,
 }
 
@@ -391,7 +392,7 @@ pub struct MembershipModel<'a> {
     pub user_phone: &'a str,
     pub team_name: &'a str,
     pub mfa: bool,
-    pub user_accessed_at: Option<crate::datetime::DateTime>,
+    pub user_accessed_at: Option<Timestamp>,
     pub render: Render,
 }
 

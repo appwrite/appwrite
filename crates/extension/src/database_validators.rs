@@ -24,6 +24,7 @@ use crate::classes::leaf::{
     self, Method, PUBLIC, VALUE_MIXED, build, is_array, set_bool, set_built, stored, this, type_string, value_arg,
 };
 use crate::libraries::Library;
+use crate::panic::guarded;
 
 /// `database-validators`: `Utopia\Database\Validator\Key`, `Label` and `UID`, which extend
 /// `Utopia\Validator\Validator`.
@@ -69,20 +70,30 @@ fn bytes(value: &Zval) -> Option<&[u8]> {
     value.dereference().zend_str().map(|s| s.as_bytes())
 }
 
-// Key -----------------------------------------------------------------------------------
-
 const KEY_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: key_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(key_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
     Method {
         name: "__construct",
-        handler: key_construct,
+        handler: guarded!(key_construct),
         flags: PUBLIC,
         params: &[("allowInternal", MAY_BE_BOOL, Some("false")), ("maxLength", MAY_BE_LONG, Some(MAX_LENGTH_DEFAULT))],
         returns: 0,
     },
-    Method { name: "isValid", handler: key_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(key_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn key_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -145,14 +156,14 @@ fn set_message(
     (!engine::has_exception()).then_some(())
 }
 
-extern "C" fn key_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn key_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some((allow_internal, max_length)) = arguments(ex, true) else { return };
     if let Some(this) = this(ex) {
         key_init(this, allow_internal, max_length);
     }
 }
 
-extern "C" fn key_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn key_description(ex: &mut ExecuteData, retval: &mut Zval) {
     if let Some(this) = this(ex)
         && let Some(message) = get(scope(this), this, &MESSAGE)
     {
@@ -177,7 +188,7 @@ fn key_valid(this: &mut ZendObject, value: &Zval) -> Option<bool> {
     }
 }
 
-extern "C" fn key_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn key_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Database\\Validator\\Key::isValid") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(valid) = key_valid(this, value) {
@@ -185,17 +196,21 @@ extern "C" fn key_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Label ---------------------------------------------------------------------------------
-
 const LABEL_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: label_construct,
+        handler: guarded!(label_construct),
         flags: PUBLIC,
         params: &[("allowInternal", MAY_BE_BOOL, Some("false")), ("maxLength", MAY_BE_LONG, Some(MAX_LENGTH_DEFAULT))],
         returns: 0,
     },
-    Method { name: "isValid", handler: label_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "isValid",
+        handler: guarded!(label_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn label_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -204,7 +219,7 @@ fn label_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, LABEL_METHODS, tables, &["allowInternal", "maxLength"]);
 }
 
-extern "C" fn label_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn label_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some((allow_internal, max_length)) = arguments(ex, true) else { return };
     let Some(this) = this(ex) else { return };
     // `parent::__construct($allowInternal, $maxLength)`, then its own message.
@@ -213,7 +228,7 @@ extern "C" fn label_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Database\\Validator\\Label::isValid") else { return };
     let Some(this) = this(ex) else { return };
     // `parent::isValid($value)`, then only `A-Z`, `a-z` and `0-9`.
@@ -222,17 +237,21 @@ extern "C" fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// UID -----------------------------------------------------------------------------------
-
 const UID_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: uid_construct,
+        handler: guarded!(uid_construct),
         flags: PUBLIC,
         params: &[("maxLength", MAY_BE_LONG, Some(MAX_LENGTH_DEFAULT))],
         returns: 0,
     },
-    Method { name: "getDescription", handler: uid_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "getDescription",
+        handler: guarded!(uid_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
 ];
 
 fn uid_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -240,7 +259,7 @@ fn uid_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, UID_METHODS, tables, &["maxLength"]);
 }
 
-extern "C" fn uid_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn uid_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some((_, max_length)) = arguments(ex, false) else { return };
     // `parent::__construct(false, $maxLength)`.
     if let Some(this) = this(ex) {
@@ -248,7 +267,7 @@ extern "C" fn uid_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn uid_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn uid_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(max_length) = get(scope(this), this, &MAX_LENGTH) else { return };
     set_built(retval, |out, _| {

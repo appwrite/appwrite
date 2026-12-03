@@ -64,6 +64,27 @@ pub fn has_exception() -> bool {
     unsafe { !(*executor_globals()).exception.is_null() }
 }
 
+/// The frame PHP is running (`EG(current_execute_data)`), null outside any call.
+#[inline]
+pub fn frame() -> *const ExecuteData {
+    // SAFETY: reading one pointer of the engine's globals, on the thread that runs PHP.
+    unsafe { (*executor_globals()).current_execute_data.cast_const() }
+}
+
+/// Whether `frame` is on the stack PHP is running on now: Swoole gives each coroutine a VM
+/// stack of its own (PHP each fiber), so a frame of another one is on none of these pages.
+pub fn on_stack(frame: *const ExecuteData) -> bool {
+    // SAFETY: the engine's globals, and the pages of its current VM stack, linked by `prev`.
+    let mut page = unsafe { (*executor_globals()).vm_stack };
+    while let Some(found) = unsafe { page.as_ref() } {
+        if (page as usize..found.end as usize).contains(&(frame as usize)) {
+            return true;
+        }
+        page = found.prev;
+    }
+    false
+}
+
 /// `ZEND_ACC_PROMOTED`: a property declared by a constructor parameter.
 const ACC_PROMOTED: i32 = 1 << 8;
 /// `ZEND_ACC_READONLY`.
@@ -1528,7 +1549,6 @@ pub fn foreach_items(list: &Zval) -> Option<Zval> {
     Some(empty_array())
 }
 
-// ---------------------------------------------------------------------------------------
 // What the auth hashes need beyond the validators: arrays read and written as PHP keys them,
 // methods called on `$this` as PHP dispatches them, and a few of the engine's operators.
 

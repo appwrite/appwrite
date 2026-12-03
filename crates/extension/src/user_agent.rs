@@ -27,6 +27,7 @@ use crate::classes::engine::{
 };
 use crate::classes::leaf::{self, CLASS, Method, PRIVATE, PUBLIC, stored, this};
 use crate::libraries::Library;
+use crate::panic::guarded;
 
 /// `user-agent`: `Utopia\UserAgent\UserAgent`.
 pub const LIBRARY: Library = Library { name: "user-agent", startup: register, request_shutdown, ..Library::NONE };
@@ -200,10 +201,8 @@ fn fields(value: &Zval) -> Option<Zval> {
     }
 }
 
-// Handlers ----------------------------------------------------------------------------------
-
 /// `private function __construct(private readonly string $value)`.
-extern "C" fn construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\UserAgent\\UserAgent::__construct", engine::args_count(ex), 1, 1);
         return;
@@ -218,7 +217,7 @@ extern "C" fn construct(ex: &mut ExecuteData, _: &mut Zval) {
 
 /// `parse(string $value): self`: `new self($value)`, with `$value` initialized as the
 /// constructor initializes it.
-extern "C" fn parse(ex: &mut ExecuteData, retval: &mut Zval) {
+fn parse(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(arg) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\UserAgent\\UserAgent::parse", engine::args_count(ex), 1, 1);
         return;
@@ -234,7 +233,7 @@ extern "C" fn parse(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 /// `raw(): string`.
-extern "C" fn raw(ex: &mut ExecuteData, retval: &mut Zval) {
+fn raw(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(value) = get(stored(&USER_AGENT), this, &VALUE) {
         *retval = value;
@@ -249,24 +248,24 @@ fn answer(ex: &mut ExecuteData, retval: &mut Zval, of: Category) {
     }
 }
 
-extern "C" fn operating_system(ex: &mut ExecuteData, retval: &mut Zval) {
+fn operating_system(ex: &mut ExecuteData, retval: &mut Zval) {
     answer(ex, retval, operating_system_of);
 }
 
-extern "C" fn client(ex: &mut ExecuteData, retval: &mut Zval) {
+fn client(ex: &mut ExecuteData, retval: &mut Zval) {
     answer(ex, retval, client_of);
 }
 
-extern "C" fn device(ex: &mut ExecuteData, retval: &mut Zval) {
+fn device(ex: &mut ExecuteData, retval: &mut Zval) {
     answer(ex, retval, device_of);
 }
 
-extern "C" fn bot(ex: &mut ExecuteData, retval: &mut Zval) {
+fn bot(ex: &mut ExecuteData, retval: &mut Zval) {
     answer(ex, retval, bot_of);
 }
 
 /// `isBot(): bool`: `$this->bot() instanceof Bot`.
-extern "C" fn is_bot(ex: &mut ExecuteData, retval: &mut Zval) {
+fn is_bot(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(bot) = bot_of(this) {
         retval.set_bool(bot.is_object());
@@ -281,7 +280,7 @@ const CATEGORIES: [(&str, Category); 4] =
     [("os", operating_system_of), ("client", client_of), ("device", device_of), ("bot", bot_of)];
 
 /// `toArray(): array`: each category's `toArray()`.
-extern "C" fn to_array(ex: &mut ExecuteData, retval: &mut Zval) {
+fn to_array(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let mut result = ZendHashTable::with_capacity(4);
     for (key, of) in CATEGORIES {
@@ -300,15 +299,15 @@ const VALUE_PARAM: &[leaf::Param] = &[("value", MAY_BE_STRING, None)];
 
 /// The methods, in `UserAgent.php`'s order. A return of `CLASS` is a class, set by [`register_class`].
 const METHODS: &[Method] = &[
-    Method { name: "__construct", handler: construct, flags: PRIVATE, params: VALUE_PARAM, returns: 0 },
-    Method { name: "parse", handler: parse, flags: PUBLIC_STATIC, params: VALUE_PARAM, returns: CLASS },
-    Method { name: "raw", handler: raw, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "operatingSystem", handler: operating_system, flags: PUBLIC, params: &[], returns: CLASS },
-    Method { name: "client", handler: client, flags: PUBLIC, params: &[], returns: CLASS },
-    Method { name: "device", handler: device, flags: PUBLIC, params: &[], returns: CLASS },
-    Method { name: "bot", handler: bot, flags: PUBLIC, params: &[], returns: CLASS },
-    Method { name: "isBot", handler: is_bot, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "toArray", handler: to_array, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method { name: "__construct", handler: guarded!(construct), flags: PRIVATE, params: VALUE_PARAM, returns: 0 },
+    Method { name: "parse", handler: guarded!(parse), flags: PUBLIC_STATIC, params: VALUE_PARAM, returns: CLASS },
+    Method { name: "raw", handler: guarded!(raw), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method { name: "operatingSystem", handler: guarded!(operating_system), flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "client", handler: guarded!(client), flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "device", handler: guarded!(device), flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "bot", handler: guarded!(bot), flags: PUBLIC, params: &[], returns: CLASS },
+    Method { name: "isBot", handler: guarded!(is_bot), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "toArray", handler: guarded!(to_array), flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
 ];
 
 /// Declares `UserAgent.php`'s properties in its order, and the methods' class return types.

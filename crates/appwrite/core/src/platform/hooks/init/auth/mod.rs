@@ -9,6 +9,7 @@ mod admin;
 mod keys;
 
 use http::Method;
+use php_std::json::Flags;
 use serde_json::Value;
 use utopia_database::Database;
 
@@ -20,6 +21,7 @@ use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::{Context, Mode};
+use crate::platform::{Group, Impersonation};
 
 /// The `api` group's authentication: `team_sequence` is the sequence of the
 /// organization that owns an organization key (see the `apiKey` resource).
@@ -231,7 +233,8 @@ pub(in crate::platform) async fn auth(
     if ctx.target_user.is_some() && !ctx.route.namespace.is_empty() {
         let impersonation = ctx.route.labels.impersonation;
         let account_write = ctx.route.namespace == "account" && ctx.request.method() != Method::GET;
-        if impersonation == "deny" || (account_write && impersonation != "allow") {
+        if impersonation == Some(Impersonation::Deny) || (account_write && impersonation != Some(Impersonation::Allow))
+        {
             return Err(Error::new(ErrorType::UserImpersonationReadOnly));
         }
     }
@@ -254,7 +257,8 @@ pub(in crate::platform) async fn auth(
     // Scopes.
     if !ctx.route.scopes.iter().any(|s| ctx.scopes.iter().any(|x| x == s)) {
         let label = roles::label(&role).or_else(|| state.hooks.role_label(&role)).unwrap_or("").to_lowercase();
-        let allowed = crate::json::to_string(&ctx.route.scopes);
+        let allowed =
+            php_std::json::to_string(&ctx.route.scopes, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| "{}".to_owned());
         let email = actor_email.unwrap_or_else(|| "User".to_owned());
         return Err(Error::with_message(
             ErrorType::GeneralUnauthorizedScope,
@@ -274,7 +278,7 @@ pub(in crate::platform) async fn auth(
     // MFA.
     if let Some(user) = ctx.user.as_ref().filter(|_| !key_actor) {
         let minimum = user.minimum_factors();
-        if !ctx.route.has_group("mfa") {
+        if !ctx.route.has_group(Group::Mfa) {
             let impersonating = ctx.target_user.is_some();
             let factors = ctx.session.as_ref().map(|s| s.factors.len());
             if (impersonating && factors.is_none()) || factors.is_some_and(|f| f < minimum) {

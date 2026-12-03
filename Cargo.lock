@@ -125,7 +125,6 @@ dependencies = [
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",
- "time",
  "tower",
  "tracing",
  "utopia-abuse",
@@ -136,6 +135,7 @@ dependencies = [
  "utopia-domains",
  "utopia-dsn",
  "utopia-emails",
+ "utopia-geo",
  "utopia-http",
  "utopia-locale",
  "utopia-lock",
@@ -757,7 +757,6 @@ dependencies = [
  "mysql_async",
  "redis",
  "rusqlite",
- "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -4843,6 +4842,7 @@ dependencies = [
  "redis",
  "rusqlite",
  "serde_json",
+ "time",
  "tokio-postgres",
  "tracing",
  "utopia-async",
@@ -4948,6 +4948,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-feed"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "redis",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "utopia-client",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-geo"
 version = "0.1.0"
 dependencies = [
@@ -5045,6 +5058,7 @@ dependencies = [
  "ripemd",
  "rustix",
  "ryu",
+ "serde",
  "serde_json",
  "sha1 0.10.7",
  "sha2 0.10.9",

@@ -20,7 +20,7 @@ use super::hooks::init::{
 };
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
-use super::{Credential, Platform, ProjectPhase};
+use super::{Credential, Group, Platform, ProjectPhase};
 use crate::telemetry::Matched;
 use crate::{Result, network};
 
@@ -38,7 +38,7 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     let result = async {
         // Every init hook is bound to a group (`api`, `web`, ...): a route
         // outside them (the OAuth2 callbacks) runs its action alone.
-        if ctx.route.has_group("api") {
+        if ctx.route.has_group(Group::Api) {
             authenticate(&mut ctx).await?;
             state.hooks.init(&mut ctx).await?;
         } else if ctx.route.groups.iter().any(|g| console_forbidden::CONSOLE_FORBIDDEN.contains(g)) {
@@ -57,7 +57,7 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     }
     .await;
     // The error hook still resolves the project (its name titles the error page).
-    if result.is_err() && !ctx.route.has_group("api") {
+    if result.is_err() && !ctx.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut ctx).await;
     }
     let matched = Matched {
@@ -172,7 +172,7 @@ pub(super) fn finalize(mut ctx: Context, result: Result<Response>) -> Response {
     };
     let is_error = response.status().as_u16() >= 400;
     // CORS headers come from the `api` group's init hook, and the error hook.
-    let api = ctx.route.has_group("api");
+    let api = ctx.route.has_group(Group::Api);
     if api || is_error {
         for (k, v) in &cors {
             response.add(k, v);

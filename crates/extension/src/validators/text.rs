@@ -24,6 +24,7 @@ use super::leaf::{
     self, Method, PUBLIC, TYPE_STRING, VALUE, VALUE_MIXED, build, is_array, set_bool, set_built, set_literal, stored,
     this, type_string, value_arg,
 };
+use crate::panic::guarded;
 
 /// `Label::getDescription()`.
 static LABEL_DESCRIPTION: Literal = Literal::new(utopia_validators::LABEL_DESCRIPTION);
@@ -57,8 +58,6 @@ fn long_zval(value: i64) -> Zval {
     zval
 }
 
-// Text ----------------------------------------------------------------------------------
-
 static TEXT: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static TEXT_LENGTH: Property = Property::new("length");
 static TEXT_MIN: Property = Property::new("min");
@@ -78,7 +77,7 @@ const ALPHABET_LOWER: [&str; 26] = [
 const TEXT_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: text_construct,
+        handler: guarded!(text_construct),
         flags: PUBLIC,
         params: &[
             ("length", MAY_BE_LONG, None),
@@ -88,10 +87,22 @@ const TEXT_METHODS: &[Method] = &[
         ],
         returns: 0,
     },
-    Method { name: "getDescription", handler: text_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: text_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(text_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(text_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn text_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -119,7 +130,7 @@ fn text_init(scope: &ClassEntry, this: &mut ZendObject, length: i64, min: i64, a
     set(scope, this, &TEXT_NON_BLANK, bool_zval(non_blank));
 }
 
-extern "C" fn text_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn text_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let passed = engine::args_count(ex);
     let Some(length) = engine::arg(ex, 0) else {
         too_few(ex, "Utopia\\Validator\\Text::__construct", passed, 1, 4);
@@ -152,7 +163,7 @@ extern "C" fn text_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn text_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn text_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let scope = text_class();
     let Some(this) = this(ex) else { return };
     let Some(min) = get(scope, this, &TEXT_MIN) else { return };
@@ -233,7 +244,7 @@ fn allowed_bytes(list: &ZendHashTable) -> Option<[bool; 256]> {
     Some(allowed)
 }
 
-extern "C" fn text_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn text_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Text::isValid") else { return };
     let Some(this) = this(ex) else { return };
     if let Some(valid) = text_valid(text_class(), this, value) {
@@ -241,26 +252,30 @@ extern "C" fn text_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Identifier ----------------------------------------------------------------------------
-
 static IDENTIFIER: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 
 const IDENTIFIER_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: identifier_construct,
+        handler: guarded!(identifier_construct),
         flags: PUBLIC,
         params: &[("length", MAY_BE_LONG, Some("0"))],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: identifier_description,
+        handler: guarded!(identifier_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isValid", handler: identifier_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "isValid",
+        handler: guarded!(identifier_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn identifier_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -269,7 +284,7 @@ fn identifier_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, IDENTIFIER_METHODS, tables, &["length"]);
 }
 
-extern "C" fn identifier_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn identifier_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let length = match engine::arg(ex, 0) {
         Some(arg) => match long_arg(ex, 1, arg) {
             Some(length) => length,
@@ -283,7 +298,7 @@ extern "C" fn identifier_construct(ex: &mut ExecuteData, _: &mut Zval) {
     }
 }
 
-extern "C" fn identifier_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn identifier_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(length) = get(stored(&IDENTIFIER), this, &TEXT_LENGTH) else { return };
     set_built(retval, |out, _| {
@@ -292,15 +307,13 @@ extern "C" fn identifier_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn identifier_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn identifier_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Identifier::isValid") else { return };
     let Some(this) = this(ex) else { return };
     // `parent::isValid($value) && preg_match('/^[A-Za-z_]\w*$/D', (string) $value) === 1`.
     let Some(valid) = text_valid(stored(&IDENTIFIER), this, value) else { return };
     set_bool(retval, valid && bytes(value).is_some_and(utopia_validators::identifier));
 }
-
-// WhiteList -----------------------------------------------------------------------------
 
 static WHITE_LIST: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static WHITE_LIST_LIST: Property = Property::new("list");
@@ -310,7 +323,7 @@ static WHITE_LIST_TYPE: Property = Property::new("type");
 const WHITE_LIST_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: white_list_construct,
+        handler: guarded!(white_list_construct),
         flags: PUBLIC,
         params: &[
             ("list", MAY_BE_ARRAY, None),
@@ -319,17 +332,29 @@ const WHITE_LIST_METHODS: &[Method] = &[
         ],
         returns: 0,
     },
-    Method { name: "getList", handler: white_list_get_list, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method {
+        name: "getList",
+        handler: guarded!(white_list_get_list),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_ARRAY,
+    },
     Method {
         name: "getDescription",
-        handler: white_list_description,
+        handler: guarded!(white_list_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: white_list_type, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: white_list_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(white_list_type), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(white_list_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn white_list_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -358,7 +383,7 @@ fn lowered(list: &Zval) -> Zval {
     .0
 }
 
-extern "C" fn white_list_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn white_list_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let scope = stored(&WHITE_LIST);
     let passed = engine::args_count(ex);
     let Some(list) = engine::arg(ex, 0) else {
@@ -398,13 +423,13 @@ fn white_list_property(ex: &mut ExecuteData, retval: &mut Zval, property: &Prope
     }
 }
 
-extern "C" fn white_list_get_list(ex: &mut ExecuteData, retval: &mut Zval) {
+fn white_list_get_list(ex: &mut ExecuteData, retval: &mut Zval) {
     white_list_property(ex, retval, &WHITE_LIST_LIST);
 }
-extern "C" fn white_list_type(ex: &mut ExecuteData, retval: &mut Zval) {
+fn white_list_type(ex: &mut ExecuteData, retval: &mut Zval) {
     white_list_property(ex, retval, &WHITE_LIST_TYPE);
 }
-extern "C" fn white_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn white_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(list) = get(stored(&WHITE_LIST), this, &WHITE_LIST_LIST) else { return };
     // Built at its exact size when every item is a string, as most lists are.
@@ -423,7 +448,7 @@ extern "C" fn white_list_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn white_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn white_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\WhiteList::isValid") else { return };
     if value.dereference().is_array() {
         set_bool(retval, false);
@@ -465,8 +490,6 @@ extern "C" fn white_list_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, found);
 }
 
-// Contains ------------------------------------------------------------------------------
-
 static CONTAINS: AtomicPtr<ClassEntry> = AtomicPtr::new(std::ptr::null_mut());
 static CONTAINS_PATTERNS: Property = Property::new("patterns");
 static CONTAINS_STRICT: Property = Property::new("strict");
@@ -474,21 +497,27 @@ static CONTAINS_STRICT: Property = Property::new("strict");
 const CONTAINS_METHODS: &[Method] = &[
     Method {
         name: "__construct",
-        handler: contains_construct,
+        handler: guarded!(contains_construct),
         flags: PUBLIC,
         params: &[("patterns", MAY_BE_ARRAY, None), ("strict", MAY_BE_BOOL, Some("false"))],
         returns: 0,
     },
     Method {
         name: "getDescription",
-        handler: contains_description,
+        handler: guarded!(contains_description),
         flags: PUBLIC,
         params: &[],
         returns: MAY_BE_STRING,
     },
-    Method { name: "isValid", handler: contains_is_valid, flags: PUBLIC, params: VALUE, returns: MAY_BE_BOOL },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(contains_is_valid),
+        flags: PUBLIC,
+        params: VALUE,
+        returns: MAY_BE_BOOL,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
 ];
 
 fn contains_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -499,7 +528,7 @@ fn contains_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, CONTAINS_METHODS, tables, &["patterns"]);
 }
 
-extern "C" fn contains_construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn contains_construct(ex: &mut ExecuteData, _: &mut Zval) {
     let scope = stored(&CONTAINS);
     let passed = engine::args_count(ex);
     let Some(patterns) = engine::arg(ex, 0) else {
@@ -524,7 +553,7 @@ extern "C" fn contains_construct(ex: &mut ExecuteData, _: &mut Zval) {
     set(scope, this, &CONTAINS_PATTERNS, patterns);
 }
 
-extern "C" fn contains_description(ex: &mut ExecuteData, retval: &mut Zval) {
+fn contains_description(ex: &mut ExecuteData, retval: &mut Zval) {
     let scope = stored(&CONTAINS);
     let Some(this) = this(ex) else { return };
     let Some(patterns) = get(scope, this, &CONTAINS_PATTERNS) else { return };
@@ -536,7 +565,7 @@ extern "C" fn contains_description(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn contains_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn contains_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Contains::isValid") else { return };
     let Some(subject) = bytes(value) else {
         set_bool(retval, false);
@@ -561,13 +590,23 @@ extern "C" fn contains_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     set_bool(retval, false);
 }
 
-// Label ---------------------------------------------------------------------------------
-
 const LABEL_METHODS: &[Method] = &[
-    Method { name: "getDescription", handler: label_description, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isArray", handler: is_array, flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
-    Method { name: "getType", handler: type_string, flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
-    Method { name: "isValid", handler: label_is_valid, flags: PUBLIC, params: VALUE_MIXED, returns: MAY_BE_BOOL },
+    Method {
+        name: "getDescription",
+        handler: guarded!(label_description),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_STRING,
+    },
+    Method { name: "isArray", handler: guarded!(is_array), flags: PUBLIC, params: &[], returns: MAY_BE_BOOL },
+    Method { name: "getType", handler: guarded!(type_string), flags: PUBLIC, params: &[], returns: MAY_BE_STRING },
+    Method {
+        name: "isValid",
+        handler: guarded!(label_is_valid),
+        flags: PUBLIC,
+        params: VALUE_MIXED,
+        returns: MAY_BE_BOOL,
+    },
 ];
 
 fn label_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
@@ -576,10 +615,10 @@ fn label_register(class: &'static mut ClassEntry, tables: ArgInfoTables) {
     leaf::patch(class, LABEL_METHODS, tables, &[]);
 }
 
-extern "C" fn label_description(_: &mut ExecuteData, retval: &mut Zval) {
+fn label_description(_: &mut ExecuteData, retval: &mut Zval) {
     set_literal(retval, &LABEL_DESCRIPTION);
 }
-extern "C" fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
+fn label_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Label::isValid") else { return };
     set_bool(retval, bytes(value).is_some_and(utopia_validators::label));
 }
