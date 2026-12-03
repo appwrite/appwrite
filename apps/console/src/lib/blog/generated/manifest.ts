@@ -41,9 +41,24 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 4,
     "author": "chirag-aggarwal",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-beep/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "introducing-appwrite-monitors",
+    "href": "/blog/post/introducing-appwrite-monitors",
+    "title": "Introducing Appwrite Monitors: usage and endpoint alerts",
+    "description": "Appwrite Monitors alert your team when project usage crosses a threshold or an endpoint check fails, with escalations, acknowledgements, and project events.",
+    "date": "2026-12-03",
+    "lastUpdated": "2026-12-03",
+    "timeToRead": 8,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": true,
+    "draft": false,
+    "cover": "/images/blog/introducing-appwrite-monitors/cover.avif",
     "hasCover": true
   },
   {

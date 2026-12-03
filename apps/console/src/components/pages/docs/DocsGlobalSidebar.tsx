@@ -73,6 +73,7 @@ import {
 } from '@/lib/docs/nav-styles'
 import { isAgentDocsPathname } from '@/lib/docs/agent-docs-feature'
 import { isAnalyticsDocsPathname } from '@/lib/docs/analytics-docs-feature'
+import { isMonitorsDocsPathname } from '@/lib/docs/monitors-docs-feature'
 import { isPartnersDocsPathname } from '@/lib/docs/partners-docs-feature'
 import { isReviewsDocsPathname } from '@/lib/docs/reviews-docs-feature'
 import { isVideosDocsPathname } from '@/lib/docs/videos-docs-feature'
@@ -586,11 +587,15 @@ export function DocsGlobalSidebar({
       navigate({ to: '/docs', replace: true })
       return
     }
+    if (!features.alerts && isMonitorsDocsPathname(pathname)) {
+      navigate({ to: '/docs', replace: true })
+      return
+    }
     if (!features.reviews && isReviewsDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return
     }
-    if (!features.alerts && isBeepDocsPathname(pathname)) {
+    if (!features.beep && isBeepDocsPathname(pathname)) {
       navigate({ to: '/docs', replace: true })
       return
     }
@@ -601,6 +606,7 @@ export function DocsGlobalSidebar({
     features.agent,
     features.alerts,
     features.analytics,
+    features.beep,
     features.partnersDocs,
     features.reviews,
     features.videos,
