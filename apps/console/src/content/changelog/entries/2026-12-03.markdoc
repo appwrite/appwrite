@@ -1,0 +1,15 @@
+---
+layout: changelog
+title: "Post-quantum key exchange across Appwrite"
+date: 2026-12-03
+cover: /images/blog/ai-advances-post-quantum-encryption/cover.avif
+tags: security, infrastructure
+---
+
+Connections to Appwrite Cloud use hybrid post-quantum key exchange (X25519MLKEM768) by default in every region, and so does self-hosted Appwrite through its bundled Traefik proxy. Clients that support it, including up-to-date browsers, use it automatically, and older clients fall back to classical key exchange.
+
+This follows this week's call from US agencies to speed up the move to post-quantum cryptography.
+
+{% arrow_link href="/blog/post/ai-advances-post-quantum-encryption" %}
+Read the announcement
+{% /arrow_link %}
