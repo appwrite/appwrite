@@ -130,7 +130,10 @@ mod tests {
             .find_map(|line| line.split_once("traefik.http.routers.appwrite_rust_http.rule=").map(|(_, rule)| rule))
             .expect("the appwrite_rust_http router");
         let values = |matcher: &str| -> Vec<String> {
-            rule.split(matcher).skip(1).filter_map(|rest| rest.split_once('`').map(|(value, _)| value.to_owned())).collect()
+            rule.split(matcher)
+                .skip(1)
+                .filter_map(|rest| rest.split_once('`').map(|(value, _)| value.to_owned()))
+                .collect()
         };
         (values("Path(`"), values("PathPrefix(`"))
     }
