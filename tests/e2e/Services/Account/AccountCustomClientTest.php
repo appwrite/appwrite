@@ -464,18 +464,17 @@ final class AccountCustomClientTest extends Scope
         // Combine microtime, PID, and random digits to avoid collisions across parallel processes
         $number = '+1' . substr(str_replace('.', '', (string) microtime(true)) . getmypid() . random_int(100, 999), -9);
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'phone' => $number,
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
-
-        $userId = $response['body']['userId'];
 
         $smsRequest = $this->getLastRequestForProject(
             $projectId,
@@ -707,16 +706,15 @@ final class AccountCustomClientTest extends Scope
 
         $email = \time() . 'user@appwrite.io';
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
         ]);
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $token = substr($lastEmail['text'], strpos($lastEmail['text'], '&secret=', 0) + 8, 64);
@@ -3064,12 +3062,13 @@ final class AccountCustomClientTest extends Scope
         $this->assertStringNotContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
 
         // Verify no alert sent in OTP login
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => 'otpuser3@appwrite.io'
         ]);
 
@@ -3082,8 +3081,6 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
 
@@ -6547,12 +6544,13 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'phone' => $number,
         ]);
 
@@ -6561,8 +6559,6 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertTrue((new DatetimeValidator())->isValid($response['body']['expire']));
         $this->assertNotFalse(\DateTime::createFromFormat('Y-m-d\TH:i:s.uP', $response['body']['expire']));
-
-        $userId = $response['body']['userId'];
 
         $smsRequest = $this->getLastRequestForProject(
             $this->getProject()['$id'],
@@ -6613,17 +6609,17 @@ final class AccountCustomClientTest extends Scope
 
     public function testCreateEmailTokenWithExistingUserId(): void
     {
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => uniqid() . 'token-conflict@localhost.test',
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
-        $userId = $response['body']['userId'];
 
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
@@ -7305,18 +7301,18 @@ final class AccountCustomClientTest extends Scope
         $email = 'magic-escape-' . uniqid() . '@appwrite.io';
         $url = 'http://localhost/magic"<b>path</b>#frag"<i>end';
 
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
             'url' => $url,
         ]);
 
         $this->assertSame(201, $response['headers']['status-code']);
-        $userId = $response['body']['userId'];
 
         $html = (string) $this->getLastEmailByAddress($email)['html'];
 
@@ -7325,7 +7321,7 @@ final class AccountCustomClientTest extends Scope
          */
         $this->assertStringNotContainsString('"<b>', $html);
         $this->assertStringNotContainsString('"<i>', $html);
-        $this->assertStringContainsString('http://localhost/magic&quot;&lt;b&gt;path&lt;/b&gt;?userId=' . $userId . '&amp;secret=', $html);
+        $this->assertStringContainsString('http://localhost/magic&quot;&lt;b&gt;path&lt;/b&gt;?userId=' . $userId . '&amp;tokenId=', $html);
         $this->assertStringContainsString('#frag&quot;&lt;i&gt;end', $html);
 
         $hrefStart = strpos($html, 'href="http://localhost/magic');
@@ -7362,12 +7358,13 @@ final class AccountCustomClientTest extends Scope
         /**
          * Test for SUCCESS
          */
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => $email,
             // 'url' => 'http://localhost/magiclogin',
         ]);
@@ -7377,8 +7374,6 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertEmpty($response['body']['phrase']);
         $this->assertTrue((new DatetimeValidator())->isValid($response['body']['expire']));
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
@@ -7457,7 +7452,8 @@ final class AccountCustomClientTest extends Scope
             'email' => $email,
         ]);
 
-        $this->assertEquals(400, $response['headers']['status-code']);
+        // userId is optional over REST: it only names a new account
+        $this->assertEquals(201, $response['headers']['status-code']);
 
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/magic-url', array_merge([
             'origin' => 'http://localhost',
@@ -7571,17 +7567,17 @@ final class AccountCustomClientTest extends Scope
         // Get a fresh magic URL token - the cached one may have been consumed by setupMagicUrlSession
         $email = \uniqid() . 'magicurl@localhost.test';
 
+        $id = Id::unique();
         $tokenResponse = $this->client->call(Client::METHOD_POST, '/account/tokens/magic-url', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $id,
             'email' => $email,
         ]);
 
         $this->assertEquals(201, $tokenResponse['headers']['status-code']);
-        $id = $tokenResponse['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress($email);
         $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $email);
