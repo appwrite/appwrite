@@ -576,7 +576,7 @@ mod tests {
         (pool, attempts)
     }
 
-    /// `_APP_RUST_DB_POOL` connections are open and idle after boot, opened
+    /// Every pooled connection is open and idle after boot, opened
     /// together rather than one after another.
     #[utopia_async::test]
     async fn the_pool_opens_every_connection_at_boot() {
