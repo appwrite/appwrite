@@ -109,7 +109,14 @@ export async function fetchAppInstallsOverview(
   appId: string,
   range: UsageRange,
 ): Promise<AppInstallsOverview> {
-  const usage = await sdk.forConsole.apps.getUsage({ appId, range })
+  return toAppInstallsOverview(
+    await sdk.forConsole.apps.getUsage({ appId, range }),
+  )
+}
+
+export function toAppInstallsOverview(
+  usage: Models.UsageApp,
+): AppInstallsOverview {
   const toPoints = (metrics: Models.Metric[]): UsageChartPoint[] =>
     metrics.map((metric) => ({
       date: metric.date,
