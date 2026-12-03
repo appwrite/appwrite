@@ -18,6 +18,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "ai-advances-post-quantum-encryption",
+    "href": "/blog/post/ai-advances-post-quantum-encryption",
+    "title": "What recent AI advances mean for encryption, and how Appwrite is preparing",
+    "description": "AI is making real progress on the math behind encryption, and US agencies have asked the industry to speed up its move to post-quantum cryptography. Connections to Appwrite already use post-quantum key exchange. Here is what changed and what we are doing next.",
+    "date": "2026-12-03",
+    "lastUpdated": "2026-12-03",
+    "timeToRead": 3,
+    "author": "eldad-fux",
+    "category": "security, announcements",
+    "featured": false,
+    "cover": "/images/blog/ai-advances-post-quantum-encryption/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-beep",
     "href": "/blog/post/introducing-appwrite-beep",
     "title": "Meet Appwrite Beep, the mobile app for Appwrite monitors and alerts",
