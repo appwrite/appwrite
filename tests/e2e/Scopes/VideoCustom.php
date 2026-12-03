@@ -202,6 +202,21 @@ trait VideoCustom
     }
 
     /**
+     * A 4 second 640x360 clip with four audio tracks, tagged `eng`, `eng`,
+     * `spa` and nothing: two that share a language, one whose language is its
+     * own, and one with no language at all.
+     */
+    public function getFourAudiosVideoFile(): array
+    {
+        $file = $this->uploadVideoTo($this->getVideoBucket()['$id'], name: 'video-with-4-audios.mp4');
+
+        return [
+            '$id' => $file['$id'],
+            'sizeOriginal' => $file['sizeOriginal'],
+        ];
+    }
+
+    /**
      * Uploads a source video into an arbitrary bucket, so tests can put one in
      * a bucket with different permissions. Files over one chunk are sent in 5 MB
      * pieces, mirroring `tests/e2e/Services/Storage/StorageBase.php`.
