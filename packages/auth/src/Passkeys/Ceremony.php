@@ -65,7 +65,7 @@ class Ceremony
         $this->steps = new CeremonyStepManagerFactory();
         $this->steps->setAttestationStatementSupportManager($attestation);
         $this->steps->setCounterChecker(new Counter());
-        // Sign-in verifies every supported algorithm, so narrowing the offered list keeps existing passkeys working
+        // Verify every supported algorithm so dropping one from the offered list doesn't lock out existing passkeys
         $this->steps->setAlgorithmManager(Manager::create()->add(...\array_map(
             fn (Algorithm $algorithm): Signature => $algorithm->getSignature(),
             Algorithm::cases(),
