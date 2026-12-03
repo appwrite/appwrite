@@ -16,7 +16,7 @@ Create and use [mock phone numbers](/docs/products/auth/security#mock-phone-numb
 
 Phone authentication is done using a two-step authentication process. When using phone authentication, the authentication request is initiated from the client application and an SMS message is sent to the user's phone. The SMS message will contain a secret the user can use to log in.
 
-Send an SMS message to initiate the authentication process. If the phone number has never been used, a **new account is created** using the provided `userId`, then the user will receive an SMS. If the phone number is already attached to an account, the **user ID is ignored** and the user will receive an SMS with the authentication code.
+Send an SMS message to initiate the authentication process. If the phone number has never been used, a **new account is created** using the provided `userId`, then the user will receive an SMS. If the phone number is already attached to an account, the existing account keeps its own ID, the `userId` you provided identifies this login attempt instead, and the user receives an SMS with the authentication code. The response looks the same either way, so it doesn't reveal whether the number has an account.
 
 {% multicode %}
 
@@ -104,7 +104,7 @@ mutation {
 
 # Login {% #login %}
 
-After initiating the phone authentication process, the returned user ID and secret are used to confirm the user. The secret will usually be a 6-digit number in the SMS message sent to the user.
+After initiating the phone authentication process, pass the returned `userId` back as is, together with the code, to create a session. For an existing account, the returned `userId` is not the account's ID: read that from `account.get()` once the user is signed in. The secret will usually be a 6-digit number in the SMS message sent to the user.
 
 {% multicode %}
 
