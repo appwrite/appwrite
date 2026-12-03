@@ -16,6 +16,11 @@ enum Algorithm: int
     case ES256 = -7;
     case RS256 = -257;
 
+    // Post-quantum (RFC 9964), once cose-lib and authenticators support them
+    // case MLDSA44 = -48;
+    // case MLDSA65 = -49;
+    // case MLDSA87 = -50;
+
     public function getSignature(): Signature
     {
         return match ($this) {
