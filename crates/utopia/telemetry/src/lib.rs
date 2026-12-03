@@ -44,7 +44,7 @@
 //! | `Counter::lazy()` and the other deprecated `lazy()` shims | the `Telemetry` methods: instruments are lazy already |
 //! | `Utopia\Telemetry\Adapter\None` | [`NoTelemetry`] |
 //! | `Utopia\Telemetry\Adapter\Test` | [`MemoryTelemetry`] |
-//! | `Utopia\Telemetry\Adapter\OpenTelemetry` | `OpenTelemetry` (feature `otlp`), over the `opentelemetry_sdk` and `opentelemetry-otlp` crates |
+//! | `Utopia\Telemetry\Adapter\OpenTelemetry` | `OpenTelemetry` (feature `otlp`), over `opentelemetry_sdk` and [`OtlpExporter`] (`utopia-client`) |
 //! | `Utopia\Telemetry\Exception` | [`Error::Telemetry`] |
 //! | `int\|float` amounts | [`Number`] |
 //! | attribute values (`string\|int\|float\|bool`) | [`Value`] |
@@ -67,7 +67,7 @@ pub use error::Error;
 pub use memory::{Kind, MemoryTelemetry, Point};
 pub use none::NoTelemetry;
 #[cfg(feature = "otlp")]
-pub use otlp::{EXPORT_INTERVAL, OpenTelemetry};
+pub use otlp::{EXPORT_INTERVAL, OpenTelemetry, OtlpExporter};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
