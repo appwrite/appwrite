@@ -109,7 +109,8 @@ final class MockPhonesSessionIntegrationTest extends Scope
             'phone' => $phoneB,
         ]);
         $this->assertSame(201, $tokenB['headers']['status-code']);
-        $this->assertSame($userIdB, $tokenB['body']['userId']);
+        // An existing account's token carries the token's ID, never the account's
+        $this->assertSame($tokenB['body']['$id'], $tokenB['body']['userId']);
 
         // Arbitrary wrong OTP must be rejected.
         $wrongB = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $clientHeaders, [
