@@ -21,6 +21,11 @@ use utopia_balancer::{Algorithm, First, Last, RoundRobin};
 use crate::classes::engine::{self, Callee, Declared, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING};
 use crate::classes::engine::{Property, PropertyType};
 use crate::classes::leaf::{FunctionHandler, stored, this};
+use crate::ffi::{
+    _zend_handle_numeric_str_ex, _zend_hash_init, object_init_ex, php_mt_rand_range, php_random_default_algo,
+    php_random_default_status, zend_array_dup, zend_assign_to_typed_ref, zend_hash_index_lookup, zend_hash_lookup,
+    zend_hash_real_init_packed, zend_release_fcall_info_cache, zend_verify_return_error,
+};
 use crate::libraries::Library;
 
 /// `balancer`: every class of `Utopia\Balancer`.
@@ -152,20 +157,7 @@ unsafe extern "C" {
         fcc: *mut FcallCache,
         error: *mut *mut c_char,
     ) -> bool;
-    fn zend_release_fcall_info_cache(fcc: *mut c_void);
     fn zend_call_function(fci: *mut FcallInfo, fcc: *mut FcallCache) -> i32;
-    fn _zend_handle_numeric_str_ex(key: *const c_char, length: usize, idx: *mut u64) -> bool;
-    fn zend_hash_lookup(ht: *mut HashTable, key: *mut zend_string) -> *mut zval;
-    fn zend_hash_index_lookup(ht: *mut HashTable, h: u64) -> *mut zval;
-    fn _zend_hash_init(ht: *mut HashTable, size: u32, destructor: *mut c_void, persistent: bool);
-    fn zend_hash_real_init_packed(ht: *mut HashTable);
-    fn zend_array_dup(source: *mut HashTable) -> *mut HashTable;
-    fn zend_assign_to_typed_ref(variable: *mut zval, value: *mut zval, value_type: u8, strict: bool) -> *mut zval;
-    fn zend_verify_return_error(function: *const zend_function, value: *const zval);
-    fn object_init_ex(arg: *mut zval, ce: *mut zend_class_entry) -> i32;
-    fn php_mt_rand_range(min: i64, max: i64) -> i64;
-    fn php_random_default_algo() -> *const c_void;
-    fn php_random_default_status() -> *mut c_void;
     fn php_array_pick_keys(
         engine: RandomEngine,
         input: *mut zval,

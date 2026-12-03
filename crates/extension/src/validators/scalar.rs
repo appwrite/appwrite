@@ -24,6 +24,7 @@ use super::leaf::{
     self, Method, NUMBER, PRIVATE, PUBLIC, TYPE_BOOLEAN, TYPE_FLOAT, TYPE_INTEGER, TYPE_MIXED, VALUE, VALUE_MIXED,
     build, is_array, set_bool, set_built, set_literal, set_str, stored, this, type_string, value_arg,
 };
+use crate::ffi::_is_numeric_string_ex;
 
 /// The descriptions the classes return as they are.
 static BOOLEAN_DESCRIPTION: Literal = Literal::new("Value must be a valid boolean");
@@ -316,19 +317,6 @@ extern "C" fn numeric_type(_: &mut ExecuteData, retval: &mut Zval) {
 extern "C" fn numeric_is_valid(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(value) = value_arg(ex, "Utopia\\Validator\\Numeric::isValid") else { return };
     set_bool(retval, is_numeric(value));
-}
-
-unsafe extern "C" {
-    /// Zend/zend_operators.h: what `is_numeric()` asks of a string.
-    fn _is_numeric_string_ex(
-        str: *const std::ffi::c_char,
-        length: usize,
-        lval: *mut ext_php_rs::ffi::zend_long,
-        dval: *mut f64,
-        allow_errors: bool,
-        oflow_info: *mut std::ffi::c_int,
-        trailing_data: *mut bool,
-    ) -> u8;
 }
 
 /// `is_numeric($value)`, as ext/standard answers it: ints and floats, and the strings the

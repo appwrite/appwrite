@@ -28,6 +28,7 @@ use crate::classes::engine::{
     self, Key, KeyRef, Literal, MAY_BE_ANY, MAY_BE_ARRAY, MAY_BE_STRING, Property, string, too_few,
 };
 use crate::classes::leaf::{self, Method, PUBLIC, this};
+use crate::ffi::zend_type_to_string;
 use crate::libraries::Library;
 
 /// `auth`: `Utopia\Auth\Hash` and the hashes.
@@ -309,10 +310,6 @@ fn overrides_set_option(this: &ZendObject) -> bool {
 
 /// `_ZEND_TYPE_LIST_BIT`: a union or intersection of class types.
 const TYPE_LIST_BIT: u32 = 1 << 22;
-
-unsafe extern "C" {
-    fn zend_type_to_string(type_: ext_php_rs::ffi::zend_type) -> *mut ext_php_rs::ffi::zend_string;
-}
 
 /// The `TypeError` of `Hash.php`'s call (under `strict_types`) of `this`'s own `setOption()`
 /// with an integer key, unless its first parameter takes one (untyped, or typed with `int` or

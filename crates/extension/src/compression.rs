@@ -30,6 +30,7 @@ use utopia_compression::{Allocator, Brotli, Compression, Deflate, Error, Gzip, L
 
 use crate::classes::engine::{self, Key, Literal, MAY_BE_LONG, MAY_BE_STRING, Property};
 use crate::classes::leaf::{FunctionHandler, stored, this};
+use crate::ffi::{_efree, _emalloc, _erealloc, zend_memory_usage};
 use crate::libraries::Library;
 
 /// `compression`: every class of `Utopia\Compression`.
@@ -409,15 +410,6 @@ pub fn register() -> ext_php_rs::error::Result<()> {
 }
 
 // The output ------------------------------------------------------------------------------
-
-unsafe extern "C" {
-    // Release builds of PHP (`ZEND_DEBUG` off), as Appwrite's and every published image are:
-    // the allocator's functions take no file and line.
-    fn _emalloc(size: usize) -> *mut std::ffi::c_void;
-    fn _erealloc(ptr: *mut std::ffi::c_void, size: usize) -> *mut std::ffi::c_void;
-    fn _efree(ptr: *mut std::ffi::c_void);
-    fn zend_memory_usage(real_usage: bool) -> usize;
-}
 
 /// `IS_STRING`, and a string zval that counts references (`IS_STRING_EX`).
 const IS_STRING: u32 = 6;

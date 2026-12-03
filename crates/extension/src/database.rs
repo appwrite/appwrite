@@ -4,14 +4,13 @@
 
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::ffi::c_char;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 use ext_php_rs::args::ArgInfoTables;
 use ext_php_rs::boxed::ZBox;
 use ext_php_rs::convert::IntoZval;
 use ext_php_rs::exception::throw;
-use ext_php_rs::ffi::{zend_class_entry, zend_function, zend_object, zend_property_info, zend_string, zend_type, zval};
+use ext_php_rs::ffi::{zend_class_entry, zend_function, zend_object, zend_string, zend_type};
 use ext_php_rs::flags::{MethodFlags, PropertyFlags};
 use ext_php_rs::types::{ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
@@ -22,6 +21,10 @@ use crate::classes::engine::{
     self, Callee, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING, Property, too_few,
 };
 use crate::classes::leaf::{self, CLASS, FunctionHandler, Method, PRIVATE, stored};
+use crate::ffi::{
+    get_timezone_info, php_date_get_date_ce, php_date_get_interval_ce, php_date_get_timezone_ce, zend_compare,
+    zend_declare_typed_property, zend_lookup_class_ex, zend_std_get_static_property, zend_throw_exception_object,
+};
 use crate::libraries::Library;
 
 /// `database`: `Utopia\Database\Id`, `Role`, `Permission` and `DateTime`.
@@ -122,25 +125,6 @@ static MODIFY: Callee = Callee::new("modify");
 static SET_TIMEZONE: Callee = Callee::new("setTimezone");
 static GET_MESSAGE: Callee = Callee::new("getMessage");
 static GET_CODE: Callee = Callee::new("getCode");
-
-unsafe extern "C" {
-    fn zend_declare_typed_property(
-        ce: *mut zend_class_entry,
-        name: *mut zend_string,
-        property: *mut zval,
-        access_type: i32,
-        doc_comment: *mut zend_string,
-        ty: zend_type,
-    ) -> *mut zend_property_info;
-    fn zend_std_get_static_property(ce: *mut zend_class_entry, name: *mut zend_string, kind: i32) -> *mut zval;
-    fn zend_throw_exception_object(exception: *mut zval);
-    fn zend_compare(op1: *mut zval, op2: *mut zval) -> i32;
-    fn zend_lookup_class_ex(name: *mut zend_string, key: *mut zend_string, flags: u32) -> *mut zend_class_entry;
-    fn php_date_get_date_ce() -> *mut zend_class_entry;
-    fn php_date_get_timezone_ce() -> *mut zend_class_entry;
-    fn php_date_get_interval_ce() -> *mut zend_class_entry;
-    fn get_timezone_info() -> *mut *const c_char;
-}
 
 const IS_STRING: u32 = 6;
 /// `IS_STRING_EX`.

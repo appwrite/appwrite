@@ -19,19 +19,16 @@
 //! any extension. It is read once and kept; every check after that is a lookup in a bit set, at
 //! startup only.
 
-use std::{
-    ffi::{CStr, c_char},
-    sync::OnceLock,
-};
+use std::{ffi::CStr, sync::OnceLock};
 
 use ext_php_rs::{
     builders::ModuleBuilder,
     error::{Result, php_error},
     flags::{ErrorType, IniEntryPermission},
-    types::Zval,
     zend::{IniEntryDef, IniEntryDefs},
 };
 
+use crate::ffi::cfg_get_entry;
 use crate::{
     auth, balancer, canvas, compression, database, database_validators, detector, domains, dsn, emails,
     emails_validators, http_router, locale, query, system, user_agent, validators,
@@ -104,12 +101,6 @@ const SWITCHES: &str = "_APP_EXTENSION_LIBRARIES";
 /// PHP loads the module, so a later change could not take effect.
 static INI: IniEntryDefs<2> =
     IniEntryDefs::new([IniEntryDef::new(SETTING, c"", IniEntryPermission::System), IniEntryDef::end()]);
-
-unsafe extern "C" {
-    /// PHP's `cfg_get_entry()` (`main/php_ini.c`): the value of `name` in the configuration PHP
-    /// parsed at startup, or null.
-    fn cfg_get_entry(name: *const c_char, name_length: usize) -> *mut Zval;
-}
 
 /// The libraries this process registers.
 struct Selection {

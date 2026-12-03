@@ -28,6 +28,7 @@ mod domains;
 mod dsn;
 mod emails;
 mod emails_validators;
+mod ffi;
 mod http_router;
 mod libraries;
 mod locale;
@@ -37,6 +38,7 @@ mod system;
 mod user_agent;
 mod validators;
 
+use crate::ffi::display_ini_entries;
 use ext_php_rs::prelude::*;
 use ext_php_rs::zend::ModuleEntry;
 use ext_php_rs::{info_table_end, info_table_header, info_table_row, info_table_start};
@@ -44,12 +46,6 @@ use ext_php_rs::{info_table_end, info_table_header, info_table_row, info_table_s
 /// Rust's allocations only: PHP's own stay with its allocator.
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-unsafe extern "C" {
-    /// PHP's `display_ini_entries()` (`main/php_ini.c`): the module's ini entries, as
-    /// `php --ri` shows them for a module with no info function.
-    fn display_ini_entries(module: *mut ModuleEntry);
-}
 
 /// The version `phpversion('utopia')` reports: `UTOPIA_EXTENSION_VERSION` when the build sets it
 /// (the published image stamps the Appwrite release, so packages can require a minimum

@@ -18,7 +18,7 @@
 //! future is made, so each measurement completes on its first poll, without an async runtime.
 
 use std::cell::Cell;
-use std::ffi::{CStr, c_char};
+use std::ffi::CStr;
 use std::future::Future;
 use std::pin::pin;
 use std::sync::OnceLock;
@@ -36,6 +36,7 @@ use crate::classes::engine::{
     long_arg, too_few,
 };
 use crate::classes::leaf::{self, Method, set_bool};
+use crate::ffi::sapi_getenv;
 use crate::libraries::Library;
 
 /// `system`: `Utopia\System\System`.
@@ -533,12 +534,6 @@ extern "C" fn get_network_usage(ex: &mut ExecuteData, retval: &mut Zval) {
             retval.set_hashtable(rows(usage, ["download", "upload"], |t| [t.download, t.upload]));
         });
     }
-}
-
-unsafe extern "C" {
-    /// PHP's `sapi_getenv()` (`main/SAPI.c`): the SAPI's own variable (FPM's pool `env[]`), as an
-    /// `emalloc()`ed copy, or null; null at once when the SAPI has none, as the CLI.
-    fn sapi_getenv(name: *const c_char, name_len: usize) -> *mut c_char;
 }
 
 /// `getEnv(string $name, ?string $default = null): ?string`: `getenv($name) ?: $default`.
