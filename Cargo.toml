@@ -24,6 +24,7 @@ publish = true
 [workspace.dependencies]
 # The version is what a published crate asks crates.io for; this checkout uses the path.
 # Appwrite's Rust services (crates/appwrite), not published.
+appwrite-account = { path = "crates/appwrite/account" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-users = { path = "crates/appwrite/users" }
