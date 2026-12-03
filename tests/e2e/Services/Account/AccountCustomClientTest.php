@@ -7412,10 +7412,10 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotSame($userId, $response['body']['userId']);
 
         $lastEmail = $this->getLastEmailByAddress($email, function ($email) use ($token) {
-            $this->assertStringNotContainsString($token, $email['text']);
+            $this->assertStringNotContainsString($token, (string) $email['text']);
         });
-        $this->assertStringContainsString('userId=' . $userId, $lastEmail['text']);
-        $this->assertStringNotContainsString('userId=' . $handle, $lastEmail['text']);
+        $this->assertStringContainsString('userId=' . $userId, (string) $lastEmail['text']);
+        $this->assertStringNotContainsString('userId=' . $handle, (string) $lastEmail['text']);
 
         /**
          * Test for FAILURE
