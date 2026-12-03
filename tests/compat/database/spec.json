@@ -63,6 +63,10 @@
         "postgres": [
             "*"
         ],
+        "postgres-shared": [
+            "Scope-SharedTables-",
+            "SharedTables-"
+        ],
         "mariadb": [
             "MariaDB-",
             "Adapter-MariaDB-",
