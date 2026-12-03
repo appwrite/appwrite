@@ -316,8 +316,10 @@ impl Engine {
                     eprintln!("skip  {name}: {why}");
                     continue;
                 }
+                // A driver that stops answering ends the run: name the case it was on.
                 let mut r =
-                    if case.interop { self.interop_case(lib, &spec, case)? } else { self.diff_case(lib, &spec, case)? };
+                    if case.interop { self.interop_case(lib, &spec, case) } else { self.diff_case(lib, &spec, case) }
+                        .map_err(|e| format!("{name}: {e}"))?;
                 // The PHP library giving way under load (spec `flakes`) is
                 // not a difference: such a case runs once more, unless its
                 // recording expects that very failure.
@@ -329,7 +331,7 @@ impl Engine {
                     if let Some(t) = &mut self.trace {
                         t.steps.clear();
                     }
-                    r = self.diff_case(lib, &spec, case)?;
+                    r = self.diff_case(lib, &spec, case).map_err(|e| format!("{name}: {e}"))?;
                     self.flaked = None;
                 }
                 ran += 1;

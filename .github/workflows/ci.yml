@@ -860,7 +860,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mariadb, mysql]
+        engine: [postgres, mariadb, mysql]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -947,7 +947,8 @@ jobs:
 
   # The Users E2E suite through Traefik, which sends /v1/users to the Rust API
   # (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
-  # on the engines Appwrite Cloud runs: MariaDB and MySQL.
+  # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
+  # default (PostgreSQL).
   e2e-rust:
     name: Tests / E2E / Users on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
@@ -959,12 +960,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [mariadb, mysql]
+        engine: [postgresql, mariadb, mysql]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
-      _APP_DB_PORT: '3306'
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
       _APP_OPTIONS_ROUTER_PROTECTION: enabled
     steps:
       - name: Checkout repository
