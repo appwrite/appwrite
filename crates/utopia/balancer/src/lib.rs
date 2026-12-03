@@ -48,7 +48,7 @@
 //! | `Utopia\Balancer\Algorithm` | [`Algorithm`] (`run()` is [`Algorithm::pick`], returning a position) |
 //! | `Algorithm\First`, `Last`, `Random`, `RoundRobin` | [`First`], [`Last`], [`Random`], [`RoundRobin`] |
 //! | `RoundRobin::getIndex()`, `setIndex()` | [`RoundRobin::index`], [`RoundRobin::set_index`] |
-//! | `Utopia\Balancer\Option` | the option type you balance (`T`): a struct with typed fields, not a bag of state |
+//! | `Utopia\Balancer\Option` | the option type you balance (`T`): a struct with typed fields, not a bag of state (the deprecated [`Candidate`] is the bag) |
 //! | `\ValueError`, `\TypeError` | [`Error::Value`], [`Error::Type`] |
 //!
 //! `Utopia\Balancer\Group` has no counterpart here yet: it records to
@@ -68,10 +68,13 @@
 
 mod algorithm;
 mod balancer;
+mod candidate;
 mod error;
 
 pub use algorithm::{Algorithm, First, Last, Random, RoundRobin, Source};
 pub use balancer::{Balancer, Filter};
+#[allow(deprecated)]
+pub use candidate::Candidate;
 pub use error::Error;
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
