@@ -561,7 +561,7 @@ class Notifications extends Action
             deliveryId: $messageId !== '' ? self::buildAlertId($messageId, $recipient) : null,
         );
 
-        $adapter = new WebhookAdapter($clientForWebhooks);
+        $adapter = $this->createWebhookAdapter($clientForWebhooks);
         $result = $adapter->send($message);
 
         if (($result['deliveredTo'] ?? 0) === 0) {
@@ -571,6 +571,11 @@ class Notifications extends Action
 
         // Caller persists the alert AFTER successful dispatch.
         return null;
+    }
+
+    protected function createWebhookAdapter(Client $clientForWebhooks): WebhookAdapter
+    {
+        return new WebhookAdapter($clientForWebhooks);
     }
 
     /**

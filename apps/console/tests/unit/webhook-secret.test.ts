@@ -17,6 +17,18 @@ describe('isShortWebhookSecret', () => {
     ).toBe(true)
   })
 
+  test('measures the secret as sent, without surrounding whitespace', () => {
+    expect(isShortWebhookSecret('   ')).toBe(false)
+    expect(
+      isShortWebhookSecret(
+        'x'.repeat(RECOMMENDED_WEBHOOK_SECRET_LENGTH - 1) + '   ',
+      ),
+    ).toBe(true)
+    expect(
+      isShortWebhookSecret(` ${'x'.repeat(RECOMMENDED_WEBHOOK_SECRET_LENGTH)} `),
+    ).toBe(false)
+  })
+
   test('does not warn at or above the recommended length', () => {
     expect(
       isShortWebhookSecret('x'.repeat(RECOMMENDED_WEBHOOK_SECRET_LENGTH)),

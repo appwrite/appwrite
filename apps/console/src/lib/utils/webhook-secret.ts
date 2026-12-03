@@ -4,7 +4,11 @@
  */
 export const RECOMMENDED_WEBHOOK_SECRET_LENGTH = 32
 
-/** Whether a typed custom secret is shorter than recommended. Empty means auto-generate. */
+/**
+ * Whether a typed custom secret is shorter than recommended. Measured after trimming, as the
+ * Console sends it; empty or whitespace-only means auto-generate.
+ */
 export function isShortWebhookSecret(secret: string): boolean {
-  return secret.length > 0 && secret.length < RECOMMENDED_WEBHOOK_SECRET_LENGTH
+  const length = secret.trim().length
+  return length > 0 && length < RECOMMENDED_WEBHOOK_SECRET_LENGTH
 }
