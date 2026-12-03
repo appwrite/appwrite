@@ -25,6 +25,7 @@ utopia-http.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
+base64.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 utopia-cache.workspace = true

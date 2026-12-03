@@ -26,7 +26,8 @@ const fn audit(event: &'static str, resource: &'static str) -> Option<Audit> {
 }
 
 /// A Users route: `METHOD "path"`, then its labels by name. A route without
-/// an `event` or `audit` leaves it out.
+/// an `event` or `audit` leaves it out. `dry_run: true` lets a shadow process
+/// run the route's write as a dry run (`appwrite_core::shadow`).
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -35,6 +36,7 @@ macro_rules! route {
         scopes: $scopes:expr,
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
+        $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
         Route {
@@ -47,7 +49,7 @@ macro_rules! route {
             event: None $(.or(Some($event)))?,
             audit: None $(.or($audit))?,
             groups: GROUPS,
-            labels: Labels::NONE,
+            labels: Labels { $(dry_run: $dry_run,)? ..Labels::NONE },
             action: action!($action),
         }
     };
@@ -68,6 +70,7 @@ impl Module for Users {
                 sdk: "create",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: users::create
             ),
             route!(
@@ -147,6 +150,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].delete",
                 audit: audit("user.delete", "user/{request.userId}"),
+                dry_run: true,
                 action: users::delete
             ),
             // Attributes
@@ -184,6 +188,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.name",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::name
             ),
             route!(
