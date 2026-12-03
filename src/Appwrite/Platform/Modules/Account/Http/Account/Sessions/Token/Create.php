@@ -67,8 +67,8 @@ class Create extends Base
                 contentType: ContentType::JSON
             ))
             ->label('abuse', [
-                Limit::failures(['url', 'ip', 'param.userId', 'param.tokenId'], 10, everyone: true),
-                Limit::failures(['projectId', 'url', 'param.userId', 'param.tokenId'], 10, everyone: true),
+                Limit::failures(['url', 'ip', 'param.tokenId|userId'], 10, everyone: true),
+                Limit::failures(['projectId', 'url', 'param.tokenId|userId'], 10, everyone: true),
                 Limit::failures(['projectId', 'url', 'ip'], 100),
             ])
             ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'Deprecated: use tokenId. The account\'s ID, or the userId a token creation method returned.', true, ['dbForProject'], deprecated: true)
@@ -122,7 +122,7 @@ class Create extends Base
         ?Document $authDevice,
         DeletePublisher $publisherForDeletes,
     ): void {
-        // One handle per request, so the guess limits, which count per handle, can't be reset by varying the other
+        // One handle per request, so the guess limits count it once whichever name carries it
         if (($userId === '') === ($tokenId === '')) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Pass exactly one of tokenId and userId.');
         }

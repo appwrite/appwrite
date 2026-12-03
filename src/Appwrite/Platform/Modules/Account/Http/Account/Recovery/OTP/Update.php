@@ -73,7 +73,7 @@ class Update extends Base
                 ],
                 contentType: ContentType::JSON,
             ))
-            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.userId', 'param.tokenId'], 10, everyone: true)])
+            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId|userId'], 10, everyone: true)])
             ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Deprecated: use tokenId. The account\'s ID, or the userId createRecoveryOTP returned.', true, ['dbForProject'], deprecated: true)
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
             ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
@@ -113,7 +113,7 @@ class Update extends Base
         Realtime $queueForRealtime,
         Bus $bus,
     ): void {
-        // One handle per request, so the guess limit, which counts per handle, can't be reset by varying the other
+        // One handle per request, so the guess limit counts it once whichever name carries it
         if (($userId === '') === ($tokenId === '')) {
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Pass exactly one of tokenId and userId.');
         }
