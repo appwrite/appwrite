@@ -7331,7 +7331,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertNotFalse($hrefEnd);
 
         $link = html_entity_decode(substr($html, $hrefStart, $hrefEnd - $hrefStart), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        $this->assertStringStartsWith('http://localhost/magic"<b>path</b>?userId=' . $userId . '&secret=', $link);
+        $this->assertStringStartsWith('http://localhost/magic"<b>path</b>?userId=' . $userId . '&tokenId=', $link);
         $this->assertStringEndsWith('#frag"<i>end', $link);
 
         parse_str((string) parse_url($link, PHP_URL_QUERY), $query);
