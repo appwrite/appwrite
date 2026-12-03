@@ -18,7 +18,7 @@ use appwrite_core::platform::{
     Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
 };
 use appwrite_core::queue::Broker;
-use appwrite_core::shadow::Shadow;
+use appwrite_core::shadow::{Blocked, Shadow};
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use php_std::types::Value as CacheValue;
@@ -33,7 +33,8 @@ const KEY: &str = "standard_0123456789abcdef";
 /// Redis commands a fake server received, by name and key.
 type Commands = Arc<Mutex<Vec<String>>>;
 
-/// A Redis that answers every command (`GET` misses, the rest `+OK`) and
+/// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
+/// subscriber, the rest `+OK`) and
 /// records them. Returns its port.
 fn fake_redis(commands: Commands) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -70,6 +71,7 @@ fn redis_session(stream: TcpStream, commands: Commands) {
         let name = args.first().map(|a| a.to_uppercase()).unwrap_or_default();
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
+            "PUBLISH" => b":0\r\n",
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -389,6 +391,11 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     assert_eq!(cache.writes(), 0);
     assert_eq!(effects(&commands), Vec::<String>::new());
 
+    // A realtime or MQTT publish is refused and counted, whoever calls it.
+    shadowed.state().publish("realtime", b"{}").await.unwrap();
+    assert_eq!(shadow.blocked(Blocked::Publish), 1);
+    assert_eq!(effects(&commands), Vec::<String>::new());
+
     // Without shadow mode the same read writes: the key's access time and
     // SDKs (under a lock) and the usage job.
     let commands = Commands::default();
@@ -401,6 +408,8 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     let effects = effects(&commands);
     assert!(effects.iter().any(|c| c.starts_with("SET lock:")), "{effects:?}");
     assert!(effects.iter().any(|c| c.starts_with("LPUSH ")), "{effects:?}");
+    live.state().publish("realtime", b"{}").await.unwrap();
+    assert!(commands.lock().unwrap().contains(&"PUBLISH realtime".to_owned()), "the live publish was not sent");
     remove_databases("read");
 }
 
