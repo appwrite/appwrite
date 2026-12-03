@@ -32,6 +32,13 @@ final class SubmissionDatabase extends Database
      */
     public array $racing = [];
 
+    /**
+     * Collections whose next create stops the worker before it writes.
+     *
+     * @var array<string, true>
+     */
+    public array $crash = [];
+
     public function __construct()
     {
     }
@@ -64,6 +71,12 @@ final class SubmissionDatabase extends Database
     #[\Override]
     public function createDocument(string $collection, Document $document): Document
     {
+        if (isset($this->crash[$collection])) {
+            unset($this->crash[$collection]);
+
+            throw new \RuntimeException("The worker stopped before the write to {$collection}.");
+        }
+
         $attributes = $document->getArrayCopy();
 
         if (isset($this->racing[$collection])) {

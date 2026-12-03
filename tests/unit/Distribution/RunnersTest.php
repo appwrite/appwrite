@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Distribution;
 
+use Appwrite\Distribution\Lease\Status as LeaseStatus;
+use Appwrite\Distribution\Leases;
 use Appwrite\Distribution\Runner\Platform;
 use Appwrite\Distribution\Runner\Status;
 use Appwrite\Distribution\Runner\Token;
@@ -118,7 +120,76 @@ final class RunnersTest extends TestCase
     {
         ['token' => $token] = $this->enrolled();
 
-        $this->assertHeldRefused(new Token('runner9'), $token, Exception::DISTRIBUTION_RUNNER_NOT_FOUND);
+        $this->assertHeldRefused(new Token('runner9'), $token, Exception::USER_UNAUTHORIZED);
+    }
+
+    public function testHeldRefusesARemovedRunner(): void
+    {
+        ['runner' => $runner, 'token' => $token] = $this->enrolled();
+
+        $this->runners->revoke($runner->getId());
+
+        $this->assertHeldRefused($this->verify($token), $token, Exception::USER_UNAUTHORIZED);
+    }
+
+    public function testRevokeReleasesItsLeases(): void
+    {
+        ['runner' => $runner] = $this->enrolled();
+        ['runner' => $other] = $this->enrolled();
+        $sequence = (string) $runner->getSequence();
+        for ($index = 0; $index < Leases::SCAN + 2; $index++) {
+            $this->lease("lease-{$index}", $sequence, LeaseStatus::Leased, $index === 0 ? -60 : 60);
+        }
+        $this->lease('lease-queued', '', LeaseStatus::Queued, 60);
+        $this->lease('lease-released', $sequence, LeaseStatus::Released, 60);
+        $this->lease('lease-other', (string) $other->getSequence(), LeaseStatus::Leased, 60);
+
+        $held = \array_map(fn (int $index): string => "lease-{$index}", \range(0, Leases::SCAN + 1));
+
+        $released = $this->runners->revoke($runner->getId());
+
+        $ids = \array_map(fn (Document $lease): string => $lease->getId(), $released);
+        \sort($ids);
+        \sort($held);
+        $this->assertSame($held, $ids, 'Every lease the runner holds is released, expired ones and those past one page included.');
+        $this->assertSame('build-lease-0', $released[0]->getAttribute('buildId'));
+        foreach ($held as $id) {
+            $this->assertSame(LeaseStatus::Released->value, $this->dbForPlatform->documents['distributionLeases'][$id]->getAttribute('status'));
+        }
+        $this->assertSame(LeaseStatus::Queued->value, $this->dbForPlatform->documents['distributionLeases']['lease-queued']->getAttribute('status'));
+        $this->assertSame(LeaseStatus::Leased->value, $this->dbForPlatform->documents['distributionLeases']['lease-other']->getAttribute('status'));
+        $this->assertArrayNotHasKey($runner->getId(), $this->dbForPlatform->documents['distributionRunners']);
+        $this->assertArrayHasKey($other->getId(), $this->dbForPlatform->documents['distributionRunners']);
+    }
+
+    public function testRevokeReleasesALeaseClaimedDuringTheDelete(): void
+    {
+        ['runner' => $runner] = $this->enrolled();
+        $sequence = (string) $runner->getSequence();
+        $this->dbForPlatform->beforeDelete = function (string $collection) use ($sequence): void {
+            if ($collection === 'distributionRunners') {
+                $this->lease('lease-late', $sequence, LeaseStatus::Leased, 60);
+            }
+        };
+
+        $released = $this->runners->revoke($runner->getId());
+
+        $this->assertSame(['lease-late'], \array_map(fn (Document $lease): string => $lease->getId(), $released));
+        $this->assertSame(LeaseStatus::Released->value, $this->dbForPlatform->documents['distributionLeases']['lease-late']->getAttribute('status'));
+    }
+
+    public function testRevokeRefusesAnUnknownRunner(): void
+    {
+        $this->enrolled();
+
+        try {
+            $this->runners->revoke('runner9');
+            $this->fail('Revoking an unknown runner must throw.');
+        } catch (Exception $error) {
+            $this->assertSame(Exception::DISTRIBUTION_RUNNER_NOT_FOUND, $error->getType());
+        }
+
+        $this->assertCount(1, $this->dbForPlatform->documents['distributionRunners']);
     }
 
     public function testBeatRecordsTheStatusVersionAndLabels(): void
@@ -218,6 +289,17 @@ final class RunnersTest extends TestCase
             'seenAt',
             DateTime::format((new \DateTime())->setTimestamp(\time() - $seconds)),
         );
+    }
+
+    private function lease(string $id, string $runnerInternalId, LeaseStatus $status, int $expiresIn): void
+    {
+        $this->dbForPlatform->seed('distributionLeases', [
+            '$id' => $id,
+            'buildId' => "build-{$id}",
+            'runnerInternalId' => $runnerInternalId,
+            'status' => $status->value,
+            'expiresAt' => DateTime::addSeconds(new \DateTime(), $expiresIn),
+        ]);
     }
 
     private function assertHeldRefused(Token $verified, string $token, string $type): void

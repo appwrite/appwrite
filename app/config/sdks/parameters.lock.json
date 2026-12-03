@@ -2011,7 +2011,8 @@
         "distribution.createCheck": [
             "appId",
             "targetId",
-            "track"
+            "track",
+            "artifactId"
         ],
         "distribution.createGoogleConnection": [
             "connectionId",
@@ -6927,7 +6928,8 @@
         "distribution.createCheck": [
             "appId",
             "targetId",
-            "track"
+            "track",
+            "artifactId"
         ],
         "distribution.createGoogleConnection": [
             "connectionId",

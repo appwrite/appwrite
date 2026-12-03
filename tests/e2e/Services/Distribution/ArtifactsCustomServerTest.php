@@ -17,30 +17,9 @@ final class ArtifactsCustomServerTest extends Scope
     use ProjectCustom;
     use SideServer;
 
-    public function testArtifactOfAnotherProjectIsNotFound(): void
+    public function testGetArtifactOfAnotherProject(): void
     {
-        $app = $this->createApp();
-        $this->assertSame(201, $app['headers']['status-code']);
-        $appId = $app['body']['$id'];
-        $created = $this->uploadArtifact($appId, $this->fixture(), 'app-unsigned.aab')[0];
-        $this->assertSame(202, $created['headers']['status-code']);
-        $artifactId = $created['body']['$id'];
-
-        $other = $this->getProject(true);
-        $headers = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $other['$id'],
-            'x-appwrite-key' => $other['apiKey'],
-        ];
-
-        $mirror = $this->client->call(Client::METHOD_POST, '/distribution/apps', $headers, [
-            'appId' => $appId,
-            'name' => 'Mirror ' . \uniqid(),
-            'framework' => 'flutter',
-        ]);
-        $this->assertSame(201, $mirror['headers']['status-code']);
-
-        $path = '/distribution/apps/' . $appId . '/artifacts';
+        ['path' => $path, 'artifactId' => $artifactId, 'headers' => $headers] = $this->arrange();
 
         /**
          * Test for FAILURE
@@ -48,22 +27,46 @@ final class ArtifactsCustomServerTest extends Scope
         $artifact = $this->client->call(Client::METHOD_GET, $path . '/' . $artifactId, $headers);
         $this->assertSame(404, $artifact['headers']['status-code']);
         $this->assertSame('distribution_artifact_not_found', $artifact['body']['type']);
+    }
 
+    public function testGetArtifactDownloadOfAnotherProject(): void
+    {
+        ['path' => $path, 'artifactId' => $artifactId, 'headers' => $headers] = $this->arrange();
+
+        /**
+         * Test for FAILURE
+         */
         $download = $this->client->call(Client::METHOD_GET, $path . '/' . $artifactId . '/download', $headers);
         $this->assertSame(404, $download['headers']['status-code']);
         $this->assertSame('distribution_artifact_not_found', $download['body']['type']);
+    }
 
+    public function testDeleteArtifactOfAnotherProject(): void
+    {
+        ['appId' => $appId, 'path' => $path, 'artifactId' => $artifactId, 'headers' => $headers] = $this->arrange();
+
+        /**
+         * Test for FAILURE
+         */
         $deleted = $this->client->call(Client::METHOD_DELETE, $path . '/' . $artifactId, $headers);
         $this->assertSame(404, $deleted['headers']['status-code']);
         $this->assertSame('distribution_artifact_not_found', $deleted['body']['type']);
 
+        $fetched = $this->getArtifact($appId, $artifactId);
+        $this->assertSame(200, $fetched['headers']['status-code']);
+    }
+
+    public function testListArtifactsExcludesAnotherProject(): void
+    {
+        ['path' => $path, 'headers' => $headers] = $this->arrange();
+
+        /**
+         * Test for FAILURE
+         */
         $list = $this->client->call(Client::METHOD_GET, $path, $headers);
         $this->assertSame(200, $list['headers']['status-code']);
         $this->assertSame(0, $list['body']['total']);
         $this->assertSame([], $list['body']['artifacts']);
-
-        $fetched = $this->getArtifact($appId, $artifactId);
-        $this->assertSame(200, $fetched['headers']['status-code']);
     }
 
     public function testListSchedulesHidden(): void
@@ -116,5 +119,29 @@ final class ArtifactsCustomServerTest extends Scope
             $this->assertSame(0, $byType['body']['total'], $type . ' schedules must not be listed');
             $this->assertSame([], $byType['body']['schedules']);
         }
+    }
+
+    /**
+     * Uploads an artifact in this project and creates an app with the same ID in another project.
+     *
+     * @return array{appId: string, path: string, artifactId: string, headers: array<string, string>}
+     */
+    private function arrange(): array
+    {
+        $app = $this->createApp();
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $created = $this->uploadArtifact($appId, $this->fixture(), 'app-unsigned.aab')[0];
+        $this->assertSame(202, $created['headers']['status-code']);
+
+        $headers = $this->otherProjectHeaders();
+        $this->mirrorApp($appId, $headers);
+
+        return [
+            'appId' => $appId,
+            'path' => '/distribution/apps/' . $appId . '/artifacts',
+            'artifactId' => $created['body']['$id'],
+            'headers' => $headers,
+        ];
     }
 }

@@ -122,22 +122,6 @@ class Builds extends Action
     private const int SECRETS_TTL = 60;
     private const int SECRETS_LIMIT = 64;
 
-    private const array MESSAGES = [
-        DistributionBuilds::ERROR_ARTIFACT_MALFORMED => 'The file is not a readable bundle, or exceeds an inspection limit.',
-        DistributionBuilds::ERROR_ARTIFACT_INVALID => 'The signature, provisioning profile or team of the file is invalid.',
-        DistributionBuilds::ERROR_ARTIFACT_SIZE_MISMATCH => 'The stored file does not match the uploaded size. Upload it again.',
-        DistributionBuilds::ERROR_ARTIFACT_IDENTIFIER_UNKNOWN => 'No target of this app matches the identifier of the file. Create a target for it, then upload the file again.',
-        DistributionBuilds::ERROR_ARTIFACT_UNSIGNED => 'The IPA is not signed. Sign it with a distribution certificate and provisioning profile, then upload it again.',
-        DistributionBuilds::ERROR_SIGNING_INPUT_INVALID => 'The bundle could not be read, or its package name or version code does not match the target.',
-        DistributionBuilds::ERROR_ARTIFACT_ALREADY_SIGNED => 'The bundle is already signed.',
-        DistributionBuilds::ERROR_SIGNING_FAILED => 'Signing failed. Check the passwords and key alias of the signing identity.',
-        DistributionBuilds::ERROR_SIGNING_VERIFICATION_FAILED => 'The signed bundle did not verify.',
-        DistributionBuilds::ERROR_SIGNING_BUNDLE_INVALID => 'The signing job could not load the signing identity.',
-        DistributionBuilds::ERROR_JOB_TIMEOUT => 'The job ran longer than its time limit.',
-        DistributionBuilds::ERROR_JOB_FAILED => 'The job failed. Upload the file again.',
-        DistributionBuilds::ERROR_JOB_LOST => 'The job stopped reporting progress. Upload the file again.',
-    ];
-
     /**
      * Masking secrets per build attempt, so a burst of log events decrypts them once.
      *
@@ -848,7 +832,7 @@ class Builds extends Action
         $applied = $dbForProject->updateDocuments('distributionArtifacts', new Document([
             'status' => $success ? Status::Ready->value : Status::Invalid->value,
             'errorCode' => $code,
-            'errorMessage' => self::MESSAGES[$code] ?? '',
+            'errorMessage' => DistributionBuilds::message($code),
         ]), [
             Query::equal('$id', [$artifact->getId()]),
             Query::equal('status', [Status::Processing->value]),
@@ -1114,6 +1098,9 @@ class Builds extends Action
                 return;
             }
 
+            $occupancy = $payload->data['occupancySeconds'] ?? null;
+            $occupancy = \is_int($occupancy) || \is_float($occupancy) ? (float) $occupancy : null;
+
             try {
                 $event = match ($callback) {
                     CallbackEvent::Log => JobLog::fromArray($payload->data),
@@ -1129,7 +1116,7 @@ class Builds extends Action
                 $callback === CallbackEvent::Start => $this->onBuildStart($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime),
                 $event instanceof JobLog => $this->onLog($dbForProject, $project, $build, $event, $payload->id, $queueForRealtime),
                 $event instanceof JobArtifact => $this->onBuildArtifact($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
-                $event instanceof JobExit => $this->onBuildExit($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
+                $event instanceof JobExit => $this->onBuildExit($dbForProject, $project, $build, $event, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions, $occupancy),
                 $callback === CallbackEvent::Complete => $this->onBuildComplete($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions),
                 default => $build,
             };
@@ -1298,14 +1285,15 @@ class Builds extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
+        ?float $occupancy = null,
     ): Document {
         if ($build->getAttribute('runner') === Runner::Pool->value && $exit->exitCode !== 0) {
-            return $this->leaseExit($dbForProject, $project, $build, $exit, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);
+            return $this->leaseExit($dbForProject, $project, $build, $exit, $dbForPlatform, $distributionBuilds, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions, $occupancy);
         }
 
         Span::add('job.exit', $exit->exitCode);
 
-        $duration = $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+        $duration = $this->duration($build, $exit, $occupancy);
 
         if ($exit->exitCode === 0) {
             $build = $this->stamp($dbForProject, $build, ['duration' => $duration]);
@@ -1400,7 +1388,7 @@ class Builds extends Action
         $dbForProject->updateDocuments('distributionBuilds', new Document([
             'status' => $success ? BuildStatus::Ready->value : BuildStatus::Failed->value,
             'errorCode' => $code,
-            'errorMessage' => $code === '' ? '' : (DistributionBuilds::message($code) ?: (self::MESSAGES[$code] ?? '')),
+            'errorMessage' => DistributionBuilds::message($code),
             'endedAt' => $build->getAttribute('endedAt') ?: DateTime::now(),
             'duration' => $build->getAttribute('duration') ?? DistributionBuilds::runtime($build),
         ]), [
@@ -2454,11 +2442,12 @@ class Builds extends Action
         Context $usage,
         UsagePublisher $publisherForUsage,
         DistributionSubmissions $submissions,
+        ?float $occupancy = null,
     ): Document {
         Span::add('job.exit', $exit->exitCode);
         Span::add('job.exit.reason', (string) $exit->reason);
 
-        $duration = $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+        $duration = $this->duration($build, $exit, $occupancy);
         $code = Leases::error($exit->reason, $exit->exitCode);
 
         if ($code === null && (int) $build->getAttribute('attempt', 1) < DistributionBuilds::MAX_ATTEMPTS) {
@@ -2479,11 +2468,24 @@ class Builds extends Action
     }
 
     /**
+     * A runner build is billed for the VM it held (RFC 17), which an agent
+     * older than the occupancy report leaves out of its exit.
+     */
+    private function duration(Document $build, JobExit $exit, ?float $occupancy): int
+    {
+        if ($build->getAttribute('runner') === Runner::Pool->value && $occupancy !== null && $occupancy > 0) {
+            return (int) \round($occupancy);
+        }
+
+        return $exit->durationSeconds !== null && $exit->durationSeconds > 0 ? (int) \round($exit->durationSeconds) : DistributionBuilds::runtime($build);
+    }
+
+    /**
      * A leased build has no job to ask, so its lease says what the runner did:
      * released or expired is a runner gone, queued for long with no runner that
      * has the labels is none coming (D-1). After a clean exit, an expired lease
-     * is lost only GRACE after the build ended, so a backlog of its last events
-     * still joins.
+     * ends the build in place of a complete event that never came, and is lost
+     * only GRACE after the build ended, so a backlog of its last events still joins.
      */
     private function reconcileLease(
         Document $build,
@@ -2550,7 +2552,13 @@ class Builds extends Action
         }
 
         if ($build->getAttribute('duration') !== null) {
+            $ended = (string) ($build->getAttribute('endedAt') ?? '') ?: (string) $build->getUpdatedAt();
+            $expired = Leases::isExpired($lease, $now);
             $lost = Leases::isLost($lease, $build, self::GRACE, $now);
+
+            if ($expired) {
+                $build = $this->stamp($dbForProject, $build, ['endedAt' => $ended ?: DateTime::now()]);
+            }
 
             try {
                 $build = $this->leased($dbForProject, $project, $build, $dbForPlatform, $distributionBuilds, $deviceForDistribution, $schedules, $signing, $vcsFactory, $installationTokens, $queueForRealtime, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $usage, $publisherForUsage, $submissions);

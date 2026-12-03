@@ -575,6 +575,17 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "advanced/self-hosting/configuration/distribution",
+    "title": "Distribution",
+    "description": "Build, sign and submit iOS and Android apps from your self-hosted Appwrite instance. Enable Distribution, configure the jobs and signing planes, and enrol macOS runners.",
+    "excerpt": "Distribution builds, signs and submits iOS and Android apps to the App Store and Google Play. Android builds and signing run as jobs on the open-runtimes orchestrator that ships with Appwrite. iOS builds run on macOS runners that you enrol yourself. Distribution is optional and stays off until you enable it. Before you enable it on a production instance, read the Distribution threat model and the Docker trust limitation below. Enable Distribution Set to in your file. While it is…",
+    "breadcrumbs": [
+      "Self-hosting",
+      "Configuration",
+      "Distribution"
+    ]
+  },
+  {
     "slug": "advanced/self-hosting/configuration/email",
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",

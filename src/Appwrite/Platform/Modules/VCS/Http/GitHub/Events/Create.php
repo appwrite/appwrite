@@ -31,6 +31,7 @@ use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\DSN\DSN;
 use Utopia\Platform\Scope\HTTP;
+use Utopia\Pools\Group;
 use Utopia\Span\Span;
 use Utopia\System\System;
 use Utopia\VCS\Adapter\Git\GitHub;
@@ -76,6 +77,7 @@ class Create extends Action
             ->inject('distributionStores')
             ->inject('installationRepositories')
             ->inject('locks')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -96,6 +98,7 @@ class Create extends Action
         Stores $distributionStores,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ) {
         $vcs = $vcsFactory->fromProvider('github');
 
@@ -136,7 +139,7 @@ class Create extends Action
             // A separate block: a second EVENT_PUSH arm in the match below would never run, and a failure here must not stop deployments.
             if (System::getEnv('_APP_DISTRIBUTION', 'disabled') === 'enabled' && $event === GitHub::EVENT_PUSH) {
                 try {
-                    $this->handleDistributionPush($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $getProjectDB, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks);
+                    $this->handleDistributionPush($parsedPayload, $vcsFactory, $dbForPlatform, $authorization, $getProjectDB, $distributionBuildsFactory, $distributionStores, $installationRepositories, $locks, $pools);
                 } catch (\Throwable $error) {
                     $failures[] = $error->getMessage();
                 }
@@ -457,6 +460,7 @@ class Create extends Action
         Stores $distributionStores,
         InstallationRepositories $installationRepositories,
         callable $locks,
+        Group $pools,
     ): void {
         $push = Push::fromPayload($parsedPayload);
 
@@ -561,7 +565,7 @@ class Create extends Action
                             'versionName' => '',
                             ...$trigger->attributes(),
                         ]);
-                        $latest = $authorization->skip(fn () => $this->latest($locks, $distributionStores, $dbForProject, $target));
+                        $latest = $authorization->skip(fn () => $this->latest($locks, $pools, $distributionStores, $dbForProject, $target));
 
                         $authorization->skip(fn () => $distributionBuildsFactory($dbForProject, $project)->create(
                             $app,
@@ -641,9 +645,10 @@ class Create extends Action
 
     /**
      * The store's latest version code, so an automatic code never repeats one the store already has.
-     * The lock is the one submissions take, because opening a Google edit invalidates the others.
+     * The locks are the ones submissions take, the store lock and then the claim of a Google upload, because opening
+     * a Google edit invalidates the others: while another project's upload holds the claim there is no version code.
      */
-    private function latest(callable $locks, Stores $stores, Database $dbForProject, Document $target): ?int
+    private function latest(callable $locks, Group $pools, Stores $stores, Database $dbForProject, Document $target): ?int
     {
         $connectionId = (string) $target->getAttribute('connectionId', '');
 
@@ -655,14 +660,14 @@ class Create extends Action
             $connection = $dbForProject->getDocument('distributionConnections', $connectionId);
             $identifier = (string) $target->getAttribute('identifier', '');
 
-            if ($connection->isEmpty() || Submissions::isContended($dbForProject, $connection, $identifier)) {
+            if ($connection->isEmpty()) {
                 return null;
             }
 
             return $locks(
                 Submissions::storeLock($connection, $identifier),
                 self::LOCK_TTL,
-                fn (): int => $stores->connection($connection)->latestVersionCode($identifier),
+                fn (): int => Submissions::guard($dbForProject, $pools, $connection, $identifier, fn (): int => $stores->connection($connection)->latestVersionCode($identifier)),
                 self::LOCK_TIMEOUT,
             );
         } catch (\Throwable) {

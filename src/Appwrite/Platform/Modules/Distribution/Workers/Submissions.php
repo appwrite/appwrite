@@ -31,6 +31,7 @@ use Utopia\Distribution\Store;
 use Utopia\Lock\Distributed;
 use Utopia\Lock\Exception\Contention;
 use Utopia\Platform\Action;
+use Utopia\Pools\Group;
 use Utopia\Queue\Message;
 use Utopia\Span\Span;
 use Utopia\Storage\Device;
@@ -65,6 +66,7 @@ class Submissions extends Action
             ->inject('locks')
             ->inject('usage')
             ->inject('publisherForUsage')
+            ->inject('pools')
             ->callback($this->action(...));
     }
 
@@ -83,6 +85,7 @@ class Submissions extends Action
         callable $locks,
         UsageContext $usage,
         UsagePublisher $publisherForUsage,
+        Group $pools,
     ): void {
         if ($project->isEmpty()) {
             return;
@@ -111,7 +114,7 @@ class Submissions extends Action
         $artifact = $this->getReference($dbForProject, 'distributionArtifacts', $submission, 'artifact');
         $connection = $dbForProject->getDocument('distributionConnections', (string) $target->getAttribute('connectionId', ''));
 
-        $submissions = new DistributionSubmissions($dbForProject, $project, $distributionStores, $schedules, $deviceForDistribution, $publisherForDistributionSubmissions);
+        $submissions = new DistributionSubmissions($dbForProject, $project, $distributionStores, $schedules, $deviceForDistribution, $publisherForDistributionSubmissions, $pools);
 
         $keys = [DistributionSubmissions::lock((string) $project->getSequence(), $submission->getId())];
         if (!$connection->isEmpty()) {

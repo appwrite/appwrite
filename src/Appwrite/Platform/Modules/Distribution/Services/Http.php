@@ -56,6 +56,7 @@ use Appwrite\Platform\Modules\Distribution\Http\Distribution\Connections\Google\
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Connections\XList as ListConnections;
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Events\Create as CreateEvent;
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Runners\Create as CreateRunner;
+use Appwrite\Platform\Modules\Distribution\Http\Distribution\Runners\Delete as DeleteRunner;
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Runners\Leases\Artifacts\Create as CreateRunnerLeaseArtifact;
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Runners\Leases\Create as CreateRunnerLease;
 use Appwrite\Platform\Modules\Distribution\Http\Distribution\Runners\Leases\Events\Create as CreateRunnerLeaseEvent;
@@ -156,6 +157,7 @@ class Http extends Service
 
         $this->addAction(CreateRunner::getName(), CreateRunner::class);
         $this->addAction(UpdateRunner::getName(), UpdateRunner::class);
+        $this->addAction(DeleteRunner::getName(), DeleteRunner::class);
         $this->addAction(CreateRunnerLease::getName(), CreateRunnerLease::class);
         $this->addAction(UpdateRunnerLease::getName(), UpdateRunnerLease::class);
         $this->addAction(UpdateRunnerLeaseStatus::getName(), UpdateRunnerLeaseStatus::class);

@@ -464,6 +464,96 @@ final class AppleTest extends TestCase
         $this->assertSame([], $transport->requests());
     }
 
+    public function testSpecificationsReadPlacementGroupsAndImageSpecs(): void
+    {
+        $transport = new Transport($this->reply('asset-ref-data'));
+
+        $specifications = $this->store($transport)->specifications();
+
+        $request = $this->only($transport);
+        $this->assertSame('GET', $request->getMethod());
+        $this->assertSame(self::ENDPOINT . '/v1/appAssetLibraryRefData', $this->path($request));
+        $this->assertSame(['fields' => ['appAssetLibraryRefData' => 'imageSpecs,placementTypes,placementProfileGroups,features']], $this->query($request));
+        $this->assertTrue($specifications->isGroup('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'));
+        $this->assertTrue($specifications->isGroup('IPAD_PRO_LARGE_PROFILE'));
+        $this->assertSame([
+            ['width' => 1320, 'height' => 2868],
+            ['width' => 2868, 'height' => 1320],
+            ['width' => 1290, 'height' => 2796],
+        ], $specifications->dimensions('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'));
+        $this->assertSame([['width' => 2064, 'height' => 2752]], $specifications->dimensions('IPAD_PRO_LARGE_PROFILE'));
+    }
+
+    public function testSpecificationsIgnoreOtherPlacementTypes(): void
+    {
+        $specifications = $this->store(new Transport($this->reply('asset-ref-data')))->specifications();
+
+        $this->assertFalse($specifications->isGroup('IMESSAGE_IPHONE_PROFILE'));
+        $this->assertFalse($specifications->isGroup('APPLE_TV_PROFILE'));
+        $this->assertSame([], $specifications->dimensions('IMESSAGE_IPHONE_PROFILE'));
+        $this->assertNotContains(['width' => 1080, 'height' => 1920], $specifications->dimensions('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'));
+    }
+
+    public function testSpecificationsSkipInexactAndUnknownSpecs(): void
+    {
+        $body = json_encode(['data' => [[
+            'type' => 'appAssetLibraryRefData',
+            'id' => '1',
+            'attributes' => [
+                'imageSpecs' => [
+                    ['specId' => 'exact', 'dimensions' => ['minWidth' => 1320, 'maxWidth' => 1320, 'minHeight' => 2868, 'maxHeight' => 2868]],
+                    ['specId' => 'range', 'dimensions' => ['minWidth' => 1200, 'maxWidth' => 4000, 'minHeight' => 1200, 'maxHeight' => 4000]],
+                    ['specId' => 'partial', 'dimensions' => ['minWidth' => 1320, 'minHeight' => 2868]],
+                ],
+                'placementTypes' => [[
+                    'placementTypeId' => 'APP_SCREENSHOT',
+                    'specMappings' => [
+                        ['placementGroupId' => 'IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE', 'specs' => ['range', 'unknown', 'exact', 'partial', 'exact']],
+                        ['placementGroupId' => 'UNSPECIFIED_PROFILE', 'specs' => ['range']],
+                        ['specs' => ['exact']],
+                    ],
+                ]],
+            ],
+        ]]], JSON_THROW_ON_ERROR);
+
+        $specifications = $this->store(new Transport($this->page(200, $body)))->specifications();
+
+        $this->assertSame([['width' => 1320, 'height' => 2868]], $specifications->dimensions('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'));
+        $this->assertTrue($specifications->isGroup('UNSPECIFIED_PROFILE'));
+        $this->assertSame([], $specifications->dimensions('UNSPECIFIED_PROFILE'));
+        $this->assertFalse($specifications->isGroup(''));
+    }
+
+    public function testSpecificationsWithOnlyRangeSpecsKeepTheGroup(): void
+    {
+        $body = '{"data":[{"type":"appAssetLibraryRefData","id":"1","attributes":{"imageSpecs":[{"specId":"range","dimensions":{"minWidth":1200,"maxWidth":4000,"minHeight":1200,"maxHeight":4000}}],"placementTypes":[{"placementTypeId":"APP_SCREENSHOT","specMappings":[{"placementGroupId":"IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE","specs":["range"]}]}]}}]}';
+
+        $specifications = $this->store(new Transport($this->page(200, $body)))->specifications();
+
+        $this->assertFalse($specifications->isEmpty());
+        $this->assertTrue($specifications->isGroup('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'));
+        $this->assertSame([], $specifications->dimensions('IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE'), 'A group with only size ranges lists no exact size.');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function withoutScreenshotGroups(): iterable
+    {
+        yield 'other placement types only' => ['{"data":[{"type":"appAssetLibraryRefData","id":"1","attributes":{"placementTypes":[{"placementTypeId":"APP_PREVIEW","specMappings":[{"placementGroupId":"APPLE_TV_PROFILE","specs":[]}]}]}}]}'];
+        yield 'no resources' => ['{"data":[]}'];
+        yield 'no attributes' => ['{"data":[{"type":"appAssetLibraryRefData","id":"1"}]}'];
+    }
+
+    #[DataProvider('withoutScreenshotGroups')]
+    public function testSpecificationsWithoutScreenshotGroupsAreEmpty(string $body): void
+    {
+        $specifications = $this->store(new Transport($this->page(200, $body)))->specifications();
+
+        $this->assertTrue($specifications->isEmpty(), 'An unread shape is not a list of groups the screenshots must belong to.');
+        $this->assertFalse($specifications->isGroup('APPLE_TV_PROFILE'));
+    }
+
     private function store(Transport $transport): Frozen
     {
         return new Frozen($this->credential(), $transport, self::NOW, self::ENDPOINT . '/');

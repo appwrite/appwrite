@@ -32,6 +32,7 @@ final class SubmissionsCustomServerTest extends Scope
     private const int APPROVED = 33;
     private const int PROMOTED = 34;
     private const int FOREIGN = 35;
+    private const int PRE_SIGNED = 38;
     private const int STALL_SECONDS = 25;
     private const int CONTROL = 120_000;
     private const int QUIET = 20_000;
@@ -124,6 +125,66 @@ final class SubmissionsCustomServerTest extends Scope
             'x-appwrite-key' => $other['apiKey'],
         ]);
         $this->assertSame(404, $foreign['headers']['status-code']);
+    }
+
+    public function testCreateSubmissionPreSignedBundle(): void
+    {
+        $prepared = $this->prepareGoogleRelease(self::PRE_SIGNED);
+        $appId = $prepared['appId'];
+        $path = '/distribution/apps/' . $appId . '/artifacts/';
+
+        $signed = $this->client->call(Client::METHOD_GET, $path . $prepared['artifactId'], $this->headers());
+        $this->assertSame(200, $signed['headers']['status-code']);
+        $download = $this->client->call(Client::METHOD_GET, $path . $prepared['artifactId'] . '/download', $this->headers());
+        $this->assertSame(200, $download['headers']['status-code']);
+        $bundle = $download['body'];
+        $this->assertSame($signed['body']['digest'], \hash('sha256', $bundle));
+
+        $file = \sys_get_temp_dir() . '/pre-signed-' . \uniqid() . '.aab';
+        \file_put_contents($file, $bundle);
+
+        try {
+            $upload = $this->uploadBundle($appId, $file);
+        } finally {
+            \unlink($file);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $this->assertSame(202, $upload['headers']['status-code'], \json_encode($upload['body']));
+        $artifact = $this->awaitBundle($appId, $upload['body']['$id']);
+        $this->assertSame('ready', $artifact['status'], $artifact['errorCode'] . ' ' . $artifact['errorMessage']);
+        $this->assertSame('upload', $artifact['source']);
+        $this->assertSame('', $artifact['buildId']);
+        $this->assertSame($prepared['targetId'], $artifact['targetId']);
+        $this->assertTrue($artifact['signed']);
+        $this->assertSame($signed['body']['fingerprint'], $artifact['fingerprint'], 'The bundle keeps the upload key it was signed with.');
+        $this->assertSame(\hash('sha256', $bundle), $artifact['digest'], 'A bundle uploaded signed is stored as uploaded, not signed again.');
+        $this->assertSame(\strlen($bundle), $artifact['size']);
+        $before = $this->googleUploads($prepared['identifier']);
+
+        $created = $this->createSubmission($appId, [
+            'releaseId' => $prepared['releaseId'],
+            'targetId' => $prepared['targetId'],
+            'artifactId' => $artifact['$id'],
+            'track' => 'internal',
+        ]);
+        $this->assertSame(201, $created['headers']['status-code'], \json_encode($created['body']));
+        $this->assertSame($artifact['$id'], $created['body']['artifactId']);
+
+        $published = $this->awaitSubmission($appId, $created['body']['$id'], 'published');
+        $this->assertSame('settled', $published['step']);
+        $this->assertSame('', $published['errorCode']);
+
+        $after = $this->googleUploads($prepared['identifier']);
+        $this->assertSame($before['sessions'] + 1, $after['sessions']);
+        $this->assertSame($before['completed'] + 1, $after['completed']);
+        $this->assertSame($before['bytes'] + \strlen($bundle), $after['bytes'], 'The store receives the bundle exactly as it was uploaded.');
+
+        $stored = $this->client->call(Client::METHOD_GET, $path . $artifact['$id'] . '/download', $this->headers());
+        $this->assertSame(200, $stored['headers']['status-code']);
+        $this->assertSame($bundle, $stored['body']);
     }
 
     public function testCreateSubmissionIdempotent(): void

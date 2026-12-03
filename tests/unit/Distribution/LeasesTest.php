@@ -9,13 +9,24 @@ use Appwrite\Distribution\Lease\Status;
 use Appwrite\Distribution\Lease\Token;
 use Appwrite\Distribution\Leases;
 use Appwrite\Distribution\Runners;
+use Appwrite\Event\Publisher\DistributionBuild as DistributionBuildPublisher;
 use Appwrite\Extend\Exception;
 use OpenRuntimes\Orchestrator\Enum\CallbackEvent;
+use OpenRuntimes\Orchestrator\Jobs;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Unit\Distribution\Fakes\AgingMemory;
+use Tests\Unit\Distribution\Fakes\ClaimedBuilds;
 use Tests\Unit\Distribution\Fakes\LeaseDatabase;
+use Tests\Unit\Distribution\Fakes\MemoryDatabase;
+use Tests\Unit\Distribution\Fakes\Orchestrator;
+use Tests\Unit\Distribution\Fakes\ProjectDatabases;
+use Tests\Unit\Distribution\Fakes\RecordingBroker;
+use Utopia\Cache\Cache;
+use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Queue\Queue;
 
 final class LeasesTest extends TestCase
 {
@@ -327,7 +338,7 @@ final class LeasesTest extends TestCase
         unset($this->dbForPlatform->documents['distributionRunners']['runner1']);
 
         $this->assertNull($this->leases->claim($this->runner, [], Leases::TRIES));
-        $this->assertSame(Status::Queued->value, $this->row('lease-a')->getAttribute('status'));
+        $this->assertSame(Status::Released->value, $this->row('lease-a')->getAttribute('status'), 'A deleted runner counts as revoked, so its claim is released like one revoked mid-claim.');
     }
 
     public function testClaimStopsAfterItsTries(): void
@@ -347,6 +358,22 @@ final class LeasesTest extends TestCase
         foreach (['lease-a', 'lease-b', 'lease-c'] as $lease) {
             $this->assertSame(Status::Queued->value, $this->row($lease)->getAttribute('status'));
         }
+    }
+
+    public function testClaimReleasesALeaseItsRunnerWasRevokedDuring(): void
+    {
+        $this->queued('lease-a', '2026-01-01 00:00:00.000');
+        $runners = new Runners($this->dbForPlatform);
+        $this->dbForPlatform->beforeUpdate = function (string $collection) use ($runners): void {
+            if ($collection === 'distributionLeases' && isset($this->dbForPlatform->documents['distributionRunners']['runner1'])) {
+                $this->assertSame([], $runners->revoke('runner1'), 'The revoke runs before the claim leases the row, so it releases nothing.');
+            }
+        };
+
+        $this->assertNull($this->leases->claim($this->runner, [], Leases::TRIES), 'A runner revoked during its claim gets no lease.');
+
+        $this->assertSame(Status::Released->value, $this->row('lease-a')->getAttribute('status'));
+        $this->assertSame([], $this->leases->leased($this->runner));
     }
 
     public function testClaimRefusesARunnerAtCapacity(): void
@@ -484,6 +511,16 @@ final class LeasesTest extends TestCase
         $this->assertSame(0, $this->dbForPlatform->writes);
     }
 
+    public function testRenewReleasesTheLeaseOfARevokedRunner(): void
+    {
+        $lease = $this->leased('lease-a', 'runner1', '1', DateTime::addSeconds(new \DateTime(), 10));
+        $this->dbForPlatform->deleteDocument('distributionRunners', 'runner1');
+
+        $this->assertNull($this->leases->renew($lease, $this->current($lease)), 'The runner of a revoked lease is told to stop.');
+        $this->assertSame(Status::Released->value, $this->row('lease-a')->getAttribute('status'));
+        $this->assertSame($lease->getAttribute('expiresAt'), $this->row('lease-a')->getAttribute('expiresAt'), 'The lease of a revoked runner is not extended.');
+    }
+
     public function testRenewRefusesAnExpiredLeaseWithoutStoppingTheBuild(): void
     {
         $lease = $this->leased('lease-a', 'runner1', '1', DateTime::addSeconds(new \DateTime(), -1));
@@ -557,6 +594,61 @@ final class LeasesTest extends TestCase
 
         $this->assertSame(Status::Released->value, $this->row('lease-a')->getAttribute('status'));
         $this->assertSame(['distributionLeases:' . $this->id('lease-a')], $this->dbForPlatform->purged);
+    }
+
+    public function testLeasedListsTheRunnersLeasedRows(): void
+    {
+        $runnerInternalId = (string) $this->runner->getSequence();
+        $this->leased('lease-a', 'runner1', $runnerInternalId, DateTime::addSeconds(new \DateTime(), 60));
+        $this->leased('lease-b', 'runner1', $runnerInternalId, DateTime::addSeconds(new \DateTime(), -60));
+        $this->leased('lease-c', 'runner1', $runnerInternalId, DateTime::addSeconds(new \DateTime(), 60), ['status' => Status::Released->value]);
+        $this->leased('lease-d', 'runner9', '99', DateTime::addSeconds(new \DateTime(), 60));
+        $this->queued('lease-e', '2026-01-01 00:00:00.000');
+
+        $this->assertSame(
+            [$this->id('lease-a'), $this->id('lease-b')],
+            \array_map(fn (Document $lease): string => $lease->getId(), $this->leases->leased($this->runner)),
+        );
+    }
+
+    public function testLeasedReadsOnePage(): void
+    {
+        for ($index = 0; $index < Leases::SCAN + 1; $index++) {
+            $this->leased("lease-{$index}", 'runner1', (string) $this->runner->getSequence(), DateTime::addSeconds(new \DateTime(), 60));
+        }
+
+        $this->assertCount(Leases::SCAN, $this->leases->leased($this->runner));
+    }
+
+    public function testAssignResolvesTheProjectDatabaseOnlyToHandTheClaimToItsBuilds(): void
+    {
+        $dbForProject = new MemoryDatabase();
+        $databases = new ProjectDatabases($dbForProject);
+        $this->queued('lease-a', '2026-01-01 00:00:00.000');
+        $claimed = $this->leases->claim($this->runner, [], Leases::TRIES);
+        $this->assertNotNull($claimed);
+        $writes = $this->dbForPlatform->writes;
+
+        $this->assertSame([], $databases->resolved, 'claiming from the platform queue never resolves the project database');
+
+        $assignment = $this->leases->assign($claimed['lease'], $this->project, $claimed['token'], $databases, $this->claimedBuilds(...));
+
+        $this->assertSame(['project1'], $databases->resolved);
+        $this->assertSame([
+            'leaseId' => $this->id('lease-a'),
+            'token' => $claimed['token'],
+            'projectId' => 'project1',
+            'database' => $dbForProject,
+        ], $assignment);
+        $this->assertSame($writes, $this->dbForPlatform->writes, 'assigning never writes the platform database');
+    }
+
+    public function testAssignIsNullForALeaseItsBuildNoLongerHolds(): void
+    {
+        $databases = new ProjectDatabases(new MemoryDatabase());
+
+        $this->assertNull($this->leases->assign($this->lease(), $this->project, 'lease-token', $databases, $this->projectBuilds(...)));
+        $this->assertSame(['project1'], $databases->resolved);
     }
 
     public function testCurrentFindsTheBuildsLease(): void
@@ -649,6 +741,27 @@ final class LeasesTest extends TestCase
         $event = Leases::event($lease, ['id' => $lease->getId() . '-1', 'type' => $type, 'data' => $data]);
 
         $this->assertNotNull($event);
+        $this->assertSame($expected, $event['event']);
+        $this->assertSame($lease->getId(), $event['data']['jobId']);
+    }
+
+    /**
+     * @return \Iterator<string, array{string, CallbackEvent}>
+     */
+    public static function emptyEvents(): \Iterator
+    {
+        yield 'start' => ['start', CallbackEvent::Start];
+        yield 'complete' => ['complete', CallbackEvent::Complete];
+    }
+
+    #[DataProvider('emptyEvents')]
+    public function testEventAcceptsEmptyObjectData(string $type, CallbackEvent $expected): void
+    {
+        $lease = $this->lease();
+
+        $event = Leases::event($lease, ['id' => $lease->getId() . '-1', 'type' => $type, 'data' => new \stdClass()]);
+
+        $this->assertNotNull($event, 'The agent sends `"data": {}` for start and complete events, which the request keeps as an empty stdClass.');
         $this->assertSame($expected, $event['event']);
         $this->assertSame($lease->getId(), $event['data']['jobId']);
     }
@@ -791,6 +904,33 @@ final class LeasesTest extends TestCase
             'buildId' => 'build1',
             'attempt' => 2,
         ]);
+    }
+
+    private function claimedBuilds(Database $dbForProject, Document $project): Builds
+    {
+        return $this->builds(ClaimedBuilds::class, $dbForProject, $project);
+    }
+
+    private function projectBuilds(Database $dbForProject, Document $project): Builds
+    {
+        return $this->builds(Builds::class, $dbForProject, $project);
+    }
+
+    /**
+     * @param class-string<Builds> $class
+     */
+    private function builds(string $class, Database $dbForProject, Document $project): Builds
+    {
+        return new $class(
+            new Jobs(new Orchestrator()),
+            new Jobs(new Orchestrator()),
+            $dbForProject,
+            $this->dbForPlatform,
+            $project,
+            ['apiHostname' => 'appwrite'],
+            new DistributionBuildPublisher(new RecordingBroker(), new Queue('v1-distribution-builds')),
+            new Cache(new AgingMemory()),
+        );
     }
 
     private function id(string $name): string

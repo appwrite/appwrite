@@ -77,6 +77,35 @@ final class BuildsCustomServerTest extends Scope
         $this->assertSame(42, $artifact['body']['versionCode']);
     }
 
+    public function testBuildingAnApprovedTargetNeedsTheSubmissionsScope(): void
+    {
+        $prepared = $this->prepareBuild(target: ['track' => 'production', 'automatic' => true]);
+        $appId = $prepared['appId'];
+        $path = '/distribution/apps/' . $appId;
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getNewKey(['distribution.read', 'distribution.write']),
+        ];
+
+        /**
+         * Test for FAILURE
+         */
+        $refused = $this->client->call(Client::METHOD_POST, $path . '/builds', $headers, ['targetId' => $prepared['targetId']]);
+        $this->assertSame(401, $refused['headers']['status-code']);
+        $this->assertSame('general_unauthorized_scope', $refused['body']['type']);
+        $this->assertSame(0, $this->listBuilds($appId)['body']['total']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $paused = $this->client->call(Client::METHOD_PATCH, $path . '/targets/' . $prepared['targetId'], $headers, ['automatic' => false]);
+        $this->assertSame(200, $paused['headers']['status-code']);
+
+        $build = $this->client->call(Client::METHOD_POST, $path . '/builds', $headers, ['targetId' => $prepared['targetId']]);
+        $this->assertSame(202, $build['headers']['status-code'], \json_encode($build['body']));
+    }
+
     public function testIosBuildFailsWithoutRunners(): void
     {
         $prepared = $this->prepareBuild(target: [

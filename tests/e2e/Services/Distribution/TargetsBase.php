@@ -351,6 +351,82 @@ trait TargetsBase
         $this->assertSame('distribution_app_not_found', $app['body']['type']);
     }
 
+    public function testUpdateTargetAutomaticProductionNeedsExplicitTrack(): void
+    {
+        $app = $this->createApp(['framework' => 'android']);
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $created = $this->createTarget($appId, ['track' => 'internal', 'automatic' => true]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $targetId = $created['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $track = $this->updateTarget($appId, $targetId, ['track' => 'production']);
+        $this->assertSame(400, $track['headers']['status-code']);
+        $this->assertSame('distribution_track_invalid', $track['body']['type']);
+        $this->assertSame('internal', $this->getTarget($appId, $targetId)['body']['track']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $manual = $this->updateTarget($appId, $targetId, ['automatic' => false]);
+        $this->assertSame(200, $manual['headers']['status-code']);
+        $this->assertFalse($manual['body']['automatic']);
+
+        $production = $this->updateTarget($appId, $targetId, ['track' => 'production']);
+        $this->assertSame(200, $production['headers']['status-code']);
+        $this->assertSame('production', $production['body']['track']);
+        $this->assertFalse($production['body']['automatic']);
+
+        /**
+         * Test for FAILURE
+         */
+        $automatic = $this->updateTarget($appId, $targetId, ['automatic' => true]);
+        $this->assertSame(400, $automatic['headers']['status-code']);
+        $this->assertSame('distribution_track_invalid', $automatic['body']['type']);
+        $this->assertFalse($this->getTarget($appId, $targetId)['body']['automatic']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $approved = $this->updateTarget($appId, $targetId, ['automatic' => true, 'track' => 'production']);
+        $this->assertSame(200, $approved['headers']['status-code']);
+        $this->assertTrue($approved['body']['automatic']);
+        $this->assertSame('production', $approved['body']['track']);
+
+        $fetched = $this->getTarget($appId, $targetId);
+        $this->assertTrue($fetched['body']['automatic']);
+        $this->assertSame('production', $fetched['body']['track']);
+    }
+
+    public function testUpdateApprovedTargetUnrelatedField(): void
+    {
+        $app = $this->createApp(['framework' => 'android']);
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $created = $this->createTarget($appId, ['track' => 'production', 'automatic' => true]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertTrue($created['body']['automatic']);
+        $this->assertSame('production', $created['body']['track']);
+        $targetId = $created['body']['$id'];
+
+        /**
+         * Test for SUCCESS
+         */
+        $updated = $this->updateTarget($appId, $targetId, ['buildCommand' => './gradlew bundleRelease']);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame('./gradlew bundleRelease', $updated['body']['buildCommand']);
+        $this->assertTrue($updated['body']['automatic']);
+        $this->assertSame('production', $updated['body']['track']);
+
+        $paused = $this->updateTarget($appId, $targetId, ['automatic' => false]);
+        $this->assertSame(200, $paused['headers']['status-code']);
+        $this->assertFalse($paused['body']['automatic']);
+        $this->assertSame('production', $paused['body']['track']);
+    }
+
     public function testDeleteTarget(): void
     {
         $app = $this->createApp();
@@ -470,6 +546,38 @@ trait TargetsBase
         $this->assertSame(400, $external['headers']['status-code']);
         $this->assertSame('distribution_track_invalid', $external['body']['type']);
         $this->assertSame('testflight', $this->getTarget($appId, $targetId)['body']['track']);
+    }
+
+    public function testCreateTargetTimeoutOverLimit(): void
+    {
+        $app = $this->createApp(['framework' => 'android']);
+        $this->assertSame(201, $app['headers']['status-code']);
+        $appId = $app['body']['$id'];
+        $limit = (int) (\getenv('_APP_DISTRIBUTION_BUILD_TIMEOUT') ?: 3600);
+
+        /**
+         * Test for FAILURE
+         */
+        $over = $this->createTarget($appId, ['timeout' => $limit + 1]);
+        $this->assertSame(400, $over['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $over['body']['type']);
+        $this->assertSame(0, $this->listTargets($appId)['body']['total']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $created = $this->createTarget($appId, ['timeout' => $limit]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($limit, $created['body']['timeout']);
+        $targetId = $created['body']['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $updated = $this->updateTarget($appId, $targetId, ['timeout' => $limit + 1]);
+        $this->assertSame(400, $updated['headers']['status-code']);
+        $this->assertSame('general_argument_invalid', $updated['body']['type']);
+        $this->assertSame($limit, $this->getTarget($appId, $targetId)['body']['timeout']);
     }
 
     /**
