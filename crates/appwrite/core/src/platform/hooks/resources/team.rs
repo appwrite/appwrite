@@ -7,8 +7,8 @@ use utopia_http::Request;
 
 use crate::Result;
 use crate::database::Project;
-use crate::platform::Route;
 use crate::platform::context::Context;
+use crate::platform::{Group, Route};
 
 /// The `team` resource: the organization that owns the project, or on the
 /// console the one the route acts on: the project of a
@@ -52,7 +52,7 @@ pub(in crate::platform) async fn team(
         } else if path == "/v1/projects" {
             let team_id = request.params().get("teamId").and_then(Value::as_str).unwrap_or_default().to_owned();
             return Ok(get("teams", team_id).await?);
-        } else if route.has_group("organization") && !organization.is_empty() {
+        } else if route.has_group(Group::Organization) && !organization.is_empty() {
             return Ok(get("teams", organization.to_owned()).await?);
         } else {
             String::new()
@@ -112,7 +112,7 @@ mod team_tests {
         (db, sequence)
     }
 
-    fn route(path: &'static str, groups: &'static [&'static str]) -> Route {
+    fn route(path: &'static str, groups: &'static [Group]) -> Route {
         Route { path, name: "route", groups, ..crate::platform::hooks::wildcard::wildcard_route() }
     }
 
@@ -135,7 +135,7 @@ mod team_tests {
     #[utopia_async::test]
     async fn teams_follow_php() {
         let (db, sequence) = platform().await;
-        let users = route("/v1/users", &["api", "users"]);
+        let users = route("/v1/users", &[Group::Api, Group::Users]);
         let mut project = Project::empty();
         project.id = "p1".into();
         project.team_internal_id = sequence;
@@ -149,7 +149,7 @@ mod team_tests {
         // Console routes name no organization...
         assert_eq!(team_of(&db, &console, &users, "/v1/users", &organization, &[]).await, "");
         // ...unless they act on a project,
-        let project_route = route("/v1/projects/:projectId", &["api", "projects"]);
+        let project_route = route("/v1/projects/:projectId", &[Group::Api, Group::Projects]);
         let path = [("projectId", "p1")];
         assert_eq!(team_of(&db, &console, &project_route, "/v1/projects/p1", &[], &path).await, "t1");
         let missing = [("projectId", "missing")];
@@ -157,11 +157,11 @@ mod team_tests {
         // (the route's own `projectId`, whatever the URI, as a GraphQL field's route has it)
         assert_eq!(team_of(&db, &console, &project_route, "/v1/graphql", &[], &path).await, "t1");
         // list the projects of a `teamId`,
-        let projects = route("/v1/projects", &["api", "projects"]);
+        let projects = route("/v1/projects", &[Group::Api, Group::Projects]);
         assert_eq!(team_of(&db, &console, &projects, "/v1/projects?teamId=t1", &[], &[]).await, "t1");
         assert_eq!(team_of(&db, &console, &projects, "/v1/projects", &organization, &[]).await, "");
         // or are in the `organization` group, with the header.
-        let keys = route("/v1/organization/keys", &["api", "organization"]);
+        let keys = route("/v1/organization/keys", &[Group::Api, Group::Organization]);
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &organization, &[]).await, "t1");
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &[], &[]).await, "");
     }

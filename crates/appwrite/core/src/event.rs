@@ -9,6 +9,7 @@ use serde_json::value::RawValue;
 use serde_json::{Value, json};
 
 use crate::datetime;
+use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`.
 pub fn generate_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<String>, String> {
@@ -176,7 +177,7 @@ pub struct RealtimeTarget {
 
 /// `Realtime::CONSOLE_ALLOWLIST`: the route groups whose events reach
 /// realtime in the console project too.
-pub const CONSOLE_ALLOWLIST: [&str; 4] = ["presences", "teams", "account", "users"];
+pub const CONSOLE_ALLOWLIST: [Group; 4] = [Group::Presences, Group::Teams, Group::Account, Group::Users];
 
 /// `Realtime::SUPPORTED_ACTIONS`.
 const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];

@@ -7,12 +7,13 @@ use crate::Result;
 use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
+use crate::platform::{Authentication, Group};
 
 /// The `auth` group: the console refuses denied countries, and the project's
 /// disabled authentication methods are refused to all but keys and
 /// privileged users.
 pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
-    if !ctx.route.has_group("auth") {
+    if !ctx.route.has_group(Group::Auth) {
         return Ok(());
     }
     let denylist = &ctx.state.config.console_countries_denylist;
@@ -27,16 +28,16 @@ pub(in crate::platform) async fn auth_methods(ctx: &Context) -> Result<()> {
     }
     // `app/config/auth.php`: the method, its `auths` key, the default and
     // the message when it is off.
-    let (key, default, name) = match ctx.route.labels.auth_type {
-        "email-password" => ("emailPassword", true, "Email / Password"),
-        "magic-url" => ("usersAuthMagicURL", true, "Magic URL"),
-        "anonymous" => ("anonymous", true, "Anonymous"),
-        "phone" => ("phone", true, "Phone"),
-        "invites" => ("invites", true, "Invites"),
-        "jwt" => ("JWT", true, "JWT"),
-        "email-otp" => ("emailOtp", true, "Email OTP"),
-        "passkey" => ("passkey", false, "Passkey"),
-        _ => {
+    let (key, default, name) = match ctx.route.labels.authentication {
+        Some(Authentication::EmailPassword) => ("emailPassword", true, "Email / Password"),
+        Some(Authentication::MagicUrl) => ("usersAuthMagicURL", true, "Magic URL"),
+        Some(Authentication::Anonymous) => ("anonymous", true, "Anonymous"),
+        Some(Authentication::Phone) => ("phone", true, "Phone"),
+        Some(Authentication::Invites) => ("invites", true, "Invites"),
+        Some(Authentication::Jwt) => ("JWT", true, "JWT"),
+        Some(Authentication::EmailOtp) => ("emailOtp", true, "Email OTP"),
+        Some(Authentication::Passkey) => ("passkey", false, "Passkey"),
+        None => {
             return Err(Error::with_message(ErrorType::UserAuthMethodUnsupported, "Unsupported authentication route"));
         }
     };

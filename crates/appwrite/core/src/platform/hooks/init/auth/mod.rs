@@ -21,6 +21,7 @@ use crate::auth::{KeyType, roles};
 use crate::database::Project;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::{Context, Mode};
+use crate::platform::{Group, Impersonation};
 
 /// The `api` group's authentication: `team_sequence` is the sequence of the
 /// organization that owns an organization key (see the `apiKey` resource).
@@ -232,7 +233,8 @@ pub(in crate::platform) async fn auth(
     if ctx.target_user.is_some() && !ctx.route.namespace.is_empty() {
         let impersonation = ctx.route.labels.impersonation;
         let account_write = ctx.route.namespace == "account" && ctx.request.method() != Method::GET;
-        if impersonation == "deny" || (account_write && impersonation != "allow") {
+        if impersonation == Some(Impersonation::Deny) || (account_write && impersonation != Some(Impersonation::Allow))
+        {
             return Err(Error::new(ErrorType::UserImpersonationReadOnly));
         }
     }
@@ -276,7 +278,7 @@ pub(in crate::platform) async fn auth(
     // MFA.
     if let Some(user) = ctx.user.as_ref().filter(|_| !key_actor) {
         let minimum = user.minimum_factors();
-        if !ctx.route.has_group("mfa") {
+        if !ctx.route.has_group(Group::Mfa) {
             let impersonating = ctx.target_user.is_some();
             let factors = ctx.session.as_ref().map(|s| s.factors.len());
             if (impersonating && factors.is_none()) || factors.is_some_and(|f| f < minimum) {
