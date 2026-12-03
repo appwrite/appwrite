@@ -40,6 +40,13 @@ class Client
     ];
 
     /**
+     * Every value of each response header, by curl handle, for the recording: a repeated header such as Set-Cookie keeps only its last value in a call's `headers`.
+     *
+     * @var array<int, array<string, list<string>>>
+     */
+    private array $recorded = [];
+
+    /**
      * SDK constructor.
      */
     public function __construct()
@@ -118,10 +125,10 @@ class Client
             $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
         } catch (\Throwable $error) {
             $responseHeaders['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-            $this->record($method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
+            $this->record($ch, $method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
             throw $error;
         }
-        $this->record($method, $path, $headers, $params, $response);
+        $this->record($ch, $method, $path, $headers, $params, $response);
 
         return $response;
     }
@@ -130,8 +137,11 @@ class Client
      * Append the request and its response, or the error that kept it from being read, to `_APP_E2E_RECORD`'s directory, one JSON line per
      * request in a file per process, for comparing two runs of a suite (PHP and Rust serving it).
      */
-    private function record(string $method, string $path, array $headers, mixed $params, array $response, string $error = ''): void
+    private function record(\CurlHandle $ch, string $method, string $path, array $headers, mixed $params, array $response, string $error = ''): void
     {
+        $values = $this->recorded[\spl_object_id($ch)] ?? [];
+        unset($this->recorded[\spl_object_id($ch)]);
+
         $directory = \getenv('_APP_E2E_RECORD');
         if ($directory === false || $directory === '') {
             return;
@@ -151,7 +161,7 @@ class Client
             'headers' => \array_change_key_case(\array_merge($this->headers, $headers), CASE_LOWER),
             'params' => $params,
             'status' => $response['headers']['status-code'] ?? 0,
-            'responseHeaders' => $response['headers'],
+            'responseHeaders' => \array_merge($response['headers'], \array_map(fn (array $all) => \count($all) === 1 ? $all[0] : $all, $values)),
             'body' => $response['body'],
             'error' => $error,
         ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
@@ -196,11 +206,11 @@ class Client
                 $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], $body);
             } catch (\Throwable $error) {
                 $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $this->record($method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
+                $this->record($ch, $method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
                 $failure ??= $error;
                 continue;
             }
-            $this->record($method, $path, $requests[$index][2], $params, $responses[$index]);
+            $this->record($ch, $method, $path, $requests[$index][2], $params, $responses[$index]);
         }
         curl_multi_close($multi);
 
@@ -266,6 +276,7 @@ class Client
             }
 
             $responseHeaders[strtolower(trim($header[0]))] = trim($header[1]);
+            $this->recorded[\spl_object_id($curl)][strtolower(trim($header[0]))][] = trim($header[1]);
 
             return $len;
         });
