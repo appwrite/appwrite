@@ -11,9 +11,10 @@ use crate::platform::context::Context;
 
 /// The user an impersonator names, as the request's target user.
 pub(in crate::platform) async fn resolve(context: &mut Context, users_db: &Database) -> Result<()> {
-    // Impersonation.
+    // A blocked actor keeps no capability, so the blocked check sees the actor.
     if let Some(user) = &context.user
         && user.impersonator == Some(true)
+        && user.status != Some(false)
     {
         let pick = |header: &str, a: &str, b: &str| -> String {
             if let Some(h) = context.request.header(header) {
