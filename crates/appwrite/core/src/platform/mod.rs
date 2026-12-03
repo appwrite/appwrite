@@ -455,6 +455,7 @@ impl Platform {
             supported: Vec::new(),
         };
         ServiceBuilder::new()
+            .layer(layers::DetachLayer)
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
