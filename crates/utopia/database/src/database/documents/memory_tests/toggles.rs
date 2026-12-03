@@ -267,3 +267,28 @@ fn the_memory_adapter_counts_only_inserted_documents() {
         assert_eq!(emitted, ["fresh"]);
     });
 }
+
+/// A read that skips a filter shares the document's cache field with full
+/// reads, so it must not fill that field with what it decoded: a full read
+/// after it still gets the filtered value, and the skipping read is then
+/// served the full read's entry.
+#[test]
+fn a_read_skipping_a_filter_does_not_fill_the_shared_cache_field() {
+    block_on(async {
+        let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        let db = Database::with_filters(Arc::new(Memory::new()), cache, vec![shout()]).unwrap();
+        db.set_authorization(Arc::new(Authorization::new(true)));
+        db.set_database("toggles").set_namespace(&format!("toggles_{}", crate::id::unique().unwrap()));
+        db.create(None).await.unwrap();
+        let any = Role::any();
+        let attributes = vec![Attribute::string("title", 64).filters([SHOUT])];
+        collection(&db, NOTES, attributes, vec![Permission::create(&any), Permission::read(&any)], true).await;
+        db.create_document(NOTES, doc(vec![("$id", s("note")), ("title", s("Quiet"))])).await.unwrap();
+        db.purge_cached_document(NOTES, "note").await.unwrap();
+
+        let skipped = Some(&[SHOUT][..]);
+        assert_eq!(Box::pin(db.skip_filters(skipped, title(&db))).await, Some(s("quiet")));
+        assert_eq!(title(&db).await, Some(s("QUIET")));
+        assert_eq!(Box::pin(db.skip_filters(skipped, title(&db))).await, Some(s("QUIET")));
+    });
+}

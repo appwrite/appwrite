@@ -64,24 +64,18 @@ pub fn id_or_unique(id: String) -> String {
 pub const TARGETS: &str = "subQueryTargets";
 /// The `subQuerySessions` filter.
 pub const SESSIONS: &str = "subQuerySessions";
-/// The `subQueryAuthenticators` filter.
-pub const AUTHENTICATORS: &str = "subQueryAuthenticators";
 
 /// The user sub-query filters (`APP_USERS_SUBQUERIES`) other than `keep`.
 pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
     filters::USERS_SUBQUERIES.iter().filter(|f| !keep.contains(f)).map(|f| (*f).to_owned()).collect()
 }
 
-/// `getDocument('users', $userId)` running only the sub-queries in `keep`,
-/// or `user_not_found`. Each sub-query is a find; PHP's user list skips
-/// those it does not answer with the same `skipFilters`. An action reads
-/// what it uses: one that changes the user purges it anyway, so the whole
-/// document would be read and cached for nothing. (The document read is
-/// cached apart from the whole one: its filters are part of the cache key.)
-pub async fn user_or_404(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
+/// `getDocument('users', $userId)`, or `user_not_found`. The whole document,
+/// sub-queries included, as PHP reads it: a read skipping some would share
+/// PHP's cache entry without being allowed to fill it.
+pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
     let db = context.db()?;
-    let skipped = skipped(keep);
-    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
+    let user = documents::load_user(&db, id).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 

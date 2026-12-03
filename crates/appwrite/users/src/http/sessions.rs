@@ -33,7 +33,7 @@ fn country_name(context: &Context, code: &str) -> String {
 pub async fn create(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &CustomId)?;
     require_server(context)?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
 
     let secret = utopia_auth::proofs::Token::default().token();
     let user_agent = context.user_agent("UNKNOWN");
@@ -90,7 +90,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
 pub async fn list(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let include_total = context.optional_bool("total", true)?;
-    let user = base::user_or_404(context, &user_id, &[base::SESSIONS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let names: Vec<String> =
         user.sessions.iter().map(|s| country_name(context, s.country_code.as_deref().unwrap_or(""))).collect();
     let render = context.render();
@@ -118,7 +118,7 @@ pub async fn delete(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let session_id = context.required_str("sessionId", &uid())?;
     require_server(context)?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let db = context.db()?;
     let session = match documents::get::<Session>(&db, "sessions", &session_id).await? {
         Some(s) if s.user_id == user.id => s,
@@ -147,7 +147,7 @@ pub async fn delete(context: &mut Context) -> Result<Response> {
 pub async fn delete_all(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     require_server(context)?;
-    let user = base::user_or_404(context, &user_id, &[base::SESSIONS, base::TARGETS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let db = context.db()?;
     for session in &user.sessions {
         db.delete_document("sessions", &session.id).await?;
@@ -167,7 +167,7 @@ pub async fn token(context: &mut Context) -> Result<Response> {
     let expire = context.optional("expire", json!(900), &Range::new(60, 31_536_000))?;
     let length = Range::value(&length).unwrap_or(6) as usize;
     let expire = Range::value(&expire).unwrap_or(900);
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
 
     let secret = utopia_auth::proofs::Token::new(length as i64).map_err(|e| Error::internal(e.to_string()))?.token();
     let expire_at = Timestamp::now().add_seconds(expire);
@@ -205,7 +205,7 @@ pub async fn jwt(context: &mut Context) -> Result<Response> {
     if !context.request.header_or_empty("x-appwrite-jwt").is_empty() {
         return Err(Error::new(ErrorType::UserJwtCreationDenied));
     }
-    let user = base::user_or_404(context, &user_id, &[base::SESSIONS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let session =
         if session_id == "recent()" { user.sessions.last() } else { user.sessions.iter().find(|s| s.id == session_id) };
     if duration <= 0 {
