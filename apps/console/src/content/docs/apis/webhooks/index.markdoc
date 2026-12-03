@@ -1498,7 +1498,7 @@ HTTP requests made to your webhook's configured URL endpoint will contain severa
 
 # Verification {% #verification %}
 
-You can verify that a webhook request genuinely came from your Appwrite instance using its signature headers. The signature key can be found in your webhook's properties in the Appwrite Console.
+You can verify that a webhook request genuinely came from your Appwrite instance using its signature headers. The signature key can be found in your webhook's properties in the Appwrite Console. If you set a custom key, use at least 32 random characters: short keys can be guessed.
 
 Every request carries the same signature computed with four algorithms: HMAC-SHA256, HMAC-SHA384, HMAC-SHA512 and HMAC-SHA3-512. Verify at least one of them. HMAC-SHA256 is supported by every language and is a good default. To protect against a future weakness in one hash family, verify both `X-Appwrite-Webhook-Signature-SHA256` and `X-Appwrite-Webhook-Signature-SHA3-512`, and reject the request if either is missing or doesn't match.
 

@@ -2926,8 +2926,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Update webhook': 'עדכון webhook',
   'Use a service account JSON key. In Firebase Console: Project Settings → Service Accounts → Create service account, then add keys and create a new JSON key. Required roles: Firebase Viewer (Database and Storage), Identity Toolkit Viewer (users).':
     'השתמשו במפתח JSON של חשבון שירות. ב-Firebase Console: Project Settings → Service Accounts → Create service account, ואז הוסיפו מפתחות וצרו מפתח JSON חדש. תפקידים נדרשים: Firebase Viewer (מסד נתונים ואחסון), Identity Toolkit Viewer (משתמשים).',
-  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature header.':
-    'משמש לאימות תוכני webhook נכנסים באמצעות הכותרת X-Appwrite-Webhook-Signature.', // pragma: allowlist secret
+  'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature-SHA256 header.':
+    'משמש לאימות תוכני webhook נכנסים באמצעות הכותרת X-Appwrite-Webhook-Signature-SHA256.', // pragma: allowlist secret
   'Used to validate incoming webhook payloads.':
     'משמש לאימות תוכני webhook נכנסים.',
   Users: 'משתמשים',
@@ -3880,8 +3880,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Appwrite sends a POST request with the event payload to your URL as soon as the event happens.':
     'Appwrite שולח בקשת POST עם תוכן האירוע לכתובת שלכם ברגע שהאירוע מתרחש.',
   'Verify the signature': 'אימות החתימה',
-  'Check the X-Appwrite-Webhook-Signature header to confirm every request came from your project.':
-    'בדקו את הכותרת X-Appwrite-Webhook-Signature כדי לוודא שכל בקשה הגיעה מהפרויקט שלכם.',
+  'Check the X-Appwrite-Webhook-Signature-SHA256 header to confirm every request came from your project.':
+    'בדקו את הכותרת X-Appwrite-Webhook-Signature-SHA256 כדי לוודא שכל בקשה הגיעה מהפרויקט שלכם.',
   'React to changes in your project': 'תגובה לשינויים בפרויקט',
   'Webhooks notify your servers the moment something happens in your project, so you can sync data, send notifications, or kick off workflows.':
     'Webhooks מעדכנים את השרתים שלכם ברגע שמשהו קורה בפרויקט, כדי שתוכלו לסנכרן נתונים, לשלוח התראות או להפעיל תהליכי עבודה.',

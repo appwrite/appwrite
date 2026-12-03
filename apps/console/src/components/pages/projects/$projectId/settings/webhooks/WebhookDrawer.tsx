@@ -473,7 +473,7 @@ export function WebhookDrawer({
                       </h3>
                       <p className="mt-2 text-[13px] text-muted-foreground">
                         {t(
-                          'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature header.', // pragma: allowlist secret
+                          'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature-SHA256 header.', // pragma: allowlist secret
                         )}{' '}
                         <DocsRouteLink
                           className="link-neutral inline-flex items-center gap-1"
