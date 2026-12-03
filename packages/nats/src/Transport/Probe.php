@@ -53,7 +53,7 @@ final class Probe
             $write = null;
             $except = null;
 
-            return @stream_select($read, $write, $except, 0, 0) !== 0;
+            return @stream_select($read, $write, $except, 0, 0) === 1;
         }
 
         // A peek rather than stream_select(): select() fails outright on a
