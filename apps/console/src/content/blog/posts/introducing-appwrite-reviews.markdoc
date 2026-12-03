@@ -15,13 +15,13 @@ faqs:
   - question: "Which Git providers does Appwrite Reviews support?"
     answer: "Appwrite Reviews works with repositories on GitHub, GitLab, Gitea, Bitbucket, and Origin. On GitHub it runs through the Appwrite GitHub App and adds a check run to the reviewed commit. On GitLab, Gitea, and Bitbucket, reviews are posted as the account that connected the provider to Appwrite."
   - question: "How much does Appwrite Reviews cost?"
-    answer: "Reviews are billed in credits, with no per-seat fees. A review costs 10 credits at Basic strength, 50 at Normal, and 500 at Expert. The Free plan includes 100 credits a month, Start 500, Pro 2,000 per project, and Scale 20,000 per project. On paid plans, extra credits cost $1 per 100, up to your budget cap. See [Credits and billing](/docs/products/reviews/billing)."
+    answer: "Reviews are billed in credits, with no per-seat fees. A review costs 10 credits at Basic strength, 50 at Normal, and 500 at Expert, and an answer to a question costs 1. The Free plan includes 100 credits a month, Start 500, Pro 2,000 per project, and Scale 20,000 per project. On paid plans, extra credits cost $1 per 100, up to your budget cap. See [Credits and billing](/docs/products/reviews/billing)."
   - question: "Does Appwrite Reviews run my tests?"
     answer: "At Normal and Expert strength, yes. The reviewer can install dependencies, build, and run your tests and type checkers in an isolated sandbox to confirm a finding before it's posted. Basic strength reads the code without running it. See [Review strength](/docs/products/reviews/strength)."
   - question: "Can Appwrite Reviews approve a pull request?"
     answer: "Yes. A pull request with no blocking findings and no open bugs is approved. Your repository settings decide the verdict from the findings, not the model: a Major or Critical finding requests changes by default, and pull requests from people without write access, such as forks, aren't approved unless you allow it."
   - question: "How do I ask Appwrite Reviews a question about a pull request?"
-    answer: "Mention the reviewer in a pull request comment, for example `@appwrite could this query run without an index?`. It reads the code and answers in the thread, for free. `@appwrite review` requests a new review of the whole pull request, and `@appwrite remember ...` teaches it a preference for later reviews."
+    answer: "Mention the reviewer in a pull request comment, for example `@appwrite could this query run without an index?`. It reads the code and answers in the thread, for 1 credit. `@appwrite review` requests a new review of the whole pull request, and `@appwrite remember ...` teaches it a preference for later reviews."
   - question: "Is Appwrite Reviews available on self-hosted Appwrite?"
     answer: "No. Appwrite Reviews is available on Appwrite Cloud. Connect your Git provider to a Cloud project and turn on reviews from the Review page."
 ---
@@ -107,7 +107,7 @@ Mention the reviewer in a pull request comment to work with it:
 @appwrite could this query run without an index?
 ```
 
-Any mention gets an answer in the thread. The reviewer reads the code to answer, doesn't change it, and answers are free. To discuss a finding, reply in its thread without a mention.
+Any mention gets an answer in the thread. The reviewer reads the code to answer, doesn't change it, and each answer costs 1 credit. To discuss a finding, reply in its thread without a mention.
 
 Two mentions do more than answer. `@appwrite review` reviews the whole pull request again at its latest commit, which also covers pull requests that were open before you turned on reviews. And when a review flags something your team doesn't care about, teach it once:
 

@@ -36,7 +36,7 @@ export const reviewsProductFeatures: ProductFeatureContent[] = [
     id: 'conversation',
     title: 'Talk to the reviewer',
     description:
-      'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.',
+      'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.',
   },
   {
     id: 'learnings',

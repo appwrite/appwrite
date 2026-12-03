@@ -1549,11 +1549,11 @@ export const heProductPagesDictionary: Record<string, string> = {
   'It posts a verdict with every review: approve, request changes, or comment. The verdict and the grade cap are decided by code from the findings, not by the model, and a pull request from someone without write access is not approved by default. Each review also posts a status check, so your branch rules can require it.':
     'הוא מפרסם החלטה בכל סקירה: אישור, בקשת שינויים או תגובה. ההחלטה ותקרת הציון נקבעות על ידי קוד לפי הממצאים, לא על ידי המודל, ו-Pull request ממי שאין לו הרשאת כתיבה לא מאושר כברירת מחדל. כל סקירה מפרסמת גם בדיקת סטטוס, כך שכללי ה-Branch שלכם יכולים לדרוש אותה.',
   'Can I talk to the reviewer?': 'אפשר לדבר עם הסוקר?',
-  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. Answers use no credits.':
-    'כן. השיבו לכל אחד מהממצאים שלו או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, יכול לסמן ממצא כנפתר או לדחות אותו כשהשיחה מכריעה בעניין, ויכול לשמור למידה לסקירות הבאות. תשובות לא צורכות קרדיטים.',
+  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.':
+    'כן. השיבו לכל אחד מהממצאים שלו או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, יכול לסמן ממצא כנפתר או לדחות אותו כשהשיחה מכריעה בעניין, ויכול לשמור למידה לסקירות הבאות. תשובה עולה קרדיט אחד, וסגירה או דחייה של ממצא הן בחינם.',
   'How is Reviews priced?': 'כמה עולה סקירת הקוד?',
-  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. Answers in conversations, failed reviews, and skipped reviews are free.':
-    'הסקירות משתמשות בקרדיטים מתוכנית Appwrite שלכם, בלי חיוב לפי משתמש. סקירה בסיסית צורכת 10 קרדיטים, סקירה רגילה 50 וסקירת מומחה 500. Free כוללת 100 קרדיטים בחודש לארגון שלכם, Pro כוללת 2,000 בחודש לכל פרויקט, ו-Scale כוללת 20,000. בתוכניות בתשלום, קרדיטים נוספים עולים $1 לכל 100. תשובות בשיחות, סקירות שנכשלו וסקירות שדולגו הן בחינם.',
+  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
+    'הסקירות משתמשות בקרדיטים מתוכנית Appwrite שלכם, בלי חיוב לפי משתמש. סקירה בסיסית צורכת 10 קרדיטים, סקירה רגילה 50 וסקירת מומחה 500. Free כוללת 100 קרדיטים בחודש לארגון שלכם, Pro כוללת 2,000 בחודש לכל פרויקט, ו-Scale כוללת 20,000. בתוכניות בתשלום, קרדיטים נוספים עולים $1 לכל 100. תשובה עולה קרדיט אחד. סקירות שנכשלו, סקירות שדולגו ותגובות שסוגרות או דוחות ממצא הן בחינם.',
   'Does Reviews work with self-hosted Appwrite?':
     'האם סקירת הקוד עובדת עם Appwrite באירוח עצמי?',
   'Self-hosted instances can opt in by running the review service with their own model provider. Reviews there read the code without running commands in a sandbox.':
@@ -1574,8 +1574,8 @@ export const heProductPagesDictionary: Record<string, string> = {
     'מבוסס על הקוד שלכם ונבדק לפני פרסום',
   'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
     'הסוקר קורא את כל המאגר ב-head של ה-Pull request, את קובצי ההנחיות של הצוות שלכם, Issues מקושרים ובדיקות שנכשלו מאפליקציות ה-CI האחרות שלכם. בסקירה רגילה ובסקירת מומחה הוא יכול להריץ פקודות בסביבה מבודדת כדי לאמת חשד לבאג, ומודל שני בודק כל ממצא לפני שמשהו מתפרסם.',
-  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.':
-    'השיבו לממצא או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, סוגר את השרשור כשאתם צודקים, ועומד על שלו בבאגים ובבעיות אבטחה עד שהעובדות מראות אחרת. תשובות לא צורכות קרדיטים.',
+  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
+    'השיבו לממצא או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, סוגר את השרשור כשאתם צודקים, ועומד על שלו בבאגים ובבעיות אבטחה עד שהעובדות מראות אחרת. תשובה עולה קרדיט אחד, וסגירת ממצא היא בחינם.',
   'It remembers how your team works': 'הוא זוכר איך הצוות שלכם עובד',
   'Ask it to remember a preference in any pull request and it becomes a learning that later reviews and answers in that repository follow. See every learning in the Console, who asked for it, and remove the ones you no longer want.':
     'בקשו ממנו לזכור העדפה בכל Pull request, והיא הופכת ללמידה שהסקירות והתשובות הבאות במאגר הזה פועלות לפיה. ראו בקונסולה כל למידה ומי ביקש אותה, והסירו את אלה שאתם כבר לא צריכים.',
@@ -1605,7 +1605,7 @@ export const heProductPagesDictionary: Record<string, string> = {
     'זה בסדר, התור שולח שוב הודעות שנכשלו.',
   'Confirmed in the mail queue: failed sends retry three times, then land in the dead-letter queue. Dismissing this finding.':
     'אומת בתור הדואר: שליחות שנכשלו נשלחות שוב שלוש פעמים, ואז עוברות ל-dead-letter queue. דוחה את הממצא הזה.',
-  'Answers use no credits': 'תשובות לא צורכות קרדיטים',
+  'Settling a finding is free': 'סגירת ממצא היא בחינם',
   'Reviews use your organization’s review credits.':
     'הסקירות משתמשות בקרדיטי הסקירה של הארגון שלכם.',
   'Suggested change': 'שינוי מוצע',
