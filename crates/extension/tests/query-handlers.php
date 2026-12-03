@@ -242,7 +242,7 @@ $outer = $parser->parse(Tokenizer::filter($tokenizer->tokenize('SELECT b FROM u 
 $out('serialize while serializing', fn () => [md5($reentrant->serialize($outer)), $reentrant->calls > 0]);
 
 // int, float and bool parameters (src/argument.rs) take what a userland parameter of the type takes,
-// with the same deprecations and warnings, outside strict_types and in it.
+// converted to the same value, with the same deprecations and warnings, outside strict_types and in it.
 $outcome = function (callable $call, mixed $value): array {
     $warnings = [];
     set_error_handler(function (int $level, string $message) use (&$warnings): bool {
@@ -251,8 +251,7 @@ $outcome = function (callable $call, mixed $value): array {
         return true;
     });
     try {
-        $call($value);
-        $result = 'ok';
+        $result = $call($value);
     } catch (\TypeError) {
         $result = 'TypeError';
     } finally {
