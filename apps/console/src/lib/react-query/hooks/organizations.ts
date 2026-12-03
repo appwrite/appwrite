@@ -2840,6 +2840,55 @@ export function useSetPaymentMethodProvider() {
   })
 }
 
+const setupRenewals = new Map<string, Promise<Models.PaymentMethod>>()
+
+/**
+ * Hook to replace a payment method's SetupIntent with a fresh one
+ *
+ * @returns Mutation object with mutate function
+ */
+export function useUpdatePaymentMethodSetup() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: ({
+      paymentMethodId,
+      clientSecret,
+    }: {
+      paymentMethodId: string
+      clientSecret: string
+    }) => {
+      // One renewal per spent secret: a re-init from a stale row must not
+      // mint (and count against the rate limit) a second intent.
+      const key = `${paymentMethodId}:${clientSecret}`
+      let renewal = setupRenewals.get(key)
+      if (!renewal) {
+        renewal = sdk.forConsole.account.updatePaymentMethodMandateOptions({
+          paymentMethodId,
+        })
+        setupRenewals.set(key, renewal)
+        renewal.catch(() => setupRenewals.delete(key))
+      }
+      return renewal
+    },
+    onSuccess: (renewed) => {
+      queryClient.setQueryData(
+        paymentMethodsQueryOptions().queryKey,
+        (data) =>
+          data && {
+            ...data,
+            paymentMethods: data.paymentMethods.map((method) =>
+              method.$id === renewed.$id ? renewed : method,
+            ),
+          },
+      )
+      queryClient.invalidateQueries({
+        queryKey: ['payment-methods', 'account'],
+      })
+    },
+  })
+}
+
 /**
  * Hook to set up a mandate on a saved Indian card
  *

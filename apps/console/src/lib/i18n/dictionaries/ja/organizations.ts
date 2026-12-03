@@ -674,6 +674,10 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'これらの DNS レコードが追加されます。このドメインに既にあるレコードは変更されません。確認するまで何も作成されません。',
   'This will add': 'これにより次が追加されます',
   'Ticket submitted': 'チケットを送信しました',
+  'Claim this project to add a payment method':
+    '支払い方法を追加するには、このプロジェクトを引き継いでください',
+  'Too many attempts to add a card. Please try again later.':
+    'カードの追加を試行した回数が多すぎます。しばらくしてからもう一度お試しください。',
   'Total due': '合計支払額',
   'Total due now': '今回の支払額',
   'Total due today': '本日の支払額',
@@ -1867,6 +1871,8 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'このドメインは別の組織にリンクされています。DNSプロバイダーでこのTXTレコードを追加してから検証すると、この組織に移動します。移動後はレコードを削除できます。',
   'DNS changes can take time to propagate.':
     'DNSの変更が反映されるまで時間がかかる場合があります。',
+  'Verify your email address before adding a payment method.':
+    '支払い方法を追加する前に、メールアドレスを確認してください。',
   'Verify & claim': '検証して申請',
   'Review what is deleted before you continue.':
     '続行する前に、削除される内容を確認してください。',

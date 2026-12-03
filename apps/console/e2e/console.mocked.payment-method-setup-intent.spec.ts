@@ -9,12 +9,14 @@ import { appwriteApiPath } from './helpers/appwrite-url'
  *
  * The form reuses that row's SetupIntent. A canceled one still mounts the card
  * form but can never be confirmed, so the form must drop the row and create a
- * new one; a live one must be reused.
+ * new one; a live one must be reused. A declined one stays confirmable, so the
+ * form must get a fresh intent for the row before the next card is tried.
  */
 
 const ORG_ID = 'org-setup-intent'
 const DEAD_SECRET = 'seti_dead_secret_x'
 const NEW_SECRET = 'seti_new_secret_y'
+const RENEWED_SECRET = 'seti_renewed_secret_z'
 
 const ACCOUNT = {
   $id: 'user-owner',
@@ -56,6 +58,8 @@ type MockState = {
   methods: (typeof INCOMPLETE)[]
   deleted: string[]
   created: number
+  renewed?: number
+  renewStatus?: number
 }
 
 function corsHeaders(route: Route): Record<string, string> {
@@ -97,6 +101,29 @@ async function mockApis(page: Page, state: MockState) {
       state.created += 1
       state.methods.push(CREATED)
       return json(201, CREATED)
+    }
+    if (
+      method === 'PATCH' &&
+      path === `/account/payment-methods/${INCOMPLETE.$id}/setup`
+    ) {
+      state.renewed = (state.renewed ?? 0) + 1
+      if (state.renewStatus === 429) {
+        return json(429, {
+          message: 'Rate limit for the current endpoint has been exceeded.',
+          code: 429,
+          type: 'general_rate_limit_exceeded',
+          version: '1.0',
+        })
+      }
+      // Each renewal gets its own secret so a reused one is detectable.
+      const renewed = {
+        ...INCOMPLETE,
+        clientSecret: `${RENEWED_SECRET}_${state.renewed}`,
+      }
+      state.methods = state.methods.map((m) =>
+        m.$id === INCOMPLETE.$id ? renewed : m,
+      )
+      return json(200, renewed)
     }
     if (method === 'DELETE' && path.startsWith('/account/payment-methods/')) {
       const id = path.split('/').pop()!
@@ -143,10 +170,24 @@ async function mockApis(page: Page, state: MockState) {
   })
 }
 
-/** Fake Stripe.js: the dead secret reports `deadStatus`, any other is live. */
-async function mockStripe(page: Page, deadStatus: string) {
+/**
+ * Fake Stripe.js: the dead secret reports `deadStatus`, any other is live.
+ * Every confirm is declined, which records `last_setup_error` on that secret.
+ */
+async function mockStripe(
+  page: Page,
+  deadStatus: string,
+  { deadDeclined = false } = {},
+) {
   const script = `
     window.__STRIPE_PUBLISHABLE_KEY__ = 'pk_test_mocked'
+    window.__confirmedSecrets = []
+    window.__declinedSecrets = ${deadDeclined ? JSON.stringify([DEAD_SECRET]) : '[]'}
+    const declined = {
+      type: 'card_error',
+      code: 'card_declined',
+      message: 'Your card was declined.',
+    }
     window.Stripe = function () {
       return {
         retrieveSetupIntent: async (secret) => ({
@@ -156,8 +197,16 @@ async function mockStripe(page: Page, deadStatus: string) {
             status: secret === ${JSON.stringify(DEAD_SECRET)}
               ? ${JSON.stringify(deadStatus)}
               : 'requires_payment_method',
+            last_setup_error: window.__declinedSecrets.includes(secret)
+              ? declined
+              : null,
           },
         }),
+        confirmSetup: async ({ clientSecret }) => {
+          window.__confirmedSecrets.push(clientSecret)
+          window.__declinedSecrets.push(clientSecret)
+          return { error: declined }
+        },
         elements: (options) => ({
           create: () => ({
             mount: (container) => {
@@ -167,6 +216,7 @@ async function mockStripe(page: Page, deadStatus: string) {
             on: () => {},
           }),
           submit: async () => ({}),
+          update: () => {},
         }),
       }
     }
@@ -222,5 +272,85 @@ test.describe('add payment method with an incomplete one on file (mocked API)', 
     ).toBeAttached()
     expect(state.deleted).toEqual([])
     expect(state.created).toBe(0)
+  })
+
+  test('a declined setup intent on file is renewed before mounting', async ({
+    page,
+  }) => {
+    const state: MockState = { methods: [INCOMPLETE], deleted: [], created: 0 }
+    await mockApis(page, state)
+    await mockStripe(page, 'requires_payment_method', { deadDeclined: true })
+
+    const dialog = await openAddPaymentMethod(page)
+
+    await expect(
+      dialog.locator(`[data-mocked-secret="${RENEWED_SECRET}_1"]`),
+    ).toBeAttached()
+    expect(state.renewed).toBe(1)
+    expect(state.created).toBe(0)
+    expect(state.deleted).toEqual([])
+  })
+
+  test('a declined card gets a fresh setup intent before the next attempt', async ({
+    page,
+  }) => {
+    const state: MockState = { methods: [INCOMPLETE], deleted: [], created: 0 }
+    await mockApis(page, state)
+    await mockStripe(page, 'requires_payment_method')
+
+    const dialog = await openAddPaymentMethod(page)
+    await expect(
+      dialog.locator(`[data-mocked-secret="${DEAD_SECRET}"]`),
+    ).toBeAttached()
+    await dialog.getByLabel('Cardholder name').fill('Ola Owner')
+    const add = dialog.getByRole('button', { name: 'Add', exact: true })
+
+    await add.click()
+    await expect(dialog.getByText('Your card was declined.')).toBeVisible()
+    await expect(
+      dialog.locator(`[data-mocked-secret="${RENEWED_SECRET}_1"]`),
+    ).toBeAttached()
+    expect(state.renewed).toBe(1)
+
+    await expect(add).toBeEnabled()
+    await add.click()
+    await expect(
+      dialog.locator(`[data-mocked-secret="${RENEWED_SECRET}_2"]`),
+    ).toBeAttached()
+    expect(state.renewed).toBe(2)
+    expect(
+      await page.evaluate(
+        () =>
+          (window as Window & { __confirmedSecrets?: string[] })
+            .__confirmedSecrets,
+      ),
+    ).toEqual([DEAD_SECRET, `${RENEWED_SECRET}_1`])
+  })
+
+  test('a rate-limited renewal shows the message and keeps Add disabled', async ({
+    page,
+  }) => {
+    const state: MockState = {
+      methods: [INCOMPLETE],
+      deleted: [],
+      created: 0,
+      renewStatus: 429,
+    }
+    await mockApis(page, state)
+    await mockStripe(page, 'requires_payment_method', { deadDeclined: true })
+
+    const dialog = await openAddPaymentMethod(page)
+
+    await expect(
+      dialog.getByText(
+        'Too many attempts to add a card. Please try again later.',
+      ),
+    ).toBeVisible()
+    await dialog.getByLabel('Cardholder name').fill('Ola Owner')
+    await expect(
+      dialog.getByRole('button', { name: 'Add', exact: true }),
+    ).toBeDisabled()
+    expect(state.renewed).toBe(1)
+    await expect(dialog.locator('[data-mocked-secret]')).toHaveCount(0)
   })
 })
