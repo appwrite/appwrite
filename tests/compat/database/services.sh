@@ -67,9 +67,12 @@ mysql_up() {
 case "${1:-up}" in
 up)
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-postgres; then
+        # Off durability, as for MariaDB and MySQL below: the cases are DDL-heavy.
         docker run -d --rm --network "$network" --name compat-database-postgres \
+            --tmpfs /var/lib/postgresql:rw \
             -e POSTGRES_USER=root -e POSTGRES_PASSWORD=password -e POSTGRES_DB=root \
-            -p 16432:5432 "$image" postgres -c max_connections=500 >/dev/null
+            -p 16432:5432 "$image" postgres -c max_connections=500 \
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null
     fi
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-redis; then
         docker run -d --rm --network "$network" --name compat-database-redis \
