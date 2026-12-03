@@ -68,7 +68,7 @@ docker compose exec appwrite vars
 To test the provider, [implement phone (SMS) login](/docs/products/auth/phone-sms) in a web or mobile app. Request a code for your phone number, then create a session with the code you receive:
 
 ```js
-import { Client, Account } from "appwrite";
+import { Client, Account, ID } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<APPWRITE_DOMAIN>/v1')
@@ -77,6 +77,7 @@ const client = new Client()
 const account = new Account(client);
 
 const token = await account.createPhoneToken({
+    userId: ID.unique(),
     phone: '+14255550123'
 });
 

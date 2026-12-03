@@ -12,7 +12,7 @@ Initialize the log in process with the [Create Magic URL Token](/docs/references
 
 {% multicode %}
 ```client-web
-import { Client, Account } from "appwrite";
+import { Client, Account, ID } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1') // Your API Endpoint
@@ -21,6 +21,7 @@ const client = new Client()
 const account = new Account(client);
 
 const token = await account.createMagicURLToken({
+    userId: ID.unique(),
     email: 'email@example.com',
     url: 'https://example.com/verify'
 });
@@ -29,6 +30,7 @@ const token = await account.createMagicURLToken({
 ```graphql
 mutation {
     accountCreateMagicURLToken(
+        userId: "unique()",
         email: "email@example.com",
         url: "https://example.com/verify"
     ) {

@@ -16,12 +16,12 @@ Create and use [mock phone numbers](/docs/products/auth/security#mock-phone-numb
 
 Phone authentication is done using a two-step authentication process. When using phone authentication, the authentication request is initiated from the client application and an SMS message is sent to the user's phone. The SMS message will contain a secret the user can use to log in.
 
-Send an SMS message to initiate the authentication process. If the phone number has never been used, a **new account is created** using the provided `userId`, or a random ID when it is omitted, then the user will receive an SMS. If the phone number is already attached to an account, the existing account keeps its own ID, and the user receives an SMS with the authentication code. The response looks the same either way, so it doesn't reveal whether the number has an account.
+Send an SMS message to initiate the authentication process. If the phone number has never been used, a **new account is created** using the provided `userId`, then the user will receive an SMS. If the phone number is already attached to an account, the existing account keeps its own ID, and the user receives an SMS with the authentication code. The response looks the same either way, so it doesn't reveal whether the number has an account.
 
 {% multicode %}
 
 ```client-web
-import { Client, Account } from "appwrite";
+import { Client, Account, ID } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')
@@ -30,6 +30,7 @@ const client = new Client()
 const account = new Account(client);
 
 const token = await account.createPhoneToken({
+    userId: ID.unique(),
     phone: '+14255550123'
 });
 
@@ -46,6 +47,7 @@ final client = Client()
 final account = Account(client);
 
 final token = await account.createPhoneToken(
+    userId: ID.unique(),
     phone: '+14255550123'
 );
 
@@ -61,6 +63,7 @@ let client = Client()
 let account = Account(client);
 
 let token = try await account.createPhoneToken(
+    userId: ID.unique(),
     phone: "+14255550123"
 );
 
@@ -79,6 +82,7 @@ val client = Client(context)
 val account = Account(client);
 
 val token = account.createPhoneToken(
+    userId = ID.unique(),
     phone = "+14255550123"
 );
 
@@ -87,7 +91,7 @@ val tokenId = token.id;
 
 ```graphql
 mutation {
-    accountCreatePhoneToken(phone: "+14255550123") {
+    accountCreatePhoneToken(userId: "unique()", phone: "+14255550123") {
         _id
         userId
         secret
@@ -105,7 +109,7 @@ After initiating the phone authentication process, pass the returned token's `$i
 {% multicode %}
 
 ```client-web
-import { Client, Account } from "appwrite";
+import { Client, Account, ID } from "appwrite";
 
 const client = new Client()
     .setEndpoint('https://<REGION>.cloud.appwrite.io/v1')

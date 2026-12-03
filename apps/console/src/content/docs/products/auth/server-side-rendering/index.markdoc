@@ -820,8 +820,8 @@ if expected.is_none() || expected.as_deref() != Some(state.as_str()) {
 
 // Create the session using the Appwrite client
 let session = account.create_session(
-    None,            // userId (deprecated)
     &secret,
+    None,            // userId (deprecated)
     Some(&token_id),
 ).await?;
 

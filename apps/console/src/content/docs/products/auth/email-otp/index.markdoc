@@ -22,7 +22,7 @@ Both allow passwordless login flows with different advantages.
 
 Email OTP authentication is done using a two-step authentication process. The authentication request is initiated from the client application and an email message is sent to the user's email inbox. The email will contain a 6-digit number the user can use to log in.
 
-Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`, or a random ID when it is omitted. Otherwise, the existing account keeps its own ID. Either way, the user receives an email with the one-time password, and the response looks the same, so it doesn't reveal whether the address has an account.
+Send an email to initiate the authentication process. If the email address has never been used, a **new account is created** using the provided `userId`. Otherwise, the existing account keeps its own ID. Either way, the user receives an email with the one-time password, and the response looks the same, so it doesn't reveal whether the address has an account.
 
 {% multicode %}
 
@@ -36,6 +36,7 @@ const client = new Client()
 const account = new Account(client);
 
 const sessionToken = await account.createEmailToken({
+    userId: ID.unique(),
     email: 'email@example.com'
 });
 
@@ -52,6 +53,7 @@ final client = Client()
 final account = Account(client);
 
 final sessionToken = await account.createEmailToken(
+    userId: ID.unique(),
     email: 'email@example.com'
 );
 
@@ -67,6 +69,7 @@ let client = Client()
 let account = Account(client);
 
 let sessionToken = try await account.createEmailToken(
+    userId: ID.unique(),
     email: "email@example.com"
 );
 
@@ -85,6 +88,7 @@ val client = Client(context)
 val account = Account(client);
 
 val sessionToken = account.createEmailToken(
+    userId = ID.unique(),
     email = "email@example.com"
 );
 
@@ -92,7 +96,7 @@ val tokenId = sessionToken.id;
 ```
 ```graphql
 mutation {
-    accountCreateEmailToken(email: "email@example.com") {
+    accountCreateEmailToken(userId: "unique()", email: "email@example.com") {
         _id
         userId
         secret
@@ -228,6 +232,7 @@ const client = new Client()
 const account = new Account(client);
 
 const promise = account.createEmailToken({
+        userId: ID.unique(),
         email: 'email@example.com',
         phrase: true
     });
