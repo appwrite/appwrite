@@ -34,7 +34,7 @@ tower.workspace = true
 php-std.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
-utopia-database = { workspace = true, features = ["mysql", "pool"] }
+utopia-database = { workspace = true, default-features = false, features = ["mysql", "pool", "postgres"] }
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
