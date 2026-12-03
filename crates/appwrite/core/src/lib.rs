@@ -40,6 +40,7 @@ pub mod queue;
 pub mod request;
 pub mod response;
 pub mod shadow;
+pub mod telemetry;
 pub mod template;
 pub mod validators;
 
