@@ -41,7 +41,7 @@ final class RuleOwnershipTest extends TestCase
 
     protected function setUp(): void
     {
-        foreach (['_APP_DNS', '_APP_DOMAIN_TARGET_CAA', '_APP_DOMAIN_TARGET_CNAME', '_APP_DOMAIN_TARGET_A', '_APP_DOMAIN_TARGET_AAAA', '_APP_DOMAIN_SITES'] as $key) {
+        foreach (['_APP_DNS', '_APP_DOMAIN_TARGET_CAA', '_APP_DOMAIN_TARGET_CNAME', '_APP_DOMAIN_TARGET_A', '_APP_DOMAIN_TARGET_AAAA', '_APP_DOMAIN_SITES', '_APP_DOMAIN_FUNCTIONS', '_APP_DOMAIN_FUNCTIONS_FALLBACK'] as $key) {
             $this->env[$key] = \getenv($key);
             \putenv($key);
         }
@@ -177,6 +177,7 @@ final class RuleOwnershipTest extends TestCase
     public function testRefusedClaimMakesAnUnprovenHolderProveTheDomain(string $status): void
     {
         $held = $this->hold(self::HOLDER, $status);
+        $this->dbForPlatform->getDocument('rules', $held->getId());
 
         $err = $this->refusedClaim();
 
@@ -190,10 +191,11 @@ final class RuleOwnershipTest extends TestCase
         $this->assertSame(Action::OWNERSHIP_TYPE, $marker->getAttribute('type'));
         $this->assertSame(self::DOMAIN, $marker->getAttribute('name'));
         $this->assertSame(self::HOLDER, $marker->getAttribute('expected'));
-        $this->assertSame('missing', $marker->getAttribute('status'));
+        $this->assertSame(Action::RECORD_STATUS_MISSING, $marker->getAttribute('status'));
         $this->assertSame(self::CONTEST_MESSAGE, $marker->getAttribute('message'));
         $this->assertTrue($marker->getAttribute('required'));
-        $this->assertTrue($this->action()->isContested($held));
+        $this->assertTrue(Action::isContested($held));
+        $this->assertTrue(Action::isContested($this->dbForPlatform->getDocument('rules', $held->getId())), 'A rule cached before the contest must not be read without its marker');
 
         try {
             $this->verify($held);
@@ -237,10 +239,10 @@ final class RuleOwnershipTest extends TestCase
         $this->action()->exposeUpdateRecords($held, $this->dbForPlatform);
 
         $proof = $this->store->get('ruleRecords', $this->markerId($held));
-        $this->assertSame('verified', $proof->getAttribute('status'));
+        $this->assertSame(Action::RECORD_STATUS_VERIFIED, $proof->getAttribute('status'));
         $this->assertFalse($proof->getAttribute('required'));
         $this->assertSame('', $proof->getAttribute('message'));
-        $this->assertFalse($this->action()->isContested($this->store->get('rules', $held->getId())));
+        $this->assertFalse(Action::isContested($this->store->get('rules', $held->getId())));
     }
 
     /**
@@ -258,7 +260,7 @@ final class RuleOwnershipTest extends TestCase
     {
         $held = $this->hold(self::HOLDER, $status);
         if ($stored) {
-            $this->mark($held, ['status' => 'verified', 'required' => false, 'message' => '']);
+            $this->mark($held, ['status' => Action::RECORD_STATUS_VERIFIED, 'required' => false, 'message' => '']);
         }
         if ($published) {
             ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
@@ -331,7 +333,7 @@ final class RuleOwnershipTest extends TestCase
         $types = \array_map(fn (Document $record) => $record->getAttribute('type'), $rule->getAttribute('records', []));
         \sort($types);
         $this->assertSame(['CNAME', Action::OWNERSHIP_TYPE], $types, 'A check that started before the contest keeps the marker and drops only stale rows');
-        $this->assertTrue($this->action()->isContested($rule));
+        $this->assertTrue(Action::isContested($rule));
     }
 
     public function testUnsavedRuleIsNeverContested(): void
@@ -341,8 +343,8 @@ final class RuleOwnershipTest extends TestCase
         $unsaved = $this->rule(self::HOLDER)->setAttribute('records', [$marker]);
         $stored = $this->rule(self::HOLDER)->setAttribute('$sequence', '9')->setAttribute('records', [$marker]);
 
-        $this->assertFalse($this->action()->isContested($unsaved));
-        $this->assertTrue($this->action()->isContested($stored));
+        $this->assertFalse(Action::isContested($unsaved));
+        $this->assertTrue(Action::isContested($stored));
     }
 
     public function testDemotionThatMeetsAVerificationLeavesTheHolderUnmarked(): void
@@ -367,7 +369,116 @@ final class RuleOwnershipTest extends TestCase
         $held = $this->store->get('rules', $held->getId());
         $this->assertSame(RULE_STATUS_CREATED, $held->getAttribute('status'));
         $this->assertSame('deployment2', $held->getAttribute('deploymentId'));
-        $this->assertTrue($this->action()->isContested($held));
+        $this->assertTrue(Action::isContested($held));
+    }
+
+    public function testDemotionLandsAfterTwoInterleavedWrites(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['deploymentId' => 'deployment2']);
+        $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['deploymentId' => 'deployment3']);
+
+        $this->refusedClaim();
+
+        $held = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $held->getAttribute('status'), 'A demotion that met two benign writes must still land');
+        $this->assertSame('deployment3', $held->getAttribute('deploymentId'));
+        $this->assertTrue(Action::isContested($held));
+    }
+
+    public function testDemotionOutOfAttemptsStillMovesTheRule(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $attempts = (new \ReflectionClassConstant(Action::class, 'DEMOTION_ATTEMPTS'))->getValue();
+        for ($write = 0; $write < $attempts; $write++) {
+            $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['deploymentId' => 'deployment' . $write]);
+        }
+
+        $this->refusedClaim();
+
+        $stored = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CERTIFICATE_GENERATING, $stored->getAttribute('status'));
+        $this->assertTrue(Action::isContested($stored), 'A rule the demotion could not reach keeps its marker');
+
+        $ruleUpdates = \array_values(\array_filter($this->store->updates, fn (array $update) => $update['collection'] === 'rules'));
+        $this->assertSame([], \end($ruleUpdates)['attributes'], 'Out of attempts, only the update time moves, so an earlier promotion conflicts');
+    }
+
+    public function testDemotionOfARuleReadWithoutAnUpdateTimeStaysConditional(): void
+    {
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+        $read = $this->store->get('rules', $held->getId());
+        $read->removeAttribute('$updatedAt');
+        $this->store->interleaved[] = fn (RuleStore $store) => $store->touch('rules', $held->getId(), ['status' => RULE_STATUS_VERIFIED]);
+
+        $this->action()->exposeMarkContested($read, $this->dbForPlatform, new Authorization());
+
+        $this->assertSame(RULE_STATUS_VERIFIED, $this->store->get('rules', $held->getId())->getAttribute('status'), 'A demotion must not overwrite a rule that verified meanwhile');
+        $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty());
+    }
+
+    /**
+     * @return \Iterator<string, array{string, string, bool, bool}> Holder status, owner, a stored proof, a published proof
+     */
+    public static function uncontestableHolders(): \Iterator
+    {
+        yield 'verified rule' => [RULE_STATUS_VERIFIED, '', false, false];
+        yield 'appwrite owned rule' => [RULE_STATUS_CERTIFICATE_GENERATING, RULE_OWNER_APPWRITE, false, false];
+        yield 'stored proof' => [RULE_STATUS_CERTIFICATE_GENERATING, '', true, false];
+        yield 'published proof' => [RULE_STATUS_CERTIFICATE_GENERATING, '', false, true];
+    }
+
+    #[DataProvider('uncontestableHolders')]
+    public function testMarkingAnUncontestableHolderDirectlyChangesNothing(string $status, string $owner, bool $stored, bool $published): void
+    {
+        $held = $this->hold(self::HOLDER, $status, owner: $owner);
+        if ($stored) {
+            $this->mark($held, ['status' => Action::RECORD_STATUS_VERIFIED, 'required' => false, 'message' => '']);
+        }
+        if ($published) {
+            ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
+        }
+        $before = $this->store->get('rules', $held->getId());
+
+        $this->action()->exposeMarkContested($held, $this->dbForPlatform, new Authorization());
+
+        $this->assertSame($before->getArrayCopy(), $this->store->get('rules', $held->getId())->getArrayCopy());
+        $this->assertSame([], $this->store->updates);
+    }
+
+    public function testMarkingAHolderWhoseProofCannotBeResolvedContestsIt(): void
+    {
+        ZoneValidator::$zone[self::PROOF] = [Record::TYPE_TXT => [self::HOLDER]];
+        ZoneValidator::$unresolvable = [Record::TYPE_TXT];
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING);
+
+        $this->action()->exposeMarkContested($held, $this->dbForPlatform, new Authorization());
+
+        $held = $this->store->get('rules', $held->getId());
+        $this->assertSame(RULE_STATUS_CREATED, $held->getAttribute('status'));
+        $this->assertTrue(Action::isContested($held));
+    }
+
+    /**
+     * @return \Iterator<string, array{string, string}> Owner of the held rule, platform sites domain
+     */
+    public static function appwriteHolders(): \Iterator
+    {
+        yield 'appwrite owned rule' => [RULE_OWNER_APPWRITE, ''];
+        yield 'platform domain' => ['', 'example.com'];
+    }
+
+    #[DataProvider('appwriteHolders')]
+    public function testClaimOnAnAppwriteDomainIsRefusedAsExisting(string $owner, string $sites): void
+    {
+        \putenv('_APP_DOMAIN_SITES=' . $sites);
+        $held = $this->hold(self::HOLDER, RULE_STATUS_CERTIFICATE_GENERATING, owner: $owner);
+
+        $err = $this->refusedClaim();
+
+        $this->assertSame(Exception::RULE_ALREADY_EXISTS, $err->getType());
+        $this->assertSame(RULE_STATUS_CERTIFICATE_GENERATING, $this->store->get('rules', $held->getId())->getAttribute('status'));
+        $this->assertTrue($this->store->get('ruleRecords', $this->markerId($held))->isEmpty());
     }
 
     private function action(): ExposedAction
@@ -405,7 +516,7 @@ final class RuleOwnershipTest extends TestCase
     /**
      * A live project's stored rule for the domain
      */
-    private function hold(string $holder, string $status, string $certificateId = ''): Document
+    private function hold(string $holder, string $status, string $certificateId = '', string $owner = ''): Document
     {
         $this->store->put('projects', new Document(['$id' => $holder]));
 
@@ -416,7 +527,7 @@ final class RuleOwnershipTest extends TestCase
             'projectInternalId' => '9',
             'type' => 'api',
             'status' => $status,
-            'owner' => '',
+            'owner' => $owner,
             'deploymentId' => 'deployment1',
             'certificateId' => $certificateId,
         ]));
@@ -439,7 +550,7 @@ final class RuleOwnershipTest extends TestCase
             'expected' => $rule->getAttribute('projectId'),
             'current' => [],
             'regions' => [],
-            'status' => 'missing',
+            'status' => Action::RECORD_STATUS_MISSING,
             'message' => self::CONTEST_MESSAGE,
             'required' => true,
             ...$attributes,
