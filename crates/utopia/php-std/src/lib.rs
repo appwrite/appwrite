@@ -19,7 +19,7 @@
 #![warn(missing_docs)]
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
-#[cfg(doctest)]
+#[cfg(all(doctest, feature = "filter", feature = "hash", feature = "yaml"))]
 #[doc = include_str!("../guide.md")]
 pub struct GettingStarted;
 

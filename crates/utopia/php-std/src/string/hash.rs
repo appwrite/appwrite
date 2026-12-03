@@ -1686,4 +1686,3 @@ fn xxh64(data: &[u8]) -> u64 {
     h = h.wrapping_mul(P3);
     h ^ (h >> 32)
 }
-
