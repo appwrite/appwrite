@@ -2930,6 +2930,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'משמש לאימות תוכני webhook נכנסים באמצעות הכותרת X-Appwrite-Webhook-Signature-SHA256.', // pragma: allowlist secret
   'Used to validate incoming webhook payloads.':
     'משמש לאימות תוכני webhook נכנסים.',
+  'Short secrets can be guessed. Use at least 32 characters, or leave it empty to generate a strong one.':
+    'סודות קצרים ניתנים לניחוש. השתמשו ב-32 תווים לפחות, או השאירו ריק כדי ליצור סוד חזק.',
   Users: 'משתמשים',
   Verification: 'אימות',
   'Verify your SMTP configuration by sending a test email to one or more recipients.':

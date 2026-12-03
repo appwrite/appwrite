@@ -2436,6 +2436,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'X-Appwrite-Webhook-Signature-SHA256 ヘッダーで受信 Webhook ペイロードを検証するために使用されます。',
   'Used to validate incoming webhook payloads.':
     '受信 Webhook ペイロードを検証するために使用されます。',
+  'Short secrets can be guessed. Use at least 32 characters, or leave it empty to generate a strong one.':
+    '短いシークレットは推測される可能性があります。32 文字以上にするか、空欄のままにして強力なシークレットを自動生成してください。',
   Users: 'ユーザー',
   Verification: '検証',
   'Verify your SMTP configuration by sending a test email to one or more recipients.':
