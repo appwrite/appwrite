@@ -89,7 +89,7 @@ fn effects(commands: &Commands) -> Vec<String> {
 struct CountingCache {
     inner: Memory,
     writes: AtomicUsize,
-    hits: AtomicUsize,
+    hits: Mutex<Vec<String>>,
 }
 
 impl CountingCache {
@@ -101,8 +101,9 @@ impl CountingCache {
         self.writes.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn hits(&self) -> usize {
-        self.hits.load(Ordering::Relaxed)
+    /// The keys loads found, in order.
+    fn hits(&self) -> Vec<String> {
+        self.hits.lock().unwrap().clone()
     }
 }
 
@@ -110,7 +111,7 @@ impl Adapter for CountingCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
         let loaded = self.inner.load(key, ttl, hash).await?;
         if loaded.is_some() {
-            self.hits.fetch_add(1, Ordering::Relaxed);
+            self.hits.lock().unwrap().push(key.to_owned());
         }
         Ok(loaded)
     }
@@ -448,7 +449,7 @@ async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
 
     let (status, _) = send(&shadowed, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200);
-    assert_eq!(cache.hits(), 0, "a cold shadow read found cached documents");
+    assert_eq!(cache.hits(), Vec::<String>::new(), "a cold shadow read found cached documents");
 
     let live = platform(&pools, cache.clone(), fake_redis(Commands::default()), None).await;
     let (status, _) = send(&live, "GET", "/v1/users/u1", "").await;
@@ -456,10 +457,14 @@ async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
     settle().await;
 
     let filled = cache.writes();
-    let before = cache.hits();
+    let before = cache.hits().len();
     let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200, "{body}");
-    assert!(cache.hits() > before, "the shadow read missed the documents the live read cached");
+    let hits = cache.hits().split_off(before);
+    assert!(
+        hits.iter().any(|key| key.contains(":users:u1")),
+        "the shadow read missed the user the live read cached: {hits:?}"
+    );
     assert_eq!(cache.writes(), filled, "the shadow read wrote to the cache");
     remove_databases("cached");
 }

@@ -142,11 +142,11 @@ impl Adapter for Memory {
     }
 
     async fn peek_versioned(&self, key: &str) -> Result<Option<Snapshot>> {
-        let Some(version) = self.with(|store| store.get(key).and_then(|e| e.version.clone())) else {
-            return Ok(None);
-        };
-        let value = self.load(key, i64::MAX, "").await?;
-        Ok(Some(Snapshot { version, value }))
+        Ok(self.with(|store| {
+            let entry = store.get(key)?;
+            let version = entry.version.clone()?;
+            Some(Snapshot { version, value: hit(&entry.data) })
+        }))
     }
 
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {
