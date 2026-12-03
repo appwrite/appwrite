@@ -4,9 +4,8 @@ pub mod jwt;
 pub mod otp_token;
 pub mod roles;
 
-use crate::datetime;
-use crate::datetime::DateTime as NaiveDateTime;
 use serde_json::Value;
+use utopia_database::datetime::Timestamp;
 
 use crate::database::documents::{Session, User};
 use crate::database::project::{Key, Project};
@@ -79,7 +78,7 @@ impl ApiKey {
             project_id,
             user_id,
             team_id,
-            expired: stored.expire.is_some_and(|e| e < datetime::now()),
+            expired: stored.expire.is_some_and(|e| e < Timestamp::now()),
             disabled_metrics: Vec::new(),
             stored: Some(stored.clone()),
         }
@@ -161,7 +160,7 @@ impl ApiKey {
             }
             KeyType::Standard => {
                 let stored = project.keys.iter().find(|k| k.secret == header)?;
-                let now = datetime::now();
+                let now = Timestamp::now();
                 let expired = stored.expire.map(|e| e < now).unwrap_or(false);
                 let mut scopes = stored.scopes.clone();
                 for s in roles::key_scopes() {
@@ -210,7 +209,7 @@ pub fn session_verify<'a>(sessions: &'a [Session], secret: &str) -> Option<&'a S
     let Ok(hashed) = utopia_auth::Hash::hash(&utopia_auth::hashes::Sha::new(), secret.as_bytes()) else {
         return None;
     };
-    let now = datetime::now();
+    let now = Timestamp::now();
     sessions.iter().find(|s| {
         s.provider.is_some()
             && s.secret.as_deref().map(|stored| utopia_auth::hash_equals(stored.as_bytes(), &hashed)).unwrap_or(false)
@@ -220,7 +219,7 @@ pub fn session_verify<'a>(sessions: &'a [Session], secret: &str) -> Option<&'a S
 
 /// `User::sessionActive`.
 pub fn session_active(user: &User, session_id: &str) -> bool {
-    let now: NaiveDateTime = datetime::now();
+    let now: Timestamp = Timestamp::now();
     user.sessions.iter().any(|s| s.id == session_id && s.expire.map(|e| e >= now).unwrap_or(false))
 }
 

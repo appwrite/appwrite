@@ -14,7 +14,7 @@ default = ["engine", "postgres", "memory"]
 # adapters. Without it the crate is the I/O-free classes the PHP extension serves
 # (`id`, `role`, `permission`, `datetime`, and `validator`'s key, label and UID checks),
 # which is all `crates/extension` and `apps/worker-executions` build.
-engine = ["dep:async-trait", "dep:bytes", "dep:futures-util", "dep:md-5", "dep:serde_json", "dep:tracing", "dep:utopia-async", "dep:utopia-cache", "dep:utopia-query", "dep:utopia-validators", "dep:xxhash-rust"]
+engine = ["dep:async-trait", "dep:bytes", "dep:futures-util", "dep:md-5", "dep:serde_json", "dep:time", "dep:tracing", "dep:utopia-async", "dep:utopia-cache", "dep:utopia-query", "dep:utopia-validators", "dep:xxhash-rust"]
 # The PostgreSQL adapter (tokio-postgres).
 postgres = ["engine", "dep:tokio-postgres"]
 # The MariaDB adapter (mysql_async).
@@ -42,6 +42,7 @@ mysql_async = { workspace = true, optional = true }
 php-std = { workspace = true, features = ["filter", "hash"] }
 rusqlite = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
 tokio-postgres = { workspace = true, optional = true }
 utopia-async = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
