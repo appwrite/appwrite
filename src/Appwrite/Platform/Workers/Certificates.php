@@ -319,13 +319,12 @@ class Certificates extends Action
             return;
         }
 
-        // Checked even when DNS already passed: another project may have contested the domain since
         if ($this->needsOwnershipProof($rule, $dbForPlatform, $authorization)) {
             Console::warning('Certificate generation for ' . $domain->get() . ' is skipped as another project contested the domain and its ownership is not proven.');
             return;
         }
 
-        $read = $rule->getAttribute('status');
+        $from = $rule->getAttribute('status');
 
         // Get associated certificate for the rule
         $certificate = $dbForPlatform->getDocument('certificates', $rule->getAttribute('certificateId') ?? '');
@@ -513,7 +512,7 @@ class Certificates extends Action
             // Update rule and emit events
             $rule->setAttribute('certificateId', $certificate->getId());
             $rule->setAttribute('logs', $logs);
-            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus, $read, $authorization);
+            $this->updateRuleAndSendEvents($rule, $dbForPlatform, $queueForEvents, $queueForWebhooks, $publisherForFunctions, $queueForRealtime, $bus, $from, $authorization);
 
             // A renewal was already live, so only a first issuance tells the owners
             if (!$renewing && $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
@@ -583,9 +582,9 @@ class Certificates extends Action
      * @param Webhook $queueForWebhooks Webhook publisher for webhooks
      * @param FunctionPublisher $publisherForFunctions Function publisher for functions
      * @param Realtime $queueForRealtime Realtime publisher for realtime events
-     * @param string|null $from Status the rule was read in. Given, a write to verifying or verified
-     *  is a promotion, stored only if the rule is still as read: otherwise the rule keeps its stored
-     *  status, which is set back on $rule
+     * @param string $from Status the job read the rule in. A new status is stored only on the rule as
+     *  read: otherwise the rule keeps its stored status, which is set back on $rule
+     * @param ValidatorAuthorization $authorization
      *
      * @return void
      */
@@ -597,29 +596,24 @@ class Certificates extends Action
         FunctionPublisher $publisherForFunctions,
         Realtime $queueForRealtime,
         Bus $bus,
-        ?string $from = null,
-        ?ValidatorAuthorization $authorization = null,
+        string $from,
+        ValidatorAuthorization $authorization,
     ): void {
-        $changes = new Document([
-            'status' => $rule->getAttribute('status'),
+        $status = $rule->getAttribute('status');
+        $kept = new Document([
             'certificateId' => $rule->getAttribute('certificateId'),
             'logs' => $rule->getAttribute('logs'),
         ]);
 
-        $promoting = $from !== null
-            && $from !== RULE_STATUS_VERIFIED
-            && \in_array($rule->getAttribute('status'), [RULE_STATUS_CERTIFICATE_GENERATING, RULE_STATUS_VERIFIED], true);
-
-        $stored = $promoting
-            ? $this->promoteRule($rule, $from, $changes, $dbForPlatform, $authorization ?? new ValidatorAuthorization())
-            : $dbForPlatform->updateDocument('rules', $rule->getId(), $changes);
+        $stored = $status === $from
+            ? null
+            : $this->transitionRule($rule, $from, new Document(['status' => $status, ...$kept->getArrayCopy()]), $dbForPlatform, $authorization);
 
         if ($stored === null) {
-            Console::warning('Rule for ' . $rule->getAttribute('domain', '') . ' changed while it was checked, so it keeps its status.');
-            $stored = $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
-                'certificateId' => $rule->getAttribute('certificateId'),
-                'logs' => $rule->getAttribute('logs'),
-            ]));
+            if ($status !== $from) {
+                Console::warning('Rule for ' . $rule->getAttribute('domain', '') . ' changed while it was checked, so it keeps its status.');
+            }
+            $stored = $dbForPlatform->updateDocument('rules', $rule->getId(), $kept);
             $rule->setAttribute('status', $stored->getAttribute('status'));
         }
 
@@ -697,7 +691,7 @@ class Certificates extends Action
     {
         $mainDomain = $validationDomain ?? $this->getMainDomain();
         $isMainDomain = !isset($mainDomain) || $domain->get() === $mainDomain;
-        $isAppwriteOwned = $rule->getAttribute('owner') === 'Appwrite';
+        $isAppwriteOwned = $rule->getAttribute('owner') === RULE_OWNER_APPWRITE;
 
         // Skip DNS verification for the main domain and Appwrite-owned subdomains
         // (auto-generated under _APP_DOMAIN_FUNCTIONS / _APP_DOMAIN_SITES). Appwrite

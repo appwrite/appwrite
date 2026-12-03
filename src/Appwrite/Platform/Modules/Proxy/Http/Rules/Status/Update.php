@@ -120,7 +120,7 @@ class Update extends Action
 
         try {
             // Appwrite-owned subdomains ride a wildcard record, so the worker never checks their DNS either
-            if ($rule->getAttribute('owner') !== 'Appwrite') {
+            if ($rule->getAttribute('owner') !== RULE_OWNER_APPWRITE) {
                 try {
                     $this->verifyRule($read, $dbForPlatform, $authorization);
                 } finally {
@@ -135,15 +135,21 @@ class Update extends Action
             ]);
             $promoted = $renewal
                 ? $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $read->getId(), $changes))
-                : $authorization->skip(fn () => $this->promoteRule($read, $read->getAttribute('status'), $changes, $dbForPlatform, $authorization));
+                : $authorization->skip(fn () => $this->transitionRule($read, $read->getAttribute('status'), $changes, $dbForPlatform, $authorization));
 
-            // The rule changed while it was checked, such as another project contesting its domain
             if ($promoted === null) {
                 $rule = $authorization->skip(function () use ($dbForPlatform, $read): Document {
                     $dbForPlatform->purgeCachedDocument('rules', $read->getId());
 
                     return $dbForPlatform->getDocument('rules', $read->getId());
                 });
+
+                if ($this->needsOwnershipProof($rule, $dbForPlatform, $authorization)) {
+                    throw new Exception(Exception::RULE_VERIFICATION_FAILED, $this->contestMessage($rule->getAttribute('domain', ''), $rule->getAttribute('projectId', '')));
+                }
+
+                $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
+
                 $rule->setAttribute('renewAt', $certificate->getAttribute('renewDate', ''));
                 $rule->setAttribute('expireAt', $certificate->getAttribute('expireDate', ''));
                 $rule->setAttribute('certificateStatus', $certificate->getAttribute('status', ''));
