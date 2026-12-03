@@ -17,6 +17,8 @@ output=$(mktemp -d)
 trap 'rm -r "$output"' EXIT
 
 php --ri utopia > /dev/null
+# The stubs PHPStan reads in place of the registered classes, against those classes by reflection.
+_APP_EXTENSION_LIBRARIES=$all php "$tests/stubs.php" crates/extension/stubs
 php "$tests/canvas.php" > /dev/null
 # DSN has no PHP left to compare with: its getters (hand-written handlers) against the output
 # they gave through ext-php-rs.
