@@ -1,7 +1,6 @@
 //! Multi-factor authentication management.
 
 use php_std::value as php;
-use serde_json::Value;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value as DbValue};
 use utopia_http::Response;
@@ -31,17 +30,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 pub async fn factors(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let user = base::user_or_404(context, &user_id, &[base::AUTHENTICATORS]).await?;
-    let factors = context.project.auth("mfaFactors").cloned().unwrap_or(Value::Null);
-    let flag = |k: &str, d: bool| factors.get(k).map(php::truthy).unwrap_or(d);
-    let totp = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp"));
-    let truthy_str = |s: &Option<String>| s.as_deref().map(|v| !v.is_empty() && v != "0").unwrap_or(false);
-    let model = MfaFactorsModel {
-        totp: flag("totp", true) && totp.map(|t| t.verified == Some(true)).unwrap_or(false),
-        phone: flag("phone", true) && truthy_str(&user.phone) && user.phone_verification == Some(true),
-        email: flag("email", true) && truthy_str(&user.email) && user.email_verification == Some(true),
-        recovery_code: !user.mfa_recovery_codes.is_empty(),
-        custom: factors.get("custom").cloned().unwrap_or(Value::Bool(false)),
-    };
+    let model = MfaFactorsModel::of(&context.project, &user);
     Ok(context.ok(&model))
 }
 
