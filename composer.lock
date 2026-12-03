@@ -4911,16 +4911,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.21.6",
+            "version": "5.22.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734"
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/a6df190184abd2ca199ad43074022aae88532734",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
                 "shasum": ""
             },
             "require": {
@@ -4958,9 +4958,10 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.21.6"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
             },
-            "time": "2026-11-26T12:02:53+00:00"
+            "time": "2026-12-03T00:40:12+00:00",
+            "published-time": "2026-12-03T00:40:34+00:00"
         },
         {
             "name": "brianium/paratest",
