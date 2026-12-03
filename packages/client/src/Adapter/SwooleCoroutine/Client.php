@@ -585,7 +585,7 @@ class Client implements Adapter
                 // Swoole 6.3 made Socket::peek() block unless MSG_DONTWAIT is passed.
                 $peek = \version_compare((string) \phpversion('swoole'), '6.3.0', '>=')
                     // @phpstan-ignore arguments.count (Swoole 6.3 added $timeout and $flags; ide-helper 6.2.5 lags)
-                    ? $socket->peek(1, 0.0, \MSG_DONTWAIT)
+                    ? $socket->peek(1, 0.0, Coroutine\Client::MSG_DONTWAIT)
                     : $socket->peek(1);
 
                 if ($peek === '' || ($peek === false && $socket->errCode === 0)) {

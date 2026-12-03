@@ -130,7 +130,7 @@ final class SwooleTransport implements Pollable, Transport
                 return true;
             }
             // @phpstan-ignore arguments.count (Swoole 6.3 added $timeout and $flags; ide-helper 6.2.5 lags)
-            if ($socket->peek(1, 0.0, \MSG_DONTWAIT) !== false) {
+            if ($socket->peek(1, 0.0, Client::MSG_DONTWAIT) !== false) {
                 return true;
             }
 
