@@ -250,12 +250,18 @@ class Action extends PlatformAction
      * Require a held rule to prove its domain before it verifies, unless it is verified,
      * Appwrite's own, or already proven
      *
-     * The demotion lands only on the rule as read, so a promotion that read it earlier conflicts.
+     * The rule is demoted before its marker is written, so a promotion that read it earlier
+     * conflicts instead of verifying it, and a rule that verified first keeps its domain.
      */
     protected function markContested(Document $held, Database $dbForPlatform, Authorization $authorization): void
     {
         $held = $this->withRecords($held, $dbForPlatform, $authorization);
         if (!$this->isContestable($held, $dbForPlatform, $authorization)) {
+            return;
+        }
+
+        $demoted = $this->demote($held, $dbForPlatform, $authorization);
+        if ($demoted === null) {
             return;
         }
 
@@ -288,7 +294,8 @@ class Action extends PlatformAction
             }
         });
 
-        if (!$this->demote($held, $dbForPlatform, $authorization)) {
+        // Moved again, so a promotion that read the rule before the marker existed conflicts and finds it
+        if ($this->demote($demoted, $dbForPlatform, $authorization) === null) {
             $authorization->skip(fn () => $dbForPlatform->deleteDocument('ruleRecords', $recordId));
         }
 
@@ -321,31 +328,29 @@ class Action extends PlatformAction
      * Out of attempts, the rule keeps its status but its update time moves, so a promotion
      * that read it earlier conflicts and finds the contest.
      *
-     * @return bool False when the rule was verified or deleted meanwhile, so it keeps no contest
+     * @return Document|null The stored rule, or null when it was verified or deleted meanwhile, so it keeps no contest
      */
-    private function demote(Document $held, Database $dbForPlatform, Authorization $authorization): bool
+    private function demote(Document $held, Database $dbForPlatform, Authorization $authorization): ?Document
     {
         $rule = $held->getUpdatedAt() === null ? $this->reread($held, $dbForPlatform, $authorization) : $held;
 
         for ($attempt = 0; $attempt < self::DEMOTION_ATTEMPTS; $attempt++) {
             if ($rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
-                return false;
+                return null;
             }
 
             try {
-                $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp($this->readAt($rule), fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
+                return $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp($this->readAt($rule), fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
                     'status' => RULE_STATUS_CREATED,
                     '$updatedAt' => DateTime::now(),
                 ]))));
-
-                return true;
             } catch (Conflict) {
                 $rule = $this->reread($held, $dbForPlatform, $authorization);
             }
         }
 
         if ($rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED) {
-            return false;
+            return null;
         }
 
         $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $held->getId(), new Document([
@@ -354,7 +359,7 @@ class Action extends PlatformAction
 
         $rule = $this->reread($held, $dbForPlatform, $authorization);
 
-        return !$rule->isEmpty() && $rule->getAttribute('status') !== RULE_STATUS_VERIFIED;
+        return $rule->isEmpty() || $rule->getAttribute('status') === RULE_STATUS_VERIFIED ? null : $rule;
     }
 
     /**
