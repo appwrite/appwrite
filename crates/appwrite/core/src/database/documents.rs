@@ -187,6 +187,13 @@ impl User {
         self.email_verification == Some(true) || self.phone_verification == Some(true)
     }
 
+    /// Whether the user may impersonate others: it holds the capability and
+    /// is not blocked. A blocked actor keeps no capability, so the blocked
+    /// check sees the actor (PHP: the `impersonatorUser` resource).
+    pub fn may_impersonate(&self) -> bool {
+        self.impersonator == Some(true) && self.status != Some(false)
+    }
+
     /// `User::getMinimumFactors()`: 2 when MFA is on and the user has a
     /// second factor (a verified address or a verified first TOTP
     /// authenticator), else 1.
@@ -765,5 +772,17 @@ mod tests {
         user.mfa = Some(false);
         user.authenticators = vec![totp(true)];
         assert_eq!(user.minimum_factors(), 1, "MFA off");
+    }
+
+    #[test]
+    fn may_impersonate() {
+        let mut user = User::default();
+        assert!(!user.may_impersonate(), "no capability");
+        user.impersonator = Some(true);
+        assert!(user.may_impersonate(), "the capability");
+        user.status = Some(true);
+        assert!(user.may_impersonate(), "an active impersonator");
+        user.status = Some(false);
+        assert!(!user.may_impersonate(), "a blocked impersonator keeps no capability");
     }
 }
