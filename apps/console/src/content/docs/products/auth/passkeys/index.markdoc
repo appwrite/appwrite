@@ -401,7 +401,7 @@ Sign-in needs no email or password. The user picks one of their passkeys for you
 
 1. Call `createPasskeyToken()`. Appwrite returns a challenge with its `$id` and the `publicKey` request options.
 2. Pass the options to the platform's passkey API. The user picks a passkey and confirms.
-3. Send the credential to `updatePasskeyToken()`. Appwrite verifies it and returns a token with a `userId` and `secret`.
+3. Send the credential to `updatePasskeyToken()`. Appwrite verifies it and returns a token with an `$id` and `secret`.
 4. Exchange the token for a session with `createSession()`, as with any [token](/docs/products/auth/tokens).
 
 The token expires after one minute, and each challenge can only be used once. Each IP address can start and complete 10 passkey sign-ins per hour.
@@ -429,7 +429,7 @@ const token = await account.updatePasskeyToken({
 });
 
 const session = await account.createSession({
-    userId: token.userId,
+    tokenId: token.$id,
     secret: token.secret,
 });
 ```
@@ -460,7 +460,7 @@ final token = await account.updatePasskeyToken(
 );
 
 final session = await account.createSession(
-    userId: token.userId,
+    tokenId: token.$id,
     secret: token.secret,
 );
 ```
@@ -500,7 +500,7 @@ val token = account.updatePasskeyToken(
 )
 
 val session = account.createSession(
-    userId = token.userId,
+    tokenId = token.id,
     secret = token.secret,
 )
 ```
@@ -548,8 +548,8 @@ let token = try await account.updatePasskeyToken(
 )
 
 let session = try await account.createSession(
-    userId: token.userId,
-    secret: token.secret
+    secret: token.secret,
+    tokenId: token.id
 )
 ```
 {% /tabsitem %}
@@ -575,7 +575,7 @@ const token = await account.updatePasskeyToken({
 });
 
 const session = await account.createSession({
-    userId: token.userId,
+    tokenId: token.$id,
     secret: token.secret,
 });
 ```

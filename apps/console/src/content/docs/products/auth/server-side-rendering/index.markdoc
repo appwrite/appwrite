@@ -532,7 +532,7 @@ client.add_header("x-forwarded-user-agent", user_agent);
 
 Server-side OAuth2 authentication requires two server endpoints: one that starts the sign-in, and one that receives the user back and creates the session.
 
-Create an initial endpoint that redirects the user to the OAuth2 provider's authentication page using Appwrite's `createOAuth2Token` method. After authenticating with the provider, the user will be redirected to the `success` URL with `userId` and `secret` URL parameters.
+Create an initial endpoint that redirects the user to the OAuth2 provider's authentication page using Appwrite's `createOAuth2Token` method. After authenticating with the provider, the user will be redirected to the `success` URL with `tokenId` and `secret` URL parameters.
 
 Pass a `state` as well: a random value you store in a cookie on your own domain. Appwrite returns it unchanged as a `state` URL parameter on both the `success` and `failure` URLs, so your callback can check that the sign-in it receives is one this browser started. Without that check, anyone can send a user their own success link and sign the user into the sender's account. The `state` can be up to 256 printable ASCII characters.
 
@@ -669,15 +669,15 @@ let redirect_url = account.create_o_auth2_token(
 ```
 {% /multicode %}
 
-Next, create a success callback endpoint that receives the `userId`, `secret` and `state` URL parameters. Check that `state` matches the cookie, then call `createSession` on the server side. This endpoint returns a session object, which you can store in a cookie.
+Next, create a success callback endpoint that receives the `tokenId`, `secret` and `state` URL parameters. Check that `state` matches the cookie, then call `createSession` on the server side. This endpoint returns a session object, which you can store in a cookie.
 
 {% multicode %}
 ```server-nodejs
 app.get('/oauth/success', async (req, res) => {
     const account = new Account(adminClient);
 
-    // Get the userId, secret and state from the URL parameters
-    const { userId, secret, state } = req.query;
+    // Get the tokenId, secret and state from the URL parameters
+    const { tokenId, secret, state } = req.query;
 
     // Only accept a sign-in this browser started
     const expected = req.cookies.oauth_state; // Parsed by the cookie-parser middleware
@@ -689,7 +689,7 @@ app.get('/oauth/success', async (req, res) => {
     try {
         // Create the session using the Appwrite client
         const session = await account.createSession({
-            userId,
+            tokenId,
             secret
         });
 
@@ -720,8 +720,8 @@ $adminClient = (new Client())
 
 $account = new Account($adminClient);
 
-// Get the userId, secret and state from the URL parameters
-$userId = $_GET['userId'];
+// Get the tokenId, secret and state from the URL parameters
+$tokenId = $_GET['tokenId'];
 $secret = $_GET['secret'];
 $state = $_GET['state'] ?? '';
 
@@ -736,7 +736,7 @@ if ($expected === '' || !hash_equals($expected, $state)) {
 
 try {
     // Create the session using the Appwrite client
-    $session = $account->createSession($userId, $secret);
+    $session = $account->createSession(secret: $secret, tokenId: $tokenId);
 
     // Set the session cookie
     setcookie('a_session_<PROJECT_ID>', $session->secret, [
@@ -757,8 +757,8 @@ try {
 def oauth_success():
     account = Account(admin_client)
 
-    # Get the userId, secret and state from the URL parameters
-    user_id = request.args.get('userId')
+    # Get the tokenId, secret and state from the URL parameters
+    token_id = request.args.get('tokenId')
     secret = request.args.get('secret')
     state = request.args.get('state', '')
 
@@ -771,7 +771,7 @@ def oauth_success():
 
     try:
         # Create the session using the Appwrite client
-        session = account.create_session(user_id=user_id, secret=secret)
+        session = account.create_session(secret=secret, token_id=token_id)
 
         # Set the session cookie
         res = make_response(jsonify({'success': True}))
@@ -804,9 +804,9 @@ let admin_client = Client::new()
 
 let account = Account::new(&admin_client);
 
-// Get the userId, secret and state from the URL parameters
+// Get the tokenId, secret and state from the URL parameters
 // This depends on your HTTP framework (e.g. actix-web, axum, rocket)
-let user_id = req.query("userId");
+let token_id = req.query("tokenId");
 let secret = req.query("secret");
 let state = req.query("state");
 
@@ -820,8 +820,9 @@ if expected.is_none() || expected.as_deref() != Some(state.as_str()) {
 
 // Create the session using the Appwrite client
 let session = account.create_session(
-    &user_id,
     &secret,
+    None,            // userId (deprecated)
+    Some(&token_id),
 ).await?;
 
 // Set the session cookie using the session secret
