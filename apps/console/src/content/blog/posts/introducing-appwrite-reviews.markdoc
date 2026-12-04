@@ -44,13 +44,6 @@ Today we are launching **Appwrite Reviews**, AI code review for the pull request
 
 # How AI code review works in Appwrite
 
-Every review follows the same four steps, from the change on the pull request to the comments posted on it:
-
-1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it.
-2. **The reviewer reads the code**: It starts from the diff and searches the whole repository for the callers and definitions a change touches, so a finding can point at the code a change breaks. Depending on the strength, it can run tests, type checkers, and short scripts in an isolated sandbox.
-3. **Findings are verified**: A second pass checks every finding against the code, so speculative findings don't reach your pull request.
-4. **The review is posted**: Findings appear as inline comments, together with a summary and a verdict.
-
 {% only_dark %}
 ![Pull request on GitHub where Appwrite Reviews requested changes, with a Tier B summary and a Major finding as an inline comment on the changed line](/images/docs/reviews/dark/github-review.avif)
 {% /only_dark %}
@@ -58,16 +51,16 @@ Every review follows the same four steps, from the change on the pull request to
 ![Pull request on GitHub where Appwrite Reviews requested changes, with a Tier B summary and a Major finding as an inline comment on the changed line](/images/docs/reviews/github-review.avif)
 {% /only_light %}
 
+Every review follows the same four steps, from the change on the pull request to the comments posted on it:
+
+1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it.
+2. **The reviewer reads the code**: It starts from the diff and searches the whole repository for the callers and definitions a change touches, so a finding can point at the code a change breaks. Depending on the strength, it can run tests, type checkers, and short scripts in an isolated sandbox.
+3. **Findings are verified**: A second pass checks every finding against the code, so speculative findings don't reach your pull request.
+4. **The review is posted**: Findings appear as inline comments, together with a summary and a verdict.
+
 When you push new commits, the reviewer reviews only what changed since its last review and updates its summary instead of posting a new one. Commits that only merge the base branch don't start a new review. [How reviews work](/docs/products/reviews/how-it-works) covers statuses and the files every review skips, such as lockfiles and build output.
 
 # Turn on reviews for a repository
-
-Reviews live under **Review** in your Appwrite project:
-
-1. Open your project in the [Appwrite Console](/sign-in) and select **Review** in the sidebar.
-2. Click **Choose repositories**. If the project isn't connected to a Git provider yet, click **Add installation** and connect one.
-3. On the **Repositories** tab, turn on **Review** for each repository you want reviewed, or click **Review all**.
-4. Open a pull request in one of those repositories.
 
 {% only_dark %}
 ![All repositories view in the Appwrite Console with code review turned on for four repositories, each at its own strength](/images/docs/reviews/dark/repositories.avif)
@@ -76,9 +69,23 @@ Reviews live under **Review** in your Appwrite project:
 ![All repositories view in the Appwrite Console with code review turned on for four repositories, each at its own strength](/images/docs/reviews/repositories.avif)
 {% /only_light %}
 
+Reviews live under **Review** in your Appwrite project:
+
+1. Open your project in the [Appwrite Console](/sign-in) and select **Review** in the sidebar.
+2. Click **Choose repositories**. If the project isn't connected to a Git provider yet, click **Add installation** and connect one.
+3. On the **Repositories** tab, turn on **Review** for each repository you want reviewed, or click **Review all**.
+4. Open a pull request in one of those repositories.
+
 To review repositories you add to the installation later, turn on **Review new repositories**. The **Reviews** tab then lists every review in the project as its status moves from **Queued** to **Reviewing** to **Completed**. The [quick start](/docs/products/reviews/quick-start) walks through the same steps with your first pull request.
 
 # Findings, verdicts, and merge confidence
+
+{% only_dark %}
+![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/dark/review.avif)
+{% /only_dark %}
+{% only_light %}
+![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/review.avif)
+{% /only_light %}
 
 Each finding is posted on the line it concerns, with a severity of **Critical**, **Major**, **Minor**, or **Info**. Info findings aren't posted by default, and one review posts at most 15 inline comments, so a large pull request doesn't bury the problems that matter.
 
@@ -90,16 +97,16 @@ The verdict is **Approved**, **Changes requested**, or **Commented**, and your r
 
 The merge confidence grade sums up the review in one letter, from **S**, ready to merge, to **F**, do not merge. Open findings cap the grade, so the letter reflects what's still unresolved.
 
-{% only_dark %}
-![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/dark/review.avif)
-{% /only_dark %}
-{% only_light %}
-![Review page in the Appwrite Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/review.avif)
-{% /only_light %}
-
 The Console keeps every review with its findings, filterable by severity, and a trace of every step the reviewer took, including the work of its subagents. [Review results](/docs/products/reviews/results) lists every grade and verdict rule.
 
-# Talk to the reviewer from a pull request
+# Talk to the reviewer and teach it your preferences
+
+{% only_dark %}
+![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/dark/learnings.avif)
+{% /only_dark %}
+{% only_light %}
+![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/learnings.avif)
+{% /only_light %}
 
 Mention the reviewer in a pull request comment to work with it:
 
@@ -117,20 +124,9 @@ Two mentions do more than answer. `@appwrite review` reviews the whole pull requ
 
 The preference becomes a [learning](/docs/products/reviews/learnings), and later reviews and answers in that repository follow it. The reviewer only acts on comments from people with access to the repository, so people outside your team can't request reviews or add learnings. On GitLab and Gitea, mention the account that connected the provider instead; [Mention the reviewer](/docs/products/reviews/mentions) lists the handle for each provider.
 
-{% only_dark %}
-![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/dark/learnings.avif)
-{% /only_dark %}
-{% only_light %}
-![Learnings tab in the Appwrite Console listing four learnings with their repository and the person who asked for each](/images/docs/reviews/learnings.avif)
-{% /only_light %}
-
 For rules your team has agreed on, add instructions to an `appwrite.review.json` file in the root of the repository instead. They go through a pull request like any other code, and they can target paths, such as a rule that migrations must be reversible. The same file limits reviews to some branches or files and sets how picky the reviewer is. See [Configure a repository](/docs/products/reviews/configuration).
 
 # Code review for your functions and sites
-
-A function or site that deploys from Git can have its repository reviewed too. When you create one from a Git repository, **Review pull requests** is on by default, so the code is reviewed from its first pull request.
-
-Each function and site has a **Reviews** tab that lists the reviews of pull requests that change its code. A function in `functions/api` and a site in `apps/web` of the same repository each see only their own. [Review functions and sites](/docs/products/reviews/functions-and-sites) covers the settings.
 
 {% only_dark %}
 ![Reviews tab of a function in the Appwrite Console with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/dark/function-reviews.avif)
@@ -139,7 +135,18 @@ Each function and site has a **Reviews** tab that lists the reviews of pull requ
 ![Reviews tab of a function in the Appwrite Console with the Code review card and the reviews of pull requests that change files in its root directory](/images/docs/reviews/function-reviews.avif)
 {% /only_light %}
 
+A function or site that deploys from Git can have its repository reviewed too. When you create one from a Git repository, **Review pull requests** is on by default, so the code is reviewed from its first pull request.
+
+Each function and site has a **Reviews** tab that lists the reviews of pull requests that change its code. A function in `functions/api` and a site in `apps/web` of the same repository each see only their own. [Review functions and sites](/docs/products/reviews/functions-and-sites) covers the settings.
+
 # Choose a review strength
+
+{% only_dark %}
+![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/dark/strength.avif)
+{% /only_dark %}
+{% only_light %}
+![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/strength.avif)
+{% /only_light %}
 
 Each repository is reviewed at a strength, and the strength sets the models, the tools, and the cost:
 
@@ -151,18 +158,9 @@ Each repository is reviewed at a strength, and the strength sets the models, the
 
 Normal is the default and the right choice for most repositories, since it can run your tests to confirm a finding. Basic suits repositories with many small pull requests or no tests to run. Keep Expert for code where a missed bug is expensive, such as payments, authentication, or database migrations.
 
-{% only_dark %}
-![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/dark/strength.avif)
-{% /only_dark %}
-{% only_light %}
-![Strength picker open on a repository in the Appwrite Console, listing Basic, Normal, and Expert with the credits each review costs](/images/docs/reviews/strength.avif)
-{% /only_light %}
-
 Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro and 20,000 on Scale, for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
 
 # Track how reviews perform
-
-The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days: the share approved, findings per pull request, the share of findings that were fixed rather than dismissed, and the median review time. The **Authors** and **Repositories** tables break the same figures down for each author and repository.
 
 {% only_dark %}
 ![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/dark/performance.avif)
@@ -170,6 +168,8 @@ The **Performance** tab of the **Review** page shows how pull requests fared in 
 {% only_light %}
 ![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/performance.avif)
 {% /only_light %}
+
+The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days: the share approved, findings per pull request, the share of findings that were fixed rather than dismissed, and the median review time. The **Authors** and **Repositories** tables break the same figures down for each author and repository.
 
 **Findings by category** marks a kind of finding **Noisy** when your team dismisses most of them, so you know which preference to teach next.
 
