@@ -87,6 +87,28 @@
         ],
         "unit": [
             "Unit-"
+        ],
+        "embedded": [
+            "Scope-Memory-",
+            "MemoryTest",
+            "Scope-SQLite-",
+            "SQLiteTest",
+            "SharedTables-SQLiteTest"
+        ],
+        "redis": [
+            "Scope-Redis-",
+            "Scope-SharedTables-Redis-",
+            "RedisTest",
+            "core-Redis"
+        ],
+        "pool": [
+            "Scope-Pool-",
+            "PoolTest"
+        ],
+        "mirror": [
+            "Scope-Mirror-",
+            "MirrorTest",
+            "core-Mirror"
         ]
     }
 }
