@@ -119,5 +119,3 @@ try {
 - **`Auth`** (`auth.rs`) is the SCRAM-SHA-256 conversation PHP's client runs by hand, as a value; the driver authenticates `Client`.
 - **`Error`** (`error.rs`) has one variant per PHP exception class; `Failure` holds what `Utopia\Mongo\Exception` carries and its classification (network, timeout, duplicate key, transient, ...).
 - **Ids**: `create_uuid` makes UUIDv7 ids that grow monotonically within a millisecond, as `ramsey/uuid` makes them for PHP.
-
-Where the driver and PHP's hand-made client differ (a transaction that ran no command, abort errors, the transport itself), the conversion records a deviation in `tests/compat/mongo/spec.json`.

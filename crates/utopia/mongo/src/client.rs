@@ -565,6 +565,12 @@ fn unreadable(e: &mongodb::error::Error) -> bool {
     matches!(*e.kind, ErrorKind::Bson(ref b) if matches!(b.kind, bson::error::ErrorKind::Utf8Encoding { .. }))
 }
 
+/// A timeout of `seconds` (validated positive): one past what a `Duration`
+/// holds, infinity included, waits as long as one can, as PHP's float does.
+fn seconds(seconds: f64) -> Duration {
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+}
+
 fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -738,7 +744,7 @@ impl Client {
         if self.link().connected {
             return Ok(self);
         }
-        let budget = Duration::from_secs_f64(self.config.connect_timeout.unwrap_or(self.config.timeout));
+        let budget = seconds(self.config.connect_timeout.unwrap_or(self.config.timeout));
         let port = u16::try_from(self.config.port)
             .map_err(|_| Error::exception("MongoDB port must be between 1 and 65535", 0))?;
         let mut options = ClientOptions::default();
@@ -765,7 +771,9 @@ impl Client {
         // does after the replies to its SCRAM commands. Server selection
         // gives up within the budget (unsent); the reply gets one more
         // budget, so a refused dial never races the receive timeout.
-        let hello = utopia_async::timeout(budget * 2, driver.database("admin").run_command(doc! { "ping": 1 })).await;
+        let hello =
+            utopia_async::timeout(budget.saturating_mul(2), driver.database("admin").run_command(doc! { "ping": 1 }))
+                .await;
         match hello {
             Ok(Ok(reply)) => self.update_causal_consistency(&reply),
             Ok(Err(e)) => {
@@ -891,7 +899,7 @@ impl Client {
         }
         encodable(&command)?;
         let database = driver.database(db.unwrap_or(&self.config.database));
-        let timeout = Duration::from_secs_f64(self.config.timeout);
+        let timeout = seconds(self.config.timeout);
         let name = command.keys().next().cloned().unwrap_or_default();
         let held = match command.get(command::GET_MORE) {
             Some(id) if name == command::GET_MORE => {
@@ -1117,8 +1125,18 @@ impl Client {
     /// PHP: `updateCausalConsistency($result)`.
     fn update_causal_consistency(&self, reply: &Document) {
         let mut link = self.link();
+        // Replies of concurrent commands can arrive out of order: keep the
+        // latest operation time (PHP's one socket sees them in order).
         if let Some(time) = reply.get("operationTime") {
-            link.operation_time = Some(time.clone());
+            let newer = match (time, &link.operation_time) {
+                (Bson::Timestamp(new), Some(Bson::Timestamp(old))) => {
+                    (new.time, new.increment) >= (old.time, old.increment)
+                }
+                _ => true,
+            };
+            if newer {
+                link.operation_time = Some(time.clone());
+            }
         }
         if let Some(time) = reply.get("$clusterTime") {
             link.cluster_time = Some(time.clone());
