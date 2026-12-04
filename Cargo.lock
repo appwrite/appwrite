@@ -108,6 +108,7 @@ name = "appwrite-account"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-users",
  "bytes",
  "http-body-util",
  "serde_json",

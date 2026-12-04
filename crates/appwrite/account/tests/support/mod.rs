@@ -386,13 +386,13 @@ async fn user_collections(db: &Database) {
 }
 
 /// Creates a user and returns its sequence.
-async fn user(db: &Database, id: &str, fields: &[(&str, Value)]) -> String {
+pub async fn user(db: &Database, id: &str, fields: &[(&str, Value)]) -> String {
     let created = db.create_document("users", owned_by(document(id, &["any"], fields), id)).await.unwrap();
     created.sequence().map(utopia_database::value::to_text).unwrap_or_default()
 }
 
 /// A session of `user` with secret `secret`, expiring in 2099.
-fn session(id: &str, user: &str, sequence: &str, fields: &[(&str, Value)]) -> Document {
+pub fn session(id: &str, user: &str, sequence: &str, fields: &[(&str, Value)]) -> Document {
     let mut all = vec![
         ("userId", Value::from(user)),
         ("userInternalId", Value::from(sequence)),
