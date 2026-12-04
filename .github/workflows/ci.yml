@@ -906,6 +906,12 @@ jobs:
           docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
           tests/compat/database/services.sh up
 
+      # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
+      # the extension job passes them without running them; here the servers are up.
+      - name: Test the database crate against the servers
+        if: matrix.engine == 'mariadb'
+        run: cargo test --locked -p utopia-database --all-features
+
       - name: Compare PHP and Rust
         env:
           COMPAT_SEED: ${{ github.run_number }}
