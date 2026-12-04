@@ -15,7 +15,7 @@ use crate::base;
 /// `GET /v1/users/:userId/prefs`.
 pub async fn get(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     Ok(context.ok(&prefs_value(&user.prefs)))
 }
 
@@ -23,7 +23,7 @@ pub async fn get(context: &mut Context) -> Result<Response> {
 pub async fn update(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let prefs = context.required("prefs", &Assoc::default())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     // The request model's value: the `json` filter encodes it as PHP does.
     updates.put("prefs", utopia_database::Value::from_json(&prefs));
