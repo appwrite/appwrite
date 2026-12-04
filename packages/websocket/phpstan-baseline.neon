@@ -7,12 +7,6 @@ parameters:
 			path: src/Adapter/Workerman.php
 
 		-
-			message: '#^Cannot call method close\(\) on mixed\.$#'
-			identifier: method.nonObject
-			count: 1
-			path: src/Adapter/Workerman.php
-
-		-
 			message: '#^Cannot call method send\(\) on mixed\.$#'
 			identifier: method.nonObject
 			count: 1
