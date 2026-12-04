@@ -996,9 +996,9 @@ jobs:
         run: docker compose up -d --quiet-pull --no-build --wait
 
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
-      # the account reads must carry it and a PHP route must not. Traefik picks the router up
-      # a few seconds after the container starts, so each path gets up to 30s to switch.
-      - name: Verify /v1/users and the account reads are served by Rust
+      # the account routes it serves must carry it and a PHP route must not. Traefik picks the
+      # router up a few seconds after the container starts, so each path gets up to 30s to switch.
+      - name: Verify /v1/users and its account routes are served by Rust
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
@@ -1027,6 +1027,12 @@ jobs:
           echo "POST /v1/account: ${served:-php}"
           if [ -n "$served" ]; then
             echo "::error::POST /v1/account should be served by PHP"
+            exit 1
+          fi
+          served="$(backend /v1/account/prefs PATCH)"
+          echo "PATCH /v1/account/prefs: ${served:-php}"
+          if [ "$served" != "rust" ]; then
+            echo "::error::PATCH /v1/account/prefs did not reach the Rust API"
             exit 1
           fi
 

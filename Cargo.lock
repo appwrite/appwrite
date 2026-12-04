@@ -119,6 +119,7 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-validators",
 ]
 
 [[package]]

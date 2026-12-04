@@ -1,7 +1,8 @@
 //! The verified passkeys of the account (authenticators of type `passkey`).
 
-use utopia_database::{PermissionType, Query};
+use utopia_database::{Document, PermissionType, Query, Value};
 use utopia_http::Response;
+use utopia_validators::object::Text;
 
 use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::documents::{self, Authenticator};
@@ -62,4 +63,41 @@ pub async fn get(context: &mut Context) -> Result<Response> {
         }
         _ => Err(Error::new(ErrorType::UserPasskeyNotFound)),
     }
+}
+
+/// The caller's id, for the purge of its cached document.
+fn caller_id(context: &Context) -> String {
+    context.user.as_ref().map(|user| user.id.clone()).unwrap_or_default()
+}
+
+/// `PATCH /v1/account/passkeys/:passkeyId`: renames a verified passkey.
+pub async fn update(context: &mut Context) -> Result<Response> {
+    let passkey_id = context.required_str("passkeyId", &uid())?;
+    let name = context.required_str("name", &Text::new(128))?;
+    let (sequence, user_id) = (caller_sequence(context), caller_id(context));
+    let db = context.db()?;
+    match documents::get::<Authenticator>(&db, "authenticators", &passkey_id).await? {
+        Some(passkey) if owned(&passkey, &sequence) && passkey.verified == Some(true) => {}
+        _ => return Err(Error::new(ErrorType::UserPasskeyNotFound)),
+    }
+    let mut updates = Document::default();
+    updates.put("name", Value::from(name.as_str()));
+    let updated = db.update_document("authenticators", &passkey_id, updates).await?;
+    db.purge_cached_document("users", &user_id).await?;
+    Ok(context.ok(&PasskeyModel { passkey: &Authenticator::from(&updated) }))
+}
+
+/// `DELETE /v1/account/passkeys/:passkeyId`: a passkey of the caller's,
+/// verified or not. The route needs a recent sign-in (`recentSession`).
+pub async fn delete(context: &mut Context) -> Result<Response> {
+    let passkey_id = context.required_str("passkeyId", &uid())?;
+    let (sequence, user_id) = (caller_sequence(context), caller_id(context));
+    let db = context.db()?;
+    match documents::get::<Authenticator>(&db, "authenticators", &passkey_id).await? {
+        Some(passkey) if owned(&passkey, &sequence) => {}
+        _ => return Err(Error::new(ErrorType::UserPasskeyNotFound)),
+    }
+    db.delete_document("authenticators", &passkey_id).await?;
+    db.purge_cached_document("users", &user_id).await?;
+    Ok(context.no_content())
 }
