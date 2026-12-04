@@ -1,6 +1,6 @@
 import type { OpenApiSchema, OpenApiSpec } from '@/lib/api-explorer/types'
 import type { ReferenceVersion } from '@/lib/docs/references/constants'
-import { getPolymorphicModelRefs } from '@/lib/api-explorer/openapi-schema'
+import { getOpenApiEnumInfo, getPolymorphicModelRefs } from '@/lib/api-explorer/openapi-schema'
 import {
   formatSchemaType,
   getSchemaIdFromRef,
@@ -57,7 +57,7 @@ function resolvePropertyTypeMeta(
   variants: ApiReferenceResponseModel[] | undefined,
 ): Pick<
   ApiReferenceModelProperty,
-  'typeKind' | 'type' | 'itemType' | 'variantCount'
+  'typeKind' | 'type' | 'itemType' | 'variantCount' | 'enumValues'
 > {
   if (variants?.length) {
     if (resolved.type === 'array') {
@@ -99,9 +99,14 @@ function resolvePropertyTypeMeta(
     return { typeKind: 'object', type: 'object' }
   }
 
+  const enumInfo = getOpenApiEnumInfo(resolved)
   return {
     typeKind: 'scalar',
     type: formatSchemaType(resolved, spec) || 'unknown',
+    enumValues:
+      enumInfo && !enumInfo.name && !enumInfo.open && enumInfo.values.length > 1
+        ? enumInfo.values
+        : undefined,
   }
 }
 

@@ -121,9 +121,8 @@ export function ApiReferencePropertyTypeCell({
     )
   }
 
-  // Unnamed enums arrive as `a | b | c`; list each value instead of one long pill.
-  const enumValues = typeLabel.split(' | ')
-  if (enumValues.length > 1) {
+  const { enumValues } = property
+  if (enumValues?.length) {
     return (
       <div
         className={cn(
