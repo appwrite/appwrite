@@ -35,6 +35,15 @@
 //!   connections, and no locks.
 //! * `sum` over a collection the buffer holds documents of, schema
 //!   changes, raw statements, relationships and upserts are refused.
+//! * Tenants: a buffer holds the documents of one tenant. Over shared
+//!   tables it belongs to the tenant of its first read or write, and a
+//!   read or write under another tenant is refused.
+//! * Selections: over a collection the buffer holds documents of, the
+//!   adapter under it is read without them and they are applied last, by
+//!   the Memory adapter's rule (the selected attributes and every
+//!   internal one).
+//! * Ids: compared as written. A rename that changes only the case of an
+//!   id the adapter under it resolves either way keeps both spellings.
 //!
 //! Rust only.
 
@@ -46,6 +55,7 @@ use async_trait::async_trait;
 use utopia_query::schema::{ColumnType, IndexType};
 use utopia_query::{CursorDirection, Method};
 
+use super::memory::documents::selections;
 use super::memory::query::{apply_cursor, apply_ordering, matches_all, slice};
 use super::memory::store::k;
 use super::{
@@ -110,10 +120,20 @@ struct Contents {
     /// By collection id, then document id: the document, or `None` when
     /// it does not exist.
     documents: HashMap<String, BTreeMap<String, Option<Document>>>,
+    /// By collection id: another spelling of a document id, to the id the
+    /// buffer holds the document under.
+    aliases: HashMap<String, HashMap<String, String>>,
     /// The writes, in order.
     writes: Vec<Write>,
     /// The sequences given so far.
     sequences: i64,
+}
+
+impl Contents {
+    /// The id the buffer holds `id`'s document under.
+    fn key<'a>(&'a self, collection: &str, id: &'a str) -> &'a str {
+        self.aliases.get(collection).and_then(|aliases| aliases.get(id)).map_or(id, String::as_str)
+    }
 }
 
 /// What the [`Overlay`]s of one dry run share: the documents they
@@ -123,6 +143,8 @@ pub struct Buffer {
     contents: Mutex<Contents>,
     /// A copy of the contents per open transaction.
     savepoints: Mutex<Vec<Contents>>,
+    /// The tenant the buffer belongs to, once shared tables gave it one.
+    tenant: Mutex<Option<String>>,
 }
 
 impl std::fmt::Debug for Buffer {
@@ -148,7 +170,21 @@ impl Buffer {
     /// Makes reads of `collection`'s document `id` answer `document`, as
     /// the adapter stores it, or not found for `None`. Not a write.
     pub fn seed(&self, collection: &str, id: &str, document: Option<Document>) {
-        self.lock().documents.entry(collection.to_owned()).or_default().insert(id.to_owned(), document);
+        let mut contents = self.lock();
+        let id = contents.key(collection, id).to_owned();
+        contents.documents.entry(collection.to_owned()).or_default().insert(id, document);
+    }
+
+    /// Makes `alias` another spelling of `id` in `collection`.
+    fn alias(&self, collection: &str, alias: &str, id: &str) {
+        let mut contents = self.lock();
+        contents.aliases.entry(collection.to_owned()).or_default().insert(alias.to_owned(), id.to_owned());
+    }
+
+    /// Whether the buffer is `tenant`'s: it becomes the first tenant's.
+    fn belongs_to(&self, tenant: &str) -> bool {
+        let mut held = self.tenant.lock().unwrap_or_else(|e| e.into_inner());
+        held.get_or_insert_with(|| tenant.to_owned()) == tenant
     }
 
     /// The writes buffered so far, in order.
@@ -159,19 +195,23 @@ impl Buffer {
     /// `Some(document)` when the buffer holds the document (`None` in it:
     /// the document does not exist).
     fn held(&self, collection: &str, id: &str) -> Option<Option<Document>> {
-        self.lock().documents.get(collection).and_then(|c| c.get(id)).cloned()
+        let contents = self.lock();
+        contents.documents.get(collection).and_then(|c| c.get(contents.key(collection, id))).cloned()
     }
 
-    /// The ids the buffer holds of a collection, and its documents.
+    /// The ids the buffer holds of a collection, in every spelling, and
+    /// its documents.
     fn of(&self, collection: &str) -> (Vec<String>, Vec<Document>) {
         let contents = self.lock();
         let Some(held) = contents.documents.get(collection) else { return (Vec::new(), Vec::new()) };
-        (held.keys().cloned().collect(), held.values().flatten().cloned().collect())
+        let aliases = contents.aliases.get(collection).into_iter().flat_map(|aliases| aliases.keys());
+        (held.keys().chain(aliases).cloned().collect(), held.values().flatten().cloned().collect())
     }
 
     fn write(&self, op: Op, collection: &str, id: &str, document: Option<Document>) {
         let mut contents = self.lock();
-        contents.documents.entry(collection.to_owned()).or_default().insert(id.to_owned(), document.clone());
+        let key = contents.key(collection, id).to_owned();
+        contents.documents.entry(collection.to_owned()).or_default().insert(key, document.clone());
         contents.writes.push(Write { op, collection: collection.to_owned(), id: id.to_owned(), document });
     }
 
@@ -230,6 +270,23 @@ fn filters(queries: &[Query]) -> Vec<Query> {
         .collect()
 }
 
+/// `document` with the selected attributes and every internal one (`$...`,
+/// `_...`), as the Memory adapter projects a row; as it is without a
+/// selection or under `*`.
+fn project(document: Document, selections: &[Vec<u8>]) -> Document {
+    if selections.is_empty() || selections.iter().any(|selected| selected == b"*") {
+        return document;
+    }
+    let mut projected = Document::default();
+    for (key, value) in document.as_array().iter() {
+        let key = super::memory::store::key_text(key);
+        if key.starts_with('$') || key.starts_with('_') || selections.iter().any(|s| s.as_slice() == key.as_bytes()) {
+            projected.put(key, value.clone());
+        }
+    }
+    projected
+}
+
 fn same_sequence(a: &Value, b: &Value) -> bool {
     crate::value::to_text(a) == crate::value::to_text(b)
 }
@@ -243,6 +300,52 @@ impl Overlay {
     /// The buffer.
     pub fn buffer(&self) -> &Arc<Buffer> {
         &self.buffer
+    }
+
+    /// Fails when shared tables serve another tenant than the buffer's.
+    fn scope(&self) -> Result<()> {
+        if self.inner.shared_tables() && !self.buffer.belongs_to(&crate::value::to_text(&self.inner.tenant())) {
+            return Err(refused("serve two tenants from one buffer"));
+        }
+        Ok(())
+    }
+
+    /// Buffers the create of `document`, unless `ignoreDuplicates()` skips it as the engines do:
+    /// whether it was created, and the document with its sequence.
+    async fn insert(&self, collection: &Collection, mut document: Document) -> Result<(bool, Document)> {
+        self.scope()?;
+        let ignoring = self.state().ignoring_duplicates().get();
+        let id = document.id().to_owned();
+        let held = self.buffer.held(collection.id(), &id);
+        // The row the adapter under the overlay has for the id: a duplicate, unless the buffer
+        // says the document does not exist (a create replayed after it was applied), and then
+        // the row's sequence is the one the document got.
+        let row = self.inner.authorization().skip(self.inner.get_document(collection, &id, Vec::new(), false)).await?;
+        let existing = match &held {
+            Some(existing) => existing.as_ref(),
+            None => Some(&row).filter(|row| !row.is_empty()),
+        };
+        if let Some(existing) = existing {
+            if !ignoring {
+                return Err(Error::new(Kind::Duplicate, "Document already exists"));
+            }
+            if let Some(sequence) = existing.sequence() {
+                document.put(document::SEQUENCE, sequence.clone());
+            }
+            return Ok((false, document));
+        }
+        if let Err(error) = self.check_unique(collection, &document).await {
+            if ignoring && (error.is_a(Kind::Duplicate) || error.is_a(Kind::Unique)) {
+                return Ok((false, document));
+            }
+            return Err(error);
+        }
+        if document.sequence().is_none_or(|s| crate::value::to_text(s).is_empty()) {
+            let sequence = row.sequence().cloned().unwrap_or_else(|| self.buffer.next_sequence());
+            document.put(document::SEQUENCE, sequence);
+        }
+        self.buffer.write(Op::Create, collection.id(), &id, Some(document.clone()));
+        Ok((true, document))
     }
 
     /// The document as the overlay reads it, whoever asks.
@@ -286,7 +389,11 @@ impl Overlay {
             }
             let options = Find { limit: Some(2), ..Find::default() };
             let found = self.inner.authorization().skip(self.find(collection, queries, options)).await?;
-            if found.iter().any(|other| other.id() != document.id()) {
+            let same = |other: &Document| {
+                other.id() == document.id()
+                    || matches!((other.sequence(), document.sequence()), (Some(a), Some(b)) if same_sequence(a, b))
+            };
+            if found.iter().any(|other| !same(other)) {
                 return Err(Error::new(Kind::Unique, "Document with the requested unique attributes already exists"));
             }
         }
@@ -481,37 +588,20 @@ impl Adapter for Overlay {
 
     // ---- Documents -------------------------------------------------------
 
-    async fn create_document(&self, collection: &Collection, mut document: Document) -> Result<Document> {
-        let id = document.id().to_owned();
-        let held = self.buffer.held(collection.id(), &id);
-        if matches!(held, Some(Some(_))) {
-            return Err(Error::new(Kind::Duplicate, "Document already exists"));
-        }
-        // The row the adapter under the overlay has for the id: a duplicate, unless the buffer
-        // says the document does not exist (a create replayed after it was applied), and then
-        // the row's sequence is the one the document got.
-        let row = self.inner.authorization().skip(self.inner.get_document(collection, &id, Vec::new(), false)).await?;
-        if held.is_none() && !row.is_empty() {
-            return Err(Error::new(Kind::Duplicate, "Document already exists"));
-        }
-        self.check_unique(collection, &document).await?;
-        if document.sequence().is_none_or(|s| crate::value::to_text(s).is_empty()) {
-            let sequence = row.sequence().cloned().unwrap_or_else(|| self.buffer.next_sequence());
-            document.put(document::SEQUENCE, sequence);
-        }
-        self.buffer.write(Op::Create, collection.id(), &id, Some(document.clone()));
-        Ok(document)
+    async fn create_document(&self, collection: &Collection, document: Document) -> Result<Document> {
+        Ok(self.insert(collection, document).await?.1)
     }
 
     async fn create_documents(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
         let mut created = Vec::with_capacity(documents.len());
         for document in documents {
-            created.push(self.create_document(collection, document).await?);
+            if let (true, document) = self.insert(collection, document).await? {
+                created.push(document);
+            }
         }
         Ok(created)
     }
 
-    /// The buffer's document as it is: selections are not applied.
     async fn get_document(
         &self,
         collection: &Collection,
@@ -519,8 +609,9 @@ impl Adapter for Overlay {
         queries: Vec<Query>,
         _for_update: bool,
     ) -> Result<Document> {
+        self.scope()?;
         match self.buffer.held(collection.id(), id) {
-            Some(document) => Ok(document.unwrap_or_default()),
+            Some(document) => Ok(project(document.unwrap_or_default(), &selections(&queries))),
             // Never for update: the row is not written, and is not locked.
             None => self.inner.get_document(collection, id, queries, false).await,
         }
@@ -533,6 +624,7 @@ impl Adapter for Overlay {
         mut document: Document,
         _skip_permissions: bool,
     ) -> Result<Document> {
+        self.scope()?;
         let old = self.stored(collection, id).await?;
         if document.sequence().is_none()
             && let Some(sequence) = old.sequence()
@@ -542,6 +634,18 @@ impl Adapter for Overlay {
         self.check_unique(collection, &document).await?;
         let new_id = document.id().to_owned();
         if new_id != id {
+            let target = self.stored(collection, &new_id).await?;
+            let same = !target.is_empty()
+                && matches!((target.sequence(), old.sequence()), (Some(a), Some(b)) if same_sequence(a, b));
+            if same {
+                // The adapter under the overlay resolves both spellings to the one row.
+                self.buffer.write(Op::Update, collection.id(), id, Some(document.clone()));
+                self.buffer.alias(collection.id(), &new_id, id);
+                return Ok(document);
+            }
+            if !target.is_empty() {
+                return Err(Error::new(Kind::Duplicate, "Document already exists"));
+            }
             self.buffer.seed(collection.id(), id, None);
         }
         self.buffer.write(Op::Update, collection.id(), &new_id, Some(document.clone()));
@@ -555,6 +659,7 @@ impl Adapter for Overlay {
         documents: Vec<Document>,
         _skip_permissions: &[String],
     ) -> Result<i64> {
+        self.scope()?;
         let mut updated = 0;
         for document in documents {
             let mut stored = self.stored(collection, document.id()).await?;
@@ -564,6 +669,7 @@ impl Adapter for Overlay {
             for (key, value) in updates.as_array().iter() {
                 stored.put(super::memory::store::key_text(key), value.clone());
             }
+            self.check_unique(collection, &stored).await?;
             self.buffer.write(Op::Update, collection.id(), document.id(), Some(stored));
             updated += 1;
         }
@@ -580,6 +686,7 @@ impl Adapter for Overlay {
         min: Option<Value>,
         max: Option<Value>,
     ) -> Result<bool> {
+        self.scope()?;
         let mut stored = self.stored(collection, id).await?;
         if stored.is_empty() {
             return Ok(false);
@@ -617,6 +724,7 @@ impl Adapter for Overlay {
     }
 
     async fn delete_document(&self, collection: &Collection, id: &str) -> Result<bool> {
+        self.scope()?;
         if self.stored(collection, id).await?.is_empty() {
             return Ok(false);
         }
@@ -630,6 +738,7 @@ impl Adapter for Overlay {
         sequences: Vec<Value>,
         _permission_ids: Vec<String>,
     ) -> Result<i64> {
+        self.scope()?;
         let (held, buffered) = self.buffer.of(collection.id());
         let mut ids: Vec<String> = buffered
             .iter()
@@ -653,10 +762,14 @@ impl Adapter for Overlay {
     }
 
     async fn find(&self, collection: &Collection, queries: Vec<Query>, options: Find) -> Result<Vec<Document>> {
+        self.scope()?;
         let (held, buffered) = self.buffer.of(collection.id());
         if held.is_empty() {
             return self.inner.find(collection, queries, options).await;
         }
+        // Whole rows, so that the filters and orders below read what they name.
+        let selections = selections(&queries);
+        let queries: Vec<Query> = queries.into_iter().filter(|q| q.method() != Method::Select).collect();
         // Every row the page could hold once the buffer's are taken out of it.
         let page = options.limit.map(|limit| limit + options.offset.unwrap_or(0) + held.len() as i64);
         let under = Find { limit: page, offset: None, ..options.clone() };
@@ -697,7 +810,7 @@ impl Adapter for Overlay {
                 && let Some(document) =
                     slots.get_mut(usize::try_from(*mark).unwrap_or(usize::MAX)).and_then(Option::take)
             {
-                found.push(document);
+                found.push(project(document, &selections));
             }
         }
         if options.cursor_direction == CursorDirection::Before {
@@ -707,6 +820,7 @@ impl Adapter for Overlay {
     }
 
     async fn count(&self, collection: &Collection, queries: Vec<Query>, max: Option<i64>) -> Result<i64> {
+        self.scope()?;
         let (held, buffered) = self.buffer.of(collection.id());
         if held.is_empty() {
             return self.inner.count(collection, queries, max).await;
@@ -733,6 +847,7 @@ impl Adapter for Overlay {
         queries: Vec<Query>,
         max: Option<i64>,
     ) -> Result<Value> {
+        self.scope()?;
         if self.buffer.of(collection.id()).0.is_empty() {
             return self.inner.sum(collection, attribute, queries, max).await;
         }
@@ -740,6 +855,7 @@ impl Adapter for Overlay {
     }
 
     async fn get_sequences(&self, collection: &Collection, documents: Vec<Document>) -> Result<Vec<Document>> {
+        self.scope()?;
         let mut out = Vec::with_capacity(documents.len());
         for mut document in documents {
             match self.buffer.held(collection.id(), document.id()) {
@@ -932,6 +1048,106 @@ mod tests {
         assert!(failed.is_err());
         assert!(buffer.writes().is_empty());
         assert_eq!(names(&dry, vec![]).await, ["Ada", "Bob", "Cy"]);
+    }
+
+    fn person(id: &str, email: &str) -> Document {
+        let mut person = Document::default();
+        person.put("$id", Value::from(id)).put("name", Value::from(id)).put("email", Value::from(email));
+        person
+    }
+
+    #[utopia_async::test]
+    async fn selections_are_applied_after_the_filters_and_orders() {
+        let (_live, dry, _buffer) = databases().await;
+        let skip = dry.authorization();
+        skip.skip(dry.create_document("people", person("dan", "a@example.com"))).await.unwrap();
+        let collection = dry.get_collection("people").await.unwrap();
+
+        let queries = vec![Query::select(["name"]), Query::equal("email", ["bob@example.com", "a@example.com"])];
+        let options = Find { order_attributes: vec!["email".to_owned()], ..Find::default() };
+        let found = skip.skip(dry.adapter().find(&collection, queries, options)).await.unwrap();
+        let ids: Vec<&str> = found.iter().map(Document::id).collect();
+        assert_eq!(ids, ["dan", "bob"]);
+        assert!(found.iter().all(|d| d.get("email").is_none() && d.get("name").is_some()), "{found:?}");
+
+        let dan = dry.adapter().get_document(&collection, "dan", vec![Query::select(["name"])], false).await.unwrap();
+        assert!(dan.get("email").is_none() && dan.get("name").is_some(), "{dan:?}");
+    }
+
+    #[utopia_async::test]
+    async fn an_update_cannot_take_the_id_or_the_unique_values_of_another_document() {
+        let (_live, dry, buffer) = databases().await;
+        let collection = dry.get_collection("people").await.unwrap();
+        let adapter = dry.adapter();
+        let ada = adapter.get_document(&collection, "ada", Vec::new(), false).await.unwrap();
+
+        let mut renamed = ada.clone();
+        renamed.put("$id", Value::from("bob"));
+        let taken = adapter.update_document(&collection, "ada", renamed, true).await.unwrap_err();
+        assert!(taken.is_a(Kind::Duplicate), "{taken:?}");
+
+        let mut updates = Document::default();
+        updates.put("email", Value::from("bob@example.com"));
+        let taken = adapter.update_documents(&collection, &updates, vec![ada], &[]).await.unwrap_err();
+        assert!(taken.is_a(Kind::Unique), "{taken:?}");
+        assert!(buffer.writes().is_empty());
+    }
+
+    #[utopia_async::test]
+    async fn ignored_duplicates_are_skipped_with_the_sequence_they_have() {
+        let (live, dry, buffer) = databases().await;
+        let collection = dry.get_collection("people").await.unwrap();
+        let adapter = dry.adapter();
+        let stored = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
+
+        let batch = vec![person("ada", "new@example.com"), person("eve", "bob@example.com"), person("fay", "f@f.io")];
+        let created = adapter
+            .state()
+            .ignoring_duplicates()
+            .with(true, adapter.create_documents(&collection, batch))
+            .await
+            .unwrap();
+        let ids: Vec<&str> = created.iter().map(Document::id).collect();
+        assert_eq!(ids, ["fay"]);
+        assert_eq!(buffer.writes().len(), 1);
+
+        let skipped = adapter
+            .state()
+            .ignoring_duplicates()
+            .with(true, adapter.create_document(&collection, person("ada", "new@example.com")))
+            .await
+            .unwrap();
+        assert_eq!(skipped.sequence().map(crate::value::to_text), stored.sequence().map(crate::value::to_text));
+    }
+
+    #[utopia_async::test]
+    async fn a_rename_to_another_case_is_read_under_both_spellings() {
+        let (_live, dry, buffer) = databases().await;
+        let collection = dry.get_collection("people").await.unwrap();
+        let adapter = dry.adapter();
+        let mut ada = adapter.get_document(&collection, "ada", Vec::new(), false).await.unwrap();
+        ada.put("$id", Value::from("ADA")).put("name", Value::from("Countess"));
+        adapter.update_document(&collection, "ada", ada, true).await.unwrap();
+
+        for id in ["ada", "ADA"] {
+            let read = adapter.get_document(&collection, id, Vec::new(), false).await.unwrap();
+            assert_eq!((read.id(), read.get("name")), ("ADA", Some(&Value::from("Countess"))), "read as {id}");
+        }
+        assert_eq!(names(&dry, vec![]).await, ["Countess", "Bob", "Cy"]);
+        assert_eq!(buffer.writes().len(), 1);
+    }
+
+    #[utopia_async::test]
+    async fn a_buffer_serves_one_tenant_of_shared_tables() {
+        let (_live, dry, _buffer) = databases().await;
+        let collection = dry.get_collection("people").await.unwrap();
+        let adapter = dry.adapter();
+        adapter.set_shared_tables(true);
+        adapter.set_tenant(Value::Int(1));
+        let _ = adapter.get_document(&collection, "ada", Vec::new(), false).await;
+        adapter.set_tenant(Value::Int(2));
+        let refused = adapter.get_document(&collection, "ada", Vec::new(), false).await.unwrap_err();
+        assert!(refused.message().contains("two tenants"), "{refused:?}");
     }
 
     #[utopia_async::test]

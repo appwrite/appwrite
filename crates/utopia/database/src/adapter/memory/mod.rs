@@ -50,7 +50,7 @@ use crate::relationship::{Relationship, RelationshipSide, Update};
 use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
-mod documents;
+pub(crate) mod documents;
 mod operators;
 pub(crate) mod query;
 mod schema;
