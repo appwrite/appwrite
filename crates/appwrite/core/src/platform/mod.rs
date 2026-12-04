@@ -338,6 +338,31 @@ impl ProjectPhase<'_> {
     }
 }
 
+/// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
+/// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectNames {
+    /// The session cookie, which is also the session's key in `X-Fallback-Cookies`; the legacy
+    /// cookie is this name with `_legacy` appended.
+    pub session: String,
+    /// The account switching device cookie, read as the session cookie is.
+    pub device: String,
+    /// The URL scheme a native app's OAuth2 callback and origin use.
+    pub callback_scheme: String,
+}
+
+impl ProjectNames {
+    /// CE's names for the project `id`: `a_session_<id>`, `a_device_<id>` and
+    /// `appwrite-callback-<id>`.
+    pub fn of(id: &str) -> Self {
+        Self {
+            session: format!("a_session_{id}"),
+            device: format!("a_device_{id}"),
+            callback_scheme: format!("appwrite-callback-{id}"),
+        }
+    }
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
@@ -383,6 +408,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
     fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The names `project`'s clients address it by: its session cookie, its device cookie and
+    /// its callback scheme. CE's are [`ProjectNames::of`] the project's ID. An edition that
+    /// serves a project under another one's ID (Cloud's environments, whose own ID is internal)
+    /// names it by the IDs its clients send. `project` is the served project, or the console
+    /// where PHP reads the console's names (the session cookie in admin mode).
+    fn project_names(&self, project: &Project) -> ProjectNames {
+        ProjectNames::of(&project.id)
     }
 
     /// Whether the `user` resource reads the session cookie (CE always does).

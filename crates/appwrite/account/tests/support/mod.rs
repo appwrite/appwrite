@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use appwrite_core::config::Config;
 use appwrite_core::database::{Connections, Databases, filters};
-use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use appwrite_core::platform::{Backends, DefaultHooks, Hooks, Platform, State};
 use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
@@ -592,6 +592,20 @@ pub async fn platform_of(
     shadow: Option<Arc<Shadow>>,
     edition: &str,
 ) -> Platform {
+    platform_with(pools, cache, redis_port, shadow, edition, Arc::new(DefaultHooks))
+        .await
+        .module(&appwrite_account::Account)
+}
+
+/// A platform of an `edition` with its `hooks`, serving no module yet.
+pub async fn platform_with(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -609,8 +623,8 @@ pub async fn platform_of(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(DefaultHooks), shadow, backends).await.unwrap();
-    Platform::new(Arc::new(state)).module(&appwrite_account::Account)
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    Platform::new(Arc::new(state))
 }
 
 /// A response: its status, JSON body and headers (a repeated one joined by `, `).

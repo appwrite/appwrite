@@ -24,7 +24,7 @@ pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<Option
     if context.project.auth("accountDevices") == Some(&Value::Bool(false)) {
         return Ok(None);
     }
-    let key = format!("a_device_{}", context.project.id);
+    let key = context.state.hooks.project_names(&context.project).device;
     let request = &context.request;
     let cookie = request.cookie(&key).or_else(|| request.cookie(&format!("{key}_legacy")));
     let mut store = cookie.map(session_store).unwrap_or_default();

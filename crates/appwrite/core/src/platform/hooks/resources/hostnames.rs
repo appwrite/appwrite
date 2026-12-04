@@ -68,7 +68,7 @@ pub(in crate::platform) fn allowed_schemes(
     let mut schemes = state.config.console_schemas.clone();
     if project_found && !project.is_console() && !admin {
         schemes.push("exp".to_owned());
-        schemes.push(format!("appwrite-callback-{}", project.id));
+        schemes.push(state.hooks.project_names(project).callback_scheme);
         schemes.extend(network::platform_schemes(&project.platforms));
     }
     let mut unique: Vec<String> = Vec::with_capacity(schemes.len());
