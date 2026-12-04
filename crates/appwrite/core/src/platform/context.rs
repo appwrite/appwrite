@@ -35,7 +35,8 @@ pub enum Mode {
 /// `X-Fallback-Cookies`).
 #[derive(Debug, Clone, Default)]
 pub struct Store {
-    /// `a_session_<projectId>` (the console's in admin mode).
+    /// The session cookie's name ([`ProjectNames::session`](super::ProjectNames::session)): the
+    /// served project's, the console's in admin mode.
     pub key: String,
     pub id: String,
     pub secret: String,
@@ -118,7 +119,7 @@ pub struct Context {
     /// throws): the error hook runs instead of the shutdown hooks.
     pub failed: bool,
     /// The session store the request carries (`$store`): its key
-    /// (`a_session_<project>`) and the decoded `id` and `secret`.
+    /// (the session cookie's name) and the decoded `id` and `secret`.
     pub store: Store,
     /// The response an init hook already sent (PHP's `$response->send()`
     /// before the action, `isSent()` after): the action is skipped, and an
