@@ -167,8 +167,9 @@ impl Database {
         let mut fill_definition = cacheable && definition && !in_transaction;
         // A read that skips some filters shares the field of a read that skips
         // none, so it may serve that document but must not fill it with one
-        // its skipped filters left out.
-        let decodes_fully = self.document_filter_signatures() == self.active_filter_signatures();
+        // its skipped filters left out. Those filters only populate, and a
+        // definition has no attribute they fill, so a definition is whole.
+        let decodes_fully = definition || self.document_filter_signatures() == self.active_filter_signatures();
 
         let mut cached: Option<Array> = None;
         let mut collection_epoch: Option<String> = None;
