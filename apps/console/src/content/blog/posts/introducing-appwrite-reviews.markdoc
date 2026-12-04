@@ -47,7 +47,7 @@ Today we are launching **Appwrite Reviews**, AI code review for the pull request
 Every review follows the same four steps, from the change on the pull request to the comments posted on it:
 
 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it.
-2. **The reviewer reads the code**: It reads the whole repository, not only the diff, so a finding can point at the code a change breaks. Depending on the strength, it can run tests, type checkers, and short scripts in an isolated sandbox.
+2. **The reviewer reads the code**: It starts from the diff and searches the whole repository for the callers and definitions a change touches, so a finding can point at the code a change breaks. Depending on the strength, it can run tests, type checkers, and short scripts in an isolated sandbox.
 3. **Findings are verified**: A second pass checks every finding against the code, so speculative findings don't reach your pull request.
 4. **The review is posted**: Findings appear as inline comments, together with a summary and a verdict.
 
