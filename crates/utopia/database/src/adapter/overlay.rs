@@ -178,7 +178,10 @@ impl Buffer {
     /// Makes `alias` another spelling of `id` in `collection`.
     fn alias(&self, collection: &str, alias: &str, id: &str) {
         let mut contents = self.lock();
-        contents.aliases.entry(collection.to_owned()).or_default().insert(alias.to_owned(), id.to_owned());
+        let id = contents.key(collection, id).to_owned();
+        if alias != id {
+            contents.aliases.entry(collection.to_owned()).or_default().insert(alias.to_owned(), id);
+        }
     }
 
     /// Whether the buffer is `tenant`'s: it becomes the first tenant's.
@@ -1135,6 +1138,15 @@ mod tests {
         }
         assert_eq!(names(&dry, vec![]).await, ["Countess", "Bob", "Cy"]);
         assert_eq!(buffer.writes().len(), 1);
+
+        let mut again = adapter.get_document(&collection, "ADA", Vec::new(), false).await.unwrap();
+        again.put("$id", Value::from("Ada")).put("name", Value::from("Lovelace"));
+        adapter.update_document(&collection, "ADA", again, true).await.unwrap();
+        for id in ["ada", "ADA", "Ada"] {
+            let read = adapter.get_document(&collection, id, Vec::new(), false).await.unwrap();
+            assert_eq!((read.id(), read.get("name")), ("Ada", Some(&Value::from("Lovelace"))), "read as {id}");
+        }
+        assert_eq!(names(&dry, vec![]).await, ["Lovelace", "Bob", "Cy"]);
     }
 
     #[utopia_async::test]
