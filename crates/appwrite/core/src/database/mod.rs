@@ -327,39 +327,44 @@ mod tests {
     /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
     /// another engine, or of an engine nobody named, gets none: a 409 before any database is
     /// made, with nothing run. A dry run from the current state is served on any.
-    #[utopia_async::test]
-    async fn a_replay_is_refused_for_a_project_on_another_engine() {
-        use crate::shadow::{DryRun, Shadow};
-        let mut document = utopia_database::Document::default();
-        document.put("$id", Value::from("p1"));
-        document.put("$sequence", Value::from("1"));
-        document.put("database", Value::from("database_db_main"));
-        let project = Project::from(&document);
-        let replay = || DryRun::replay(br#"{"state":{},"body":"{}"}"#, true).unwrap().0;
-        let on = |engine: Option<Engine>| async move {
-            let engines = engine.map(|engine| ("database_db_main".to_owned(), engine)).into_iter().collect();
-            databases().await.with_engines(engines).with_shadow(Some(Arc::new(Shadow::default())))
-        };
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn a_replay_is_refused_for_a_project_on_another_engine() {
+        filters::tests::serial(async {
+            use crate::shadow::{DryRun, Shadow};
+            let mut document = utopia_database::Document::default();
+            document.put("$id", Value::from("p1"));
+            document.put("$sequence", Value::from("1"));
+            document.put("database", Value::from("database_db_main"));
+            let project = Project::from(&document);
+            let replay = || DryRun::replay(br#"{"state":{},"body":"{}"}"#, true).unwrap().0;
+            let on = |engine: Option<Engine>| async move {
+                let engines = engine.map(|engine| ("database_db_main".to_owned(), engine)).into_iter().collect();
+                databases().await.with_engines(engines).with_shadow(Some(Arc::new(Shadow::default())))
+            };
 
-        for engine in [Some(Engine::Postgres), None] {
-            let databases = on(engine).await;
-            let run = replay();
-            let refused = run.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
-            let Err(error) = refused else { panic!("a replay on {engine:?} was served") };
-            assert_eq!(error.status(), 409, "{engine:?}");
-            assert_eq!(error.kind.name(), "general_not_implemented", "{engine:?}");
-            assert_eq!(run.effects()["skipped"], serde_json::json!(["engine"]), "{engine:?}");
+            for engine in [Some(Engine::Postgres), None] {
+                let databases = on(engine).await;
+                let run = replay();
+                let refused =
+                    run.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                let Err(error) = refused else { panic!("a replay on {engine:?} was served") };
+                assert_eq!(error.status(), 409, "{engine:?}");
+                assert_eq!(error.kind.name(), "general_not_implemented", "{engine:?}");
+                assert_eq!(run.effects()["skipped"], serde_json::json!(["engine"]), "{engine:?}");
 
-            let current = DryRun::current(false);
-            let served = current.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
-            assert!(served.is_ok(), "a dry run from the current state on {engine:?}");
-        }
-        for engine in [Some(Engine::MariaDb), Some(Engine::MySql), Some(Engine::Sqlite)] {
-            let databases = on(engine).await;
-            let served =
-                replay().scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
-            assert!(served.is_ok(), "{engine:?}");
-        }
+                let current = DryRun::current(false);
+                let served =
+                    current.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "a dry run from the current state on {engine:?}");
+            }
+            for engine in [Some(Engine::MariaDb), Some(Engine::MySql), Some(Engine::Sqlite)] {
+                let databases = on(engine).await;
+                let served =
+                    replay().scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "{engine:?}");
+            }
+        });
     }
 
     /// Cloud's platform database (`platformNamespace: 'console15x'`) and its
