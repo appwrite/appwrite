@@ -984,7 +984,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgres, postgres-shared, mariadb, mysql]
+        engine: [postgres, postgres-shared, mariadb, mysql, mongo]
         part: [1, 2, 3]
     steps:
       - name: Checkout repository
