@@ -5167,7 +5167,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "hex",
- "hmac 0.12.1",
  "http-body-util",
  "hyper",
  "hyper-rustls",
@@ -5176,7 +5175,9 @@ dependencies = [
  "md-5 0.10.6",
  "quick-xml",
  "rand 0.10.4",
+ "ring",
  "rustix",
+ "rustls",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "time",
@@ -5184,6 +5185,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-telemetry",
  "utopia-validators",
+ "webpki-roots",
 ]
 
 [[package]]

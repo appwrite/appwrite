@@ -21,6 +21,12 @@ pub trait Source: Send {
 
     /// Goes back to the start. Sources that are not seekable do nothing.
     async fn rewind(&mut self) -> io::Result<()>;
+
+    /// Full backing buffer when the source already lives contiguously in memory.
+    #[cfg(feature = "s3")]
+    fn memory_bytes(&self) -> Option<Bytes> {
+        None
+    }
 }
 
 /// In-memory bytes.
@@ -45,6 +51,11 @@ impl Source for Memory {
     async fn rewind(&mut self) -> io::Result<()> {
         self.position = 0;
         Ok(())
+    }
+
+    #[cfg(feature = "s3")]
+    fn memory_bytes(&self) -> Option<Bytes> {
+        Some(self.data.clone())
     }
 }
 
@@ -366,6 +377,13 @@ impl Body {
     /// Goes back to the start of a seekable body.
     pub async fn rewind(&mut self) -> io::Result<()> {
         self.0.rewind().await.map(|_| ())
+    }
+
+    /// Returns the whole backing [`Bytes`] when this body is already in memory,
+    /// avoiding chunked reads and rewinds.
+    #[cfg(feature = "s3")]
+    pub(crate) fn memory_bytes(&self) -> Option<Bytes> {
+        self.0.memory_bytes()
     }
 
     /// The rest of the body, read to its end.

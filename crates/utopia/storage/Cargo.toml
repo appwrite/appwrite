@@ -11,7 +11,7 @@ publish.workspace = true
 [features]
 default = ["s3", "telemetry"]
 # S3 and the S3-compatible devices: SigV4 over HTTP(S), with retries.
-s3 = ["dep:base64", "dep:hmac", "dep:http-body-util", "dep:hyper", "dep:hyper-rustls", "dep:hyper-util", "dep:quick-xml", "dep:rand"]
+s3 = ["dep:base64", "dep:http-body-util", "dep:hyper", "dep:hyper-rustls", "dep:hyper-util", "dep:quick-xml", "dep:rand", "dep:ring", "dep:rustls", "dep:webpki-roots"]
 # The `Telemetry` decorator recording a histogram around every operation.
 telemetry = ["dep:utopia-telemetry"]
 
@@ -23,7 +23,6 @@ bytes.workspace = true
 futures-util.workspace = true
 getrandom.workspace = true
 hex.workspace = true
-hmac = { workspace = true, optional = true }
 http-body-util = { workspace = true, optional = true }
 hyper = { workspace = true, features = ["client", "http1"], optional = true }
 hyper-rustls = { workspace = true, optional = true }
@@ -33,13 +32,16 @@ md-5.workspace = true
 php-std.workspace = true
 quick-xml = { workspace = true, optional = true }
 rand = { workspace = true, optional = true }
+ring = { workspace = true, optional = true }
 rustix.workspace = true
+rustls = { workspace = true, optional = true }
 sha2.workspace = true
 thiserror.workspace = true
 time.workspace = true
 utopia-async = { workspace = true, features = ["hyper"] }
 utopia-telemetry = { workspace = true, optional = true }
 utopia-validators = { workspace = true, features = ["object"] }
+webpki-roots = { workspace = true, optional = true }
 
 [dev-dependencies.utopia-telemetry]
 workspace = true

@@ -14,11 +14,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use base64::Engine as _;
 use bytes::Bytes;
-use hmac::{Hmac, Mac};
 use indexmap::IndexMap;
-use md5::Md5;
-use sha2::{Digest, Sha256};
-use time::{OffsetDateTime, UtcOffset};
+use md5::{Digest as _, Md5};
+use ring::digest as ring_digest;
+use ring::hmac as ring_hmac;
+use time::{Date, Month, OffsetDateTime, Time, UtcOffset, Weekday};
 
 pub use client::{Client, HttpClient, Method, Payload, Request, Response, Retry, TransportError};
 pub use retry::RetryStrategy;
@@ -629,7 +629,7 @@ impl S3 {
         Ok(unquote(etag).to_owned())
     }
 
-    async fn list_objects(&self, prefix: &str, max: i64, token: &str) -> Result<Decoded> {
+    async fn list_objects(&self, prefix: &str, max: i64, token: &str) -> Result<xml::ListPage> {
         if max > MAX_PAGE_SIZE {
             return Err(Error::InvalidArgument(format!("Cannot list more than {MAX_PAGE_SIZE} objects")));
         }
@@ -640,7 +640,7 @@ impl S3 {
     /// A ListObjectsV2 request for a key prefix, sent to the bucket URI.
     ///
     /// PHP: the private `listBucket()`.
-    async fn list_bucket(&self, uri: &str, prefix: &str, max: i64, token: &str) -> Result<Decoded> {
+    async fn list_bucket(&self, uri: &str, prefix: &str, max: i64, token: &str) -> Result<xml::ListPage> {
         let mut parameters = vec![
             ("list-type".to_owned(), "2".to_owned()),
             ("prefix".to_owned(), prefix.to_owned()),
@@ -650,17 +650,15 @@ impl S3 {
             parameters.push(("continuation-token".to_owned(), token.to_owned()));
         }
         let response = self
-            .call(Method::Get, uri, Hashed::empty(), &parameters, &[("content-type", "text/plain")], &[], true, false)
+            .call(Method::Get, uri, Hashed::empty(), &parameters, &[("content-type", "text/plain")], &[], false, false)
             .await?;
-        match response.body {
-            ResponseBody::Xml(d @ Decoded::Array(_)) => Ok(d),
-            _ => Err(Error::remote("Unexpected S3 list response")),
-        }
+        let ResponseBody::Raw(body) = response.body else {
+            return Err(Error::remote("Unexpected S3 list response"));
+        };
+        xml::parse_list_objects_v2(&body).ok_or_else(|| Error::remote("Failed to decode S3 XML response"))
     }
 
     async fn copy_object(&self, source: &str, target: &str) -> Result<bool> {
-        let info = self.info(source).await?;
-        let size = info.get("content-length").map(|s| php_std::format::str_to_int(s.as_bytes())).unwrap_or(0);
         let key = php_std::encoding::rawurlencode(device::absolute_path(source).trim_start_matches('/').as_bytes())
             .replace("%2F", "/");
         let copy_source = if self.is_path_style() {
@@ -669,22 +667,31 @@ impl S3 {
             format!("/{}/{key}", self.bucket.as_deref().unwrap_or_default())
         };
         let uri = write_uri(target);
-        if size <= MAX_COPY_OBJECT_SIZE as i64 {
-            let mut amz = vec![("x-amz-copy-source", copy_source.as_str()), ("x-amz-metadata-directive", "COPY")];
-            amz.extend(self.acl_headers());
-            let response = self.call(Method::Put, &uri, Hashed::empty(), &[], &[], &amz, true, false).await?;
-            // S3 reports CopyObject failures in a 200 body, so success is the ETag.
-            if response.body.decoded().and_then(|b| b.get("ETag")).is_none() {
-                return Err(Error::remote("Unexpected S3 copy response"));
+
+        // Try single-request CopyObject directly to avoid an extra HEAD round-trip on
+        // objects <= 5 GiB; fall back to HEAD + multipart copy only when S3 refuses the size.
+        let mut amz = vec![("x-amz-copy-source", copy_source.as_str()), ("x-amz-metadata-directive", "COPY")];
+        amz.extend(self.acl_headers());
+        match self.call(Method::Put, &uri, Hashed::empty(), &[], &[], &amz, true, false).await {
+            Ok(response) => {
+                // S3 reports CopyObject failures in a 200 body, so success is the ETag.
+                if response.body.decoded().and_then(|b| b.get("ETag")).is_none() {
+                    return Err(Error::remote("Unexpected S3 copy response"));
+                }
+                return Ok(true);
             }
-            return Ok(true);
+            Err(err) if is_copy_source_too_large(&err) => {}
+            Err(err) => return Err(err),
         }
-        let size = size as u64;
+
+        let info = self.info(source).await?;
+        let size =
+            info.get("content-length").map(|s| php_std::format::str_to_int(s.as_bytes())).unwrap_or(0).max(0) as u64;
         let content_type = info.get("content-type").cloned().unwrap_or_default();
         let upload_id = self.create_multipart_upload(target, &content_type).await?;
         let result = async {
             let mut parts = IndexMap::new();
-            let total = size.div_ceil(MAX_COPY_OBJECT_SIZE);
+            let total = size.div_ceil(MAX_COPY_OBJECT_SIZE).max(1);
             for part in 1..=total {
                 let start = (part - 1) * MAX_COPY_OBJECT_SIZE;
                 let end = size.min(start + MAX_COPY_OBJECT_SIZE) - 1;
@@ -731,11 +738,11 @@ impl S3 {
         loop {
             let objects = self.list_bucket(&uri, &prefix, MAX_PAGE_SIZE, &token).await?;
             // Every ListObjectsV2 result carries IsTruncated; without it the page cannot be told apart from an empty one.
-            if objects.get("IsTruncated").is_none() {
+            let Some(is_truncated) = objects.is_truncated.as_deref() else {
                 return Err(Error::remote(format!("Unexpected S3 list response for prefix {directory}")));
-            }
-            let next = objects.text("NextContinuationToken").unwrap_or_default().to_owned();
-            if objects.text("IsTruncated") == Some("true") && next.is_empty() {
+            };
+            let next = objects.next_continuation_token.unwrap_or_default();
+            if is_truncated == "true" && next.is_empty() {
                 return Err(Error::remote(format!(
                     "Truncated S3 list response without a continuation token for prefix {directory}"
                 )));
@@ -747,7 +754,7 @@ impl S3 {
             }
             token = next;
 
-            let keys: Vec<&str> = objects.entries("Contents").into_iter().filter_map(|o| xml::text(o, "Key")).collect();
+            let keys: Vec<&str> = objects.contents.iter().filter_map(|o| o.key.as_deref()).collect();
             if !keys.is_empty() {
                 let mut body = String::from("<Delete xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
                 for key in &keys {
@@ -805,17 +812,15 @@ impl S3 {
         }
         let url = uri::Uri::parse(&url)?.to_string();
         let Hashed { payload, md5, sha256, length } = data;
-        let now = OffsetDateTime::now_utc().unix_timestamp();
+        let now = OffsetDateTime::now_utc();
 
         let mut headers: Vec<(String, String)> =
             headers.iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         set(&mut headers, "host", self.host.clone());
-        set(
-            &mut headers,
-            "date",
-            String::from_utf8_lossy(&php_std::datetime::gmdate(b"D, d M Y H:i:s \\G\\M\\T", now)).into_owned(),
-        );
-        set(&mut headers, "content-md5", md5);
+        set(&mut headers, "date", format_http_date(now));
+        if let Some(md5) = md5 {
+            set(&mut headers, "content-md5", md5);
+        }
         // Requests that carry a body sign an explicit Content-Length; bodyless
         // ones must not (Cloudflare R2 rejects a GET with one, 403).
         if matches!(method, Method::Put | Method::Post) {
@@ -826,11 +831,7 @@ impl S3 {
             .filter(|(_, v)| !v.is_empty())
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
             .collect();
-        set(
-            &mut amz,
-            "x-amz-date",
-            String::from_utf8_lossy(&php_std::datetime::gmdate(b"Ymd\\THis\\Z", now)).into_owned(),
-        );
+        set(&mut amz, "x-amz-date", format_amz_date(now));
         set(&mut amz, "x-amz-content-sha256", sha256);
 
         let authorization = self.signature(method, &uri, parameters, &headers, &amz);
@@ -916,10 +917,7 @@ impl S3 {
         canonical
             .push(amz.iter().find(|(k, _)| k == "x-amz-content-sha256").map(|(_, v)| v.clone()).unwrap_or_default());
         let scope = format!("{date_stamp}/{}/s3/aws4_request", self.region);
-        let to_sign = format!(
-            "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
-            hex::encode(Sha256::digest(canonical.join("\n").as_bytes()))
-        );
+        let to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}", sha256_hex(canonical.join("\n").as_bytes()));
         let signature = self.sign(date_stamp, &to_sign);
         format!("AWS4-HMAC-SHA256 Credential={}/{scope},SignedHeaders={signed},Signature={signature}", self.access_key)
     }
@@ -983,8 +981,7 @@ impl S3 {
         let canonical =
             [Method::Get.as_str(), &uri, &query, &format!("host:{}", self.host), "", "host", "UNSIGNED-PAYLOAD"]
                 .join("\n");
-        let to_sign =
-            format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}", hex::encode(Sha256::digest(canonical.as_bytes())));
+        let to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}", sha256_hex(canonical.as_bytes()));
         Ok(format!("{}{uri}?{query}&X-Amz-Signature={}", self.fqdn, self.sign(date, &to_sign)))
     }
 }
@@ -1252,23 +1249,28 @@ impl Device for S3 {
 
     async fn list_files(&self, prefix: &str, max: i64, cursor: Option<&str>) -> Result<FileList> {
         let data = self.list_objects(prefix, max, cursor.unwrap_or_default()).await?;
-        let mut files = Vec::new();
-        for object in data.entries("Contents") {
-            let Some(key) = xml::text(object, "Key") else { continue };
-            let size = xml::text(object, "Size")
-                .filter(|s| php_std::value::numeric_str(s).is_some())
-                .map(|s| php_std::format::str_to_int(s.as_bytes()).max(0) as u64)
+        let mut files = Vec::with_capacity(data.contents.len());
+        for object in data.contents {
+            let Some(key) = object.key else { continue };
+            let size = object
+                .size
+                .as_deref()
+                .and_then(|s| {
+                    s.parse::<u64>().ok().or_else(|| {
+                        php_std::value::numeric_str(s).map(|_| php_std::format::str_to_int(s.as_bytes()).max(0) as u64)
+                    })
+                })
                 .unwrap_or(0);
             files.push(FileInfo {
-                path: self.device_path(key),
+                path: self.device_path(&key),
                 size,
-                modified_at: xml::text(object, "LastModified").and_then(date),
-                etag: xml::text(object, "ETag").map(|e| unquote(e).to_owned()),
+                modified_at: object.last_modified.as_deref().and_then(date),
+                etag: object.etag.as_deref().map(|e| unquote(e).to_owned()),
                 mime_type: None,
             });
         }
-        let cursor = match (data.text("IsTruncated"), data.text("NextContinuationToken")) {
-            (Some("true"), Some(token)) => Some(token.to_owned()),
+        let cursor = match (data.is_truncated.as_deref(), data.next_continuation_token) {
+            (Some("true"), Some(token)) => Some(token),
             _ => None,
         };
         Ok(FileList { files, cursor })
@@ -1398,9 +1400,63 @@ fn set(headers: &mut Vec<(String, String)>, name: &str, value: String) {
 }
 
 fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC takes keys of any length");
-    mac.update(data);
-    mac.finalize().into_bytes().to_vec()
+    let key = ring_hmac::Key::new(ring_hmac::HMAC_SHA256, key);
+    ring_hmac::sign(&key, data).as_ref().to_vec()
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    hex::encode(ring_digest::digest(&ring_digest::SHA256, data).as_ref())
+}
+
+fn format_http_date(dt: OffsetDateTime) -> String {
+    let wd = match dt.weekday() {
+        Weekday::Monday => "Mon",
+        Weekday::Tuesday => "Tue",
+        Weekday::Wednesday => "Wed",
+        Weekday::Thursday => "Thu",
+        Weekday::Friday => "Fri",
+        Weekday::Saturday => "Sat",
+        Weekday::Sunday => "Sun",
+    };
+    let mon = match dt.month() {
+        Month::January => "Jan",
+        Month::February => "Feb",
+        Month::March => "Mar",
+        Month::April => "Apr",
+        Month::May => "May",
+        Month::June => "Jun",
+        Month::July => "Jul",
+        Month::August => "Aug",
+        Month::September => "Sep",
+        Month::October => "Oct",
+        Month::November => "Nov",
+        Month::December => "Dec",
+    };
+    format!("{wd}, {:02} {mon} {:04} {:02}:{:02}:{:02} GMT", dt.day(), dt.year(), dt.hour(), dt.minute(), dt.second())
+}
+
+fn format_amz_date(dt: OffsetDateTime) -> String {
+    format!(
+        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
+        dt.year(),
+        u8::from(dt.month()),
+        dt.day(),
+        dt.hour(),
+        dt.minute(),
+        dt.second()
+    )
+}
+
+/// Whether S3 rejected a single-request CopyObject because the source exceeds 5 GiB.
+fn is_copy_source_too_large(err: &Error) -> bool {
+    match err {
+        Error::Remote { code: 400, error_code, message } => {
+            error_code.as_deref() == Some("EntityTooLarge")
+                || message.contains("5368709120")
+                || message.contains("maximum allowable size for a copy source")
+        }
+        _ => false,
+    }
 }
 
 /// `http_build_query($parameters, '', '&', PHP_QUERY_RFC3986)` of flat
@@ -1470,11 +1526,65 @@ fn unquote(etag: &str) -> &str {
 }
 
 /// `new \DateTimeImmutable($text)` (UTC when the text names no zone).
+/// Fast-paths standard S3 ISO-8601 UTC timestamps (`YYYY-MM-DDTHH:MM:SS[.frac]Z`)
+/// and falls back to `php_std::datetime::DateTime` for any other format.
 fn date(text: &str) -> Option<OffsetDateTime> {
+    if let Some(dt) = parse_iso8601_utc(text) {
+        return Some(dt);
+    }
     let d = php_std::datetime::DateTime::new(text.as_bytes(), None, &php_std::datetime::TzInfo::utc()).ok()?;
     let offset = UtcOffset::from_whole_seconds(d.offset() as i32).ok()?;
     let nanos = i128::from(d.timestamp()) * 1_000_000_000 + i128::from(d.microsecond()) * 1_000;
     OffsetDateTime::from_unix_timestamp_nanos(nanos).ok().map(|t| t.to_offset(offset))
+}
+
+/// Parses `YYYY-MM-DDTHH:MM:SS[.fffffffff]Z` without allocating.
+fn parse_iso8601_utc(text: &str) -> Option<OffsetDateTime> {
+    let b = text.as_bytes();
+    if b.len() < 20
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || (b[10] != b'T' && b[10] != b't')
+        || b[13] != b':'
+        || b[16] != b':'
+        || *b.last()? != b'Z'
+    {
+        return None;
+    }
+    let digits = |s: &[u8]| -> Option<u32> {
+        let mut n = 0u32;
+        for &c in s {
+            if !c.is_ascii_digit() {
+                return None;
+            }
+            n = n * 10 + u32::from(c - b'0');
+        }
+        Some(n)
+    };
+    let year = digits(&b[0..4])? as i32;
+    let month = Month::try_from(digits(&b[5..7])? as u8).ok()?;
+    let day = digits(&b[8..10])? as u8;
+    let hour = digits(&b[11..13])? as u8;
+    let minute = digits(&b[14..16])? as u8;
+    let second = digits(&b[17..19])? as u8;
+    let nanos = if b.len() == 20 {
+        0
+    } else if b[19] == b'.' {
+        let frac = &b[20..b.len() - 1];
+        if frac.is_empty() || frac.len() > 9 {
+            return None;
+        }
+        let mut v = digits(frac)?;
+        for _ in frac.len()..9 {
+            v *= 10;
+        }
+        v
+    } else {
+        return None;
+    };
+    let date = Date::from_calendar_date(year, month, day).ok()?;
+    let time = Time::from_hms_nano(hour, minute, second, nanos).ok()?;
+    Some(OffsetDateTime::new_utc(date, time))
 }
 
 /// Response headers by lowercase name, repeated ones joined by `, `.
@@ -1495,38 +1605,48 @@ fn merge_headers(headers: &[(String, String)]) -> IndexMap<String, String> {
     merged
 }
 
-/// A request payload with the digests its signature covers: the base64
-/// MD5 (`Content-MD5`), the hex SHA-256 (`x-amz-content-sha256`, signed:
-/// PHP signs the payload's hash, never `UNSIGNED-PAYLOAD`) and the length
-/// (`Content-Length`).
+/// Hex SHA-256 of an empty payload (`""`).
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// A request payload with the digests its signature covers: optional base64
+/// MD5 (`Content-MD5`, required for XML POSTs such as `DeleteObjects`), hex
+/// SHA-256 (`x-amz-content-sha256`, signed: PHP signs the payload's hash,
+/// never `UNSIGNED-PAYLOAD`), and exact length (`Content-Length`).
 struct Hashed {
     payload: Payload,
-    md5: String,
+    md5: Option<String>,
     sha256: String,
     length: u64,
 }
 
 impl Hashed {
-    /// No payload.
+    /// No payload; precomputed without hashing.
     fn empty() -> Self {
-        Hashed::from(Bytes::new())
+        Hashed { payload: Payload::default(), md5: None, sha256: EMPTY_SHA256.to_owned(), length: 0 }
     }
 
-    /// Hashes a body without holding it in memory. The digests are signed,
-    /// so they must be known before the first byte goes out: a first pass
-    /// reads the body chunk by chunk to hash it, then the body is sent as a
-    /// [`Payload`] that rewinds it and streams it again (on every retry
-    /// too), so at most a chunk or two is in memory either way. This is why
-    /// S3 needs a seekable body. A body that fits in one chunk is kept
-    /// and sent from memory, without a second read.
+    /// Hashes a body without holding it in memory. The SHA-256 digest is signed
+    /// (`x-amz-content-sha256`), so it must be known before the first byte goes
+    /// out: an in-memory [`Body`] is hashed directly in one pass via hardware-
+    /// accelerated `ring::digest::SHA256`; a streamed body is read chunk by
+    /// chunk to hash it and rewound for sending (keeping at most a chunk or two
+    /// in memory).
     ///
     /// PHP: `hashBody()`.
     async fn body(mut data: Body) -> Result<Self> {
         if !data.is_seekable() {
             return Err(Error::InvalidArgument("S3 requires a seekable stream so the payload can be signed".into()));
         }
+        if let Some(bytes) = data.memory_bytes() {
+            return Ok(Hashed {
+                sha256: sha256_hex(&bytes),
+                md5: None,
+                length: bytes.len() as u64,
+                payload: Payload::from(bytes),
+            });
+        }
         data.rewind().await.map_err(Error::Body)?;
-        let (mut md5, mut sha256) = (Md5::new(), Sha256::new());
+        let mut sha256 = ring_digest::Context::new(&ring_digest::SHA256);
         let mut length = 0u64;
         let mut first = None;
         loop {
@@ -1534,7 +1654,6 @@ impl Hashed {
             if chunk.is_empty() {
                 break;
             }
-            md5.update(&chunk);
             sha256.update(&chunk);
             length += chunk.len() as u64;
             first = (length == chunk.len() as u64).then_some(chunk);
@@ -1547,20 +1666,15 @@ impl Hashed {
                 Payload::from_body(data)
             }
         };
-        Ok(Hashed {
-            payload,
-            md5: base64::engine::general_purpose::STANDARD.encode(md5.finalize()),
-            sha256: hex::encode(sha256.finalize()),
-            length,
-        })
+        Ok(Hashed { payload, md5: None, sha256: hex::encode(sha256.finish().as_ref()), length })
     }
 }
 
 impl From<Bytes> for Hashed {
     fn from(data: Bytes) -> Self {
         Hashed {
-            md5: base64::engine::general_purpose::STANDARD.encode(Md5::digest(&data)),
-            sha256: hex::encode(Sha256::digest(&data)),
+            md5: Some(base64::engine::general_purpose::STANDARD.encode(Md5::digest(&data))),
+            sha256: sha256_hex(&data),
             length: data.len() as u64,
             payload: Payload::from(data),
         }

@@ -622,11 +622,8 @@ async fn the_authorization_header_carries_a_valid_sigv4_signature() {
     }
     canonical.push(String::new());
     canonical.push(signed.clone());
-    canonical.push(hex::encode(Sha256::digest(b"Hello World")));
-    let to_sign = format!(
-        "AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}",
-        hex::encode(Sha256::digest(canonical.join("\n").as_bytes()))
-    );
+    canonical.push(sha256_hex(b"Hello World"));
+    let to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}", sha256_hex(canonical.join("\n").as_bytes()));
     let mut key = b"AWS4test-secret".to_vec();
     for part in [date, "us-east-1", "s3", "aws4_request"] {
         key = hmac(&key, part.as_bytes());
@@ -670,4 +667,88 @@ fn presigned_url_matches_the_documented_example() {
     for expires in [0, -1, S3::MAX_PRESIGN_SECONDS + 1] {
         assert!(matches!(device.presigned_url("a.mp4", expires, None), Err(Error::InvalidArgument(_))));
     }
+}
+
+/// Normal copies send a single `PUT` (`CopyObject`) without a pre-`HEAD`
+/// round-trip; only a 400 size-limit refusal falls back to `HEAD` + multipart
+/// copy.
+#[utopia_async::test]
+async fn copy_object_skips_head_for_normal_objects_and_falls_back_on_size_limit() {
+    struct CopyClient {
+        too_large: bool,
+        methods: std::sync::Mutex<Vec<Method>>,
+    }
+
+    #[async_trait]
+    impl Client for CopyClient {
+        async fn send(&self, request: &Request) -> std::result::Result<Response, TransportError> {
+            self.methods.lock().unwrap().push(request.method);
+            match request.method {
+                Method::Put if request.url.contains("partNumber=") => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(b"<CopyPartResult><ETag>\"part-etag\"</ETag></CopyPartResult>".as_slice())),
+                Method::Put if self.too_large => Ok(Response::new(400)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(
+                        b"<Error><Code>InvalidRequest</Code><Message>The specified copy source is larger than the maximum allowable size for a copy source: 5368709120</Message></Error>"
+                            .as_slice(),
+                    )),
+                Method::Put => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(b"<CopyObjectResult><ETag>\"copy-etag\"</ETag></CopyObjectResult>".as_slice())),
+                Method::Head => Ok(Response::new(200)
+                    .with_header("Content-Length", (MAX_COPY_OBJECT_SIZE + 1024).to_string())
+                    .with_header("Content-Type", "application/octet-stream")),
+                Method::Post if request.url.contains("uploads") => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(
+                        b"<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>"
+                            .as_slice(),
+                    )),
+                Method::Post => Ok(Response::new(200)
+                    .with_header("Content-Type", "application/xml")
+                    .with_body(
+                        b"<CompleteMultipartUploadResult><ETag>\"final-etag\"</ETag></CompleteMultipartUploadResult>"
+                            .as_slice(),
+                    )),
+                _ => Ok(Response::new(405)),
+            }
+        }
+    }
+
+    let small = Arc::new(CopyClient { too_large: false, methods: Default::default() });
+    let device = S3::new("/", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(small.clone());
+    assert!(device.copy("a.log", "processing/a.log", None, crate::COPY_CHUNK_SIZE).await.unwrap());
+    assert_eq!(*small.methods.lock().unwrap(), vec![Method::Put]);
+
+    let large = Arc::new(CopyClient { too_large: true, methods: Default::default() });
+    let device = S3::new("/", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(large.clone());
+    assert!(device.copy("big.bin", "copied/big.bin", None, crate::COPY_CHUNK_SIZE).await.unwrap());
+    // Rejected PUT -> HEAD -> POST ?uploads -> 2x PUT ?partNumber -> POST ?uploadId
+    assert_eq!(
+        *large.methods.lock().unwrap(),
+        vec![Method::Put, Method::Head, Method::Post, Method::Put, Method::Put, Method::Post]
+    );
+}
+
+#[test]
+fn iso8601_fast_path_matches_php_date_parser() {
+    for sample in
+        ["2026-12-04T11:00:00.000Z", "2026-12-04T11:00:00Z", "2026-12-04T11:00:00.123456Z", "2024-02-29T23:59:59.5Z"]
+    {
+        let fast = parse_iso8601_utc(sample).expect("fast path parses standard ISO-8601 UTC");
+        let php = php_std::datetime::DateTime::new(sample.as_bytes(), None, &php_std::datetime::TzInfo::utc()).unwrap();
+        assert_eq!(fast.unix_timestamp(), php.timestamp(), "{sample}");
+        assert_eq!(fast.nanosecond() / 1000, php.microsecond() as u32, "{sample}");
+    }
+    assert!(parse_iso8601_utc("Fri, 04 Dec 2026 11:00:00 GMT").is_none());
+    assert!(date("Fri, 04 Dec 2026 11:00:00 GMT").is_some());
 }

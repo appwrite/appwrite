@@ -173,6 +173,171 @@ pub(crate) fn parse(body: &[u8]) -> Option<Element> {
     root
 }
 
+/// A single `<Contents>` item from an S3 `ListObjectsV2` response.
+#[derive(Debug, Default)]
+pub(crate) struct ListObject {
+    pub key: Option<String>,
+    pub size: Option<String>,
+    pub last_modified: Option<String>,
+    pub etag: Option<String>,
+}
+
+/// A parsed S3 `ListObjectsV2` page, streamed directly without building an
+/// intermediate DOM or `IndexMap` tree.
+#[derive(Debug, Default)]
+pub(crate) struct ListPage {
+    pub is_truncated: Option<String>,
+    pub next_continuation_token: Option<String>,
+    pub contents: Vec<ListObject>,
+}
+
+/// Streams an S3 `ListObjectsV2` XML body directly into a [`ListPage`].
+/// Returns `None` on malformed XML or when no root element is present.
+pub(crate) fn parse_list_objects_v2(body: &[u8]) -> Option<ListPage> {
+    #[derive(Clone, Copy)]
+    enum Field {
+        None,
+        IsTruncated,
+        NextContinuationToken,
+        Key,
+        Size,
+        LastModified,
+        ETag,
+    }
+
+    let mut reader = quick_xml::Reader::from_reader(body);
+    let mut depth: usize = 0;
+    let mut saw_root = false;
+    let mut in_contents = false;
+    let mut field = Field::None;
+    let mut current = ListObject::default();
+    let mut page = ListPage::default();
+    let mut text_buf = String::new();
+
+    let append = |buf: &mut String, field: Field, chunk: &str| {
+        if !matches!(field, Field::None) {
+            buf.push_str(chunk);
+        }
+    };
+
+    loop {
+        match reader.read_event().ok()? {
+            Event::Start(start) => {
+                if depth == 0 {
+                    if saw_root {
+                        return None;
+                    }
+                    saw_root = true;
+                }
+                depth += 1;
+                let name = start.local_name();
+                match (depth, in_contents, name.as_ref()) {
+                    (2, false, b"IsTruncated") => {
+                        field = Field::IsTruncated;
+                        text_buf.clear();
+                    }
+                    (2, false, b"NextContinuationToken") => {
+                        field = Field::NextContinuationToken;
+                        text_buf.clear();
+                    }
+                    (2, false, b"Contents") => {
+                        in_contents = true;
+                        current = ListObject::default();
+                    }
+                    (3, true, b"Key") => {
+                        field = Field::Key;
+                        text_buf.clear();
+                    }
+                    (3, true, b"Size") => {
+                        field = Field::Size;
+                        text_buf.clear();
+                    }
+                    (3, true, b"LastModified") => {
+                        field = Field::LastModified;
+                        text_buf.clear();
+                    }
+                    (3, true, b"ETag") => {
+                        field = Field::ETag;
+                        text_buf.clear();
+                    }
+                    _ => {}
+                }
+            }
+            Event::Empty(_) => {
+                if depth == 0 {
+                    if saw_root {
+                        return None;
+                    }
+                    saw_root = true;
+                }
+            }
+            Event::End(_) => {
+                if depth == 0 {
+                    return None;
+                }
+                if depth == 2 && in_contents {
+                    page.contents.push(std::mem::take(&mut current));
+                    in_contents = false;
+                } else if !matches!(field, Field::None) {
+                    let value = if text_buf.is_empty() { None } else { Some(std::mem::take(&mut text_buf)) };
+                    match (depth, field) {
+                        (2, Field::IsTruncated) => page.is_truncated = value,
+                        (2, Field::NextContinuationToken) => page.next_continuation_token = value,
+                        (3, Field::Key) => current.key = value,
+                        (3, Field::Size) => current.size = value,
+                        (3, Field::LastModified) => current.last_modified = value,
+                        (3, Field::ETag) => current.etag = value,
+                        _ => {}
+                    }
+                    field = Field::None;
+                }
+                depth -= 1;
+            }
+            Event::Text(text) => {
+                let raw = text.into_inner();
+                if depth == 0 {
+                    if !raw.iter().all(u8::is_ascii_whitespace) {
+                        return None;
+                    }
+                } else if !matches!(field, Field::None) {
+                    let s = std::str::from_utf8(&raw).ok()?;
+                    if s.contains('&') {
+                        let decoded = quick_xml::escape::unescape(s).ok()?;
+                        append(&mut text_buf, field, &decoded);
+                    } else {
+                        append(&mut text_buf, field, s);
+                    }
+                }
+            }
+            Event::GeneralRef(reference) => {
+                if depth == 0 {
+                    return None;
+                }
+                if !matches!(field, Field::None) {
+                    let resolved = resolve(&reference)?;
+                    append(&mut text_buf, field, &resolved);
+                }
+            }
+            Event::CData(data) => {
+                if depth == 0 {
+                    return None;
+                }
+                if !matches!(field, Field::None) {
+                    let s = std::str::from_utf8(&data).ok()?;
+                    append(&mut text_buf, field, s);
+                }
+            }
+            Event::Eof => break,
+            _ => {}
+        }
+    }
+
+    if depth != 0 || !saw_root {
+        return None;
+    }
+    Some(page)
+}
+
 fn local(name: &[u8]) -> String {
     String::from_utf8_lossy(name).into_owned()
 }

@@ -476,8 +476,19 @@ impl HttpClient {
         let mut http = utopia_async::hyper::Connector::new();
         http.enforce_http(false);
         http.set_keepalive(Some(Duration::from_secs(60)));
+        // Build TLS with an explicit `ring` provider so binaries that also pull
+        // in `aws-lc-rs` do not depend on a process-wide default provider.
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let tls_config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .expect("ring supports TLS 1.2 and 1.3")
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         let tls = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_webpki_roots()
+            .with_tls_config(tls_config)
             .https_or_http()
             .enable_http1()
             .wrap_connector(http);
