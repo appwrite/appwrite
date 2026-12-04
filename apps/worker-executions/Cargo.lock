@@ -2083,6 +2083,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-lock"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "rustix",
+ "thiserror",
+ "utopia-async",
+ "utopia-php-std",
+]
+
+[[package]]
 name = "utopia-php-std"
 version = "0.1.1"
 dependencies = [
@@ -2134,6 +2146,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
+ "utopia-lock",
  "xxhash-rust",
 ]
 

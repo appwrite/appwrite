@@ -21,13 +21,14 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 tokio = { workspace = true, features = ["macros", "sync"] }
 utopia-dsn.workspace = true
+utopia-lock.workspace = true
 xxhash-rust.workspace = true
 futures-util.workspace = true
 opentelemetry.workspace = true
 
 [dev-dependencies]
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
 
 [package.metadata.utopia]
 category = "transport"
