@@ -165,7 +165,8 @@ pub fn log_unfinished(
 
 /// Each pool's share of a request's `connections`, `database_ms` and `pool_wait_ms`, as
 /// `console{connections:1,database_ms:2,pool_wait_ms:0},database_db_main{...}`, in the order
-/// the request first reached them: one value to a log parser, with no field of its own. A
+/// the request first reached them: one value to a log parser, with no field of its own. A byte of a name
+/// other than a letter, a digit, `_`, `-` or `.` is percent-encoded. A
 /// share in milliseconds is the running total's growth, so the shares add up to the request's
 /// own field.
 struct ByPool<'a>(&'a [utopia_pools::PoolTimings]);
@@ -180,8 +181,12 @@ impl fmt::Display for ByPool<'_> {
             let (database_before, wait_before) = (millis(database), millis(wait));
             database += pool.held().saturating_sub(pool.wait());
             wait += pool.wait();
-            for c in pool.name().chars() {
-                f.write_char(if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' })?;
+            for byte in pool.name().bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+                    f.write_char(char::from(byte))?;
+                } else {
+                    write!(f, "%{byte:02X}")?;
+                }
             }
             write!(
                 f,
@@ -272,8 +277,12 @@ mod tests {
 
     #[test]
     fn a_pool_s_name_stays_one_word() {
-        let pools = [utopia_pools::PoolTimings::new("my db={1},x", 1, Duration::ZERO, Duration::ZERO)];
-        assert_eq!(ByPool(&pools).to_string(), "my_db__1__x{connections:1,database_ms:0,pool_wait_ms:0}");
+        let share = |name| utopia_pools::PoolTimings::new(name, 1, Duration::ZERO, Duration::ZERO);
+        assert_eq!(
+            ByPool(&[share("my db={1},é%")]).to_string(),
+            "my%20db%3D%7B1%7D%2C%C3%A9%25{connections:1,database_ms:0,pool_wait_ms:0}"
+        );
+        assert_ne!(ByPool(&[share("db main")]).to_string(), ByPool(&[share("db_main")]).to_string());
     }
 
     #[utopia_async::test]
