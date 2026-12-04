@@ -133,6 +133,8 @@ const UNKNOWN_COMMIT_ERRORS: [i64; 10] = [50, 91, 189, 262, 9001, 10107, 11600, 
 pub struct Mongo {
     state: State,
     driver: Arc<dyn Driver>,
+    /// The database the client was built for (`$default`).
+    default: String,
     /// The session of the transaction in progress (`$session`).
     session: SyncMutex<Option<Session>>,
     /// `$schemaless`.
@@ -274,10 +276,12 @@ impl Mongo {
     pub async fn with_driver(driver: Arc<dyn Driver>) -> Result<Mongo> {
         driver.connect().await.map_err(from_client)?;
         let state = State::default();
-        state.lock().database = driver.database();
+        let default = driver.database();
+        state.lock().database = default.clone();
         Ok(Mongo {
             state,
             driver,
+            default,
             session: SyncMutex::new(None),
             schemaless: AtomicBool::new(false),
             timeout: AtomicI64::new(0),
@@ -525,11 +529,14 @@ impl Adapter for Mongo {
     }
 
     /// `setDatabase()`: also points the client at it, so operations follow
-    /// it like every other adapter's. An empty name, which PHP's client
-    /// refuses, leaves the client where it was.
+    /// it like every other adapter's. A name the client refuses as empty
+    /// points it back at the database it was built for.
     fn set_database(&self, name: &str) {
         let name = super::filter(name);
-        let _ = self.driver.set_database(&name);
+        let database = if name.is_empty() || name == "0" { &self.default } else { &name };
+        if !database.is_empty() {
+            let _ = self.driver.set_database(database);
+        }
         self.state.lock().database = name;
     }
 
