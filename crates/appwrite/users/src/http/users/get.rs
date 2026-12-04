@@ -8,7 +8,7 @@ use appwrite_core::response::UserModel;
 use appwrite_core::validators::uid;
 
 use crate::READ;
-use crate::base::{self};
+use crate::base;
 
 pub const ROUTE: Route = route!(
     GET "/v1/users/:userId",

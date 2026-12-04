@@ -8,7 +8,7 @@ use appwrite_core::database::filters;
 use appwrite_core::platform::{Context, Route};
 use appwrite_core::validators::uid;
 
-use crate::base::{self};
+use crate::base;
 use crate::{WRITE, audit};
 
 pub const ROUTE: Route = route!(

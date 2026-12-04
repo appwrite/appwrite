@@ -12,7 +12,7 @@ use appwrite_core::platform::{Context, Route};
 use appwrite_core::response::UserListModel;
 
 use crate::READ;
-use crate::base::{self};
+use crate::base;
 
 pub const ROUTE: Route = route!(
     GET "/v1/users",
