@@ -465,7 +465,8 @@ impl Mongo {
     }
 
     /// `handleObjectFilters($query, $filter)`: equality and containment on
-    /// an object attribute, as conditions on its flattened paths.
+    /// an object attribute, as conditions on its flattened paths. Every path
+    /// of one value must match (`$and`, or `$or` when negated).
     fn handle_object_filters(query: &Query, values: &Array, filter: &mut Array) {
         let not = matches!(query.method(), Method::NotContains | Method::NotEqual);
         let mut conditions: Vec<Value> = Vec::new();
@@ -474,27 +475,40 @@ impl Mongo {
                 KeyRef::Str(s) => String::from_utf8_lossy(s).into_owned(),
                 KeyRef::Int(_) => String::new(),
             };
-            let Some((path, leaf)) = flatten(&name, value.clone()).into_iter().next() else { continue };
-            let field =
-                if path.is_empty() { query.attribute().to_owned() } else { format!("{}.{path}", query.attribute()) };
-            match query.method() {
-                Method::Contains | Method::ContainsAny | Method::ContainsAll | Method::NotContains => {
-                    let list = match leaf {
-                        Value::Array(a) => Value::Array(a),
-                        other => Value::Array(Array::from_list(vec![other])),
-                    };
-                    conditions.push(assoc([(field.as_str(), assoc([(if not { "$nin" } else { "$in" }, list)]))]));
+            let mut leaves: Vec<Value> = Vec::new();
+            for (path, leaf) in flatten(&name, value.clone()) {
+                let field = if path.is_empty() {
+                    query.attribute().to_owned()
+                } else {
+                    format!("{}.{path}", query.attribute())
+                };
+                match query.method() {
+                    Method::Contains | Method::ContainsAny | Method::ContainsAll | Method::NotContains => {
+                        let list = match leaf {
+                            Value::Array(a) => Value::Array(a),
+                            other => Value::Array(Array::from_list(vec![other])),
+                        };
+                        leaves.push(assoc([(field.as_str(), assoc([(if not { "$nin" } else { "$in" }, list)]))]));
+                    }
+                    Method::Equal | Method::NotEqual => {
+                        let operator = match (&leaf, not) {
+                            (Value::Array(_), true) => "$nin",
+                            (Value::Array(_), false) => "$in",
+                            (_, true) => "$ne",
+                            (_, false) => "$eq",
+                        };
+                        leaves.push(assoc([(field.as_str(), assoc([(operator, leaf)]))]));
+                    }
+                    _ => {}
                 }
-                Method::Equal | Method::NotEqual => {
-                    let operator = match (&leaf, not) {
-                        (Value::Array(_), true) => "$nin",
-                        (Value::Array(_), false) => "$in",
-                        (_, true) => "$ne",
-                        (_, false) => "$eq",
-                    };
-                    conditions.push(assoc([(field.as_str(), assoc([(operator, leaf)]))]));
+            }
+            match leaves.len() {
+                0 => {}
+                1 => conditions.extend(leaves),
+                // An object matches when every field matches, so a negated one needs only one field to differ.
+                _ => {
+                    conditions.push(assoc([(if not { "$or" } else { "$and" }, Value::Array(Array::from_list(leaves)))]))
                 }
-                _ => {}
             }
         }
         let logical = if not { "$and" } else { "$or" };
@@ -533,12 +547,14 @@ impl Mongo {
         Ok(())
     }
 
-    /// `getAttributeProjection($selections)`: the selected attributes (but
-    /// the internal ones, always selected) and every internal field.
+    /// `getAttributeProjection($collection, $selections)`: the selected
+    /// attributes under their stored names (but the internal ones, always
+    /// selected) and every internal field.
     ///
     /// Fails ([`crate::Kind::TypeError`]) for a selection PHP cannot use as
     /// an array key (`Cannot access offset of type array on array`).
-    pub(crate) fn attribute_projection(selections: &[QValue]) -> Result<Array> {
+    pub(crate) fn attribute_projection(collection: &Collection, selections: &[QValue]) -> Result<Array> {
+        let escaped = Self::escaped_attributes(collection)?;
         let internal: Vec<Value> = crate::database::internal_attributes(true).iter().map(|a| text(&a.key)).collect();
         let mut projection = Array::new();
         for selection in selections {
@@ -552,7 +568,10 @@ impl Mongo {
                 Value::Bool(b) => ArrayKey::Int(i64::from(*b)),
                 Value::Float(f) => ArrayKey::Int(php_std::format::dval_to_lval(*f)),
                 Value::Null => ArrayKey::Str(Str::EMPTY),
-                Value::Str(s) => ArrayKey::normalize(s.clone()),
+                Value::Str(s) => match escaped.iter().find(|(attribute, _)| attribute.as_bytes() == s.as_bytes()) {
+                    Some((_, stored)) => ArrayKey::normalize(Str::from(stored.as_str())),
+                    None => ArrayKey::normalize(s.clone()),
+                },
                 other => {
                     return Err(crate::error::Error::new(
                         crate::error::Kind::TypeError,
@@ -646,13 +665,16 @@ mod tests {
     /// selection that is an array is no array key, a TypeError.
     #[test]
     fn a_selection_that_is_an_array_is_a_type_error() {
+        let collection = Collection::create("books", "", vec![], vec![], None, true, Default::default()).unwrap();
         let mut selection = utopia_query::Array::new();
         selection.set(php_std::ArrayKey::from("s"), QValue::Str("".into()));
-        let error = Mongo::attribute_projection(&[QValue::Array(selection)]).unwrap_err();
+        let error = Mongo::attribute_projection(&collection, &[QValue::Array(selection)]).unwrap_err();
         assert_eq!(
             (error.kind(), error.message()),
             (crate::error::Kind::TypeError, "Cannot access offset of type array on array")
         );
-        assert!(Mongo::attribute_projection(&[QValue::Str("name".into())]).unwrap().get_str("name").is_some());
+        assert!(
+            Mongo::attribute_projection(&collection, &[QValue::Str("name".into())]).unwrap().get_str("name").is_some()
+        );
     }
 }
