@@ -3631,6 +3631,74 @@ final class AccountCustomClientTest extends Scope
         }
     }
 
+    public function testDeleteIdentity(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+        $account = 'identity' . \bin2hex(\random_bytes(8));
+
+        try {
+            $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/oauth2', [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => 'console',
+                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            ], [
+                'provider' => 'mock',
+                'appId' => 'canonical-' . $account,
+                'secret' => '123456',
+                'enabled' => true,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+        } finally {
+            $this->updateMockProvider(true);
+        }
+
+        $headers = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+        ];
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame(1, $response['body']['total']);
+        $this->assertEquals($account, $response['body']['identities'][0]['providerUid']);
+        $identityId = $response['body']['identities'][0]['$id'];
+
+        /**
+         * Test for FAILURE
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ]);
+        $this->assertEquals(401, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/unknown', $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_identity_not_found', $response['body']['type']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, $headers);
+        $this->assertEquals(204, $response['headers']['status-code']);
+        $this->assertEmpty($response['body']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/account/identities', $headers);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame(0, $response['body']['total']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/identities/' . $identityId, $headers);
+        $this->assertEquals(404, $response['headers']['status-code']);
+    }
+
     /**
      * Drive the mock provider from an Appwrite OAuth2 entry route back to the
      * app's success URL. The headers (a session cookie) ride along on every
