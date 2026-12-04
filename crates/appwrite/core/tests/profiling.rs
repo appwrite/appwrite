@@ -1,6 +1,7 @@
 //! The CPU profiler end to end: nothing installed while it is off, and with a URL a pprof
 //! profile with function names arrives at a stub Pyroscope. One test, in a process of its own,
-//! since the `SIGPROF` handler and timer are process-wide.
+//! since the `SIGPROF` handler and timer are process-wide. Where the kernel or a sandbox delivers
+//! no `SIGPROF` (tried first, with a handler of the test's own), the second half is skipped.
 #![cfg(target_os = "linux")]
 
 use std::io::{Read, Write};
@@ -106,6 +107,43 @@ fn messages(mut message: &[u8], field: u64) -> Vec<Vec<u8>> {
     found
 }
 
+static DELIVERED: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn delivered(_signal: libc::c_int) {
+    DELIVERED.store(true, Ordering::Relaxed);
+}
+
+fn set_timer(microseconds: i64) {
+    let tick = libc::timeval { tv_sec: 0, tv_usec: microseconds };
+    let timer = libc::itimerval { it_interval: tick, it_value: tick };
+    assert_eq!(unsafe { libc::setitimer(libc::ITIMER_PROF, &timer, std::ptr::null_mut()) }, 0);
+}
+
+/// Whether a CPU-time timer delivers `SIGPROF` to this process, tried with a handler of the
+/// test's own for up to a second of CPU work. The default disposition and a disarmed timer are
+/// restored.
+fn sigprof_is_delivered() -> bool {
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = delivered as extern "C" fn(libc::c_int) as usize;
+        action.sa_flags = libc::SA_RESTART;
+        assert_eq!(libc::sigaction(libc::SIGPROF, &action, std::ptr::null_mut()), 0);
+    }
+    set_timer(2_000);
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut sum = 0u64;
+    while !DELIVERED.load(Ordering::Relaxed) && Instant::now() < deadline {
+        sum = std::hint::black_box(sum.wrapping_add(1));
+    }
+    set_timer(0);
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        action.sa_sigaction = libc::SIG_DFL;
+        assert_eq!(libc::sigaction(libc::SIGPROF, &action, std::ptr::null_mut()), 0);
+    }
+    DELIVERED.load(Ordering::Relaxed)
+}
+
 /// CPU work under a name the profile must show.
 #[inline(never)]
 fn profiling_test_spin(stop: &AtomicBool) -> u64 {
@@ -126,6 +164,11 @@ async fn a_profile_with_function_names_reaches_pyroscope_and_nothing_runs_while_
     assert_eq!(sigprof_handler(), libc::SIG_DFL, "a SIGPROF handler while profiling is off");
     assert!(!timer_armed(), "a profiling timer while profiling is off");
     assert_eq!(threads(), before, "a thread started while profiling is off");
+
+    if !sigprof_is_delivered() {
+        eprintln!("skipped: no SIGPROF from a CPU-time timer here, so nothing can be sampled");
+        return;
+    }
 
     let (url, requests) = stub_pyroscope();
     let settings = Settings {
@@ -159,14 +202,8 @@ async fn a_profile_with_function_names_reaches_pyroscope_and_nothing_runs_while_
     };
     stop.store(true, Ordering::Relaxed);
     spinner.join().unwrap();
-
-    let Some((line, body)) = received else {
-        // A sandbox that withholds SIGPROF or setitimer delivers no samples, and an interval
-        // without samples is not pushed.
-        assert!(!installed, "the sampler ran for 30 s of CPU work and pushed nothing");
-        eprintln!("skipped: SIGPROF profiling is not available here");
-        return;
-    };
+    assert!(installed, "no SIGPROF handler and timer while profiling is on");
+    let (line, body) = received.expect("30 s of CPU work were sampled and nothing was pushed");
 
     let target = line.strip_prefix("POST ").and_then(|rest| rest.strip_suffix(" HTTP/1.1")).expect(&line);
     let (path, query) = target.split_once('?').expect(target);
