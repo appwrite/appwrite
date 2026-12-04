@@ -1,8 +1,8 @@
 //! The API's metrics and slow-request log (`appwrite_core::telemetry`) end to end: a Users read
 //! records `http.server.request.duration` under its route and status and the size it sent,
 //! leaves no request active, and, past the slow-request threshold, is logged
-//! once with its route, project, status and the pool time it spent. A request no route matches
-//! is recorded without a route.
+//! once with its route, project, status and the pool time it spent, in all and for each pool.
+//! A request no route matches is recorded without a route.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -248,6 +248,10 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     }
     let connections = line.split("connections=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
     assert!(connections.parse::<u64>().unwrap() > 0, "{line}");
+    let by_pool = line.split("pools=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    assert!(by_pool.starts_with("console{connections:"), "{line}");
+    let taken = by_pool.split("{connections:").skip(1).map(|rest| rest.split(',').next().unwrap());
+    assert_eq!(taken.map(|n| n.parse::<u64>().unwrap()).sum::<u64>().to_string(), connections, "{line}");
     assert!(!line.contains(KEY), "{line}");
 
     remove_databases("slow");
