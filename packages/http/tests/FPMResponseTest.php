@@ -6,6 +6,7 @@ namespace Utopia\Http\Tests;
 
 use PHPUnit\Framework\TestCase;
 use Utopia\Http\Adapter\FPM\Response;
+use Utopia\Http\Exception\Disconnected;
 
 final class FPMResponseTest extends TestCase
 {
@@ -112,7 +113,7 @@ final class FPMResponseTest extends TestCase
     public function testFailedFinalChunkDoesNotFinishOrCountPayload(): void
     {
         $response = new FailingWriteResponse();
-        $this->expectException(\RuntimeException::class);
+        $this->expectException(Disconnected::class);
         ob_start();
         try {
             @$response->chunk(\str_repeat('x', 1024), true);
