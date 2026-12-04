@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     name: "createUserJWT",
     sdk: "createJWT",
     scopes: WRITE,
+    dry_run: true,
     action: action
 );
 

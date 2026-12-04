@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     sdk: "updatePasskey",
     scopes: WRITE,
     audit: audit("passkey.update", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

@@ -22,7 +22,8 @@ const fn audit(event: &'static str, resource: &'static str) -> Option<Audit> {
 }
 
 /// A Users route: `METHOD "path"`, then its labels by name. A route without
-/// an `event` or `audit` leaves it out.
+/// an `event` or `audit` leaves it out. `dry_run: true` lets a shadow process
+/// run the route's write as a dry run (`appwrite_core::shadow`).
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -31,6 +32,7 @@ macro_rules! route {
         scopes: $scopes:expr,
         $(event: $event:literal,)?
         $(audit: $audit:expr,)?
+        $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
         $crate::Route {
@@ -44,7 +46,7 @@ macro_rules! route {
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: $crate::GROUPS,
-            labels: $crate::Labels::NONE,
+            labels: route!(@labels $($dry_run)?),
             action: appwrite_core::action!($action),
         }
     };
@@ -52,6 +54,8 @@ macro_rules! route {
     (@event $event:literal) => { Some($event) };
     (@audit) => { None };
     (@audit $audit:expr) => { $audit };
+    (@labels) => { $crate::Labels::NONE };
+    (@labels $dry_run:literal) => { $crate::Labels { dry_run: $dry_run, ..$crate::Labels::NONE } };
 }
 
 mod base;
@@ -70,6 +74,14 @@ impl Module for Users {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
+        for route in Users.routes() {
+            let write = route.method.as_str() != "GET";
+            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+        }
+    }
 
     #[test]
     fn routes_keep_their_order() {

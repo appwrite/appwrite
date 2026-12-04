@@ -21,6 +21,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].targets.[targetId].create",
     audit: audit("target.create", "target/response.$id"),
+    dry_run: true,
     action: action
 );
 

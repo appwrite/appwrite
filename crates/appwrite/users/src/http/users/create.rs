@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     sdk: "create",
     scopes: WRITE,
     audit: audit("user.create", "user/{response.$id}"),
+    dry_run: true,
     action: action
 );
 

@@ -16,6 +16,7 @@ pub const ROUTE: Route = route!(
     sdk: "deletePasskey",
     scopes: WRITE,
     audit: audit("passkey.delete", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

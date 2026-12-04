@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].update.name",
     audit: audit("user.update", "user/{response.$id}"),
+    dry_run: true,
     action: action
 );
 
