@@ -288,11 +288,11 @@ class Client
                 'method' => $method,
                 'path' => $path,
                 'status' => $response['headers']['status-code'] ?? 0,
-                'body' => self::redact($response['body'] ?? null),
+                'body' => self::redact(self::parsed($response['body'] ?? null)),
                 'error' => $error,
                 'dryRun' => [
                     'status' => $dryRun['status'],
-                    'body' => self::redact($dryRun['body']),
+                    'body' => self::redact(self::parsed($dryRun['body'])),
                     'effects' => self::redact($effects),
                     'httpStatus' => $dryRun['httpStatus'],
                     'error' => $dryRun['error'],
@@ -303,6 +303,20 @@ class Client
         } catch (\Throwable) {
             // The recording is best effort: the test goes on.
         }
+    }
+
+    /**
+     * A body as it is recorded: one the caller asked for undecoded is decoded when it is JSON, so its secrets are found by their keys,
+     * and any other text is replaced by `<text:N>`, N being its length, as nothing says what it holds.
+     */
+    private static function parsed(mixed $body): mixed
+    {
+        if (!\is_string($body) || $body === '') {
+            return $body;
+        }
+        $decoded = \json_decode($body, true);
+
+        return \is_array($decoded) ? $decoded : '<text:' . \strlen($body) . '>';
     }
 
     /**
