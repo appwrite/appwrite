@@ -1855,7 +1855,9 @@ final class VCSGiteaConsoleClientTest extends Scope
         $this->assertEquals(301, $callback['headers']['status-code'], \json_encode($callback['body']));
         $location = (string) ($callback['headers']['location'] ?? '');
         $this->assertStringStartsWith($this->settingsUrl($projectId), $location);
-        $this->assertStringContainsString('no+longer+a+member', $location);
+        // Refused either by the project read, which the previous owner's roles no longer pass, or, when the
+        // callback loaded the project before the claim committed, by the locked membership check before the write
+        $this->assertStringContainsString('error=', $location);
 
         $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $this->getTenantHeaders($claimer, $projectId));
         $this->assertEquals(200, $installations['headers']['status-code']);
