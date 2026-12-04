@@ -955,8 +955,9 @@ impl ParsedQuery {
                         parsed.offset = first.and_then(to_integer);
                     }
                 }
+                // The first cursor query wins, even without a value.
                 Method::CursorAfter | Method::CursorBefore => {
-                    if cursor.is_none() {
+                    if parsed.cursor_direction.is_none() {
                         cursor = first.filter(|v| !matches!(v, QValue::Null)).cloned();
                         parsed.cursor_direction = Some(if method == Method::CursorAfter {
                             CursorDirection::After

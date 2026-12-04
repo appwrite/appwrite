@@ -214,12 +214,34 @@ fn list(json: bool, values: &Array) -> PhpResult<Zval> {
     Ok(out)
 }
 
+/// Whether a query's values name columns (selections, groups, `exists()` attributes): a SQL
+/// dialect reads them as text, so they are widened going in and narrowed coming out, as the
+/// query's attribute is.
+fn names_columns(method: Method) -> bool {
+    matches!(method, Method::Select | Method::GroupBy | Method::Exists | Method::NotExists)
+}
+
+/// `values` with each string rewritten by `rewrite`.
+fn rewritten(values: &Array, rewrite: &impl Fn(&[u8]) -> Vec<u8>) -> Array {
+    values.map_values(|_, value| match value {
+        Value::Str(text) => Value::Str(Str::from(rewrite(text.as_bytes()))),
+        other => other.clone(),
+    })
+}
+
 /// The crate's query as a PHP `Query`, for an override that is handed one.
 fn query_object(json: bool, found: &Query) -> PhpResult<Zval> {
+    let narrowed;
+    let values = if !json && names_columns(found.method()) {
+        narrowed = rewritten(found.values(), &|text| narrow(&String::from_utf8_lossy(text)).into_owned());
+        &narrowed
+    } else {
+        found.values()
+    };
     let mut arguments = [
         string(found.method().as_str().as_bytes()),
         string(&bytes(json, found.attribute())),
-        list(json, found.values())?,
+        list(json, values)?,
         string(&bytes(json, found.alias())),
     ];
     let query = construct(class(QUERY)?, &mut arguments)?;
@@ -693,7 +715,10 @@ impl<D: Dialect + Text> State<D> {
     fn query(&self, zval: &Zval) -> PhpResult<Query> {
         let (method, attribute, values, alias, attribute_type, on_array) = parts(zval)
             .ok_or_else(|| PhpException::new(format!("A query must be of type {QUERY}"), 0, ce::type_error()))?;
-        let values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
+        let mut values = values.array().map(|values| self.array(values)).transpose()?.unwrap_or_default();
+        if !D::JSON && names_columns(method) {
+            values = rewritten(&values, &|text| wide(text).into_owned().into_bytes());
+        }
         let mut query = Query::new(method, self.text(attribute), values, self.text(alias));
         query.set_attribute_type(self.text(attribute_type));
         query.set_on_array(on_array);
