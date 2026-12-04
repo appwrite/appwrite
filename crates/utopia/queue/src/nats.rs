@@ -4,15 +4,24 @@ use std::time::{Duration, Instant};
 
 use async_nats::HeaderMap;
 use async_nats::jetstream::consumer::PullConsumer;
-use async_nats::jetstream::context::PublishErrorKind;
+use async_nats::jetstream::context::{GetStreamError, GetStreamErrorKind, KeyValueError, PublishErrorKind};
+use async_nats::jetstream::kv;
 use async_nats::jetstream::message::{AckKind, PublishMessage};
-use async_nats::jetstream::{self, Context};
+use async_nats::jetstream::stream::StorageType;
+use async_nats::jetstream::{self, Context, ErrorCode};
 use bytes::Bytes;
 use futures_util::StreamExt;
+use tokio::sync::Mutex;
 use utopia_dsn::Dsn;
 
+use crate::adaptive::{HINT_IO_TIMEOUT, HINT_PUT_RETRY_BACKOFF, HINT_TTL, Hint};
 use crate::consume::WAIT;
 use crate::{Delivery, Envelope, Error, Provision, Pull, Receipt, Result, Worker};
+
+/// Prefix for the JetStream KV bucket holding ephemeral adaptive warm-start hints, scoped by
+/// replication factor (`utopia_queue_adaptive_r{replicas}`) so queues with different replica
+/// counts do not collide on bucket configuration.
+const HINT_BUCKET_PREFIX: &str = "utopia_queue_adaptive_r";
 
 /// The durable consumer every worker on a queue shares (`Broker\Nats::CONSUMER_WORK`).
 pub(crate) const CONSUMER: &str = "worker";
@@ -30,10 +39,22 @@ pub(crate) fn nats(error: impl Into<async_nats::Error>) -> Error {
     Error::Nats(error.into())
 }
 
+/// Cached JetStream KV handle for adaptive hints, backing off after permission/storage errors so
+/// a misconfigured or least-privilege account does not hammer JetStream every 10 s.
+enum HintStore {
+    Uninit,
+    Ready(Box<kv::Store>),
+    RetryAfter(Instant),
+}
+
 pub(crate) struct Nats {
     js: Context,
     consumer: PullConsumer,
     dead_subject: String,
+    hint_bucket: String,
+    hint_key: String,
+    replicas: usize,
+    hint_store: Mutex<HintStore>,
     /// The delivery a rejection dead-letters on (`Broker\Nats`'s `maxDeliver`).
     max_deliver: u64,
     /// The extra delivery a message reaches only when every attempt before it died
@@ -55,8 +76,13 @@ impl Nats {
 
     pub(crate) async fn join(js: Context, queue: &str, provision: &Provision) -> Result<Self> {
         let consumer = Worker::provision(&js, queue, provision).await?;
+        let key = token(queue).to_lowercase();
         Ok(Self {
-            dead_subject: format!("q.{}.dead", token(queue).to_lowercase()),
+            dead_subject: format!("q.{key}.dead"),
+            hint_bucket: format!("{HINT_BUCKET_PREFIX}{}", provision.replicas),
+            hint_key: key,
+            replicas: provision.replicas,
+            hint_store: Mutex::new(HintStore::Uninit),
             js,
             consumer,
             max_deliver: provision.max_deliver,
@@ -89,17 +115,17 @@ impl Nats {
     }
 
     /// One pull request held open on the server for `room` messages, handing them over as they
-    /// arrive, as NATS's Go `Consume` pulls.
+    /// arrive, as NATS's Go `Consume` pulls. Parked (unreadable/spare) messages yield `Ok(None)`
+    /// so `consume` still counts them against the pull's requested batch size.
     pub(crate) async fn pull(&self, room: usize) -> Result<Pull<'_>> {
         let batch = self.consumer.batch().max_messages(room).expires(WAIT).messages().await.map_err(nats)?;
         Ok(batch
             .then(move |message| async move {
                 match message {
-                    Ok(message) => self.accept(message).await.transpose(),
-                    Err(error) => Some(Err(nats(error))),
+                    Ok(message) => self.accept(message).await,
+                    Err(error) => Err(nats(error)),
                 }
             })
-            .filter_map(std::future::ready)
             .boxed())
     }
 
@@ -151,6 +177,82 @@ impl Nats {
 
     pub(crate) async fn extend(&self, message: &jetstream::Message) -> Result<()> {
         message.ack_with(AckKind::Progress).await.map_err(nats)
+    }
+
+    async fn hint_store(&self, create: bool) -> Option<kv::Store> {
+        let mut guard = self.hint_store.lock().await;
+        match &*guard {
+            HintStore::Ready(store) => return Some((**store).clone()),
+            HintStore::RetryAfter(until) if Instant::now() < *until => return None,
+            HintStore::Uninit | HintStore::RetryAfter(_) => {}
+        }
+        // Enforce `HINT_IO_TIMEOUT` inside the lock so silent RBAC permission drops or slow
+        // JetStream responses record `RetryAfter` rather than cancelling before backoff is stored.
+        let looked_up = tokio::time::timeout(HINT_IO_TIMEOUT, self.js.get_key_value(&self.hint_bucket)).await;
+        match looked_up {
+            Ok(Ok(store)) => {
+                *guard = HintStore::Ready(Box::new(store.clone()));
+                Some(store)
+            }
+            Ok(Err(error)) if create && is_stream_not_found(&error) => {
+                let config = kv::Config {
+                    bucket: self.hint_bucket.clone(),
+                    history: 1,
+                    max_age: HINT_TTL,
+                    // Match `provision.rs`: file storage works on file-only JetStream accounts.
+                    storage: StorageType::File,
+                    num_replicas: self.replicas,
+                    ..Default::default()
+                };
+                match tokio::time::timeout(HINT_IO_TIMEOUT, self.js.create_key_value(config)).await {
+                    Ok(Ok(store)) => {
+                        *guard = HintStore::Ready(Box::new(store.clone()));
+                        Some(store)
+                    }
+                    _ => match tokio::time::timeout(HINT_IO_TIMEOUT, self.js.get_key_value(&self.hint_bucket)).await {
+                        Ok(Ok(store)) => {
+                            *guard = HintStore::Ready(Box::new(store.clone()));
+                            Some(store)
+                        }
+                        _ => {
+                            *guard = HintStore::RetryAfter(Instant::now() + HINT_TTL);
+                            None
+                        }
+                    },
+                }
+            }
+            Ok(Err(error)) if is_stream_not_found(&error) => None,
+            Ok(Err(_)) | Err(_) => {
+                *guard = HintStore::RetryAfter(Instant::now() + HINT_TTL);
+                None
+            }
+        }
+    }
+
+    /// Best-effort read of the queue's adaptive warm-start hint from JetStream KV.
+    pub(crate) async fn load_hint(&self) -> Option<Hint> {
+        let store = self.hint_store(false).await?;
+        let bytes = tokio::time::timeout(HINT_IO_TIMEOUT, store.get(&self.hint_key)).await.ok()?.ok()??;
+        serde_json::from_slice::<Hint>(&bytes).ok().filter(Hint::is_valid)
+    }
+
+    /// Best-effort write of the queue's adaptive warm-start hint to JetStream KV (creating the
+    /// shared ephemeral bucket lazily on first write).
+    pub(crate) async fn save_hint(&self, hint: Hint) {
+        let Ok(payload) = serde_json::to_vec(&hint) else {
+            return;
+        };
+        let Some(store) = self.hint_store(true).await else {
+            return;
+        };
+        if !matches!(
+            tokio::time::timeout(HINT_IO_TIMEOUT, store.put(&self.hint_key, Bytes::from(payload))).await,
+            Ok(Ok(_))
+        ) {
+            // Short backoff after a transient `put()` failure (e.g. brief JetStream leader
+            // election) without blacking out hints for the full 5-minute TTL.
+            *self.hint_store.lock().await = HintStore::RetryAfter(Instant::now() + HINT_PUT_RETRY_BACKOFF);
+        }
     }
 
     /// `Broker\Nats::park()`: the bytes as they arrived, on the shared dead subject.
@@ -206,6 +308,12 @@ pub(crate) fn options(dsn: &Dsn) -> (async_nats::ConnectOptions, String) {
 /// Which delivery this is, counting from 1.
 fn delivered(message: &jetstream::Message) -> Result<u64> {
     Ok(message.info().map_err(nats)?.delivered.max(1).unsigned_abs())
+}
+
+fn is_stream_not_found(error: &KeyValueError) -> bool {
+    std::error::Error::source(error).and_then(|source| source.downcast_ref::<GetStreamError>()).is_some_and(
+        |err| matches!(err.kind(), GetStreamErrorKind::JetStream(js) if js.error_code() == ErrorCode::STREAM_NOT_FOUND),
+    )
 }
 
 /// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
