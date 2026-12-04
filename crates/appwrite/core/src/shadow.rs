@@ -408,10 +408,20 @@ impl DryRun {
 /// fields of a key apart and one version per key, replaced by every write and dropped by every
 /// purge, as the Redis adapters do, so the database's versioned document cache works over it
 /// as it does live.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Scratch {
+    /// Which dry run of the process this is: its versions are no other's, so what the process
+    /// keeps by version (a project, for 30 seconds) is never taken from an earlier dry run.
+    run: u64,
     keys: Mutex<HashMap<String, Held>>,
     versions: AtomicU64,
+}
+
+impl Default for Scratch {
+    fn default() -> Self {
+        static RUNS: AtomicU64 = AtomicU64::new(0);
+        Self { run: RUNS.fetch_add(1, Ordering::Relaxed) + 1, keys: Mutex::default(), versions: AtomicU64::new(0) }
+    }
 }
 
 /// One key of a [`Scratch`]: its version, once one was asked for or written, and its fields
@@ -424,7 +434,7 @@ struct Held {
 
 impl Scratch {
     fn fresh(&self) -> String {
-        format!("dry-run-{}", self.versions.fetch_add(1, Ordering::Relaxed) + 1)
+        format!("dry-run-{}-{}", self.run, self.versions.fetch_add(1, Ordering::Relaxed) + 1)
     }
 
     fn now() -> i64 {
@@ -939,6 +949,16 @@ mod tests {
     /// Inside a dry run the cache is the dry run's own: what PHP cached is not read, saves and
     /// purges are recorded and stay there; outside it, and in a task the dry run spawned, a
     /// purge is refused and counted as before.
+    #[utopia_async::test]
+    async fn two_dry_runs_never_share_a_version() {
+        let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
+        let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing, Arc::new(Shadow::default())))));
+        let first = DryRun::current(false).scope(cache.lease("k")).await.unwrap();
+        let second = DryRun::current(false).scope(cache.lease("k")).await.unwrap();
+        assert!(!first.is_empty());
+        assert_ne!(first, second, "a copy kept under the first dry run's version would be current in the second");
+    }
+
     #[utopia_async::test]
     async fn a_dry_run_has_its_own_cache_and_a_task_outside_it_is_refused() {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
