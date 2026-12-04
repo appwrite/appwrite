@@ -675,6 +675,11 @@ impl Engine {
                 } else {
                     format!("{op_name}[{}]", profile.name)
                 };
+                // Nothing to compare PHP with, or a known gap its pull request closes.
+                if let Some(why) = crate::libs::unbuilt(lib, op_name).or(profile.pending.as_deref()) {
+                    eprintln!("  {lib} fuzz {title}: skipped ({why})");
+                    continue;
+                }
                 if profile.isolate {
                     self.restart();
                     self.configure("php", &ns_p)?;

@@ -12,8 +12,8 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 7,
     "author": "aditya-oberai",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-reviews/cover.avif",
     "hasCover": true
   },

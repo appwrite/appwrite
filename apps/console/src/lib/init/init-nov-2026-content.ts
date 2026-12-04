@@ -302,8 +302,8 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         id: 'init5-day5-announce',
         typeLabel: 'Blog',
         title: 'Introducing Appwrite Reviews',
-        href: '/init',
-        actionLabel: 'Coming soon',
+        href: '/blog/post/introducing-appwrite-reviews',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day5-product',
@@ -311,6 +311,13 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
         title: 'Appwrite Reviews',
         href: '/products/reviews',
         actionLabel: 'View product',
+      },
+      {
+        id: 'init5-day5-docs',
+        typeLabel: 'Docs',
+        title: 'Appwrite Reviews documentation',
+        href: '/docs/products/reviews',
+        actionLabel: 'Visit docs',
       },
       {
         id: 'init5-day5-recap',
