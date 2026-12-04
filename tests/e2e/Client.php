@@ -149,7 +149,7 @@ class Client
 
         $test = '';
         foreach (\debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
-            if (\str_starts_with($frame['function'] ?? '', 'test') && isset($frame['class'])) {
+            if (\str_starts_with($frame['function'], 'test') && isset($frame['class'])) {
                 $test = (isset($frame['object']) ? $frame['object']::class : $frame['class']) . '::' . $frame['function'];
             }
         }
