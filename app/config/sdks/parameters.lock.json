@@ -94,8 +94,9 @@
             "phrase"
         ],
         "account.createSession": [
+            "secret",
             "userId",
-            "secret"
+            "tokenId"
         ],
         "account.createVerification": [
             "url"
@@ -231,9 +232,10 @@
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
             "secret",
-            "password"
+            "password",
+            "userId",
+            "tokenId"
         ],
         "account.updateSession": [
             "sessionId"
@@ -1114,8 +1116,9 @@
             "phrase"
         ],
         "account.createSession": [
+            "secret",
             "userId",
-            "secret"
+            "tokenId"
         ],
         "account.createVerification": [
             "url"
@@ -1248,9 +1251,10 @@
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
             "secret",
-            "password"
+            "password",
+            "userId",
+            "tokenId"
         ],
         "account.updateSession": [
             "sessionId"
@@ -5713,8 +5717,9 @@
             "phrase"
         ],
         "account.createSession": [
+            "secret",
             "userId",
-            "secret"
+            "tokenId"
         ],
         "account.createVerification": [
             "url"
@@ -5841,9 +5846,10 @@
             "password"
         ],
         "account.updateRecoveryOTP": [
-            "userId",
             "secret",
-            "password"
+            "password",
+            "userId",
+            "tokenId"
         ],
         "account.updateSession": [
             "sessionId"

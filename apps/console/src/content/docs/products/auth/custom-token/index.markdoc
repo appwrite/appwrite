@@ -183,7 +183,7 @@ If you are integrating with external authentication providers or implementing yo
 
 If you are implementing token-based authentication flow, share the token secret with user over any channel of your choice instead of directly giving it to him in the response.
 
-If the client doesn't know the user's ID during authentication, we recommend to directly return user ID to the client as part of this step. If necessary, you can check if the user with an user ID exists first, and create a new user if needed.
+Return the token's `$id` to the client with the secret: the client passes it as `tokenId` to create the session. If necessary, you can check if the user with an user ID exists first, and create a new user if needed.
 
 # Login {% #login %}
 
@@ -201,7 +201,7 @@ const client = new Client()
 const account = new Account(client);
 
 const session = await account.createSession({
-    userId: '<USER_ID>',
+    tokenId: '<TOKEN_ID>',
     secret: '<SECRET>'
 });
 ```
@@ -216,7 +216,7 @@ final client = Client()
 final account = Account(client);
 
 final session = await account.createSession(
-    userId: '<USER_ID>',
+    tokenId: '<TOKEN_ID>',
     secret: '<SECRET>'
 );
 ```
@@ -230,8 +230,8 @@ let client = Client()
 let account = Account(client);
 
 let session = try await account.createSession(
-    userId: "<USER_ID>",
-    secret: "<SECRET>"
+    secret: "<SECRET>",
+    tokenId: "<TOKEN_ID>"
 );
 ```
 
@@ -246,14 +246,14 @@ val client = Client(context)
 val account = Account(client);
 
 val session = account.createSession(
-    userId = "<USER_ID>",
+    tokenId = "<TOKEN_ID>",
     secret = "<SECRET>"
 );
 ```
 
 ```graphql
 mutation {
-    accountcreateSession(userId: "<USER_ID>", secret: "<SECRET>") {
+    accountCreateSession(tokenId: "<TOKEN_ID>", secret: "<SECRET>") {
         _id
         userId
         provider

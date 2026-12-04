@@ -100,7 +100,28 @@ final readonly class Limit
      */
     public function key(array $values): string
     {
-        return \implode(',', \array_map(fn (string $part): string => $part . ':' . ($values[$part] ?? ''), $this->by));
+        return \implode(',', \array_map(fn (string $part): string => $part . ':' . $this->value($part, $values), $this->by));
+    }
+
+    /**
+     * A part naming several params, `param.a|b`, is kept per whichever of them the request carries, so a value
+     * counts once under either name.
+     *
+     * @param array<string, string> $values
+     */
+    private function value(string $part, array $values): string
+    {
+        if (! \str_starts_with($part, 'param.')) {
+            return $values[$part] ?? '';
+        }
+
+        foreach (\explode('|', \substr($part, \strlen('param.'))) as $name) {
+            if (($values['param.' . $name] ?? '') !== '') {
+                return $values['param.' . $name];
+            }
+        }
+
+        return '';
     }
 
     /**

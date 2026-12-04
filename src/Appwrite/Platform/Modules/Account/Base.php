@@ -111,7 +111,7 @@ abstract class Base extends Action
         return [$owner, false];
     }
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes, string $tokenId = ''): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
@@ -130,15 +130,19 @@ abstract class Base extends Action
             // Not a JWT — use secret as-is (non-OAuth flows)
         }
 
-        /** @var User $userFromRequest */
-        $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
+        if ($tokenId !== '') {
+            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($tokenId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+        } else {
+            /** @var User $userFromRequest */
+            $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
 
-        $verifiedToken = $userFromRequest->isEmpty() ? false : ($userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode));
+            $verifiedToken = $userFromRequest->isEmpty() ? false : ($userFromRequest->tokenVerify(null, $secret, $proofForToken)
+                ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode));
 
-        // Email and phone tokens are filed under the userId their caller chose, which may not be the account's ID
-        if (!$verifiedToken) {
-            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+            // Clients that predate tokenId send the userId a token creation method returned, which is the token's ID
+            if (!$verifiedToken) {
+                [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+            }
         }
 
         if (!$verifiedToken) {
