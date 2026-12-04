@@ -128,7 +128,7 @@ class Client
         } catch (\Throwable $error) {
             $responseHeaders['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $this->record($ch, $method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
-            $this->recordDryRun($dryRun, $method, $path, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
+            $this->recordDryRun($dryRun, $method, $path, ['headers' => $responseHeaders, 'body' => $responseBody], $error::class);
             throw $error;
         }
         $this->record($ch, $method, $path, $headers, $params, $response);
@@ -246,7 +246,7 @@ class Client
                 $result['error'] = 'not a dry run';
             }
         } catch (\Throwable $error) {
-            $result['error'] = $error->getMessage();
+            $result['error'] = $error::class;
         }
 
         return $result;
@@ -320,10 +320,30 @@ class Client
     }
 
     /**
-     * Keys whose values are secrets wherever they appear: passwords and their hashes, salts and history, session, token and key secrets,
+     * Parts of a key, in lower case, whose values are secrets wherever they appear: passwords and their hashes, salts and history, session, token and key secrets,
      * JWTs, recovery codes, OAuth2 tokens and credentials.
      */
-    private const SECRETS = '/password|secret|jwt|recoverycodes|accesstoken|refreshtoken|salt|signerkey|signaturekey|httppass|apikey|authkey|credentials|cookie|x-appwrite-key|^code$|^otp$/i';
+    private const SECRETS = ['password', 'secret', 'jwt', 'recoverycodes', 'accesstoken', 'refreshtoken', 'salt', 'signerkey', 'signaturekey', 'httppass', 'apikey', 'authkey', 'credentials', 'cookie', 'x-appwrite-key'];
+
+    /**
+     * Keys that are secrets only under exactly this name.
+     */
+    private const SECRETS_EXACT = ['code', 'otp'];
+
+    private static function secret(string $key): bool
+    {
+        $key = \strtolower($key);
+        if (\in_array($key, self::SECRETS_EXACT, true)) {
+            return true;
+        }
+        foreach (self::SECRETS as $part) {
+            if (\str_contains($key, $part)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /**
      * `$value` with every secret string replaced by `<redacted:N>`, N being its length: enough to tell that two answers both carry one
@@ -334,7 +354,7 @@ class Client
         if (\is_array($value)) {
             $redacted = [];
             foreach ($value as $key => $item) {
-                $redacted[$key] = self::redact($item, $secret || (\is_string($key) && \preg_match(self::SECRETS, $key) === 1));
+                $redacted[$key] = self::redact($item, $secret || (\is_string($key) && self::secret($key)));
             }
 
             return $redacted;
@@ -387,7 +407,7 @@ class Client
             } catch (\Throwable $error) {
                 $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $this->record($ch, $method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
-                $this->recordDryRun($dryRuns[$index], $method, $path, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
+                $this->recordDryRun($dryRuns[$index], $method, $path, ['headers' => $responseHeaders[$index], 'body' => $body], $error::class);
                 $failure ??= $error;
                 continue;
             }
