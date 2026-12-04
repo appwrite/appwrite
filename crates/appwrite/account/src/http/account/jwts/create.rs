@@ -1,4 +1,4 @@
-//! JWTs that stand for the caller's session.
+//! `POST /v1/account/jwts`: `Modules/Account/Http/Account/JWTs/Create.php`.
 
 use serde_json::{Map, Value, json};
 use utopia_http::Response;
@@ -6,14 +6,33 @@ use utopia_validators::object::Range;
 
 use appwrite_core::auth::{self, jwt};
 use appwrite_core::database::Project;
-use appwrite_core::platform::{Context, Mode};
+use appwrite_core::platform::{Authentication, Context, Impersonation, Labels, Mode, Route};
 use appwrite_core::response::JwtModel;
 use appwrite_core::{Error, ErrorType, Result};
+
+use crate::{ACCOUNT, GROUPS_AUTH, JWT_LIMITS};
+
+// An impersonator gets a JWT of their own session.
+pub const ROUTE: Route = route!(
+    POST "/v1/account/jwts",
+    aliases: &["/v1/account/jwt"],
+    name: "createJWT",
+    sdk: "createJWT",
+    scopes: ACCOUNT,
+    groups: GROUPS_AUTH,
+    labels: Labels {
+        abuse: JWT_LIMITS,
+        authentication: Some(Authentication::Jwt),
+        impersonation: Some(Impersonation::Allow),
+        ..Labels::NONE
+    },
+    action: action
+);
 
 /// `POST /v1/account/jwts`: a JWT for the session whose secret the request
 /// carries. A JWT cannot mint the next one, and the session a JWT names is
 /// not proof of holding it. An impersonator gets a JWT of their own session.
-pub async fn create(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut Context) -> Result<Response> {
     let duration = context.optional("duration", json!(900), &Range::new(0, 3600))?;
     let duration = Range::value(&duration).unwrap_or(900);
     if !context.request.header_or_empty("x-appwrite-jwt").is_empty() {

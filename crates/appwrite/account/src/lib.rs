@@ -10,10 +10,7 @@
 //!
 //! The routes that sign in, send a message or write a cookie stay on PHP.
 
-mod http;
-
-use appwrite_core::action;
-use appwrite_core::platform::{Audit, Authentication, Group, Impersonation, Labels, Limit, Module, Part, Route};
+use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
 
 /// The Account module.
@@ -50,22 +47,34 @@ macro_rules! route {
         $(labels: $labels:expr,)?
         action: $action:path
     ) => {
-        Route {
-            method: Method::$method,
+        $crate::Route {
+            method: $crate::Method::$method,
             path: $path,
-            aliases: None::<&[&str]> $(.or(Some($aliases)))?.unwrap_or(&[]),
+            aliases: route!(@aliases $($aliases)?),
             name: $name,
             namespace: "account",
             sdk_method: $sdk,
             scopes: $scopes,
-            event: None $(.or(Some($event)))?,
-            audit: None $(.or($audit))?,
-            groups: None $(.or(Some($groups)))?.unwrap_or(GROUPS),
-            labels: None $(.or(Some($labels)))?.unwrap_or(Labels::NONE),
-            action: action!($action),
+            event: route!(@event $($event)?),
+            audit: route!(@audit $($audit)?),
+            groups: route!(@groups $($groups)?),
+            labels: route!(@labels $($labels)?),
+            action: appwrite_core::action!($action),
         }
     };
+    (@aliases) => { &[] };
+    (@aliases $aliases:expr) => { $aliases };
+    (@event) => { None };
+    (@event $event:literal) => { Some($event) };
+    (@audit) => { None };
+    (@audit $audit:expr) => { $audit };
+    (@groups) => { $crate::GROUPS };
+    (@groups $groups:expr) => { $groups };
+    (@labels) => { $crate::Labels::NONE };
+    (@labels $labels:expr) => { $labels };
 }
+
+mod http;
 
 impl Module for Account {
     fn name(&self) -> &'static str {
@@ -73,193 +82,6 @@ impl Module for Account {
     }
 
     fn routes(&self) -> Vec<Route> {
-        use http::*;
-        vec![
-            // Account
-            route!(
-                GET "/v1/account",
-                name: "get",
-                sdk: "get",
-                scopes: ACCOUNT,
-                action: account::get
-            ),
-            route!(
-                GET "/v1/account/prefs",
-                name: "getPrefs",
-                sdk: "getPrefs",
-                scopes: ACCOUNT,
-                action: account::prefs
-            ),
-            route!(
-                PATCH "/v1/account/name",
-                name: "updateName",
-                sdk: "updateName",
-                scopes: ACCOUNT,
-                event: "users.[userId].update.name",
-                audit: audit("user.update", "user/{response.$id}"),
-                action: account::update_name
-            ),
-            route!(
-                PATCH "/v1/account/prefs",
-                name: "updatePrefs",
-                sdk: "updatePrefs",
-                scopes: ACCOUNT,
-                event: "users.[userId].update.prefs",
-                audit: audit("user.update", "user/{response.$id}"),
-                action: account::update_prefs
-            ),
-            // Sessions
-            route!(
-                GET "/v1/account/sessions",
-                name: "listSessions",
-                sdk: "listSessions",
-                scopes: ACCOUNT,
-                action: sessions::list
-            ),
-            route!(
-                GET "/v1/account/sessions/:sessionId",
-                name: "getSession",
-                sdk: "getSession",
-                scopes: ACCOUNT,
-                action: sessions::get
-            ),
-            // An impersonator gets a JWT of their own session.
-            route!(
-                POST "/v1/account/jwts",
-                aliases: &["/v1/account/jwt"],
-                name: "createJWT",
-                sdk: "createJWT",
-                scopes: ACCOUNT,
-                groups: GROUPS_AUTH,
-                labels: Labels {
-                    abuse: JWT_LIMITS,
-                    authentication: Some(Authentication::Jwt),
-                    impersonation: Some(Impersonation::Allow),
-                    ..Labels::NONE
-                },
-                action: jwts::create
-            ),
-            // Identities and memberships
-            route!(
-                GET "/v1/account/identities",
-                name: "listIdentities",
-                sdk: "listIdentities",
-                scopes: ACCOUNT,
-                action: identities::list
-            ),
-            route!(
-                DELETE "/v1/account/identities/:identityId",
-                name: "deleteIdentity",
-                sdk: "deleteIdentity",
-                scopes: ACCOUNT,
-                event: "users.[userId].identities.[identityId].delete",
-                audit: audit("identity.delete", "identity/{request.$identityId}"),
-                action: identities::delete
-            ),
-            route!(
-                GET "/v1/account/memberships",
-                name: "listMemberships",
-                sdk: "listMemberships",
-                scopes: ACCOUNT,
-                action: memberships::list
-            ),
-            // MFA
-            route!(
-                PATCH "/v1/account/mfa",
-                name: "updateMFA",
-                sdk: "updateMFA",
-                scopes: ACCOUNT,
-                event: "users.[userId].update.mfa",
-                audit: audit("user.update", "user/{response.$id}"),
-                action: mfa::update
-            ),
-            route!(
-                GET "/v1/account/mfa/factors",
-                name: "listMFAFactors",
-                sdk: "listMfaFactors",
-                scopes: ACCOUNT,
-                groups: GROUPS_MFA,
-                action: mfa::factors
-            ),
-            route!(
-                GET "/v1/account/mfa/recovery-codes",
-                name: "getMFARecoveryCodes",
-                sdk: "getMfaRecoveryCodes",
-                scopes: ACCOUNT,
-                groups: GROUPS_MFA_PROTECTED,
-                labels: Labels { impersonation: Some(Impersonation::Deny), ..Labels::NONE },
-                action: mfa::recovery_codes
-            ),
-            route!(
-                POST "/v1/account/mfa/recovery-codes",
-                name: "createMFARecoveryCodes",
-                sdk: "createMfaRecoveryCodes",
-                scopes: ACCOUNT,
-                event: "users.[userId].update.mfa",
-                audit: audit("user.update", "user/{response.$id}"),
-                action: mfa::create_recovery_codes
-            ),
-            route!(
-                PATCH "/v1/account/mfa/recovery-codes",
-                name: "updateMFARecoveryCodes",
-                sdk: "updateMfaRecoveryCodes",
-                scopes: ACCOUNT,
-                event: "users.[userId].update.mfa",
-                audit: audit("user.update", "user/{response.$id}"),
-                groups: GROUPS_MFA_PROTECTED,
-                action: mfa::update_recovery_codes
-            ),
-            route!(
-                DELETE "/v1/account/mfa/authenticators/:type",
-                name: "deleteMFAAuthenticator",
-                sdk: "deleteMfaAuthenticator",
-                scopes: ACCOUNT,
-                event: "users.[userId].delete.mfa",
-                audit: audit("user.update", "user/{user.$id}"),
-                groups: GROUPS_MFA_PROTECTED,
-                action: mfa::delete_authenticator
-            ),
-            // Passkeys
-            route!(
-                GET "/v1/account/passkeys",
-                name: "listPasskeys",
-                sdk: "listPasskeys",
-                scopes: ACCOUNT,
-                action: passkeys::list
-            ),
-            route!(
-                GET "/v1/account/passkeys/:passkeyId",
-                name: "getPasskey",
-                sdk: "getPasskey",
-                scopes: ACCOUNT,
-                action: passkeys::get
-            ),
-            route!(
-                PATCH "/v1/account/passkeys/:passkeyId",
-                name: "updatePasskey",
-                sdk: "updatePasskey",
-                scopes: ACCOUNT,
-                audit: audit("passkey.update", "user/{user.$id}"),
-                action: passkeys::update
-            ),
-            route!(
-                DELETE "/v1/account/passkeys/:passkeyId",
-                name: "deletePasskey",
-                sdk: "deletePasskey",
-                scopes: ACCOUNT,
-                audit: audit("passkey.delete", "user/{user.$id}"),
-                groups: GROUPS_RECENT_SESSION,
-                action: passkeys::delete
-            ),
-            // Devices. Guests read their device too: `sessions.write` is the
-            // one scope of this service their role holds.
-            route!(
-                GET "/v1/account/devices/:deviceId",
-                name: "getDevice",
-                sdk: "getDevice",
-                scopes: &["sessions.write"],
-                action: devices::get
-            ),
-        ]
+        http::ROUTES.to_vec()
     }
 }

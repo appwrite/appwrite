@@ -1,4 +1,4 @@
-//! The team memberships of the account.
+//! `GET /v1/account/memberships`: `Modules/Account/Http/Account/Memberships/XList.php`.
 
 use utopia_database::{PermissionType, Query};
 use utopia_http::Response;
@@ -7,12 +7,22 @@ use appwrite_core::database::cursor::{cursor_id, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, Membership};
 use appwrite_core::database::memberships::team_names;
 use appwrite_core::database::{LIMIT_COUNT, collections};
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{Context, Route};
 use appwrite_core::response::{MembershipListModel, MembershipModel};
 use appwrite_core::{Error, ErrorType, Result};
 
+use crate::ACCOUNT;
+
+pub const ROUTE: Route = route!(
+    GET "/v1/account/memberships",
+    name: "listMemberships",
+    sdk: "listMemberships",
+    scopes: ACCOUNT,
+    action: action
+);
+
 /// `GET /v1/account/memberships`: the caller's own, also while impersonating.
-pub async fn list(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut Context) -> Result<Response> {
     let mut queries = context.queries(&collections::MEMBERSHIPS)?;
     let include_total = context.optional_bool("total", true)?;
     let user = context.user.as_ref();
