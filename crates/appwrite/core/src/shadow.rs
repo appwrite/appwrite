@@ -34,8 +34,18 @@
 //!   read, and every save and purge is recorded and stays in the dry run;
 //! * queue jobs and realtime and MQTT publishes are recorded instead of refused;
 //! * the shutdown work that publishes (deletes, events, audits, usage) runs before the
-//!   response and is recorded; the rest of it (onboarding, the abuse reset, the session limit,
-//!   an edition's shutdown hooks) is skipped and named in the effects.
+//!   response is returned and is recorded, with the size the response has once compressed, as
+//!   the usage of the write counts it; the rest of it (onboarding, the abuse reset, the
+//!   session limit, an edition's shutdown hooks) is skipped and named in the effects;
+//! * the console project is not covered: its documents are the platform database's, which has
+//!   no overlay, so a write to it is a 405 and `console-project` is named in the effects.
+//!
+//! The shadow headers are taken off the request before the route sees it: the request it
+//! handles, and whose size the usage counts, is the write alone.
+//!
+//! What a dry run does not cover: the lookups a write makes over the network (the pwned
+//! passwords check) are made as for a write; an edition's hooks before the action (plan,
+//! password validation, session attributes) run, and a client of their own is not recorded.
 //!
 //! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
 //! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
@@ -236,6 +246,8 @@ impl DryRun {
     /// replay's body.
     pub fn of(request: &mut Request) -> Result<Arc<DryRun>, String> {
         let wants_effects = request.header(EFFECTS_HEADER) == Some("1");
+        // The request the route sees, and whose size the usage counts, is the write alone.
+        request.remove_header(HEADER).remove_header(EFFECTS_HEADER);
         let content_type = request.header_or_empty("content-type");
         let content_type = content_type.split(';').next().unwrap_or_default().trim();
         if !content_type.eq_ignore_ascii_case(REPLAY_CONTENT_TYPE) {

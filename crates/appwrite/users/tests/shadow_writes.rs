@@ -235,7 +235,8 @@ fn unique(key: &str, attribute: &str) -> Index {
 }
 
 /// The platform database with project `p1` and its key, and the project's database with the
-/// collections the three routes touch and user `u1`. Returns the databases, to read them back.
+/// collections the Users routes touch and three users: `u1` (Ada) alone, `u2` (Grace) with one
+/// of everything ([`seed_grace`]) and `u3` (Lin) alone. Returns the databases, to read them back.
 async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
     let databases =
@@ -299,59 +300,257 @@ async fn seed(pools: &HashMap<String, Connections>) -> (Database, Database) {
     p1.database = "database_db_main".to_owned();
     let project_db = databases.project(&p1, Databases::unchecked()).unwrap();
     project_db.create(None).await.unwrap();
-    project_db
-        .create_collection(collection(
-            "users",
-            vec![
-                Attribute::string("name", 128),
-                Attribute::string("email", 320),
-                Attribute::string("phone", 16),
-                Attribute::boolean("status"),
-                Attribute::boolean("emailVerification"),
-                Attribute::boolean("phoneVerification"),
-                Attribute::string("labels", 36).array(true),
-                Attribute::string("hash", 256),
-                Attribute::datetime("registration"),
-                Attribute::string("search", 16384),
-            ],
-            vec![unique("_key_email", "email")],
-        ))
-        .await
-        .unwrap();
-    project_db
-        .create_collection(collection(
-            "targets",
-            vec![
-                Attribute::string("userId", 36),
-                Attribute::string("userInternalId", 64),
-                Attribute::string("providerType", 36),
-                Attribute::string("identifier", 320),
-            ],
-            vec![unique("_key_identifier", "identifier")],
-        ))
-        .await
-        .unwrap();
-    for (id, attributes) in [
-        ("identities", vec!["userInternalId", "providerEmail"]),
-        ("presences", vec!["userInternalId"]),
-        ("subscribers", vec!["targetInternalId"]),
-    ] {
-        let attributes = attributes.into_iter().map(|a| Attribute::string(a, 320)).collect();
-        project_db.create_collection(collection(id, attributes, vec![])).await.unwrap();
+    for (id, attributes, indexes) in project_collections() {
+        project_db.create_collection(collection(id, attributes, indexes)).await.unwrap();
     }
-    let mut user = Document::default();
-    user.put("$id", Value::from("u1"));
-    user.put("name", Value::from("Ada"));
-    user.put("email", Value::from("ada@example.com"));
-    user.put("status", Value::Bool(true));
-    project_db.create_document("users", user).await.unwrap();
+    project_db
+        .create_document(
+            "users",
+            document(
+                "u1",
+                &[("name", "Ada".into()), ("email", "ada@example.com".into()), ("status", Value::Bool(true))],
+            ),
+        )
+        .await
+        .unwrap();
+    seed_grace(&project_db).await;
+    project_db
+        .create_document(
+            "users",
+            document(
+                "u3",
+                &[("name", "Lin".into()), ("email", "lin@example.com".into()), ("status", Value::Bool(true))],
+            ),
+        )
+        .await
+        .unwrap();
     (platform, project_db)
 }
+
+/// A string attribute decoded by `filter`.
+fn filtered(key: &str, filter: &str) -> Attribute {
+    let mut attribute = Attribute::string(key, 16384);
+    attribute.filters.push(filter.to_owned());
+    attribute
+}
+
+/// The collections of a project the Users routes read and write.
+fn project_collections() -> Vec<(&'static str, Vec<Attribute>, Vec<Index>)> {
+    let string = |key: &str| Attribute::string(key, 512);
+    let users = vec![
+        string("name"),
+        string("email"),
+        string("phone"),
+        Attribute::boolean("status"),
+        Attribute::string("labels", 36).array(true),
+        Attribute::string("passwordHistory", 1024).array(true),
+        string("password"),
+        string("hash"),
+        filtered("hashOptions", "json"),
+        Attribute::datetime("passwordUpdate"),
+        filtered("prefs", "json"),
+        Attribute::datetime("registration"),
+        Attribute::boolean("emailVerification"),
+        Attribute::boolean("phoneVerification"),
+        Attribute::boolean("reset"),
+        Attribute::boolean("mfa"),
+        Attribute::string("mfaRecoveryCodes", 256).array(true),
+        Attribute::boolean("impersonator"),
+        Attribute::datetime("accessedAt"),
+        Attribute::string("search", 16384),
+        string("emailCanonical"),
+        Attribute::boolean("emailIsFree"),
+        Attribute::boolean("emailIsDisposable"),
+        Attribute::boolean("emailIsCorporate"),
+        Attribute::boolean("emailIsCanonical"),
+        Attribute::boolean("passwordPwned"),
+        filtered("authenticators", "subQueryAuthenticators"),
+        filtered("sessions", "subQuerySessions"),
+        filtered("tokens", "subQueryTokens"),
+        filtered("challenges", "subQueryChallenges"),
+        filtered("memberships", "subQueryMemberships"),
+        filtered("targets", "subQueryTargets"),
+    ];
+    let sessions = [
+        "userId",
+        "userInternalId",
+        "provider",
+        "providerUid",
+        "secret",
+        "userAgent",
+        "ip",
+        "countryCode",
+        "osCode",
+        "osName",
+        "osVersion",
+        "clientType",
+        "clientCode",
+        "clientName",
+        "clientVersion",
+        "clientEngine",
+        "clientEngineVersion",
+        "deviceName",
+        "deviceBrand",
+        "deviceModel",
+    ];
+    let mut sessions: Vec<Attribute> = sessions.into_iter().map(string).collect();
+    sessions.push(Attribute::string("factors", 64).array(true));
+    sessions.push(Attribute::datetime("expire"));
+    sessions.push(Attribute::datetime("mfaUpdatedAt"));
+    let strings = |keys: &[&str]| keys.iter().map(|key| string(key)).collect::<Vec<Attribute>>();
+    let mut tokens = strings(&["userId", "userInternalId", "secret", "userAgent", "ip"]);
+    tokens.push(Attribute::integer("type"));
+    tokens.push(Attribute::datetime("expire"));
+    let mut authenticators = strings(&["userId", "userInternalId", "type", "name"]);
+    authenticators.push(Attribute::boolean("verified"));
+    authenticators.push(filtered("data", "json"));
+    let mut challenges = strings(&["userId", "userInternalId", "type", "token", "code"]);
+    challenges.push(Attribute::datetime("expire"));
+    let mut memberships = strings(&["userId", "userInternalId", "teamId", "teamInternalId"]);
+    memberships.push(Attribute::string("roles", 64).array(true));
+    memberships.push(Attribute::boolean("confirm"));
+    let mut targets = strings(&[
+        "userId",
+        "userInternalId",
+        "providerType",
+        "providerId",
+        "providerInternalId",
+        "identifier",
+        "name",
+    ]);
+    targets.push(Attribute::boolean("expired"));
+    let mut topics = strings(&["name"]);
+    topics.extend(["emailTotal", "smsTotal", "pushTotal"].map(Attribute::integer));
+    vec![
+        ("users", users, vec![unique("_key_email", "email"), unique("_key_phone", "phone")]),
+        ("sessions", sessions, vec![]),
+        ("tokens", tokens, vec![]),
+        ("authenticators", authenticators, vec![]),
+        ("challenges", challenges, vec![]),
+        ("memberships", memberships, vec![]),
+        ("targets", targets, vec![unique("_key_identifier", "identifier")]),
+        ("identities", strings(&["userId", "userInternalId", "provider", "providerUid", "providerEmail"]), vec![]),
+        ("presences", strings(&["userId", "userInternalId", "status"]), vec![]),
+        (
+            "subscribers",
+            strings(&["targetId", "targetInternalId", "userId", "userInternalId", "topicId", "topicInternalId"]),
+            vec![],
+        ),
+        ("topics", topics, vec![]),
+        ("providers", strings(&["name", "provider", "type"]), vec![]),
+        ("teams", strings(&["name"]), vec![]),
+    ]
+}
+
+/// A document readable by anyone.
+fn document(id: &str, fields: &[(&str, Value)]) -> Document {
+    let mut document = Document::default();
+    document.put("$id", Value::from(id));
+    document.put("$permissions", strings(&[r#"read("any")"#, r#"update("any")"#, r#"delete("any")"#]));
+    for (key, value) in fields {
+        document.put(*key, value.clone());
+    }
+    document
+}
+
+/// User `u2`, Grace, with one of everything a Users write touches: an email and a phone target
+/// (the first subscribed to a topic), two sessions, a recovery and a phone token, a verified
+/// TOTP authenticator and a passkey, an email challenge, an identity, a presence and recovery
+/// codes.
+async fn seed_grace(db: &Database) {
+    let grace = db
+        .create_document(
+            "users",
+            document(
+                "u2",
+                &[
+                    ("name", "Grace".into()),
+                    ("email", "grace@example.com".into()),
+                    ("phone", "+14155550100".into()),
+                    ("status", Value::Bool(true)),
+                    ("emailVerification", Value::Bool(true)),
+                    ("mfaRecoveryCodes", strings(&["aaaaaaaaaa", "bbbbbbbbbb"])),
+                    ("prefs", r#"{"theme":"light"}"#.into()),
+                ],
+            ),
+        )
+        .await
+        .unwrap();
+    let sequence = grace.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let owned = |fields: &[(&'static str, Value)]| -> Vec<(&'static str, Value)> {
+        let mut all = vec![("userId", Value::from("u2")), ("userInternalId", Value::from(sequence.as_str()))];
+        all.extend(fields.iter().cloned());
+        all
+    };
+    let future = Value::from("2099-01-01T00:00:00.000+00:00");
+    let mut target_sequence = String::new();
+    for (id, kind, identifier) in [("t-email", "email", "grace@example.com"), ("t-sms", "sms", "+14155550100")] {
+        let fields = owned(&[("providerType", kind.into()), ("identifier", identifier.into())]);
+        let target = db.create_document("targets", document(id, &fields)).await.unwrap();
+        if id == "t-email" {
+            target_sequence = target.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+        }
+    }
+    let topic = db
+        .create_document("topics", document("topic1", &[("name", "News".into()), ("emailTotal", Value::Int(1))]))
+        .await
+        .unwrap();
+    let topic_sequence = topic.sequence().map(utopia_database::value::to_text).unwrap_or_default();
+    let subscriber = owned(&[
+        ("targetId", "t-email".into()),
+        ("targetInternalId", target_sequence.as_str().into()),
+        ("topicId", "topic1".into()),
+        ("topicInternalId", topic_sequence.as_str().into()),
+    ]);
+    db.create_document("subscribers", document("sub1", &subscriber)).await.unwrap();
+    for id in ["s1", "s2"] {
+        let fields = owned(&[
+            ("provider", "email".into()),
+            ("secret", "a-session-secret-hash".into()),
+            ("countryCode", "us".into()),
+            ("factors", strings(&["password"])),
+            ("expire", future.clone()),
+        ]);
+        db.create_document("sessions", document(id, &fields)).await.unwrap();
+    }
+    // `TOKEN_TYPE_RECOVERY` and `TOKEN_TYPE_PHONE`.
+    for (id, kind) in [("k-recovery", 3), ("k-phone", 6)] {
+        let fields =
+            owned(&[("type", Value::Int(kind)), ("secret", "a-token-hash".into()), ("expire", future.clone())]);
+        db.create_document("tokens", document(id, &fields)).await.unwrap();
+    }
+    for (id, kind) in [("a-totp", "totp"), ("pk1", "passkey")] {
+        let fields = owned(&[("type", kind.into()), ("name", id.into()), ("verified", Value::Bool(true))]);
+        db.create_document("authenticators", document(id, &fields)).await.unwrap();
+    }
+    let challenge = owned(&[("type", "email".into()), ("code", "123456".into()), ("expire", future)]);
+    db.create_document("challenges", document("c1", &challenge)).await.unwrap();
+    let identity = owned(&[("provider", "github".into()), ("providerEmail", "octo@example.com".into())]);
+    db.create_document("identities", document("i1", &identity)).await.unwrap();
+    db.create_document("presences", document("pr1", &owned(&[("status", "online".into())]))).await.unwrap();
+}
+
+/// The collections [`rows`] reads back.
+const PROJECT_COLLECTIONS: [&str; 11] = [
+    "users",
+    "targets",
+    "sessions",
+    "tokens",
+    "authenticators",
+    "challenges",
+    "identities",
+    "presences",
+    "subscribers",
+    "topics",
+    "memberships",
+];
 
 /// Every row of the seeded collections, as read back.
 async fn rows(platform: &Database, project: &Database) -> String {
     let mut out = String::new();
-    for (db, collection) in [(platform, "projects"), (platform, "keys"), (project, "users"), (project, "targets")] {
+    let collections =
+        [(platform, "projects"), (platform, "keys")].into_iter().chain(PROJECT_COLLECTIONS.map(|c| (project, c)));
+    for (db, collection) in collections {
         let documents =
             db.find(collection, vec![utopia_database::Query::limit(100)], PermissionType::Read).await.unwrap();
         out.push_str(&format!("{collection}: {documents:?}\n"));
@@ -693,12 +892,10 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         assert_eq!(status, 405, "{headers:?}: {body}");
         assert!(body.contains("general_not_implemented"), "{body}");
     }
-    // A route that did not opt in, and one that does not exist: a 405 in either mode.
-    for target in ["/v1/users/u1/status", "/v1/users/u1/nothing"] {
-        for (body, headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
-            let (status, body) = send(&rig.shadowed, "PATCH", target, body, &headers).await;
-            assert_eq!(status, 405, "{target} {headers:?}: {body}");
-        }
+    // A route that did not opt in (here one that does not exist): a 405 in either mode.
+    for (body, headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/nothing", body, &headers).await;
+        assert_eq!(status, 405, "{headers:?}: {body}");
     }
     // A replay that does not parse: a 400, and nothing runs.
     for bad in ["not json", "[]", r#"{"body":"{}"}"#, r#"{"state":{"users":{"u1":1}}}"#] {
@@ -869,4 +1066,267 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     );
     rig.assert_untouched(&untouched).await;
     rig.done();
+}
+
+/// One write route, the request the tests make to it, and the keys under which a dry run and
+/// the write each hold a value of their own (a generated id, a salted hash, a secret): those
+/// are compared by shape, as are the times each took as now.
+struct Case {
+    name: &'static str,
+    method: &'static str,
+    route: &'static str,
+    target: &'static str,
+    body: &'static str,
+    status: u16,
+    generated: &'static [&'static str],
+}
+
+/// The times a run takes as now, at any depth of an answer or a job.
+const TIMES: [&str; 8] =
+    ["$createdAt", "$updatedAt", "accessedAt", "registration", "passwordUpdate", "expire", "timestamp", "mfaUpdatedAt"];
+
+/// `json` with each value under a key of `generated` or [`TIMES`] replaced by its shape (what
+/// it is and how long), and every generated id inside a longer string replaced by `<id>`.
+fn shaped(json: &Json, generated: &[&str]) -> Json {
+    fn shape(json: &Json) -> Json {
+        match json {
+            Json::String(text) if text.is_empty() => json.clone(),
+            Json::String(text) => Json::String(format!("<{} characters>", text.len())),
+            Json::Array(items) => Json::Array(items.iter().map(shape).collect()),
+            Json::Object(fields) => Json::Object(fields.iter().map(|(k, v)| (k.clone(), shape(v))).collect()),
+            other => other.clone(),
+        }
+    }
+    match json {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .map(|(k, v)| {
+                    let own = generated.contains(&k.as_str()) || TIMES.contains(&k.as_str());
+                    (k.clone(), if own { shape(v) } else { shaped(v, generated) })
+                })
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.iter().map(|item| shaped(item, generated)).collect()),
+        // A job carries the answer as text too (a function's `body`).
+        Json::String(text) if text.starts_with('{') => match serde_json::from_str::<Json>(text) {
+            Ok(inner) => Json::String(shaped(&inner, generated).to_string()),
+            Err(_) => Json::String(without_generated_ids(text)),
+        },
+        Json::String(text) => Json::String(without_generated_ids(text)),
+        other => other.clone(),
+    }
+}
+
+/// Takes the bytes sent out of the usage metrics of `jobs` (each `network.outbound`).
+fn sent(jobs: &mut [Json]) -> Vec<u64> {
+    fn take(json: &mut Json, out: &mut Vec<u64>) {
+        match json {
+            Json::Object(fields) => {
+                if fields.get("key") == Some(&json!("network.outbound")) {
+                    out.push(fields.insert("value".to_owned(), Json::Null).and_then(|v| v.as_u64()).unwrap());
+                }
+                fields.values_mut().for_each(|value| take(value, out));
+            }
+            Json::Array(items) => items.iter_mut().for_each(|item| take(item, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    jobs.iter_mut().for_each(|job| take(job, &mut out));
+    out
+}
+
+/// `text` with each `ID::unique()` in it (20 lowercase hex characters between other
+/// characters) replaced by `<id>`.
+fn without_generated_ids(text: &str) -> String {
+    let hex = |c: char| c.is_ascii_digit() || ('a'..='f').contains(&c);
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    for c in text.chars().chain(std::iter::once('\0')) {
+        if hex(c) {
+            run.push(c);
+            continue;
+        }
+        out.push_str(if run.len() == 20 { "<id>" } else { &run });
+        run.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The dry run of `name`'s request from the current state, then the write itself over the
+/// stores the dry run left: the same answer, the same jobs on the same queues, the same
+/// purges of the project's cache, and nothing written by the dry run.
+async fn check(name: &'static str) {
+    let case = CASES.iter().find(|case| case.name == name).unwrap();
+    let rig = Rig::new(case.name).await;
+    let before = rig.stores().await;
+
+    let envelope = rig.dry_run(case.method, case.target, case.body).await;
+    assert_eq!(envelope["status"], case.status, "{envelope}");
+    rig.assert_untouched(&before).await;
+
+    let (status, live, live_jobs, live_purges) = rig.live(case.method, case.target, case.body).await;
+    assert_eq!(status, case.status, "{live}");
+    let live = if live.is_empty() { Json::Null } else { parsed(&live) };
+    assert_eq!(
+        shaped(&envelope["body"], case.generated),
+        shaped(&live, case.generated),
+        "the dry run answered otherwise"
+    );
+
+    // The write changed the stores, and the dry run reported document writes (but for a JWT,
+    // which is only signed).
+    assert_ne!(rig.rows().await, before.0, "the write wrote nothing");
+    assert_eq!(writes(&envelope).is_empty(), case.route == "/v1/users/:userId/jwts", "{:?}", writes(&envelope));
+
+    // The jobs: the same queues in the same order, each job the same but for what is generated
+    // and for the bytes sent, which count headers whose length is each response's own (its
+    // time, its `X-Debug-Speed`).
+    let recorded = envelope["effects"]["queues"].as_array().unwrap();
+    let mut dry_jobs: Vec<Json> = recorded.iter().map(|job| shaped(job, case.generated)).collect();
+    let mut live_jobs: Vec<Json> = live_jobs
+        .iter()
+        .map(|(queue, payload)| shaped(&json!({ "queue": queue, "payload": payload }), case.generated))
+        .collect();
+    let (dry_sent, live_sent) = (sent(&mut dry_jobs), sent(&mut live_jobs));
+    assert_eq!(dry_sent.len(), live_sent.len());
+    for (dry, live) in dry_sent.iter().zip(&live_sent) {
+        assert!(dry.abs_diff(*live) <= 16, "the dry run counted {dry} bytes sent, the write {live}");
+    }
+    assert_eq!(dry_jobs, live_jobs, "the dry run recorded other jobs than the write published");
+
+    // The cache: the project's keys the write purged.
+    let mut purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"]["purged"].clone()).unwrap();
+    let project_keys = |keys: &[String]| {
+        let mut keys: Vec<String> =
+            keys.iter().filter(|key| key.contains("_1::")).map(|key| without_generated_ids(key)).collect();
+        keys.sort();
+        keys.dedup();
+        keys
+    };
+    purged = project_keys(&purged);
+    assert_eq!(purged, project_keys(&live_purges), "the dry run purged other keys than the write");
+    assert!(envelope["effects"]["skipped"].as_array().unwrap().contains(&json!("edition-shutdown")));
+    rig.done();
+}
+
+macro_rules! cases {
+    ($($name:ident: $method:literal $route:literal as $target:literal, $body:expr, $status:literal, $generated:expr;)*) => {
+        const CASES: &[Case] = &[$(Case {
+            name: stringify!($name),
+            method: $method,
+            route: $route,
+            target: $target,
+            body: $body,
+            status: $status,
+            generated: &$generated,
+        }),*];
+        $(
+            #[utopia_async::test]
+            async fn $name() {
+                check(stringify!($name)).await;
+            }
+        )*
+    };
+}
+
+/// What a created user's answer generates: its id (and its targets'), the id its targets
+/// name, and the hash of its password, salted.
+const CREATED: [&str; 3] = ["$id", "userId", "password"];
+/// A target created with the user: its id.
+const TARGET: [&str; 1] = ["$id"];
+const NONE: [&str; 0] = [];
+
+cases! {
+    create: "POST" "/v1/users" as "/v1/users",
+        r#"{"userId":"unique()","email":"new@example.com","phone":"+14155550111","password":"correct-horse-battery","name":"New"}"#,
+        201, CREATED;
+    create_argon2: "POST" "/v1/users/argon2" as "/v1/users/argon2",
+        r#"{"userId":"imported","email":"new@example.com","password":"$argon2i$v=19$m=20,t=3,p=2$YXBwd3JpdGU$A/54i238ed09ZR4NwlACU5XnkjNBZU9QeOEuhjLiexI","name":"New"}"#,
+        201, TARGET;
+    create_bcrypt: "POST" "/v1/users/bcrypt" as "/v1/users/bcrypt",
+        r#"{"userId":"imported","email":"new@example.com","password":"$2a$15$xX/myGbFU.ZSKHSi6EHdBOySTdYm8QxBLXmOPHrYMwV0mHRBBSBOq"}"#,
+        201, TARGET;
+    create_md5: "POST" "/v1/users/md5" as "/v1/users/md5",
+        r#"{"userId":"imported","email":"new@example.com","password":"144fa7eaa4904e8ee120651997f70dcc"}"#,
+        201, TARGET;
+    create_sha: "POST" "/v1/users/sha" as "/v1/users/sha",
+        r#"{"userId":"imported","email":"new@example.com","password":"4243da0a694e8a2f727c8060fe0507c8fa01ca68146c76d2c190805b638c20c6bf6ba04e21f11ae138785d0bff63c416e6f87badbffad37f6dee50094cc38c70","passwordVersion":"sha512"}"#,
+        201, TARGET;
+    create_phpass: "POST" "/v1/users/phpass" as "/v1/users/phpass",
+        r#"{"userId":"imported","email":"new@example.com","password":"$P$Br387rwferoKN7uwHZqNMu98q3U8RO."}"#,
+        201, ["$id", "random_state"];
+    create_scrypt: "POST" "/v1/users/scrypt" as "/v1/users/scrypt",
+        r#"{"userId":"imported","email":"new@example.com","password":"3fdef49701bc4cfaacd551fe017283513284b4731e6945c263246ef948d3cf63b5d269c31fd697246085111a428245e24a4ddc6b64c687bc60a8910dbafc1d5b","passwordSalt":"appwrite","passwordCpu":16384,"passwordMemory":13,"passwordParallel":2,"passwordLength":64}"#,
+        201, TARGET;
+    create_scrypt_modified: "POST" "/v1/users/scrypt-modified" as "/v1/users/scrypt-modified",
+        r#"{"userId":"imported","email":"new@example.com","password":"UlM7JiXRcQhzAGlaonpSqNSLIz475WMddOgLjej5De9vxTy48K6WtqlEzrRFeK4t0COfMhWCb8wuMHgxOFCHFQ==","passwordSalt":"UxLMreBr6tYyjQ==","passwordSaltSeparator":"Bw==","passwordSignerKey":"XyEKE9RcTDeLEsL/RjwPDBv/RqDl8fb3gpYEOQaPihbxf1ZAtSOHCjuAAa7Q3oHpCYhXSN9tizHgVOwn6krflQ=="}"#,
+        201, TARGET;
+    delete: "DELETE" "/v1/users/:userId" as "/v1/users/u2", "", 204, NONE;
+    status: "PATCH" "/v1/users/:userId/status" as "/v1/users/u2/status", r#"{"status":false}"#, 200, NONE;
+    labels: "PUT" "/v1/users/:userId/labels" as "/v1/users/u2/labels", r#"{"labels":["admin","vip"]}"#, 200, NONE;
+    impersonator: "PATCH" "/v1/users/:userId/impersonator" as "/v1/users/u2/impersonator",
+        r#"{"impersonator":true}"#, 200, NONE;
+    name: "PATCH" "/v1/users/:userId/name" as "/v1/users/u2/name", r#"{"name":"Admiral"}"#, 200, NONE;
+    password: "PATCH" "/v1/users/:userId/password" as "/v1/users/u2/password",
+        r#"{"password":"correct-horse-battery"}"#, 200, ["password"];
+    email: "PATCH" "/v1/users/:userId/email" as "/v1/users/u2/email", r#"{"email":"hopper@example.com"}"#, 200, NONE;
+    phone: "PATCH" "/v1/users/:userId/phone" as "/v1/users/u2/phone", r#"{"number":"+14155550122"}"#, 200, NONE;
+    email_verification: "PATCH" "/v1/users/:userId/verification" as "/v1/users/u2/verification",
+        r#"{"emailVerification":false}"#, 200, NONE;
+    phone_verification: "PATCH" "/v1/users/:userId/verification/phone" as "/v1/users/u2/verification/phone",
+        r#"{"phoneVerification":true}"#, 200, NONE;
+    mfa: "PATCH" "/v1/users/:userId/mfa" as "/v1/users/u2/mfa", r#"{"mfa":true}"#, 200, NONE;
+    prefs: "PATCH" "/v1/users/:userId/prefs" as "/v1/users/u2/prefs", r#"{"prefs":{"theme":"dark"}}"#, 200, NONE;
+    target_create: "POST" "/v1/users/:userId/targets" as "/v1/users/u2/targets",
+        r#"{"targetId":"unique()","providerType":"email","identifier":"other@example.com","name":"Other"}"#,
+        201, ["$id", "targetId"];
+    target_update: "PATCH" "/v1/users/:userId/targets/:targetId" as "/v1/users/u2/targets/t-email",
+        r#"{"identifier":"moved@example.com","name":"Moved"}"#, 200, NONE;
+    target_delete: "DELETE" "/v1/users/:userId/targets/:targetId" as "/v1/users/u2/targets/t-email", "", 204, NONE;
+    session_create: "POST" "/v1/users/:userId/sessions" as "/v1/users/u2/sessions", "", 201,
+        ["$id", "sessionId", "secret"];
+    session_delete: "DELETE" "/v1/users/:userId/sessions/:sessionId" as "/v1/users/u2/sessions/s1", "", 204, NONE;
+    sessions_delete: "DELETE" "/v1/users/:userId/sessions" as "/v1/users/u2/sessions", "", 204, NONE;
+    token_create: "POST" "/v1/users/:userId/tokens" as "/v1/users/u2/tokens", r#"{"length":8,"expire":120}"#, 201,
+        ["$id", "tokenId", "secret"];
+    jwt_create: "POST" "/v1/users/:userId/jwts" as "/v1/users/u2/jwts",
+        r#"{"sessionId":"recent()","duration":600}"#, 201, ["jwt"];
+    identity_delete: "DELETE" "/v1/users/identities/:identityId" as "/v1/users/identities/i1", "", 204, NONE;
+    recovery_codes_create: "PATCH" "/v1/users/:userId/mfa/recovery-codes" as "/v1/users/u3/mfa/recovery-codes",
+        "", 201, ["recoveryCodes"];
+    recovery_codes_update: "PUT" "/v1/users/:userId/mfa/recovery-codes" as "/v1/users/u2/mfa/recovery-codes",
+        "", 200, ["recoveryCodes"];
+    authenticator_delete: "DELETE" "/v1/users/:userId/mfa/authenticators/:type"
+        as "/v1/users/u2/mfa/authenticators/totp", "", 204, NONE;
+    passkey_update: "PATCH" "/v1/users/:userId/passkeys/:passkeyId" as "/v1/users/u2/passkeys/pk1",
+        r#"{"name":"Laptop"}"#, 200, NONE;
+    passkey_delete: "DELETE" "/v1/users/:userId/passkeys/:passkeyId" as "/v1/users/u2/passkeys/pk1", "", 204, NONE;
+}
+
+/// Every write route of the module runs as a dry run and has a case above.
+#[test]
+fn every_write_route_is_dry_run_and_checked() {
+    use appwrite_core::platform::Module;
+    let writes: Vec<(String, &str)> = appwrite_users::Users
+        .routes()
+        .iter()
+        .filter(|route| route.method.as_str() != "GET")
+        .map(|route| {
+            assert!(route.labels.dry_run, "{} {} is not labelled for dry runs", route.method, route.path);
+            (route.method.to_string(), route.path)
+        })
+        .collect();
+    assert_eq!(writes.len(), 34);
+    for (method, path) in &writes {
+        assert!(
+            CASES.iter().any(|case| case.method == method && case.route == *path),
+            "no dry run is checked for {method} {path}"
+        );
+    }
+    assert_eq!(CASES.len(), writes.len());
 }

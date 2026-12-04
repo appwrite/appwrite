@@ -79,6 +79,7 @@ impl Module for Users {
                 sdk: "createArgon2User",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::argon2
             ),
             route!(
@@ -87,6 +88,7 @@ impl Module for Users {
                 sdk: "createBcryptUser",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::bcrypt
             ),
             route!(
@@ -95,6 +97,7 @@ impl Module for Users {
                 sdk: "createMD5User",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::md5
             ),
             route!(
@@ -103,6 +106,7 @@ impl Module for Users {
                 sdk: "createSHAUser",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::sha
             ),
             route!(
@@ -111,6 +115,7 @@ impl Module for Users {
                 sdk: "createPHPassUser",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::phpass
             ),
             route!(
@@ -119,6 +124,7 @@ impl Module for Users {
                 sdk: "createScryptUser",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::scrypt
             ),
             route!(
@@ -127,6 +133,7 @@ impl Module for Users {
                 sdk: "createScryptModifiedUser",
                 scopes: WRITE,
                 audit: audit("user.create", "user/{response.$id}"),
+                dry_run: true,
                 action: hashes::scrypt_modified
             ),
             route!(
@@ -161,6 +168,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.status",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::status
             ),
             route!(
@@ -170,6 +178,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.labels",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::labels
             ),
             route!(
@@ -179,6 +188,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.impersonator",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::impersonator
             ),
             route!(
@@ -198,6 +208,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.password",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::password
             ),
             route!(
@@ -207,6 +218,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.email",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::email
             ),
             route!(
@@ -216,6 +228,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.phone",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::phone
             ),
             route!(
@@ -225,6 +238,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.verification",
                 audit: audit("verification.update", "user/{request.userId}"),
+                dry_run: true,
                 action: attributes::email_verification
             ),
             route!(
@@ -234,6 +248,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.verification",
                 audit: audit("verification.update", "user/{response.$id}"),
+                dry_run: true,
                 action: attributes::phone_verification
             ),
             route!(
@@ -243,6 +258,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.mfa",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: mfa::update
             ),
             // Preferences
@@ -259,6 +275,7 @@ impl Module for Users {
                 sdk: "updatePrefs",
                 scopes: WRITE,
                 event: "users.[userId].update.prefs",
+                dry_run: true,
                 action: prefs::update
             ),
             // Targets
@@ -269,6 +286,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].targets.[targetId].create",
                 audit: audit("target.create", "target/response.$id"),
+                dry_run: true,
                 action: targets::create
             ),
             route!(
@@ -292,6 +310,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].targets.[targetId].update",
                 audit: audit("target.update", "target/{response.$id}"),
+                dry_run: true,
                 action: targets::update
             ),
             route!(
@@ -301,6 +320,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].targets.[targetId].delete",
                 audit: audit("target.delete", "target/{request.$targetId}"),
+                dry_run: true,
                 action: targets::delete
             ),
             // Sessions, tokens, JWTs
@@ -311,6 +331,7 @@ impl Module for Users {
                 scopes: &["users.write", "sessions.write"],
                 event: "users.[userId].sessions.[sessionId].create",
                 audit: audit("session.create", "user/{request.userId}"),
+                dry_run: true,
                 action: sessions::create
             ),
             route!(
@@ -327,6 +348,7 @@ impl Module for Users {
                 scopes: &["users.write", "sessions.write"],
                 event: "users.[userId].sessions.[sessionId].delete",
                 audit: audit("session.delete", "user/{request.userId}"),
+                dry_run: true,
                 action: sessions::delete
             ),
             route!(
@@ -336,6 +358,7 @@ impl Module for Users {
                 scopes: &["users.write", "sessions.write"],
                 event: "users.[userId].sessions.delete",
                 audit: audit("session.delete", "user/{user.$id}"),
+                dry_run: true,
                 action: sessions::delete_all
             ),
             route!(
@@ -345,6 +368,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].tokens.[tokenId].create",
                 audit: audit("tokens.create", "user/{request.userId}"),
+                dry_run: true,
                 action: sessions::token
             ),
             route!(
@@ -352,6 +376,7 @@ impl Module for Users {
                 name: "createUserJWT",
                 sdk: "createJWT",
                 scopes: WRITE,
+                dry_run: true,
                 action: sessions::jwt
             ),
             // Memberships and identities
@@ -376,6 +401,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].identities.[identityId].delete",
                 audit: audit("identity.delete", "identity/{request.$identityId}"),
+                dry_run: true,
                 action: identities::delete
             ),
             // MFA
@@ -407,6 +433,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].create.mfa.recovery-codes",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: mfa::create_recovery_codes
             ),
             route!(
@@ -416,6 +443,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].update.mfa.recovery-codes",
                 audit: audit("user.update", "user/{response.$id}"),
+                dry_run: true,
                 action: mfa::update_recovery_codes
             ),
             route!(
@@ -425,6 +453,7 @@ impl Module for Users {
                 scopes: WRITE,
                 event: "users.[userId].delete.mfa",
                 audit: audit("user.update", "user/{request.userId}"),
+                dry_run: true,
                 action: mfa::delete_authenticator
             ),
             // Passkeys
@@ -448,6 +477,7 @@ impl Module for Users {
                 sdk: "updatePasskey",
                 scopes: WRITE,
                 audit: audit("passkey.update", "user/{request.userId}"),
+                dry_run: true,
                 action: passkeys::update
             ),
             route!(
@@ -456,6 +486,7 @@ impl Module for Users {
                 sdk: "deletePasskey",
                 scopes: WRITE,
                 audit: audit("passkey.delete", "user/{request.userId}"),
+                dry_run: true,
                 action: passkeys::delete
             ),
         ]

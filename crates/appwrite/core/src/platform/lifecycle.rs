@@ -56,9 +56,16 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     serve(platform, request, route, params).await
 }
 
-/// Runs a write as a dry run ([`crate::shadow`]): the action, then the shutdown work that
-/// publishes, all recorded and nothing written. Answers as the action did, or, when the
-/// request asks for the effects, with `{"mode", "status", "body", "effects"}` (a 200).
+/// A dry run's answer on its way out through the layers: the run, and the action's body before
+/// compression.
+#[derive(Clone)]
+pub(super) struct Pending {
+    run: Arc<DryRun>,
+    body: bytes::Bytes,
+}
+
+/// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
+/// written. [`finish_dry_run`] ends it once the response is compressed.
 async fn dry_run(
     platform: &Platform,
     run: Arc<DryRun>,
@@ -66,35 +73,42 @@ async fn dry_run(
     route: Arc<Route>,
     params: Vec<(String, String)>,
 ) -> Response {
-    run.scope(async {
-        let mut response = serve(platform, request, route, params).await;
-        let body = response.staged().cloned().unwrap_or_default();
-        if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
-            // Nothing is sent yet: the size the usage message carries is the body's.
-            job.capture(&run, body.len()).await;
-        }
-        if !run.wants_effects() {
-            return response;
-        }
-        let body = match serde_json::from_slice::<serde_json::Value>(&body) {
-            Ok(json) => json,
-            Err(_) if body.is_empty() => serde_json::Value::Null,
-            Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
-        };
-        let envelope = serde_json::json!({
-            "mode": run.mode().as_str(),
-            "status": response.status().as_u16(),
-            "body": body,
-            "effects": run.effects(),
-        });
-        let mut enveloped =
-            Response::json_bytes(http::StatusCode::OK, serde_json::to_vec(&envelope).unwrap_or_default());
-        if let Some(matched) = response.extensions_mut().remove::<Matched>() {
-            enveloped.extensions_mut().insert(matched);
-        }
-        enveloped
-    })
-    .await
+    let mut response = run.scope(serve(platform, request, route, params)).await;
+    let body = response.staged().cloned().unwrap_or_default();
+    response.extensions_mut().insert(Pending { run, body });
+    response
+}
+
+/// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
+/// size the response has now, as the usage of the write would count it. Answers as the action
+/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
+/// (a 200).
+pub(super) async fn finish_dry_run(mut response: Response) -> Response {
+    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+        return response;
+    };
+    if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
+        run.scope(job.capture(&run, response.size())).await;
+    }
+    if !run.wants_effects() {
+        return response;
+    }
+    let body = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(json) => json,
+        Err(_) if body.is_empty() => serde_json::Value::Null,
+        Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
+    };
+    let envelope = serde_json::json!({
+        "mode": run.mode().as_str(),
+        "status": response.status().as_u16(),
+        "body": body,
+        "effects": run.effects(),
+    });
+    let mut enveloped = Response::json_bytes(http::StatusCode::OK, serde_json::to_vec(&envelope).unwrap_or_default());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        enveloped.extensions_mut().insert(matched);
+    }
+    enveloped
 }
 
 /// Runs `route` for `request`: init hooks, action, error handling.

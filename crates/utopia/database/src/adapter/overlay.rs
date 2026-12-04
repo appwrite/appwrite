@@ -584,16 +584,23 @@ impl Adapter for Overlay {
         if stored.is_empty() {
             return Ok(false);
         }
-        let current = stored.get(attribute).cloned().unwrap_or(Value::Int(0));
-        // The engines' guard: the row is updated while the value it holds is within the bounds
-        // moved by the amount.
+        let held = stored.get(attribute).filter(|held| !matches!(held, Value::Null)).cloned();
+        let current = held.clone().unwrap_or(Value::Int(0));
+        // The engines' guard: the row is updated while the value it holds is within the bound
+        // (which the caller already moved by the amount), or holds none and zero is within it.
         let within = |bound: &Option<Value>, above: bool| match bound {
             None => true,
             Some(bound) => {
-                let (Some(current), Some(bound), Some(by)) = (number(&current), number(bound), number(&value)) else {
+                let Some(bound) = number(bound) else {
                     return false;
                 };
-                if above { current <= bound - by } else { current >= bound - by }
+                match held.as_ref().map(number) {
+                    Some(Some(held)) if above => held <= bound,
+                    Some(Some(held)) => held >= bound,
+                    Some(None) => false,
+                    None if above => bound >= 0.0,
+                    None => bound <= 0.0,
+                }
             }
         };
         if !within(&max, true) || !within(&min, false) {
@@ -781,7 +788,7 @@ mod tests {
         let people = Collection::create(
             "people",
             "",
-            vec![Attribute::string("name", 64), Attribute::string("email", 64)],
+            vec![Attribute::string("name", 64), Attribute::string("email", 64), Attribute::integer("visits")],
             vec![unique],
             None,
             false,
@@ -835,6 +842,27 @@ mod tests {
             [(Op::Update, "ada".to_owned()), (Op::Create, "dan".to_owned()), (Op::Delete, "bob".to_owned())]
         );
         assert_eq!(names(&live, vec![]).await, before, "the dry run wrote to the adapter under it");
+    }
+
+    #[utopia_async::test]
+    async fn a_counter_moves_within_its_bounds_as_on_the_engines() {
+        let (live, dry, buffer) = databases().await;
+        let skip = dry.authorization();
+        let visits = |by: i64, max: i64| {
+            dry.increase_document_attribute("people", "ada", "visits", Value::Int(by), Some(Value::Int(max)))
+        };
+        // A counter that holds nothing counts from zero.
+        assert_eq!(skip.skip(visits(2, 3)).await.unwrap().get("visits"), Some(&Value::Int(2)));
+        assert!(skip.skip(visits(2, 3)).await.unwrap_err().is_a(crate::error::Kind::Limit));
+        assert_eq!(skip.skip(visits(1, 3)).await.unwrap().get("visits"), Some(&Value::Int(3)));
+        let leave =
+            |by: i64| dry.decrease_document_attribute("people", "ada", "visits", Value::Int(by), Some(Value::Int(0)));
+        assert_eq!(skip.skip(leave(3)).await.unwrap().get("visits"), Some(&Value::Int(0)));
+        assert!(skip.skip(leave(1)).await.unwrap_err().is_a(crate::error::Kind::Limit));
+
+        assert_eq!(buffer.writes().len(), 3);
+        let ada = live.authorization().skip(live.get_document("people", "ada", vec![], false)).await.unwrap();
+        assert!(matches!(ada.get("visits"), None | Some(Value::Null)), "the dry run wrote to the adapter under it");
     }
 
     #[utopia_async::test]

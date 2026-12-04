@@ -136,7 +136,8 @@ where
 /// ([`shutdown::Job`], in the response's extensions) once the response is
 /// compressed: the usage metrics count the bytes sent. Onboarding and the
 /// cache write finish before the response is returned; the rest runs in
-/// the background.
+/// the background. A dry run's hooks are recorded instead
+/// ([`super::lifecycle::finish_dry_run`]).
 ///
 /// PHP: the `Http::shutdown()` hooks, after `$response->send()`.
 #[derive(Clone)]
@@ -171,7 +172,7 @@ where
     fn call(&mut self, request: Request) -> Self::Future {
         let response = self.inner.call(request);
         Box::pin(async move {
-            let mut response = response.await?;
+            let mut response = super::lifecycle::finish_dry_run(response.await?).await;
             if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
                 job.schedule(response.size()).await;
             }

@@ -200,6 +200,18 @@ impl Databases {
     /// console project.
     pub fn project(&self, project: &Project, authorization: Arc<Authorization>) -> Result<Database> {
         if project.is_console() || project.id.is_empty() {
+            // A dry run buffers the project database's writes alone: the console's documents
+            // are the platform database's, which stays read-only. Refused here, before the
+            // write, and named in the effects, so no guard has to refuse it.
+            if self.guard.is_some()
+                && let Some(run) = crate::shadow::dry_run()
+            {
+                run.skipped("console-project");
+                return Err(Error::with_message(
+                    ErrorType::GeneralNotImplemented,
+                    "A dry run does not cover the console project.",
+                ));
+            }
             return self.platform(authorization);
         }
         if project.database.is_empty() {
