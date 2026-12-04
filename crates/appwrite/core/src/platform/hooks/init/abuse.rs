@@ -9,7 +9,6 @@ use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
-use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Limit, Part};
@@ -32,7 +31,7 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// it reserved, since being refused is not a failed attempt.
 pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     let limits: &'static [Limit] = context.route.labels.abuse;
-    let trusted = roles::is_key(&context.roles) || roles::is_privileged(&context.roles);
+    let trusted = context.is_key() || context.is_privileged();
     let multiplier = if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
     context.abuse_params = if limits.is_empty() { Vec::new() } else { values(context) };
     let now = Timestamp::now().unix();

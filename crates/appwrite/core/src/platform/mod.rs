@@ -436,6 +436,13 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// Whether a role CE does not have is privileged (`User::isPrivileged` of the edition's
+    /// user document): its holder sees sensitive fields and bypasses abuse limits and
+    /// service toggles as CE's owner, developer and admin do.
+    fn privileged_role(&self, _role: &str) -> bool {
+        false
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {

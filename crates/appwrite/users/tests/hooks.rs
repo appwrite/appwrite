@@ -508,3 +508,38 @@ async fn an_edition_s_roles_grant_their_own_scopes() {
 
     remove_files("roles");
 }
+
+/// Roles it counts as privileged: `init` answers whether the caller is privileged and sees
+/// sensitive fields. Its guests may read users, as [`Roles`]' may, so the request reaches it.
+struct Privileged(bool);
+
+impl Hooks for Privileged {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Roles.role_scopes(role)
+    }
+
+    fn privileged_role(&self, role: &str) -> bool {
+        self.0 && role == "guests"
+    }
+
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let seen = format!("privileged={} sensitive={}", context.is_privileged(), context.render().sensitive);
+            Err(Error::with_message(ErrorType::Custom(&REACHED), seen))
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_s_privileged_roles_are_privileged() {
+    let pools = pools("privileged").await;
+    let ce = platform(&pools, Arc::new(Privileged(false))).await;
+    let edition = platform(&pools, Arc::new(Privileged(true))).await;
+
+    let (_, kind, message, _) = call(&ce, &[]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("reached", "privileged=false sensitive=false"));
+    let (_, kind, message, _) = call(&edition, &[]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("reached", "privileged=true sensitive=true"));
+
+    remove_files("privileged");
+}

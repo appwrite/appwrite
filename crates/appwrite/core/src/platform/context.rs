@@ -256,7 +256,7 @@ impl Context {
     /// Whether sensitive fields are visible (API keys and privileged users).
     pub fn render(&self) -> Render {
         Render {
-            sensitive: roles::is_key(&self.roles) || roles::is_privileged(&self.roles),
+            sensitive: self.is_key() || self.is_privileged(),
             hide_credentials: self.hide_credentials || self.target_user.is_some(),
             format: self.format,
         }
@@ -266,8 +266,9 @@ impl Context {
         roles::is_key(&self.roles)
     }
 
+    /// `User::isPrivileged`: CE's privileged roles and those the edition adds.
     pub fn is_privileged(&self) -> bool {
-        roles::is_privileged(&self.roles)
+        roles::is_privileged(&self.roles) || self.roles.iter().any(|role| self.state.hooks.privileged_role(role))
     }
 
     /// The user whose roles apply (impersonated target or the session user).
