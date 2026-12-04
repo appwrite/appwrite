@@ -51,8 +51,8 @@ pub fn flush() {
 }
 
 /// Whether the request is a dry run or a replay ([`crate::shadow`]), whose body holds stored
-/// rows: its error is reported by type, without the message it was raised with.
-fn carries_stored_rows(context: Option<&Context>) -> bool {
+/// rows: its error is reported and logged by type, without the message it was raised with.
+pub(crate) fn carries_stored_rows(context: Option<&Context>) -> bool {
     crate::shadow::dry_run().is_some()
         || context.is_some_and(|context| {
             let content_type = context.request.header_or_empty("content-type");
