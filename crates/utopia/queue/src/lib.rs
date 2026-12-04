@@ -179,6 +179,9 @@ pub struct Delivery {
     pub envelope: Envelope,
     /// Deliveries before this one, as `Utopia\Queue\Message::getAttempts()` counts them.
     pub attempts: u64,
+    /// Whether rejecting this delivery sends it to the dead stream (NATS `delivered >= maxDeliver`,
+    /// always `false` on Redis), as `Utopia\Queue\Message::isLastAttempt()` reports it.
+    pub is_last_attempt: bool,
     /// The message's size as it arrived.
     size: usize,
     receipt: Receipt,
@@ -503,6 +506,7 @@ mod tests {
                                 payload: serde_json::json!({ "n": id }),
                             },
                             attempts: 0,
+                            is_last_attempt: false,
                             size: 16,
                             receipt: Receipt::Memory(id),
                             received: Instant::now(),

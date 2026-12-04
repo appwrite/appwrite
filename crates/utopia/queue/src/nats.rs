@@ -138,13 +138,17 @@ impl Nats {
             return Ok(None);
         }
         match serde_json::from_slice::<Envelope>(&message.payload) {
-            Ok(envelope) => Ok(Some(Delivery {
-                envelope,
-                attempts: delivered - 1,
-                size: message.payload.len(),
-                receipt: Receipt::Nats(message),
-                received: Instant::now(),
-            })),
+            Ok(envelope) => {
+                let (attempts, is_last_attempt) = delivery_progress(delivered, self.max_deliver);
+                Ok(Some(Delivery {
+                    envelope,
+                    attempts,
+                    is_last_attempt,
+                    size: message.payload.len(),
+                    receipt: Receipt::Nats(message),
+                    received: Instant::now(),
+                }))
+            }
             Err(_) => {
                 self.park(&message).await?;
                 Ok(None)
@@ -316,6 +320,11 @@ fn is_stream_not_found(error: &KeyValueError) -> bool {
     )
 }
 
+/// Maps JetStream's 1-based delivery count and configured `max_deliver` into `(attempts, is_last_attempt)`.
+fn delivery_progress(delivered: u64, max_deliver: u64) -> (u64, bool) {
+    (delivered.saturating_sub(1), delivered >= max_deliver)
+}
+
 /// A queue name as one stream or subject token: anything outside A-Z, a-z, 0-9, `_` and `-`
 /// becomes `_` (`Broker\Nats::streamToken()` and `subjectToken()`, before their case change).
 pub(crate) fn token(name: &str) -> String {
@@ -325,12 +334,21 @@ pub(crate) fn token(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::token;
+    use super::{delivery_progress, token};
 
     #[test]
     fn names_the_stream_and_subject_as_broker_nats_does() {
         assert_eq!(format!("Q_{}", token("v1-analytics").to_uppercase()), "Q_V1-ANALYTICS");
         assert_eq!(format!("q.{}.dead", token("v1.mails").to_lowercase()), "q.v1_mails.dead");
         assert_eq!(token("café"), "caf__", "one underscore per byte, as preg_replace() without /u");
+    }
+
+    #[test]
+    fn maps_jetstream_delivery_count_to_attempts_and_last_attempt() {
+        assert_eq!(delivery_progress(1, 3), (0, false));
+        assert_eq!(delivery_progress(2, 3), (1, false));
+        assert_eq!(delivery_progress(3, 3), (2, true));
+        assert_eq!(delivery_progress(4, 3), (3, true));
+        assert_eq!(delivery_progress(1, 1), (0, true));
     }
 }

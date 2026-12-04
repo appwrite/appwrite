@@ -183,6 +183,7 @@ impl Redis {
             deliveries.push(Delivery {
                 envelope: stored.envelope,
                 attempts: stored.attempts,
+                is_last_attempt: false,
                 size: raw.len(),
                 receipt: Receipt::Redis(token.clone()),
                 received,
