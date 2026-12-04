@@ -47,6 +47,11 @@ pub const OPS: &[&str] = ops::OPS;
 /// Benchmarks (same names and work as `benchmarks()` in Adapter.php).
 pub const BENCHES: &[(&str, &str)] = benches::BENCHES;
 
+/// Why the Rust build cannot run `op` at all, if it cannot.
+pub fn unbuilt(op: &str) -> Option<&'static str> {
+    op.starts_with("mongo.").then_some(adapter::NO_MONGO)
+}
+
 /// Runs one operation for the driver.
 pub async fn call(op: &str, args: &Json, session: &mut Session) -> OpResult {
     let cx = Ctx::enter(session);

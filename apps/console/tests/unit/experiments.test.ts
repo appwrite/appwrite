@@ -26,14 +26,8 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists Reviews', () => {
-    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'reviews',
-    ])
-    expect(EXPERIMENTS[0]?.name).toBe('Appwrite Reviews')
-    for (const experiment of EXPERIMENTS) {
-      expect(experiment.description.length).toBeGreaterThan(0)
-    }
+  test('lists no previews', () => {
+    expect(EXPERIMENTS).toEqual([])
   })
 
   test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
@@ -98,10 +92,10 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Reviews is off in every profile until the experiment turns it on', () => {
-    for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.reviews).toBe(false)
-    }
+  test('Appwrite Reviews is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.reviews).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').reviews).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').reviews).toBe(false)
   })
 
   test('usage alerts are on in every profile', () => {

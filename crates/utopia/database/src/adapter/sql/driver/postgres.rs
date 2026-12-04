@@ -1,12 +1,12 @@
 //! PostgreSQL over `tokio-postgres`.
 //!
-//! A statement runs over the extended protocol in one round trip (parse,
-//! bind, describe, execute): its parameters are declared `unknown` and sent
-//! as text, so the server types each one from where it stands, as it types
-//! a quoted literal; outside a transaction, a parameter it cannot type that
-//! way (`SELECT $1`) is declared by its value's type instead. A script of
-//! several statements without parameters, and [`Conn::batch`], run over the
-//! simple protocol.
+//! A statement comes with its values written in as literals (see
+//! [`super::placeholders`]), as PHP's `pdo_pgsql` sends it with emulated
+//! prepares, and runs over the extended protocol in one round trip (parse,
+//! bind, describe, execute). A script of several statements, and
+//! [`Conn::batch`], run over the simple protocol. A failed statement's
+//! message is built as libpq builds it, its position shown as a `LINE n:`
+//! excerpt of the statement.
 //!
 //! Results come in binary and keep their types: booleans, integers and
 //! floats as such; text, `json`, `jsonb`, `numeric`, dates and times, UUIDs
@@ -15,10 +15,13 @@
 //! them.
 
 use std::fmt::Write as _;
-use std::pin::pin;
+use std::pin::{Pin, pin};
+use std::sync::Arc;
+use std::sync::{Mutex, PoisonError};
 
 use futures_util::TryStreamExt;
-use tokio_postgres::types::{Format, FromSql, IsNull, Kind, ToSql, Type, to_sql_checked};
+use tokio_postgres::error::ErrorPosition;
+use tokio_postgres::types::{FromSql, Kind, Type};
 use tokio_postgres::{Client, NoTls};
 
 use super::placeholders::several_statements;
@@ -26,12 +29,26 @@ use super::{Config, Dialect, Rows, connect_error, error, keywords};
 use crate::error::{Error, Result};
 use crate::value::{Str, Value};
 
-/// `42P18`: a parameter whose type the server could not determine.
-const INDETERMINATE_DATATYPE: &str = "42P18";
+/// The words of a statement that creates an extension.
+const CREATE: &[u8] = b"CREATE";
+const EXTENSION: &[u8] = b"EXTENSION";
+
+/// The extension types a row can hold (read by name in [`text`]), as the
+/// database names them.
+const EXTENSION_TYPES: &str =
+    "SELECT format_type(oid, NULL) FROM pg_type WHERE typname IN ('geometry', 'geography', 'vector') AND typtype = 'b'";
+
+/// The setting that says whether a backslash is plain text in a quoted
+/// literal, which the server reports whenever it changes.
+const STANDARD_STRINGS: &str = "standard_conforming_strings";
 
 /// One connection.
 pub(crate) struct Conn {
     client: Client,
+    /// Whether [`STANDARD_STRINGS`] is on, as the server last reported it.
+    /// The connection holds it while it polls, so a query its poll answered
+    /// reads it once the poll has stored the setting that query made.
+    standard: Arc<Mutex<bool>>,
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
@@ -57,12 +74,61 @@ impl Conn {
             Ok(Err(e)) => return Err(connect_error("08006", 7, &connection_message(&e))),
             Err(_) => return Err(connect_error("08006", 7, "timeout expired")),
         };
+        let mut connection = connection;
+        let standard = Arc::new(Mutex::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
+        let watched = Arc::clone(&standard);
         utopia_async::spawn(async move {
-            if let Err(e) = connection.await {
+            let ended = std::future::poll_fn(|cx| {
+                let mut standard = watched.lock().unwrap_or_else(PoisonError::into_inner);
+                let polled = Pin::new(&mut connection).poll(cx);
+                *standard = connection.parameter(STANDARD_STRINGS) != Some("off");
+                polled
+            });
+            if let Err(e) = ended.await {
                 tracing::debug!("[Database] PostgreSQL connection ended: {e}");
             }
         });
-        Ok(Conn { client, transaction: false })
+        let conn = Conn { client, standard, transaction: false };
+        conn.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
+        Ok(conn)
+    }
+
+    /// Has the client look up the [`EXTENSION_TYPES`] the database has.
+    /// A statement looks up an unknown column type while its own rows wait
+    /// unread: once they fill the client's buffer, the lookup's reply is
+    /// never read, and a large result (a hundred vectors) hangs.
+    async fn learn_types(&self) -> std::result::Result<(), tokio_postgres::Error> {
+        let names: Vec<String> = self
+            .client
+            .simple_query(EXTENSION_TYPES)
+            .await?
+            .iter()
+            .filter_map(|m| match m {
+                tokio_postgres::SimpleQueryMessage::Row(row) => row.get(0).map(str::to_owned),
+                _ => None,
+            })
+            .collect();
+        if names.is_empty() {
+            return Ok(());
+        }
+        let columns: Vec<String> = names.iter().map(|name| format!("NULL::{name}")).collect();
+        self.client.prepare(&format!("SELECT {}", columns.join(", "))).await?;
+        Ok(())
+    }
+
+    /// Learns the types of an extension a statement (or any statement of a
+    /// script) created.
+    async fn learn_extension(&self, sql: &str) -> Result<()> {
+        if creates_extension(sql) {
+            self.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
+        }
+        Ok(())
+    }
+
+    /// Whether [`STANDARD_STRINGS`] is on: a backslash in a quoted literal
+    /// is then plain text, not an escape.
+    pub(crate) fn standard_strings(&self) -> bool {
+        *self.standard.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether a transaction is open (still after the connection closed:
@@ -84,35 +150,24 @@ impl Conn {
         }
     }
 
-    /// One statement with its values (a script of several without values
-    /// runs over the simple protocol, returning the last one's rows as text).
-    pub(crate) async fn query(&mut self, sql: &str, values: Vec<Value>) -> Result<Rows> {
-        let result = if values.is_empty() && several_statements(sql, Dialect::Postgres) {
-            self.simple(sql).await
-        } else {
-            match self.run(sql, &values, false).await {
-                // A failed statement aborts an open transaction: only
-                // outside one can it run again.
-                Err(e) if !self.transaction && e.code().is_some_and(|c| c.code() == INDETERMINATE_DATATYPE) => {
-                    self.run(sql, &values, true).await
-                }
-                other => other,
-            }
-        };
+    /// One statement, its values written in (a script of several runs over
+    /// the simple protocol, returning the last one's rows as text).
+    pub(crate) async fn query(&mut self, sql: &str) -> Result<Rows> {
+        let result =
+            if several_statements(sql, Dialect::Postgres) { self.simple(sql).await } else { self.run(sql).await };
         match result {
             Ok(rows) => {
                 self.track(sql);
+                self.learn_extension(sql).await?;
                 Ok(rows)
             }
-            Err(e) => Err(error_of(&e)),
+            Err(e) => Err(error_of(&e, sql)),
         }
     }
 
-    /// Runs a statement with its values sent as text, declared `unknown`
-    /// (or, `typed`, by their own type).
-    async fn run(&self, sql: &str, values: &[Value], typed: bool) -> std::result::Result<Rows, tokio_postgres::Error> {
-        let params = values.iter().map(|v| (Text(v), if typed { declared(v) } else { Type::UNKNOWN }));
-        let stream = self.client.query_typed_raw(sql, params).await?;
+    /// Runs a statement over the extended protocol.
+    async fn run(&self, sql: &str) -> std::result::Result<Rows, tokio_postgres::Error> {
+        let stream = self.client.query_typed_raw(sql, std::iter::empty::<(&str, Type)>()).await?;
         let mut stream = pin!(stream);
         let mut rows = Vec::new();
         let mut columns = Vec::new();
@@ -163,8 +218,9 @@ impl Conn {
     /// Statements without values over the simple protocol: the rows the
     /// first one changed.
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<u64> {
-        let messages = self.client.simple_query(sql).await.map_err(|e| error_of(&e))?;
+        let messages = self.client.simple_query(sql).await.map_err(|e| error_of(&e, sql))?;
         self.track(sql);
+        self.learn_extension(sql).await?;
         Ok(messages
             .iter()
             .find_map(|m| match m {
@@ -176,7 +232,7 @@ impl Conn {
 
     /// `SELECT LASTVAL()`.
     pub(crate) async fn last_insert_id(&mut self) -> Result<Value> {
-        let rows = self.query("SELECT LASTVAL()", Vec::new()).await?;
+        let rows = self.query("SELECT LASTVAL()").await?;
         Ok(rows.rows.into_iter().next().and_then(|r| r.into_iter().next()).unwrap_or(Value::Null))
     }
 
@@ -186,47 +242,18 @@ impl Conn {
     }
 }
 
-/// A value bound as text, for the server to read as the type it declares.
-#[derive(Debug)]
-struct Text<'a>(&'a Value);
-
-impl ToSql for Text<'_> {
-    fn to_sql(
-        &self,
-        _: &Type,
-        out: &mut bytes::BytesMut,
-    ) -> std::result::Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
-        match self.0 {
-            Value::Null => return Ok(IsNull::Yes),
-            Value::Bool(b) => out.extend_from_slice(if *b { b"t" } else { b"f" }),
-            Value::Int(i) => out.extend_from_slice(i.to_string().as_bytes()),
-            Value::Float(f) => out.extend_from_slice(crate::adapter::sql::exec::format_float(*f).as_bytes()),
-            Value::Str(s) => out.extend_from_slice(s.as_bytes()),
-            other => out.extend_from_slice(crate::value::to_text(other).as_bytes()),
-        }
-        Ok(IsNull::No)
-    }
-
-    fn accepts(_: &Type) -> bool {
-        true
-    }
-
-    fn encode_format(&self, _: &Type) -> Format {
-        Format::Text
-    }
-
-    to_sql_checked!();
-}
-
-/// The type a value is declared as when the server cannot type it.
-fn declared(value: &Value) -> Type {
-    match value {
-        Value::Bool(_) => Type::BOOL,
-        Value::Int(_) => Type::INT8,
-        Value::Float(_) => Type::FLOAT8,
-        Value::Null => Type::UNKNOWN,
-        _ => Type::TEXT,
-    }
+/// Whether a statement (or a statement of a script) is `CREATE EXTENSION`,
+/// in any case and spacing.
+fn creates_extension(sql: &str) -> bool {
+    let b = sql.as_bytes();
+    (0..b.len())
+        .filter(|&i| b[i..].get(..EXTENSION.len()).is_some_and(|word| word.eq_ignore_ascii_case(EXTENSION)))
+        .any(|i| {
+            let before = b[..i].trim_ascii_end();
+            before.len() < i
+                && before.len() >= CREATE.len()
+                && before[before.len() - CREATE.len()..].eq_ignore_ascii_case(CREATE)
+        })
 }
 
 /// A fetched value as the server sent it, of any type.
@@ -524,26 +551,110 @@ fn connection_message(e: &tokio_postgres::Error) -> String {
     }
 }
 
-/// The error of a failed statement: the server's SQLSTATE and its message
-/// (`ERROR:  ...`, then its `DETAIL:` and `HINT:` lines); a closed
-/// connection is `08006`.
-fn error_of(e: &tokio_postgres::Error) -> Error {
+/// libpq's `PGRES_FATAL_ERROR`, the result status pdo_pgsql reports as the
+/// driver code (`errorInfo[1]`) of a failed statement.
+const FATAL_ERROR: i64 = 7;
+
+/// The error of a failed statement `sql`: the server's SQLSTATE, the driver
+/// code [`FATAL_ERROR`] and the message libpq builds (`ERROR:  ...`, the
+/// `LINE n:` excerpt of a position, then the `DETAIL:`, `HINT:`, `QUERY:`
+/// and `CONTEXT:` lines), without its last line break as `pdo_pgsql` trims
+/// it; a closed connection is `08006`.
+fn error_of(e: &tokio_postgres::Error, sql: &str) -> Error {
     if let Some(db) = e.as_db_error() {
-        let mut message = format!("{}:  {}", db.severity(), db.message());
-        if let Some(detail) = db.detail() {
-            message.push_str("\nDETAIL:  ");
-            message.push_str(detail);
+        let mut message = format!("{}:  {}\n", db.severity(), db.message());
+        match db.position() {
+            Some(ErrorPosition::Original(position)) => message.push_str(&excerpt(sql, *position)),
+            Some(ErrorPosition::Internal { position, query }) => message.push_str(&excerpt(query, *position)),
+            None => {}
         }
-        if let Some(hint) = db.hint() {
-            message.push_str("\nHINT:  ");
-            message.push_str(hint);
+        let lines = [
+            ("DETAIL", db.detail()),
+            ("HINT", db.hint()),
+            (
+                "QUERY",
+                match db.position() {
+                    Some(ErrorPosition::Internal { query, .. }) => Some(query.as_str()),
+                    _ => None,
+                },
+            ),
+            ("CONTEXT", db.where_()),
+        ];
+        for (label, line) in lines {
+            if let Some(line) = line {
+                let _ = writeln!(message, "{label}:  {line}");
+            }
         }
-        return error(db.code().code(), None, &message);
+        return error(db.code().code(), Some(FATAL_ERROR), message.trim_end_matches(['\r', '\n']));
     }
     if e.is_closed() || std::error::Error::source(e).is_some_and(|s| s.is::<std::io::Error>()) {
         return error("08006", None, "server closed the connection unexpectedly");
     }
-    error("HY000", None, &e.to_string())
+    error("HY000", Some(FATAL_ERROR), &e.to_string())
+}
+
+/// The widest excerpt of a line libpq shows, and how near its end the
+/// position may come before it is cut on the left.
+const DISPLAY_SIZE: usize = 60;
+const MIN_RIGHT_CUT: usize = 10;
+
+/// libpq's `reportErrorPosition()`: the line of `query` holding character
+/// `position` (from 1), cut to [`DISPLAY_SIZE`] columns around it with
+/// `...`, and a `^` under it; empty when the position is outside it.
+fn excerpt(query: &str, position: u32) -> String {
+    let Some(at) = (position as usize).checked_sub(1) else { return String::new() };
+    let chars: Vec<char> = query.chars().map(|c| if c == '\t' { ' ' } else { c }).collect();
+    let mut columns = Vec::with_capacity(chars.len() + 1);
+    let mut column = 0;
+    let mut line = 1;
+    let mut begin = 0;
+    let mut end = chars.len();
+    for (i, c) in chars.iter().enumerate() {
+        columns.push(column);
+        if *c == '\r' || *c == '\n' {
+            if i >= at {
+                end = i;
+                break;
+            }
+            if *c == '\r' || i == 0 || chars[i - 1] != '\r' {
+                line += 1;
+            }
+            begin = i + 1;
+        }
+        column += width(*c);
+    }
+    columns.push(column);
+    if at > end {
+        return String::new();
+    }
+    let (mut cut_begin, mut cut_end) = (false, false);
+    if columns[end] - columns[begin] > DISPLAY_SIZE {
+        if columns[begin] + DISPLAY_SIZE >= columns[at] + MIN_RIGHT_CUT {
+            while columns[end] - columns[begin] > DISPLAY_SIZE {
+                end -= 1;
+            }
+            cut_end = true;
+        } else {
+            while columns[at] + MIN_RIGHT_CUT < columns[end] {
+                end -= 1;
+                cut_end = true;
+            }
+            while columns[end] - columns[begin] > DISPLAY_SIZE {
+                begin += 1;
+                cut_begin = true;
+            }
+        }
+    }
+    let prefix = format!("LINE {line}: {}", if cut_begin { "..." } else { "" });
+    let text: String = chars[begin..end].iter().collect();
+    let indent = prefix.len() + columns[at] - columns[begin];
+    format!("{prefix}{text}{}\n{}^\n", if cut_end { "..." } else { "" }, " ".repeat(indent))
+}
+
+/// The columns a character takes on screen: 2 for an East Asian wide one.
+fn width(c: char) -> usize {
+    let mut bytes = [0; 4];
+    if php_std::mb::mb_strimwidth(c.encode_utf8(&mut bytes).as_bytes(), 1).is_empty() { 2 } else { 1 }
 }
 
 #[cfg(test)]
