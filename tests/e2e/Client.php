@@ -272,6 +272,11 @@ class Client
             $header = explode(':', $header, 2);
 
             if (count($header) < 2) { // ignore invalid headers
+                if (\str_starts_with($header[0], 'HTTP/')) {
+                    // A new response: the one before it was a redirect on the way here
+                    unset($this->recorded[\spl_object_id($curl)]);
+                }
+
                 return $len;
             }
 
