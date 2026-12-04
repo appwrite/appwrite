@@ -7,7 +7,7 @@ description: Learn what starts an Appwrite review, what the reviewer reads, how 
 Every review goes through the same four steps, from the change on the pull request to the comments posted on it.
 
 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed.
-2. **The reviewer reads the code**: It checks out the pull request and reads the repository, not only the diff, so a finding can point at the code a change breaks. It also reads the issues the pull request links to and the checks that failed on it. Depending on the [strength](/docs/products/reviews/strength), it can run tests, type checkers, and short scripts in an isolated [sandbox](/docs/products/reviews/configuration#sandbox).
+2. **The reviewer reads the code**: It checks out the pull request, starts from the diff, and searches the whole repository for the callers and definitions a change touches, so a finding can point at the code a change breaks. It also reads the issues the pull request links to and the checks that failed on it. Depending on the [strength](/docs/products/reviews/strength), it can run tests, type checkers, and short scripts in an isolated [sandbox](/docs/products/reviews/configuration#sandbox).
 3. **Findings are verified**: A second pass checks every finding against the code before anything is posted.
 4. **The review is posted**: Findings appear as inline comments on the pull request, together with a summary and a verdict. On GitHub, the review also adds a check run to the commit.
 

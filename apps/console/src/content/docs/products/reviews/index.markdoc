@@ -21,7 +21,7 @@ Reviews is available on Appwrite Cloud.
 
 # How it works {% #how-it-works %}
 
-When a pull request is opened or gets new commits, Appwrite queues a review. The reviewer checks out the pull request and reads the repository, not only the diff. At Normal and Expert [strength](/docs/products/reviews/strength), it can also run your tests and type checkers in a sandbox. A second pass checks every finding against the code before the review is posted.
+When a pull request is opened or gets new commits, Appwrite queues a review. The reviewer checks out the pull request, starts from the diff, and searches the whole repository for the code a change touches. At Normal and Expert [strength](/docs/products/reviews/strength), it can also run your tests and type checkers in a sandbox. A second pass checks every finding against the code before the review is posted.
 
 Each review has four parts:
 

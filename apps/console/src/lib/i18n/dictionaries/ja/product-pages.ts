@@ -1677,8 +1677,8 @@ export const jaProductPagesDictionary: Record<string, string> = {
     '各指摘は、重要度、カテゴリ、わかりやすい説明とともに、変更された行に投稿されます。修正が小さく、局所的で、確実な場合は変更の提案として届き、すべての指摘に AI で修正するためのプロンプトが付きます。',
   'Grounded in your code, checked before it posts':
     'コードに基づき、投稿前に検証',
-  'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
-    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
+  'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
+    'レビュアーは、プルリクエストのヘッド時点のリポジトリ全体から変更に関わるコードを検索し、チームのガイドラインファイル、リンクされた Issue、ほかの CI アプリで失敗したチェックを読み込みます。ノーマルとエキスパートでは、隔離されたサンドボックスでコマンドを実行してバグの疑いを確かめられ、投稿前には 2 つめのモデルがすべての指摘を検証します。',
   'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
     '指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、あなたが正しければスレッドを解決します。バグやセキュリティの問題については、事実が異なると示されるまで見解を変えません。回答は 1 クレジットで、指摘の解決は無料です。',
   'It remembers how your team works': 'チームのやり方を記憶',

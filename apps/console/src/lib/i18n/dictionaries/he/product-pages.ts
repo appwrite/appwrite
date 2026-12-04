@@ -1572,8 +1572,8 @@ export const heProductPagesDictionary: Record<string, string> = {
     'כל ממצא מופיע על השורה שהשתנתה, עם רמת החומרה, הקטגוריה והסבר פשוט. כשהתיקון קטן, מקומי וודאי, הוא מגיע כשינוי מוצע, וכל ממצא כולל הנחיה לתיקון עם AI.',
   'Grounded in your code, checked before it posts':
     'מבוסס על הקוד שלכם ונבדק לפני פרסום',
-  'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
-    'הסוקר קורא את כל המאגר ב-head של ה-Pull request, את קובצי ההנחיות של הצוות שלכם, Issues מקושרים ובדיקות שנכשלו מאפליקציות ה-CI האחרות שלכם. בסקירה רגילה ובסקירת מומחה הוא יכול להריץ פקודות בסביבה מבודדת כדי לאמת חשד לבאג, ומודל שני בודק כל ממצא לפני שמשהו מתפרסם.',
+  'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
+    'הסוקר מחפש בכל המאגר ב-head של ה-Pull request את הקוד שהשינוי נוגע בו, וקורא את קובצי ההנחיות של הצוות שלכם, Issues מקושרים ובדיקות שנכשלו מאפליקציות ה-CI האחרות שלכם. בסקירה רגילה ובסקירת מומחה הוא יכול להריץ פקודות בסביבה מבודדת כדי לאמת חשד לבאג, ומודל שני בודק כל ממצא לפני שמשהו מתפרסם.',
   'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
     'השיבו לממצא או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, סוגר את השרשור כשאתם צודקים, ועומד על שלו בבאגים ובבעיות אבטחה עד שהעובדות מראות אחרת. תשובה עולה קרדיט אחד, וסגירת ממצא היא בחינם.',
   'It remembers how your team works': 'הוא זוכר איך הצוות שלכם עובד',
