@@ -675,8 +675,8 @@ impl Engine {
                 } else {
                     format!("{op_name}[{}]", profile.name)
                 };
-                // Nothing to compare PHP with, or a known gap its pull request closes.
-                if let Some(why) = crate::libs::unbuilt(lib, op_name).or(profile.pending.as_deref()) {
+                // Nothing to compare PHP with.
+                if let Some(why) = crate::libs::unbuilt(lib, op_name) {
                     eprintln!("  {lib} fuzz {title}: skipped ({why})");
                     continue;
                 }

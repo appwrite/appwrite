@@ -141,6 +141,11 @@ impl Conn {
         Ok(Rows { columns, rows: out, affected, last_insert_id: 0 })
     }
 
+    /// Compiles the first statement of `sql` without running it.
+    pub(crate) fn compile(&self, sql: &str) -> Result<()> {
+        Batch::new(&self.conn, sql).next().map(|_| ()).map_err(from_rusqlite)
+    }
+
     /// Every statement of `sql`: the rows the last one changed.
     pub(crate) fn batch(&self, sql: &str) -> Result<u64> {
         let mut batch = Batch::new(&self.conn, sql);
