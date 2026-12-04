@@ -146,11 +146,16 @@ fn inlined(sql: &str, values: &[Value]) -> Option<String> {
     {
         return None;
     }
-    // A literal is at most twice its string plus its quotes: past the limit
-    // at that, nothing is copied.
     let budget = INLINE_LIMIT.checked_sub(sql.len())?;
-    let longest =
-        values.iter().map(|v| if let Value::Str(s) = v { s.as_bytes().len() * 2 + 2 } else { 0 }).sum::<usize>();
+    // A string's literal is its bytes, a second byte per quote and the two
+    // quotes around it: past the budget, nothing is copied.
+    let longest = values
+        .iter()
+        .map(|v| match v {
+            Value::Str(s) => s.as_bytes().len() + s.as_bytes().iter().filter(|b| **b == b'\'').count() + 2,
+            _ => 0,
+        })
+        .sum::<usize>();
     if longest > budget {
         return None;
     }
@@ -385,8 +390,8 @@ mod tests {
         assert!(inlined("SELECT ?", &short).is_some());
         let template = format!("SELECT ? /* {} */", "x".repeat(super::INLINE_LIMIT));
         assert_eq!(inlined(&template, &one), None, "a template past the limit");
-        let fits = [Value::from("x".repeat(super::INLINE_LIMIT / 2 - 16).as_str())];
-        assert!(inlined("SELECT ?", &fits).is_some(), "a string the limit holds even doubled");
+        let fits = [Value::from("x".repeat(super::INLINE_LIMIT - 64).as_str())];
+        assert!(inlined("SELECT ?", &fits).is_some(), "a quote-free string the limit holds");
     }
 
     #[test]
