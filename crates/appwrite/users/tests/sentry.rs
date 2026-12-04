@@ -41,6 +41,27 @@ const REPLAY: [(&str, &str); 4] = [
     ("x-test-fail", "body"),
 ];
 
+/// What was logged while it was the subscriber's writer.
+#[derive(Clone, Default)]
+struct Captured(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
 /// Fails a request that asks for it with a server error, once CE authenticated it; asked for
 /// `body`, with an error whose message quotes the request's body.
 struct Failing;
@@ -370,6 +391,12 @@ async fn server_errors_are_reported_to_sentry() {
         "body": write,
     })
     .to_string();
+    let logged = Captured::default();
+    let writer = logged.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let logging = tracing::subscriber::set_default(subscriber);
+    assert_eq!(fail(&api).await, 500);
+    received.recv_timeout(Duration::from_secs(5)).expect("the failure's event never arrived");
     for process in [&shadow, &api] {
         assert_eq!(send(process, "POST", "/v1/users", &REPLAY, replay.clone()).await, 500);
         let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the replay's event never arrived");
@@ -378,6 +405,17 @@ async fn server_errors_are_reported_to_sentry() {
         let event = parse(&envelope);
         assert_eq!(event["exception"]["values"][0]["type"], "general_unknown");
         assert_eq!(event["request"]["method"], "POST");
+    }
+    drop(logging);
+    // The log line of each failure says the same and no more: the first, which is not a
+    // replay, with its message.
+    let lines: Vec<String> =
+        logged.text().lines().filter(|line| line.contains("request failed")).map(str::to_owned).collect();
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    assert!(lines[0].contains("the database is gone"), "{lines:?}");
+    for line in &lines[1..] {
+        assert!(line.contains("general_unknown"), "{line}");
+        assert!(!line.contains(MARKER) && !line.contains("failed on"), "{line}");
     }
 
     // A Sentry that never answers: more failures than its queue holds are still answered at once.
