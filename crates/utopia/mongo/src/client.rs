@@ -565,10 +565,13 @@ fn unreadable(e: &mongodb::error::Error) -> bool {
     matches!(*e.kind, ErrorKind::Bson(ref b) if matches!(b.kind, bson::error::ErrorKind::Utf8Encoding { .. }))
 }
 
-/// A timeout of `seconds` (validated positive): one past what a `Duration`
-/// holds, infinity included, waits as long as one can, as PHP's float does.
+/// The longest timeout handed to the driver, which adds it to `Instant::now()`.
+const LONGEST: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
+/// A timeout of `seconds` (validated positive), capped at [`LONGEST`]: PHP
+/// accepts any float, infinity included, and a year waits as long.
 fn seconds(seconds: f64) -> Duration {
-    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+    Duration::try_from_secs_f64(seconds).map_or(LONGEST, |timeout| timeout.min(LONGEST))
 }
 
 fn now() -> i64 {
