@@ -143,8 +143,7 @@ impl Local {
                 return Ok(Some((tmp, file)));
             }
             drop(file);
-            let _guard = lock_dir(&dir).ok();
-            if written.is_err() || std::fs::rename(&tmp, &target).is_err() {
+            if written.is_err() || rename_locked(&tmp, &target).is_err() {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(cant_write(&target));
             }
@@ -170,12 +169,7 @@ impl Local {
             drop(file);
             let target = path.to_owned();
             let staged = tmp.clone();
-            blocking(move || {
-                let dir = php_std::path::dirname(&target);
-                let _guard = lock_dir(&dir).ok();
-                std::fs::rename(&staged, &target).map_err(|_| cant_write(&target))
-            })
-            .await
+            blocking(move || rename_locked(&staged, &target).map_err(|_| cant_write(&target))).await
         }
         .await;
         if let Err(e) = result {
@@ -290,9 +284,16 @@ impl Local {
         }
         let _ = dest.flush().await;
         drop(dest);
-        if utopia_async::fs::rename(&assemble, path).await.is_err() {
+        let target = path.to_owned();
+        let assembled = assemble.clone();
+        let renamed = blocking(move || {
+            rename_locked(&assembled, &target)
+                .map_err(|_| Error::Storage(format!("Failed to finalize assembled file {target}")))
+        })
+        .await;
+        if let Err(err) = renamed {
             let _ = utopia_async::fs::remove_file(&assemble).await;
-            return Err(Error::Storage(format!("Failed to finalize assembled file {path}")));
+            return Err(err);
         }
         for part in parts {
             // PHP: a failure only raises a warning.
@@ -404,7 +405,8 @@ impl Device for Local {
 
     async fn abort(&self, path: &str, _upload_id: &str) -> Result<bool> {
         if exists(path).await {
-            let _ = utopia_async::fs::remove_file(path).await;
+            let target = path.to_owned();
+            let _ = blocking(move || Ok(remove_file_locked(&target).is_ok())).await;
         }
         let dir = php_std::path::dirname(path);
         let tmp = format!("{dir}/tmp_{}/", basename(path));
@@ -521,7 +523,14 @@ impl Device for Local {
         if !exists(&dir).await && !create_directory(&dir).await {
             return Err(Error::Storage(format!("Can't create directory {dir}")));
         }
-        Ok(utopia_async::fs::rename(source, target).await.is_ok())
+        let (src, dst) = (source.to_owned(), target.to_owned());
+        Ok(blocking(move || {
+            let src_dir = php_std::path::dirname(&src);
+            let Ok(_guards) = lock_dirs(&src_dir, &dir) else { return Ok(false) };
+            Ok(std::fs::rename(&src, &dst).is_ok())
+        })
+        .await
+        .unwrap_or(false))
     }
 
     async fn delete(&self, path: &str, recursive: bool) -> Result<bool> {
@@ -833,8 +842,8 @@ fn hash_std_file(file: &mut std::fs::File) -> io::Result<String> {
 }
 
 /// Acquires an exclusive `flock` on `dir`, serializing conditional
-/// replacements and atomic renames across tasks and processes without
-/// leaving lock files behind.
+/// replacements and atomic target mutations across tasks and processes
+/// without leaving lock files behind.
 fn lock_dir(dir: &str) -> io::Result<std::fs::File> {
     let file = std::fs::File::open(dir)?;
     loop {
@@ -844,6 +853,32 @@ fn lock_dir(dir: &str) -> io::Result<std::fs::File> {
             Err(err) => return Err(io::Error::from(err)),
         }
     }
+}
+
+/// Acquires exclusive `flock`s on up to two directories in canonical-path
+/// order to prevent deadlocks when moving files across directories.
+fn lock_dirs(a: &str, b: &str) -> io::Result<(std::fs::File, Option<std::fs::File>)> {
+    let ca = std::fs::canonicalize(a).unwrap_or_else(|_| a.into());
+    let cb = std::fs::canonicalize(b).unwrap_or_else(|_| b.into());
+    if ca == cb {
+        return Ok((lock_dir(a)?, None));
+    }
+    if ca < cb { Ok((lock_dir(a)?, Some(lock_dir(b)?))) } else { Ok((lock_dir(b)?, Some(lock_dir(a)?))) }
+}
+
+/// Atomically renames `from` over `to` while holding an exclusive `flock` on
+/// `to`'s parent directory.
+fn rename_locked(from: &str, to: &str) -> io::Result<()> {
+    let dir = php_std::path::dirname(to);
+    let _guard = lock_dir(&dir)?;
+    std::fs::rename(from, to)
+}
+
+/// Removes `path` while holding an exclusive `flock` on its parent directory.
+fn remove_file_locked(path: &str) -> io::Result<()> {
+    let dir = php_std::path::dirname(path);
+    let _guard = lock_dir(&dir)?;
+    std::fs::remove_file(path)
 }
 
 /// The MD5 of an open file, read from where it is.
@@ -908,7 +943,7 @@ async fn delete(path: String, recursive: bool) -> bool {
     }
     match meta {
         Ok(m) if (m.is_file() || m.file_type().is_symlink()) || (!followed_dir && Path::new(&path).is_file()) => {
-            utopia_async::fs::remove_file(&path).await.is_ok()
+            blocking(move || Ok(remove_file_locked(&path).is_ok())).await.unwrap_or(false)
         }
         _ => false,
     }
@@ -1078,6 +1113,51 @@ mod tests {
         // No temporary files were leaked by losing racers.
         let entries: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(entries.len(), 1, "leaked temp files: {entries:?}");
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[utopia_async::test(threads = 4)]
+    async fn finalize_coordinates_with_conditional_replace() {
+        let root = std::env::temp_dir().join(format!("utopia-storage-finalize-replace-{}", random()));
+        let device = std::sync::Arc::new(Local::new(root.to_string_lossy()));
+        let path = device.path("chunked.bin");
+
+        for round in 0..8 {
+            let initial =
+                device.write(&path, Body::from(format!("v{round}")), "application/octet-stream").await.unwrap();
+            let mut meta = Metadata::default();
+            device.prepare(&path, "application/octet-stream", 2, &mut meta).await.unwrap();
+            let part1 = format!("chunk1-{round}-");
+            let part2 = format!("chunk2-{round}");
+            let finalized_bytes = format!("{part1}{part2}");
+            device.upload_chunk(Body::from(part1), &path, 1, 2, &mut meta).await.unwrap();
+            device.upload_chunk(Body::from(part2), &path, 2, 2, &mut meta).await.unwrap();
+
+            let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let (d1, p1, b1) = (device.clone(), path.clone(), start.clone());
+            let mut m1 = meta.clone();
+            let fin = utopia_async::spawn(async move {
+                utopia_async::block_in_place(|| b1.wait());
+                d1.finalize(&p1, 2, &mut m1).await
+            });
+            let (d2, p2, b2) = (device.clone(), path.clone(), start.clone());
+            let replacement = format!("replaced-{round}");
+            let rep_payload = replacement.clone();
+            let rep = utopia_async::spawn(async move {
+                utopia_async::block_in_place(|| b2.wait());
+                d2.replace(&p2, Body::from(rep_payload), &initial, "application/octet-stream").await
+            });
+
+            assert!(fin.await.unwrap().unwrap());
+            let rep_res = rep.await.unwrap();
+            let on_disk = device.read(&path, 0, None, None, None).await.unwrap().bytes().await.unwrap();
+            // Linearizable outcomes:
+            // - replace ran before finalize: replace succeeded, then finalize overwrote it -> finalized_bytes on disk.
+            // - finalize ran before replace: replace saw changed ETag and failed -> finalized_bytes on disk.
+            // In neither order can replace silently overwrite the finalized upload.
+            assert_eq!(on_disk.as_ref(), finalized_bytes.as_bytes(), "round {round} rep_res={rep_res:?}");
+        }
 
         std::fs::remove_dir_all(&root).unwrap();
     }
