@@ -110,6 +110,78 @@ final class ProjectDispatcherTest extends TestCase
         $this->assertNotContains('active-1', $secondIds);
     }
 
+    public function testLateDiscoveryInSyncGapIsCoveredOnNextTick(): void
+    {
+        $interval = 3600;
+        // Pick a project id whose hashed offset lands inside (10s, 55s) past the hour.
+        $lateId = '';
+        $offset = 0;
+        for ($i = 1; $i < 10000; $i++) {
+            $candidate = 'late-' . $i;
+            $candidateOffset = \abs(\crc32($candidate)) % $interval;
+            if ($candidateOffset >= 15 && $candidateOffset <= 50) {
+                $lateId = $candidate;
+                $offset = $candidateOffset;
+                break;
+            }
+        }
+        $this->assertNotSame('', $lateId);
+
+        $db = Projects::seed(new Memory(), []);
+        $source = new MaintenanceProjects($db, $interval, self::REGION, clock: $this->clock);
+        $queue = new QueuePublisher($this->clock, rate: 100.0);
+        $dispatcher = new ProjectDispatcher(new DeletePublisher($queue, new Queue(self::QUEUE)));
+
+        $scheduler = new Scheduler(
+            source: $source,
+            store: new MemoryStore(),
+            tickSeconds: 1,
+            syncSeconds: 60,
+            snapshotSeconds: 3600,
+            recoverSeconds: 300,
+            leaseSeconds: 60,
+            clock: $this->clock,
+        );
+
+        // Initial snapshot at 06:00:00 sees no projects; advance ticks past the project's hashed second.
+        $scheduler->reconcile(true);
+        $scheduler->tick();
+        $scheduler->commit();
+
+        // Project becomes active at 06:00:05 (before its hashed second $offset), but is not synced until 06:01:00.
+        $activatedAt = $this->start->modify('+5 seconds');
+        $db->skipValidation(function () use ($db, $lateId, $activatedAt): void {
+            $db->skipFilters(fn (): Document => $db->createDocument('projects', new Document([
+                '$id' => $lateId,
+                '$sequence' => '99',
+                'name' => $lateId,
+                'region' => self::REGION,
+                'accessedAt' => DateTime::format(\DateTime::createFromImmutable($activatedAt)->setTimezone(new \DateTimeZone(\date_default_timezone_get()))),
+                'teamId' => 'team',
+                'teamInternalId' => '1',
+                'database' => 'database_db_' . self::REGION,
+            ])), APP_PROJECTS_SUBQUERIES);
+        });
+
+        // Watermark advances past $offset before the next incremental sync at +60s.
+        $this->clock->advance(55);
+        $this->assertSame([], $scheduler->tick());
+        $scheduler->commit();
+
+        $this->clock->advance(5);
+        $scheduler->reconcile();
+        $occurrences = $scheduler->tick();
+        $dispatcher($occurrences);
+        $scheduler->commit();
+
+        $this->assertCount(1, $occurrences);
+        $this->assertSame($this->start->getTimestamp() + $offset, $occurrences[0]->due->getTimestamp());
+        $this->assertSame(
+            [$lateId],
+            \array_map(fn (array $payload): string => (string) ($payload['project']['$id'] ?? ''), $queue->payloads(self::QUEUE)),
+        );
+    }
+
     public function testBackpressureSkipsDueBatchWhileDeletesQueueLagsAndResumesOnceDrained(): void
     {
         // Prefill 10 messages aged 120s (>= Sweep::LAG = 60s), draining at 1 msg/sec so queue clears in 10s.

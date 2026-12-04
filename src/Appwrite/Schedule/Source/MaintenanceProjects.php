@@ -64,7 +64,7 @@ final class MaintenanceProjects implements Source, Changes
     #[\Override]
     public function since(\DateTimeImmutable $moment): iterable
     {
-        yield from $this->projects($moment);
+        yield from $this->projects($moment, trackActiveFrom: true);
     }
 
     #[\Override]
@@ -84,12 +84,13 @@ final class MaintenanceProjects implements Source, Changes
     /**
      * @return iterable<Row>
      */
-    private function projects(\DateTimeImmutable $accessedSince): iterable
+    private function projects(\DateTimeImmutable $accessedSince, bool $trackActiveFrom = false): iterable
     {
+        $timezone = new \DateTimeZone(\date_default_timezone_get());
         // accessedAt is stored in the default timezone; convert unix-based moments before formatting.
-        $since = \DateTime::createFromImmutable($accessedSince)
-            ->setTimezone(new \DateTimeZone(\date_default_timezone_get()));
+        $since = \DateTime::createFromImmutable($accessedSince)->setTimezone($timezone);
         $formatted = DateTime::format($since);
+        $select = $trackActiveFrom ? ['$id', '$sequence', 'accessedAt'] : ['$id', '$sequence'];
 
         $limit = self::LIMIT;
         $sum = $limit;
@@ -101,7 +102,7 @@ final class MaintenanceProjects implements Source, Changes
                 Query::equal('region', [$this->region]),
                 Query::greaterThanEqual('accessedAt', $formatted),
                 Query::orderAsc('$sequence'), // accessedAt can be updated during iteration
-                Query::select(['$id', '$sequence']),
+                Query::select($select),
             ];
 
             if ($latest !== null) {
@@ -118,10 +119,24 @@ final class MaintenanceProjects implements Source, Changes
                 yield new Row(
                     id: $project->getId(),
                     version: (string) $project->getSequence(),
+                    activeFrom: $trackActiveFrom ? $this->moment((string) $project->getAttribute('accessedAt', ''), $timezone) : null,
                 );
             }
 
             $latest = \end($projects) ?: null;
+        }
+    }
+
+    private function moment(string $stamp, \DateTimeZone $timezone): ?\DateTimeImmutable
+    {
+        if ($stamp === '') {
+            return null;
+        }
+
+        try {
+            return new \DateTimeImmutable($stamp, $timezone);
+        } catch (\Throwable) {
+            return null;
         }
     }
 }

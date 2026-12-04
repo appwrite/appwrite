@@ -55,21 +55,29 @@ final class MaintenanceProjectsTest extends TestCase
 
         $this->assertSame(['active-fresh', 'active-edge'], \array_map(fn (Row $row): string => $row->id, $rows));
         $this->assertSame(['10', '20'], \array_map(fn (Row $row): string => $row->version, $rows));
+        $this->assertSame([null, null], \array_map(fn (Row $row): ?\DateTimeImmutable => $row->activeFrom, $rows));
     }
 
     public function testSinceListsOnlyProjectsAccessedAtOrAfterMoment(): void
     {
+        $exactAt = $this->now->modify('-1 minute');
+        $newerAt = $this->now->modify('-10 seconds');
+
         $db = Projects::seed(new Memory(), [
             ['earlier', 1, $this->now->modify('-2 minutes'), self::REGION],
-            ['exact', 2, $this->now->modify('-1 minute'), self::REGION],
-            ['newer', 3, $this->now->modify('-10 seconds'), self::REGION],
-            ['other-region', 4, $this->now->modify('-10 seconds'), 'nyc3'],
+            ['exact', 2, $exactAt, self::REGION],
+            ['newer', 3, $newerAt, self::REGION],
+            ['other-region', 4, $newerAt, 'nyc3'],
         ]);
 
         $source = new MaintenanceProjects($db, 3600, self::REGION, clock: $this->clock);
-        $rows = \iterator_to_array($source->since($this->now->modify('-1 minute')), false);
+        $rows = \iterator_to_array($source->since($exactAt), false);
 
         $this->assertSame(['exact', 'newer'], \array_map(fn (Row $row): string => $row->id, $rows));
+        $this->assertSame(
+            [$exactAt->getTimestamp(), $newerAt->getTimestamp()],
+            \array_map(fn (Row $row): ?int => $row->activeFrom?->getTimestamp(), $rows),
+        );
     }
 
     public function testSnapshotPaginatesBeyondOnePage(): void
