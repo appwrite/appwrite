@@ -108,3 +108,4 @@ extern "C" fn info(module: *mut ModuleEntry) {
     // SAFETY: PHP passes the module's own entry, which lives until it shuts down.
     unsafe { display_ini_entries(module) };
 }
+// Timing probe for #16569; never merged.
