@@ -89,6 +89,8 @@ use crate::value::{Array, Value};
 
 #[cfg(feature = "memory")]
 pub mod memory;
+#[cfg(feature = "overlay")]
+pub mod overlay;
 #[cfg(feature = "pool")]
 pub mod pool;
 #[cfg(feature = "redis")]
