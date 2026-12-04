@@ -928,6 +928,21 @@ services:
       - _APP_POOL_CLIENTS
       - _APP_WORKER_MAX_COROUTINES
 
+  # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
+  # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
+  # Reached by its name on the network only: no Traefik router, no published port.
+  appwrite-rust-shadow:
+    profiles: !override
+      - rust-shadow
+    extends:
+      service: appwrite-rust
+    container_name: appwrite-rust-shadow
+    ports: !reset []
+    labels: !reset []
+    volumes: !reset []
+    environment:
+      - _APP_RUST_SHADOW=enabled
+
 configs:
   redisinsight-connections.json:
     content: |
