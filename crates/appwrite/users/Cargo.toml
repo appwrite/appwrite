@@ -25,10 +25,12 @@ utopia-http.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]
+appwrite-logging.workspace = true
 http-body-util.workspace = true
 tower.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
+utopia-span.workspace = true
 utopia-telemetry.workspace = true
 tracing-subscriber.workspace = true
