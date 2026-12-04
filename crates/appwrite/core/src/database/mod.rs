@@ -8,8 +8,10 @@
 //! * [`collections`]: the `Queries\*` validators of list endpoints.
 
 pub mod collections;
+pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod memberships;
 pub mod project;
 pub mod targets;
 
@@ -52,12 +54,11 @@ pub struct Connections {
 }
 
 impl Connections {
-    /// A database adapter drawing connections from this pool, named after
-    /// the pool (`(new DatabasePool($pools->get($name)))->setHostname($name)`):
-    /// the hostname is part of the cache keys.
-    fn adapter(&self, name: &str) -> Arc<dyn Adapter> {
+    /// A database adapter drawing connections from this pool, under
+    /// `hostname`: the hostname is part of the cache keys.
+    fn adapter(&self, hostname: &str) -> Arc<dyn Adapter> {
         let adapter = Pool::new(self.pool.clone());
-        adapter.set_hostname(name);
+        adapter.set_hostname(hostname);
         Arc::new(adapter)
     }
 }
@@ -77,6 +78,9 @@ pub struct Databases {
     hostname: String,
     /// Shadow mode: every database refuses writes.
     guard: Option<Arc<WriteGuard>>,
+    /// The hostname of a pool's adapter, where it is not the pool's name
+    /// ([`Databases::with_hostnames`]).
+    hostnames: HashMap<String, String>,
 }
 
 impl Databases {
@@ -102,7 +106,18 @@ impl Databases {
             timeout: timeout.as_millis() as i64,
             hostname: php_std::system::gethostname(),
             guard: None,
+            hostnames: HashMap::new(),
         }
+    }
+
+    /// Databases whose adapters report `hostnames` (by pool) instead of
+    /// their pool's name. CE's factory names each adapter after its pool
+    /// (`(new DatabasePool($pools->get($name)))->setHostname($name)`). A
+    /// factory that names none, as Cloud's does, leaves PHP reporting the
+    /// host of the connection's DSN, and the cache keys carry it.
+    pub fn with_hostnames(mut self, hostnames: HashMap<String, String>) -> Self {
+        self.hostnames = hostnames;
+        self
     }
 
     /// The databases of a shadow process: each refuses every write
@@ -120,7 +135,8 @@ impl Databases {
     fn database(&self, name: &str, authorization: Arc<Authorization>, project: &str) -> Result<Database> {
         let connections =
             self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
-        let database = Database::new(connections.adapter(name), self.cache.clone());
+        let hostname = self.hostnames.get(name).map_or(name, String::as_str);
+        let database = Database::new(connections.adapter(hostname), self.cache.clone());
         database.set_database(SCHEMA);
         database.set_authorization(authorization);
         database.set_drop_unknown_attributes(true);
@@ -253,22 +269,24 @@ mod tests {
 
     /// Cloud's platform database (`platformNamespace: 'console15x'`) and its
     /// cache (`$cache->withNamespace('v2:')`): `withNamespace` puts the
-    /// namespace before the database's key, so PHP stores
-    /// `v2:default-cache-console:appwrite:console15x::collection:projects:p1`.
+    /// namespace before the database's key. Cloud's factory names no pooled
+    /// adapter, so the key carries the host of the console's DSN and PHP stores
+    /// `v2:default-cache-mariadb:appwrite:console15x::collection:projects:p1`.
     /// Serialized with the filters' registrations ([`filters::tests::serial`]).
     #[test]
     fn cloud_namespaces_match_php() {
         filters::tests::serial(async {
             let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
             let cache = Arc::new(backing.with_namespace("v2:"));
-            let databases = databases_with(cache.clone(), "console15x").await;
+            let hostnames = HashMap::from([("console".to_owned(), "mariadb".to_owned())]);
+            let databases = databases_with(cache.clone(), "console15x").await.with_hostnames(hostnames);
             let platform = databases.platform(Databases::unchecked()).unwrap();
             assert_eq!(platform.namespace(), "console15x");
 
             let (_, document, _) = platform.cache_keys("projects", Some("p1"), &[]).await.unwrap();
-            assert_eq!(document, "default-cache-console:appwrite:console15x::collection:projects:p1");
+            assert_eq!(document, "default-cache-mariadb:appwrite:console15x::collection:projects:p1");
             // What PHP's `Cache::key()` stores: `strtolower($namespace . $key)`.
-            let stored = "v2:default-cache-console:appwrite:console15x::collection:projects:p1";
+            let stored = "v2:default-cache-mariadb:appwrite:console15x::collection:projects:p1";
             let value = php_std::Value::from("cached by PHP");
             assert!(backing.save(stored, &value, "h", 0).await.unwrap());
             assert_eq!(cache.load(&document, 60, "h").await.unwrap(), Some(value.clone()));
@@ -276,6 +294,25 @@ mod tests {
             assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
             assert!(cache.purge(&document, "").await.unwrap());
             assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
+        });
+    }
+
+    /// A pool with no hostname of its own keeps its name, as CE's factory
+    /// names it.
+    #[test]
+    fn a_pool_without_a_hostname_is_named_after_itself() {
+        filters::tests::serial(async {
+            let hostnames = HashMap::from([("console".to_owned(), "mariadb".to_owned())]);
+            let databases = databases().await.with_hostnames(hostnames);
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(
+                db.cache_keys("users", Some("u1"), &[]).await.unwrap().1,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1"
+            );
         });
     }
 
@@ -322,12 +359,14 @@ mod tests {
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-database_db_main:appwrite:_7::collection:users:query"
             );
+            // PHP memoises the hash on whether any filter is active, so a read
+            // skipping the sub-queries shares the field of a full read.
             let skipped = filters::names(filters::USERS_SUBQUERIES);
             let (_, _, hash) =
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:14c7a19a007d7775f9d4fd8840d3ae0d"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:d054b9e27abe35cb96a482a515106fa7"
             );
         });
     }

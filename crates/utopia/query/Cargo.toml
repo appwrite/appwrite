@@ -10,7 +10,7 @@ publish.workspace = true
 
 [dependencies]
 md-5.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 thiserror.workspace = true
 
 [package.metadata.utopia]

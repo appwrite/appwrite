@@ -169,7 +169,7 @@ async fn platform(pools: &HashMap<String, Connections>, telemetry: Arc<dyn Telem
 /// `GET path` in project `active` with its key: the status.
 async fn get(platform: &Platform, path: &str) -> u16 {
     let mut service = platform.clone().into_service();
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
     let request = utopia_http::Request::new("GET", path, headers, Bytes::new());
     service.call(request).await.unwrap().into_http().status().as_u16()
@@ -199,9 +199,9 @@ fn active(telemetry: &MemoryTelemetry) -> f64 {
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Captured {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {

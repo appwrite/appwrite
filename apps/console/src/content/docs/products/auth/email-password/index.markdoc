@@ -231,9 +231,9 @@ val userId = token.userId
 ```
 {% /multicode %}
 
-If no active user has that email address, Appwrite sends no email but still returns a token with a random `userId`. Show the user the same message whether or not the account exists. For example, show "If an account exists for this email, a code is on its way."
+The returned `userId` identifies this recovery request, not the account, so the response looks the same whether or not the account exists. If no active user has that email address, Appwrite sends no email. Show the user the same message either way. For example, show "If an account exists for this email, a code is on its way."
 
-Next, ask the user for the code from the email and a new password. Confirm the reset by passing the user ID, the code as the `secret`, and the new password.
+Next, ask the user for the code from the email and a new password. Confirm the reset by passing the `userId` from the returned token, the code as the `secret`, and the new password. A code only works with the `userId` returned alongside it.
 
 {% multicode %}
 ```client-web

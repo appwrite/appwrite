@@ -13,7 +13,6 @@ aes-gcm.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
-time.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
@@ -34,10 +33,11 @@ tower.workspace = true
 php-std.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
-utopia-database = { workspace = true, features = ["mysql", "pool"] }
+utopia-database = { workspace = true, default-features = false, features = ["mysql", "pool", "postgres"] }
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }
+utopia-geo.workspace = true
 utopia-http.workspace = true
 utopia-locale.workspace = true
 utopia-pools.workspace = true

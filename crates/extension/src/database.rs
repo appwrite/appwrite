@@ -16,7 +16,6 @@ use ext_php_rs::types::{ZendObject, ZendStr, Zval};
 use ext_php_rs::zend::{ClassEntry, ExecuteData, ExecutorGlobals, ce};
 use utopia_database::{Permission, PermissionType, Role, datetime, id};
 
-use crate::balancer::{guard, guard_engine};
 use crate::classes::engine::{
     self, Callee, Literal, MAY_BE_ARRAY, MAY_BE_LONG, MAY_BE_NULL, MAY_BE_STRING, Property, too_few,
 };
@@ -26,6 +25,7 @@ use crate::ffi::{
     zend_declare_typed_property, zend_lookup_class_ex, zend_std_get_static_property, zend_throw_exception_object,
 };
 use crate::libraries::Library;
+use crate::panic::{guard, guard_engine, guarded};
 
 /// `database`: `Utopia\Database\Id`, `Role`, `Permission` and `DateTime`.
 pub const LIBRARY: Library = Library { name: "database", startup: register, request_shutdown, ..Library::NONE };
@@ -136,8 +136,6 @@ const ACC_PROMOTED: i32 = 1 << 8;
 /// `BP_VAR_R`.
 const BP_VAR_R: i32 = 0;
 
-// Strings ------------------------------------------------------------------------------------
-
 /// A PHP string of `parts`, concatenated into one allocation of the exact size.
 fn concat(parts: &[&[u8]]) -> Zval {
     let length: usize = parts.iter().map(|part| part.len()).sum();
@@ -211,8 +209,6 @@ fn role_name(name: &[u8]) -> Zval {
     }
 }
 
-// Arguments ----------------------------------------------------------------------------------
-
 /// Argument `index` (from 0) of a `string` parameter, coerced as a userland one is; the
 /// `ArgumentCountError` when a required one is missing; `default` for a missing optional one.
 #[inline]
@@ -248,8 +244,6 @@ fn weak_string(value: &Zval, prefix: &str) -> Option<Zval> {
     let _ = throw(ce::type_error(), &message);
     None
 }
-
-// Objects and exceptions ---------------------------------------------------------------------
 
 /// The object `value` holds, which outlives the call.
 #[inline(always)]
@@ -355,8 +349,6 @@ fn wrap_pending() {
     throw_database(vec![message, code, previous_zval]);
 }
 
-// Id ------------------------------------------------------------------------------------------
-
 /// Above this many characters of padding, the random bytes come from PHP's `random_bytes()`, which
 /// fails on what it cannot allocate as PHP fails.
 const LARGE_PADDING: i64 = 1 << 16;
@@ -400,8 +392,6 @@ extern "C" fn id_custom(ex: &mut ExecuteData, retval: &mut Zval) {
         }
     });
 }
-
-// Role ----------------------------------------------------------------------------------------
 
 /// `__construct(private string $role, private string $identifier = '', private string $dimension = '')`.
 extern "C" fn role_construct(ex: &mut ExecuteData, _: &mut Zval) {
@@ -664,8 +654,6 @@ extern "C" fn role_member(ex: &mut ExecuteData, retval: &mut Zval) {
         .call(ex, retval);
     });
 }
-
-// Permission ----------------------------------------------------------------------------------
 
 /// `__construct(private string $permission, string $role, string $identifier = '', string $dimension = '')`.
 extern "C" fn permission_construct(ex: &mut ExecuteData, _: &mut Zval) {
@@ -930,8 +918,6 @@ extern "C" fn permission_write(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-// DateTime ------------------------------------------------------------------------------------
-
 thread_local! {
     /// Where PHP keeps `DateTime::$formatDb` and `$formatTz` this request, once found.
     static FORMATS: [Cell<*const Zval>; 2] = const { [Cell::new(std::ptr::null()), Cell::new(std::ptr::null())] };
@@ -1094,7 +1080,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-extern "C" fn datetime_construct(_: &mut ExecuteData, _: &mut Zval) {}
+fn datetime_construct(_: &mut ExecuteData, _: &mut Zval) {}
 
 /// `now(): string`.
 extern "C" fn datetime_now(_: &mut ExecuteData, retval: &mut Zval) {
@@ -1327,8 +1313,6 @@ extern "C" fn datetime_format_tz(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-// Registration --------------------------------------------------------------------------------
-
 const PUBLIC_STATIC: MethodFlags = MethodFlags::Public.union(MethodFlags::Static);
 
 const fn method(name: &'static str, handler: FunctionHandler, params: &'static [leaf::Param], returns: u32) -> Method {
@@ -1429,7 +1413,7 @@ const PERMISSION_METHODS: &[Method] = &[
 const DATE_PARAM: &[leaf::Param] = &[("date", CLASS, None)];
 
 const DATETIME_METHODS: &[Method] = &[
-    Method { name: "__construct", handler: datetime_construct, flags: PRIVATE, params: &[], returns: 0 },
+    Method { name: "__construct", handler: guarded!(datetime_construct), flags: PRIVATE, params: &[], returns: 0 },
     static_method("now", datetime_now, &[], MAY_BE_STRING),
     static_method("nowAfter", datetime_now_after, &[("previous", MAY_BE_STRING | MAY_BE_NULL, None)], MAY_BE_STRING),
     static_method("format", datetime_format, DATE_PARAM, MAY_BE_STRING),

@@ -5,7 +5,7 @@ mod probe;
 
 use appwrite_core::Result;
 use appwrite_core::action;
-use appwrite_core::platform::{Context, Labels, Module, Route};
+use appwrite_core::platform::{Context, Group, Labels, Module, Route};
 use utopia_http::{Method, Response};
 
 pub use probe::probe;
@@ -13,8 +13,8 @@ pub use probe::probe;
 /// The Health module.
 pub struct Health;
 
-async fn version(ctx: &mut Context) -> Result<Response> {
-    Ok(ctx.ok(&serde_json::json!({ "version": appwrite_core::VERSION })))
+async fn version(context: &mut Context) -> Result<Response> {
+    Ok(context.ok(&serde_json::json!({ "version": appwrite_core::VERSION })))
 }
 
 impl Module for Health {
@@ -32,7 +32,7 @@ impl Module for Health {
             scopes: &["public"],
             event: None,
             audit: None,
-            groups: &["api", "health"],
+            groups: &[Group::Api, Group::Health],
             labels: Labels::NONE,
             action: action!(version),
         }]

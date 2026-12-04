@@ -40,6 +40,13 @@ class Client
     ];
 
     /**
+     * Every value of each response header, by curl handle, for the recording: a repeated header such as Set-Cookie keeps only its last value in a call's `headers`.
+     *
+     * @var array<int, array<string, list<string>>>
+     */
+    private array $recorded = [];
+
+    /**
      * SDK constructor.
      */
     public function __construct()
@@ -114,7 +121,52 @@ class Client
 
         $responseBody = curl_exec($ch);
 
-        return $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        try {
+            $response = $this->response($ch, $method, $path, $params, $decode, $responseHeaders, $responseBody);
+        } catch (\Throwable $error) {
+            $responseHeaders['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $this->record($ch, $method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
+            throw $error;
+        }
+        $this->record($ch, $method, $path, $headers, $params, $response);
+
+        return $response;
+    }
+
+    /**
+     * Append the request and its response, or the error that kept it from being read, to `_APP_E2E_RECORD`'s directory, one JSON line per
+     * request in a file per process, for comparing two runs of a suite (PHP and Rust serving it).
+     */
+    private function record(\CurlHandle $ch, string $method, string $path, array $headers, mixed $params, array $response, string $error = ''): void
+    {
+        $values = $this->recorded[\spl_object_id($ch)] ?? [];
+        unset($this->recorded[\spl_object_id($ch)]);
+
+        $directory = \getenv('_APP_E2E_RECORD');
+        if ($directory === false || $directory === '') {
+            return;
+        }
+
+        $test = '';
+        foreach (\debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (\str_starts_with($frame['function'], 'test') && isset($frame['class'])) {
+                $test = (isset($frame['object']) ? $frame['object']::class : $frame['class']) . '::' . $frame['function'];
+            }
+        }
+
+        $line = \json_encode([
+            'test' => $test,
+            'method' => $method,
+            'path' => $path,
+            'headers' => \array_change_key_case(\array_merge($this->headers, $headers), CASE_LOWER),
+            'params' => $params,
+            'status' => $response['headers']['status-code'] ?? 0,
+            'responseHeaders' => \array_merge($response['headers'], \array_map(fn (array $all) => \count($all) === 1 ? $all[0] : $all, $values)),
+            'body' => $response['body'],
+            'error' => $error,
+        ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+        \file_put_contents($directory . '/' . \getmypid() . '.jsonl', $line . "\n", FILE_APPEND | LOCK_EX);
     }
 
     /**
@@ -145,12 +197,26 @@ class Client
         } while ($running && $status === CURLM_OK);
 
         $responses = [];
+        $failure = null;
         foreach ($handles as $index => $ch) {
             curl_multi_remove_handle($multi, $ch);
             [$method, $path, , $params] = $requests[$index];
-            $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], curl_multi_getcontent($ch));
+            $body = curl_multi_getcontent($ch);
+            try {
+                $responses[$index] = $this->response($ch, $method, $path, $params, $decode, $responseHeaders[$index], $body);
+            } catch (\Throwable $error) {
+                $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $this->record($ch, $method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
+                $failure ??= $error;
+                continue;
+            }
+            $this->record($ch, $method, $path, $requests[$index][2], $params, $responses[$index]);
         }
         curl_multi_close($multi);
+
+        if ($failure !== null) {
+            throw $failure;
+        }
 
         return $responses;
     }
@@ -206,10 +272,16 @@ class Client
             $header = explode(':', $header, 2);
 
             if (count($header) < 2) { // ignore invalid headers
+                if (\str_starts_with($header[0], 'HTTP/')) {
+                    // A new response: the one before it was a redirect on the way here
+                    unset($this->recorded[\spl_object_id($curl)]);
+                }
+
                 return $len;
             }
 
             $responseHeaders[strtolower(trim($header[0]))] = trim($header[1]);
+            $this->recorded[\spl_object_id($curl)][strtolower(trim($header[0]))][] = trim($header[1]);
 
             return $len;
         });

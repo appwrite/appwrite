@@ -31,6 +31,7 @@ use crate::classes::engine::{
 };
 use crate::classes::leaf::{self, CLASS, Method, PUBLIC, set_str, stored, this};
 use crate::libraries::Library;
+use crate::panic::guarded;
 
 /// `locale`: `Utopia\Locale\Locale`.
 pub const LIBRARY: Library = Library { name: "locale", startup: register, request_shutdown, ..Library::NONE };
@@ -366,10 +367,8 @@ fn bytes(value: &Zval) -> &[u8] {
     value.dereference().zend_str().map_or(&[], ZendStr::as_bytes)
 }
 
-// Static methods ----------------------------------------------------------------------------
-
 /// `getLanguages(): array`: the names as PHP's array keys hold them, so a numeric name is an int.
-extern "C" fn get_languages(_: &mut ExecuteData, retval: &mut Zval) {
+fn get_languages(_: &mut ExecuteData, retval: &mut Zval) {
     let names = STATE.with(|state| {
         state.languages(|languages| {
             let mut names = ZendHashTable::new();
@@ -391,7 +390,7 @@ extern "C" fn get_languages(_: &mut ExecuteData, retval: &mut Zval) {
 
 /// `setLanguageFromArray(string $name, array $translations): void`. A value that is not a
 /// string, or a name, key or text that is not UTF-8, is refused, where PHP stores it.
-extern "C" fn set_language_from_array(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_language_from_array(ex: &mut ExecuteData, retval: &mut Zval) {
     const FUNCTION: &str = "Utopia\\Locale\\Locale::setLanguageFromArray";
     let Some(name) = string_arg(ex, 1, FUNCTION, 2) else { return };
     let passed = engine::args_count(ex);
@@ -425,7 +424,7 @@ extern "C" fn set_language_from_array(ex: &mut ExecuteData, retval: &mut Zval) {
 
 /// `setLanguageFromJSON(string $name, string $path): void`, reading the file with PHP's
 /// `file_exists()` and `file_get_contents()`.
-extern "C" fn set_language_from_json(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_language_from_json(ex: &mut ExecuteData, retval: &mut Zval) {
     const FUNCTION: &str = "Utopia\\Locale\\Locale::setLanguageFromJSON";
     let Some(name) = string_arg(ex, 1, FUNCTION, 2) else { return };
     let passed = engine::args_count(ex);
@@ -447,10 +446,8 @@ extern "C" fn set_language_from_json(ex: &mut ExecuteData, retval: &mut Zval) {
     }
 }
 
-// Instance methods --------------------------------------------------------------------------
-
 /// `__construct(string $default)`.
-extern "C" fn construct(ex: &mut ExecuteData, _: &mut Zval) {
+fn construct(ex: &mut ExecuteData, _: &mut Zval) {
     let Some(default) = string_arg(ex, 1, "Utopia\\Locale\\Locale::__construct", 1) else { return };
     if STATE.with(|state| state.check(&default)).is_none() {
         return;
@@ -471,11 +468,11 @@ fn set_name(ex: &mut ExecuteData, retval: &mut Zval, function: &str, property: &
     retval.set_object(this);
 }
 
-extern "C" fn set_fallback(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_fallback(ex: &mut ExecuteData, retval: &mut Zval) {
     set_name(ex, retval, "Utopia\\Locale\\Locale::setFallback", &FALLBACK);
 }
 
-extern "C" fn set_default(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_default(ex: &mut ExecuteData, retval: &mut Zval) {
     set_name(ex, retval, "Utopia\\Locale\\Locale::setDefault", &DEFAULT);
 }
 
@@ -492,7 +489,7 @@ enum Found {
 /// `getText(string $key, string|null $default = self::DEFAULT_DYNAMIC_KEY, array $placeholders
 /// = [])`. The lookup is the crate's; what a missing key becomes and the placeholders are
 /// filled here, on bytes, as PHP does.
-extern "C" fn get_text(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_text(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(key) = string_arg(ex, 1, "Utopia\\Locale\\Locale::getText", 1) else { return };
     let default = match engine::arg(ex, 1) {
         Some(arg) => match engine::scalar_arg(ex, 2, arg, MAY_BE_STRING | MAY_BE_NULL, "?string") {
@@ -559,7 +556,7 @@ extern "C" fn get_text(ex: &mut ExecuteData, retval: &mut Zval) {
 }
 
 /// `getTranslations(): array`: built once per language, then shared.
-extern "C" fn get_translations(ex: &mut ExecuteData, retval: &mut Zval) {
+fn get_translations(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     let Some(default) = get(stored(&LOCALE), this, &DEFAULT) else { return };
     // `self::$language[$this->default]`: by the string's cached hash, as PHP looks it up.
@@ -600,45 +597,51 @@ extern "C" fn get_translations(ex: &mut ExecuteData, retval: &mut Zval) {
 
 /// The methods, in `Locale.php`'s order.
 const METHODS: &[Method] = &[
-    Method { name: "getLanguages", handler: get_languages, flags: PUBLIC_STATIC, params: &[], returns: MAY_BE_ARRAY },
+    Method {
+        name: "getLanguages",
+        handler: guarded!(get_languages),
+        flags: PUBLIC_STATIC,
+        params: &[],
+        returns: MAY_BE_ARRAY,
+    },
     Method {
         name: "setLanguageFromArray",
-        handler: set_language_from_array,
+        handler: guarded!(set_language_from_array),
         flags: PUBLIC_STATIC,
         params: &[("name", MAY_BE_STRING, None), ("translations", MAY_BE_ARRAY, None)],
         returns: MAY_BE_VOID,
     },
     Method {
         name: "setLanguageFromJSON",
-        handler: set_language_from_json,
+        handler: guarded!(set_language_from_json),
         flags: PUBLIC_STATIC,
         params: &[("name", MAY_BE_STRING, None), ("path", MAY_BE_STRING, None)],
         returns: MAY_BE_VOID,
     },
     Method {
         name: "__construct",
-        handler: construct,
+        handler: guarded!(construct),
         flags: PUBLIC,
         params: &[("default", MAY_BE_STRING, None)],
         returns: 0,
     },
     Method {
         name: "setFallback",
-        handler: set_fallback,
+        handler: guarded!(set_fallback),
         flags: PUBLIC,
         params: &[("name", MAY_BE_STRING, None)],
         returns: CLASS,
     },
     Method {
         name: "setDefault",
-        handler: set_default,
+        handler: guarded!(set_default),
         flags: PUBLIC,
         params: &[("name", MAY_BE_STRING, None)],
         returns: CLASS,
     },
     Method {
         name: "getText",
-        handler: get_text,
+        handler: guarded!(get_text),
         flags: PUBLIC,
         params: &[
             ("key", MAY_BE_STRING, None),
@@ -650,7 +653,13 @@ const METHODS: &[Method] = &[
         ],
         returns: 0,
     },
-    Method { name: "getTranslations", handler: get_translations, flags: PUBLIC, params: &[], returns: MAY_BE_ARRAY },
+    Method {
+        name: "getTranslations",
+        handler: guarded!(get_translations),
+        flags: PUBLIC,
+        params: &[],
+        returns: MAY_BE_ARRAY,
+    },
 ];
 
 /// Declares the constant and the properties in `Locale.php`'s order, and the methods' exact

@@ -69,9 +69,68 @@ pub struct Route {
     /// Event pattern (`users.[userId].update.name`).
     pub event: Option<&'static str>,
     pub audit: Option<Audit>,
-    pub groups: &'static [&'static str],
+    pub groups: &'static [Group],
     pub labels: Labels,
     pub action: Action,
+}
+
+/// A route group (`groups()`): which init and shutdown hooks wrap the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// `api`: authentication, scopes, abuse and events.
+    Api,
+    /// `auth`: the project's authentication methods apply.
+    Auth,
+    /// `session`: the route creates a session.
+    Session,
+    /// `mfa`: the route may run before the session has its factors.
+    Mfa,
+    /// `mfaProtected`: the route needs a recent MFA challenge.
+    MfaProtected,
+    /// `recentSession`: the route needs a recently created session.
+    RecentSession,
+    /// `organization`: the route acts on the organization of the request.
+    Organization,
+    /// `database`, a project service the console has none of.
+    Database,
+    /// `functions`, a project service the console has none of.
+    Functions,
+    /// `sites`, a project service the console has none of.
+    Sites,
+    /// `messaging`, a project service the console has none of.
+    Messaging,
+    Account,
+    Health,
+    Presences,
+    Projects,
+    Teams,
+    Users,
+}
+
+/// `auth.type`: the authentication method a route uses
+/// (`app/config/auth.php`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Authentication {
+    /// `email-password`
+    EmailPassword,
+    /// `magic-url`
+    MagicUrl,
+    Anonymous,
+    Phone,
+    Invites,
+    Jwt,
+    /// `email-otp`
+    EmailOtp,
+    Passkey,
+}
+
+/// `impersonation`: what an impersonator may do through the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Impersonation {
+    /// `allow`: write through an account route.
+    Allow,
+    /// `deny`: nothing, on any method.
+    Deny,
 }
 
 /// The labels the generic hooks read.
@@ -80,14 +139,13 @@ pub struct Labels {
     /// `abuse`: the route's rate limits, each counted on its own.
     pub abuse: &'static [Limit],
     /// `auth.type`: the authentication method the route uses.
-    pub auth_type: &'static str,
+    pub authentication: Option<Authentication>,
     /// `session.allowActive`: the route may create a session for a caller
     /// who has one.
     pub session_allow_active: bool,
-    /// `impersonation`: `allow` lets an impersonator write through an
-    /// account route, `deny` refuses the route on any method, empty refuses
-    /// account writes only.
-    pub impersonation: &'static str,
+    /// `impersonation`: `None` refuses an impersonator's account writes
+    /// only.
+    pub impersonation: Option<Impersonation>,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -112,9 +170,9 @@ impl Labels {
     /// PHP's defaults for a route that sets none of them.
     pub const NONE: Labels = Labels {
         abuse: &[],
-        auth_type: "",
+        authentication: None,
         session_allow_active: false,
-        impersonation: "",
+        impersonation: None,
         error_page: false,
         any_origin: false,
         cache: false,
@@ -130,9 +188,8 @@ impl Labels {
 /// may take in a window, what counts as a hit, and who it counts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit {
-    /// The parts the count is kept per (`projectId`, `userId`, `userAgent`,
-    /// `ip`, `url`, `method`, `chunkId` or `param.<name>`).
-    pub by: &'static [&'static str],
+    /// The parts the count is kept per.
+    pub by: &'static [Part],
     /// Hits per window.
     pub limit: i64,
     /// The window, in seconds.
@@ -146,12 +203,12 @@ pub struct Limit {
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
-    pub const fn attempts(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: false, everyone: false }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
-    pub const fn failures(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: true, everyone: false }
     }
 
@@ -171,7 +228,8 @@ impl Limit {
         self.by
             .iter()
             .map(|part| {
-                let value = values.iter().find(|(k, _)| k == part).map(|(_, v)| v.as_str()).unwrap_or("");
+                let part = part.to_string();
+                let value = values.iter().find(|(k, _)| *k == part).map(|(_, v)| v.as_str()).unwrap_or("");
                 format!("{part}:{value}")
             })
             .collect::<Vec<_>>()
@@ -179,8 +237,37 @@ impl Limit {
     }
 }
 
+/// What an abuse count is kept per (PHP: `Limit::PARTS`, or `param.<name>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    ProjectId,
+    UserId,
+    UserAgent,
+    Ip,
+    Url,
+    Method,
+    ChunkId,
+    /// `param.<name>`: a request or path parameter.
+    Param(&'static str),
+}
+
+impl std::fmt::Display for Part {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Part::ProjectId => formatter.write_str("projectId"),
+            Part::UserId => formatter.write_str("userId"),
+            Part::UserAgent => formatter.write_str("userAgent"),
+            Part::Ip => formatter.write_str("ip"),
+            Part::Url => formatter.write_str("url"),
+            Part::Method => formatter.write_str("method"),
+            Part::ChunkId => formatter.write_str("chunkId"),
+            Part::Param(name) => write!(formatter, "param.{name}"),
+        }
+    }
+}
+
 impl Route {
-    pub fn has_group(&self, group: &str) -> bool {
+    pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
 }
@@ -190,9 +277,9 @@ impl Route {
 macro_rules! action {
     ($f:path) => {{
         fn __action(
-            ctx: &mut $crate::platform::Context,
+            context: &mut $crate::platform::Context,
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
-            Box::pin($f(ctx))
+            Box::pin($f(context))
         }
         __action as $crate::platform::Action
     }};
@@ -256,14 +343,14 @@ pub trait Hooks: Send + Sync + 'static {
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
-    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
+    fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
     fn password_validator<'a>(
         &'a self,
-        _ctx: &'a Context,
+        _context: &'a Context,
         _password: &'a str,
         _user: Option<&'a User>,
     ) -> BoxFuture<'a, Result<()>> {
@@ -274,7 +361,7 @@ pub trait Hooks: Send + Sync + 'static {
     /// rendered as the session document holds it (`null` when unset). Cloud renders
     /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
     /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
-    fn session_attributes(&self, _ctx: &Context) -> &'static [&'static str] {
+    fn session_attributes(&self, _context: &Context) -> &'static [&'static str] {
         &[]
     }
 
@@ -291,19 +378,19 @@ pub trait Hooks: Send + Sync + 'static {
     /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
     /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
     /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
-    fn credentials<'a>(&'a self, _ctx: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
+    fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
     /// Whether the `user` resource reads the session cookie (CE always does).
-    fn session_cookie(&self, _ctx: &Context) -> bool {
+    fn session_cookie(&self, _context: &Context) -> bool {
         true
     }
 
     /// Whether a bearer credential the edition resolved authenticates the request: any URL
     /// passes the origin check, and an origin no platform allows reads the response without
     /// credentials (Cloud's `originValidator` and `cors`).
-    fn bearer(&self, _ctx: &Context) -> bool {
+    fn bearer(&self, _context: &Context) -> bool {
         false
     }
 
@@ -312,15 +399,21 @@ pub trait Hooks: Send + Sync + 'static {
         None
     }
 
+    /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
+    /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
+    fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
+        None
+    }
+
     /// Runs after authentication, before the action.
-    fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    fn init<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
     /// Runs on the request's project database when it is first opened, after CE's listeners:
     /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
     /// Not called for the console, whose database is the platform's.
-    fn database(&self, _ctx: &Context, _db: &Database) -> Result<()> {
+    fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
         Ok(())
     }
 

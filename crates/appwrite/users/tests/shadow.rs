@@ -18,7 +18,7 @@ use appwrite_core::platform::{
     Backends, BootError, BoxFuture, Context, DefaultHooks, Finished, Hooks, Platform, State,
 };
 use appwrite_core::queue::Broker;
-use appwrite_core::shadow::Shadow;
+use appwrite_core::shadow::{Blocked, Shadow};
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use php_std::types::Value as CacheValue;
@@ -33,7 +33,8 @@ const KEY: &str = "standard_0123456789abcdef";
 /// Redis commands a fake server received, by name and key.
 type Commands = Arc<Mutex<Vec<String>>>;
 
-/// A Redis that answers every command (`GET` misses, the rest `+OK`) and
+/// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
+/// subscriber, the rest `+OK`) and
 /// records them. Returns its port.
 fn fake_redis(commands: Commands) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -70,6 +71,7 @@ fn redis_session(stream: TcpStream, commands: Commands) {
         let name = args.first().map(|a| a.to_uppercase()).unwrap_or_default();
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
+            "PUBLISH" => b":0\r\n",
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
@@ -89,6 +91,7 @@ fn effects(commands: &Commands) -> Vec<String> {
 struct CountingCache {
     inner: Memory,
     writes: AtomicUsize,
+    hits: Mutex<Vec<String>>,
 }
 
 impl CountingCache {
@@ -99,11 +102,20 @@ impl CountingCache {
     fn wrote(&self) {
         self.writes.fetch_add(1, Ordering::Relaxed);
     }
+
+    /// The keys loads found, in order.
+    fn hits(&self) -> Vec<String> {
+        self.hits.lock().unwrap().clone()
+    }
 }
 
 impl Adapter for CountingCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
-        self.inner.load(key, ttl, hash).await
+        let loaded = self.inner.load(key, ttl, hash).await?;
+        if loaded.is_some() {
+            self.hits.lock().unwrap().push(key.to_owned());
+        }
+        Ok(loaded)
     }
 
     async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
@@ -140,6 +152,31 @@ impl Adapter for CountingCache {
 
     fn name(&self, key: Option<&str>) -> &str {
         self.inner.name(key)
+    }
+
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        // Taking a version writes it.
+        self.wrote();
+        self.inner.version(key).await
+    }
+
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<utopia_cache::Snapshot> {
+        self.inner.load_versioned(key).await
+    }
+
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        self.wrote();
+        self.inner.compare_and_swap(key, data, hash, version).await
     }
 }
 
@@ -322,7 +359,7 @@ async fn send(platform: &Platform, method: &str, target: &str, body: &str) -> (u
 
 async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &str, key: &str) -> (u16, String) {
     let mut service = platform.clone().into_service();
-    std::future::poll_fn(|cx| service.poll_ready(cx)).await.unwrap();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let headers = [
         ("host", "localhost"),
         ("content-type", "application/json"),
@@ -389,6 +426,11 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     assert_eq!(cache.writes(), 0);
     assert_eq!(effects(&commands), Vec::<String>::new());
 
+    // A realtime or MQTT publish is refused and counted, whoever calls it.
+    shadowed.state().publish("realtime", b"{}").await.unwrap();
+    assert_eq!(shadow.blocked(Blocked::Publish), 1);
+    assert_eq!(effects(&commands), Vec::<String>::new());
+
     // Without shadow mode the same read writes: the key's access time and
     // SDKs (under a lock) and the usage job.
     let commands = Commands::default();
@@ -401,7 +443,39 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     let effects = effects(&commands);
     assert!(effects.iter().any(|c| c.starts_with("SET lock:")), "{effects:?}");
     assert!(effects.iter().any(|c| c.starts_with("LPUSH ")), "{effects:?}");
+    live.state().publish("realtime", b"{}").await.unwrap();
+    assert!(commands.lock().unwrap().contains(&"PUBLISH realtime".to_owned()), "the live publish was not sent");
     remove_databases("read");
+}
+
+#[utopia_async::test]
+async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
+    let pools = pools("cached").await;
+    let _ = seed(&pools).await;
+    let cache = Arc::new(CountingCache::default());
+    let shadowed =
+        platform(&pools, cache.clone(), fake_redis(Commands::default()), Some(Arc::new(Shadow::default()))).await;
+
+    let (status, _) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    assert_eq!(cache.hits(), Vec::<String>::new(), "a cold shadow read found cached documents");
+
+    let live = platform(&pools, cache.clone(), fake_redis(Commands::default()), None).await;
+    let (status, _) = send(&live, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200);
+    settle().await;
+
+    let filled = cache.writes();
+    let before = cache.hits().len();
+    let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
+    assert_eq!(status, 200, "{body}");
+    let hits = cache.hits().split_off(before);
+    assert!(
+        hits.iter().any(|key| key.contains(":users:u1")),
+        "the shadow read missed the user the live read cached: {hits:?}"
+    );
+    assert_eq!(cache.writes(), filled, "the shadow read wrote to the cache");
+    remove_databases("cached");
 }
 
 #[utopia_async::test]
@@ -557,7 +631,7 @@ impl utopia_database::hook::Lifecycle for Updates {
 }
 
 impl Hooks for Watching {
-    fn database(&self, _ctx: &Context, db: &Database) -> appwrite_core::Result<()> {
+    fn database(&self, _context: &Context, db: &Database) -> appwrite_core::Result<()> {
         db.add_hook(utopia_database::database::Hook::lifecycle(Arc::new(Updates(self.0.clone()))))
             .map(drop)
             .map_err(|e| appwrite_core::Error::internal(e.to_string()))

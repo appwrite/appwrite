@@ -33,9 +33,6 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 utopia-async.workspace = true
-# A WebSocket client for the mqtt cases' MQTT-over-WebSocket steps.
-# A TLS collector for the telemetry transport cases.
-rustls.workspace = true
 # The runner snapshots PostgreSQL schemas (`postgres@<service>`).
 tokio-postgres.workspace = true
 # The runner snapshots SQLite database files (`sqlite`).
@@ -46,7 +43,7 @@ mysql_async.workspace = true
 # Verifies the JWTs the messaging adapters sign, with the fixture keys.
 
 # Libraries under test (one adapter each in src/libs).
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash", "yaml"] }
 utopia-compression.workspace = true
 utopia-cache = { workspace = true, features = ["memcached", "redis-cluster"] }
 utopia-database = { workspace = true, features = ["memory", "mysql", "pool", "redis", "sqlite"] }
