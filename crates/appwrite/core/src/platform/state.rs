@@ -469,6 +469,9 @@ async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<Str
         }
         connections.pool.reclaim(&connection);
     }
+    let mut named: Vec<String> = engines.iter().map(|(pool, engine)| format!("{pool}={engine:?}")).collect();
+    named.sort();
+    tracing::info!(engines = %named.join(","), unread = pools.len() - engines.len(), "database pool engines");
     engines
 }
 
