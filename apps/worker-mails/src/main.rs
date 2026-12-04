@@ -341,16 +341,10 @@ impl MailRunner {
         let default_from_email = self.config.mail.from_email.clone();
         let default_from_name = self.config.default_from_name();
 
-        let mut from_email = project_smtp
-            .and_then(|s| s.get("senderEmail"))
-            .filter(|v| !v.is_null())
-            .map(json_to_php_string)
-            .unwrap_or_else(|| default_from_email.clone());
-        let mut from_name = project_smtp
-            .and_then(|s| s.get("senderName"))
-            .filter(|v| !v.is_null())
-            .map(json_to_php_string)
-            .unwrap_or_else(|| default_from_name.clone());
+        let mut from_email =
+            project_smtp.and_then(|s| non_empty_field(s, "senderEmail")).unwrap_or_else(|| default_from_email.clone());
+        let mut from_name =
+            project_smtp.and_then(|s| non_empty_field(s, "senderName")).unwrap_or_else(|| default_from_name.clone());
         let mut reply_to = default_from_email;
         let mut reply_to_name = default_from_name;
 
@@ -375,13 +369,13 @@ impl MailRunner {
             let smtp_reply_email = non_empty_field(s, "replyToEmail").or_else(|| non_empty_field(s, "replyTo"));
             if let Some(val) = smtp_reply_email {
                 reply_to = val;
-            } else if let Some(val) = s.get("senderEmail").filter(|v| !v.is_null()).map(json_to_php_string) {
+            } else if let Some(val) = non_empty_field(s, "senderEmail") {
                 reply_to = val;
             }
 
             if let Some(val) = non_empty_field(s, "replyToName") {
                 reply_to_name = val;
-            } else if let Some(val) = s.get("senderName").filter(|v| !v.is_null()).map(json_to_php_string) {
+            } else if let Some(val) = non_empty_field(s, "senderName") {
                 reply_to_name = val;
             }
         }
@@ -909,6 +903,35 @@ mod tests {
         // Permanent 550 RCPT refusal on project SMTP must be acked immediately (is_last_attempt=false),
         // so Redis queues do not retry bounced recipients indefinitely.
         assert_eq!(runner.process("p1", 1, false, &payload).await, Ok(()));
+    }
+
+    #[tokio::test]
+    async fn empty_project_smtp_sender_falls_back_to_default_sender() {
+        let (port, seen) = mock_smtp_server(None, "250 OK\r\n").await;
+        let runner = make_runner(test_config("127.0.0.1", port), true);
+        let payload = json!({
+            "project": {"$id": "proj-empty-sender"},
+            "smtp": {
+                "host": "127.0.0.1",
+                "port": port,
+                "senderEmail": "",
+                "senderName": "",
+                "replyToEmail": "",
+                "replyToName": ""
+            },
+            "recipient": "john@example.test",
+            "name": "John",
+            "subject": "Session alert",
+            "body": "New login",
+            "bodyTemplate": "",
+            "variables": {}
+        });
+
+        assert_eq!(runner.process("p1", 1, false, &payload).await, Ok(()));
+        let wire = seen.lock().await;
+        assert_eq!(wire.len(), 1);
+        assert!(wire[0].contains("From: \"Appwrite Test\" <noreply@appwrite.io>"), "wire={}", wire[0]);
+        assert!(wire[0].contains("Reply-To: \"Appwrite Test\" <noreply@appwrite.io>"), "wire={}", wire[0]);
     }
 
     #[tokio::test]
