@@ -32,11 +32,18 @@ fn main() {
     }
 }
 
-/// Routes served by this binary (static list, no I/O).
+/// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
     let modules: [&dyn Module; 3] = [&appwrite_users::Users, &appwrite_account::Account, &appwrite_health::Health];
-    modules.iter().flat_map(|module| module.routes()).map(|r| (r.method.to_string(), r.path)).collect()
+    modules
+        .iter()
+        .flat_map(|module| module.routes())
+        .flat_map(|r| {
+            let method = r.method.to_string();
+            std::iter::once(r.path).chain(r.aliases.iter().copied()).map(move |path| (method.clone(), path))
+        })
+        .collect()
 }
 
 fn serve() {
@@ -301,5 +308,12 @@ mod tests {
         assert!(rule.routes("DELETE", "/v1/account/passkeys/:passkeyId"));
         assert!(rule.routes("POST", "/v1/account/jwt"));
         assert!(rule.routes("POST", "/v1/users"));
+    }
+    #[test]
+    fn the_routes_command_lists_a_route_s_aliases() {
+        let routes = super::routes();
+        for path in ["/v1/account/jwts", "/v1/account/jwt"] {
+            assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
+        }
     }
 }
