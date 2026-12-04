@@ -1,9 +1,11 @@
 //! The sessions of the account.
 
+pub mod bulk;
+pub mod delete;
 pub mod get;
 pub mod list;
 
-use appwrite_core::database::documents::{Session, User};
+use appwrite_core::database::documents::{Attributes, Session, User};
 use appwrite_core::platform::Context;
 use appwrite_core::response::SessionModel;
 
@@ -33,4 +35,17 @@ pub(super) fn model<'a>(
         render: context.render(),
         attributes: context.state.hooks.session_attributes(context),
     }
+}
+
+/// The deletes queue message that removes the push targets a deleted session
+/// registered (`DELETE_TYPE_SESSION_TARGETS`).
+pub(super) fn targets_message(context: &Context, session: &Session) -> serde_json::Value {
+    let document = serde_json::json!({
+        "$id": session.id,
+        "$sequence": session.document.sequence_i64().to_string(),
+        "$collection": "sessions",
+        "userId": session.user_id,
+        "userInternalId": session.document.string("userInternalId"),
+    });
+    appwrite_core::event::delete_message(&context.project.message_payload(), "session_targets", document)
 }
