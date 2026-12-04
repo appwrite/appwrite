@@ -52,9 +52,9 @@ use crate::value::{Array, Value};
 
 mod documents;
 mod operators;
-mod query;
+pub(crate) mod query;
 mod schema;
-mod store;
+pub(crate) mod store;
 
 /// The in-memory adapter. See the [module docs](self).
 ///
