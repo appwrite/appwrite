@@ -99,17 +99,6 @@ pub async fn get(context: &mut Context) -> Result<Response> {
     if let Some(target) = user.targets.iter().find(|t| t.id == target_id) {
         return Ok(context.ok(&TargetModel { target }));
     }
-    // `Document::find` falls back to the user document when it has no targets.
-    if user.targets.is_empty() && target_id == user.id {
-        let pseudo = Target {
-            id: user.id.clone(),
-            created_at: user.created_at,
-            updated_at: user.updated_at,
-            name: user.name.clone(),
-            ..Default::default()
-        };
-        return Ok(context.ok(&TargetModel { target: &pseudo }));
-    }
     Err(Error::new(ErrorType::UserTargetNotFound))
 }
 

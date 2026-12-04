@@ -8,8 +8,10 @@
 //! * [`collections`]: the `Queries\*` validators of list endpoints.
 
 pub mod collections;
+pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod memberships;
 pub mod project;
 pub mod targets;
 
