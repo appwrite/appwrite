@@ -66,6 +66,9 @@ pub(in crate::platform) struct Job {
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
     audit_user_id: String,
+    /// The request's hostname (`$request->getHostname()`), which the audit
+    /// names; the usage context's is the origin's.
+    hostname: String,
     has_user: bool,
     privileged: bool,
     params: Vec<(String, String)>,
@@ -197,6 +200,7 @@ pub(in crate::platform) fn prepare(
         impersonator,
         audit_request,
         audit_user_id,
+        hostname: context.hostname.clone(),
         has_user: context.user.is_some(),
         privileged: roles::is_privileged(&context.roles),
         params: context.events.params,
@@ -218,10 +222,12 @@ pub(in crate::platform) fn prepare(
     }
 }
 
+/// An event's payload as queued: the response's, or PHP's empty array
+/// (`$queueForEvents`'s payload when no response sets one).
 fn raw(bytes: &Bytes) -> Box<RawValue> {
-    let text = std::str::from_utf8(bytes).unwrap_or("{}");
-    RawValue::from_string(if text.is_empty() { "{}".to_owned() } else { text.to_owned() })
-        .unwrap_or_else(|_| RawValue::from_string("{}".to_owned()).expect("valid json"))
+    let text = std::str::from_utf8(bytes).unwrap_or("[]");
+    RawValue::from_string(if text.is_empty() { "[]".to_owned() } else { text.to_owned() })
+        .unwrap_or_else(|_| RawValue::from_string("[]".to_owned()).expect("valid json"))
 }
 
 impl Job {
@@ -282,15 +288,7 @@ impl Job {
                 FunctionMessage::new(&project_payload, &self.actor, &payload, &events, &self.state.config.platform);
             self.publish(&self.state.config.queue_functions, &message).await;
             if !self.project.webhooks.is_empty() {
-                let message = WebhookMessage {
-                    project: &trimmed,
-                    user: &self.actor,
-                    user_id: None,
-                    payload: &payload,
-                    context: [],
-                    events: &events,
-                    event_id: crate::database::unique_id(),
-                };
+                let message = WebhookMessage::new(&trimmed, &self.actor, &payload, &events);
                 self.publish(&self.state.config.queue_webhooks, &message).await;
             }
             if !self.project.is_console() {

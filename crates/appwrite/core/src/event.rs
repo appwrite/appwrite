@@ -316,7 +316,7 @@ impl<'a> FunctionMessage<'a> {
     }
 }
 
-/// `Func::fromEvent`'s `body`: queue decoders turn nested JSON objects into
+/// `Func::fromEvent`'s and `Webhook::preparePayload()`'s `body`: queue decoders turn nested JSON objects into
 /// associative arrays, so the payload's JSON (`json_encode($payload)`) is
 /// kept only when that conversion changes its shape, else `''`.
 fn preserved_body(payload: &RawValue) -> String {
@@ -368,6 +368,25 @@ pub struct WebhookMessage<'a> {
     pub events: &'a [String],
     #[serde(rename = "eventId")]
     pub event_id: String,
+    /// `Webhook::preparePayload()`'s `body`: the payload's JSON, sent only
+    /// when a queue decoder would change its shape.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+impl<'a> WebhookMessage<'a> {
+    pub fn new(project: &'a Value, user: &'a Value, payload: &'a RawValue, events: &'a [String]) -> Self {
+        Self {
+            project,
+            user,
+            user_id: None,
+            payload,
+            context: [],
+            events,
+            event_id: crate::database::unique_id(),
+            body: preserved_body(payload),
+        }
+    }
 }
 
 /// Realtime publish message.
@@ -487,6 +506,18 @@ mod tests {
         assert_eq!(body(r#"{"m":{"0":"x","1":"y"}}"#), r#"{"m":{"0":"x","1":"y"}}"#);
         assert_eq!(body(r#"{"m":{"1":"x"}}"#), "");
         assert_eq!(body(r#"{"name":"é😀","p":{}}"#), r#"{"name":"\u00e9\ud83d\ude00","p":{}}"#);
+    }
+
+    #[test]
+    fn a_webhook_carries_its_body_only_when_decoding_changes_the_shape() {
+        let (project, user, events) = (json!({}), json!([]), Vec::new());
+        let message = |payload: &str| {
+            let payload = RawValue::from_string(payload.to_owned()).unwrap();
+            serde_json::to_value(WebhookMessage::new(&project, &user, &payload, &events)).unwrap()
+        };
+        assert_eq!(message(r#"{"$id":"u","prefs":{}}"#)["body"], r#"{"$id":"u","prefs":{}}"#);
+        assert!(message(r#"{"$id":"u","prefs":{"a":1}}"#).get("body").is_none());
+        assert!(message("[]").get("body").is_none());
     }
 
     #[test]
