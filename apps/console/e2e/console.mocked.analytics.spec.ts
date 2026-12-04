@@ -135,7 +135,8 @@ const MESSAGING_MESSAGE = {
 
 /**
  * More Messaging pushes than the card lists, each a two-line row. Devices
- * opened `msg-spring` more often than they reported receiving it.
+ * opened `msg-spring` more often than they reported receiving it. Newest
+ * first (by `sentHoursAgo`) is not the order by opens.
  */
 const PUSH_MESSAGES = [
   {
@@ -144,6 +145,7 @@ const PUSH_MESSAGES = [
     delivered: 36,
     received: 3,
     opened: 4,
+    sentHoursAgo: 72,
   },
   {
     id: 'msg-security',
@@ -151,6 +153,7 @@ const PUSH_MESSAGES = [
     delivered: 10,
     received: 5,
     opened: 2,
+    sentHoursAgo: 120,
   },
   {
     id: 'msg-digest',
@@ -158,6 +161,7 @@ const PUSH_MESSAGES = [
     delivered: 8,
     received: 4,
     opened: 2,
+    sentHoursAgo: 24,
   },
   {
     id: 'msg-price',
@@ -165,6 +169,7 @@ const PUSH_MESSAGES = [
     delivered: 10,
     received: 5,
     opened: 1,
+    sentHoursAgo: 1,
   },
 ]
 
@@ -515,6 +520,9 @@ async function mockAppwriteApi(
               ...MESSAGING_MESSAGE,
               $id: message.id,
               deliveredTotal: message.delivered,
+              deliveredAt: new Date(
+                Date.now() - message.sentHoursAgo * 3_600_000,
+              ).toISOString(),
               data: { title: message.title, body: '' },
             }),
           )
@@ -1038,7 +1046,8 @@ test.describe('analytics property (mocked API)', () => {
     await expect(push).toContainText('5.0K')
     await expect(push).toContainText('640')
     await expect(push).toContainText('12.8%')
-    // Ranked by opens; Messaging messages read as their title and link to it.
+    // Newest first: Messaging messages read as their title and link to it,
+    // and pushes from other senders, with no send time, follow.
     const sale = push.getByRole('link', { name: /Black Friday sale/ })
     await expect(sale).toHaveAttribute(
       'href',
@@ -1055,7 +1064,7 @@ test.describe('analytics property (mocked API)', () => {
     await attachScreenshot(page, 'property-mobile-installs-push')
   })
 
-  test('fits push messages inside the card, with open rates up to 100%', async ({
+  test('lists push messages newest first, inside the card', async ({
     page,
   }) => {
     await mockAppwriteApi(page, {
@@ -1068,20 +1077,72 @@ test.describe('analytics property (mocked API)', () => {
     const push = card(page, 'Push notifications')
     const rows = push.locator('a[href*="/messaging/"]')
     await expect(rows).toHaveCount(3, { timeout: 30_000 })
-    await expect(rows.first()).toContainText('Spring launch')
-    await expect(rows.first()).toContainText('36 delivered')
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Price drop',
+      'Weekly digest',
+      'Spring launch',
+    ])
+    await expect(rows.first()).toContainText('1 hour ago')
 
     // Four opens on three receipts: the rate is of the 36 Messaging delivered.
-    await expect(rows.first()).toContainText('11.1%')
+    const spring = rows.nth(2)
+    await expect(spring).toContainText('36 delivered')
+    await expect(spring).toContainText('11.1%')
     await expect(push).not.toContainText('133')
 
+    // The rows and "Show more" stay inside the card.
     await push.scrollIntoViewIfNeeded()
+    const showMore = push.getByRole('button', { name: 'Show more' })
+    await expect(showMore).toBeVisible()
     const cardBox = (await push.boundingBox())!
-    const lastBox = (await rows.last().boundingBox())!
-    expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(
+    const showMoreBox = (await showMore.boundingBox())!
+    expect(showMoreBox.y + showMoreBox.height).toBeLessThanOrEqual(
       cardBox.y + cardBox.height,
     )
     await attachScreenshot(page, 'property-mobile-push-messages')
+
+    // Most opened first, remembered with the card's other settings.
+    await push.getByRole('radio', { name: 'Most opened' }).click()
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Spring launch',
+      'Security update',
+      'Weekly digest',
+    ])
+  })
+
+  test('expands every push message in a dialog', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      mobileEvents: true,
+      pushMessages: true,
+    })
+    await openProperty(page)
+
+    const push = card(page, 'Push notifications')
+    await push
+      .getByRole('button', { name: 'Show more' })
+      .click({ timeout: 30_000 })
+
+    const dialog = page.getByRole('dialog')
+    const rows = dialog.locator('a[href*="/messaging/"]')
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Price drop',
+      'Weekly digest',
+      'Spring launch',
+      'Security update',
+    ])
+    await expect(dialog).toContainText('4 messages')
+
+    // The card's sort, from inside the dialog.
+    await dialog.getByRole('radio', { name: 'Most opened' }).click()
+    await expect(rows.first()).toContainText('Spring launch')
+    await expect(rows.last()).toContainText('Price drop')
+
+    // Filter by title.
+    await dialog.getByPlaceholder('Filter messages...').fill('digest')
+    await expect(rows.locator('span[title]')).toHaveText(['Weekly digest'])
+    await expect(dialog).toContainText('1 message')
+    await attachScreenshot(page, 'property-mobile-push-dialog')
   })
 
   test('asks for the tracking SDK before the first install', async ({
