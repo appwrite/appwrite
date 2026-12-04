@@ -85,3 +85,39 @@ impl Module for Account {
         http::ROUTES.to_vec()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_keep_their_order() {
+        let routes = Account.routes();
+        let routes: Vec<(&str, &str, &str)> =
+            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+        let expected = [
+            ("GET", "/v1/account", "get"),
+            ("GET", "/v1/account/prefs", "getPrefs"),
+            ("PATCH", "/v1/account/name", "updateName"),
+            ("PATCH", "/v1/account/prefs", "updatePrefs"),
+            ("GET", "/v1/account/sessions", "listSessions"),
+            ("GET", "/v1/account/sessions/:sessionId", "getSession"),
+            ("POST", "/v1/account/jwts", "createJWT"),
+            ("GET", "/v1/account/identities", "listIdentities"),
+            ("DELETE", "/v1/account/identities/:identityId", "deleteIdentity"),
+            ("GET", "/v1/account/memberships", "listMemberships"),
+            ("PATCH", "/v1/account/mfa", "updateMFA"),
+            ("GET", "/v1/account/mfa/factors", "listMFAFactors"),
+            ("GET", "/v1/account/mfa/recovery-codes", "getMFARecoveryCodes"),
+            ("POST", "/v1/account/mfa/recovery-codes", "createMFARecoveryCodes"),
+            ("PATCH", "/v1/account/mfa/recovery-codes", "updateMFARecoveryCodes"),
+            ("DELETE", "/v1/account/mfa/authenticators/:type", "deleteMFAAuthenticator"),
+            ("GET", "/v1/account/passkeys", "listPasskeys"),
+            ("GET", "/v1/account/passkeys/:passkeyId", "getPasskey"),
+            ("PATCH", "/v1/account/passkeys/:passkeyId", "updatePasskey"),
+            ("DELETE", "/v1/account/passkeys/:passkeyId", "deletePasskey"),
+            ("GET", "/v1/account/devices/:deviceId", "getDevice"),
+        ];
+        assert_eq!(routes, expected);
+    }
+}
