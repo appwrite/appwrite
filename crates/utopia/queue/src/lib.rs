@@ -31,6 +31,7 @@ mod consume;
 mod id;
 mod metrics;
 mod nats;
+mod once;
 mod provision;
 mod publish;
 mod redis;
@@ -100,6 +101,7 @@ pub fn shutdown() -> std::io::Result<impl Future<Output = ()>> {
 pub use crate::batch::{Batch, Batches, Flushed};
 pub use crate::consume::{Consume, Failure};
 use crate::metrics::Metrics;
+pub use crate::once::{Claims, Failed, Lease, Once, Store};
 pub use crate::provision::Provision;
 pub use crate::publish::{Publisher, encode};
 

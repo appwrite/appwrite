@@ -73,6 +73,57 @@ worker.consume_batch(batches, stop, Rows::default).await?;
 
 There is no concurrency to set: `add` does not wait on anything, and one batch is written at a time while the next one fills. A worker holds at most `2 × size` messages, so a write slower than the next batch fills stops it taking more until the write ends.
 
+## Store each message once
+
+A queue delivers at least once: a worker killed after its write was stored, but before it acknowledged, has the messages delivered again, usually in another batch. To store each message once, implement `Store` and call `consume_once`. `add` takes a message in and returns its id, which every copy shares: the envelope's `pid` (kept through redeliveries and Redis requeues, and set by the publisher with `publish_with_id`) or an id in the payload. `begin` reads what of the messages is stored already, and `write` stores the rest together with the proof that it is stored, in one write the store commits whole or not at all.
+
+The library does the rest. Copies in one batch are stored as the first; a copy another batch of the process is storing waits for it; each message is claimed in Redis across workers, and one another worker has goes back to the queue. A write that fails is never sent again: after a wait, the next attempt looks first. A lock store that can't be reached fails the attempt rather than storing unclaimed.
+
+```rust
+use std::collections::HashSet;
+use std::time::Duration;
+use utopia_queue::{Batches, Claims, Delivery, Failed, Failure, Lease, Once, Store, Worker};
+
+#[derive(Default)]
+struct Events(Vec<String>);
+
+impl Store for Events {
+    /// The ids the lookup found.
+    type Attempt = HashSet<String>;
+
+    fn add(&mut self, delivery: &Delivery) -> Result<String, Failure> {
+        self.0.push(delivery.envelope.pid.clone());
+        Ok(delivery.envelope.pid.clone())
+    }
+
+    async fn begin(&self, positions: &[usize]) -> Result<Self::Attempt, Failed> {
+        // SELECT the markers of these ids.
+        Ok(HashSet::new())
+    }
+
+    fn stored(&self, found: &Self::Attempt, position: usize) -> bool {
+        found.contains(&self.0[position])
+    }
+
+    async fn write(&self, _: &Self::Attempt, positions: &[usize], lease: &Lease) -> Result<(), Failed> {
+        lease.check()?;
+        // INSERT the rows of these positions and their markers, as one part.
+        Ok(())
+    }
+}
+
+let once = Once {
+    batches: Batches { linger: Duration::from_millis(500), size: 1_000 },
+    claim: Duration::from_secs(120),
+    fresh: Duration::from_secs(45),
+    waits: vec![Duration::from_secs(5), Duration::from_secs(30)],
+};
+let claims = Claims::new(redis, "events:message");
+worker.consume_once(&once, &claims, stop, &|failed: &Failed, attempt| eprintln!("{attempt}: {}", failed.error), Events::default).await?;
+```
+
+`claim` bounds how long a store that froze can take to commit a write before another worker may store the same messages, so it has to outlast `fresh` and the longest write together. A write that got no answer may still be running: return `Failed::running_until` with the store's own limit, and the next attempt waits that long before it looks.
+
 ## Give up on a message
 
 A failure no retry can fix, such as a payload naming something that does not exist, goes straight to the dead stream instead of spending its retries. `retry()` in PHP requeues it once the fault is fixed.

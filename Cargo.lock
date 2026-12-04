@@ -5103,6 +5103,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "utopia-dsn",
+ "utopia-lock",
  "xxhash-rust",
 ]
 
