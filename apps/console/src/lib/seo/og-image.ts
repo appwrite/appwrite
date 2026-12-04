@@ -19,14 +19,17 @@ export type OgImageParams = {
 }
 
 const OG_TITLE_MAX_LENGTH = 120
-const OG_SUBTITLE_MAX_LENGTH = 160
+const OG_SUBTITLE_MAX_LENGTH = 200
 const OG_EYEBROW_MAX_LENGTH = 40
 const OG_CTA_MAX_LENGTH = 32
 
 function truncateOgText(value: string, maxLength: number): string {
   const trimmed = value.trim()
   if (trimmed.length <= maxLength) return trimmed
-  return `${trimmed.slice(0, maxLength - 1).trimEnd()}…`
+  const cut = trimmed.slice(0, maxLength - 1)
+  const lastSpace = cut.lastIndexOf(' ')
+  const kept = lastSpace > maxLength / 2 ? cut.slice(0, lastSpace) : cut
+  return `${kept.trimEnd()}…`
 }
 
 export function buildOgImageUrl(
