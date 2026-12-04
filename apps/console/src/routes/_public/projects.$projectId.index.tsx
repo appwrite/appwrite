@@ -7,9 +7,13 @@ export const Route = createFileRoute('/_public/projects/$projectId/')({
     const { projectId } = params
     if (!projectId) return undefined
 
-    // Keep root mounted so budget/plan curtains can render without looping
+    // Keep root mounted so budget/plan/block curtains can render without looping
     // through nested `/overview` redirects in the project layout.
-    if (context.budgetLimitReached || context.planUsageLimitReached) {
+    if (
+      context.budgetLimitReached ||
+      context.planUsageLimitReached ||
+      context.projectBlocked
+    ) {
       return undefined
     }
 
