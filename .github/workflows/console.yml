@@ -323,6 +323,8 @@ jobs:
           SESSION: ${{ matrix.auth && needs.changes.outputs.session || '' }}
           ARGS: ${{ matrix.args }}
         run: |
+          if [ -z "$E2E_ORG_ID" ]; then unset E2E_ORG_ID; fi
+          if [ -z "$E2E_PROJECT_ID" ]; then unset E2E_PROJECT_ID; fi
           if [ -n "$SESSION" ]; then
             E2E_FALLBACK_COOKIES=$(printf '%s\n' "$SESSION" | openssl enc -d -aes-256-cbc -pbkdf2 -a -A -pass env:E2E_TEST_PASSWORD)
             echo "::add-mask::$E2E_FALLBACK_COOKIES"
