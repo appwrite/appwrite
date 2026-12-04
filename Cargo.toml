@@ -146,6 +146,7 @@ proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ring = "0.17"
 thiserror = "2"
 tokio = { version = "1", features = ["time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
