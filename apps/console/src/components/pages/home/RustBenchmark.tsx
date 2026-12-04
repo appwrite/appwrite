@@ -16,14 +16,14 @@ import { useT } from '@/lib/i18n/translate'
 import {
   getRustBenchmarkCount,
   getRustBenchmarkMultiplier,
+  getRustBenchmarkProgress,
   getRustBenchmarkReach,
   RUST_BENCHMARK,
+  RUST_BENCHMARK_RUN_MS,
   type RustBenchmarkScenario,
 } from '@/lib/marketing/rust-benchmark'
 import { cn } from '@/lib/utils'
 
-/** The run is one second, drawn in real time. */
-const RUN_MS = 1000
 /** How long a finished run stays up before the next scenario starts. */
 const HOLD_MS = 4600
 /** The first run starts this long after the benchmark is ready and on screen. */
@@ -98,7 +98,7 @@ export function RustBenchmark({
   /** Writes a moment of the run straight to the page, with no render per frame. */
   const paint = useCallback(
     (current: RustBenchmarkScenario, elapsedMs: number) => {
-      const progress = Math.min(elapsedMs / RUN_MS, 1)
+      const progress = getRustBenchmarkProgress(elapsedMs)
       for (const { id } of PLATFORMS) {
         const { lane, count } = lanesRef.current[id]
         lane?.style.setProperty(
@@ -112,7 +112,10 @@ export function RustBenchmark({
         }
       }
       if (clockRef.current) {
-        clockRef.current.textContent = formatNumber(elapsedMs / 1000, 2)
+        clockRef.current.textContent = formatNumber(
+          (progress * RUST_BENCHMARK_RUN_MS) / 1000,
+          2,
+        )
       }
     },
     [formatNumber],
@@ -130,7 +133,7 @@ export function RustBenchmark({
   useEffect(() => {
     if (runId === 0) return
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      paint(scenario, RUN_MS)
+      paint(scenario, RUST_BENCHMARK_RUN_MS)
       setPhase('done')
       return
     }
@@ -142,9 +145,9 @@ export function RustBenchmark({
     paint(scenario, 0)
 
     const tick = (now: number) => {
-      const elapsedMs = Math.min(now - startedAt, RUN_MS)
+      const elapsedMs = now - startedAt
       paint(scenario, elapsedMs)
-      if (elapsedMs < RUN_MS) {
+      if (elapsedMs < RUST_BENCHMARK_RUN_MS) {
         frame = requestAnimationFrame(tick)
         return
       }

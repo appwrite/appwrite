@@ -4,6 +4,7 @@ import { UNLAUNCHED_MARKETING_PATHS } from '@/lib/marketing/marketing-page-paths
 import {
   getRustBenchmarkCount,
   getRustBenchmarkMultiplier,
+  getRustBenchmarkProgress,
   getRustBenchmarkReach,
   RUST_BENCHMARK,
   type RustBenchmarkScenario,
@@ -57,6 +58,15 @@ describe('Rust homepage benchmark', () => {
 
   test('rounds the multiplier to one decimal', () => {
     expect(getRustBenchmarkMultiplier(SCENARIO)).toBe(3.8)
+  })
+
+  // A frame can be stamped a moment before its run began, or after it ended.
+  test('keeps a run between its first and its last moment', () => {
+    expect(getRustBenchmarkProgress(-70)).toBe(0)
+    expect(getRustBenchmarkProgress(0)).toBe(0)
+    expect(getRustBenchmarkProgress(250)).toBe(0.25)
+    expect(getRustBenchmarkProgress(1000)).toBe(1)
+    expect(getRustBenchmarkProgress(1016)).toBe(1)
   })
 
   test('counts requests at a steady rate and stops at one second', () => {

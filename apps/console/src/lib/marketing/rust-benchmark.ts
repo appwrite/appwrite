@@ -75,16 +75,29 @@ export function getRustBenchmarkMultiplier(
   return Math.round(ratio * 10) / 10
 }
 
+/** The run is one second, replayed in real time. */
+export const RUST_BENCHMARK_RUN_MS = 1000
+
 /**
- * Requests a platform has completed `elapsedMs` into the one-second run. The
- * run is drawn at a steady rate, so the count ends on `requestsPerSecond`.
+ * How far through its run the benchmark is `elapsedMs` after it started, from
+ * 0 to 1. A frame can be stamped a moment before its run began, and the last
+ * one after it ended.
+ */
+export function getRustBenchmarkProgress(elapsedMs: number): number {
+  return Math.min(Math.max(elapsedMs / RUST_BENCHMARK_RUN_MS, 0), 1)
+}
+
+/**
+ * Requests a platform has completed `elapsedMs` into the run. The run is drawn
+ * at a steady rate, so the count ends on `requestsPerSecond`.
  */
 export function getRustBenchmarkCount(
   result: RustBenchmarkResult,
   elapsedMs: number,
 ): number {
-  const progress = Math.min(Math.max(elapsedMs / 1000, 0), 1)
-  return Math.round(result.requestsPerSecond * progress)
+  return Math.round(
+    result.requestsPerSecond * getRustBenchmarkProgress(elapsedMs),
+  )
 }
 
 /**
