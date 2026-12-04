@@ -52,6 +52,8 @@ pub struct State {
     /// Where the pools, cache and requests record metrics.
     pub telemetry: Arc<dyn Telemetry>,
     pub http: HttpInstruments,
+    /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
+    pub profiler: Option<crate::profiling::Profiler>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -123,7 +125,10 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        Ok(Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry))
+        let mut state =
+            Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        Ok(state)
     }
 
     /// Records the cache's and requests' metrics with `telemetry`; pools take theirs in
@@ -206,6 +211,7 @@ impl State {
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
+            profiler: None,
         })
     }
 

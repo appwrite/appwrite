@@ -924,6 +924,12 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
       - _APP_CPU_NUM
       - _APP_CONNECTIONS_MAX
       - _APP_POOL_CLIENTS

@@ -13,6 +13,7 @@ aes-gcm.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
+flate2.workspace = true
 futures-util.workspace = true
 hex.workspace = true
 hmac.workspace = true
@@ -33,6 +34,7 @@ tower.workspace = true
 php-std.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
+utopia-client = { workspace = true, default-features = false }
 utopia-database = { workspace = true, default-features = false, features = ["mysql", "pool", "postgres"] }
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
@@ -49,5 +51,12 @@ utopia-telemetry = { workspace = true, features = ["otlp"] }
 utopia-user-agent.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
+# The SIGPROF sampler of `profiling`. No codec feature: the profile is encoded here, so no
+# protobuf crate comes with it; no `cpp`: Rust symbols only.
+[target.'cfg(target_os = "linux")'.dependencies]
+pprof = { workspace = true }
+
 [dev-dependencies]
+flate2.workspace = true
+libc.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }

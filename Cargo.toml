@@ -199,6 +199,9 @@ tokio-postgres = { version = "0.7.12", default-features = false, features = ["ru
 # AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
 # writes with OpenSSL.
 aes-gcm = "0.10"
+# The CPU sampler of appwrite-core's opt-in profiling (`_APP_RUST_PROFILING_URL`): a SIGPROF
+# handler that unwinds through libgcc. Linux only.
+pprof = { version = "0.15", default-features = false }
 # Logging for the appwrite-rust server.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 
