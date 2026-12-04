@@ -97,9 +97,13 @@ async fn load(context: &mut Context) -> Result<()> {
         context.db()?
     };
 
+    // `auths.sessionsInvalidatedAt` of the project whose users these are.
+    let sessions_project = if context.mode == Mode::Admin { state.projects.console() } else { context.project.clone() };
+    let invalidated_at = sessions_project.auth("sessionsInvalidatedAt").and_then(Value::as_str);
+
     if !store.0.is_empty()
         && let Some(user) = documents::load_user(&users_db, &store.0).await?
-        && let Some(session) = auth::session_verify(&user.sessions, &store.1).cloned()
+        && let Some(session) = auth::session_verify(&user.sessions, &store.1, invalidated_at).cloned()
     {
         context.session = Some(session);
         context.user = Some(user);
@@ -124,7 +128,7 @@ async fn load(context: &mut Context) -> Result<()> {
             && !user_id.is_empty()
             && let Some(user) = documents::load_user(&users_db, &user_id).await?
         {
-            if !session_id.is_empty() && !auth::session_active(&user, &session_id) {
+            if !session_id.is_empty() && !auth::session_active(&user, &session_id, invalidated_at) {
                 // Session gone: authenticate nobody.
             } else {
                 context.session = user.sessions.iter().find(|s| s.id == session_id).cloned();

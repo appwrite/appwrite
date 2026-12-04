@@ -306,6 +306,33 @@ impl Session {
     }
 }
 
+/// An account switching device, with the sessions it holds
+/// (`subQueryDeviceSessions`).
+#[derive(Debug, Clone, Default)]
+pub struct Device {
+    pub id: String,
+    pub created_at: Option<Timestamp>,
+    pub updated_at: Option<Timestamp>,
+    pub expire: Option<Timestamp>,
+    pub active_session_id: Option<String>,
+    pub secret: Option<String>,
+    pub sessions: Vec<Session>,
+}
+
+impl From<&Document> for Device {
+    fn from(d: &Document) -> Self {
+        Self {
+            id: d.id().to_owned(),
+            created_at: d.datetime("$createdAt"),
+            updated_at: d.datetime("$updatedAt"),
+            expire: d.datetime("expire"),
+            active_session_id: d.string("activeSessionId"),
+            secret: d.string("secret"),
+            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+        }
+    }
+}
+
 /// A token.
 #[derive(Debug, Clone, Default)]
 pub struct Token {
