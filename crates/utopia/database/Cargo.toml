@@ -1,6 +1,6 @@
 [package]
 name = "utopia-database"
-description = "Document database: collections, attributes, indexes, documents, queries, permissions, relationships and tenancy over pluggable adapters (PostgreSQL, MariaDB, MySQL, SQLite, in-memory, Redis, Pool, Mirror)."
+description = "Document database: collections, attributes, indexes, documents, queries, permissions, relationships and tenancy over pluggable adapters (PostgreSQL, MariaDB, MySQL, SQLite, MongoDB, in-memory, Redis, Pool, Mirror)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -31,6 +31,8 @@ sqlite = ["engine", "dep:rusqlite"]
 memory = ["engine"]
 # The Overlay adapter: a dry run of writes over another adapter, which it only reads.
 overlay = ["memory"]
+# The MongoDB adapter, on utopia-mongo (the official driver).
+mongo = ["engine", "dep:utopia-mongo"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
@@ -49,6 +51,7 @@ tokio-postgres = { workspace = true, optional = true }
 utopia-async = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 utopia-cache = { workspace = true, optional = true }
+utopia-mongo = { workspace = true, optional = true }
 utopia-pools = { workspace = true, optional = true }
 utopia-validators = { workspace = true, optional = true, features = ["object"] }
 utopia-query = { workspace = true, optional = true }

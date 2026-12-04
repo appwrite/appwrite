@@ -704,11 +704,6 @@ impl Engine {
                 } else {
                     format!("{op_name}[{}]", profile.name)
                 };
-                // Nothing to compare PHP with.
-                if let Some(why) = crate::libs::unbuilt(lib, op_name) {
-                    eprintln!("  {lib} fuzz {title}: skipped ({why})");
-                    continue;
-                }
                 if profile.isolate {
                     self.restart();
                     self.configure("php", &ns_p)?;

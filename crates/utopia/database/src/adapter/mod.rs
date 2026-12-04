@@ -56,6 +56,8 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+#[cfg(feature = "mongo")]
+pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
 

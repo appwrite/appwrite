@@ -1873,6 +1873,12 @@
       "services": [
         "database-redis-adapter"
       ]
+    },
+    "db.mongo": {
+      "doc": "A raw command (`command`, a JSON object as text) on the MongoDB adapter's client, in its database: corrupts state behind the adapter; null",
+      "services": [
+        "database-mongo"
+      ]
     }
   },
   "scrub": [

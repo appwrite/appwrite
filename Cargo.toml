@@ -49,6 +49,7 @@ utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
 utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
+utopia-mongo = { path = "crates/utopia/mongo", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
