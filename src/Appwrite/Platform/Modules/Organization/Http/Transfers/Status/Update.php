@@ -261,11 +261,17 @@ class Update extends Action
     protected function disconnectGit(Document $project, array $installations, DeletePublisher $publisherForDeletes): void
     {
         foreach ($installations as $installation) {
-            $queued = $publisherForDeletes->enqueue(new DeleteMessage(
-                project: $project,
-                type: DELETE_TYPE_DOCUMENT,
-                document: $installation,
-            ));
+            // Each installation gets its own attempt, so one failed publish leaves the rest queued
+            try {
+                $queued = $publisherForDeletes->enqueue(new DeleteMessage(
+                    project: $project,
+                    type: DELETE_TYPE_DOCUMENT,
+                    document: $installation,
+                ));
+            } catch (\Throwable $th) {
+                $queued = false;
+                Span::add('transfer.vcs.disconnect.exception', $th->getMessage());
+            }
 
             // The claim has committed and the installation is gone, so its credentials are already out of reach.
             // A job the queue refused leaves only stale Git settings on functions and sites, which their next
