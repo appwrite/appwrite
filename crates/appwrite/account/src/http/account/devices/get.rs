@@ -1,4 +1,4 @@
-//! The account switching device of the browser.
+//! `GET /v1/account/devices/:deviceId`: `Modules/Account/Http/Account/Devices/Get.php`.
 
 use std::collections::HashMap;
 
@@ -7,14 +7,24 @@ use utopia_http::Response;
 
 use appwrite_core::database::documents::Attributes;
 use appwrite_core::database::filters;
-use appwrite_core::platform::Context;
+use appwrite_core::platform::{Context, Route};
 use appwrite_core::response::{DeviceModel, Render, SessionModel};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
+// Guests read their device too: `sessions.write` is the one scope of this service
+// their role holds.
+pub const ROUTE: Route = route!(
+    GET "/v1/account/devices/:deviceId",
+    name: "getDevice",
+    sdk: "getDevice",
+    scopes: &["sessions.write"],
+    action: action
+);
+
 /// `GET /v1/account/devices/:deviceId`: the device the request carries, and
 /// no other (`current` names it too).
-pub async fn get(context: &mut Context) -> Result<Response> {
+pub async fn action(context: &mut Context) -> Result<Response> {
     let device_id = context.optional_str("deviceId", "current", &uid())?;
     let Some(device) = context.auth_device().await? else {
         return Err(Error::new(ErrorType::UserDeviceNotFound));
