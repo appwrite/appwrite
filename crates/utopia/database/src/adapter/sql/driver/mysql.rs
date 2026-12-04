@@ -125,9 +125,10 @@ impl Conn {
     }
 }
 
-/// The most bytes of literals a statement carries in one round trip; past it
-/// the values are bound, so doubled quotes cannot take the statement past
-/// `max_allowed_packet`.
+/// The most bytes a statement with its literals runs at in one round trip;
+/// past it the values are bound, so doubled quotes cannot take the statement
+/// past `max_allowed_packet` (at least 16 MiB by default on both engines,
+/// 1 GiB in production).
 const INLINE_LIMIT: usize = 1 << 20;
 
 /// `sql` with its values written in as literals, or `None` when one of them
@@ -145,8 +146,16 @@ fn inlined(sql: &str, values: &[Value]) -> Option<String> {
     {
         return None;
     }
+    // A literal is at most twice its string plus its quotes: past the limit
+    // at that, nothing is copied.
+    let budget = INLINE_LIMIT.checked_sub(sql.len())?;
+    let longest =
+        values.iter().map(|v| if let Value::Str(s) = v { s.as_bytes().len() * 2 + 2 } else { 0 }).sum::<usize>();
+    if longest > budget {
+        return None;
+    }
     let literals = values.iter().map(literal).collect::<Option<Vec<_>>>()?;
-    if literals.iter().map(String::len).sum::<usize>() > INLINE_LIMIT {
+    if literals.iter().map(String::len).sum::<usize>() > budget {
         return None;
     }
     placeholders::inline(sql, &literals)
@@ -374,6 +383,10 @@ mod tests {
         assert_eq!(inlined("SELECT ?", &long), None, "doubled quotes past the limit");
         let short = [Value::from("'".repeat(16).as_str())];
         assert!(inlined("SELECT ?", &short).is_some());
+        let template = format!("SELECT ? /* {} */", "x".repeat(super::INLINE_LIMIT));
+        assert_eq!(inlined(&template, &one), None, "a template past the limit");
+        let fits = [Value::from("x".repeat(super::INLINE_LIMIT / 2 - 16).as_str())];
+        assert!(inlined("SELECT ?", &fits).is_some(), "a string the limit holds even doubled");
     }
 
     #[test]
