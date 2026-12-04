@@ -1013,18 +1013,24 @@ test.describe('analytics property (mocked API)', () => {
     ).toBeVisible()
   })
 
-  test('leads a mobile property with its custom events', async ({ page }) => {
+  test('closes a mobile property with its custom events, as on web', async ({
+    page,
+  }) => {
     await mockAppwriteApi(page, { type: AnalyticsPropertyType.Mobile })
     await openProperty(page)
 
     const events = card(page, 'Custom events')
     const installs = card(page, 'Installs')
+    const screens = card(page, 'Screens')
     await expect(installs).toBeVisible({ timeout: 30_000 })
-    const [eventsBox, installsBox] = await Promise.all([
+    await expect(screens).toBeVisible()
+    const [eventsBox, installsBox, screensBox] = await Promise.all([
       events.boundingBox(),
       installs.boundingBox(),
+      screens.boundingBox(),
     ])
-    expect(eventsBox!.y).toBeLessThan(installsBox!.y)
+    expect(eventsBox!.y).toBeGreaterThan(installsBox!.y)
+    expect(eventsBox!.y).toBeGreaterThan(screensBox!.y)
   })
 
   test('splits installs from push notifications on a mobile property', async ({

@@ -525,8 +525,9 @@ export function View({
     return []
   }, [eventsFromHook, isDefaultRange, initialData])
 
-  // Custom events close a web page, where the empty state carries the how-to
-  // CTA; an app's own events lead, ahead of its screen and lifecycle numbers.
+  // Custom events close the page on web and mobile alike: a new site or app
+  // has none yet, and the empty state carries the how-to CTA, while the
+  // automatic cards above have data from the first visit or install.
   const eventsPanel = (
     <div className="lg:col-span-2">
       <EventsPanel
@@ -716,7 +717,6 @@ export function View({
                 of its visible tab, and every card has a fixed body height
                 so switching tabs never shifts the grid. */}
               <div className="grid gap-4 lg:grid-cols-2">
-                {isMobile ? eventsPanel : null}
                 {/* App lifecycle and push engagement, side by side: two
                   different stories from the mobile SDK's automatic events. */}
                 {panels.has('installs') ? (
@@ -827,7 +827,7 @@ export function View({
                     />
                   </div>
                 ) : null}
-                {isMobile ? null : eventsPanel}
+                {eventsPanel}
               </div>
             </div>
           </div>
