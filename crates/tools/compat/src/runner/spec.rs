@@ -189,6 +189,10 @@ pub struct FuzzSpec {
     /// relative to now) where the spec's other results must keep theirs.
     #[serde(default)]
     pub scrub: Vec<Scrub>,
+    /// The pull request that makes this profile pass; until it merges the
+    /// fuzz step skips the profile.
+    #[serde(default)]
+    pub pending: Option<String>,
 }
 
 fn default_iterations() -> u64 {

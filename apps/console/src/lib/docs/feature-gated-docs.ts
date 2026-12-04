@@ -20,11 +20,6 @@ import {
   shouldBlockPartnersDocs,
 } from './partners-docs-feature'
 import {
-  isReviewsDocsEnabled,
-  isReviewsDocsSlug,
-  shouldBlockReviewsDocs,
-} from './reviews-docs-feature'
-import {
   isVideosDocsEnabled,
   isVideosDocsSlug,
   shouldBlockVideosDocs,
@@ -45,7 +40,6 @@ export function isFeatureGatedDocsSlugHidden(
     deferAnalyticsOnServer?: boolean
     deferVideosOnServer?: boolean
     deferMonitorsOnServer?: boolean
-    deferReviewsOnServer?: boolean
     deferBeepOnServer?: boolean
     deferZeroOnServer?: boolean
   },
@@ -66,10 +60,6 @@ export function isFeatureGatedDocsSlugHidden(
   if (isMonitorsDocsSlug(slug)) {
     if (options?.deferMonitorsOnServer) return shouldBlockMonitorsDocs()
     return !isMonitorsDocsEnabled()
-  }
-  if (isReviewsDocsSlug(slug)) {
-    if (options?.deferReviewsOnServer) return shouldBlockReviewsDocs()
-    return !isReviewsDocsEnabled()
   }
   if (isBeepDocsSlug(slug)) {
     if (options?.deferBeepOnServer) return shouldBlockBeepDocs()
