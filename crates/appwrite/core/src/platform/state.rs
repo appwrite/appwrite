@@ -151,7 +151,7 @@ impl State {
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
         if shadow.is_some() {
-            tracing::warn!("shadow mode: serving GET and HEAD only, with every write refused");
+            tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
         let cache = match &shadow {
             Some(shadow) => Arc::new(ReadOnlyCache::new(cache, shadow.clone())),
@@ -219,6 +219,12 @@ impl State {
     /// with a `none://` one (PHP's `PubSub\Adapter\None`), and nothing but
     /// a counted refusal in shadow mode.
     pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        if self.is_shadow()
+            && let Some(run) = crate::shadow::dry_run()
+        {
+            run.published(channel, message);
+            return Ok(());
+        }
         if self.refuse_in_shadow(Blocked::Publish, channel) {
             return Ok(());
         }

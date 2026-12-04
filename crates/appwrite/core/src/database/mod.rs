@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use utopia_cache::Cache;
+use utopia_database::adapter::overlay::{Buffer, Overlay};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
@@ -39,7 +40,7 @@ pub const QUERY_MAX_VALUES: i64 = 500;
 /// `APP_LIMIT_COUNT`.
 pub const LIMIT_COUNT: i64 = 5000;
 
-/// `ID::unique()`.
+/// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
 pub fn unique_id() -> String {
     utopia_database::id::unique().unwrap_or_default()
 }
@@ -132,11 +133,26 @@ impl Databases {
     /// `newDatabase()`, `setDatabase()`, `setAuthorization()`,
     /// `setDropUnknownAttributes(true)`, `configureDocumentTypes()` and
     /// `configureOptions()`.
-    fn database(&self, name: &str, authorization: Arc<Authorization>, project: &str) -> Result<Database> {
+    ///
+    /// With `buffer` the database is a dry run: an [`Overlay`] over the pool's adapter, which
+    /// shares that adapter's settings, so the shadow guards [`Databases::hooks`] adds stay on
+    /// the adapter under it.
+    fn database(
+        &self,
+        name: &str,
+        authorization: Arc<Authorization>,
+        project: &str,
+        buffer: Option<Arc<Buffer>>,
+    ) -> Result<Database> {
         let connections =
             self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
         let hostname = self.hostnames.get(name).map_or(name, String::as_str);
-        let database = Database::new(connections.adapter(hostname), self.cache.clone());
+        let adapter = connections.adapter(hostname);
+        let adapter: Arc<dyn Adapter> = match buffer {
+            Some(buffer) => Arc::new(Overlay::new(adapter, buffer)),
+            None => adapter,
+        };
+        let database = Database::new(adapter, self.cache.clone());
         database.set_database(SCHEMA);
         database.set_authorization(authorization);
         database.set_drop_unknown_attributes(true);
@@ -175,7 +191,7 @@ impl Databases {
 
     /// `dbForPlatform`.
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
-        let database = self.database("console", authorization, Project::CONSOLE)?;
+        let database = self.database("console", authorization, Project::CONSOLE, None)?;
         database.set_namespace(&self.platform_namespace);
         self.hooks(database)
     }
@@ -184,6 +200,18 @@ impl Databases {
     /// console project.
     pub fn project(&self, project: &Project, authorization: Arc<Authorization>) -> Result<Database> {
         if project.is_console() || project.id.is_empty() {
+            // A dry run buffers the project database's writes alone: the console's documents
+            // are the platform database's, which stays read-only. Refused here, before the
+            // write, and named in the effects, so no guard has to refuse it.
+            if self.guard.is_some()
+                && let Some(run) = crate::shadow::dry_run()
+            {
+                run.skipped("console-project");
+                return Err(Error::with_message(
+                    ErrorType::GeneralNotImplemented,
+                    "A dry run does not cover the console project.",
+                ));
+            }
             return self.platform(authorization);
         }
         if project.database.is_empty() {
@@ -193,7 +221,10 @@ impl Databases {
         let dsn = utopia_dsn::Dsn::parse(&project.database)
             .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{}", project.database)))
             .map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
-        let database = self.database(dsn.host(), authorization, &project.id)?;
+        // A shadow process's dry run of a write: the project's documents are read through its
+        // overlay and written to its buffer. The platform database is not part of it.
+        let buffer = self.guard.as_ref().and_then(|_| crate::shadow::dry_run()).map(|run| run.buffer());
+        let database = self.database(dsn.host(), authorization, &project.id, buffer)?;
         if self.shared_tables.iter().any(|t| t == dsn.host()) {
             let namespace = match dsn.param("namespace") {
                 Ok(Some(ns)) => String::from_utf8_lossy(ns).into_owned(),
