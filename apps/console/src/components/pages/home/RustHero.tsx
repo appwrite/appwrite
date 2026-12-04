@@ -2,13 +2,13 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Megaphone } from 'lucide-react'
 import { Fragment, useCallback, useRef, useState } from 'react'
 import { HeroConsoleFrame } from '@/components/pages/home/HeroConsoleFrame'
+import { HomeAgentZeroFlow } from '@/components/pages/home/HomeAgentZeroFlow'
 import { RustBenchmark } from '@/components/pages/home/RustBenchmark'
 import {
   RustSparks,
   type RustSparksHandle,
 } from '@/components/pages/home/RustSparks'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
-import { McpIcon } from '@/components/global/shared/McpIcon'
 import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
@@ -151,11 +151,8 @@ export function RustHero() {
 
       <RustBenchmark ready={ignited} onFinish={celebrate} />
 
-      <div className="relative z-[1] mt-8 flex justify-center sm:mt-10">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/80 px-3 py-1 text-[12px] text-muted-foreground backdrop-blur-sm">
-          <McpIcon className="size-3.5" />
-          <span>{homeCopy.mcpIncluded}</span>
-        </div>
+      <div className="relative z-[1] mt-8 flex justify-center px-4 sm:mt-10">
+        <HomeAgentZeroFlow />
       </div>
 
       {/* The hero's light is one tone: a forge, wide and low behind the Console. */}

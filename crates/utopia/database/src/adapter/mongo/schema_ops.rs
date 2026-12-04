@@ -219,7 +219,7 @@ impl Mongo {
     }
 
     /// `collectionExists($database, $collection)`: an empty database name
-    /// asks the client's database; a failure is `false`.
+    /// asks the current database; a failure is `false`.
     pub(crate) async fn collection_exists_in(&self, database: &str, collection: &str) -> bool {
         let database = filter(database);
         let command = doc! { "listCollections": 1, "filter": { "name": self.name(collection) } };

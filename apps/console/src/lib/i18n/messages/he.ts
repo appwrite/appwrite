@@ -317,12 +317,7 @@ export const heCatalog: EnCatalog = {
         'תצוגת הקונסול של Appwrite עם גרפי שימוש, אפליקציות ומפתחות API', // pragma: allowlist secret
       startProject: 'התחילו פרויקט',
       viewDocs: 'צפו בדוקומנטציה',
-      mcpIncluded: 'MCP כלול',
       toolsHeading: 'מותאם לפריימוורקים, לשפות ולסוכני ה-AI שאתם אוהבים',
-      productsHeadingLineOne: 'כל השירותים שאתם צריכים',
-      productsHeadingLineTwo: 'בפלטפורמה אחת',
-      productsDescription:
-        'לבנות עם מוצרים מודולריים שמרגישים אחידים, מהאב-טיפוס הראשון ועד לקנה מידה מלא בפרודקשן.',
       securityHeading: 'אבטחה מובנית בכל שכבות הארכיטקטורה',
       securityDescription:
         'עם גישה שמתחילה מאבטחה, Appwrite עוזרת לשמור על המוצר ועל המשתמשים בטוחים כברירת מחדל, ומקלה על עמידה במדיניות מחמירה.', // pragma: allowlist secret
@@ -379,7 +374,32 @@ export const heCatalog: EnCatalog = {
           'הגנה על אפליקציות עם כללי תעבורה, בקרות ניצול לרעה ואבטחת קצה לכל פרויקט.',
         realtimeDescription:
           'הרשמה ותגובה לאירועים ברחבי הפרויקט בזמן אמת.',
-        firewallNewLabel: 'חדש',
+      },
+      productBoard: {
+        headingLineOne: 'כל השאר',
+        headingLineTwo: 'הוא תת-קבוצה',
+        description:
+          'מהטבלה הראשונה ועד ההתראה של שלוש לפנות בוקר, כל מוצר בנוי לתוך פלטפורמה אחת. קונסול אחד, חשבון אחד, ובלי לחבר חלקים.',
+        newLabel: 'חדש',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          'מעלים פעם אחת ומשדרים HLS, DASH ו-CMAF אדפטיביים עם כתוביות, דרך נגן שמטמיעים בכל מקום.',
+        domainsDescription:
+          'חיפוש, רכישה והעברה של דומיינים ביותר מ-160 סיומות, עם Appwrite DNS ותעודות שמונפקות בשבילכם.',
+        analyticsDescription:
+          'אנליטיקה בלי עוגיות שמובנית ב-Sites וב-Auth. עוקבים אחרי כל משתמש מחובר לפי שם, עמוד אחרי עמוד ואירוע אחרי אירוע, עם בוטים וסוכני AI מסומנים.',
+        monitorsDescription:
+          'התראות על ספי שימוש ועל נקודות קצה שנכשלות. מקבלים אותן בטלפון עם Beep, במייל או ב-webhook.',
+        reviewsDescription:
+          'סקירת קוד מבוססת AI על כל pull request מ-GitHub, GitLab, Gitea ו-Bitbucket, ליד הפריסות שלכם.',
+      },
+      agentZero: {
+        question: 'אתם סוכן AI?',
+        action: 'התחילו עם Zero, בלי התחברות',
       },
     },
     products: {

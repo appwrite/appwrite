@@ -132,6 +132,7 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>) -> Result<Rows> {
                 affected: if has_rows { rows.len() as u64 } else { affected },
                 last_insert_id: if has_rows { 0 } else { insert_id },
                 rows,
+                native: false,
             });
         }
         if result.columns().is_none() {

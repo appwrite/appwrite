@@ -105,6 +105,15 @@ pub struct Config {
     /// keys of the documents it reads) when the server is reached at another
     /// address than its name (`host`): a container alias, a proxy.
     pub hostname: Option<String>,
+    /// SQLite: whether fetched integers and reals read as strings
+    /// (`PDO::ATTR_STRINGIFY_FETCHES`, which the adapters' connections set).
+    /// Without it a value keeps its storage class, as a plain `PDO` reads it.
+    /// `true` by default.
+    pub stringify: bool,
+    /// SQLite: whether the adapter can register its `REGEXP` function on the
+    /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
+    /// `PDO` have and a plain `PDO` does not). `true` by default.
+    pub functions: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -117,6 +126,8 @@ impl std::fmt::Debug for Config {
             .field("database", &self.database)
             .field("timeout", &self.timeout)
             .field("hostname", &self.hostname)
+            .field("stringify", &self.stringify)
+            .field("functions", &self.functions)
             .finish_non_exhaustive()
     }
 }
@@ -132,6 +143,8 @@ impl Config {
             database: None,
             timeout: Duration::from_secs(3),
             hostname: None,
+            stringify: true,
+            functions: true,
         }
     }
 
@@ -310,6 +323,9 @@ pub struct Rows {
     /// MariaDB/MySQL: the id an `AUTO_INCREMENT` insert generated (0 for
     /// none).
     pub last_insert_id: u64,
+    /// The values keep their types instead of reading as strings (SQLite
+    /// without [`Config::stringify`](Config#structfield.stringify)).
+    pub native: bool,
 }
 
 /// The message a statement is refused with after a lost transaction.
@@ -700,11 +716,12 @@ impl Connection {
     /// and the `u` modifier; a `null` operand, a pattern longer than 512
     /// bytes or one that fails never matches; one that does not compile
     /// fails the statement as an invalid query), again on every reconnect.
-    /// Returns whether it was registered (`false` on other engines).
+    /// Returns whether it was registered (`false` on other engines, and
+    /// without [`Config::functions`](Config#structfield.functions)).
     pub fn register_regexp(&mut self) -> bool {
         match &self.link {
             #[cfg(feature = "sqlite")]
-            Link::Sqlite(c) => {
+            Link::Sqlite(c) if self.config.functions => {
                 self.regexp = c.register_regexp();
                 self.regexp
             }

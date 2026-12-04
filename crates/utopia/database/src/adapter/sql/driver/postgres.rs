@@ -183,7 +183,7 @@ impl Conn {
             rows.push(out);
         }
         let affected = stream.rows_affected().unwrap_or(rows.len() as u64);
-        Ok(Rows { columns, rows, affected, last_insert_id: 0 })
+        Ok(Rows { columns, rows, affected, last_insert_id: 0, native: false })
     }
 
     /// Several queries without values over the simple protocol: the last

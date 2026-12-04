@@ -318,12 +318,7 @@ export const jaCatalog: EnCatalog = {
         '使用量グラフ、アプリ、API キーを表示する Appwrite コンソールの概要', // pragma: allowlist secret
       startProject: 'プロジェクトを開始',
       viewDocs: 'ドキュメントを見る',
-      mcpIncluded: 'MCP 同梱',
       toolsHeading: 'お気に入りのフレームワーク、言語、エージェント向けに最適化',
-      productsHeadingLineOne: '必要なサービスをすべて',
-      productsHeadingLineTwo: '一つのプラットフォームに',
-      productsDescription:
-        '最初のプロトタイプから本番スケールまで、統一感のあるモジュラープロダクトで構築できます。',
       securityHeading: 'アーキテクチャのすべてのレイヤーに組み込まれたセキュリティ',
       securityDescription:
         'セキュリティファーストのアプローチにより、Appwrite はプロダクトとユーザーをデフォルトで安全に保ち、厳格なポリシーへの準拠を容易にします。', // pragma: allowlist secret
@@ -380,7 +375,32 @@ export const jaCatalog: EnCatalog = {
           'トラフィックルール、不正利用コントロール、エッジセキュリティでアプリを保護します。',
         realtimeDescription:
           'プロジェクト全体のイベントをリアルタイムで購読し、反応できます。',
-        firewallNewLabel: '新着',
+      },
+      productBoard: {
+        headingLineOne: 'ほかはすべて',
+        headingLineTwo: 'この部分集合',
+        description:
+          '最初のテーブルから深夜3時のアラートまで、すべてのプロダクトがひとつのプラットフォームに組み込まれています。コンソールもひとつ、請求もひとつ。つなぎ合わせる手間はありません。',
+        newLabel: '新着',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          '一度アップロードするだけで、字幕付きのアダプティブな HLS・DASH・CMAF を配信。プレーヤーはどこにでも埋め込めます。',
+        domainsDescription:
+          '160 以上の TLD でドメインを検索・購入・移管。Appwrite DNS と証明書の発行もおまかせです。',
+        analyticsDescription:
+          'Sites と Auth に組み込まれた Cookie 不要のアナリティクス。サインイン済みのユーザーを名前で、ページごと・イベントごとに追えます。ボットや AI エージェントも識別されます。',
+        monitorsDescription:
+          '使用量のしきい値や失敗したエンドポイントをアラート。Beep でスマートフォンに、またはメールや Webhook で受け取れます。',
+        reviewsDescription:
+          'GitHub・GitLab・Gitea・Bitbucket のすべてのプルリクエストを AI がコードレビュー。デプロイのすぐ隣で確認できます。',
+      },
+      agentZero: {
+        question: 'エージェントですか？',
+        action: 'ログイン不要の Zero で始めよう',
       },
     },
     products: {
