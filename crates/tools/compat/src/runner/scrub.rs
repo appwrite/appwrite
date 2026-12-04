@@ -317,7 +317,7 @@ fn parse_datetime(s: &str) -> Option<OffsetDateTime> {
             sign * (h * 3600 + m * 60)
         }
     };
-    Some(naive.assume_utc() - Duration::seconds(offset))
+    naive.assume_utc().checked_sub(Duration::seconds(offset))
 }
 
 /// A UTC instant, for the tests' clocks.
@@ -366,6 +366,7 @@ mod tests {
             "2026-10-12T10:00:00.000+05:00",
             "2026-10-12",
             "2026-10-12 10:00:00 junk",
+            "9999-12-31T23:59:59-14:00",
         ] {
             assert!(!s.is_now(far), "{far}");
         }

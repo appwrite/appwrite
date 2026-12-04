@@ -57,10 +57,15 @@ impl Job {
                 let mut trimmed: serde_json::Map<String, Value> =
                     serde_json::from_slice(&self.payload).unwrap_or_default();
                 trimmed.retain(|k, _| !self.sensitive.contains(&k.as_str()) && !hidden.contains(&k.as_str()));
-                let bytes = Bytes::from(
-                    php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
-                        .unwrap_or_else(|_| b"{}".to_vec()),
-                );
+                // A payload left with no key is PHP's empty array.
+                let bytes = if trimmed.is_empty() {
+                    Bytes::new()
+                } else {
+                    Bytes::from(
+                        php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
+                            .unwrap_or_else(|_| b"{}".to_vec()),
+                    )
+                };
                 self.realtime(events, user_id, &raw(&bytes)).await;
             }
         }
@@ -73,15 +78,7 @@ impl Job {
         let webhook_events: Vec<&String> =
             self.project.webhooks.iter().filter(|w| w.enabled).flat_map(|w| w.events.iter()).collect();
         if events.iter().any(|e| webhook_events.contains(&e)) {
-            let message = WebhookMessage {
-                project: trimmed,
-                user: &self.actor,
-                user_id: None,
-                payload: &payload,
-                context: [],
-                events,
-                event_id: crate::database::unique_id(),
-            };
+            let message = WebhookMessage::new(trimmed, &self.actor, &payload, events);
             self.publish(&self.state.config.queue_webhooks, &message).await;
         }
     }

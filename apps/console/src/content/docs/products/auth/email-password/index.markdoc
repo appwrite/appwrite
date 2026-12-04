@@ -254,9 +254,9 @@ final response = await account.updateRecoveryOTP(
 
 ```client-apple
 let response = try await account.updateRecoveryOTP(
+    tokenId: tokenId,
     secret: "<CODE>",
-    password: "<NEW_PASSWORD>",
-    tokenId: tokenId
+    password: "<NEW_PASSWORD>"
 )
 ```
 

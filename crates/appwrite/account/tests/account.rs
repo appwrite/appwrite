@@ -271,11 +271,19 @@ async fn a_console_session_reads_the_console_account() {
 }
 
 #[utopia_async::test]
-async fn only_get_is_served() {
+async fn a_route_php_keeps_is_not_served() {
     let platform = serving("methods", "{}").await;
-    for method in ["POST", "PATCH", "PUT", "DELETE"] {
-        let answer = send(&platform, method, "/v1/account/prefs", &[ADA]).await;
-        assert_eq!(answer.status, 404, "{method}");
+    for (method, target) in [
+        ("POST", "/v1/account"),
+        ("DELETE", "/v1/account"),
+        ("PUT", "/v1/account/prefs"),
+        ("PATCH", "/v1/account/email"),
+        ("DELETE", "/v1/account/sessions/current"),
+        ("POST", "/v1/account/passkeys"),
+        ("PUT", "/v1/account/mfa/authenticators/totp"),
+    ] {
+        let answer = send(&platform, method, target, &[ADA]).await;
+        assert_eq!(answer.status, 404, "{method} {target}");
     }
     remove_databases("methods");
 }

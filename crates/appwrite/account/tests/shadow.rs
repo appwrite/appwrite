@@ -1,8 +1,9 @@
 //! Shadow mode (`appwrite_core::shadow`): every Account read served by a
 //! shadow process writes nothing to the databases, the cache or Redis, and
-//! attempts no write the guards have to refuse. The same reads without
-//! shadow mode do write (the cache fills, the device read purges it),
-//! which shows the counting sees writes when there are some.
+//! attempts no write the guards have to refuse; every Account write is
+//! refused before its action. The same reads without shadow mode do write
+//! (the cache fills, the device read purges it), which shows the counting
+//! sees writes when there are some.
 
 mod support;
 
@@ -10,7 +11,7 @@ use std::sync::Arc;
 
 use appwrite_core::shadow::Shadow;
 use support::{
-    Commands, CountingCache, effects, fake_redis, get, platform, pools, remove_databases, rows, seed, settle,
+    Commands, CountingCache, effects, fake_redis, get, platform, pools, remove_databases, rows, seed, send_json, settle,
 };
 
 /// Ada's session and the device, in one `Cookie` header.
@@ -33,6 +34,20 @@ const READS: [&str; 11] = [
     "/v1/account/devices/current",
 ];
 
+const WRITES: [(&str, &str); 11] = [
+    ("PATCH", "/v1/account/name"),
+    ("PATCH", "/v1/account/prefs"),
+    ("POST", "/v1/account/jwts"),
+    ("POST", "/v1/account/jwt"),
+    ("DELETE", "/v1/account/identities/i1"),
+    ("PATCH", "/v1/account/mfa"),
+    ("POST", "/v1/account/mfa/recovery-codes"),
+    ("PATCH", "/v1/account/mfa/recovery-codes"),
+    ("DELETE", "/v1/account/mfa/authenticators/totp"),
+    ("PATCH", "/v1/account/passkeys/k1"),
+    ("DELETE", "/v1/account/passkeys/k2"),
+];
+
 #[utopia_async::test]
 async fn shadow_account_reads_write_nothing() {
     let pools = pools("shadow").await;
@@ -48,6 +63,12 @@ async fn shadow_account_reads_write_nothing() {
         let answer = get(&shadowed, target, &[ADA_ON_DEVICE]).await;
         assert_eq!(answer.status, 200, "{target}: {}", answer.body);
         shadow_bodies.push(answer.body);
+    }
+    // No write is served: each is refused whatever it carries.
+    let body = serde_json::json!({"name": "Eve", "prefs": {"theme": "light"}, "mfa": true});
+    for (method, target) in WRITES {
+        let answer = send_json(&shadowed, method, target, &[ADA_ON_DEVICE], Some(&body)).await;
+        assert_eq!(answer.status, 405, "{method} {target}: {}", answer.body);
     }
     // A guest's and a missing document's errors write nothing either.
     assert_eq!(get(&shadowed, "/v1/account", &[]).await.status, 401);

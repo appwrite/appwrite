@@ -6,6 +6,7 @@ use utopia_database::{Document, Value as DbValue};
 use utopia_http::Response;
 use utopia_validators::object::{Boolean, Text, WhiteList};
 
+use appwrite_core::auth::backup_codes;
 use appwrite_core::database::documents::{self, Challenge, User};
 use appwrite_core::platform::Context;
 use appwrite_core::response::{MfaChallengeSecretModel, MfaFactorsModel, MfaRecoveryCodesModel, UserModel};
@@ -59,12 +60,6 @@ pub async fn get_recovery_codes(context: &mut Context) -> Result<Response> {
         return Err(Error::new(ErrorType::UserRecoveryCodesNotFound));
     }
     Ok(context.ok(&MfaRecoveryCodesModel { recovery_codes: &user.mfa_recovery_codes }))
-}
-
-/// `Type::generateBackupCodes()`: six 10-character hex tokens.
-fn backup_codes() -> Result<Vec<String>> {
-    let token = utopia_auth::proofs::Token::new(10).map_err(|e| Error::internal(e.to_string()))?;
-    Ok((0..6).map(|_| token.token()).collect())
 }
 
 /// Stores the codes (the `encrypt` filter encrypts each one).

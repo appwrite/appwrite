@@ -40,6 +40,7 @@ macro_rules! route {
         Route {
             method: Method::$method,
             path: $path,
+            aliases: &[],
             name: $name,
             namespace: "users",
             sdk_method: $sdk,

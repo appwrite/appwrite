@@ -13,4 +13,6 @@ packages/*/vendor
 apps/*
 !apps/worker-executions
 apps/worker-executions/target
+!apps/worker-mails
+apps/worker-mails/target
 target

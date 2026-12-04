@@ -32,11 +32,18 @@ fn main() {
     }
 }
 
-/// Routes served by this binary (static list, no I/O).
+/// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
     let modules: [&dyn Module; 3] = [&appwrite_users::Users, &appwrite_account::Account, &appwrite_health::Health];
-    modules.iter().flat_map(|module| module.routes()).map(|r| (r.method.to_string(), r.path)).collect()
+    modules
+        .iter()
+        .flat_map(|module| module.routes())
+        .flat_map(|r| {
+            let method = r.method.to_string();
+            std::iter::once(r.path).chain(r.aliases.iter().copied()).map(move |path| (method.clone(), path))
+        })
+        .collect()
 }
 
 fn serve() {
@@ -124,13 +131,18 @@ mod tests {
     }
 
     /// What the Traefik rule that sends requests to this binary matches: on any method, the
-    /// `Path` and `PathPrefix` values outside its `Method(`GET`) && (...)` group; on `GET`, that
-    /// group's `Path` and `PathRegexp` values.
+    /// `Path` and `PathPrefix` values outside its `(Method(`X`) && (...))` groups; on method
+    /// `X`, that group's `Path` and `PathRegexp` values.
     struct Rule {
         paths: Vec<String>,
         prefixes: Vec<String>,
-        get_paths: Vec<String>,
-        get_regexps: Vec<String>,
+        methods: Vec<MethodGroup>,
+    }
+
+    struct MethodGroup {
+        method: String,
+        paths: Vec<String>,
+        regexps: Vec<String>,
     }
 
     impl Rule {
@@ -138,9 +150,11 @@ mod tests {
         fn routes(&self, method: &str, path: &str) -> bool {
             self.paths.iter().any(|p| p == path)
                 || self.prefixes.iter().any(|p| path.starts_with(p))
-                || (method == "GET"
-                    && (self.get_paths.iter().any(|p| p == path)
-                        || self.get_regexps.iter().any(|regexp| one_segment_under(regexp, path))))
+                || self.methods.iter().any(|group| {
+                    group.method == method
+                        && (group.paths.iter().any(|p| p == path)
+                            || group.regexps.iter().any(|regexp| one_segment_under(regexp, path)))
+                })
         }
     }
 
@@ -175,21 +189,24 @@ mod tests {
                 .filter_map(|rest| rest.split_once('`').map(|(value, _)| value.to_owned()))
                 .collect()
         };
-        let (any, get) = match rule.split_once("(Method(`GET`) && (") {
-            Some((before, rest)) => {
-                let (group, after) = rest.split_once("))").expect("the end of the GET group");
-                (format!("{before}{after}"), group.to_owned())
-            }
-            None => (rule, String::new()),
-        };
-        assert!(values(&any, "PathRegexp(`").is_empty(), "a PathRegexp outside the GET group");
-        assert!(values(&get, "PathPrefix(`").is_empty(), "a PathPrefix in the GET group");
-        Rule {
-            paths: values(&any, "Path(`"),
-            prefixes: values(&any, "PathPrefix(`"),
-            get_paths: values(&get, "Path(`"),
-            get_regexps: values(&get, "PathRegexp(`"),
+        let mut any = String::new();
+        let mut methods = Vec::new();
+        let mut rest = rule.as_str();
+        while let Some((before, group)) = rest.split_once("(Method(`") {
+            any.push_str(before);
+            let (method, group) = group.split_once("`) && (").expect("a method group's paths");
+            let (group, after) = group.split_once("))").expect("the end of a method group");
+            assert!(values(group, "PathPrefix(`").is_empty(), "a PathPrefix in the {method} group");
+            methods.push(MethodGroup {
+                method: method.to_owned(),
+                paths: values(group, "Path(`"),
+                regexps: values(group, "PathRegexp(`"),
+            });
+            rest = after;
         }
+        any.push_str(rest);
+        assert!(values(&any, "PathRegexp(`").is_empty(), "a PathRegexp outside a method group");
+        Rule { paths: values(&any, "Path(`"), prefixes: values(&any, "PathPrefix(`"), methods }
     }
 
     /// Every `METHOD path` the PHP API registers, aliases included.
@@ -246,20 +263,26 @@ mod tests {
         let rust: BTreeSet<(String, String)> = modules
             .iter()
             .flat_map(|module| module.routes())
-            .map(|route| (route.method.to_string(), route.path.to_owned()))
+            .flat_map(|route| {
+                let paths = std::iter::once(route.path).chain(route.aliases.iter().copied());
+                paths.map(|path| (route.method.to_string(), path.to_owned())).collect::<Vec<_>>()
+            })
             .collect();
         assert!(!php.is_empty(), "no PHP route under the rule");
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
     }
 
-    /// Everything else under `/v1/account` stays on PHP: its writes, OAuth2 and logs.
+    /// Everything else under `/v1/account` stays on PHP: the routes that sign in, send a
+    /// message or write a cookie, OAuth2 and logs.
     #[test]
-    fn traefik_keeps_account_writes_and_oauth2_on_php() {
+    fn traefik_keeps_the_other_account_routes_on_php() {
         let rule = traefik_rule();
         for (method, path) in [
             ("POST", "/v1/account"),
             ("DELETE", "/v1/account"),
-            ("PATCH", "/v1/account/prefs"),
+            ("PATCH", "/v1/account/email"),
+            ("PATCH", "/v1/account/password"),
+            ("PATCH", "/v1/account/status"),
             ("DELETE", "/v1/account/sessions"),
             ("DELETE", "/v1/account/sessions/:sessionId"),
             ("PATCH", "/v1/account/sessions/:sessionId"),
@@ -270,12 +293,27 @@ mod tests {
             ("GET", "/v1/account/tokens/oauth2/:provider"),
             ("GET", "/v1/account/logs"),
             ("GET", "/v1/account/devices"),
-            ("DELETE", "/v1/account/passkeys/:passkeyId"),
-            ("PATCH", "/v1/account/mfa/recovery-codes"),
+            ("DELETE", "/v1/account/devices/:deviceId"),
+            ("POST", "/v1/account/passkeys"),
+            ("PUT", "/v1/account/passkeys/:passkeyId/verification"),
+            ("POST", "/v1/account/mfa/authenticators/:type"),
+            ("PUT", "/v1/account/mfa/authenticators/:type"),
+            ("POST", "/v1/account/mfa/challenges"),
+            ("DELETE", "/v1/account/targets/:targetId/push"),
         ] {
             assert!(!rule.routes(method, path), "{method} {path} would reach Rust");
         }
         assert!(rule.routes("GET", "/v1/account/sessions/current"));
+        assert!(rule.routes("PATCH", "/v1/account/prefs"));
+        assert!(rule.routes("DELETE", "/v1/account/passkeys/:passkeyId"));
+        assert!(rule.routes("POST", "/v1/account/jwt"));
         assert!(rule.routes("POST", "/v1/users"));
+    }
+    #[test]
+    fn the_routes_command_lists_a_route_s_aliases() {
+        let routes = super::routes();
+        for path in ["/v1/account/jwts", "/v1/account/jwt"] {
+            assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
+        }
     }
 }

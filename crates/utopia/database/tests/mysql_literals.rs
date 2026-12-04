@@ -1,7 +1,7 @@
 //! MariaDB and MySQL run a statement's values as literals in one round trip
-//! (the text protocol), unless a value reads differently under
-//! `NO_BACKSLASH_ESCAPES`, which takes the prepared path: both give back the
-//! same values, typed alike, and no value escapes its literal.
+//! (the text protocol), quoted as `pdo_mysql` quotes them for the session's
+//! `sql_mode`: values come back as the server's text, as PHP reads them, and
+//! no value escapes its literal.
 //!
 //! Needs the engines `sql_find` uses (MariaDB on 16306, MySQL on 16307);
 //! skips an engine that is not up.
@@ -92,7 +92,7 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
         "nul\0byte",
     ] {
         let got = rows(&adapter, "SELECT ? AS s, ? AS n", &[Value::from(text), Value::Int(7)]).await;
-        assert_eq!(got, vec![vec![Value::from(text), Value::Int(7)]], "{text:?}");
+        assert_eq!(got, vec![vec![Value::from(text), Value::from("7")]], "{text:?}");
     }
 
     // A value that tries to leave its literal matches nothing.
@@ -101,43 +101,23 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
         assert!(got.is_empty(), "{attack:?} matched {got:?}");
     }
 
-    // The one-round-trip path types values as the prepared path does: the
-    // backslash sends the second read down the prepared path.
-    let select = "SELECT id, big, u, d, fixed, f, at, day, s, j, ? AS marker FROM t WHERE id = ? AND s = ?";
-    let inline = rows(&adapter, select, &[Value::from("m"), Value::Int(1), Value::from("O'Brien")]).await;
-    let bound = rows(&adapter, select, &[Value::from("m\\"), Value::Int(1), Value::from("O'Brien")]).await;
-    assert_eq!(inline.len(), 1);
-    assert_eq!(inline[0][..10], bound[0][..10]);
-    assert_eq!(inline[0][0], Value::Int(1));
-    assert_eq!(inline[0][1], Value::Int(-9007199254740993));
-    assert_eq!(inline[0][2], Value::from("18446744073709551615"));
-    assert_eq!(inline[0][3], Value::Float(0.1));
-    assert_eq!(inline[0][4], Value::from("2.50"));
-    assert_eq!(inline[0][6], Value::from("2024-01-02 03:04:05.678"));
-    assert_eq!(inline[0][7], Value::from("2024-01-02"));
+    // Every value comes back as the text the server writes it in.
+    let select = "SELECT id, big, u, d, fixed, f, at, day, s, j FROM t WHERE id = ? AND s = ?";
+    let got = rows(&adapter, select, &[Value::Int(1), Value::from("O'Brien")]).await;
+    assert_eq!(got.len(), 1);
+    let text: Vec<Value> = ["1", "-9007199254740993", "18446744073709551615", "0.1", "2.50", "1.5"]
+        .into_iter()
+        .chain(["2024-01-02 03:04:05.678", "2024-01-02", "O'Brien"])
+        .map(Value::from)
+        .collect();
+    assert_eq!(got[0][..9], text[..]);
 
-    // Numbers, booleans and nulls as literals, read back as the prepared
-    // path reads them.
-    let select = "SELECT ? AS i, ? AS f, ? AS b, ? AS n, ? IS NULL AS isnull, ? AS marker";
-    let values = |marker: &str| {
-        vec![
-            Value::Int(i64::MIN),
-            Value::Float(1e-300),
-            Value::Bool(true),
-            Value::Null,
-            Value::Null,
-            Value::from(marker),
-        ]
-    };
-    let inline = rows(&adapter, select, &values("m")).await;
-    let bound = rows(&adapter, select, &values("m\\")).await;
-    assert_eq!(inline[0][..5], bound[0][..5]);
-    assert_eq!(inline[0][0], Value::Int(i64::MIN));
-    assert_eq!(inline[0][2], Value::Int(1));
-    assert_eq!(inline[0][3], Value::Null);
-    assert_eq!(inline[0][4], Value::Int(1));
+    // Numbers, booleans and nulls as literals.
+    let select = "SELECT ? AS i, ? AS b, ? AS n, ? IS NULL AS isnull";
+    let got = rows(&adapter, select, &[Value::Int(i64::MIN), Value::Bool(true), Value::Null, Value::Null]).await;
+    assert_eq!(got, vec![vec![Value::from("-9223372036854775808"), Value::from("1"), Value::Null, Value::from("1")]]);
     let stored = rows(&adapter, "SELECT id FROM t WHERE d = ? AND big < ?", &[Value::Float(0.1), Value::Int(0)]).await;
-    assert_eq!(stored, vec![vec![Value::Int(1)]], "a float literal compares as the double it was");
+    assert_eq!(stored, vec![vec![Value::from("1")]], "a float literal compares as the double it was");
 
     // A template whose quotes end where only this sql_mode ends them: the
     // value stays a value.
@@ -147,22 +127,26 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
         assert_eq!(got, vec![vec![Value::from("a\\"), Value::from("?"), Value::from(attack)]]);
     }
     // Under ANSI_QUOTES a `"..."` run is an identifier: a `?` in one is no
-    // placeholder, and one ending in a backslash (which the placeholder scan
-    // reads as an escape) fails the statement rather than running its value.
+    // placeholder, and one ending in a backslash fails the statement where
+    // the placeholder scan reads it as an escape; under NO_BACKSLASH_ESCAPES
+    // the scan ends it there too, and the value stays a value.
     if ansi_quotes {
         let attack = " AS b, (SELECT 42) AS c -- ";
         let got = rows(&adapter, "SELECT 1 AS \"a?b\", '?' AS b, ? AS c", &[Value::from(attack)]).await;
-        assert_eq!(got, vec![vec![Value::Int(1), Value::from("?"), Value::from(attack)]]);
+        assert_eq!(got, vec![vec![Value::from("1"), Value::from("?"), Value::from(attack)]]);
         let sql = "SELECT 1 AS \"a\\\", '?' AS b, ? AS c";
         let prepared = prepared(sql, &[Value::from(attack)]);
         let mut connection = adapter.driver_connection().lock().await;
-        if let Ok(result) = connection.query(sql, &prepared.params).await {
-            assert!(!result.rows.iter().flatten().any(|v| *v == Value::Int(42)), "{:?}", result.rows);
+        let result = connection.query(sql, &prepared.params).await;
+        if no_backslash_escapes {
+            let rows = result.unwrap_or_else(|e| panic!("{sql}: {}", e.message())).rows;
+            assert_eq!(rows, vec![vec![Value::from("1"), Value::from("?"), Value::from(attack)]]);
+        } else {
+            assert!(result.is_err(), "malformed ANSI_QUOTES statement unexpectedly succeeded");
         }
     }
 
-    // One round trip: no statement is prepared on the server, except for a
-    // value only the prepared path carries.
+    // One round trip: no statement is prepared on the server.
     let prepares = || async {
         let got = rows(&adapter, "SHOW SESSION STATUS LIKE 'Com_stmt_prepare'", &[]).await;
         utopia_database::value::to_text(&got[0][1]).parse::<i64>().unwrap()
@@ -171,7 +155,7 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
     rows(&adapter, "SELECT id FROM t WHERE s = ? AND id > ?", &[Value::from("O'Brien"), Value::Int(0)]).await;
     assert_eq!(prepares().await, before, "a statement with values was prepared");
     rows(&adapter, "SELECT id FROM t WHERE s = ? AND id > ?", &[Value::from("back\\slash"), Value::Int(0)]).await;
-    assert_eq!(prepares().await, before + 1, "a backslash did not take the prepared path");
+    assert_eq!(prepares().await, before, "a statement with a backslash was prepared");
 
     let mut connection = adapter.driver_connection().lock().await;
     connection.query(&format!("DROP DATABASE `{database}`"), &[]).await.unwrap();
