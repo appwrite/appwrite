@@ -134,6 +134,7 @@ jobs:
         env:
           VITE_APPWRITE_ENDPOINT: http://appwrite.test/v1
           PUBLIC_APPWRITE_ENDPOINT: http://appwrite.test/v1
+          SKIP_GITHUB_STARS: '1'
 
   # E2E needs repository secrets: same-repository pull requests only.
   e2e:
@@ -151,10 +152,10 @@ jobs:
         working-directory: apps/console
     strategy:
       fail-fast: false
-      # Every lane builds the console itself, so each extra lane costs a
-      # checkout, an install and a build. Seven lanes keep runner time below
-      # what the four unsharded lanes used; mocked shards split by test count,
-      # and each lane serves its build to two workers.
+      # Every lane builds the console itself while installing Chromium's headless
+      # shell, then runs Playwright across all available vCPUs (4 on 4-core, 6
+      # on 8-core). Nine lanes (seven mocked shards) balance wall-clock time
+      # across the slower video/SSO specs while cutting total runner time.
       matrix:
         include:
           - name: console, usage
@@ -166,26 +167,34 @@ jobs:
             args: --project=website
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-website/runner=e2e
-          - name: mocked 1/5
-            args: --project=console-mocked --shard=1/5
+          - name: mocked 1/7
+            args: --project=console-mocked --shard=1/7
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-1/runner=e2e
-          - name: mocked 2/5
-            args: --project=console-mocked --shard=2/5
+          - name: mocked 2/7
+            args: --project=console-mocked --shard=2/7
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-2/runner=e2e
-          - name: mocked 3/5
-            args: --project=console-mocked --shard=3/5
+          - name: mocked 3/7
+            args: --project=console-mocked --shard=3/7
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-3/runner=e2e
-          - name: mocked 4/5
-            args: --project=console-mocked --shard=4/5
+          - name: mocked 4/7
+            args: --project=console-mocked --shard=4/7
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-4/runner=e2e
-          - name: mocked 5/5
-            args: --project=console-mocked --shard=5/5
+          - name: mocked 5/7
+            args: --project=console-mocked --shard=5/7
             timeout: 20
             runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-5/runner=e2e
+          - name: mocked 6/7
+            args: --project=console-mocked --shard=6/7
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-6/runner=e2e
+          - name: mocked 7/7
+            args: --project=console-mocked --shard=7/7
+            timeout: 20
+            runner: gcrunner=${{ github.run_id }}-console-e2e-mocked-7/runner=e2e
           # Database console e2e is off in CI (dedicated compute + e2e-long runners).
           # Run locally from apps/console: bun run e2e:databases or bun run e2e:mysql, etc.
           # To run in CI again, uncomment the matrix entries below.
@@ -259,10 +268,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          # The browser revisions Playwright pins, not every dependency change.
-          key: ${{ runner.os }}-playwright-${{ hashFiles('apps/console/node_modules/playwright-core/browsers.json') }}
+          # Headless shell only; key on browsers.json so Playwright upgrades refresh it.
+          key: ${{ runner.os }}-playwright-shell-${{ hashFiles('apps/console/node_modules/playwright-core/browsers.json') }}
           restore-keys: |
-            ${{ runner.os }}-playwright-
+            ${{ runner.os }}-playwright-shell-
 
       # The packages `install-deps` fetched for this image and Playwright
       # version. Ubuntu's mirror takes anywhere from seconds to over a minute.
@@ -291,7 +300,7 @@ jobs:
             fi
           }
           log="$RUNNER_TEMP/playwright-install.log"
-          { deps && bunx playwright install chromium; } > "$log" 2>&1 &
+          { deps && bunx playwright install --only-shell chromium; } > "$log" 2>&1 &
           install=$!
           bun run e2e:build
           status=0
@@ -308,8 +317,8 @@ jobs:
           E2E_TEST_EMAIL: ${{ secrets.CONSOLE_E2E_TEST_EMAIL }}
           E2E_TEST_PASSWORD: ${{ secrets.CONSOLE_E2E_TEST_PASSWORD }}
           E2E_TEST_SESSION_SECRET: ${{ secrets.CONSOLE_E2E_TEST_SESSION_SECRET }}
-          E2E_ORG_ID: ${{ secrets.CONSOLE_E2E_ORG_ID }}
-          E2E_PROJECT_ID: ${{ secrets.CONSOLE_E2E_PROJECT_ID }}
+          E2E_ORG_ID: ${{ matrix.auth && secrets.CONSOLE_E2E_ORG_ID || '' }}
+          E2E_PROJECT_ID: ${{ matrix.auth && secrets.CONSOLE_E2E_PROJECT_ID || '' }}
           E2E_SKIP_BUILD: '1'
           SESSION: ${{ matrix.auth && needs.changes.outputs.session || '' }}
           ARGS: ${{ matrix.args }}
