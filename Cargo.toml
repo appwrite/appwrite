@@ -49,6 +49,7 @@ utopia-http = { path = "crates/utopia/http", version = "0.1.0" }
 utopia-image = { path = "crates/utopia/image", version = "0.1.0", default-features = false }
 utopia-locale = { path = "crates/utopia/locale", version = "0.1.0" }
 utopia-lock = { path = "crates/utopia/lock", version = "0.1.0" }
+utopia-mongo = { path = "crates/utopia/mongo", version = "0.1.0" }
 utopia-pools = { path = "crates/utopia/pools", version = "0.1.0" }
 utopia-query = { path = "crates/utopia/query", version = "0.1.0" }
 utopia-smtp = { path = "crates/utopia/smtp", version = "0.1.0" }
@@ -195,6 +196,11 @@ time = "0.3"
 # The PostgreSQL client (utopia-database's Postgres adapter; the compat tester
 # snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
 tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
+# The official MongoDB driver (utopia-mongo, and utopia-database's Mongo adapter through it)
+# and its BSON library; pure Rust, TLS on the workspace's rustls (ring). No SRV resolver: hosts
+# are dialled directly, as utopia-php/mongo dials them.
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+bson = { version = "3.1", features = ["serde_json-1"] }
 
 # AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
 # writes with OpenSSL.
