@@ -42,6 +42,13 @@ pub trait Filter: Send + Sync {
     ///
     /// PHP: `computeCallableSignature($encode).':'.computeCallableSignature($decode)`.
     fn signature(&self) -> String;
+
+    /// Whether decoding only fills its attribute from other documents and
+    /// leaves every stored value as it is. A read skipping only such filters
+    /// may be served a document they decoded.
+    fn populates(&self) -> bool {
+        false
+    }
 }
 
 /// The global filters (PHP's static `$filters`), by name in registration

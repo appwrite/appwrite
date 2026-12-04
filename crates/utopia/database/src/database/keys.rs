@@ -182,18 +182,28 @@ impl Database {
         format!("{}::{}::{tenant}::{collection}", adapter.database(), adapter.namespace())
     }
 
-    /// The filter signatures a document's cache field hashes, as PHP's
-    /// `getCacheKeys()` ends up hashing them. PHP memoises the hash per
-    /// worker on whether any filter is active, not on which, and a worker's
-    /// first document read skips no filter. So a read that skips some
-    /// filters still uses the field of all of them, and only a read with
-    /// none active uses the field of none.
+    /// The filter signatures a document's cache field hashes. PHP's
+    /// `getCacheKeys()` memoises the hash per worker on whether any filter is
+    /// active, not on which, and a worker's first document read skips none,
+    /// so PHP's reads skipping sub-queries use the field of every filter.
+    /// A read skipping only filters that populate shares that field; one
+    /// skipping a filter that transforms a stored value keeps its own.
     pub(crate) fn document_filter_signatures(&self) -> Value {
         let active = self.active_filter_signatures();
         if matches!(&active, Value::Array(a) if a.is_empty()) {
             return active;
         }
-        self.filter_signatures(false)
+        let codecs = self.settings().codecs.clone();
+        let populating = |name: &str| {
+            let codec = codecs
+                .as_ref()
+                .is_some_and(|c| c.read().unwrap_or_else(|e| e.into_inner()).signatures().any(|(n, _)| n == name));
+            !codec && Database::global_filter(name).is_none_or(|f| f.populates())
+        };
+        match self.filter_exclusions() {
+            Some(excluded) if !excluded.iter().all(|(name, _)| populating(name)) => active,
+            _ => self.filter_signatures(false),
+        }
     }
 
     /// The signatures of the filters in effect, by name, sorted by name
@@ -317,25 +327,58 @@ mod tests {
         });
     }
 
-    /// A read that skips some filters shares the field of a read that skips
-    /// none, as PHP's memoised hash makes it; skipping every filter does not.
+    /// A filter whose decode only fills its attribute.
+    struct Populating;
+
+    #[async_trait::async_trait]
+    impl crate::database::filters::Filter for Populating {
+        async fn encode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        async fn decode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+            _: &str,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        fn signature(&self) -> String {
+            "populating:populating".to_owned()
+        }
+        fn populates(&self) -> bool {
+            true
+        }
+    }
+
+    /// A read skipping only filters that populate shares the field of a read
+    /// skipping none, as PHP's memoised hash makes it; one skipping a filter
+    /// that transforms a stored value, or every filter, does not.
     #[test]
-    fn a_read_skipping_some_filters_shares_the_document_field() {
+    fn only_a_read_skipping_populating_filters_shares_the_document_field() {
         let _filters = super::super::fixtures::global_filters();
+        let name = "populatingSharesTheField";
+        crate::Database::add_filter(name, std::sync::Arc::new(Populating));
+        let _restore = super::super::Finally::new(|| super::super::filters::remove_global_filter(name));
         block_on(async {
             let db = uncached(StubAdapter::new());
             db.set_database("appwrite").set_namespace("_1");
             let full = db.cache_keys("users", Some("u1"), &[]).await.unwrap().2;
+            let field = |skipped: &'static [&'static str]| {
+                let db = db.clone();
+                async move { db.skip_filters(Some(skipped), db.cache_keys("users", Some("u1"), &[])).await.unwrap().2 }
+            };
 
-            let skipped = ["json".to_owned()];
-            let (active, partial) = db
-                .skip_filters(Some(&skipped[..]), async {
-                    (db.active_filter_signatures(), db.cache_keys("users", Some("u1"), &[]).await.unwrap().2)
-                })
-                .await;
-            assert_ne!(active, db.active_filter_signatures(), "json is a filter the read skips");
-            assert_eq!(partial, full);
-
+            assert_eq!(field(&["populatingSharesTheField"]).await, full);
+            assert_ne!(field(&["json"]).await, full);
+            assert_ne!(field(&["json", "populatingSharesTheField"]).await, full);
+            assert_eq!(field(&["populatingSharesTheField", "neverRegistered"]).await, full);
             let none = db.skip_filters(None::<&[String]>, db.cache_keys("users", Some("u1"), &[])).await.unwrap().2;
             assert_ne!(none, full);
         });
