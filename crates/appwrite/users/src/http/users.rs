@@ -68,10 +68,9 @@ pub async fn list(context: &mut Context) -> Result<Response> {
         queries.push(Query::search("search", &search));
     }
     let db = context.db()?;
-    base::resolve_cursor(&db, "users", &mut queries, "User").await?;
-
-    // Targets are loaded below for every user at once.
+    // The cursor only orders the list, and targets are loaded below for every user at once.
     let skipped = filters::names(filters::USERS_SUBQUERIES);
+    db.skip_filters(Some(skipped.as_slice()), base::resolve_cursor(&db, "users", &mut queries, "User")).await?;
     let (users, total) = db
         .skip_filters(Some(skipped.as_slice()), async {
             let users = db.find("users", queries.clone(), PermissionType::Read).await?;
