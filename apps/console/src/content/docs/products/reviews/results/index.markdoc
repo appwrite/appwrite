@@ -6,6 +6,10 @@ description: Understand what an Appwrite review posts on a pull request, a summa
 
 A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took.
 
+{% info title="Settings live in the repository" %}
+The settings on this page, such as `reviews.minSeverity` and `reviews.requestChanges`, aren't in the Console. Set them in an `appwrite.review.json` file in the root of the repository. See [Configure a repository](/docs/products/reviews/configuration).
+{% /info %}
+
 # Summary {% #summary %}
 
 The summary says what the pull request changes. After new commits, the reviewer updates its summary instead of posting a new one.
