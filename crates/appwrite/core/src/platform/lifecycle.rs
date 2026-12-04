@@ -20,13 +20,14 @@ use super::hooks::init::{
 };
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
-use super::{Credential, Group, Platform, ProjectPhase};
+use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
+use crate::shadow::DryRun;
 use crate::telemetry::Matched;
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
@@ -34,6 +35,85 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
         Some(m) => (m.route.clone(), m.params),
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
+    if state.is_shadow() && !crate::shadow::serves(request.method()) {
+        // The shadow layer let the write through as a possible dry run: its route must have
+        // opted in. A replay is unwrapped here, after the route was matched on the path.
+        if !route.labels.dry_run {
+            return layers::shadow_refusal(&state);
+        }
+        return match DryRun::of(&mut request) {
+            Ok(run) => dry_run(platform, run, request, route, params).await,
+            Err(reason) => {
+                let error = crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason);
+                let mut response = error::error_response(&state, &error);
+                response.set("cache-control", "no-cache, no-store, must-revalidate");
+                response.set("expires", "0");
+                response.set("pragma", "no-cache");
+                response
+            }
+        };
+    }
+    serve(platform, request, route, params).await
+}
+
+/// A dry run's answer on its way out through the layers: the run, and the action's body before
+/// compression.
+#[derive(Clone)]
+pub(super) struct Pending {
+    run: Arc<DryRun>,
+    body: bytes::Bytes,
+}
+
+/// Runs a write as a dry run ([`crate::shadow`]): the action, all recorded and nothing
+/// written. [`finish_dry_run`] ends it once the response is compressed.
+async fn dry_run(
+    platform: &Platform,
+    run: Arc<DryRun>,
+    request: Request,
+    route: Arc<Route>,
+    params: Vec<(String, String)>,
+) -> Response {
+    let mut response = run.scope(serve(platform, request, route, params)).await;
+    let body = response.staged().cloned().unwrap_or_default();
+    response.extensions_mut().insert(Pending { run, body });
+    response
+}
+
+/// Ends a dry run, if `response` is one's: the shutdown work that publishes, recorded with the
+/// size the response has now, as the usage of the write would count it. Answers as the action
+/// did, or, when the request asks for the effects, with `{"mode", "status", "body", "effects"}`
+/// (a 200).
+pub(super) async fn finish_dry_run(mut response: Response) -> Response {
+    let Some(Pending { run, body }) = response.extensions_mut().remove::<Pending>() else {
+        return response;
+    };
+    if let Some(job) = response.extensions_mut().remove::<shutdown::Job>() {
+        run.scope(job.capture(&run, response.size())).await;
+    }
+    if !run.wants_effects() {
+        return response;
+    }
+    let body = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(json) => json,
+        Err(_) if body.is_empty() => serde_json::Value::Null,
+        Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
+    };
+    let envelope = serde_json::json!({
+        "mode": run.mode().as_str(),
+        "status": response.status().as_u16(),
+        "body": body,
+        "effects": run.effects(),
+    });
+    let mut enveloped = Response::json_bytes(http::StatusCode::OK, serde_json::to_vec(&envelope).unwrap_or_default());
+    if let Some(matched) = response.extensions_mut().remove::<Matched>() {
+        enveloped.extensions_mut().insert(matched);
+    }
+    enveloped
+}
+
+/// Runs `route` for `request`: init hooks, action, error handling.
+async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
+    let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, route, params);
     let result = async {
         // Every init hook is bound to a group (`api`, `web`, ...): a route
@@ -201,9 +281,12 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
 /// `action`: the action answered, rather than an init hook
 /// (`$response->send()`). A shadow process has no shutdown work: no usage,
 /// audits, events, realtime, queues, deletes, abuse resets or onboarding.
+/// A dry run of a write prepares it, and [`dry_run`] records what it would
+/// have published instead of scheduling it.
 fn send(context: Context, mut response: Response, api: bool, action: bool) -> Response {
     let is_error = response.status().as_u16() >= 400;
-    if !is_error && api && !context.failed && !context.state.is_shadow() {
+    let scheduled = !context.state.is_shadow() || crate::shadow::dry_run().is_some();
+    if !is_error && api && !context.failed && scheduled {
         // The body as the action made it, before compression.
         let body = response.staged().cloned().unwrap_or_default();
         let job = shutdown::prepare(context, response.status(), response.content_type().to_owned(), body, action);
