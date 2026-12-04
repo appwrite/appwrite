@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.9",
+            "version": "10.3.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
+                "reference": "bebe0b9fe584ff2fd544c25d5133735c50d40baf"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/bebe0b9fe584ff2fd544c25d5133735c50d40baf",
+                "reference": "bebe0b9fe584ff2fd544c25d5133735c50d40baf",
                 "shasum": ""
             },
             "require": {
@@ -4479,10 +4479,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.9"
+                "source": "https://github.com/utopia-php/database/tree/10.3.10"
             },
-            "time": "2026-12-02T08:57:04+00:00",
-            "published-time": "2026-12-02T08:58:22+00:00"
+            "time": "2026-12-04T19:36:51+00:00",
+            "published-time": "2026-12-04T19:44:52+00:00"
         },
         {
             "name": "utopia-php/mongo",
