@@ -43,9 +43,16 @@ async fn rows(adapter: &Sql, sql: &str, values: &[Value]) -> Vec<Vec<Value>> {
     connection.query(sql, &prepared.params).await.unwrap_or_else(|e| panic!("{sql}: {}", e.message())).rows
 }
 
-async fn run(engine: Engine, port: u16, no_backslash_escapes: bool) {
+/// Production's `sql_mode` (appwrite-labs/databases, group replication).
+const PRODUCTION: &str = "ANSI_QUOTES,ERROR_FOR_DIVISION_BY_ZERO,IGNORE_SPACE,NO_ENGINE_SUBSTITUTION,NO_ZERO_DATE,\
+                          NO_ZERO_IN_DATE,ONLY_FULL_GROUP_BY,PIPES_AS_CONCAT,REAL_AS_FLOAT,STRICT_ALL_TABLES";
+
+async fn run(engine: Engine, port: u16, sql_mode: &str) {
+    let no_backslash_escapes = sql_mode.contains("NO_BACKSLASH_ESCAPES");
+    let ansi_quotes = sql_mode.contains("ANSI_QUOTES");
     let Some(adapter) = connect(engine, port).await else { return };
-    let database = format!("literals_{port}_{no_backslash_escapes}");
+    let database =
+        format!("literals_{port}_{:x}", sql_mode.bytes().fold(0u64, |h, b| h.wrapping_mul(31) ^ u64::from(b)));
     {
         let mut connection = adapter.driver_connection().lock().await;
         for statement in [
@@ -61,9 +68,9 @@ async fn run(engine: Engine, port: u16, no_backslash_escapes: bool) {
         ] {
             connection.query(&statement, &[]).await.unwrap_or_else(|e| panic!("{statement}: {}", e.message()));
         }
-        if no_backslash_escapes {
-            let mode = "SET SESSION sql_mode = CONCAT(@@sql_mode, ',NO_BACKSLASH_ESCAPES')";
-            connection.query(mode, &[]).await.unwrap();
+        if !sql_mode.is_empty() {
+            let mode = format!("SET SESSION sql_mode = '{sql_mode}'");
+            connection.query(&mode, &[]).await.unwrap();
         }
     }
 
@@ -139,6 +146,20 @@ async fn run(engine: Engine, port: u16, no_backslash_escapes: bool) {
         let got = rows(&adapter, "SELECT 'a\\' AS a, '?' AS b, ? AS c", &[Value::from(attack)]).await;
         assert_eq!(got, vec![vec![Value::from("a\\"), Value::from("?"), Value::from(attack)]]);
     }
+    // Under ANSI_QUOTES a `"..."` run is an identifier: a `?` in one is no
+    // placeholder, and one ending in a backslash (which the placeholder scan
+    // reads as an escape) fails the statement rather than running its value.
+    if ansi_quotes {
+        let attack = " AS b, (SELECT 42) AS c -- ";
+        let got = rows(&adapter, "SELECT 1 AS \"a?b\", '?' AS b, ? AS c", &[Value::from(attack)]).await;
+        assert_eq!(got, vec![vec![Value::Int(1), Value::from("?"), Value::from(attack)]]);
+        let sql = "SELECT 1 AS \"a\\\", '?' AS b, ? AS c";
+        let prepared = prepared(sql, &[Value::from(attack)]);
+        let mut connection = adapter.driver_connection().lock().await;
+        if let Ok(result) = connection.query(sql, &prepared.params).await {
+            assert!(!result.rows.iter().flatten().any(|v| *v == Value::Int(42)), "{:?}", result.rows);
+        }
+    }
 
     // One round trip: no statement is prepared on the server, except for a
     // value only the prepared path carries.
@@ -158,20 +179,35 @@ async fn run(engine: Engine, port: u16, no_backslash_escapes: bool) {
 
 #[utopia_async::test]
 async fn mariadb() {
-    run(Engine::MariaDb, 16306, false).await;
+    run(Engine::MariaDb, 16306, "").await;
 }
 
 #[utopia_async::test]
 async fn mariadb_without_backslash_escapes() {
-    run(Engine::MariaDb, 16306, true).await;
+    run(Engine::MariaDb, 16306, "NO_BACKSLASH_ESCAPES").await;
+}
+
+#[utopia_async::test]
+async fn mariadb_in_production_sql_mode() {
+    run(Engine::MariaDb, 16306, PRODUCTION).await;
 }
 
 #[utopia_async::test]
 async fn mysql() {
-    run(Engine::MySql, 16307, false).await;
+    run(Engine::MySql, 16307, "").await;
 }
 
 #[utopia_async::test]
 async fn mysql_without_backslash_escapes() {
-    run(Engine::MySql, 16307, true).await;
+    run(Engine::MySql, 16307, "NO_BACKSLASH_ESCAPES").await;
+}
+
+#[utopia_async::test]
+async fn mysql_in_production_sql_mode() {
+    run(Engine::MySql, 16307, PRODUCTION).await;
+}
+
+#[utopia_async::test]
+async fn mysql_in_production_sql_mode_without_backslash_escapes() {
+    run(Engine::MySql, 16307, &format!("{PRODUCTION},NO_BACKSLASH_ESCAPES")).await;
 }
