@@ -399,7 +399,14 @@ impl Sql {
                 Value::Bool(b) if integer_booleans => Value::Int(i64::from(b)),
                 other => other,
             };
-            let (value, ty) = self.bindable(value)?;
+            let (value, ty) = match self.bindable(value) {
+                Ok(bound) => bound,
+                Err(e) => {
+                    // pdo_sqlite prepares natively: a statement that does not compile fails first.
+                    self.connection.lock().await.compile(&prepared.sql)?;
+                    return Err(e);
+                }
+            };
             prepared.bind_value(i + 1, value, ty)?;
         }
         Ok(prepared)
