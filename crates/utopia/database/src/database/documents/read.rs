@@ -165,6 +165,10 @@ impl Database {
             if cacheable && !definition { collection.cache_epoch().map(str::to_owned) } else { None };
         let mut fill_epoch = if in_transaction { None } else { epoch.clone() };
         let mut fill_definition = cacheable && definition && !in_transaction;
+        // A read that skips some filters shares the field of a read that skips
+        // none, so it may serve that document but must not fill it with one
+        // its skipped filters left out.
+        let decodes_fully = self.document_filter_signatures() == self.active_filter_signatures();
 
         let mut cached: Option<Array> = None;
         let mut collection_epoch: Option<String> = None;
@@ -347,10 +351,10 @@ impl Database {
         }
 
         let saved = match &fill_epoch {
-            Some(epoch) if relationships.is_empty() => {
+            Some(epoch) if relationships.is_empty() && decodes_fully => {
                 self.save_cached_document(&document_key, &field, epoch, document.array_copy(), &version).await
             }
-            _ if fill_definition => {
+            _ if fill_definition && decodes_fully => {
                 let validity = Validity {
                     collection_epoch: state.value.clone(),
                     blocked_at: state.blocked_at,
