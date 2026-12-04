@@ -1807,7 +1807,7 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
               ),
               createProfileFeatureFlagItem(
                 'Rust homepage',
-                'Show the homepage variant for the completed Rust migration (/home3): rust theme, oxidizing hero and the benchmark against Supabase. Off until launch.',
+                'Show the homepage variant for the completed Rust migration (/home3): the launch hero, lit in rust, and its benchmark against Supabase. Off until launch.',
                 'rustHome',
                 profileId,
                 features.rustHome,

@@ -2,12 +2,11 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight, Megaphone } from 'lucide-react'
 import { Fragment, useCallback, useRef, useState } from 'react'
 import { HeroConsoleFrame } from '@/components/pages/home/HeroConsoleFrame'
-import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
 import { RustBenchmark } from '@/components/pages/home/RustBenchmark'
 import {
-  RustDotField,
-  type RustDotFieldHandle,
-} from '@/components/pages/home/RustDotField'
+  RustSparks,
+  type RustSparksHandle,
+} from '@/components/pages/home/RustSparks'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { McpIcon } from '@/components/global/shared/McpIcon'
 import { Button } from '@/components/ui/button'
@@ -26,26 +25,28 @@ const RUST = 'Rust'
 const HEADLINE = 'The fastest backend on the planet,\npowered by Rust'
 
 /**
- * `/home3` hero: the homepage hero in its rust theme (`data-home-accent`
- * retints the whole document, see styles.css). The word "Rust" turns to rust,
- * the dot grid rusts outward from it, and as that front reaches the benchmark
- * against Supabase under the buttons, its first run starts.
+ * `/home3` hero: the homepage hero for the launch of Appwrite on Rust, lit in
+ * rust (`data-home-accent` turns the page's light, see styles.css). A torch
+ * crosses the word "Rust" and leaves it rusted metal; as it leaves the word
+ * a strike of sparks bursts from it, the hero lights up, and the benchmark
+ * against Supabase under the buttons starts its first run. Each run it
+ * finishes throws a few more sparks off Appwrite's meter.
  */
 export function RustHero() {
   const t = useT()
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
   const rustRef = useRef<HTMLSpanElement>(null)
-  const fieldRef = useRef<RustDotFieldHandle>(null)
-  /** Whether the grid has started to rust. */
+  const sparksRef = useRef<RustSparksHandle>(null)
+  /** Whether the strike has landed. */
   const [ignited, setIgnited] = useState(false)
   const ignite = useCallback(() => setIgnited(true), [])
 
-  // A finished run sends its heat on into the grid from where Appwrite's meter
-  // stopped: the wider the lead, the stronger the front.
-  const radiate = useCallback(
+  // A finished run throws sparks from where Appwrite's meter stopped: the
+  // wider its lead, the more of them.
+  const celebrate = useCallback(
     (clientX: number, clientY: number, multiplier: number) => {
-      fieldRef.current?.pulse(
+      sparksRef.current?.spray(
         clientX,
         clientY,
         Math.min(0.3 + multiplier / 20, 0.7),
@@ -57,10 +58,10 @@ export function RustHero() {
   return (
     <section
       data-home-accent="rust"
+      data-ignited={ignited ? '' : undefined}
       className="relative isolate overflow-hidden border-b border-border bg-background"
     >
-      <HomeSoftLights />
-      <RustDotField ref={fieldRef} originRef={rustRef} onIgnite={ignite} />
+      <RustSparks ref={sparksRef} originRef={rustRef} onIgnite={ignite} />
 
       <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-12 text-center sm:px-6 sm:pt-16">
         <Button
@@ -141,7 +142,7 @@ export function RustHero() {
         </div>
       </div>
 
-      <RustBenchmark ready={ignited} onFinish={radiate} />
+      <RustBenchmark ready={ignited} onFinish={celebrate} />
 
       <div className="relative z-[1] mt-8 flex justify-center sm:mt-10">
         <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/80 px-3 py-1 text-[12px] text-muted-foreground backdrop-blur-sm">
@@ -150,7 +151,14 @@ export function RustHero() {
         </div>
       </div>
 
-      <HeroConsoleFrame />
+      {/* The hero's light is one tone: a forge, wide and low behind the Console. */}
+      <div className="relative">
+        <div
+          className="rust-hero-light rust-hero-forge pointer-events-none absolute left-1/2 top-0 z-0 h-[46rem] w-[100rem] -translate-x-1/2 -translate-y-[44%] bg-[radial-gradient(ellipse_at_center,rgb(var(--rust-ember)/0.3)_0%,rgb(var(--rust-glow)/0.14)_34%,transparent_70%)]"
+          aria-hidden
+        />
+        <HeroConsoleFrame />
+      </div>
     </section>
   )
 }

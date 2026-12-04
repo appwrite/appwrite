@@ -718,25 +718,20 @@ html:not([lang='en']):not([lang='he']) {
   }
 
   /*
-   * Rust homepage (`/home3`). While its hero is on the page the whole document
-   * takes the rust accent, so the header, menus and footer match the page:
-   * oxide orange in place of the brand pink, steel blue in place of the purple.
+   * Rust homepage (`/home3`). The brand's ink stays pink: the logo, the
+   * buttons, the cursor that closes a headline. What turns to rust while the
+   * page's hero is in the document is its light, in place of the pink wash.
    */
   html:has([data-home-accent='rust']) {
-    --brand-cta: #cf4d17;
-    --brand-cta-foreground: #ffffff;
-    --network-globe-edge: #56789a;
-    --network-globe-region: #e8702f;
-    --soft-light-brand: 224 96 40;
-    --soft-light-accent: 86 120 154;
+    --network-globe-edge: #b4501f;
+    --network-globe-region: #e59a5a;
+    --soft-light-brand: 190 78 34;
   }
 
   html.dark:has([data-home-accent='rust']) {
-    --brand-cta: #e05a22;
-    --network-globe-edge: #8aaccd;
-    --network-globe-region: #ffa066;
-    --soft-light-brand: 235 106 48;
-    --soft-light-accent: 122 160 198;
+    --network-globe-edge: #d98352;
+    --network-globe-region: #f3b27a;
+    --soft-light-brand: 214 98 46;
   }
 
   * {
@@ -3993,90 +3988,223 @@ html:not(.dark) .init5-online-strike {
  * Rust homepage hero (`/home3`).
  */
 
-/* How far across the word "Rust" the oxide has spread; past 100% it has all turned. */
-@property --rust-oxidized {
-  syntax: '<percentage>';
-  inherits: false;
-  initial-value: 130%;
+/*
+ * Rust as a material, for the hero and all it holds: the light it gives off
+ * (RGB channels), its ink for figures, the tone of a lit surface, metal at
+ * working heat, and the rusted metal itself, from where the light catches it
+ * to the oxide at its foot, with its grain: bright flecks, and the pits
+ * where the oxide is deepest.
+ */
+[data-home-accent='rust'] {
+  --rust-glow: 190 78 34;
+  --rust-ember: 214 92 36;
+  --rust-ink: #a8421a;
+  --rust-lit: #b5481c;
+  --rust-warm: #dd5a1e;
+  --rust-white: #ff9a3c;
+  --rust-heat-tint: 255 150 60;
+  --rust-heat-strength: 0.4;
+  --rust-metal-1: #dc9166;
+  --rust-metal-2: #b9501f;
+  --rust-metal-3: #97390f;
+  --rust-metal-4: #6f2a0e;
+  --rust-sheen: rgb(255 222 196 / 0.6);
+  --rust-flecks: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='190' height='190'%3E%3Cfilter id='f' x='0' y='0' width='190' height='190' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.97 0 0 0 0 0.7 0 0 0 0 0.46 0 0 0 3 -1.72'/%3E%3C/filter%3E%3Crect width='190' height='190' filter='url(%23f)'/%3E%3C/svg%3E");
+  --rust-pits: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='230'%3E%3Cfilter id='f' x='0' y='0' width='230' height='230' filterUnits='userSpaceOnUse' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.07 0.1' numOctaves='4' seed='11' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.11 0 0 0 0 0.04 0 0 0 2 -1.05'/%3E%3C/filter%3E%3Crect width='230' height='230' filter='url(%23f)'/%3E%3C/svg%3E");
+}
+
+html.dark [data-home-accent='rust'] {
+  --rust-glow: 214 98 46;
+  --rust-ember: 246 118 52;
+  --rust-ink: #e39566;
+  --rust-lit: #cf6b3b;
+  --rust-warm: #ffa552;
+  --rust-white: #fff4e2;
+  --rust-heat-tint: 255 226 190;
+  --rust-heat-strength: 1;
+  --rust-metal-1: #f3c7a3;
+  --rust-metal-2: #dc8450;
+  --rust-metal-3: #bd5526;
+  --rust-metal-4: #8f3b19;
+  --rust-sheen: rgb(255 240 222 / 0.8);
 }
 
 /*
- * "Rust" in the headline: it loads in the headline's color, turns to oxidized
- * metal from its first letter to its last, then a sheen crosses it now and
- * then. The hero's dot grid starts to rust once `rust-oxidize` has finished.
+ * The hero's light. It is one tone, and it comes up as the strike lands
+ * (`data-ignited`, set by RustHero).
  */
-.rust-metal-text {
-  --rust-metal: #cf4d17;
-  --rust-metal-deep: #9c3a12;
-  --rust-metal-sheen: #f3a06c;
-  /* The metal repeats at both ends, so the sheen loops without a seam. */
-  background-image:
-    linear-gradient(
-      100deg,
-      transparent calc(var(--rust-oxidized, 130%) - 30%),
-      var(--foreground) var(--rust-oxidized, 130%)
-    ),
-    linear-gradient(
-      100deg,
-      var(--rust-metal) 0%,
-      var(--rust-metal-deep) 20.85%,
-      var(--rust-metal) 41.7%,
-      var(--rust-metal-sheen) 50%,
-      var(--rust-metal) 58.3%,
-      var(--rust-metal-deep) 79.15%,
-      var(--rust-metal) 100%
-    );
-  background-size:
-    100% 100%,
-    240% 100%;
-  background-position:
-    0 0,
-    100% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation:
-    rust-oxidize 1000ms cubic-bezier(0.45, 0, 0.25, 1) 300ms backwards,
-    rust-metal-sheen 9s cubic-bezier(0.45, 0, 0.2, 1) infinite;
+.rust-hero-light {
+  opacity: 0.3;
+  transition: opacity 2400ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-html.dark .rust-metal-text {
-  --rust-metal: #f07a3c;
-  --rust-metal-deep: #c4501d;
-  --rust-metal-sheen: #ffe3c2;
+[data-ignited] .rust-hero-light {
+  opacity: 1;
 }
 
-@keyframes rust-oxidize {
-  from {
-    --rust-oxidized: 0%;
+/* Once it is up, the forge behind the Console breathes like a bed of embers. */
+[data-ignited] .rust-hero-forge {
+  animation: rust-embers 7s ease-in-out 2400ms infinite;
+}
+
+@keyframes rust-embers {
+  50% {
+    opacity: 0.8;
   }
 }
 
-@keyframes rust-metal-sheen {
+/* The light of the strike: RustSparks places it on the word and plays it once. */
+.rust-hero-flash {
+  position: absolute;
+  left: var(--flash-x, 50%);
+  top: var(--flash-y, 30%);
+  width: 64rem;
+  height: 64rem;
+  margin: -32rem 0 0 -32rem;
+  border-radius: 9999px;
+  background-image: radial-gradient(
+    closest-side,
+    rgb(var(--rust-glow) / 0.36) 0%,
+    rgb(var(--rust-glow) / 0.14) 40%,
+    transparent 100%
+  );
+  opacity: 0;
+}
+
+/* How far the torch has crossed the word "Rust"; from 150% on it has left it. */
+@property --rust-forged {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 150%;
+}
+
+/* How much of the pass's heat the word still holds, from 0 to 1. */
+@property --rust-heat {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+
+/*
+ * "Rust" in the headline. It loads in the headline's color; a torch crosses
+ * it from its first letter to its last, and what it leaves behind cools to
+ * rusted metal: lit at the top of a letter, oxide at its foot, pitted and
+ * flecked. A sheen crosses it now and then.
+ *
+ * The pass waits out a delay sized for a page that is slow to hydrate;
+ * RustSparks skips what is left of it and throws the sparks.
+ */
+.rust-metal-text {
+  background-image:
+    linear-gradient(
+      100deg,
+      transparent calc(var(--rust-forged, 150%) - 44%),
+      var(--rust-warm) calc(var(--rust-forged, 150%) - 24%),
+      var(--rust-white) calc(var(--rust-forged, 150%) - 9%),
+      var(--foreground) var(--rust-forged, 150%)
+    ),
+    linear-gradient(
+      rgb(
+          var(--rust-heat-tint) /
+            calc(var(--rust-heat, 0) * var(--rust-heat-strength) * 0.62)
+        )
+        0 0
+    ),
+    linear-gradient(
+      100deg,
+      transparent 44%,
+      var(--rust-sheen) 50%,
+      transparent 56%
+    ),
+    var(--rust-flecks), var(--rust-pits),
+    linear-gradient(
+      174deg,
+      var(--rust-metal-1) 22%,
+      var(--rust-metal-2) 44%,
+      var(--rust-metal-3) 66%,
+      var(--rust-metal-4) 86%
+    );
+  background-size:
+    100% 100%,
+    100% 100%,
+    300% 100%,
+    190px 190px,
+    230px 230px,
+    100% 100%;
+  background-position:
+    0 0,
+    0 0,
+    150% 0,
+    0 0,
+    0 0,
+    0 0;
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, no-repeat;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(
+    0 0 0.42em
+      rgb(
+        var(--rust-glow) /
+          calc(var(--rust-heat, 0) * var(--rust-heat-strength) * 0.5)
+      )
+  );
+  animation:
+    rust-forge 3800ms linear 5000ms backwards,
+    rust-sheen 8s cubic-bezier(0.45, 0, 0.2, 1) 9s infinite;
+}
+
+/* The pass, then the cooling. */
+@keyframes rust-forge {
+  0% {
+    --rust-forged: 0%;
+    --rust-heat: 0;
+    animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
+  }
+  30% {
+    --rust-forged: 150%;
+    --rust-heat: 1;
+    animation-timing-function: cubic-bezier(0.25, 0.6, 0.3, 1);
+  }
+  100% {
+    --rust-forged: 150%;
+    --rust-heat: 0;
+  }
+}
+
+@keyframes rust-sheen {
   0%,
-  72% {
+  82% {
     background-position:
       0 0,
-      100% 0;
+      0 0,
+      150% 0,
+      0 0,
+      0 0,
+      0 0;
   }
   100% {
     background-position:
       0 0,
-      0% 0;
+      0 0,
+      -50% 0,
+      0 0,
+      0 0,
+      0 0;
   }
 }
 
 /* Hero benchmark: heat is white-hot on a dark page and a deep red on a light one. */
 .rust-bench {
-  --rust-bench-warm: #b83a0c;
-  --rust-bench-hot: #7a1c00;
-  --rust-bench-glow: 207 77 23;
+  --rust-bench-warm: #a83c12;
+  --rust-bench-hot: #6d2208;
+  --rust-bench-glow: var(--rust-glow);
 }
 
 html.dark .rust-bench {
-  --rust-bench-warm: #ffb070;
-  --rust-bench-hot: #fff0dc;
-  --rust-bench-glow: 240 122 60;
+  --rust-bench-warm: #ffb27a;
+  --rust-bench-hot: #fff2e0;
+  --rust-bench-glow: 224 112 58;
 }
 
 /* A meter of ticks per platform, lit up to `--reach` (0 to 1). */
@@ -4094,7 +4222,7 @@ html.dark .rust-bench {
 }
 
 .rust-bench-lane[data-platform='appwrite'] {
-  --lane-color: var(--brand-cta);
+  --lane-color: var(--rust-lit);
 }
 
 /* The meters run from the names toward the figures, on a right-to-left page too. */
@@ -4117,6 +4245,23 @@ html.dark .rust-bench {
     black 0 var(--tick),
     transparent var(--tick) var(--pitch)
   );
+}
+
+/* Appwrite's meter is cut from the same metal as the word in the headline. */
+.rust-bench-lane[data-platform='appwrite'] .rust-bench-lit {
+  background-image:
+    var(--rust-flecks), var(--rust-pits),
+    linear-gradient(
+      to bottom,
+      var(--rust-metal-1),
+      var(--rust-metal-2) 34%,
+      var(--rust-metal-3) 72%,
+      var(--rust-metal-4)
+    );
+  background-size:
+    190px 190px,
+    230px 230px,
+    100% 100%;
 }
 
 /* The ticks behind Appwrite's front are still hot; they cool to rust once the run ends. */
@@ -4178,8 +4323,20 @@ html.dark .rust-bench {
     transform 400ms ease-out;
 }
 
-/* Nothing can run the benchmark without scripting: its table of figures shows instead. */
+/*
+ * Without scripting nothing skips the pass's delay, lights the hero or runs
+ * the benchmark: the pass starts on its own, the light is up, and the
+ * benchmark's table of figures shows instead.
+ */
 @media (scripting: none) {
+  .rust-metal-text {
+    animation-delay: 300ms, 5s;
+  }
+
+  .rust-hero-light {
+    opacity: 1;
+  }
+
   .rust-bench-run,
   .rust-bench-verdict {
     display: none;
@@ -4205,6 +4362,15 @@ html.dark .rust-bench {
 
 @media (prefers-reduced-motion: reduce) {
   .rust-metal-text {
+    animation: none;
+  }
+
+  .rust-hero-light {
+    opacity: 1;
+    transition: none;
+  }
+
+  [data-ignited] .rust-hero-forge {
     animation: none;
   }
 

@@ -242,6 +242,7 @@ export function RustBenchmark({
       <div
         ref={rootRef}
         data-phase={phase}
+        data-spark-surface
         className="rust-bench relative overflow-hidden rounded-2xl border border-border bg-background/85 text-start shadow-[0_1px_2px_rgba(0,0,0,0.04),0_24px_48px_-28px_rgba(0,0,0,0.25)] backdrop-blur-sm dark:shadow-[inset_0_1px_0_0_color-mix(in_srgb,var(--foreground)_6%,transparent),0_24px_60px_-30px_rgba(0,0,0,0.9)]"
       >
         <div className="rust-bench-run">
@@ -381,7 +382,7 @@ export function RustBenchmark({
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border px-4 py-2.5 text-[12px] text-muted-foreground sm:px-5">
           <p className="rust-bench-verdict">
             {verdictLead}
-            <span className="force-ltr font-aeonik-pro text-[15px] leading-none text-[var(--brand-cta)] tabular-nums">
+            <span className="force-ltr font-aeonik-pro text-[15px] leading-none text-[var(--rust-ink)] tabular-nums">
               {formatNumber(getRustBenchmarkMultiplier(scenario), 1)}×
             </span>
             {verdictTail}
