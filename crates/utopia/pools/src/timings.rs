@@ -43,6 +43,12 @@ pub struct PoolTimings {
 }
 
 impl PoolTimings {
+    /// A share: `pops` connections taken from the pool named `name`, held for `held`, of
+    /// which `wait` was spent waiting for them.
+    pub fn new(name: &str, pops: u64, wait: Duration, held: Duration) -> Self {
+        Self { name: name.into(), pops, wait, held }
+    }
+
     /// The pool's name.
     pub fn name(&self) -> &str {
         &self.name

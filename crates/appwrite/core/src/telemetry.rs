@@ -1,6 +1,6 @@
 //! The API's metrics, under PHP's instrument names, and its slow-request log.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -165,25 +165,34 @@ pub fn log_unfinished(
 
 /// Each pool's share of a request's `connections`, `database_ms` and `pool_wait_ms`, as
 /// `console{connections:1,database_ms:2,pool_wait_ms:0},database_db_main{...}`, in the order
-/// the request first reached them: one value to a log parser, with no field of its own.
+/// the request first reached them: one value to a log parser, with no field of its own. A
+/// share in milliseconds is the running total's growth, so the shares add up to the request's
+/// own field.
 struct ByPool<'a>(&'a [utopia_pools::PoolTimings]);
 
 impl fmt::Display for ByPool<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (mut database, mut wait) = (Duration::ZERO, Duration::ZERO);
         for (i, pool) in self.0.iter().enumerate() {
             if i > 0 {
                 f.write_str(",")?;
             }
-            share(f, pool.name(), pool.pops(), pool.wait(), pool.held())?;
+            let (database_before, wait_before) = (millis(database), millis(wait));
+            database += pool.held().saturating_sub(pool.wait());
+            wait += pool.wait();
+            for c in pool.name().chars() {
+                f.write_char(if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' })?;
+            }
+            write!(
+                f,
+                "{{connections:{},database_ms:{},pool_wait_ms:{}}}",
+                pool.pops(),
+                millis(database) - database_before,
+                millis(wait) - wait_before,
+            )?;
         }
         Ok(())
     }
-}
-
-/// `held` includes `wait`.
-fn share(f: &mut impl fmt::Write, name: &str, pops: u64, wait: Duration, held: Duration) -> fmt::Result {
-    let (database, wait) = (millis(held.saturating_sub(wait)), millis(wait));
-    write!(f, "{name}{{connections:{pops},database_ms:{database},pool_wait_ms:{wait}}}")
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -241,9 +250,30 @@ mod tests {
 
     #[test]
     fn a_pool_s_share_splits_the_time_its_connections_were_held_from_the_wait_for_them() {
-        let mut text = String::new();
-        share(&mut text, "console", 3, Duration::from_millis(5), Duration::from_millis(47)).unwrap();
-        assert_eq!(text, "console{connections:3,database_ms:42,pool_wait_ms:5}");
+        let pools = [utopia_pools::PoolTimings::new("console", 3, Duration::from_millis(5), Duration::from_millis(47))];
+        assert_eq!(ByPool(&pools).to_string(), "console{connections:3,database_ms:42,pool_wait_ms:5}");
+    }
+
+    #[test]
+    fn the_pools_shares_add_up_to_the_request_s_milliseconds() {
+        let share =
+            |name| utopia_pools::PoolTimings::new(name, 1, Duration::from_micros(600), Duration::from_micros(1300));
+        let pools = [share("console"), share("database_db_main"), share("database_db_other")];
+        assert_eq!(
+            ByPool(&pools).to_string(),
+            "console{connections:1,database_ms:0,pool_wait_ms:0},\
+             database_db_main{connections:1,database_ms:1,pool_wait_ms:1},\
+             database_db_other{connections:1,database_ms:1,pool_wait_ms:0}"
+        );
+        // 3 x 0.6 ms waited and 3 x 0.7 ms held: the request's own fields read 1 and 2.
+        assert_eq!(millis(Duration::from_micros(1800)), 1);
+        assert_eq!(millis(Duration::from_micros(2100)), 2);
+    }
+
+    #[test]
+    fn a_pool_s_name_stays_one_word() {
+        let pools = [utopia_pools::PoolTimings::new("my db={1},x", 1, Duration::ZERO, Duration::ZERO)];
+        assert_eq!(ByPool(&pools).to_string(), "my_db__1__x{connections:1,database_ms:0,pool_wait_ms:0}");
     }
 
     #[utopia_async::test]
