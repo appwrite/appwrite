@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].delete.mfa",
     audit: audit("user.update", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

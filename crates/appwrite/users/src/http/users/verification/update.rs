@@ -19,6 +19,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].update.verification",
     audit: audit("verification.update", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

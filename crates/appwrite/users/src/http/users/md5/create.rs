@@ -16,6 +16,7 @@ pub const ROUTE: Route = route!(
     sdk: "createMD5User",
     scopes: WRITE,
     audit: audit("user.create", "user/{response.$id}"),
+    dry_run: true,
     action: action
 );
 

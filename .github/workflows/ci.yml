@@ -1195,6 +1195,124 @@ jobs:
           echo "=== Traefik ==="
           docker compose logs --timestamps traefik | tail -n 200
 
+  e2e-rust-dry-run:
+    name: Tests / E2E / Users dry-run on Rust (${{ matrix.engine }})
+    needs: [changes, build, build-rust]
+    runs-on: gcrunner=${{ github.run_id }}/runner=e2e
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [mariadb]
+    env:
+      COMPOSE_PROFILES: ${{ matrix.engine }},rust-shadow
+      _APP_DB_ADAPTER: ${{ matrix.engine }}
+      _APP_DB_HOST: ${{ matrix.engine }}
+      _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
+      _APP_OPTIONS_ROUTER_PROTECTION: enabled
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Pull images
+        timeout-minutes: 10
+        uses: $/.github/actions/images
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          token: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Pull the Rust API image
+        run: |
+          docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+          docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
+
+      - name: Start Appwrite
+        id: start
+        timeout-minutes: 10
+        env:
+          _APP_BROWSER_HOST: http://invalid-browser/v1
+        run: docker compose up -d --quiet-pull --no-build --wait
+
+      - name: Verify the shadow Rust API is up and refuses a plain write
+        run: |
+          docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
+          status="$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow:8080/v1/users)"
+          echo "POST /v1/users without the shadow header: ${status}"
+          if [ "${status}" != "405" ]; then
+            echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
+            exit 1
+          fi
+
+      - name: Run the Users suite, each write dry-run on Rust first
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow:8080 \
+            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
+            --exclude-group abuseEnabled --log-junit /tmp/dry-run/with-dry-runs.xml \
+            || echo "::warning::the Users suite failed with the dry runs"
+
+      - name: Run the Users suite without the dry runs
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
+            --exclude-group abuseEnabled --log-junit /tmp/dry-run/without-dry-runs.xml \
+            || echo "::warning::the Users suite failed without the dry runs"
+
+      - name: Collect the pairs
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: docker compose cp appwrite:/tmp/dry-run ./dry-run
+
+      - name: Upload the pairs
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: users-dry-run-${{ matrix.engine }}
+          path: dry-run
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Compare the dry runs with the writes
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          set -o pipefail
+          python3 -m unittest discover -s tests/e2e/dry-run
+          python3 tests/e2e/dry-run/compare.py pairs dry-run --allowlist tests/e2e/dry-run/allowlist.json \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the suite ends the same with and without the dry runs
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: python3 tests/e2e/dry-run/compare.py junit dry-run/with-dry-runs.xml dry-run/without-dry-runs.xml
+
+      - name: Verify the shadow Rust API refused no write
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        run: |
+          blocked=$(docker compose logs --no-log-prefix appwrite-rust-shadow | grep -c 'rust_shadow_write_blocked' || true)
+          echo "Writes the shadow Rust API refused: ${blocked}"
+          if [ "${blocked}" -ne 0 ]; then
+            docker compose logs --no-log-prefix appwrite-rust-shadow | grep 'rust_shadow_write_blocked' | head -n 50
+            echo "::error::a dry run reached a write that shadow mode had to refuse"
+            exit 1
+          fi
+
+      - name: Failure logs
+        if: failure()
+        run: |
+          echo "=== Shadow Rust API ==="
+          docker compose logs --timestamps appwrite-rust-shadow | tail -n 500
+
   e2e_general:
     name: Tests / E2E / General
     runs-on: >-

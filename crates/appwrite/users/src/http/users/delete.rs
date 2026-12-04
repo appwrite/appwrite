@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].delete",
     audit: audit("user.delete", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

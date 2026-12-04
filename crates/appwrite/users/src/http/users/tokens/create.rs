@@ -23,6 +23,7 @@ pub const ROUTE: Route = route!(
     scopes: WRITE,
     event: "users.[userId].tokens.[tokenId].create",
     audit: audit("tokens.create", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 

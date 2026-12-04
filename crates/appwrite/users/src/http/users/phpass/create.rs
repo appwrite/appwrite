@@ -16,6 +16,7 @@ pub const ROUTE: Route = route!(
     sdk: "createPHPassUser",
     scopes: WRITE,
     audit: audit("user.create", "user/{response.$id}"),
+    dry_run: true,
     action: action
 );
 

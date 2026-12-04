@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     sdk: "updatePrefs",
     scopes: WRITE,
     event: "users.[userId].update.prefs",
+    dry_run: true,
     action: action
 );
 

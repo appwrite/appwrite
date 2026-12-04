@@ -22,6 +22,7 @@ pub const ROUTE: Route = route!(
     scopes: &["users.write", "sessions.write"],
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("session.create", "user/{request.userId}"),
+    dry_run: true,
     action: action
 );
 
