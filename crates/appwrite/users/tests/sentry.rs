@@ -358,8 +358,7 @@ async fn server_errors_are_reported_to_sentry() {
     assert_eq!(event["tags"]["project.id"], "active");
 
     // A replay carries stored rows in its body: one that cannot be parsed is a client error and
-    // sends nothing, and one that fails is reported by type, without the message that quotes it,
-    // on a shadow process and on a live one.
+    // sends nothing, and one that fails is reported by type, without the message that quotes it.
     assert_eq!(send(&shadow, "POST", "/v1/users", &REPLAY, format!("not json {MARKER}")).await, 400);
     appwrite_core::span::flush();
     assert!(received.recv_timeout(Duration::from_millis(300)).is_err(), "an event for an unreadable replay");
@@ -370,15 +369,17 @@ async fn server_errors_are_reported_to_sentry() {
         "body": write,
     })
     .to_string();
-    for process in [&shadow, &api] {
-        assert_eq!(send(process, "POST", "/v1/users", &REPLAY, replay.clone()).await, 500);
-        let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the replay's event never arrived");
-        assert!(!envelope.contains(MARKER), "{envelope}");
-        assert!(!envelope.contains("failed on"), "{envelope}");
-        let event = parse(&envelope);
-        assert_eq!(event["exception"]["values"][0]["type"], "general_unknown");
-        assert_eq!(event["request"]["method"], "POST");
-    }
+    assert_eq!(send(&shadow, "POST", "/v1/users", &REPLAY, replay.clone()).await, 500);
+    let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the replay's event never arrived");
+    assert!(!envelope.contains(MARKER), "{envelope}");
+    assert!(!envelope.contains("failed on"), "{envelope}");
+    let event = parse(&envelope);
+    assert_eq!(event["exception"]["values"][0]["type"], "general_unknown");
+    assert_eq!(event["request"]["method"], "POST");
+    // A live process refuses a replay before anything runs: a client error, and no event.
+    assert_eq!(send(&api, "POST", "/v1/users", &REPLAY, replay.clone()).await, 405);
+    appwrite_core::span::flush();
+    assert!(received.recv_timeout(Duration::from_millis(300)).is_err(), "an event for a refused replay");
 
     // A Sentry that never answers: more failures than its queue holds are still answered at once.
     Span::set_exporters(sentry(silent_sentry()));

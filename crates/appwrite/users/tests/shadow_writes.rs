@@ -1044,7 +1044,16 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");
-    let untouched = rig.stores().await;
+    // The live requests' background work is over once the stores stop changing.
+    let mut untouched = rig.stores().await;
+    for _ in 0..20 {
+        settle().await;
+        let now = rig.stores().await;
+        if now == untouched {
+            break;
+        }
+        untouched = now;
+    }
     rig.assert_untouched(&untouched).await;
     rig.done();
 }
