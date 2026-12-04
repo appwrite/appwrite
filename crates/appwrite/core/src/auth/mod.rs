@@ -214,6 +214,12 @@ pub fn token_verify(secret: &str, hash: &str) -> bool {
         .is_ok_and(|hashed| utopia_auth::hash_equals(hash.as_bytes(), &hashed))
 }
 
+/// `Type::generateBackupCodes()`: six 10-character hex tokens.
+pub fn backup_codes() -> crate::Result<Vec<String>> {
+    let token = utopia_auth::proofs::Token::new(10).map_err(|e| crate::Error::internal(e.to_string()))?;
+    Ok((0..6).map(|_| token.token()).collect())
+}
+
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:
 /// `sha256(secret)` equals the stored hash, the session has not expired and
 /// was created after the project's sessions were last invalidated.
