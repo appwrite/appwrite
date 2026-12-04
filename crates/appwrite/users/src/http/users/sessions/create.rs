@@ -1,0 +1,83 @@
+//! `POST /v1/users/:userId/sessions`: `Modules/Users/Http/Users/Sessions/Create.php`.
+
+use utopia_database::Document;
+use utopia_database::Value as DbValue;
+use utopia_database::datetime::Timestamp;
+use utopia_http::Response;
+
+use appwrite_core::Result;
+use appwrite_core::database::documents::{self, Session, text};
+use appwrite_core::platform::{Context, Route};
+use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
+use appwrite_core::validators::CustomId;
+
+use crate::audit;
+use crate::base;
+use crate::http::users::sessions::require_server;
+
+pub const ROUTE: Route = route!(
+    POST "/v1/users/:userId/sessions",
+    name: "createUserSession",
+    sdk: "createSession",
+    scopes: &["users.write", "sessions.write"],
+    event: "users.[userId].sessions.[sessionId].create",
+    audit: audit("session.create", "user/{request.userId}"),
+    action: action
+);
+
+/// `POST /v1/users/:userId/sessions`.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    let user_id = context.required_str("userId", &CustomId)?;
+    require_server(context)?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
+
+    let secret = utopia_auth::proofs::Token::default().token();
+    let user_agent = context.user_agent("UNKNOWN");
+    let detected = appwrite_core::detector::detect(&user_agent);
+    let duration = context.project.auth_int("duration", 31_536_000);
+    let expire = Timestamp::now().add_seconds(duration);
+    let country = context.geo().country_code(&context.client_ip()).await.to_lowercase();
+    let mut session = Document::default();
+    session.put("$id", DbValue::from(appwrite_core::database::unique_id().as_str()));
+    session.put("userId", DbValue::from(user.id.as_str()));
+    session.put("userInternalId", documents::internal_id(user.sequence));
+    session.put("provider", DbValue::from("server"));
+    session.put("secret", DbValue::from(base::token_hash(&secret)?.as_str()));
+    session.put("userAgent", DbValue::from(user_agent.as_str()));
+    session.put("factors", documents::strings(&["server".to_owned()]));
+    session.put("ip", DbValue::from(context.client_ip().as_str()));
+    session.put("countryCode", DbValue::from(country.as_str()));
+    session.put("expire", expire.into());
+    session.put("osCode", DbValue::from(detected.os_code.as_str()));
+    session.put("osName", DbValue::from(detected.os_name.as_str()));
+    session.put("osVersion", DbValue::from(detected.os_version.as_str()));
+    session.put("clientType", DbValue::from(detected.client_type.as_str()));
+    session.put("clientCode", DbValue::from(detected.client_code.as_str()));
+    session.put("clientName", DbValue::from(detected.client_name.as_str()));
+    session.put("clientVersion", DbValue::from(detected.client_version.as_str()));
+    session.put("clientEngine", DbValue::from(detected.client_engine.as_str()));
+    session.put("clientEngineVersion", DbValue::from(detected.client_engine_version.as_str()));
+    session.put("deviceName", text(detected.device_name.as_deref()));
+    session.put("deviceBrand", text(detected.device_brand.as_deref()));
+    session.put("deviceModel", text(detected.device_model.as_deref()));
+    session.set("$permissions", base::owner_permissions(&user.id))?;
+    let db = context.db()?;
+    let session = Session::from(&db.create_document("sessions", session).await?);
+    db.purge_cached_document("users", &user.id).await?;
+
+    let encoded = base::session_store(&user.id, &secret)?;
+    let country_name = context.country_name(&country);
+    let model = SessionModel {
+        session: &session,
+        user_name: user.name.as_deref().unwrap_or(""),
+        country_name: &country_name,
+        current: false,
+        secret: Some(&encoded),
+        render: context.render(),
+        attributes: context.state.hooks.session_attributes(context),
+    };
+    context.event_param("userId", user.id.clone());
+    context.event_param("sessionId", session.id.clone());
+    context.event_payload_sensitive(&model, SESSION_SENSITIVE);
+    Ok(context.created(&model))
+}
