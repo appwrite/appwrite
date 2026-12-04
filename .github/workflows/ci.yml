@@ -975,11 +975,11 @@ jobs:
           chmod +x "${RUNNER_TEMP}/compat/compat" "${RUNNER_TEMP}/compat/compat-driver"
           "${RUNNER_TEMP}/compat/compat" ci "database@${ENGINE}/${PART}of3"
 
-  # The database crate on its own: its filter signatures against the image's utopia-php/database,
-  # and its SQL and Redis tests against the compat servers.
+  # The database crate on its own, beside Build: its filter signatures against the image's
+  # utopia-php/database, and its SQL and Redis tests against the compat servers.
   database-crate:
     name: Tests / Database / Crate
-    needs: [changes, build]
+    needs: changes
     if: needs.changes.outputs.extension == 'true'
     runs-on: >-
       ${{ (github.event_name != 'pull_request'
@@ -987,22 +987,18 @@ jobs:
       && format('gcrunner={0}/runner=e2e', github.run_id)
       || 'ubuntu-24.04' }}
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Pull the Appwrite image
-        timeout-minutes: 10
-        uses: $/.github/actions/images
+      - name: Login to Docker Hub
+        if: ${{ env.DOCKERHUB_AUTH_AVAILABLE == 'true' }}
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4.1.0
         with:
           username: ${{ vars.DOCKERHUB_USERNAME }}
-          token: ${{ secrets.DOCKERHUB_TOKEN }}
-          services: 'false'
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Install toolchain
         run: |
@@ -1013,24 +1009,27 @@ jobs:
           fi
           rustup toolchain install
 
-      # The default filters' signatures are PHP closures' file and line numbers, which go into
-      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
-      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
-      # entries.
-      - name: Check the filter signatures against the image's utopia-php/database
-        run: |
-          docker create --name database-source "${IMAGE}" >/dev/null
-          docker cp database-source:/usr/src/code/vendor/utopia-php/database/src/Database/Database.php \
-            "${RUNNER_TEMP}/Database.php"
-          docker rm database-source >/dev/null
-          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
-            cargo test --locked -p utopia-database --lib default_signatures_match_the_php_source
-
       - name: Start the database servers
         timeout-minutes: 10
         run: |
           docker network inspect appwrite >/dev/null 2>&1 || docker network create appwrite
           tests/compat/database/services.sh up
+
+      # The default filters' signatures are PHP closures' file and line numbers, which go into
+      # every document's cache key. The crate hardcodes them, so a utopia-php/database release
+      # that moves those lines must move them in Rust too, or PHP and Rust stop sharing cache
+      # entries. The image copies its vendor/ from the Dockerfile's composer stage, so that stage
+      # alone gives the same file without waiting for Build. --all-features builds the tests once
+      # for both steps.
+      - name: Check the filter signatures against the image's utopia-php/database
+        run: |
+          docker build --quiet --target composer --build-arg TESTING=true --tag database-source . >/dev/null
+          docker create --name database-source database-source >/dev/null
+          docker cp database-source:/usr/local/src/vendor/utopia-php/database/src/Database/Database.php \
+            "${RUNNER_TEMP}/Database.php"
+          docker rm database-source >/dev/null
+          UTOPIA_DATABASE_PHP="${RUNNER_TEMP}/Database.php" \
+            cargo test --locked -p utopia-database --all-features --lib default_signatures_match_the_php_source
 
       # The crate's SQL and Redis tests skip a server they cannot reach, so the workspace run in
       # the extension job passes them without running them; here the servers are up.
