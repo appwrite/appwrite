@@ -108,7 +108,7 @@ A stream that another queue's name maps to is refused rather than rewritten.
 
 ## Publish to a queue
 
-`Publisher` enqueues onto a queue on the connection a `nats://` or `redis://` DSN names, as `Broker\Nats::publish()` and `Broker\Redis::enqueue()` do with the JSON codec: the envelope `{pid, queue, timestamp, payload}`, as JSON that decodes to what PHP's `json_encode()` would have written (the bytes can differ: PHP escapes `/` and non-ASCII characters and writes `1.0` as `1`). Each call returns the message's `pid`.
+`Publisher` enqueues onto a queue on the connection a `nats://` or `redis://` DSN names, as `Broker\Nats::publish()` and `Broker\Redis::enqueue()` do with the JSON codec: the envelope `{pid, queue, timestamp, payload}`, as JSON that decodes to what PHP's `json_encode()` would have written (the bytes can differ: PHP escapes `/` and non-ASCII characters and writes `1.0` as `1`). Each call returns the message's `pid`. `publish_with_id` and `publish_many_with_ids` take the id from the caller instead, so a retried publish is one message: name the work, never the clock.
 
 ```rust
 use utopia_queue::Publisher;
