@@ -76,6 +76,14 @@
             "MySQL-",
             "Adapter-MySQL-",
             "MySQLTest"
+        ],
+        "mongo": [
+            "Mongo-",
+            "Adapter-Mongo-",
+            "MongoDBTest",
+            "SharedTables-MongoDBTest",
+            "Schemaless-MongoDBTest",
+            "Unit-Mongo"
         ]
     }
 }
