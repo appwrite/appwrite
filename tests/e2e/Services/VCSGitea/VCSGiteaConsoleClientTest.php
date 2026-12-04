@@ -1841,14 +1841,18 @@ final class VCSGiteaConsoleClientTest extends Scope
         /**
          * Test for FAILURE - the authorization completes after the claim, and must not reconnect the previous owner's account
          */
-        $callback = $this->client->call(Client::METHOD_GET, '/vcs/gitea/callback', \array_merge([
-            'x-appwrite-project' => $projectId,
-        ], $owner['headers']), [
+        // As the browser arrives from Gitea: the console session, with no project of its own. A request scoped
+        // to the moved project would be refused before the callback runs, which hides the check under test.
+        $callback = $this->client->call(Client::METHOD_GET, '/vcs/gitea/callback', [
+            'origin' => 'http://localhost',
+            'cookie' => 'a_session_console=' . $owner['session'],
+            'x-appwrite-project' => 'console',
+        ], [
             'code' => $pending['code'],
             'state' => $pending['state'],
         ], true, false);
 
-        $this->assertEquals(301, $callback['headers']['status-code']);
+        $this->assertEquals(301, $callback['headers']['status-code'], \json_encode($callback['body']));
         $location = (string) ($callback['headers']['location'] ?? '');
         $this->assertStringStartsWith($this->settingsUrl($projectId), $location);
         $this->assertStringContainsString('no+longer+a+member', $location);
