@@ -4,8 +4,9 @@ use serde_json::{Map, Value};
 use utopia_database::datetime::Timestamp;
 
 use super::{Render, dt};
+use crate::database::Project;
 use crate::database::documents::{
-    Attributes, Authenticator, Challenge, Identity, Membership, Session, Target, Team, Token, User,
+    Attributes, Authenticator, Challenge, Device, Identity, Membership, Session, Target, Team, Token, User,
 };
 
 fn s(v: &Option<String>) -> &str {
@@ -262,6 +263,28 @@ impl Serialize for SessionListModel<'_> {
     }
 }
 
+/// `device` model: an account switching device and the sessions it holds.
+pub struct DeviceModel<'a> {
+    pub device: &'a Device,
+    pub sessions: Vec<SessionModel<'a>>,
+    pub render: Render,
+}
+
+impl Serialize for DeviceModel<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let d = self.device;
+        let mut m = serializer.serialize_map(Some(7))?;
+        m.serialize_entry("$id", &d.id)?;
+        m.serialize_entry("$createdAt", &dt(&d.created_at))?;
+        m.serialize_entry("$updatedAt", &dt(&d.updated_at))?;
+        m.serialize_entry("expire", &dt(&d.expire))?;
+        m.serialize_entry("activeSessionId", s(&d.active_session_id))?;
+        m.serialize_entry("sessions", &self.sessions)?;
+        m.serialize_entry("secret", if self.render.sensitive { s(&d.secret) } else { "" })?;
+        m.end()
+    }
+}
+
 /// `token` model (`tokenSecret` with `reveal`).
 pub struct TokenModel<'a> {
     pub token: &'a Token,
@@ -507,6 +530,25 @@ pub struct MfaFactorsModel {
     #[serde(rename = "recoveryCode")]
     pub recovery_code: bool,
     pub custom: Value,
+}
+
+impl MfaFactorsModel {
+    /// The factors `user` can use in `project` (`MFA/Factors/XList.php`, of
+    /// the account and of a user): a factor the project's `auths.mfaFactors`
+    /// leaves on, and the user has set up.
+    pub fn of(project: &Project, user: &User) -> Self {
+        let factors = project.auth("mfaFactors").cloned().unwrap_or(Value::Null);
+        let flag = |k: &str, d: bool| factors.get(k).map(php_std::value::truthy).unwrap_or(d);
+        let totp = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp"));
+        let truthy_str = |s: &Option<String>| s.as_deref().map(|v| !v.is_empty() && v != "0").unwrap_or(false);
+        Self {
+            totp: flag("totp", true) && totp.map(|t| t.verified == Some(true)).unwrap_or(false),
+            phone: flag("phone", true) && truthy_str(&user.phone) && user.phone_verification == Some(true),
+            email: flag("email", true) && truthy_str(&user.email) && user.email_verification == Some(true),
+            recovery_code: !user.mfa_recovery_codes.is_empty(),
+            custom: factors.get("custom").cloned().unwrap_or(Value::Bool(false)),
+        }
+    }
 }
 
 /// `mfaRecoveryCodes`.

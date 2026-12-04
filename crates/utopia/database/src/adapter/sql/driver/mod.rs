@@ -389,11 +389,21 @@ impl Link {
         }
     }
 
+    /// Whether a backslash is plain text in a quoted literal
+    /// (`standard_conforming_strings`, always on but on PostgreSQL).
+    fn standard_strings(&self) -> bool {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.standard_strings(),
+            _ => true,
+        }
+    }
+
     async fn query(&mut self, driver: Driver, sql: &str, values: Vec<Value>) -> Result<Rows> {
         let _ = (sql, &values);
         match self {
             #[cfg(feature = "postgres")]
-            Link::Postgres(c) => c.query(sql, values).await,
+            Link::Postgres(c) => c.query(sql).await,
             #[cfg(feature = "mariadb")]
             Link::Mysql(c) => c.query(sql, values).await,
             #[cfg(feature = "sqlite")]
@@ -488,15 +498,17 @@ impl Connection {
     /// Runs one statement with its bound values and returns its rows.
     ///
     /// The statement is prepared by the engine with the values bound
-    /// natively; MariaDB/MySQL run a statement without values over the text
-    /// protocol (so it may hold several queries; the first one's rows are
-    /// returned and a later one's failure fails the call).
+    /// natively (written in as literals on PostgreSQL, where a value that is
+    /// not UTF-8 leaves the statement unrun and returns no rows, as
+    /// `pdo_pgsql` does); MariaDB/MySQL run a statement without values over
+    /// the text protocol (so it may hold several queries; the first one's
+    /// rows are returned and a later one's failure fails the call).
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
-        let (text, values) = placeholders::bind(sql, self.config.driver.dialect(), params)?;
         let driver = self.config.driver;
-        let result = self.link.query(driver, &text, values.clone()).await;
-        match result {
+        let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+        let Some((text, values)) = bound else { return Ok(Rows::default()) };
+        match self.link.query(driver, &text, values).await {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
@@ -504,6 +516,8 @@ impl Connection {
                     self.lost = Some(e.clone());
                     return Err(e);
                 }
+                let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+                let Some((text, values)) = bound else { return Ok(Rows::default()) };
                 self.link.query(driver, &text, values).await
             }
             other => other,

@@ -8,7 +8,7 @@ Magic URL is a password-less way to authenticate users. When a user logs in by p
 
 # Send email {% #init %}
 
-Initialize the log in process with the [Create Magic URL Token](/docs/references/cloud/client-web/account#createMagicURLToken) route. If the email has never been used, a **new account is created** using the provided `userId`, then the user will receive an email. If the email is already attached to an account, the existing account keeps its own ID and the user receives a magic link in their email. The link carries the account's ID, so the response doesn't reveal whether the address has an account.
+Initialize the log in process with the [Create Magic URL Token](/docs/references/cloud/client-web/account#createMagicURLToken) route. If the email has never been used, a **new account is created** using the provided `userId`, then the user will receive an email. If the email is already attached to an account, the existing account keeps its own ID and the user receives a magic link in their email. The response doesn't reveal whether the address has an account. The link carries `tokenId` and `secret` query parameters to create the session with, plus `userId` for SDKs released before `tokenId`.
 
 {% multicode %}
 ```client-web
@@ -30,7 +30,7 @@ const token = await account.createMagicURLToken({
 ```graphql
 mutation {
     accountCreateMagicURLToken(
-        userId: "ID.unique()",
+        userId: "unique()",
         email: "email@example.com",
         url: "https://example.com/verify"
     ) {
@@ -46,11 +46,11 @@ mutation {
 {% /multicode %}
 
 The `url` parameter specifies where users will be redirected after clicking the magic link.
-The secret and userId will be automatically appended as query parameters to this URL.
+The `tokenId` and `secret` will be automatically appended as query parameters to this URL.
 
 # Login {% #login %}
 
-After the user clicks the magic link in their email, they will be redirected to your specified URL with the secret and userId as query parameters. Use these parameters to create a session.
+After the user clicks the magic link in their email, they will be redirected to your specified URL with `tokenId` and `secret` as query parameters. Use these parameters to create a session.
 
 {% multicode %}
 
@@ -65,17 +65,17 @@ const account = new Account(client);
 
 const urlParams = new URLSearchParams(window.location.search);
 const secret = urlParams.get('secret');
-const userId = urlParams.get('userId');
+const tokenId = urlParams.get('tokenId');
 
 const user = await account.createSession({
-    userId,
+    tokenId,
     secret
 });
 ```
 ```graphql
 mutation {
     accountCreateSession(
-        userId: "unique()",
+        tokenId: "<TOKEN_ID>",
         secret: "<SECRET>"
     ) {
         _id

@@ -1,7 +1,6 @@
 //! Multi-factor authentication management.
 
 use php_std::value as php;
-use serde_json::Value;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value as DbValue};
 use utopia_http::Response;
@@ -19,7 +18,7 @@ use crate::base;
 pub async fn update(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let mfa = php::truthy(&context.required("mfa", &Boolean::STRICT)?);
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put("mfa", DbValue::Bool(mfa));
     let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
@@ -30,18 +29,8 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 /// `GET /v1/users/:userId/mfa/factors`.
 pub async fn factors(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[base::AUTHENTICATORS]).await?;
-    let factors = context.project.auth("mfaFactors").cloned().unwrap_or(Value::Null);
-    let flag = |k: &str, d: bool| factors.get(k).map(php::truthy).unwrap_or(d);
-    let totp = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp"));
-    let truthy_str = |s: &Option<String>| s.as_deref().map(|v| !v.is_empty() && v != "0").unwrap_or(false);
-    let model = MfaFactorsModel {
-        totp: flag("totp", true) && totp.map(|t| t.verified == Some(true)).unwrap_or(false),
-        phone: flag("phone", true) && truthy_str(&user.phone) && user.phone_verification == Some(true),
-        email: flag("email", true) && truthy_str(&user.email) && user.email_verification == Some(true),
-        recovery_code: !user.mfa_recovery_codes.is_empty(),
-        custom: factors.get("custom").cloned().unwrap_or(Value::Bool(false)),
-    };
+    let user = base::user_or_404(context, &user_id).await?;
+    let model = MfaFactorsModel::of(&context.project, &user);
     Ok(context.ok(&model))
 }
 
@@ -49,7 +38,7 @@ pub async fn factors(context: &mut Context) -> Result<Response> {
 pub async fn challenge(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let challenge_id = context.required_str("challengeId", &Text::new(256))?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let db = context.db()?;
     let challenge = documents::get::<Challenge>(&db, "challenges", &challenge_id).await?;
     let now = Timestamp::now();
@@ -65,7 +54,7 @@ pub async fn challenge(context: &mut Context) -> Result<Response> {
 /// `GET /v1/users/:userId/mfa/recovery-codes`.
 pub async fn get_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     if user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesNotFound));
     }
@@ -90,7 +79,7 @@ async fn store_codes(context: &mut Context, user: &User, codes: &[String]) -> Re
 /// `PATCH /v1/users/:userId/mfa/recovery-codes` (creates; responds 201).
 pub async fn create_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     if !user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesAlreadyExists));
     }
@@ -104,7 +93,7 @@ pub async fn create_recovery_codes(context: &mut Context) -> Result<Response> {
 /// `PUT /v1/users/:userId/mfa/recovery-codes` (regenerates).
 pub async fn update_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     if user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesNotFound));
     }
@@ -119,10 +108,19 @@ pub async fn update_recovery_codes(context: &mut Context) -> Result<Response> {
 pub async fn delete_authenticator(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let _type = context.required_str("type", &WhiteList::new(&["totp"]))?;
-    let user = base::user_or_404(context, &user_id, &[base::AUTHENTICATORS]).await?;
+    let user = base::user_for_change(context, &user_id, &[base::AUTHENTICATORS]).await?;
     let Some(authenticator) = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp")).cloned() else {
         return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
     };
+    // `TOTP::isLastFactor()`: MFA has to be disabled first, so the account never reports more
+    // protection than it enforces.
+    if user.mfa == Some(true)
+        && authenticator.verified == Some(true)
+        && user.email_verification != Some(true)
+        && user.phone_verification != Some(true)
+    {
+        return Err(Error::new(ErrorType::UserAuthenticatorLastFactor));
+    }
     let db = context.db()?;
     db.delete_document("authenticators", &authenticator.id).await?;
     db.purge_cached_document("users", &user.id).await?;

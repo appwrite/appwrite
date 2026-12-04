@@ -10,7 +10,7 @@ import {
 export const QUALITY_ACCOUNT_LABEL = 'quality'
 
 export type Experiment = {
-  flag: 'reviews'
+  flag: keyof ConsoleProfileFeatures
   name: string
   description: string
   /** Day the experiment reached the popover, as `YYYY-MM-DD`. */
@@ -21,14 +21,7 @@ export type Experiment = {
  * Feature flags the quality team can turn on from the header.
  * Add a row here to expose another flag. Everything else stays in the debug menu.
  */
-export const EXPERIMENTS: readonly Experiment[] = [
-  {
-    flag: 'reviews',
-    name: 'Appwrite Reviews',
-    description: 'Review pull requests with AI.',
-    introducedAt: '2026-11-27',
-  },
-]
+export const EXPERIMENTS: readonly Experiment[] = []
 
 export function hasQualityLabel(
   labels: readonly string[] | null | undefined,

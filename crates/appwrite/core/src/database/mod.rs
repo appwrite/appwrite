@@ -8,8 +8,10 @@
 //! * [`collections`]: the `Queries\*` validators of list endpoints.
 
 pub mod collections;
+pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod memberships;
 pub mod project;
 pub mod targets;
 
@@ -376,12 +378,14 @@ mod tests {
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-database_db_main:appwrite:_7::collection:users:query"
             );
+            // PHP memoises the hash on whether any filter is active, so a read
+            // skipping the sub-queries shares the field of a full read.
             let skipped = filters::names(filters::USERS_SUBQUERIES);
             let (_, _, hash) =
                 db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
             assert_eq!(
                 hash,
-                "default-cache-database_db_main:appwrite:_7::collection:users:u1:14c7a19a007d7775f9d4fd8840d3ae0d"
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:d054b9e27abe35cb96a482a515106fa7"
             );
         });
     }
