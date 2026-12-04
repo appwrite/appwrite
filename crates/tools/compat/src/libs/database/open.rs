@@ -317,7 +317,7 @@ pub async fn open(a: &Args) -> R<Obj> {
         Arc::new(utopia_database::adapter::redis::Redis::new(connection))
     } else {
         match a.string_or("engine", "postgres")?.as_str() {
-            "mongo" => return fault("the MongoDB adapter is not in this build"),
+            "mongo" => return fault(super::adapter::NO_MONGO),
             "postgres" => {
                 let adapter = connect(cx, &a.string_or("driver", "postgres")?).await?;
                 sql = Some(adapter.clone());

@@ -70,11 +70,11 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
   /**
-   * An experiment, off by default; the quality team turns it on from the
-   * header Previews menu. Review product (AI code review of pull requests) via
-   * the `reviews` service, and its docs. Even when on, the product shows only
-   * where the server reports `_APP_REVIEWS_ENABLED`, since self-hosted
-   * instances run the review service only when they opt in.
+   * Review product (AI code review of pull requests) via the `reviews`
+   * service, its marketing page and comparison pages. On for Cloud; off on
+   * self-hosted. Even when on, the product shows only where the server reports
+   * `_APP_REVIEWS_ENABLED`, since self-hosted instances run the review service
+   * only when they opt in.
    */
   reviews: boolean
   /**
@@ -229,7 +229,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: false,
+      reviews: true,
       sso: true,
       alerts: true,
       multiRegion: true,

@@ -1,7 +1,7 @@
 {
     "lib": "database",
     "description": "The full conversion of utopia-php/database 8.1 (with the query and builder types of utopia-php/query it extends): Database (collections, attributes, indexes, documents, bulk operations, upserts, increments, aggregations, joins, relationships, permissions, tenancy, hooks, codecs, caching and the query cache, transactions and savepoints, the query and schema builders, profiling), the value objects (Document, Collection, Attribute, Index, Relationship, Query, Operator, the update models, events), the helpers and validators, over every adapter: PostgreSQL, MariaDB, MySQL, SQLite, the in-memory one, MongoDB, Redis, Pool and ReadWritePool, and Mirror (with its filters), and the shared Redis caches.",
-    "complete": true,
+    "complete": false,
     "php": {
         "src": [
             "vendor/utopia-php/database/src"
@@ -62,6 +62,10 @@
     "shards": {
         "postgres": [
             "*"
+        ],
+        "postgres-shared": [
+            "Scope-SharedTables-",
+            "SharedTables-"
         ],
         "mariadb": [
             "MariaDB-",
