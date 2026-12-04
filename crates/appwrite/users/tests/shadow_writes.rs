@@ -1,9 +1,13 @@
-//! Dry runs of writes in shadow mode (`appwrite_core::shadow::DryRun`), end to end, as the PHP
-//! tee would use them: a live platform makes the write (PHP's part), then a shadow platform over
-//! the same databases and cache is sent the same request with the documents as they were before
-//! it. The shadow answers as the live one did, reports the writes, purges and jobs the live one
-//! made, and writes nothing: the databases, the cache, Redis and the broker are as the live
-//! write left them, and no guard had anything to refuse.
+//! Dry runs of writes in shadow mode (`appwrite_core::shadow::DryRun`), end to end, in both modes.
+//!
+//! From the current state, as a test client's tee uses them: a shadow platform over the same
+//! databases and cache as a live one is sent the write first, then the live platform makes it
+//! (PHP's part). As a replay, as a tee behind PHP would use them: the live platform makes the
+//! write, then the shadow one is sent it wrapped with the documents as they were before it.
+//!
+//! Either way the shadow answers as the live one does, reports the writes, purges and jobs the
+//! live one makes, and writes nothing: the databases, the cache, Redis and the broker are as
+//! they were, and no guard had anything to refuse.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -16,7 +20,6 @@ use appwrite_core::database::{Connections, Databases, filters};
 use appwrite_core::platform::{Backends, BootError, BoxFuture, Hooks, Platform, State};
 use appwrite_core::queue::Broker;
 use appwrite_core::shadow::Shadow;
-use base64::Engine as _;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use php_std::types::Value as CacheValue;
@@ -366,10 +369,14 @@ async fn stored(db: &Database, collection: &str, id: &str) -> Json {
     utopia_database::value::to_plain(&Value::from(document)).to_json()
 }
 
-/// `X-Appwrite-Shadow-State` of `state`.
-fn state_header(state: &Json) -> String {
-    base64::engine::general_purpose::STANDARD.encode(state.to_string())
+/// The body of a replay: the write wrapped with the documents as they were and PHP's ids.
+fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
+    json!({ "state": state, "ids": ids, "contentType": "application/json", "body": body }).to_string()
 }
+
+/// The headers of a replay.
+const REPLAY: [(&str, &str); 2] =
+    [("x-appwrite-shadow", "1"), ("content-type", "application/vnd.appwrite.shadow+json")];
 
 /// Jobs a broker was given, by queue.
 #[derive(Default)]
@@ -448,20 +455,27 @@ impl Rig {
         (status, answer, jobs, purges)
     }
 
-    /// The dry run of a write with `state`, asking for the effects: the envelope.
-    async fn dry_run(&self, method: &str, target: &str, body: &str, state: &Json, ids: &[&str]) -> Json {
-        let state = state_header(state);
-        let ids = serde_json::to_string(ids).unwrap();
-        let headers = [
-            ("x-appwrite-shadow", "1"),
-            ("x-appwrite-shadow-state", state.as_str()),
-            ("x-appwrite-shadow-ids", ids.as_str()),
-            ("x-appwrite-shadow-effects", "1"),
-        ];
+    /// The replay of a write PHP made from `state`, asking for the effects: the envelope.
+    async fn replay(&self, method: &str, target: &str, body: &str, state: &Json, ids: &[&str]) -> Json {
+        let wrapped = replay_body(body, state, ids);
+        let headers = [REPLAY[0], REPLAY[1], ("x-appwrite-shadow-effects", "1")];
+        let (status, answer) = send(&self.shadowed, method, target, &wrapped, &headers).await;
+        settle().await;
+        assert_eq!(status, 200, "{method} {target}: {answer}");
+        let envelope: Json = serde_json::from_str(&answer).unwrap();
+        assert_eq!(envelope["mode"], "replay");
+        envelope
+    }
+
+    /// The dry run of a write from the current state, asking for the effects: the envelope.
+    async fn dry_run(&self, method: &str, target: &str, body: &str) -> Json {
+        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-effects", "1")];
         let (status, answer) = send(&self.shadowed, method, target, body, &headers).await;
         settle().await;
         assert_eq!(status, 200, "{method} {target}: {answer}");
-        serde_json::from_str(&answer).unwrap()
+        let envelope: Json = serde_json::from_str(&answer).unwrap();
+        assert_eq!(envelope["mode"], "current");
+        envelope
     }
 
     /// Nothing was written since `before` ([`Rig::stores`]), and no guard refused anything.
@@ -516,7 +530,10 @@ async fn send(platform: &Platform, method: &str, target: &str, body: &str, extra
         ("x-appwrite-key", KEY),
         ("x-sdk-name", "Node.js"),
     ];
-    headers.extend_from_slice(extra);
+    for header in extra {
+        headers.retain(|(name, _)| *name != header.0);
+        headers.push(*header);
+    }
     let request = utopia_http::Request::new(method, target, headers, Bytes::from(body.to_owned()));
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
@@ -542,6 +559,21 @@ fn comparable(json: &Json) -> Json {
                 .collect(),
         ),
         Json::Array(items) => Json::Array(items.iter().map(comparable).collect()),
+        other => other.clone(),
+    }
+}
+
+/// `json` without the ids each run generates for itself, at any depth.
+fn without_ids(json: &Json) -> Json {
+    match json {
+        Json::Object(fields) => Json::Object(
+            fields
+                .iter()
+                .filter(|(k, _)| !matches!(k.as_str(), "$id" | "userId"))
+                .map(|(k, v)| (k.clone(), without_ids(v)))
+                .collect(),
+        ),
+        Json::Array(items) => Json::Array(items.iter().map(without_ids).collect()),
         other => other.clone(),
     }
 }
@@ -594,7 +626,7 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     rig.project_db.update_document("users", "u1", later).await.unwrap();
     let untouched = rig.stores().await;
 
-    let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &before, &[]).await;
+    let envelope = rig.replay("PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &before, &[]).await;
     assert_eq!(envelope["status"], 200, "{envelope}");
     assert_eq!(comparable(&envelope["body"]), comparable(&parsed(&live)), "the dry run answered otherwise");
     assert_eq!(envelope["body"]["name"], "Bob");
@@ -605,7 +637,7 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     let written = &envelope["effects"]["database"][0]["document"];
     assert_eq!(written["name"], "Bob");
     assert_eq!(written["email"], "ada@example.com");
-    let purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"].clone()).unwrap();
+    let purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"]["purged"].clone()).unwrap();
     assert!(purged.iter().any(|key| key.ends_with(":users:u1")), "{purged:?}");
     let mut purged_once = purged.clone();
     purged_once.sort();
@@ -634,9 +666,8 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     rig.assert_untouched(&untouched).await;
 
     // Without the effects header the answer is the response alone, as PHP sent it.
-    let state = state_header(&before);
-    let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-state", state.as_str())];
-    let (status, plain) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#, &headers).await;
+    let wrapped = replay_body(r#"{"name":"Bob"}"#, &before, &[]);
+    let (status, plain) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", &wrapped, &REPLAY).await;
     assert_eq!(status, 200, "{plain}");
     assert_eq!(comparable(&parsed(&plain)), comparable(&parsed(&live)));
     rig.assert_untouched(&untouched).await;
@@ -647,32 +678,123 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
 async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let rig = Rig::new("refused").await;
     let untouched = rig.stores().await;
-    let state = state_header(&json!({ "users": { "u1": stored(&rig.project_db, "users", "u1").await } }));
+    let state = json!({ "users": { "u1": stored(&rig.project_db, "users", "u1").await } });
     let name = r#"{"name":"Bob"}"#;
+    let wrapped = replay_body(name, &state, &[]);
 
-    // No state, or no shadow mark: a 405, as before.
-    for headers in [vec![], vec![("x-appwrite-shadow", "1")], vec![("x-appwrite-shadow-state", state.as_str())]] {
-        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", name, &headers).await;
+    // No shadow mark: a 405, as before, whatever else the request carries.
+    for (body, headers) in [
+        (name, vec![]),
+        (name, vec![("x-appwrite-shadow-effects", "1")]),
+        (name, vec![("x-appwrite-shadow", "0"), ("x-appwrite-shadow-effects", "1")]),
+        (wrapped.as_str(), vec![REPLAY[1]]),
+    ] {
+        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
         assert_eq!(status, 405, "{headers:?}: {body}");
         assert!(body.contains("general_not_implemented"), "{body}");
     }
-    // A route that did not opt in: a 405 whatever the request carries.
-    let dry = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-state", state.as_str())];
-    let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/status", r#"{"status":false}"#, &dry).await;
-    assert_eq!(status, 405, "{body}");
-    // A state that does not parse: a 400, and nothing runs.
-    for state in ["not base64!", "bm90IGpzb24=", &state_header(&json!({ "users": { "u1": 1 } }))] {
-        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-state", state)];
-        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", name, &headers).await;
-        assert_eq!(status, 400, "{state}: {body}");
+    // A route that did not opt in, and one that does not exist: a 405 in either mode.
+    for target in ["/v1/users/u1/status", "/v1/users/u1/nothing"] {
+        for (body, headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+            let (status, body) = send(&rig.shadowed, "PATCH", target, body, &headers).await;
+            assert_eq!(status, 405, "{target} {headers:?}: {body}");
+        }
     }
-    // The headers mean nothing to a live process: it makes the write.
-    let (status, body) = send(&rig.live, "PATCH", "/v1/users/u1/name", name, &dry).await;
+    // A replay that does not parse: a 400, and nothing runs.
+    for bad in ["not json", "[]", r#"{"body":"{}"}"#, r#"{"state":{"users":{"u1":1}}}"#] {
+        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", bad, &REPLAY).await;
+        assert_eq!(status, 400, "{bad}: {body}");
+    }
+    rig.assert_untouched(&untouched).await;
+    // The mark means nothing to a live process: it makes the write.
+    let (status, body) = send(&rig.live, "PATCH", "/v1/users/u1/name", name, &[REPLAY[0]]).await;
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");
     let untouched = rig.stores().await;
     rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
+/// From the current state: the dry run comes first and leaves the stores as they were, so the
+/// live write that follows starts from what the dry run read. The two differ only in what
+/// each generates for itself.
+#[utopia_async::test]
+async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it() {
+    let rig = Rig::new("current").await;
+    let untouched = rig.stores().await;
+    let name = r#"{"name":"Bob"}"#;
+
+    let envelope = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
+    assert_eq!(envelope["status"], 200, "{envelope}");
+    assert_eq!(envelope["body"]["name"], "Bob");
+    assert_eq!(writes(&envelope), ["update users/u1"]);
+    rig.assert_untouched(&untouched).await;
+    // A second dry run starts from the same state: the first left nothing, its cache included.
+    let again = rig.dry_run("PATCH", "/v1/users/u1/name", name).await;
+    assert_eq!(comparable(&again["body"]), comparable(&envelope["body"]));
+    assert_eq!(comparable(&again["effects"]["database"]), comparable(&envelope["effects"]["database"]));
+    assert_eq!(again["effects"]["cache"]["purged"], envelope["effects"]["cache"]["purged"]);
+    rig.assert_untouched(&untouched).await;
+
+    let (status, live, live_jobs, live_purges) = rig.live("PATCH", "/v1/users/u1/name", name).await;
+    assert_eq!(status, 200, "{live}");
+    assert_eq!(comparable(&envelope["body"]), comparable(&parsed(&live)), "the dry run answered otherwise");
+    let recorded = envelope["effects"]["queues"].as_array().unwrap();
+    assert_eq!(
+        queues(recorded.iter().map(|j| j["queue"].as_str().unwrap())),
+        queues(live_jobs.iter().map(|(queue, _)| queue.as_str())),
+    );
+    let live_audit = &live_jobs.iter().find(|(queue, _)| queue == "v1-audits").unwrap().1;
+    assert_eq!(comparable(job(&envelope, "v1-audits")), comparable(live_audit), "the audit differs");
+    // The cache: the purges the live write made, and the saves listed by key and field alone.
+    let mut purged: Vec<String> = serde_json::from_value(envelope["effects"]["cache"]["purged"].clone()).unwrap();
+    purged.sort();
+    purged.dedup();
+    let live_user_purges: Vec<String> = live_purges.iter().filter(|key| key.contains("_1::")).cloned().collect();
+    assert_eq!(purged, live_user_purges, "the dry run purged other keys than the live write: {live_purges:?}");
+    let saved = envelope["effects"]["cache"]["saved"].as_array().unwrap();
+    assert!(saved.iter().all(Json::is_string), "{saved:?}");
+
+    // Without the effects header the answer is the response alone.
+    let untouched = rig.stores().await;
+    let (status, plain) =
+        send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Cy"}"#, &[("x-appwrite-shadow", "1")]).await;
+    assert_eq!(status, 200, "{plain}");
+    assert_eq!(parsed(&plain)["name"], "Cy");
+
+    // A create and a delete from the current state: the create's ids are the dry run's own.
+    let create = r#"{"userId":"unique()","email":"bob@example.com","name":"Bob"}"#;
+    let envelope = rig.dry_run("POST", "/v1/users", create).await;
+    assert_eq!(envelope["status"], 201, "{envelope}");
+    let dry_id = envelope["body"]["$id"].as_str().unwrap().to_owned();
+    assert_eq!(writes(&envelope)[0], format!("create users/{dry_id}"));
+    rig.assert_untouched(&untouched).await;
+    let (status, live, _, _) = rig.live("POST", "/v1/users", create).await;
+    assert_eq!(status, 201, "{live}");
+    let live = parsed(&live);
+    let user_id = live["$id"].as_str().unwrap().to_owned();
+    assert_ne!(user_id, dry_id);
+    assert_eq!(
+        comparable(&without_ids(&envelope["body"])),
+        comparable(&without_ids(&live)),
+        "the dry run answered otherwise"
+    );
+    // The same create again finds the user PHP made, as a second live create would.
+    let untouched = rig.stores().await;
+    let envelope = rig.dry_run("POST", "/v1/users", create).await;
+    assert_eq!(envelope["status"], 409, "{envelope}");
+    assert_eq!(writes(&envelope), Vec::<String>::new());
+
+    let target = format!("/v1/users/{user_id}");
+    let envelope = rig.dry_run("DELETE", &target, "").await;
+    assert_eq!(envelope["status"], 204, "{envelope}");
+    assert_eq!(writes(&envelope)[0], format!("delete users/{user_id}"));
+    rig.assert_untouched(&untouched).await;
+    let (status, body, live_jobs, _) = rig.live("DELETE", &target, "").await;
+    assert_eq!(status, 204, "{body}");
+    let live_delete = &live_jobs.iter().find(|(queue, _)| queue == "v1-deletes").unwrap().1;
+    assert_eq!(comparable(job(&envelope, "v1-deletes")), comparable(live_delete), "the deletes job differs");
     rig.done();
 }
 
@@ -690,16 +812,12 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     let untouched = rig.stores().await;
 
     // Run again over what PHP left, the create finds the user it made.
-    let (status, body) = {
-        let state = state_header(&json!({}));
-        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-state", state.as_str())];
-        send(&rig.shadowed, "POST", "/v1/users", create, &headers).await
-    };
+    let (status, body) = send(&rig.shadowed, "POST", "/v1/users", &replay_body(create, &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 409, "{body}");
 
     // Told that neither document existed, and the ids PHP generated, it answers as PHP did.
     let absent = json!({ "users": { user_id.as_str(): null }, "targets": { target_id.as_str(): null } });
-    let envelope = rig.dry_run("POST", "/v1/users", create, &absent, &[&user_id, &target_id]).await;
+    let envelope = rig.replay("POST", "/v1/users", create, &absent, &[&user_id, &target_id]).await;
     assert_eq!(envelope["status"], 201, "{envelope}");
     assert_eq!(comparable(&envelope["body"]), comparable(&live), "the dry run answered otherwise");
     assert_eq!(writes(&envelope), [format!("create users/{user_id}"), format!("create targets/{target_id}")]);
@@ -729,14 +847,10 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     assert_eq!(status, 204, "{body}");
     let untouched = rig.stores().await;
 
-    let (status, body) = {
-        let state = state_header(&json!({}));
-        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-state", state.as_str())];
-        send(&rig.shadowed, "DELETE", &target, "", &headers).await
-    };
+    let (status, body) = send(&rig.shadowed, "DELETE", &target, &replay_body("", &json!({}), &[]), &REPLAY).await;
     assert_eq!(status, 404, "{body}");
 
-    let envelope = rig.dry_run("DELETE", &target, "", &existed, &[]).await;
+    let envelope = rig.replay("DELETE", &target, "", &existed, &[]).await;
     assert_eq!(envelope["status"], 204, "{envelope}");
     assert_eq!(envelope["body"], Json::Null);
     assert_eq!(writes(&envelope), [format!("delete users/{user_id}"), format!("delete targets/{target_id}")]);

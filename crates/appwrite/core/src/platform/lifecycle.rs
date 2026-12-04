@@ -27,7 +27,7 @@ use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
 /// answers those).
-pub(super) async fn run(platform: &Platform, request: Request) -> Response {
+pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     let state = platform.state.clone();
     // `Http::match()`: HEAD runs as GET.
     let method = if request.method() == Method::HEAD { Method::GET.as_str() } else { request.method() };
@@ -37,11 +37,11 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
     };
     if state.is_shadow() && !crate::shadow::serves(request.method()) {
         // The shadow layer let the write through as a possible dry run: its route must have
-        // opted in, and the request must say what PHP's write started from.
+        // opted in. A replay is unwrapped here, after the route was matched on the path.
         if !route.labels.dry_run {
             return layers::shadow_refusal(&state);
         }
-        return match DryRun::of(&request) {
+        return match DryRun::of(&mut request) {
             Ok(run) => dry_run(platform, run, request, route, params).await,
             Err(reason) => {
                 let error = crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason);
@@ -58,7 +58,7 @@ pub(super) async fn run(platform: &Platform, request: Request) -> Response {
 
 /// Runs a write as a dry run ([`crate::shadow`]): the action, then the shutdown work that
 /// publishes, all recorded and nothing written. Answers as the action did, or, when the
-/// request asks for the effects, with `{"status", "body", "effects"}` (a 200).
+/// request asks for the effects, with `{"mode", "status", "body", "effects"}` (a 200).
 async fn dry_run(
     platform: &Platform,
     run: Arc<DryRun>,
@@ -82,6 +82,7 @@ async fn dry_run(
             Err(_) => serde_json::Value::String(String::from_utf8_lossy(&body).into_owned()),
         };
         let envelope = serde_json::json!({
+            "mode": run.mode().as_str(),
             "status": response.status().as_u16(),
             "body": body,
             "effects": run.effects(),

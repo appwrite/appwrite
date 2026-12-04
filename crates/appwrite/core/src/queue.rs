@@ -202,12 +202,10 @@ mod tests {
 
     #[utopia_async::test]
     async fn a_dry_run_records_its_jobs_and_no_broker_gets_them() {
-        use base64::Engine;
         let broker = Arc::new(Recording::default());
         let shadow = Arc::new(Shadow::default());
         let publisher = Publisher::with_broker(broker.clone()).with_shadow(Some(shadow.clone()));
-        let state = base64::engine::general_purpose::STANDARD.encode("{}");
-        let run = crate::shadow::DryRun::parse(&state, None, true).unwrap();
+        let run = crate::shadow::DryRun::current(true);
         run.scope(publisher.publish("v1-audits", &serde_json::json!({ "event": "user.update" }))).await.unwrap();
         assert_eq!(
             run.effects()["queues"],

@@ -25,25 +25,55 @@
 //! # Dry runs of writes
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
-//! ([`crate::platform::Labels::dry_run`]) and the request says what the write PHP already
-//! made started from ([`DryRun`]). Then the action runs as a dry run and nothing is written:
+//! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. Then
+//! the action runs as a dry run ([`DryRun`]) and nothing is written:
 //!
 //! * the project database is an [`Overlay`](utopia_database::adapter::overlay::Overlay) over
-//!   the read-only one, seeded with the documents as they were before PHP's write (or absent,
-//!   for those it created): writes go to its buffer and later reads see them;
-//! * `ID::unique()` hands out the ids PHP generated, in order;
-//! * the cache answers every load with a miss (PHP has purged and may have refilled what the
-//!   request reads) and records purges instead of refusing them;
+//!   the read-only one: writes go to its buffer and later reads see them;
+//! * the cache is the dry run's own, empty at first ([`Scratch`]): what PHP cached is not
+//!   read, and every save and purge is recorded and stays in the dry run;
 //! * queue jobs and realtime and MQTT publishes are recorded instead of refused;
 //! * the shutdown work that publishes (deletes, events, audits, usage) runs before the
 //!   response and is recorded; the rest of it (onboarding, the abuse reset, the session limit,
 //!   an edition's shutdown hooks) is skipped and named in the effects.
+//!
+//! With `X-Appwrite-Shadow-Effects: 1` the answer is a 200 holding
+//! `{"mode", "status", "body", "effects": {"database", "cache": {"purged", "saved"}, "queues",
+//! "pubsub", "skipped"}}`; without it, the response alone.
+//!
+//! ## The two modes
+//!
+//! **Current state** ([`Mode::Current`]): the request is the write as the client sent it, with
+//! the shadow header. The dry run starts from the databases as they are, so it has to be sent
+//! before PHP makes the write (a test client's tee does). The ids, secrets and times it
+//! generates are its own.
+//!
+//! **Replay** ([`Mode::Replay`]): the write is sent after PHP made it, with what it started
+//! from. The state does not fit in headers, so the request is wrapped: its content type is
+//! [`REPLAY_CONTENT_TYPE`] (`application/vnd.appwrite.shadow+json`) and its body is
+//!
+//! ```json
+//! {
+//!   "state": {"<collection>": {"<id>": <the document as the adapter stores it> | null}},
+//!   "ids": ["<the ids PHP's ID::unique() generated, in order>"],
+//!   "contentType": "<the content type of the write>",
+//!   "body": "<the body of the write, as text>"
+//! }
+//! ```
+//!
+//! `state` holds the documents PHP's write changed as they were before it, `null` for those it
+//! created; the overlay reads them instead of the rows. `ids` (optional) are handed out by
+//! `ID::unique()` first. `contentType` and `body` (both optional; `bodyBase64` for a body that
+//! is not text) are put back as the request's own before the route sees it, so a route's body
+//! never shares a namespace with the dry run's. A body under that content type that does not
+//! parse is a 400, and nothing runs.
 //!
 //! The guards above stay armed under all of it. The dry run is a task-local ([`dry_run`]): a
 //! write made outside the request's future, or through a handle the dry run does not cover (the
 //! platform database), still meets the read-only adapter, [`WriteGuard`] and the refusing
 //! publisher, and is counted.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -131,32 +161,51 @@ pub fn serves(method: &str) -> bool {
     method == "GET" || method == "HEAD"
 }
 
-/// Marks a request PHP copied to the shadow process.
+/// Marks a write sent to the shadow process to be run as a dry run.
 pub const HEADER: &str = "x-appwrite-shadow";
-/// The documents PHP's write changed, as they were before it: base64 of the JSON
-/// `{"<collection>": {"<id>": <the document as the adapter stores it, or null when PHP created it>}}`.
-pub const STATE_HEADER: &str = "x-appwrite-shadow-state";
-/// The ids PHP's `ID::unique()` generated for the request, in order: a JSON list.
-pub const IDS_HEADER: &str = "x-appwrite-shadow-ids";
-/// `1`: answer with `{"status", "body", "effects"}` instead of the response alone.
+/// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
+/// The content type of a replayed write: the write wrapped with the state it started from
+/// (the [module docs](self)).
+pub const REPLAY_CONTENT_TYPE: &str = "application/vnd.appwrite.shadow+json";
 
 /// Whether a shadow process may run `request` as a dry run, as far as the request says: a
-/// write PHP copied, carrying the state it started from. The route decides the rest.
+/// write marked for it. The route decides the rest.
 pub fn may_dry_run(request: &Request) -> bool {
-    matches!(request.method(), "POST" | "PUT" | "PATCH" | "DELETE")
-        && request.header(HEADER) == Some("1")
-        && request.header(STATE_HEADER).is_some()
+    matches!(request.method(), "POST" | "PUT" | "PATCH" | "DELETE") && request.header(HEADER) == Some("1")
+}
+
+/// What a dry run starts from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// The databases as they are: the write has not been made.
+    #[default]
+    Current,
+    /// The documents the request carries, as they were before the write PHP already made.
+    Replay,
+}
+
+impl Mode {
+    /// `current` or `replay`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Current => "current",
+            Mode::Replay => "replay",
+        }
+    }
 }
 
 /// The dry run of one write request: what it reads instead of the stored documents, and what
-/// it would have written, purged and published.
+/// it would have written, cached, purged and published.
 #[derive(Debug, Default)]
 pub struct DryRun {
+    mode: Mode,
     buffer: Arc<Buffer>,
+    cache: Scratch,
     ids: Vec<String>,
     wants_effects: bool,
     purged: Mutex<Vec<String>>,
+    saved: Mutex<Vec<String>>,
     queued: Mutex<Vec<(String, serde_json::Value)>>,
     published: Mutex<Vec<(String, serde_json::Value)>>,
     skipped: Mutex<Vec<&'static str>>,
@@ -175,29 +224,47 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A cache key and the hash field under it, as the effects name them.
+fn entry(key: &str, hash: &str) -> String {
+    if hash.is_empty() { key.to_owned() } else { format!("{key} {hash}") }
+}
+
 impl DryRun {
-    /// The dry run `request` describes ([`STATE_HEADER`], [`IDS_HEADER`], [`EFFECTS_HEADER`]);
-    /// `Err` says what is wrong with a header.
-    pub fn of(request: &Request) -> Result<Arc<DryRun>, String> {
-        Self::parse(
-            request.header_or_empty(STATE_HEADER),
-            request.header(IDS_HEADER),
-            request.header(EFFECTS_HEADER) == Some("1"),
-        )
+    /// The dry run `request` asks for. A request of [`REPLAY_CONTENT_TYPE`] is a replay: its
+    /// state seeds the dry run, and the write it wraps becomes the request's own content.
+    /// Any other request runs from the current state. `Err` says what is wrong with a
+    /// replay's body.
+    pub fn of(request: &mut Request) -> Result<Arc<DryRun>, String> {
+        let wants_effects = request.header(EFFECTS_HEADER) == Some("1");
+        let content_type = request.header_or_empty("content-type");
+        let content_type = content_type.split(';').next().unwrap_or_default().trim();
+        if !content_type.eq_ignore_ascii_case(REPLAY_CONTENT_TYPE) {
+            return Ok(Self::current(wants_effects));
+        }
+        let (run, content_type, body) = Self::replay(request.body(), wants_effects)?;
+        request.set_content(content_type.as_deref(), body);
+        Ok(run)
     }
 
-    /// [`DryRun::of`], from the headers' values.
-    pub fn parse(state: &str, ids: Option<&str>, wants_effects: bool) -> Result<Arc<DryRun>, String> {
+    /// A dry run from the current state.
+    pub fn current(wants_effects: bool) -> Arc<DryRun> {
+        Arc::new(DryRun { wants_effects, ..DryRun::default() })
+    }
+
+    /// A replay, from the body that wraps it (the [module docs](self)): the dry run, and the
+    /// content type and body of the write itself.
+    pub fn replay(wrapped: &[u8], wants_effects: bool) -> Result<(Arc<DryRun>, Option<String>, bytes::Bytes), String> {
         use base64::Engine;
-        let state = base64::engine::general_purpose::STANDARD
-            .decode(state.trim())
-            .map_err(|e| format!("{STATE_HEADER} is not base64: {e}"))?;
-        let state: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_slice(&state).map_err(|e| format!("{STATE_HEADER} is not a JSON object: {e}"))?;
+        let mut wrapped: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(wrapped).map_err(|e| format!("The replay is not a JSON object: {e}"))?;
+        let state = match wrapped.remove("state") {
+            Some(serde_json::Value::Object(state)) => state,
+            _ => return Err("The replay's state is not an object".to_owned()),
+        };
         let buffer = Buffer::new();
         for (collection, documents) in &state {
             let documents =
-                documents.as_object().ok_or_else(|| format!("{STATE_HEADER}: {collection} is not an object"))?;
+                documents.as_object().ok_or_else(|| format!("The replay's state: {collection} is not an object"))?;
             for (id, document) in documents {
                 let document = match document {
                     serde_json::Value::Null => None,
@@ -206,28 +273,50 @@ impl DryRun {
                             utopia_database::Value::Array(attributes) => {
                                 Some(Document::from_array_unchecked(attributes))
                             }
-                            _ => return Err(format!("{STATE_HEADER}: {collection}/{id} is not a document")),
+                            _ => return Err(format!("The replay's state: {collection}/{id} is not a document")),
                         }
                     }
-                    _ => return Err(format!("{STATE_HEADER}: {collection}/{id} is neither a document nor null")),
+                    _ => return Err(format!("The replay's state: {collection}/{id} is neither a document nor null")),
                 };
                 if document.as_ref().is_some_and(|d| d.id() != id) {
-                    return Err(format!("{STATE_HEADER}: {collection}/{id} holds another document's $id"));
+                    return Err(format!("The replay's state: {collection}/{id} holds another document's $id"));
                 }
                 buffer.seed(collection, id, document);
             }
         }
-        let ids = match ids {
-            None => Vec::new(),
-            Some(ids) => serde_json::from_str(ids).map_err(|e| format!("{IDS_HEADER} is not a JSON list: {e}"))?,
+        let ids = match wrapped.remove("ids") {
+            None | Some(serde_json::Value::Null) => Vec::new(),
+            Some(ids) => serde_json::from_value(ids).map_err(|e| format!("The replay's ids are not a list: {e}"))?,
         };
-        Ok(Arc::new(DryRun { buffer, ids, wants_effects, ..DryRun::default() }))
+        let content_type = match wrapped.remove("contentType") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(serde_json::Value::String(content_type)) => Some(content_type),
+            Some(_) => return Err("The replay's contentType is not a string".to_owned()),
+        };
+        let body = match (wrapped.remove("body"), wrapped.remove("bodyBase64")) {
+            (None | Some(serde_json::Value::Null), None | Some(serde_json::Value::Null)) => bytes::Bytes::new(),
+            (Some(serde_json::Value::String(body)), None | Some(serde_json::Value::Null)) => bytes::Bytes::from(body),
+            (None | Some(serde_json::Value::Null), Some(serde_json::Value::String(encoded))) => {
+                base64::engine::general_purpose::STANDARD
+                    .decode(encoded.trim())
+                    .map(bytes::Bytes::from)
+                    .map_err(|e| format!("The replay's bodyBase64 is not base64: {e}"))?
+            }
+            _ => return Err("The replay's body is not a string, or comes with a bodyBase64".to_owned()),
+        };
+        let run = DryRun { mode: Mode::Replay, buffer, ids, wants_effects, ..DryRun::default() };
+        Ok((Arc::new(run), content_type, body))
     }
 
     /// Runs `future` as this dry run: [`dry_run`] answers it there, and `ID::unique()` hands
-    /// out PHP's ids first.
+    /// out a replay's ids first.
     pub async fn scope<F: Future>(self: &Arc<Self>, future: F) -> F::Output {
         DRY_RUN.scope(self.clone(), utopia_database::id::scripted(self.ids.clone(), future)).await
+    }
+
+    /// What the dry run started from.
+    pub fn mode(&self) -> Mode {
+        self.mode
     }
 
     /// What the project database's overlays write to.
@@ -243,7 +332,13 @@ impl DryRun {
     /// Records a cache purge: the key as the cache's adapter is given it (namespace included),
     /// then the hash field when one alone is purged.
     pub fn purged(&self, key: &str, hash: &str) {
-        locked(&self.purged).push(if hash.is_empty() { key.to_owned() } else { format!("{key} {hash}") });
+        locked(&self.purged).push(entry(key, hash));
+    }
+
+    /// Records a cache save: the key as the cache's adapter is given it, then the hash field.
+    /// The value is not kept.
+    pub fn saved(&self, key: &str, hash: &str) {
+        locked(&self.saved).push(entry(key, hash));
     }
 
     /// Records a queue job.
@@ -264,8 +359,9 @@ impl DryRun {
     }
 
     /// What the request would have done: `database` (the document writes, in order, each
-    /// document as the adapter would store it), `cache` (the purged keys), `queues` (the jobs),
-    /// `pubsub` (the realtime and MQTT publishes) and `skipped`.
+    /// document as the adapter would store it), `cache` (the keys `purged` and `saved`, in
+    /// order, without the values), `queues` (the jobs), `pubsub` (the realtime and MQTT
+    /// publishes) and `skipped`.
     pub fn effects(&self) -> serde_json::Value {
         let database: Vec<serde_json::Value> = self
             .buffer
@@ -288,11 +384,142 @@ impl DryRun {
         };
         serde_json::json!({
             "database": database,
-            "cache": *locked(&self.purged),
+            "cache": { "purged": *locked(&self.purged), "saved": *locked(&self.saved) },
             "queues": pairs(&self.queued, "queue", "payload"),
             "pubsub": pairs(&self.published, "channel", "message"),
             "skipped": *locked(&self.skipped),
         })
+    }
+}
+
+/// The cache of one dry run: empty at first, in memory, gone with the dry run. It keeps the
+/// fields of a key apart and one version per key, replaced by every write and dropped by every
+/// purge, as the Redis adapters do, so the database's versioned document cache works over it
+/// as it does live.
+#[derive(Debug, Default)]
+pub struct Scratch {
+    keys: Mutex<HashMap<String, Held>>,
+    versions: AtomicU64,
+}
+
+/// One key of a [`Scratch`]: its version, once one was asked for or written, and its fields
+/// with the time each was saved.
+#[derive(Debug, Default)]
+struct Held {
+    version: Option<String>,
+    fields: HashMap<String, (i64, CacheValue)>,
+}
+
+impl Scratch {
+    fn fresh(&self) -> String {
+        format!("dry-run-{}", self.versions.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut HashMap<String, Held>) -> T) -> T {
+        f(&mut locked(&self.keys))
+    }
+
+    fn version_of(&self, key: &str) -> String {
+        let fresh = self.fresh();
+        self.with(|keys| keys.entry(key.to_owned()).or_default().version.get_or_insert(fresh).clone())
+    }
+
+    fn put(&self, key: &str, data: &CacheValue, hash: &str) -> String {
+        let version = self.fresh();
+        self.with(|keys| {
+            let held = keys.entry(key.to_owned()).or_default();
+            held.fields.insert(hash.to_owned(), (Self::now(), data.clone()));
+            held.version = Some(version.clone());
+        });
+        version
+    }
+}
+
+impl utopia_cache::Adapter for Scratch {
+    async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
+        let now = Self::now();
+        Ok(self.with(|keys| {
+            let (time, data) = keys.get(key)?.fields.get(hash)?;
+            time.checked_add(ttl).is_none_or(|expiry| expiry > now).then(|| data.clone())
+        }))
+    }
+
+    async fn save(&self, key: &str, data: &CacheValue, hash: &str, _ttl: i64) -> utopia_cache::Result<bool> {
+        if key.is_empty() {
+            return Ok(false);
+        }
+        self.put(key, data, hash);
+        Ok(true)
+    }
+
+    async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let now = Self::now();
+        Ok(self.with(|keys| {
+            keys.get_mut(key).and_then(|held| held.fields.get_mut(hash)).map(|field| field.0 = now).is_some()
+        }))
+    }
+
+    async fn list(&self, _key: &str) -> utopia_cache::Result<Vec<String>> {
+        Ok(Vec::new())
+    }
+
+    async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        Ok(self.with(|keys| {
+            if hash.is_empty() {
+                return keys.remove(key).is_some_and(|held| !held.fields.is_empty());
+            }
+            let Some(held) = keys.get_mut(key) else { return false };
+            held.version = None;
+            held.fields.remove(hash).is_some()
+        }))
+    }
+
+    async fn flush(&self) -> utopia_cache::Result<bool> {
+        self.with(HashMap::clear);
+        Ok(true)
+    }
+
+    async fn ping(&self) -> utopia_cache::Result<bool> {
+        Ok(true)
+    }
+
+    async fn size(&self) -> utopia_cache::Result<i64> {
+        Ok(self.with(|keys| keys.len() as i64))
+    }
+
+    fn name(&self, _key: Option<&str>) -> &str {
+        "dry-run"
+    }
+
+    fn supports_versioning(&self) -> bool {
+        true
+    }
+
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        Ok(self.version_of(key))
+    }
+
+    async fn load_versioned(&self, key: &str) -> utopia_cache::Result<Snapshot> {
+        let version = self.version_of(key);
+        let value = self.load(key, i64::MAX, "").await?;
+        Ok(Snapshot { version, value })
+    }
+
+    async fn compare_and_swap(
+        &self,
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        if self.version_of(key) != version {
+            return Ok(None);
+        }
+        Ok(Some(self.put(key, data, hash)))
     }
 }
 
@@ -381,12 +608,13 @@ impl Write for WriteGuard {
 }
 
 /// A cache that only loads: saves, touches, purges and flushes are refused
-/// (counted, and answered as not done). In a dry run ([`dry_run`]) every load is a miss, since
-/// PHP has purged what the request writes and may have filled it again, and a purge is
-/// recorded instead of refused. It keeps no versions: taking a
+/// (counted, and answered as not done). It keeps no versions: taking a
 /// version writes one when the key has none (`LUA_VERSION`), so
 /// `utopia-database` does not use its versioned document cache over it and
 /// reads the database instead.
+///
+/// In a dry run ([`dry_run`]) the cache under it is not used at all: every call goes to the dry
+/// run's own cache ([`Scratch`]), and the saves and purges are recorded.
 pub struct ReadOnlyCache {
     inner: Arc<dyn DynAdapter>,
     shadow: Arc<Shadow>,
@@ -397,54 +625,53 @@ impl ReadOnlyCache {
         Self { inner, shadow }
     }
 
-    fn refuse<T>(&self, what: &'static str, answer: T) -> std::future::Ready<utopia_cache::Result<T>> {
+    fn refuse<T>(&self, what: &'static str, answer: T) -> utopia_cache::Result<T> {
         self.shadow.block(Blocked::Cache, what);
-        std::future::ready(Ok(answer))
-    }
-
-    /// A cache-aside fill: not written, and not a refusal.
-    fn skip<T>(answer: T) -> std::future::Ready<utopia_cache::Result<T>> {
-        std::future::ready(Ok(answer))
+        Ok(answer)
     }
 }
 
 impl utopia_cache::Adapter for ReadOnlyCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
-        if dry_run().is_some() {
-            return Ok(None);
+        match dry_run() {
+            Some(run) => run.cache.load(key, ttl, hash).await,
+            None => self.inner.dyn_load(key, ttl, hash).await,
         }
-        self.inner.dyn_load(key, ttl, hash).await
     }
 
-    fn save(
-        &self,
-        _: &str,
-        _: &CacheValue,
-        _: &str,
-        _: i64,
-    ) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        Self::skip(false)
+    /// A cache-aside fill: not written, and not a refusal.
+    async fn save(&self, key: &str, data: &CacheValue, hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
+        let Some(run) = dry_run() else { return Ok(false) };
+        let saved = run.cache.save(key, data, hash, ttl).await?;
+        if saved {
+            run.saved(key, hash);
+        }
+        Ok(saved)
     }
 
-    fn touch(&self, _: &str, _: &str) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        self.refuse("touch", false)
+    async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        match dry_run() {
+            Some(run) => run.cache.touch(key, hash).await,
+            None => self.refuse("touch", false),
+        }
     }
 
     async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
-        self.inner.dyn_list(key).await
-    }
-
-    fn purge(&self, key: &str, hash: &str) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
         match dry_run() {
-            Some(run) => {
-                run.purged(key, hash);
-                std::future::ready(Ok(true))
-            }
-            None => self.refuse("purge", false),
+            Some(run) => run.cache.list(key).await,
+            None => self.inner.dyn_list(key).await,
         }
     }
 
-    fn flush(&self) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
+    /// In a dry run a purge is done whatever the dry run's cache held: PHP's entry would go.
+    async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let Some(run) = dry_run() else { return self.refuse("purge", false) };
+        run.purged(key, hash);
+        run.cache.purge(key, hash).await?;
+        Ok(true)
+    }
+
+    async fn flush(&self) -> utopia_cache::Result<bool> {
         self.refuse("flush", false)
     }
 
@@ -461,73 +688,93 @@ impl utopia_cache::Adapter for ReadOnlyCache {
     }
 
     fn batchable(&self) -> bool {
-        self.inner.dyn_batchable()
+        dry_run().is_none() && self.inner.dyn_batchable()
     }
 
     async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<Fields> {
-        if dry_run().is_some() {
-            return Ok(Fields::default());
+        match dry_run() {
+            Some(run) => run.cache.load_many(key, fields, ttl).await,
+            None => self.inner.dyn_load_many(key, fields, ttl).await,
         }
-        self.inner.dyn_load_many(key, fields, ttl).await
     }
 
-    fn save_many(&self, _: &str, _: &Fields, _: i64) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        Self::skip(false)
+    async fn save_many(&self, key: &str, data: &Fields, ttl: i64) -> utopia_cache::Result<bool> {
+        let Some(run) = dry_run() else { return Ok(false) };
+        let saved = run.cache.save_many(key, data, ttl).await?;
+        if saved {
+            for (field, _) in data.iter() {
+                run.saved(key, field);
+            }
+        }
+        Ok(saved)
     }
 
-    /// Not in a dry run: a write behind the versioned cache's fence registers itself there
-    /// first (a cache write), which a dry run cannot do. Its writes purge without the fence.
+    /// A dry run's own cache keeps versions; the one under this does, but is not given any.
     fn supports_versioning(&self) -> bool {
-        dry_run().is_none() && self.inner.dyn_supports_versioning()
+        dry_run().is_some() || self.inner.dyn_supports_versioning()
     }
 
-    fn version(&self, _: &str) -> impl Future<Output = utopia_cache::Result<String>> + Send {
-        Self::skip(String::new())
+    async fn version(&self, key: &str) -> utopia_cache::Result<String> {
+        match dry_run() {
+            Some(run) => run.cache.version(key).await,
+            None => Ok(String::new()),
+        }
     }
 
     async fn load_versioned(&self, key: &str) -> utopia_cache::Result<Snapshot> {
-        let snapshot = if dry_run().is_some() { None } else { self.inner.dyn_peek_versioned(key).await? };
-        snapshot.ok_or_else(|| utopia_cache::Error::Unavailable {
+        if let Some(run) = dry_run() {
+            return run.cache.load_versioned(key).await;
+        }
+        self.inner.dyn_peek_versioned(key).await?.ok_or_else(|| utopia_cache::Error::Unavailable {
             message: "Shadow mode creates no cache versions".to_owned(),
             previous: None,
         })
     }
 
-    fn compare_and_swap(
+    async fn compare_and_swap(
         &self,
-        _: &str,
-        _: &CacheValue,
-        _: &str,
-        _: &str,
-    ) -> impl Future<Output = utopia_cache::Result<Option<String>>> + Send {
-        Self::skip(None)
+        key: &str,
+        data: &CacheValue,
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        let Some(run) = dry_run() else { return Ok(None) };
+        let swapped = run.cache.compare_and_swap(key, data, hash, version).await?;
+        if swapped.is_some() {
+            run.saved(key, hash);
+        }
+        Ok(swapped)
     }
 
     async fn load_bytes(&self, key: &str, hash: &str) -> utopia_cache::Result<Option<Vec<u8>>> {
-        if dry_run().is_some() {
-            return Ok(None);
+        match dry_run() {
+            Some(run) => run.cache.load_bytes(key, hash).await,
+            None => self.inner.dyn_load_bytes(key, hash).await,
         }
-        self.inner.dyn_load_bytes(key, hash).await
     }
 
-    fn save_bytes(
-        &self,
-        _: &str,
-        _: &[u8],
-        _: &str,
-        _: i64,
-    ) -> impl Future<Output = utopia_cache::Result<bool>> + Send {
-        Self::skip(false)
+    async fn save_bytes(&self, key: &str, bytes: &[u8], hash: &str, ttl: i64) -> utopia_cache::Result<bool> {
+        let Some(run) = dry_run() else { return Ok(false) };
+        let saved = run.cache.save_bytes(key, bytes, hash, ttl).await?;
+        if saved {
+            run.saved(key, hash);
+        }
+        Ok(saved)
     }
 
-    fn compare_and_swap_bytes(
+    async fn compare_and_swap_bytes(
         &self,
-        _: &str,
-        _: &[u8],
-        _: &str,
-        _: &str,
-    ) -> impl Future<Output = utopia_cache::Result<Option<String>>> + Send {
-        Self::skip(None)
+        key: &str,
+        bytes: &[u8],
+        hash: &str,
+        version: &str,
+    ) -> utopia_cache::Result<Option<String>> {
+        let Some(run) = dry_run() else { return Ok(None) };
+        let swapped = run.cache.compare_and_swap_bytes(key, bytes, hash, version).await?;
+        if swapped.is_some() {
+            run.saved(key, hash);
+        }
+        Ok(swapped)
     }
 
     fn set_telemetry(&self, telemetry: Arc<dyn Telemetry>) {
@@ -583,53 +830,128 @@ mod tests {
         assert_eq!(backing.load("other", 60, "").await.unwrap(), None);
         assert_eq!(shadow.blocked(Blocked::Cache), 1);
     }
-    fn state(json: &serde_json::Value) -> String {
-        use base64::Engine;
-        base64::engine::general_purpose::STANDARD.encode(json.to_string())
+
+    #[test]
+    fn a_marked_write_may_be_a_dry_run_and_nothing_else() {
+        let request = |method: &str, headers: &[(&str, &str)]| {
+            Request::new(method, "/v1/users/u1/name", headers.iter().copied(), bytes::Bytes::new())
+        };
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            assert!(may_dry_run(&request(method, &[(HEADER, "1")])), "{method}");
+            assert!(!may_dry_run(&request(method, &[])), "{method}");
+            assert!(!may_dry_run(&request(method, &[(HEADER, "0")])), "{method}");
+            assert!(!may_dry_run(&request(method, &[(EFFECTS_HEADER, "1")])), "{method}");
+        }
+        assert!(!may_dry_run(&request("OPTIONS", &[(HEADER, "1")])));
+    }
+
+    fn wrapped(json: &serde_json::Value) -> Request {
+        let headers = [("content-type", "application/vnd.appwrite.shadow+json; charset=utf-8"), (EFFECTS_HEADER, "1")];
+        Request::new("PATCH", "/v1/users/u1/name", headers, bytes::Bytes::from(json.to_string()))
     }
 
     #[test]
-    fn a_dry_run_reads_its_state_and_refuses_one_that_is_not_documents() {
-        let run = DryRun::parse(
-            &state(&serde_json::json!({ "users": { "u1": { "$id": "u1", "name": "Ada" }, "u2": null } })),
-            Some(r#"["a", "b"]"#),
-            true,
-        )
-        .unwrap();
+    fn a_request_without_state_runs_from_the_current_state() {
+        let body = bytes::Bytes::from_static(br#"{"name":"Bob","state":{"users":1}}"#);
+        let mut request = Request::new("PATCH", "/v1/users/u1/name", [("content-type", "application/json")], body);
+        let run = DryRun::of(&mut request).unwrap();
+        assert_eq!(run.mode(), Mode::Current);
+        assert!(!run.wants_effects());
+        assert!(run.ids.is_empty());
+        // The body is the route's own, whatever its keys are called.
+        assert_eq!(request.param("name"), Some(&serde_json::json!("Bob")));
+        assert_eq!(request.param("state"), Some(&serde_json::json!({ "users": 1 })));
+    }
+
+    #[test]
+    fn a_replay_seeds_its_state_and_unwraps_the_write() {
+        let mut request = wrapped(&serde_json::json!({
+            "state": { "users": { "u1": { "$id": "u1", "name": "Ada" }, "u2": null } },
+            "ids": ["a", "b"],
+            "contentType": "application/json",
+            "body": r#"{"name":"Bob","state":"mine"}"#,
+        }));
+        let run = DryRun::of(&mut request).unwrap();
+        assert_eq!(run.mode(), Mode::Replay);
         assert!(run.wants_effects());
         assert_eq!(run.ids, ["a", "b"]);
         assert_eq!(run.effects()["database"], serde_json::json!([]), "the state is not a write");
+        assert_eq!(request.header("content-type"), Some("application/json"));
+        assert_eq!(request.param("name"), Some(&serde_json::json!("Bob")));
+        assert_eq!(request.param("state"), Some(&serde_json::json!("mine")), "the route's own key");
+        assert_eq!(request.param("ids"), None);
 
-        for bad in [
-            "not base64!".to_owned(),
-            state(&serde_json::json!([])),
-            state(&serde_json::json!({ "users": [] })),
-            state(&serde_json::json!({ "users": { "u1": "Ada" } })),
-            state(&serde_json::json!({ "users": { "u1": {} } })),
-            state(&serde_json::json!({ "users": { "u1": { "$id": "u2" } } })),
-        ] {
-            assert!(DryRun::parse(&bad, None, false).is_err(), "{bad}");
-        }
-        assert!(DryRun::parse(&state(&serde_json::json!({})), Some("{}"), false).is_err());
+        // A form body, and one that is not text.
+        let mut request = wrapped(&serde_json::json!({
+            "state": {},
+            "contentType": "application/x-www-form-urlencoded",
+            "body": "name=Bob",
+        }));
+        DryRun::of(&mut request).unwrap();
+        assert_eq!(request.param("name"), Some(&serde_json::json!("Bob")));
+        let mut request = wrapped(&serde_json::json!({ "state": {}, "bodyBase64": "AAE=" }));
+        DryRun::of(&mut request).unwrap();
+        assert_eq!(request.body().as_ref(), [0, 1]);
+        assert_eq!(request.header("content-type"), None);
+        // A write without a body.
+        let mut request = wrapped(&serde_json::json!({ "state": {} }));
+        DryRun::of(&mut request).unwrap();
+        assert!(request.body().is_empty());
     }
 
-    /// Inside a dry run the cache misses and records purges; outside it, and in a task the dry
-    /// run spawned, a purge is refused and counted as before.
+    #[test]
+    fn a_replay_that_does_not_parse_is_refused() {
+        for bad in [
+            serde_json::json!([]),
+            serde_json::json!({}),
+            serde_json::json!({ "state": [] }),
+            serde_json::json!({ "state": { "users": [] } }),
+            serde_json::json!({ "state": { "users": { "u1": "Ada" } } }),
+            serde_json::json!({ "state": { "users": { "u1": {} } } }),
+            serde_json::json!({ "state": { "users": { "u1": { "$id": "u2" } } } }),
+            serde_json::json!({ "state": {}, "ids": {} }),
+            serde_json::json!({ "state": {}, "contentType": 1 }),
+            serde_json::json!({ "state": {}, "body": {} }),
+            serde_json::json!({ "state": {}, "body": "a", "bodyBase64": "AAE=" }),
+            serde_json::json!({ "state": {}, "bodyBase64": "not base64!" }),
+        ] {
+            let mut request = wrapped(&bad);
+            assert!(DryRun::of(&mut request).is_err(), "{bad}");
+            assert_eq!(request.body().as_ref(), bad.to_string().as_bytes(), "a refused replay was unwrapped");
+        }
+        let mut request = wrapped(&serde_json::json!({ "state": {} }));
+        request.set_content(Some(REPLAY_CONTENT_TYPE), bytes::Bytes::from_static(b"not json"));
+        assert!(DryRun::of(&mut request).is_err());
+    }
+
+    /// Inside a dry run the cache is the dry run's own: what PHP cached is not read, saves and
+    /// purges are recorded and stay there; outside it, and in a task the dry run spawned, a
+    /// purge is refused and counted as before.
     #[utopia_async::test]
-    async fn a_dry_run_s_cache_misses_and_records_purges_and_a_task_outside_it_is_refused() {
+    async fn a_dry_run_has_its_own_cache_and_a_task_outside_it_is_refused() {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
         Cache::from_dyn(backing.clone()).save("k", &CacheValue::from("v"), "", 0).await.unwrap();
         let shadow = Arc::new(Shadow::default());
         let cache = Arc::new(Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone()))));
-        let run = DryRun::parse(&state(&serde_json::json!({})), None, true).unwrap();
+        let run = DryRun::current(true);
 
         let spawned = run
             .scope(async {
                 assert_eq!(cache.load("k", 60, "").await.unwrap(), None, "a dry run read PHP's cache");
-                assert!(!cache.supports_versioning());
+                assert!(cache.supports_versioning());
                 assert!(cache.purge("k", "").await.unwrap());
                 assert!(cache.purge("k", "field").await.unwrap());
-                assert!(!cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
+                // A save is read back, field by field, and a lease taken before a purge is void.
+                assert!(cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
+                assert!(cache.save("k", &CacheValue::from("x"), "field", 0).await.unwrap());
+                assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("w")));
+                assert_eq!(cache.load("k", 60, "field").await.unwrap(), Some(CacheValue::from("x")));
+                let lease = cache.lease("other").await.unwrap();
+                assert!(!lease.is_empty());
+                assert!(cache.purge("other", "").await.unwrap());
+                assert!(!cache.save_with_lease("other", &CacheValue::from("stale"), "", &lease).await.unwrap());
+                let lease = cache.lease("other").await.unwrap();
+                assert!(cache.save_with_lease("other", &CacheValue::from("fresh"), "f", &lease).await.unwrap());
                 let cache = cache.clone();
                 // A task the dry run spawns is not part of it, even awaited inside it.
                 utopia_async::spawn(async move { cache.purge("spawned", "").await }).await
@@ -637,11 +959,18 @@ mod tests {
             .await;
         assert!(!spawned.unwrap().unwrap(), "a task outside the dry run purged");
         assert_eq!(shadow.blocked(Blocked::Cache), 1);
-        assert_eq!(run.effects()["cache"], serde_json::json!(["k", "k field"]));
+        let effects = run.effects();
+        assert_eq!(effects["cache"]["purged"], serde_json::json!(["k", "k field", "other"]));
+        assert_eq!(effects["cache"]["saved"], serde_json::json!(["k", "k field", "other f"]));
+        assert!(!effects.to_string().contains("fresh"), "the effects carry a cached value");
 
         assert!(!cache.purge("k", "").await.unwrap());
         assert_eq!(shadow.blocked(Blocked::Cache), 2);
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")), "the entry was purged");
-        assert_eq!(run.effects()["cache"], serde_json::json!(["k", "k field"]));
+        assert_eq!(cache.load("other", 60, "f").await.unwrap(), None, "a dry run's save reached the cache");
+        assert_eq!(run.effects()["cache"], effects["cache"]);
+        // Another dry run starts empty.
+        let other = DryRun::current(false);
+        assert_eq!(other.scope(cache.load("k", 60, "")).await.unwrap(), None);
     }
 }
