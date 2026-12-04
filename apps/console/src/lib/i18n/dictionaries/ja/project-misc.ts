@@ -4883,6 +4883,15 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'No pushes with a message ID in this range':
     'この期間にメッセージ ID 付きのプッシュはありません',
   '{count} delivered': '{count} 件配信',
+  Newest: '新しい順',
+  'Most opened': '開封数順',
+  'Sort messages': 'メッセージの並べ替え',
+  'Filter messages...': 'メッセージを絞り込み...',
+  'No messages match this filter':
+    'このフィルターに一致するメッセージはありません',
+  '1 message': '1 件のメッセージ',
+  '{count} messages': '{count} 件のメッセージ',
+  'Messages with pushes in this range': 'この期間にプッシュがあったメッセージ',
   'View message': 'メッセージを表示',
   Views: '表示',
   'Last seen': '最終確認',

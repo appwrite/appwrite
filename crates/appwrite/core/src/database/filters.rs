@@ -322,6 +322,10 @@ impl Filter for Sub {
         Ok(Value::Null)
     }
 
+    fn populates(&self) -> bool {
+        true
+    }
+
     async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),

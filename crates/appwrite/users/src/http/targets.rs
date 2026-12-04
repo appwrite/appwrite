@@ -47,7 +47,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
     let target_id = base::id_or_unique(target_id);
     let provider = provider(context, &provider_id).await?;
     validate_identifier(&provider_type, &identifier)?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let db = context.db()?;
     if !db.get_document("targets", &target_id, Vec::new(), false).await?.is_empty() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
@@ -81,7 +81,7 @@ pub async fn list(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let mut queries = context.queries(&collections::TARGETS)?;
     let include_total = context.optional_bool("total", true)?;
-    base::user_or_404(context, &user_id, &[]).await?;
+    base::user_or_404(context, &user_id).await?;
     queries.push(Query::equal("userId", [user_id.as_str()]));
     let db = context.db()?;
     base::resolve_cursor(&db, "targets", &mut queries, "Target").await?;
@@ -95,7 +95,7 @@ pub async fn list(context: &mut Context) -> Result<Response> {
 pub async fn get(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let target_id = context.required_str("targetId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[base::TARGETS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     if let Some(target) = user.targets.iter().find(|t| t.id == target_id) {
         return Ok(context.ok(&TargetModel { target }));
     }
@@ -120,7 +120,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
     let provider_id = context.optional_str("providerId", "", &uid())?.unwrap_or_default();
     let name = context.optional_str("name", "", &Text::new(128))?.unwrap_or_default();
 
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut target = owned_target(context, &user.id, &target_id).await?;
     let truthy = |s: &str| php::truthy(&Value::String(s.to_owned()));
     if truthy(&identifier) {
@@ -161,7 +161,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 pub async fn delete(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let target_id = context.required_str("targetId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let target = Target::from(&owned_target(context, &user.id, &target_id).await?);
     let db = context.db()?;
     db.delete_document("targets", &target.id).await?;
