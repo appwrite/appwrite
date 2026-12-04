@@ -176,6 +176,9 @@ fn openssl_keys() -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub development: bool,
+    /// The build's version: `_APP_VERSION`, which a Cloud image sets to its release tag, or
+    /// [`crate::VERSION`] when it is not set.
+    pub version: String,
     pub edition: String,
     pub locale: String,
     pub region: String,
@@ -364,6 +367,7 @@ impl Config {
         let cpus = cpus();
         Self {
             development: env_or("_APP_ENV", "production") == "development",
+            version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
             edition: env_or("_APP_EDITION", "self-hosted").into_owned(),
             locale: env_or("_APP_LOCALE", "en").into_owned(),
             region: env_or("_APP_REGION", "default").into_owned(),
