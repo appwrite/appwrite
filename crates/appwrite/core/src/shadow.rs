@@ -85,7 +85,8 @@
 //! run.
 //!
 //! A replay's rows are as PHP's MariaDB adapter stores them, which is how MariaDB and MySQL
-//! give them. One for a project whose pool is of another engine is answered with a 409 of type
+//! give them. One for a project whose pool is of another engine, or of none the process could
+//! name, is answered with a 409 of type
 //! `general_not_implemented` before its database is made
 //! ([`crate::database::Databases::with_engines`]), and `engine` is among the effects' `skipped`.
 //!

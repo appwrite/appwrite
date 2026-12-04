@@ -127,8 +127,9 @@ impl Databases {
 
     /// Names the engine of each pool. A replay ([`crate::shadow::Mode::Replay`]) carries rows
     /// as PHP's MariaDB adapter stores them, which is how MariaDB and MySQL give them and not
-    /// how Postgres does: one for a project on a pool of another engine is refused. A pool
-    /// that is not named here is not refused; a server names every pool it opens.
+    /// how Postgres does: one for a project on a pool of another engine, or of none named
+    /// here, is refused. SQLite is no server's engine: it is served so that the tests, whose
+    /// pools are SQLite, replay the rows MariaDB gave.
     pub fn with_engines(mut self, engines: HashMap<String, Engine>) -> Self {
         self.engines = engines;
         self
@@ -239,7 +240,7 @@ impl Databases {
         let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
         if let Some(run) = &run
             && run.mode() == crate::shadow::Mode::Replay
-            && self.engines.get(dsn.host()).is_some_and(|engine| !matches!(engine, Engine::MariaDb | Engine::MySql))
+            && !matches!(self.engines.get(dsn.host()), Some(Engine::MariaDb | Engine::MySql | Engine::Sqlite))
         {
             run.skipped("engine");
             return Err(Error::with_code(
@@ -324,8 +325,8 @@ mod tests {
     }
 
     /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
-    /// another engine gets none: a 409 before any database is made, with nothing run. A dry
-    /// run from the current state, and a pool whose engine is not named, are served.
+    /// another engine, or of an engine nobody named, gets none: a 409 before any database is
+    /// made, with nothing run. A dry run from the current state is served on any.
     #[utopia_async::test]
     async fn a_replay_is_refused_for_a_project_on_another_engine() {
         use crate::shadow::{DryRun, Shadow};
@@ -340,8 +341,8 @@ mod tests {
             databases().await.with_engines(engines).with_shadow(Some(Arc::new(Shadow::default())))
         };
 
-        for engine in [Engine::Postgres, Engine::Sqlite] {
-            let databases = on(Some(engine)).await;
+        for engine in [Some(Engine::Postgres), None] {
+            let databases = on(engine).await;
             let run = replay();
             let refused = run.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
             let Err(error) = refused else { panic!("a replay on {engine:?} was served") };
@@ -353,7 +354,7 @@ mod tests {
             let served = current.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
             assert!(served.is_ok(), "a dry run from the current state on {engine:?}");
         }
-        for engine in [Some(Engine::MariaDb), Some(Engine::MySql), None] {
+        for engine in [Some(Engine::MariaDb), Some(Engine::MySql), Some(Engine::Sqlite)] {
             let databases = on(engine).await;
             let served =
                 replay().scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
