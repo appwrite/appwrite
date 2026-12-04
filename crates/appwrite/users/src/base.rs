@@ -60,6 +60,8 @@ pub fn id_or_unique(id: String) -> String {
     if id == "unique()" { appwrite_core::database::unique_id() } else { id }
 }
 
+/// The `subQueryAuthenticators` filter.
+pub const AUTHENTICATORS: &str = "subQueryAuthenticators";
 /// The `subQueryTargets` filter: the user model's `targets`.
 pub const TARGETS: &str = "subQueryTargets";
 /// The `subQuerySessions` filter.
@@ -70,12 +72,21 @@ pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
     filters::USERS_SUBQUERIES.iter().filter(|f| !keep.contains(f)).map(|f| (*f).to_owned()).collect()
 }
 
-/// `getDocument('users', $userId)`, or `user_not_found`. The whole document,
-/// sub-queries included, as PHP reads it: a read skipping some would share
-/// PHP's cache entry without being allowed to fill it.
+/// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
+/// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
 pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
     let db = context.db()?;
     let user = documents::load_user(&db, id).await?;
+    user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
+}
+
+/// The user an action changes, running only the sub-queries in `keep`, or
+/// `user_not_found`. A hit serves PHP's whole entry; a miss reads less and
+/// fills nothing, and the change purges the entry anyway.
+pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
+    let skipped = skipped(keep);
+    let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 

@@ -47,7 +47,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
     let target_id = base::id_or_unique(target_id);
     let provider = provider(context, &provider_id).await?;
     validate_identifier(&provider_type, &identifier)?;
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let db = context.db()?;
     if !db.get_document("targets", &target_id, Vec::new(), false).await?.is_empty() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));
@@ -120,7 +120,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
     let provider_id = context.optional_str("providerId", "", &uid())?.unwrap_or_default();
     let name = context.optional_str("name", "", &Text::new(128))?.unwrap_or_default();
 
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut target = owned_target(context, &user.id, &target_id).await?;
     let truthy = |s: &str| php::truthy(&Value::String(s.to_owned()));
     if truthy(&identifier) {
@@ -161,7 +161,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 pub async fn delete(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let target_id = context.required_str("targetId", &uid())?;
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let target = Target::from(&owned_target(context, &user.id, &target_id).await?);
     let db = context.db()?;
     db.delete_document("targets", &target.id).await?;

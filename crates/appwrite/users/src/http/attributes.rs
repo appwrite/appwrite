@@ -25,7 +25,7 @@ async fn respond(context: &mut Context, user: &User) -> Result<Response> {
 
 /// `getDocument('users', $userId)` then `updateDocument` with one attribute.
 async fn update_one(context: &mut Context, user_id: &str, key: &str, value: DbValue) -> Result<Response> {
-    let user = base::user_or_404(context, user_id).await?;
+    let user = base::user_for_change(context, user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put(key, value);
     let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
@@ -36,7 +36,7 @@ async fn update_one(context: &mut Context, user_id: &str, key: &str, value: DbVa
 pub async fn status(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let status = php::truthy(&context.required("status", &Boolean::LOOSE)?);
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put("status", DbValue::Bool(status));
     let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
@@ -112,7 +112,7 @@ pub async fn password(context: &mut Context) -> Result<Response> {
     let password = context.required_str("password", &validator)?;
     drop(validator);
 
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
 
     if context.project.auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
@@ -234,7 +234,7 @@ async fn invalidate_sessions(context: &mut Context, user: &User) -> Result<()> {
 pub async fn email(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let email = context.required_str("email", &EmailValidator { allow_empty: true })?.to_lowercase();
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let db = context.db()?;
     if !email.is_empty() {
         if base::identity_email_taken(&db, &email, Some(user.sequence)).await? {
@@ -311,7 +311,7 @@ pub async fn email(context: &mut Context) -> Result<Response> {
 pub async fn phone(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let number = context.required_str("number", &Phone { allow_empty: true })?;
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let db = context.db()?;
     if !number.is_empty() && base::target_by_identifier(&db, &number).await?.is_some() {
         return Err(Error::new(ErrorType::UserTargetAlreadyExists));

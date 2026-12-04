@@ -111,7 +111,7 @@ pub async fn get(context: &mut Context) -> Result<Response> {
 /// `DELETE /v1/users/:userId`.
 pub async fn delete(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[base::TARGETS]).await?;
     let db = context.db()?;
     // The delete reads the user back; nothing reads its sub-queries.
     let skipped = filters::names(filters::USERS_SUBQUERIES);

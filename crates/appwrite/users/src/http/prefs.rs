@@ -23,7 +23,7 @@ pub async fn get(context: &mut Context) -> Result<Response> {
 pub async fn update(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let prefs = context.required("prefs", &Assoc::default())?;
-    let user = base::user_or_404(context, &user_id).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     // The request model's value: the `json` filter encodes it as PHP does.
     let stored = if prefs.as_object().is_some_and(Map::is_empty) { Value::Array(Vec::new()) } else { prefs.clone() };
