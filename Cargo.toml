@@ -231,3 +231,8 @@ strip = "symbols"
 # seconds unoptimised; tests use the dev profile.
 [profile.dev.package.utopia-image]
 opt-level = 2
+
+# appwrite-rust keeps its symbol table (and no debug information): its CPU profiler
+# (`_APP_RUST_PROFILING_URL`) resolves sampled addresses to function names from it.
+[profile.release.package.appwrite-server]
+strip = "debuginfo"
