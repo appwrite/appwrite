@@ -1891,6 +1891,10 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   HTML: 'HTML',
   'Plain text': 'プレーンテキスト',
   'Custom data': 'カスタムデータ',
+  'Data only': 'データのみ',
+  'Data-only push': 'データのみのプッシュ',
+  "Devices don't show a notification for this push. Your app receives the custom data below and handles it.":
+    'このプッシュではデバイスに通知が表示されません。アプリが下のカスタムデータを受け取って処理します。',
   'Content available': 'Content available',
   '1 character': '1 文字',
   '{count} characters': '{count} 文字',
