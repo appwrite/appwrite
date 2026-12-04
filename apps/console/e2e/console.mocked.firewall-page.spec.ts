@@ -319,6 +319,11 @@ function managedRuleRow(page: Page) {
   return managedRules(page).getByRole('row', { name: /Block scanner probes/ })
 }
 
+/** Rows of the Functions or Sites tab's table, above the managed rules. */
+function resourceRows(page: Page) {
+  return page.getByRole('table').first().getByRole('row')
+}
+
 function tab(page: Page, name: string) {
   return page.getByRole('tab', { name, exact: true })
 }
@@ -331,14 +336,18 @@ function ruleCount(page: Page, name: string) {
 
 /** Position and size of every cell in the table body. */
 function cellBoxes(page: Page) {
-  return page.locator('tbody tr').evaluateAll((rows) =>
-    rows.map((row) =>
-      [...row.children].map((cell) => {
-        const { x, y, width, height } = cell.getBoundingClientRect()
-        return { x, y, width, height }
-      }),
-    ),
-  )
+  return page
+    .getByRole('table')
+    .first()
+    .locator('tbody tr')
+    .evaluateAll((rows) =>
+      rows.map((row) =>
+        [...row.children].map((cell) => {
+          const { x, y, width, height } = cell.getBoundingClientRect()
+          return { x, y, width, height }
+        }),
+      ),
+    )
 }
 
 test.describe('firewall page (mocked API)', () => {
@@ -382,7 +391,7 @@ test.describe('firewall page (mocked API)', () => {
       new RegExp(`/projects/${PROJECT_ID}/firewall/functions$`),
     )
     await expect(page.getByPlaceholder('Search functions...')).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(FUNCTIONS.length + 1)
+    await expect(resourceRows(page)).toHaveCount(FUNCTIONS.length + 1)
     await expect(ruleCount(page, 'Stripe webhooks')).toHaveText('3')
     await expect(ruleCount(page, 'Checkout')).toHaveText('0')
     await attachScreenshot(page, 'firewall-functions')
@@ -403,7 +412,7 @@ test.describe('firewall page (mocked API)', () => {
       new RegExp(`/projects/${PROJECT_ID}/firewall/sites$`),
     )
     await expect(page.getByPlaceholder('Search sites...')).toBeVisible()
-    await expect(page.getByRole('row')).toHaveCount(SITES.length + 1)
+    await expect(resourceRows(page)).toHaveCount(SITES.length + 1)
     await expect(ruleCount(page, 'Storefront')).toHaveText('1')
     await expect(ruleCount(page, 'Docs')).toHaveText('0')
     await attachScreenshot(page, 'firewall-sites')
