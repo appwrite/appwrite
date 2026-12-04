@@ -5157,6 +5157,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "utopia-storage"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "async-trait",
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "getrandom 0.3.4",
+ "hex",
+ "hmac 0.12.1",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "indexmap",
+ "md-5 0.10.6",
+ "quick-xml",
+ "rand 0.10.4",
+ "rustix",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "time",
+ "utopia-async",
+ "utopia-php-std",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
 name = "utopia-system"
 version = "0.1.0"
 dependencies = [
