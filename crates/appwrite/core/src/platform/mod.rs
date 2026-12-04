@@ -58,6 +58,9 @@ pub struct Audit {
 pub struct Route {
     pub method: Method,
     pub path: &'static str,
+    /// `httpAlias()`: other paths that reach the route. The route keeps its
+    /// own path (`$route->getPath()`) whichever one matched.
+    pub aliases: &'static [&'static str],
     /// `getName()`.
     pub name: &'static str,
     /// SDK namespace (`users`), used for service toggles and onboarding.
@@ -515,10 +518,11 @@ impl Platform {
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
-            routes.paths.push((route.method.clone(), route.path));
-            let method = route.method.clone();
-            let path = route.path;
-            routes.router.add(method, path, Arc::new(route));
+            let route = Arc::new(route);
+            for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
+                routes.paths.push((route.method.clone(), path));
+                routes.router.add(route.method.clone(), path, route.clone());
+            }
         }
         tracing::info!(module = module.name(), "module registered");
         self

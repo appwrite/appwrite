@@ -26,6 +26,7 @@ impl Module for Health {
         vec![Route {
             method: Method::GET,
             path: "/v1/health/version",
+            aliases: &[],
             name: "getVersion",
             namespace: "health",
             sdk_method: "getVersion",

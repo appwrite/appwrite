@@ -17,6 +17,7 @@ pub(in crate::platform) fn wildcard_route() -> Route {
     Route {
         method: Method::GET,
         path: "/*",
+        aliases: &[],
         name: "wildcard",
         namespace: "",
         sdk_method: "",

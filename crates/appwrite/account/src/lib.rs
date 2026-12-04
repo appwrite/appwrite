@@ -38,6 +38,7 @@ macro_rules! route {
         Route {
             method: Method::GET,
             path: $path,
+            aliases: &[],
             name: $name,
             namespace: "account",
             sdk_method: $sdk,
