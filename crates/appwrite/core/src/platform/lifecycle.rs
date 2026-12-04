@@ -41,7 +41,7 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
         if !route.labels.dry_run {
             return layers::shadow_refusal(&state);
         }
-        if crate::shadow::skewed(&request).is_some() {
+        if crate::shadow::skewed(&request, &state.config.version).is_some() {
             let reason = "The write was made by another version than this one.";
             return refusal(&state, &crate::Error::with_code(crate::ErrorType::GeneralBadRequest, reason, 409));
         }
