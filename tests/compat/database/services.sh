@@ -35,6 +35,7 @@ network="${COMPAT_NETWORK:-appwrite}"
 image="${COMPAT_POSTGRES_IMAGE:-appwrite/postgres:0.1.0}"
 mariadb_image="${COMPAT_MARIADB_IMAGE:-mariadb:10.11}"
 mysql_image="${COMPAT_MYSQL_IMAGE:-mysql:8.0.43}"
+mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.2.5}"
 
 # Starts a MariaDB/MySQL server (container, image, host port, server and
 # client binaries, then any server options of its own) and waits until it
@@ -61,6 +62,26 @@ mysql_up() {
         sleep 1
     done
     echo "$name did not become ready" >&2
+    return 1
+}
+
+# Starts the MongoDB server of docker-compose.yml's `mongodb` image (the
+# `database-mongo` service of the Mongo fuzz profiles) and waits until it
+# answers.
+mongo_up() {
+    if ! docker ps --format '{{.Names}}' | grep -qx compat-database-mongo; then
+        docker run -d --rm --network "$network" --name compat-database-mongo \
+            --tmpfs /data/db:rw \
+            -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=password \
+            -p 16717:27017 "$mongo_image" >/dev/null
+    fi
+    for _ in $(seq 1 120); do
+        if docker exec compat-database-mongo mongosh -u root -p password --quiet --eval 'db.adminCommand({ping: 1})' >/dev/null 2>&1; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "compat-database-mongo did not become ready" >&2
     return 1
 }
 
@@ -98,6 +119,7 @@ up)
                 >/dev/null
             mysql_up compat-database-mariadb "$mariadb_image" 16306 mariadbd mariadb
             mysql_up compat-database-mysql "$mysql_image" 16307 mysqld mysql --skip-log-bin
+            mongo_up
             exit 0
         fi
         sleep 1
@@ -109,6 +131,7 @@ down)
     docker stop compat-database-postgres compat-database-redis >/dev/null 2>&1 || true
     docker stop compat-database-mariadb >/dev/null 2>&1 || true
     docker stop compat-database-mysql >/dev/null 2>&1 || true
+    docker stop compat-database-mongo >/dev/null 2>&1 || true
     ;;
 *)
     echo "usage: $0 up|down" >&2
