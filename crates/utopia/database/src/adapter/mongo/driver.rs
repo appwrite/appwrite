@@ -25,6 +25,12 @@ pub trait Driver: Send + Sync {
     /// `createUuid()`.
     fn create_uuid(&self) -> String;
 
+    /// `getDatabase()`.
+    fn database(&self) -> String;
+
+    /// `setDatabase($name)`.
+    fn set_database(&self, name: &str) -> DriverResult<()>;
+
     /// `query($command, $db)`, `$command['session']` being `session`.
     async fn query(&self, session: Option<&Session>, command: BsonDocument, db: Option<&str>) -> DriverResult<Reply>;
 
@@ -126,6 +132,14 @@ impl Driver for Client {
 
     fn create_uuid(&self) -> String {
         Client::create_uuid(self)
+    }
+
+    fn database(&self) -> String {
+        Client::database(self)
+    }
+
+    fn set_database(&self, name: &str) -> DriverResult<()> {
+        Client::set_database(self, name).map(|_| ())
     }
 
     async fn query(&self, session: Option<&Session>, command: BsonDocument, db: Option<&str>) -> DriverResult<Reply> {
