@@ -132,6 +132,14 @@ async fn run(engine: Engine, port: u16, no_backslash_escapes: bool) {
     let stored = rows(&adapter, "SELECT id FROM t WHERE d = ? AND big < ?", &[Value::Float(0.1), Value::Int(0)]).await;
     assert_eq!(stored, vec![vec![Value::Int(1)]], "a float literal compares as the double it was");
 
+    // A template whose quotes end where only this sql_mode ends them: the
+    // value stays a value.
+    if no_backslash_escapes {
+        let attack = " AS b, (SELECT 42) AS c -- ";
+        let got = rows(&adapter, "SELECT 'a\\' AS a, '?' AS b, ? AS c", &[Value::from(attack)]).await;
+        assert_eq!(got, vec![vec![Value::from("a\\"), Value::from("?"), Value::from(attack)]]);
+    }
+
     // One round trip: no statement is prepared on the server, except for a
     // value only the prepared path carries.
     let prepares = || async {

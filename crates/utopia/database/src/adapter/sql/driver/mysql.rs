@@ -125,15 +125,30 @@ impl Conn {
     }
 }
 
+/// The most bytes of literals a statement carries in one round trip; past it
+/// the values are bound, so doubled quotes cannot take the statement past
+/// `max_allowed_packet`.
+const INLINE_LIMIT: usize = 1 << 20;
+
 /// `sql` with its values written in as literals, or `None` when one of them
-/// has no literal that reads the same under every `sql_mode`, or `sql` holds
-/// more than one statement (a prepared statement may not) or an executable
-/// comment (`/*! */`, `/*M! */`: the server runs what the scan skips).
+/// has no literal that reads the same under every `sql_mode`, the literals
+/// pass [`INLINE_LIMIT`], or `sql` holds more than one statement (a prepared
+/// statement may not), an executable comment (`/*! */`, `/*M! */`: the
+/// server runs what the scan skips) or a backslash (inside its quotes the
+/// scan, which finds the placeholders, reads one as `sql_mode` would only
+/// without `NO_BACKSLASH_ESCAPES`).
 fn inlined(sql: &str, values: &[Value]) -> Option<String> {
-    if sql.contains("/*!") || sql.contains("/*M!") || placeholders::several_statements(sql, Dialect::Mysql) {
+    if sql.contains(['\\', '\0'])
+        || sql.contains("/*!")
+        || sql.contains("/*M!")
+        || placeholders::several_statements(sql, Dialect::Mysql)
+    {
         return None;
     }
     let literals = values.iter().map(literal).collect::<Option<Vec<_>>>()?;
+    if literals.iter().map(String::len).sum::<usize>() > INLINE_LIMIT {
+        return None;
+    }
     placeholders::inline(sql, &literals)
 }
 
@@ -292,7 +307,9 @@ fn fetch(value: mysql_async::Value, column: &Column) -> Value {
 
 /// A value the text protocol fetched, typed as the binary protocol types
 /// it: integers and floats parsed from the server's text (an unsigned one
-/// past `i64` stays text), the rest as [`fetch`] has it.
+/// past `i64` stays text), the rest as [`fetch`] has it. A `FLOAT` column
+/// reads at the six significant digits the server prints it with, as PDO
+/// reads it (`16777216` as `16777200`); the adapters create none.
 fn typed(value: mysql_async::Value, column: &Column) -> Value {
     let mysql_async::Value::Bytes(bytes) = &value else { return fetch(value, column) };
     let text = std::str::from_utf8(bytes).ok();
@@ -350,6 +367,13 @@ mod tests {
         assert_eq!(inlined("SELECT ? /*!40101; SET @x=1 */", &one), None);
         assert_eq!(inlined("SELECT ? /*M!100000 ; SET @x=1 */", &one), None);
         assert_eq!(inlined("SELECT ?; SET @x=1", &one), None);
+        // Under NO_BACKSLASH_ESCAPES the first literal ends at `\'`, so the
+        // `?` the scan would skip as quoted is a placeholder.
+        assert_eq!(inlined("SELECT 'a\\' AS a, '?' AS b, ? AS c", &one), None);
+        let long = [Value::from("'".repeat(super::INLINE_LIMIT / 2).as_str())];
+        assert_eq!(inlined("SELECT ?", &long), None, "doubled quotes past the limit");
+        let short = [Value::from("'".repeat(16).as_str())];
+        assert!(inlined("SELECT ?", &short).is_some());
     }
 
     #[test]
