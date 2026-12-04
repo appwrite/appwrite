@@ -1683,6 +1683,115 @@ final class VCSGiteaConsoleClientTest extends Scope
         ];
     }
 
+    public function testClaimedTransferDisconnectsInstallation(): void
+    {
+        $owner = $this->createTenantHelper();
+        $claimer = $this->createTenantHelper();
+        $projectId = $owner['projectId'];
+        $installationId = $this->createInstallationHelper($projectId, $owner['headers'])['$id'];
+
+        $repository = $this->giteaApiHelper(Client::METHOD_POST, '/api/v1/user/repos', [
+            'name' => 'transfer-' . \uniqid(),
+            'auto_init' => true,
+            'default_branch' => 'main',
+            'private' => false,
+        ]);
+        $this->assertEquals(201, $repository['headers']['status-code'], \json_encode($repository['body']));
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $this->getTenantHeaders($owner), [
+            'functionId' => Id::unique(),
+            'name' => 'Transferred function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+            'installationId' => $installationId,
+            'providerRepositoryId' => (string) $repository['body']['id'],
+            'providerBranch' => 'main',
+            'providerRootDirectory' => 'functions/hello',
+        ]);
+        $this->assertEquals(201, $function['headers']['status-code'], \json_encode($function['body']));
+        $functionId = $function['body']['$id'];
+
+        $ownerConsole = [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $owner['session'],
+            'x-appwrite-project' => 'console',
+        ];
+
+        /**
+         * Test for SUCCESS - a direct move keeps the Git connections, as its owner owns both organizations
+         */
+        $team = $this->createTeamFixture($ownerConsole, [
+            'teamId' => Id::unique(),
+            'name' => 'VCS Tenant Second Team',
+        ]);
+        $this->assertEquals(200, $team['headers']['status-code']);
+        $teamId = $team['body']['$id'];
+
+        $move = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/team', $ownerConsole, [
+            'teamId' => $teamId,
+        ]);
+        $this->assertEquals(200, $move['headers']['status-code'], \json_encode($move['body']));
+
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $this->getTenantHeaders($owner));
+        $this->assertEquals(200, $installation['headers']['status-code']);
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $this->getTenantHeaders($owner));
+        $this->assertEquals(200, $function['headers']['status-code']);
+        $this->assertSame($installationId, $function['body']['installationId']);
+
+        /**
+         * Test for SUCCESS - claiming a transfer link removes them, as they act with the previous owner's Git account
+         */
+        $transfer = $this->client->call(Client::METHOD_POST, '/organization/transfers', \array_merge($ownerConsole, [
+            'x-appwrite-organization' => $teamId,
+        ]), [
+            'projectId' => $projectId,
+        ]);
+        $this->assertEquals(201, $transfer['headers']['status-code'], \json_encode($transfer['body']));
+
+        $claim = $this->client->call(Client::METHOD_PATCH, '/organization/transfers/' . $transfer['body']['$id'] . '/status', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'cookie' => 'a_session_console=' . $claimer['session'],
+            'x-appwrite-project' => 'console',
+            'x-appwrite-organization' => $claimer['teamId'],
+        ], [
+            'secret' => $transfer['body']['secret'],
+        ]);
+        $this->assertEquals(200, $claim['headers']['status-code'], \json_encode($claim['body']));
+        $this->assertSame($claimer['teamId'], $claim['body']['teamId']);
+
+        $claimerHeaders = $this->getTenantHeaders($claimer, $projectId);
+
+        $installations = $this->client->call(Client::METHOD_GET, '/vcs/installations', $claimerHeaders);
+        $this->assertEquals(200, $installations['headers']['status-code']);
+        $this->assertSame(0, $installations['body']['total']);
+
+        /**
+         * Test for FAILURE - the previous owner's installation no longer reaches its repositories
+         */
+        $installation = $this->client->call(Client::METHOD_GET, '/vcs/installations/' . $installationId, $claimerHeaders);
+        $this->assertEquals(404, $installation['headers']['status-code']);
+        $this->assertEquals('installation_not_found', $installation['body']['type']);
+
+        $repositories = $this->client->call(Client::METHOD_GET, '/vcs/github/installations/' . $installationId . '/providerRepositories', $claimerHeaders, [
+            'type' => 'runtime',
+        ]);
+        $this->assertEquals(404, $repositories['headers']['status-code']);
+        $this->assertEquals('installation_not_found', $repositories['body']['type']);
+
+        // The function stays, disconnected from its repository by the deletes worker
+        $this->assertEventually(function () use ($functionId, $claimerHeaders) {
+            $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $claimerHeaders);
+            $this->assertEquals(200, $function['headers']['status-code']);
+            $this->assertSame('', $function['body']['installationId']);
+            $this->assertSame('', $function['body']['providerRepositoryId']);
+            $this->assertSame('', $function['body']['providerBranch']);
+            $this->assertSame('', $function['body']['providerRootDirectory']);
+        }, 30000, 500);
+    }
+
     public function testListRepositoriesRejectsForeignInstallation(): void
     {
         $this->createGiteaUserHelper(self::GITEA_USERNAME_SECOND, self::GITEA_PASSWORD);
