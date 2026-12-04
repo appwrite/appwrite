@@ -3,35 +3,5 @@
         "route": "POST /v1/users/phpass",
         "field": "body.hashOptions.random_state",
         "reason": "phpass seeds its options with the time and the process id of whoever imports the hash"
-    },
-    {
-        "route": "DELETE /v1/users/identities/:identityId",
-        "condition": "never-requested",
-        "reason": "the Users suite has no identity to delete: identities come from OAuth2 sessions"
-    },
-    {
-        "route": "DELETE /v1/users/:userId/mfa/authenticators/:type",
-        "condition": "never-requested",
-        "reason": "the Users suite sets up no authenticator"
-    },
-    {
-        "route": "PUT /v1/users/:userId/mfa/recovery-codes",
-        "condition": "never-requested",
-        "reason": "the Users suite only creates recovery codes"
-    },
-    {
-        "route": "PATCH /v1/users/:userId/verification/phone",
-        "condition": "never-requested",
-        "reason": "the Users suite only updates the email verification"
-    },
-    {
-        "route": "PATCH /v1/users/:userId/passkeys/:passkeyId",
-        "condition": "never-requested",
-        "reason": "the Users suite registers no passkey"
-    },
-    {
-        "route": "DELETE /v1/users/:userId/passkeys/:passkeyId",
-        "condition": "never-requested",
-        "reason": "the Users suite registers no passkey"
     }
 ]

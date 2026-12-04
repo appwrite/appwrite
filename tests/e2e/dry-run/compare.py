@@ -13,7 +13,8 @@ dry-run, or when a route below was never requested, unless the allowlist explain
 Each side generates its own ids, dates and secrets, so before two answers are compared ids become
 placeholders numbered in order of appearance and dates become `<date>`. Secrets are compared by shape
 only (`<redacted:N>`, N the length) and are never printed: the client redacts them as it writes the
-lines, and they are redacted again here when read.
+lines, and they are redacted again here when read. An entry of the allowlist that explains nothing
+fails the comparison too, so the list holds only what is still true.
 
 The allowlist is a JSON list of entries, each `{"route", "field" or "condition", "reason"}`:
 
@@ -25,8 +26,9 @@ The allowlist is a JSON list of entries, each `{"route", "field" or "condition",
   route below);
 * `reason`: one line saying why it is expected.
 
-`junit` compares the outcome of every test of two JUnit reports and fails when they are not the same:
-a suite must pass or fail test for test as it does without the dry runs.
+`junit` compares two JUnit reports of the suite, one made with the dry runs and one without, and fails
+when their totals (tests, errors, failures, skipped) are not the same, when either counts no test, or
+when a test both list ends differently.
 """
 import argparse
 import collections
@@ -102,6 +104,19 @@ def redact(value, secret=False):
     return value
 
 
+def parsed(body):
+    """A recorded body as it is compared: no body is `None` whichever way it was recorded (a 204's is
+    `""` from the client and `null` from the dry run), and JSON recorded as text is decoded."""
+    if body == '':
+        return None
+    if isinstance(body, str) and body[:1] in '{[':
+        try:
+            return json.loads(body)
+        except ValueError:
+            return body
+    return body
+
+
 def load(directory):
     records = []
     for name in sorted(glob.glob(os.path.join(directory, '*.jsonl'))):
@@ -111,9 +126,9 @@ def load(directory):
                 if not line:
                     continue
                 record = json.loads(line)
-                record['body'] = redact(record.get('body'))
+                record['body'] = redact(parsed(record.get('body')))
                 dry = record.get('dryRun') or {}
-                dry['body'] = redact(dry.get('body'))
+                dry['body'] = redact(parsed(dry.get('body')))
                 dry['effects'] = redact(dry.get('effects'))
                 record['dryRun'] = dry
                 records.append(record)
@@ -168,6 +183,9 @@ class Scrub:
 
 
 def differences(php, rust, prefix=''):
+    # The client decodes JSON to PHP arrays, where an empty object and an empty list are one.
+    if php in ({}, []) and rust in ({}, []):
+        return
     if isinstance(php, dict) and isinstance(rust, dict):
         for key in sorted(set(php) | set(rust)):
             if key not in php:
@@ -307,17 +325,28 @@ def pairs(arguments):
         print('\nroutes no test wrote to: ' + ', '.join(never))
     for entry in allowlist.unused():
         target = entry.get('field') or entry.get('condition')
-        print(f"\nallowlist entry not needed: {entry['route']} {target}")
+        print(f"\nallowlist entry not needed (remove it): {entry['route']} {target}")
+        failed = True
     if not records:
         print('\nno pairs were recorded')
         failed = True
     return 1 if failed else 0
 
 
+TOTALS = ('tests', 'errors', 'failures', 'skipped')
+
+
 def outcomes(path):
-    """Each test of a JUnit report and how it ended."""
+    """A JUnit report's totals, and each test it lists with how it ended.
+
+    The totals are those of the outermost suite, which count every test that ran. The tests listed can
+    be fewer: paratest merges one report per process, and under `--functional` a class runs in several
+    processes whose suites replace one another in the merged report."""
+    root = ElementTree.parse(path).getroot()
+    outermost = root if root.tag == 'testsuite' else root.find('testsuite')
+    totals = {name: int(outermost.get(name) or 0) for name in TOTALS} if outermost is not None else {}
     results = {}
-    for case in ElementTree.parse(path).getroot().iter('testcase'):
+    for case in root.iter('testcase'):
         name = f"{case.get('class') or case.get('classname')}::{case.get('name')}"
         outcome = 'passed'
         for child in case:
@@ -325,20 +354,33 @@ def outcomes(path):
                 outcome = child.tag
                 break
         results[name] = outcome
-    return results
+    return totals, results
 
 
 def junit(arguments):
-    with_tee, without_tee = outcomes(arguments.with_tee), outcomes(arguments.without_tee)
+    (with_totals, with_tee), (without_totals, without_tee) = outcomes(arguments.with_tee), outcomes(arguments.without_tee)
+    failed = False
+    for label, totals in (('with the dry runs', with_totals), ('without', without_totals)):
+        print(f'{label}: ' + (', '.join(f'{totals[name]} {name}' for name in TOTALS) if totals else 'no suite'))
+        if not totals.get('tests'):
+            print(f'- the report {label} counts no test')
+            failed = True
+    if with_totals != without_totals:
+        print('- the totals differ')
+        failed = True
+    # A test the two reports both list must end the same; one only one of them lists is counted above.
     different = [
-        (name, with_tee.get(name, 'not run'), without_tee.get(name, 'not run'))
-        for name in sorted(set(with_tee) | set(without_tee))
-        if with_tee.get(name) != without_tee.get(name)
+        (name, with_tee[name], without_tee[name])
+        for name in sorted(set(with_tee) & set(without_tee))
+        if with_tee[name] != without_tee[name]
     ]
-    print(f'{len(with_tee)} tests with the dry runs, {len(without_tee)} without, {len(different)} ending differently')
     for name, a, b in different:
         print(f'- {name}: {a} with the dry runs, {b} without')
-    return 1 if different or not with_tee else 0
+    for label, results in (('with the dry runs', with_tee), ('without', without_tee)):
+        for name, outcome in sorted(results.items()):
+            if outcome in ('failure', 'error'):
+                print(f'- {name}: {outcome} {label}')
+    return 1 if failed or different else 0
 
 
 def main():

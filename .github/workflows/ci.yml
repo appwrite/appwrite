@@ -1159,6 +1159,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         run: |
           set -o pipefail
+          python3 -m unittest discover -s tests/e2e/dry-run
           python3 tests/e2e/dry-run/compare.py pairs dry-run --allowlist tests/e2e/dry-run/allowlist.json \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
