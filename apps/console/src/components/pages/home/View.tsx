@@ -1,54 +1,34 @@
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRight,
-  ArrowUpRight,
   BadgeCheck,
   ChevronRight,
-  Database,
   DatabaseBackup,
-  Folder,
-  Globe,
   Globe2,
   HeartPulse,
   LockKeyhole,
-  MessageSquare,
   Pentagon,
   Megaphone,
-  Radio,
   Scale,
-  Shield,
   ShieldCheck,
-  Users,
-  Zap,
 } from 'lucide-react'
 import { useMemo } from 'react'
-import type { LucideIcon } from 'lucide-react'
-import { MarketingProductPills } from '@/components/pages/marketing/MarketingProductPills'
 import { AiSection } from '@/components/pages/home/AiSection'
 import { InitSection } from '@/components/pages/home/InitSection'
 import { NetworkSection } from '@/components/pages/home/NetworkSection'
 import { PricingSection } from '@/components/pages/home/PricingSection'
 import { ScaleSection } from '@/components/pages/home/ScaleSection'
-import {
-  handleProductBentoPointerMove,
-  HomeSoftLights,
-  ProductBentoSoftLights,
-  ProductBentoSpotlight,
-} from '@/components/pages/home/HomeSoftLights'
+import { HomeSoftLights } from '@/components/pages/home/HomeSoftLights'
 import { HomeHashScroll } from '@/components/pages/home/HomeHashScroll'
 import { TestimonialsSection } from '@/components/pages/home/TestimonialsSection'
 import { ConsoleSection } from '@/components/pages/home/ConsoleSection'
 import { FactoryHero } from '@/components/pages/home/FactoryHero'
-import { ProductBentoVisualDeferred } from '@/components/pages/home/product-bento/ProductBentoVisualDeferred'
-import { ProductBentoCardLink } from '@/components/pages/home/product-bento/ProductBentoCardLink'
+import { HomeAgentZeroFlow } from '@/components/pages/home/HomeAgentZeroFlow'
+import { ProductBoardSection } from '@/components/pages/home/ProductBoardSection'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
-import { McpIcon } from '@/components/global/shared/McpIcon'
 import { Button } from '@/components/ui/button'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
-import { marketingProductToolkit } from '@/lib/marketing/product-toolkit'
-import { PRODUCT_NAV_REGISTRY } from '@/lib/products/registry'
-import type { ProductNavItemId } from '@/lib/products/types'
 import { getEnglishCatalog, useI18n } from '@/lib/i18n'
 import { HOME_HERO_DARK_SRC, HOME_HERO_LIGHT_SRC } from './head'
 
@@ -71,113 +51,7 @@ const frameworkTools = [
   { name: HOME_COPY.frameworkTools.bun, icon: '/icons/bun.svg', href: '/docs/products/functions/runtimes' },
 ] as const
 
-type ProductBentoProductId = Extract<
-  ProductNavItemId,
-  | 'auth'
-  | 'databases'
-  | 'storage'
-  | 'functions'
-  | 'sites'
-  | 'messaging'
-  | 'firewall'
-  | 'realtime'
->
-
-type ProductBentoLayoutItem = {
-  id: ProductBentoProductId
-  icon: LucideIcon
-  className: string
-  /** Separators between tiles only; never a border around the whole grid. */
-  dividerClassName: string
-  tall?: boolean
-  /** Tighter copy block so the visual gets more room (bottom row). */
-  compact?: boolean
-  /** Taller article + visual min-heights below lg (complex stacked visuals). */
-  mobileVisualTall?: boolean
-  badgeLabelKey?: 'firewallNewLabel'
-}
-
-const productBentoLayout: ProductBentoLayoutItem[] = [
-  {
-    id: 'auth',
-    icon: Users,
-    className:
-      'lg:col-span-4 lg:col-start-1 lg:row-start-1 lg:row-span-2',
-    dividerClassName: 'border-b lg:border-e',
-  },
-  {
-    id: 'databases',
-    icon: Database,
-    className:
-      'lg:col-span-8 lg:col-start-5 lg:row-start-1 lg:row-span-3',
-    dividerClassName: 'border-b',
-    tall: true,
-    mobileVisualTall: true,
-  },
-  {
-    id: 'storage',
-    icon: Folder,
-    className:
-      'lg:col-span-4 lg:col-start-1 lg:row-start-3 lg:row-span-2',
-    dividerClassName: 'border-b lg:border-e',
-  },
-  {
-    id: 'functions',
-    icon: Zap,
-    className:
-      'lg:col-span-4 lg:col-start-1 lg:row-start-5 lg:row-span-2',
-    dividerClassName: 'border-b lg:border-e',
-  },
-  {
-    id: 'sites',
-    icon: Globe,
-    className:
-      'lg:col-span-8 lg:col-start-5 lg:row-start-4 lg:row-span-3',
-    dividerClassName: 'border-b',
-    tall: true,
-  },
-  {
-    id: 'messaging',
-    icon: MessageSquare,
-    className:
-      'lg:col-span-4 lg:col-start-1 lg:row-start-7 lg:row-span-2',
-    dividerClassName: 'border-b lg:border-b-0 lg:border-e',
-    compact: true,
-  },
-  {
-    id: 'firewall',
-    icon: Shield,
-    className:
-      'lg:col-span-4 lg:col-start-5 lg:row-start-7 lg:row-span-2',
-    dividerClassName: 'border-b lg:border-b-0 lg:border-e',
-    compact: true,
-    badgeLabelKey: 'firewallNewLabel',
-  },
-  {
-    id: 'realtime',
-    icon: Radio,
-    className:
-      'lg:col-span-4 lg:col-start-9 lg:row-start-7 lg:row-span-2',
-    dividerClassName: '',
-    compact: true,
-  },
-]
-
 type HomeCopy = ReturnType<typeof getEnglishCatalog>['website']['home']
-
-function getProductBentoItems(homeCopy: HomeCopy) {
-  const productBento = homeCopy.productBento
-
-  return productBentoLayout.map((item) => ({
-    ...item,
-    title: productBento[`${item.id}Title` as keyof typeof productBento] as string,
-    description: productBento[
-      `${item.id}Description` as keyof typeof productBento
-    ] as string,
-    label: item.badgeLabelKey ? productBento[item.badgeLabelKey] : undefined,
-    href: PRODUCT_NAV_REGISTRY[item.id].href,
-  }))
-}
 
 function getSecurityItems(homeCopy: HomeCopy) {
   const items = homeCopy.securityItems
@@ -241,10 +115,6 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
   const factory = variant === 'factory'
-  const productBentoItems = useMemo(
-    () => getProductBentoItems(homeCopy),
-    [homeCopy],
-  )
   const securityItems = useMemo(
     () => getSecurityItems(homeCopy),
     [homeCopy],
@@ -280,7 +150,7 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
                 </MarketingSiteLink>
               </Button>
 
-              <h1 className="font-aeonik-pro text-gradient-brand mt-6 max-w-6xl pb-3 text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
+              <h1 className="font-aeonik-pro text-gradient-brand mt-6 max-w-6xl text-balance text-[48px] font-normal leading-[1.04] tracking-[-0.022em] lg:text-[76px]">
                 {homeCopy.heroTitleLineOne}
                 <br />
                 {homeCopy.heroTitleLineTwo}
@@ -314,11 +184,8 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
               </div>
             </div>
 
-            <div className="relative z-[1] mt-8 flex justify-center sm:mt-10">
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background/80 px-3 py-1 text-[12px] text-muted-foreground backdrop-blur-sm">
-                <McpIcon className="size-3.5" />
-                <span>{homeCopy.mcpIncluded}</span>
-              </div>
+            <div className="relative z-[1] mt-10 flex justify-center px-4 sm:mt-12">
+              <HomeAgentZeroFlow />
             </div>
 
             <div className="relative z-[1] mt-8 w-full sm:mt-10">
@@ -398,107 +265,7 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
 
         {/* Top customer logos - hidden for now. Restore from git history when needed. */}
 
-        <section className="bg-background py-16 sm:py-20">
-          <div className="mx-auto w-full max-w-[84rem] px-4 sm:px-6">
-            <div className="mx-auto max-w-3xl text-center">
-              <h2 className="font-aeonik-pro text-[40px] font-normal leading-none tracking-tight text-foreground sm:text-[48px]">
-                {homeCopy.productsHeadingLineOne}
-                <br />
-                {homeCopy.productsHeadingLineTwo}
-                <span aria-hidden="true" className="heading-cursor" />
-              </h2>
-              <p className="mx-auto mt-4 max-w-2xl text-[14px] leading-6 text-muted-foreground">
-                {homeCopy.productsDescription}
-              </p>
-            </div>
-
-            <MarketingProductPills
-              build={marketingProductToolkit.build}
-              deploy={marketingProductToolkit.deploy}
-              protect={marketingProductToolkit.protect}
-              scale={{ href: '#scale' }}
-            />
-
-            <div
-              className="product-bento-grid mt-10 grid overflow-hidden rounded-2xl border border-border bg-background shadow-[0_1px_2px_rgba(0,0,0,0.03),0_24px_48px_-24px_rgba(0,0,0,0.12)] lg:grid-cols-12 lg:grid-rows-[repeat(8,minmax(0,1fr))] lg:min-h-[960px] dark:shadow-[inset_0_1px_0_0_color-mix(in_srgb,var(--foreground)_6%,transparent)]"
-              onPointerMove={handleProductBentoPointerMove}
-            >
-              {productBentoItems.map((item) => {
-                const Icon = item.icon
-                const href = item.href
-
-                return (
-                  <article
-                    key={item.id}
-                    data-bento-tile
-                    className={`${item.className} ${item.dividerClassName} group relative flex cursor-pointer flex-col overflow-hidden border-border p-5 sm:p-6 lg:p-7 ${item.mobileVisualTall ? 'min-h-[540px]' : 'min-h-[380px]'} ${item.tall ? 'lg:min-h-0' : ''}`}
-                  >
-                    <ProductBentoSpotlight />
-                    {href ? (
-                      <ProductBentoCardLink href={href} title={item.title} />
-                    ) : null}
-                    <div
-                      className={`pointer-events-none relative z-[2] flex min-h-0 flex-1 flex-col lg:h-full ${item.tall ? 'lg:min-h-full' : ''}`}
-                    >
-                      <div className="relative z-10 shrink-0 pb-4">
-                        <div className="flex items-center gap-2.5">
-                          <span className="product-bento-icon">
-                            <SpriteIcon
-                              icon={Icon}
-                              className="size-3.5 text-foreground transition-colors duration-300 group-hover:text-[var(--brand-cta)]"
-                            />
-                          </span>
-                          <h3 className="product-bento-title font-aeonik-pro">
-                            {item.title}
-                          </h3>
-                          {item.label ? (
-                            <span className="rounded-full bg-[var(--brand-cta)]/10 px-2 py-0.5 text-[10px] font-medium text-[var(--brand-cta)]">
-                              {item.label}
-                            </span>
-                          ) : null}
-                          <SpriteIcon
-                            icon={ArrowUpRight}
-                            className="product-bento-arrow"
-                          />
-                        </div>
-                        <p
-                          className={`product-bento-description ${item.compact ? 'line-clamp-2' : 'line-clamp-3'}`}
-                        >
-                          {item.description}
-                        </p>
-                      </div>
-
-                      <div
-                        className={`relative isolate min-h-0 flex-1 overflow-hidden contain-paint [mask-image:linear-gradient(to_bottom,black_calc(100%_-_2.5rem),transparent)] ${
-                          item.mobileVisualTall
-                            ? 'min-h-[280px] max-lg:min-h-[460px] lg:min-h-[15rem]'
-                            : item.compact
-                              ? 'min-h-[240px] lg:min-h-[11rem]'
-                              : item.tall
-                                ? 'min-h-[260px] lg:min-h-[14rem]'
-                                : 'min-h-[260px] lg:min-h-[12rem]'
-                        }`}
-                        aria-hidden
-                      >
-                        <ProductBentoSoftLights
-                          blend
-                          placement={
-                            item.id === 'sites' || item.id === 'databases'
-                              ? 'bottom'
-                              : 'center'
-                          }
-                        />
-                        <div className="absolute inset-0">
-                          <ProductBentoVisualDeferred productId={item.id} />
-                        </div>
-                      </div>
-                    </div>
-                  </article>
-                )
-              })}
-            </div>
-          </div>
-        </section>
+        <ProductBoardSection />
 
         <AiSection />
 

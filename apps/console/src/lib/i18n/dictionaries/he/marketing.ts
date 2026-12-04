@@ -69,7 +69,6 @@ export const heMarketingDictionary: Record<string, string> = {
   Advisor: 'יועץ',
   'After': 'אחרי',
   'Agencies and consultancies': 'סוכנויות וחברות ייעוץ',
-  'AI Arena': 'AI Arena',
   'AI-native': 'AI-native',
   'AI-native team': 'צוות AI-native',
   'AI-powered development': 'פיתוח מבוסס AI',
@@ -327,7 +326,6 @@ export const heMarketingDictionary: Record<string, string> = {
   'Copied to clipboard': 'הועתק ללוח',
   'Copy': 'העתקה',
   'Copy URL': 'העתקת כתובת',
-  'Cost/1M': 'עלות למיליון',
   'Countries': 'מדינות',
   'CPU and memory': 'מעבד וזיכרון',
   'Create an account': 'צרו חשבון',
@@ -790,7 +788,6 @@ export const heMarketingDictionary: Record<string, string> = {
   "Our team will review your application and follow up to ensure we're a perfect fit.": 'הצוות שלנו יבחן את המועמדות וייצור קשר כדי לוודא שאנחנו התאמה מושלמת.',
   'Outside the program': 'מחוץ לתוכנית',
   'Over half a million developers scale with Appwrite': 'יותר מחצי מיליון מפתחים צומחים עם Appwrite', // pragma: allowlist secret
-  'Overall': 'סה"כ',
   'Overview': 'סקירה כללית',
   'Package manager stores are cached between builds. Deployment retention removes old inactive deployments to save storage. Path filters help Turborepo monorepos skip unnecessary deploys.':
     'מאגרי מנהל החבילות נשמרים במטמון בין בניות. שמירת פריסות מסירה פריסות ישנות ולא פעילות כדי לחסוך אחסון. מסנני נתיבים עוזרים למונו-ריפו של Turborepo לדלג על פריסות מיותרות.',
@@ -1228,7 +1225,6 @@ export const heMarketingDictionary: Record<string, string> = {
   'View all projects': 'צפו בכל הפרויקטים',
   'View careers': 'צפו במשרות',
   'View day': 'צפו ביום',
-  'View full benchmark': 'צפו בהשוואת הביצועים המלאה',
   'View leaderboard': 'צפו בטבלת הדירוג',
   'View Logs': 'צפו בלוגים',
   'View on GitHub': 'צפו ב-GitHub',
@@ -1246,8 +1242,6 @@ export const heMarketingDictionary: Record<string, string> = {
   'We adhere to all needed compliance: GDPR, HIPAA, CCPA, SOC-2.': 'אנחנו עומדים בכל דרישות התאימות הנדרשות: GDPR, HIPAA, CCPA, SOC-2.',
   'We are a remote-first, AI-native team built to stay lean. We recruit exceptional talent worldwide, communicate with clarity, and combine human judgment with AI to ship ambitious work at speed.':
     'אנחנו צוות remote-first ו-AI-native שנבנה להישאר רזה. אנחנו מגייסים כישרונות יוצאי דופן מכל העולם, מתקשרים בבהירות ומשלבים שיקול דעת אנושי עם AI כדי לספק עבודה שאפתנית בקצב מהיר.',
-  'We constantly benchmark platform performance against every leading model so you can see which one works best with Appwrite.': // pragma: allowlist secret
-    'אנחנו משווים באופן מתמיד את ביצועי הפלטפורמה מול כל המודלים המובילים, כדי שתוכלו לראות איזה מהם עובד הכי טוב עם Appwrite.', // pragma: allowlist secret
   'We hire the best people wherever they are. Being remote-first keeps us thoughtful about communication across time zones and cultures. We stay humble, treat each other with respect, and work to help everyone on the team do their best work.':
     'אנחנו מגייסים את האנשים הטובים ביותר בכל מקום שבו הם נמצאים. העבודה מרחוק שומרת אותנו קשובים לתקשורת בין אזורי זמן ותרבויות. אנחנו נשארים צנועים, מתייחסים זה לזה בכבוד ועוזרים לכל אחד בצוות לעשות את עבודתו הטובה ביותר.',
   'We keep overhead lean and our investments close to the product. Most of our team is dedicated to creating products developers genuinely enjoy using.':
@@ -1950,4 +1944,18 @@ export const heMarketingDictionary: Record<string, string> = {
     'פרויקטים אישיים',
   'Replay':
     'הפעלה מחדש',
+  // Homepage AI section MCP call to action
+  'Connect your agent to Appwrite MCP': 'חברו את הסוכן שלכם ל-Appwrite MCP',
+  // Homepage products board mocks
+  'Signed-in users and AI agents, by name': 'משתמשים מחוברים וסוכני AI, לפי שם',
+  'Ship it before the weekend.': 'משיקים לפני סוף השבוע.',
+  'Find your domain': 'מצאו את הדומיין שלכם',
+  'No script to paste': 'בלי סקריפט להדביק',
+  'AI agents labeled by name': 'סוכני AI מסומנים בשמם',
+  'Visitor': 'מבקר',
+  'Berlin · Chrome': 'ברלין · Chrome',
+  'From ChatGPT': 'מ-ChatGPT',
+  'AI channel': 'ערוץ AI',
+  'AI crawler': 'סורק AI',
+  'Signed in · Auth': 'מחובר · Auth',
 }
