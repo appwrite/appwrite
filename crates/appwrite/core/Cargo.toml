@@ -61,4 +61,5 @@ pprof = { workspace = true }
 [dev-dependencies]
 flate2.workspace = true
 libc.workspace = true
+tracing-subscriber.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }

@@ -40,9 +40,12 @@ pub fn classify(key: &str) -> SentryField {
     if key == "shadow" { SentryField::Tag } else { appwrite_logging::classify(key) }
 }
 
-/// Installs [`exporters`] for every span of the process. Called once at startup.
+/// Installs [`exporters`] for every span of the process and logs whether Sentry is among
+/// them. Called once at startup.
 pub fn install() {
-    Span::set_exporters(exporters());
+    let exporters = exporters();
+    tracing::info!(sentry = !exporters.is_empty(), "error reporting");
+    Span::set_exporters(exporters);
 }
 
 /// Waits for the envelopes still being sent. Called before the process exits.
