@@ -41,19 +41,31 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
         if !route.labels.dry_run {
             return layers::shadow_refusal(&state);
         }
+        if crate::shadow::skewed(&request).is_some() {
+            let reason = "The write was made by another version than this one.";
+            return refusal(&state, &crate::Error::with_code(crate::ErrorType::GeneralBadRequest, reason, 409));
+        }
         return match DryRun::of(&mut request) {
             Ok(run) => dry_run(platform, run, request, route, params).await,
             Err(reason) => {
-                let error = crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason);
-                let mut response = error::error_response(&state, &error);
-                response.set("cache-control", "no-cache, no-store, must-revalidate");
-                response.set("expires", "0");
-                response.set("pragma", "no-cache");
-                response
+                refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason))
             }
         };
     }
+    if crate::shadow::is_replay(&request) {
+        let reason = "A replay is served in shadow mode only.";
+        return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
+    }
     serve(platform, request, route, params).await
+}
+
+/// The answer to a dry run or replay that is not run.
+fn refusal(state: &super::State, error: &crate::Error) -> Response {
+    let mut response = error::error_response(state, error);
+    response.set("cache-control", "no-cache, no-store, must-revalidate");
+    response.set("expires", "0");
+    response.set("pragma", "no-cache");
+    response
 }
 
 /// A dry run's answer on its way out through the layers: the run, and the action's body before

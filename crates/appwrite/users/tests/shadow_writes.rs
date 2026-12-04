@@ -873,6 +873,80 @@ async fn a_dry_run_of_an_update_answers_as_the_live_write_and_writes_nothing() {
     rig.done();
 }
 
+/// The key `fixtures/preimage_mariadb.php` encrypted under.
+const FIXTURE_KEY: &str = "preimage-fixture-key";
+
+fn decrypted(stored: &Json) -> Option<String> {
+    appwrite_core::crypto::decrypt(stored.as_str()?, |_| Some(FIXTURE_KEY.to_owned()))
+}
+
+/// The state PHP sends is the row as its MariaDB adapter returns it, which the library's
+/// Preimages hook gives: `fixtures/preimage_mariadb.json` is one, written by
+/// `fixtures/preimage_mariadb.php` through that hook with Appwrite's PDO settings. Every
+/// column is a string there (booleans `"1"` and `"0"`, the sequence, arrays and JSON as JSON
+/// text, times without a zone), and the encrypted attributes are as PHP's filter stored them.
+#[utopia_async::test]
+async fn a_replay_reads_a_row_as_php_s_mariadb_adapter_gives_it() {
+    let rig = Rig::new("php-row").await;
+    let state: Json = serde_json::from_str(include_str!("fixtures/preimage_mariadb.json")).unwrap();
+    let row = &state["users"]["php1"];
+    assert_eq!(row["status"], "1", "the fixture is not a stringified MariaDB row");
+    let untouched = rig.stores().await;
+
+    let envelope = rig.replay("PATCH", "/v1/users/php1/name", r#"{"name":"Renamed"}"#, &state, &[]).await;
+    assert_eq!(envelope["status"], 200, "{envelope}");
+    let body = &envelope["body"];
+    assert_eq!(body["$id"], "php1");
+    assert_eq!(body["name"], "Renamed");
+    assert_eq!(body["email"], "zoe@example.com");
+    assert_eq!(body["phone"], "+14155550123");
+    assert_eq!(body["status"], true);
+    assert_eq!(body["emailVerification"], true);
+    assert_eq!(body["phoneVerification"], false);
+    assert_eq!(body["mfa"], true);
+    assert_eq!(body["labels"], json!(["vip", "beta"]));
+    assert_eq!(body["prefs"], json!({ "theme": "dark", "ratio": 1.5, "count": 3, "nested": { "a": [1, 2] } }));
+    assert_eq!(body["registration"], "2026-01-02T03:04:05.678+00:00");
+    assert_eq!(body["passwordUpdate"], "2026-11-30T08:15:30.123+00:00");
+    assert_eq!(body["accessedAt"], "2026-12-01T00:00:00.000+00:00");
+    assert_eq!(body["$createdAt"], "2026-12-04T19:59:59.867+00:00");
+    assert_eq!(body["hash"], "argon2");
+    assert_eq!(body["hashOptions"]["memoryCost"], 65536);
+
+    // The write: the one document, with what the route did not change as PHP stored it.
+    assert_eq!(writes(&envelope), ["update users/php1"]);
+    let written = &envelope["effects"]["database"][0]["document"];
+    assert_eq!(written["name"], "Renamed");
+    assert_eq!(written["$sequence"].as_str().or(row["$sequence"].as_str()), row["$sequence"].as_str());
+    assert_eq!(
+        decrypted(&written["password"]).as_deref(),
+        Some("$argon2id$v=19$m=65536,t=4,p=3$c29tZXNhbHQ$fixturehash"),
+        "the encrypted password did not survive the replay: {written}"
+    );
+    let codes: Vec<Option<String>> = match &written["mfaRecoveryCodes"] {
+        Json::Array(codes) => codes.iter().map(decrypted).collect(),
+        Json::String(codes) => serde_json::from_str::<Vec<Json>>(codes).unwrap().iter().map(decrypted).collect(),
+        other => panic!("mfaRecoveryCodes: {other}"),
+    };
+    assert_eq!(codes, [Some("code-one".to_owned()), Some("code-two".to_owned())]);
+    rig.assert_untouched(&untouched).await;
+
+    // The other three routes of the first phase read the same row.
+    let labels = rig.replay("PUT", "/v1/users/php1/labels", r#"{"labels":["beta","new"]}"#, &state, &[]).await;
+    assert_eq!(labels["status"], 200, "{labels}");
+    assert_eq!(labels["body"]["labels"], json!(["beta", "new"]));
+    assert_eq!(labels["body"]["name"], row["name"]);
+    let prefs = rig.replay("PATCH", "/v1/users/php1/prefs", r#"{"prefs":{"theme":"light"}}"#, &state, &[]).await;
+    assert_eq!(prefs["status"], 200, "{prefs}");
+    assert_eq!(prefs["body"], json!({ "theme": "light" }));
+    let status = rig.replay("PATCH", "/v1/users/php1/status", r#"{"status":false}"#, &state, &[]).await;
+    assert_eq!(status["status"], 200, "{status}");
+    assert_eq!(status["body"]["status"], false);
+    assert_eq!(status["body"]["labels"], json!(["vip", "beta"]));
+    rig.assert_untouched(&untouched).await;
+    rig.done();
+}
+
 #[utopia_async::test]
 async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let rig = Rig::new("refused").await;
@@ -902,7 +976,34 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", bad, &REPLAY).await;
         assert_eq!(status, 400, "{bad}: {body}");
     }
+    // A dry run made by another version: a 409 that does not repeat it, and nothing runs.
+    let ours = ("x-appwrite-shadow-version", appwrite_core::VERSION);
+    let theirs = ("x-appwrite-shadow-version", "0.0.1-other");
+    for (body, mut headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+        headers.push(theirs);
+        let (status, answer) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
+        assert_eq!(status, 409, "{headers:?}: {answer}");
+        assert!(!answer.contains("0.0.1-other"), "{answer}");
+        headers.pop();
+        headers.push(ours);
+        let (status, answer) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
+        assert_eq!(status, 200, "{headers:?}: {answer}");
+    }
     rig.assert_untouched(&untouched).await;
+    // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
+    // it carries, and nothing is written, cached or queued.
+    let live_before = (rig.rows().await, rig.cache.writes(), rig.live_jobs.jobs().len());
+    for headers in [REPLAY.to_vec(), vec![REPLAY[1]], vec![REPLAY[0], REPLAY[1], ours]] {
+        for target in ["/v1/users/u1/name", "/v1/users/u1"] {
+            for method in ["PATCH", "DELETE"] {
+                let (status, answer) = send(&rig.live, method, target, &wrapped, &headers).await;
+                assert_eq!(status, 405, "{method} {target} {headers:?}: {answer}");
+                assert!(answer.contains("general_not_implemented"), "{answer}");
+            }
+        }
+    }
+    settle().await;
+    assert_eq!((rig.rows().await, rig.cache.writes(), rig.live_jobs.jobs().len()), live_before);
     // The mark means nothing to a live process: it makes the write.
     let (status, body) = send(&rig.live, "PATCH", "/v1/users/u1/name", name, &[REPLAY[0]]).await;
     assert_eq!(status, 200, "{body}");

@@ -78,6 +78,12 @@
 //! never shares a namespace with the dry run's. A body under that content type that does not
 //! parse is a 400, and nothing runs.
 //!
+//! A dry run that names the version of the server that made the write ([`VERSION_HEADER`])
+//! is answered only by the same version: otherwise it is a 409, and nothing runs, so a
+//! rollout that has the two on different releases is not reported as a difference. A process
+//! that is not in shadow mode answers a request of the replay content type with a 405 before
+//! anything else looks at it: its body is a wrapper, not the write.
+//!
 //! The guards above stay armed under all of it. The dry run is a task-local ([`dry_run`]): a
 //! write made outside the request's future, or through a handle the dry run does not cover (the
 //! platform database), still meets the read-only adapter, [`WriteGuard`] and the refusing
@@ -178,6 +184,21 @@ pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
 /// (the [module docs](self)).
 pub const REPLAY_CONTENT_TYPE: &str = "application/vnd.appwrite.shadow+json";
+/// Request header naming the server version (`APP_VERSION_STABLE`) of the process that made
+/// the write: a dry run is answered only by the same version ([`skewed`]).
+pub const VERSION_HEADER: &str = "x-appwrite-shadow-version";
+
+/// Whether `request` is a replay by its content type.
+pub fn is_replay(request: &Request) -> bool {
+    let content_type = request.header_or_empty("content-type");
+    content_type.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case(REPLAY_CONTENT_TYPE)
+}
+
+/// The version `request` was made by, when it names one ([`VERSION_HEADER`]) other than this
+/// process's.
+pub fn skewed(request: &Request) -> Option<&str> {
+    request.header(VERSION_HEADER).map(str::trim).filter(|version| *version != crate::VERSION)
+}
 
 /// Whether a shadow process may run `request` as a dry run, as far as the request says: a
 /// write marked for it. The route decides the rest.
@@ -247,10 +268,8 @@ impl DryRun {
     pub fn of(request: &mut Request) -> Result<Arc<DryRun>, String> {
         let wants_effects = request.header(EFFECTS_HEADER) == Some("1");
         // The request the route sees, and whose size the usage counts, is the write alone.
-        request.remove_header(HEADER).remove_header(EFFECTS_HEADER);
-        let content_type = request.header_or_empty("content-type");
-        let content_type = content_type.split(';').next().unwrap_or_default().trim();
-        if !content_type.eq_ignore_ascii_case(REPLAY_CONTENT_TYPE) {
+        request.remove_header(HEADER).remove_header(EFFECTS_HEADER).remove_header(VERSION_HEADER);
+        if !is_replay(request) {
             return Ok(Self::current(wants_effects));
         }
         let (run, content_type, body) = Self::replay(request.body(), wants_effects)?;
