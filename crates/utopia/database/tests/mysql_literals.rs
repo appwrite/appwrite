@@ -127,8 +127,9 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
         assert_eq!(got, vec![vec![Value::from("a\\"), Value::from("?"), Value::from(attack)]]);
     }
     // Under ANSI_QUOTES a `"..."` run is an identifier: a `?` in one is no
-    // placeholder, and one ending in a backslash (which the placeholder scan
-    // reads as an escape) fails the statement rather than running its value.
+    // placeholder, and one ending in a backslash fails the statement where
+    // the placeholder scan reads it as an escape; under NO_BACKSLASH_ESCAPES
+    // the scan ends it there too, and the value stays a value.
     if ansi_quotes {
         let attack = " AS b, (SELECT 42) AS c -- ";
         let got = rows(&adapter, "SELECT 1 AS \"a?b\", '?' AS b, ? AS c", &[Value::from(attack)]).await;
@@ -136,8 +137,12 @@ async fn run(engine: Engine, port: u16, sql_mode: &str) {
         let sql = "SELECT 1 AS \"a\\\", '?' AS b, ? AS c";
         let prepared = prepared(sql, &[Value::from(attack)]);
         let mut connection = adapter.driver_connection().lock().await;
-        if let Ok(result) = connection.query(sql, &prepared.params).await {
-            assert!(!result.rows.iter().flatten().any(|v| *v == Value::from("42")), "{:?}", result.rows);
+        let result = connection.query(sql, &prepared.params).await;
+        if no_backslash_escapes {
+            let rows = result.unwrap_or_else(|e| panic!("{sql}: {}", e.message())).rows;
+            assert_eq!(rows, vec![vec![Value::from("1"), Value::from("?"), Value::from(attack)]]);
+        } else {
+            assert!(result.is_err(), "malformed ANSI_QUOTES statement unexpectedly succeeded");
         }
     }
 
