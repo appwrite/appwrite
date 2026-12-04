@@ -80,6 +80,9 @@ final class FactoryTest extends TestCase
             $this->assertSame('custom', $factory->project($project)->getDatabase());
             $this->assertSame('custom', $factory->provisioning($project)->getDatabase());
             $this->assertSame('custom', $factory->setup('database_db_main')->getDatabase());
+
+            Config::setParam('mongodb-databases', ['database_db_main' => '0']);
+            $this->assertSame('0', $factory->project($project)->getDatabase());
         } finally {
             Config::setParam('mongodb-databases', []);
         }
