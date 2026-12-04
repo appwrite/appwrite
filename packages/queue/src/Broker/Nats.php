@@ -189,7 +189,11 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
     /** @var array<string, NatsConsumer> */
     private array $consumers = [];
 
-    /** @var array<string, JetStreamMessage> in-flight messages keyed by pid, for commit/reject */
+    /**
+     * @var array<string, JetStreamMessage> in-flight messages keyed by their receipt (stream
+     *      sequence and delivery), for commit/reject. Not by pid: two copies of one message can
+     *      be held at once, a redelivery or a publisher that set the same id twice.
+     */
     private array $inFlight = [];
 
     /** @var array<string, \Utopia\NATS\Subscription> max-deliveries advisory subscription per queue */
@@ -266,7 +270,7 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
      * worker resolves its own.
      *
      * commit()/reject() correlate the JetStream acknowledgment to a message through an
-     * in-instance map keyed by pid, so a message must be committed/rejected on the SAME
+     * in-instance map keyed by the delivery's receipt, so a message must be committed/rejected on the SAME
      * instance that received it: use one consumer instance (Broker\Pool is for the
      * publisher side).
      *
@@ -1312,9 +1316,11 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
             }
 
             /** @var array{pid: string, queue: string, timestamp: int, payload: array<mixed>} $data */
-            $this->inFlight[$data['pid']] = $jsMessage;
+            $receipt = $jsMessage->metadata()->streamSequence . '.' . $jsMessage->metadata()->numDelivered;
+            $this->inFlight[$receipt] = $jsMessage;
 
             $onMessage(new Message($data)
+                ->setReceipt($receipt)
                 // JetStream counts deliveries from 1; expose it as the Redis-style attempt count.
                 ->setAttempts(max(0, $jsMessage->metadata()->numDelivered - 1))
                 ->setMaxAttempts($this->maxDeliver)
@@ -1401,11 +1407,12 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
             $requeue = null;
             foreach ($messages as $message) {
                 $pid = $message->getPid();
-                $jsMessage = $this->inFlight[$pid] ?? null;
+                $receipt = $message->getReceipt() ?? '';
+                $jsMessage = $this->inFlight[$receipt] ?? null;
                 if (!$jsMessage instanceof JetStreamMessage) {
                     continue;
                 }
-                unset($this->inFlight[$pid]);
+                unset($this->inFlight[$receipt]);
 
                 // Budget spent: NAK the rest, which waits for no reply.
                 $stored = false;
@@ -1479,7 +1486,7 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
     {
         $deadline = microtime(true) + self::PUBLISH_RETRY_BUDGET;
         foreach ($messages as $message) {
-            $jsMessage = $this->inFlight[$message->getPid()] ?? null;
+            $jsMessage = $this->inFlight[$message->getReceipt() ?? ''] ?? null;
             if ($jsMessage instanceof JetStreamMessage) {
                 $this->retryingCommand(fn () => $this->onCommands($jsMessage)->inProgress(), $deadline);
             }
@@ -1610,8 +1617,8 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
 
     public function commit(Queue $queue, Message $message): void
     {
-        $pid = $message->getPid();
-        $jsMessage = $this->inFlight[$pid] ?? null;
+        $receipt = $message->getReceipt() ?? '';
+        $jsMessage = $this->inFlight[$receipt] ?? null;
         if (!$jsMessage instanceof JetStreamMessage) {
             return;
         }
@@ -1647,18 +1654,19 @@ class Nats implements Synchronous, Consumer\Streaming, Bounded
             });
             $this->acknowledgements->request($jsMessage);
         } finally {
-            unset($this->inFlight[$pid]);
+            unset($this->inFlight[$receipt]);
         }
     }
 
     public function reject(Queue $queue, Message $message): void
     {
         $pid = $message->getPid();
-        $jsMessage = $this->inFlight[$pid] ?? null;
+        $receipt = $message->getReceipt() ?? '';
+        $jsMessage = $this->inFlight[$receipt] ?? null;
         if (!$jsMessage instanceof JetStreamMessage) {
             return;
         }
-        unset($this->inFlight[$pid]);
+        unset($this->inFlight[$receipt]);
 
         $numDelivered = $jsMessage->metadata()->numDelivered;
 

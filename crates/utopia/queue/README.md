@@ -129,4 +129,4 @@ The max-deliveries advisory and `reap()` stay with the PHP workers.
 
 ## Redis
 
-A `redis://[user:password@]host[:port]` DSN consumes the queue as `Broker\Redis` keeps it, with `Broker\Redis`'s own Lua scripts, so nothing is provisioned. A rejected message goes to the failed list, terminal or not, and waits there for PHP's `retry()`. Once a minute one worker on the queue returns reservations nobody claimed and requeues claims whose worker died, as `Broker\Redis::maintain()` does, whether that worker runs Rust or PHP.
+A `redis://[user:password@]host[:port]` DSN consumes the queue as `Broker\Redis` keeps it, with `Broker\Redis`'s own Lua scripts, so nothing is provisioned. A rejected message goes to the failed list, terminal or not, and waits there for PHP's `retry()`. Once a minute one worker on the queue returns reservations nobody claimed and requeues claims whose worker died, under their own `pid`, as `Broker\Redis::maintain()` does, whether that worker runs Rust or PHP.

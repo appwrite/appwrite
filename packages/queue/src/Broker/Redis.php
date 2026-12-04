@@ -533,8 +533,10 @@ class Redis implements Synchronous, Consumer
     }
 
     /**
-     * Requeue with a fresh pid and timestamp, carrying the attempt count
-     * forward so retry() and reap() can park messages that never succeed.
+     * Requeue under the same pid with a fresh timestamp, carrying the attempt
+     * count forward so retry() and reap() can park messages that never succeed.
+     * The pid stays because it is the message's identity: a consumer that
+     * stores each message once finds a requeued copy by it.
      * The failed entry and the payload under the old pid go in the same step,
      * so a sweep that stops part way leaves the job failed rather than nowhere,
      * and no payload is left behind that nothing references and may never expire.
@@ -551,7 +553,7 @@ class Redis implements Synchronous, Consumer
     private function retryPayload(Queue $queue, Message $job): string
     {
         $payload = [
-            'pid' => uniqid(more_entropy: true),
+            'pid' => $job->getPid(),
             'queue' => $queue->name,
             'timestamp' => time(),
             'payload' => $job->getPayload(),

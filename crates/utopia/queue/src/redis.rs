@@ -68,10 +68,10 @@ struct Job<'a> {
     payload: Option<&'a RawValue>,
 }
 
-/// `Broker\Redis::retryPayload()`: a fresh pid and timestamp, one more attempt.
+/// `Broker\Redis::retryPayload()`: the same pid, a fresh timestamp, one more attempt.
 #[derive(Serialize)]
 struct Requeued<'a> {
-    pid: String,
+    pid: &'a str,
     queue: &'a str,
     timestamp: i64,
     payload: &'a RawValue,
@@ -289,7 +289,8 @@ impl Redis {
     }
 
     /// `Broker\Redis::reap()` as `maintain()` calls it: claims published longer than REAP_AFTER
-    /// ago whose heartbeat has lapsed go back on the queue with one more attempt, at most
+    /// ago whose heartbeat has lapsed go back on the queue under their own pid with one more
+    /// attempt, at most
     /// REAP_LIMIT of them, examining at most twice that and carrying the position over to the
     /// next sweep.
     async fn reap(&self, commands: &mut ConnectionManager) -> Result<()> {
@@ -362,7 +363,7 @@ impl Redis {
                 }
             };
             let requeue = serde_json::to_vec(&Requeued {
-                pid: crate::id::uniqid(),
+                pid: &pid,
                 queue: &self.queue,
                 timestamp: now(),
                 payload,
