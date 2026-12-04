@@ -116,6 +116,8 @@ class Client
      */
     public function call(string $method, string $path = '', array $headers = [], mixed $params = [], bool $decode = true, bool $followRedirects = true, int $timeout = 120): array
     {
+        $dryRun = $this->dryRun($method, $path, $headers, $params);
+
         $responseHeaders = [];
         $ch = $this->handle($method, $path, $headers, $params, $followRedirects, $timeout, $responseHeaders);
 
@@ -126,9 +128,11 @@ class Client
         } catch (\Throwable $error) {
             $responseHeaders['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $this->record($ch, $method, $path, $headers, $params, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
+            $this->recordDryRun($dryRun, $method, $path, ['headers' => $responseHeaders, 'body' => $responseBody], $error->getMessage());
             throw $error;
         }
         $this->record($ch, $method, $path, $headers, $params, $response);
+        $this->recordDryRun($dryRun, $method, $path, $response);
 
         return $response;
     }
@@ -147,15 +151,8 @@ class Client
             return;
         }
 
-        $test = '';
-        foreach (\debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
-            if (\str_starts_with($frame['function'], 'test') && isset($frame['class'])) {
-                $test = (isset($frame['object']) ? $frame['object']::class : $frame['class']) . '::' . $frame['function'];
-            }
-        }
-
         $line = \json_encode([
-            'test' => $test,
+            'test' => $this->test(),
             'method' => $method,
             'path' => $path,
             'headers' => \array_change_key_case(\array_merge($this->headers, $headers), CASE_LOWER),
@@ -170,6 +167,183 @@ class Client
     }
 
     /**
+     * The test the request is made for: the outermost `test*` method on the call stack.
+     */
+    private function test(): string
+    {
+        $test = '';
+        foreach (\debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
+            if (\str_starts_with($frame['function'], 'test') && isset($frame['class'])) {
+                $test = (isset($frame['object']) ? $frame['object']::class : $frame['class']) . '::' . $frame['function'];
+            }
+        }
+
+        return $test;
+    }
+
+    /**
+     * With `_APP_E2E_DRY_RUN` set to the base URL of a Rust API in shadow mode, send a write to it as a dry run before the request itself
+     * is made: the same method, path, headers and body, marked `X-Appwrite-Shadow: 1` and `X-Appwrite-Shadow-Effects: 1`, under the Host
+     * of the real endpoint. Only writes whose path starts with one of `_APP_E2E_DRY_RUN_PATHS` (comma separated, `/v1/users` by default)
+     * are sent.
+     *
+     * Returns null when the request is not one to dry-run, else the dry run's `status`, `body` and `effects`, the `httpStatus` of the
+     * answer that carried them, and the `error` that kept them from being read. It never throws: the request itself goes on whatever
+     * happens here.
+     *
+     * @return array{status: int, body: mixed, effects: mixed, httpStatus: int, error: string}|null
+     */
+    private function dryRun(string $method, string $path, array $headers, mixed $params): ?array
+    {
+        $base = \getenv('_APP_E2E_DRY_RUN');
+        if ($base === false || $base === '' || !\in_array($method, [self::METHOD_POST, self::METHOD_PUT, self::METHOD_PATCH, self::METHOD_DELETE], true)) {
+            return null;
+        }
+
+        $endpoint = \parse_url($this->endpoint) ?: [];
+        $prefix = \rtrim($endpoint['path'] ?? '', '/');
+        $full = $prefix . \explode('?', $path, 2)[0];
+        $paths = \getenv('_APP_E2E_DRY_RUN_PATHS');
+        $matched = false;
+        foreach (\explode(',', $paths === false || $paths === '' ? '/v1/users' : $paths) as $candidate) {
+            $candidate = \rtrim(\trim($candidate), '/');
+            if ($candidate !== '' && ($full === $candidate || \str_starts_with($full, $candidate . '/'))) {
+                $matched = true;
+                break;
+            }
+        }
+        if (!$matched) {
+            return null;
+        }
+
+        $result = ['status' => 0, 'body' => null, 'effects' => null, 'httpStatus' => 0, 'error' => ''];
+        try {
+            $extra = ['x-appwrite-shadow' => '1', 'x-appwrite-shadow-effects' => '1'];
+            // The shadow API is reached by its own address: it resolves the project's domain from the Host the real request carries.
+            $named = \array_filter(\array_keys(\array_merge($this->headers, $headers)), fn ($key) => \strtolower((string) $key) === 'host');
+            if ($named === [] && isset($endpoint['host'])) {
+                $extra['host'] = $endpoint['host'] . (isset($endpoint['port']) ? ':' . $endpoint['port'] : '');
+            }
+            $responseHeaders = [];
+            $ch = $this->handle($method, $path, \array_merge($headers, $extra), $params, false, 60, $responseHeaders, \rtrim($base, '/') . $prefix);
+            $body = \curl_exec($ch);
+            unset($this->recorded[\spl_object_id($ch)]);
+            $result['httpStatus'] = (int) \curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            if (!\is_string($body) || \curl_errno($ch)) {
+                $result['error'] = \curl_error($ch) ?: 'no response';
+
+                return $result;
+            }
+            $envelope = \json_decode($body, true);
+            if ($result['httpStatus'] === 200 && \is_array($envelope) && \array_key_exists('status', $envelope) && \array_key_exists('effects', $envelope)) {
+                $result['status'] = (int) $envelope['status'];
+                $result['body'] = $envelope['body'] ?? null;
+                $result['effects'] = $envelope['effects'];
+            } else {
+                // Not a dry run's answer: the shadow refused the write (a 405) or failed before it ran.
+                $result['status'] = $result['httpStatus'];
+                $result['body'] = $envelope ?? $body;
+                $result['error'] = 'not a dry run';
+            }
+        } catch (\Throwable $error) {
+            $result['error'] = $error->getMessage();
+        }
+
+        return $result;
+    }
+
+    /**
+     * Append a dry run and the request's own answer to `_APP_E2E_DRY_RUN_OUT`'s directory, one JSON line per pair in a file per process,
+     * for `tests/e2e/dry-run/compare.py`. Secrets are redacted as the line is written ({@see Client::redact()}).
+     */
+    private function recordDryRun(?array $dryRun, string $method, string $path, array $response, string $error = ''): void
+    {
+        if ($dryRun === null) {
+            return;
+        }
+
+        try {
+            $directory = \getenv('_APP_E2E_DRY_RUN_OUT');
+            if ($directory === false || $directory === '') {
+                $directory = \sys_get_temp_dir() . '/appwrite-e2e-dry-run';
+            }
+            if (!\is_dir($directory)) {
+                @\mkdir($directory, 0777, true);
+            }
+
+            $effects = $dryRun['effects'];
+            foreach (\is_array($effects) && \is_array($effects['database'] ?? null) ? $effects['database'] : [] as $index => $write) {
+                // An authenticator's `data` holds its TOTP secret or passkey credential, a challenge's `code` what was sent to the user.
+                if (\is_array($write) && \is_array($write['document'] ?? null) && \in_array($write['collection'] ?? '', ['authenticators', 'challenges'], true)) {
+                    foreach (['data', 'code'] as $key) {
+                        if (isset($write['document'][$key])) {
+                            $effects['database'][$index]['document'][$key] = self::redact($write['document'][$key], true);
+                        }
+                    }
+                }
+            }
+
+            $line = \json_encode([
+                'test' => $this->test(),
+                'method' => $method,
+                'path' => $path,
+                'status' => $response['headers']['status-code'] ?? 0,
+                'body' => self::redact(self::parsed($response['body'] ?? null)),
+                'error' => $error,
+                'dryRun' => [
+                    'status' => $dryRun['status'],
+                    'body' => self::redact(self::parsed($dryRun['body'])),
+                    'effects' => self::redact($effects),
+                    'httpStatus' => $dryRun['httpStatus'],
+                    'error' => $dryRun['error'],
+                ],
+            ], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+
+            \file_put_contents($directory . '/' . \getmypid() . '.jsonl', $line . "\n", FILE_APPEND | LOCK_EX);
+        } catch (\Throwable) {
+            // The recording is best effort: the test goes on.
+        }
+    }
+
+    /**
+     * A body as it is recorded: one the caller asked for undecoded is decoded when it is JSON, so its secrets are found by their keys,
+     * and any other text is replaced by `<text:N>`, N being its length, as nothing says what it holds.
+     */
+    private static function parsed(mixed $body): mixed
+    {
+        if (!\is_string($body) || $body === '') {
+            return $body;
+        }
+        $decoded = \json_decode($body, true);
+
+        return \is_array($decoded) ? $decoded : '<text:' . \strlen($body) . '>';
+    }
+
+    /**
+     * Keys whose values are secrets wherever they appear: passwords and their hashes, salts and history, session, token and key secrets,
+     * JWTs, recovery codes, OAuth2 tokens and credentials.
+     */
+    private const SECRETS = '/password|secret|jwt|recoverycodes|accesstoken|refreshtoken|salt|signerkey|signaturekey|httppass|apikey|authkey|credentials|cookie|x-appwrite-key|^code$|^otp$/i';
+
+    /**
+     * `$value` with every secret string replaced by `<redacted:N>`, N being its length: enough to tell that two answers both carry one
+     * of the same shape, and nothing more. Empty strings, numbers, booleans and nulls are kept, as they say whether a secret is set.
+     */
+    private static function redact(mixed $value, bool $secret = false): mixed
+    {
+        if (\is_array($value)) {
+            $redacted = [];
+            foreach ($value as $key => $item) {
+                $redacted[$key] = self::redact($item, $secret || (\is_string($key) && \preg_match(self::SECRETS, $key) === 1));
+            }
+
+            return $redacted;
+        }
+
+        return $secret && \is_string($value) && $value !== '' ? '<redacted:' . \strlen($value) . '>' : $value;
+    }
+
+    /**
      * Send several requests at the same time and return each response in request order.
      *
      * @param array<int, array{0: string, 1: string, 2: array<string, string>, 3: mixed}> $requests `[method, path, headers, params]` per request
@@ -179,6 +353,12 @@ class Client
      */
     public function callConcurrently(array $requests, bool $decode = true, bool $followRedirects = true): array
     {
+        // Each write is dry-run before any request of the batch is made: the dry runs all see the state the batch starts from.
+        $dryRuns = [];
+        foreach ($requests as $index => [$method, $path, $headers, $params]) {
+            $dryRuns[$index] = $this->dryRun($method, $path, $headers, $params);
+        }
+
         $multi = curl_multi_init();
         $handles = [];
         $responseHeaders = [];
@@ -207,10 +387,12 @@ class Client
             } catch (\Throwable $error) {
                 $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $this->record($ch, $method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
+                $this->recordDryRun($dryRuns[$index], $method, $path, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
                 $failure ??= $error;
                 continue;
             }
             $this->record($ch, $method, $path, $requests[$index][2], $params, $responses[$index]);
+            $this->recordDryRun($dryRuns[$index], $method, $path, $responses[$index]);
         }
         curl_multi_close($multi);
 
@@ -222,14 +404,15 @@ class Client
     }
 
     /**
-     * Build a curl handle for a request; response headers are collected into `$responseHeaders` as it runs.
+     * Build a curl handle for a request; response headers are collected into `$responseHeaders` as it runs. `$endpoint` sends it
+     * somewhere else than the client's endpoint.
      *
      * @throws Exception
      */
-    private function handle(string $method, string $path, array $headers, mixed $params, bool $followRedirects, int $timeout, array &$responseHeaders): \CurlHandle
+    private function handle(string $method, string $path, array $headers, mixed $params, bool $followRedirects, int $timeout, array &$responseHeaders, ?string $endpoint = null): \CurlHandle
     {
         $headers = array_merge($this->headers, $headers);
-        $ch = curl_init($this->endpoint . $path . (($method == self::METHOD_GET && !empty($params)) ? '?' . http_build_query($params) : ''));
+        $ch = curl_init(($endpoint ?? $this->endpoint) . $path . (($method == self::METHOD_GET && !empty($params)) ? '?' . http_build_query($params) : ''));
 
         if (isset($params['queries'])) {
             foreach ($params['queries'] as $value) {
