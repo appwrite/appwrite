@@ -17,7 +17,7 @@
 use std::fmt::Write as _;
 use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use futures_util::TryStreamExt;
 use tokio_postgres::error::ErrorPosition;
@@ -46,7 +46,9 @@ const STANDARD_STRINGS: &str = "standard_conforming_strings";
 pub(crate) struct Conn {
     client: Client,
     /// Whether [`STANDARD_STRINGS`] is on, as the server last reported it.
-    standard: Arc<AtomicBool>,
+    /// The connection holds it while it polls, so a query its poll answered
+    /// reads it once the poll has stored the setting that query made.
+    standard: Arc<Mutex<bool>>,
     /// Whether a transaction is open, as the statements run so far opened
     /// and closed one.
     transaction: bool,
@@ -73,12 +75,13 @@ impl Conn {
             Err(_) => return Err(connect_error("08006", 7, "timeout expired")),
         };
         let mut connection = connection;
-        let standard = Arc::new(AtomicBool::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
+        let standard = Arc::new(Mutex::new(connection.parameter(STANDARD_STRINGS) != Some("off")));
         let watched = Arc::clone(&standard);
         utopia_async::spawn(async move {
             let ended = std::future::poll_fn(|cx| {
+                let mut standard = watched.lock().unwrap_or_else(PoisonError::into_inner);
                 let polled = Pin::new(&mut connection).poll(cx);
-                watched.store(connection.parameter(STANDARD_STRINGS) != Some("off"), Ordering::Release);
+                *standard = connection.parameter(STANDARD_STRINGS) != Some("off");
                 polled
             });
             if let Err(e) = ended.await {
@@ -125,7 +128,7 @@ impl Conn {
     /// Whether [`STANDARD_STRINGS`] is on: a backslash in a quoted literal
     /// is then plain text, not an escape.
     pub(crate) fn standard_strings(&self) -> bool {
-        self.standard.load(Ordering::Acquire)
+        *self.standard.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether a transaction is open (still after the connection closed:
