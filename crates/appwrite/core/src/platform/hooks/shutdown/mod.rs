@@ -186,6 +186,8 @@ pub(in crate::platform) fn prepare(
             (user.id.clone(), Bytes::from(payload))
         })
         .collect();
+    let privileged = context.is_privileged();
+    let abuse_trusted = context.is_key() || privileged;
     Job {
         state: context.state.clone(),
         authorization: context.authorization.clone(),
@@ -202,7 +204,7 @@ pub(in crate::platform) fn prepare(
         audit_user_id,
         hostname: context.hostname.clone(),
         has_user: context.user.is_some(),
-        privileged: roles::is_privileged(&context.roles),
+        privileged,
         params: context.events.params,
         event: context.events.event,
         payload,
@@ -211,7 +213,7 @@ pub(in crate::platform) fn prepare(
         functions_changed: listened.functions,
         cache,
         session_user,
-        abuse_trusted: roles::is_key(&context.roles) || roles::is_privileged(&context.roles),
+        abuse_trusted,
         abuse_params: context.abuse_params,
         deletes: context.events.deletes,
         queued: context.events.queued,

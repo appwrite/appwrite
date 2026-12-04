@@ -4,7 +4,6 @@
 use serde_json::Value;
 
 use crate::Result;
-use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Authentication, Group};
@@ -23,7 +22,7 @@ pub(in crate::platform) async fn auth_methods(context: &Context) -> Result<()> {
             return Err(Error::new(ErrorType::GeneralRegionAccessDenied));
         }
     }
-    if roles::is_key(&context.roles) || roles::is_privileged(&context.roles) {
+    if context.is_key() || context.is_privileged() {
         return Ok(());
     }
     // `app/config/auth.php`: the method, its `auths` key, the default and
