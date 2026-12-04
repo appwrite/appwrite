@@ -904,7 +904,7 @@ final class RealtimeCustomClientTest extends Scope
         // The client connects on its first receive, so read the error before waiting for the close.
         $response = \json_decode($client->receive(), true);
         $this->assertSame('error', $response['type'] ?? null);
-        $this->assertSame(1008, $response['data']['code'] ?? null);
+        $this->assertSame(1013, $response['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $response['data']['message'] ?? null);
         $this->receiveUntilClosed($client);
 
@@ -952,7 +952,7 @@ final class RealtimeCustomClientTest extends Scope
 
         $this->assertNotNull($refused, 'Guest connections from one address were not limited.');
         $this->assertSame('error', $refused['type'] ?? null);
-        $this->assertSame(1008, $refused['data']['code'] ?? null);
+        $this->assertSame(1013, $refused['data']['code'] ?? null);
         $this->assertSame('Too many open connections. Close an existing connection and try again.', $refused['data']['message'] ?? null);
 
         /**

@@ -32,6 +32,108 @@ final class AdapterTest extends TestCase
         $this->testServer('127.0.0.1', 18082);
     }
 
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function closeProvider(): array
+    {
+        return [
+            'swoole going away' => [18081, 1001],
+            'swoole policy violation' => [18081, 1008],
+            'swoole try again later' => [18081, 1013],
+            'swoole private' => [18081, 4000],
+            'workerman going away' => [18082, 1001],
+            'workerman policy violation' => [18082, 1008],
+            'workerman try again later' => [18082, 1013],
+            'workerman private' => [18082, 4000],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('closeProvider')]
+    public function testCloseSendsCode(int $port, int $code): void
+    {
+        run(function () use ($port, $code): void {
+            $frames = $this->closeOver($port, $code);
+
+            $this->assertSame([0x1, 'close'], $frames[0] ?? null, 'The message sent before the close must arrive first');
+            $this->assertSame(0x8, $frames[1][0] ?? null, 'The server must send a close frame, not just drop the connection');
+            $this->assertSame($code, \unpack('n', $frames[1][1])[1]);
+        });
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function invalidCloseProvider(): array
+    {
+        return [
+            'swoole' => [18081],
+            'workerman' => [18082],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('invalidCloseProvider')]
+    public function testCloseWithoutValidCodeSendsNoFrame(int $port): void
+    {
+        run(function () use ($port): void {
+            // HTTP status codes are not close codes: a frame carrying one is a protocol error.
+            $frames = $this->closeOver($port, 401);
+
+            $this->assertSame([[0x1, 'close']], $frames);
+        });
+    }
+
+    /**
+     * Asks the fixture to close the connection with the code and returns every frame the
+     * server sent until it closed, as [opcode, payload] pairs. A raw socket, because a
+     * WebSocket client answers the close frame, and the server, already gone, resets the
+     * connection, which can make the client report the reset instead of the frame.
+     *
+     * @return list<array{int, string}>
+     */
+    private function closeOver(int $port, int $code): array
+    {
+        $socket = new Socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
+        $this->assertTrue($socket->connect('127.0.0.1', $port, 5));
+        $socket->sendAll(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+            . "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n"
+        );
+
+        $data = '';
+        while (!\str_contains($data, "\r\n\r\n")) {
+            $chunk = $socket->recv(65535, 5);
+            $this->assertIsString($chunk);
+            $this->assertNotSame('', $chunk, 'The server closed during the handshake');
+            $data .= $chunk;
+        }
+        $data = \substr($data, \strpos($data, "\r\n\r\n") + 4);
+
+        // Client frames must be masked; the payload is short enough for a one-byte length.
+        $payload = 'close:' . $code;
+        $mask = \random_bytes(4);
+        $masked = '';
+        for ($i = 0; $i < \strlen($payload); $i++) {
+            $masked .= $payload[$i] ^ $mask[$i % 4];
+        }
+        $socket->sendAll("\x81" . \chr(0x80 | \strlen($payload)) . $mask . $masked);
+
+        while (($chunk = $socket->recv(65535, 5)) !== '' && $chunk !== false) {
+            $data .= $chunk;
+        }
+        $socket->close();
+
+        // Server frames are unmasked, and the fixture's are all shorter than 126 bytes.
+        $frames = [];
+        while (\strlen($data) >= 2) {
+            $length = \ord($data[1]) & 0x7F;
+            $frames[] = [\ord($data[0]) & 0x0F, \substr($data, 2, $length)];
+            $data = \substr($data, 2 + $length);
+        }
+
+        return $frames;
+    }
+
     public function testSecureSchemeNegotiatesTlsOnNonstandardPort(): void
     {
         run(function (): void {
