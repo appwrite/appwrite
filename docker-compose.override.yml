@@ -214,14 +214,11 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-executions:
+    entrypoint: ["/usr/local/bin/worker-executions"]
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
+      dockerfile: apps/worker-executions/Dockerfile
+    image: appwrite-worker-executions-dev
   appwrite-worker-functions:
     build:
       context: .
@@ -249,18 +246,11 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-mails:
+    entrypoint: ["/usr/local/bin/worker-mails"]
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-mails/Dockerfile
+    image: appwrite-worker-mails-dev
     depends_on:
       - maildev
   appwrite-worker-notifications:

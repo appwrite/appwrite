@@ -849,19 +849,79 @@ jobs:
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}
 
+      - name: Build and push worker-executions
+        if: runner.environment == 'self-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-executions/Dockerfile
+          push: true
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-executions-${{ github.sha }}
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-executions
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-executions
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      - name: Build and push worker-mails
+        if: runner.environment == 'self-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-mails/Dockerfile
+          push: true
+          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-mails-${{ github.sha }}
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-mails
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-mails
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
       # No layer cache: a fork's GitHub Actions cache can only grow the shared
       # 10 GB quota and would evict the caches main relies on.
+      - name: Prepare artifact directory
+        if: runner.environment == 'github-hosted'
+        run: mkdir -p "${RUNNER_TEMP}/appwrite-images"
+
       - name: Build Appwrite
         if: runner.environment == 'github-hosted'
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
           context: .
           tags: ${{ env.IMAGE }}
-          outputs: type=docker,dest=${{ runner.temp }}/appwrite.tar
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/appwrite.tar
           target: development
           build-args: |
             DEBUG=false
             TESTING=true
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      - name: Build worker-executions
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-executions/Dockerfile
+          tags: appwrite-worker-executions-dev
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-executions.tar
+          build-args: |
+            VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
+
+      - name: Build worker-mails
+        if: runner.environment == 'github-hosted'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+        with:
+          context: .
+          file: apps/worker-mails/Dockerfile
+          tags: appwrite-worker-mails-dev
+          outputs: type=docker,dest=${{ runner.temp }}/appwrite-images/worker-mails.tar
+          build-args: |
             VERSION=dev
             ${{ steps.rust.outputs.arguments }}
 
@@ -870,7 +930,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: appwrite-image
-          path: ${{ runner.temp }}/appwrite.tar
+          path: ${{ runner.temp }}/appwrite-images
           retention-days: 1
           if-no-files-found: error
 
@@ -1841,6 +1901,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}" "${IMAGE}:after"
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev:after
 
           - name: Setup k6
             uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
@@ -1868,6 +1931,15 @@ jobs:
               --tag "$IMAGE:before" \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_EXEC_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_EXEC_IMAGE"; then
+            docker tag "$BEFORE_EXEC_IMAGE" appwrite-worker-executions-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-executions/Dockerfile \
+              --tag appwrite-worker-executions-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
 
       - name: Start before Appwrite
         id: benchmark_before_start
@@ -1881,6 +1953,9 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:before" "$IMAGE"
+          if docker image inspect appwrite-worker-executions-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-executions-dev:before appwrite-worker-executions-dev
+          fi
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
             if curl -fsS http://localhost:9520/v1/health/version; then
@@ -1945,6 +2020,7 @@ jobs:
           _APP_OPTIONS_ABUSE: disabled
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
+          docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
             if curl -fsS http://localhost:9520/v1/health/version; then
