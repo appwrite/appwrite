@@ -22,9 +22,7 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`.
     if context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty() {
-        if error.status() >= 500 {
-            tracing::error!(error = %error, location = %error.location, "request failed");
-        }
+        failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)
         } else {
@@ -45,16 +43,27 @@ pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
             html,
         )
     } else {
-        error_response(state, &error)
+        failed(state, Some(context), &error);
+        json(state, &error)
     }
 }
 
 /// Error JSON (`general.php` error hook).
 pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Response {
-    let status = error.status();
-    if status >= 500 {
+    failed(state, None, error);
+    json(state, error)
+}
+
+/// Logs and reports a server error ([`crate::span`]); a client error is neither.
+fn failed(state: &State, context: Option<&Context>, error: &Error) {
+    if error.status() >= 500 {
         tracing::error!(error = %error, location = %error.location, "request failed");
+        crate::span::report(state, context, error);
     }
+}
+
+fn json(state: &State, error: &Error) -> Response {
+    let status = error.status();
     let model = ErrorModel {
         message: error.public_message(),
         code: status,
