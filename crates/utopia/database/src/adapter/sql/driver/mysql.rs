@@ -1,21 +1,28 @@
 //! MariaDB and MySQL over `mysql_async`.
 //!
-//! A statement with values is prepared on the server and executed with
-//! them bound (the binary protocol; `mysql_async` caches the prepared
-//! statements of the connection). A statement without values runs over the
-//! text protocol, so a script of several queries runs whole: its first
-//! result is returned and any query's failure fails it.
+//! A statement with values runs in one round trip, as PDO's emulated
+//! prepares do: its values are written into it as literals and it runs over
+//! the text protocol. A value no literal can carry the same under every
+//! `sql_mode` (a string with a backslash or a NUL byte, bytes that are not
+//! UTF-8, a float that is not finite) sends its statement down the binary
+//! protocol instead: prepared on the server and executed with the values
+//! bound (`mysql_async` caches the prepared statements of the connection).
+//! A statement without values runs over the text protocol, so a script of
+//! several queries runs whole: its first result is returned and any query's
+//! failure fails it.
 //!
-//! Values a prepared statement fetches keep their types: integers, floats
-//! and doubles as numbers, dates and times as the text the server writes
-//! them in (`2024-01-02 03:04:05.678`, at the column's fractional digits),
-//! everything else (strings, decimals, JSON, geometries) as bytes. Over the
-//! text protocol the server sends every value as its text, and so they come.
+//! Values a statement with values fetches keep their types, whichever
+//! protocol carried it: integers, floats and doubles as numbers, dates and
+//! times as the text the server writes them in (`2024-01-02 03:04:05.678`,
+//! at the column's fractional digits), everything else (strings, decimals,
+//! JSON, geometries) as bytes. A statement without values gets every value
+//! as the text the server sends.
 
 use mysql_async::consts::ColumnType;
 use mysql_async::prelude::Queryable;
 use mysql_async::{BinaryProtocol, Column, Conn as Connection, OptsBuilder, Params, QueryResult, TextProtocol};
 
+use super::placeholders::{self, Dialect};
 use super::{Config, Rows, connect_error, error};
 use crate::error::{Error, Result};
 use crate::value::{Str, Value};
@@ -75,6 +82,11 @@ impl Conn {
                 Ok(result) => read::<TextProtocol>(result).await,
                 Err(e) => Err(error_of(e)),
             }
+        } else if let Some(text) = inlined(sql, &values) {
+            match conn.query_iter(text).await {
+                Ok(result) => read_typed(result).await,
+                Err(e) => Err(error_of(e)),
+            }
         } else {
             let params = Params::Positional(values.into_iter().map(bind).collect());
             match conn.exec_iter(sql, params).await {
@@ -113,9 +125,57 @@ impl Conn {
     }
 }
 
+/// `sql` with its values written in as literals, or `None` when one of them
+/// has no literal that reads the same under every `sql_mode`, or `sql` holds
+/// more than one statement (a prepared statement may not).
+fn inlined(sql: &str, values: &[Value]) -> Option<String> {
+    if placeholders::several_statements(sql, Dialect::Mysql) {
+        return None;
+    }
+    let literals = values.iter().map(literal).collect::<Option<Vec<_>>>()?;
+    placeholders::inline(sql, &literals)
+}
+
+/// The SQL literal of a bound value, read the same with and without
+/// `NO_BACKSLASH_ESCAPES`: a string quoted with its quotes doubled, so one
+/// with a backslash or a NUL byte (escaped differently under each mode) has
+/// none; a float in exponent notation (a `DOUBLE`, as the binary protocol
+/// sends it).
+fn literal(value: &Value) -> Option<String> {
+    match value {
+        Value::Null => Some("NULL".to_owned()),
+        Value::Bool(b) => Some(if *b { "1" } else { "0" }.to_owned()),
+        Value::Int(i) => Some(i.to_string()),
+        Value::Float(f) if f.is_finite() => Some(format!("{f:e}")),
+        Value::Float(_) => None,
+        Value::Str(s) => quoted(s.as_str()?),
+        other => quoted(&crate::value::to_text(other)),
+    }
+}
+
+fn quoted(text: &str) -> Option<String> {
+    if text.contains(['\\', '\0']) {
+        return None;
+    }
+    Some(format!("'{}'", text.replace('\'', "''")))
+}
+
+/// Reads a statement's results as [`read`] does, its values typed as the
+/// binary protocol types them.
+async fn read_typed(result: QueryResult<'_, '_, TextProtocol>) -> Result<Rows> {
+    read_with(result, typed).await
+}
+
 /// Reads every result of a statement: the first one's rows; the failure of
 /// any query fails it.
-async fn read<P: mysql_async::prelude::Protocol>(mut result: QueryResult<'_, '_, P>) -> Result<Rows> {
+async fn read<P: mysql_async::prelude::Protocol>(result: QueryResult<'_, '_, P>) -> Result<Rows> {
+    read_with(result, fetch).await
+}
+
+async fn read_with<P: mysql_async::prelude::Protocol>(
+    mut result: QueryResult<'_, '_, P>,
+    fetch: fn(mysql_async::Value, &Column) -> Value,
+) -> Result<Rows> {
     let mut first: Option<Rows> = None;
     loop {
         let affected = result.affected_rows();
@@ -226,6 +286,32 @@ fn fetch(value: mysql_async::Value, column: &Column) -> Value {
             let time = format!("{sign}{hours:02}:{minutes:02}:{seconds:02}{}", fraction(micros, column.decimals()));
             Value::Str(Str::from(time))
         }
+    }
+}
+
+/// A value the text protocol fetched, typed as the binary protocol types
+/// it: integers and floats parsed from the server's text (an unsigned one
+/// past `i64` stays text), the rest as [`fetch`] has it.
+fn typed(value: mysql_async::Value, column: &Column) -> Value {
+    let mysql_async::Value::Bytes(bytes) = &value else { return fetch(value, column) };
+    let text = std::str::from_utf8(bytes).ok();
+    match column.column_type() {
+        ColumnType::MYSQL_TYPE_TINY
+        | ColumnType::MYSQL_TYPE_SHORT
+        | ColumnType::MYSQL_TYPE_INT24
+        | ColumnType::MYSQL_TYPE_LONG
+        | ColumnType::MYSQL_TYPE_LONGLONG
+        | ColumnType::MYSQL_TYPE_YEAR => match text.and_then(|t| t.parse::<i64>().ok()) {
+            Some(i) => Value::Int(i),
+            None => fetch(value, column),
+        },
+        ColumnType::MYSQL_TYPE_FLOAT | ColumnType::MYSQL_TYPE_DOUBLE => {
+            match text.and_then(|t| t.parse::<f64>().ok()) {
+                Some(f) => at_decimals(f, column),
+                None => fetch(value, column),
+            }
+        }
+        _ => fetch(value, column),
     }
 }
 

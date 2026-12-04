@@ -281,9 +281,41 @@ pub(crate) fn bind<'a>(
     Ok((Cow::Owned(out), values))
 }
 
+/// `sql` (as [`bind`] wrote it for MySQL) with each `?` replaced by the
+/// literal of its value, in order; `None` when its placeholders are not
+/// exactly one `?` per literal.
+#[cfg_attr(not(feature = "mariadb"), allow(dead_code))]
+pub(crate) fn inline(sql: &str, literals: &[String]) -> Option<String> {
+    let found = scan(sql.as_bytes(), Dialect::Mysql);
+    if found.len() != literals.len() || found.iter().any(|p| p.kind != Kind::Positional) {
+        return None;
+    }
+    let mut out = String::with_capacity(sql.len() + literals.iter().map(String::len).sum::<usize>());
+    let mut last = 0;
+    for (placeholder, literal) in found.iter().zip(literals) {
+        out.push_str(&sql[last..placeholder.start]);
+        out.push_str(literal);
+        last = placeholder.end;
+    }
+    out.push_str(&sql[last..]);
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mysql_literals_replace_only_placeholders() {
+        let sql = "/* project: a?b */ SELECT '?', \"?\", `?` FROM t WHERE a = ? AND b IN (?, ?) -- ?";
+        let literals = ["'x'".to_owned(), "1".to_owned(), "NULL".to_owned()];
+        assert_eq!(
+            inline(sql, &literals).unwrap(),
+            "/* project: a?b */ SELECT '?', \"?\", `?` FROM t WHERE a = 'x' AND b IN (1, NULL) -- ?"
+        );
+        assert_eq!(inline(sql, &literals[..2]), None, "a placeholder without a literal");
+        assert_eq!(inline("SELECT :a", &["1".to_owned()]), None, "a named placeholder");
+    }
 
     fn named(name: &str, value: &str) -> (Param, Value) {
         (Param::from(name), Value::from(value))
