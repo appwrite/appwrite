@@ -8,10 +8,6 @@ Appwrite **Reviews** reviews the pull requests in your Git repositories with AI.
 
 You turn on reviews and follow them under **Review** in your project.
 
-{% info title="Appwrite Cloud" %}
-Reviews is available on Appwrite Cloud.
-{% /info %}
-
 {% only_dark %}
 ![Review page in the Console with an approved review graded A, its summary, and its findings](/images/docs/reviews/dark/review.avif)
 {% /only_dark %}
