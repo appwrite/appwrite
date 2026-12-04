@@ -66,3 +66,65 @@ impl Module for Users {
         http::ROUTES.to_vec()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routes_keep_their_order() {
+        let routes = Users.routes();
+        let routes: Vec<(&str, &str, &str)> =
+            routes.iter().map(|route| (route.method.as_str(), route.path, route.name)).collect();
+        let expected = [
+            ("POST", "/v1/users", "createUser"),
+            ("POST", "/v1/users/argon2", "createArgon2User"),
+            ("POST", "/v1/users/bcrypt", "createBcryptUser"),
+            ("POST", "/v1/users/md5", "createMD5User"),
+            ("POST", "/v1/users/sha", "createSHAUser"),
+            ("POST", "/v1/users/phpass", "createPHPassUser"),
+            ("POST", "/v1/users/scrypt", "createScryptUser"),
+            ("POST", "/v1/users/scrypt-modified", "createScryptModifiedUser"),
+            ("GET", "/v1/users", "listUsers"),
+            ("GET", "/v1/users/:userId", "getUser"),
+            ("DELETE", "/v1/users/:userId", "deleteUser"),
+            ("PATCH", "/v1/users/:userId/status", "updateUserStatus"),
+            ("PUT", "/v1/users/:userId/labels", "updateUserLabels"),
+            ("PATCH", "/v1/users/:userId/impersonator", "updateUserImpersonator"),
+            ("PATCH", "/v1/users/:userId/name", "updateUserName"),
+            ("PATCH", "/v1/users/:userId/password", "updateUserPassword"),
+            ("PATCH", "/v1/users/:userId/email", "updateUserEmail"),
+            ("PATCH", "/v1/users/:userId/phone", "updateUserPhone"),
+            ("PATCH", "/v1/users/:userId/verification", "updateUserEmailVerification"),
+            ("PATCH", "/v1/users/:userId/verification/phone", "updateUserPhoneVerification"),
+            ("PATCH", "/v1/users/:userId/mfa", "updateUserMFA"),
+            ("GET", "/v1/users/:userId/prefs", "getUserPrefs"),
+            ("PATCH", "/v1/users/:userId/prefs", "updateUserPrefs"),
+            ("POST", "/v1/users/:userId/targets", "createUserTarget"),
+            ("GET", "/v1/users/:userId/targets", "listUserTargets"),
+            ("GET", "/v1/users/:userId/targets/:targetId", "getUserTarget"),
+            ("PATCH", "/v1/users/:userId/targets/:targetId", "updateUserTarget"),
+            ("DELETE", "/v1/users/:userId/targets/:targetId", "deleteUserTarget"),
+            ("POST", "/v1/users/:userId/sessions", "createUserSession"),
+            ("GET", "/v1/users/:userId/sessions", "listUserSessions"),
+            ("DELETE", "/v1/users/:userId/sessions/:sessionId", "deleteUserSession"),
+            ("DELETE", "/v1/users/:userId/sessions", "deleteUserSessions"),
+            ("POST", "/v1/users/:userId/tokens", "createUserToken"),
+            ("POST", "/v1/users/:userId/jwts", "createUserJWT"),
+            ("GET", "/v1/users/:userId/memberships", "listUserMemberships"),
+            ("GET", "/v1/users/identities", "listIdentities"),
+            ("DELETE", "/v1/users/identities/:identityId", "deleteIdentity"),
+            ("GET", "/v1/users/:userId/mfa/factors", "listUserMFAFactors"),
+            ("GET", "/v1/users/:userId/mfa/challenges/:challengeId", "getUserMFAChallenge"),
+            ("GET", "/v1/users/:userId/mfa/recovery-codes", "getUserMFARecoveryCodes"),
+            ("PATCH", "/v1/users/:userId/mfa/recovery-codes", "createUserMFARecoveryCodes"),
+            ("PUT", "/v1/users/:userId/mfa/recovery-codes", "updateUserMFARecoveryCodes"),
+            ("DELETE", "/v1/users/:userId/mfa/authenticators/:type", "deleteUserMFAAuthenticator"),
+            ("GET", "/v1/users/:userId/passkeys", "listUserPasskeys"),
+            ("GET", "/v1/users/:userId/passkeys/:passkeyId", "getUserPasskey"),
+            ("PATCH", "/v1/users/:userId/passkeys/:passkeyId", "updateUserPasskey"),
+            ("DELETE", "/v1/users/:userId/passkeys/:passkeyId", "deleteUserPasskey"),
+        ];
+        assert_eq!(routes, expected);
+    }
+}
