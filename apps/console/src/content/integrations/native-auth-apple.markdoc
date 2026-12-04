@@ -128,7 +128,7 @@ func handleSignInWithAppleSuccess(with authorization: ASAuthorization) async thr
                 print(secret)
 
                 // Create a session for the user using Appwrite Auth
-                try await account.createSession(secret: secret!, tokenId: tokenId!)
+                try await account.createSession(tokenId: tokenId!, secret: secret!)
                 
                 try await getAccount()
             }

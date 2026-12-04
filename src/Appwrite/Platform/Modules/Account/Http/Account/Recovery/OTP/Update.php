@@ -74,10 +74,10 @@ class Update extends Base
                 contentType: ContentType::JSON,
             ))
             ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId|userId'], 10, everyone: true)])
-            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Deprecated: use tokenId. The account\'s ID, or the userId createRecoveryOTP returned.', true, ['dbForProject'])
+            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', true, ['dbForProject'])
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
             ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
-            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', true, ['dbForProject'])
+            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Deprecated: use tokenId. The account\'s ID, or the userId createRecoveryOTP returned.', true, ['dbForProject'], deprecated: true)
             ->inject('response')
             ->inject('user')
             ->inject('dbForProject')
@@ -95,10 +95,10 @@ class Update extends Base
     }
 
     public function action(
-        string $userId,
+        string $tokenId,
         string $secret,
         string $password,
-        string $tokenId,
+        string $userId,
         Response $response,
         User $user,
         Database $dbForProject,
