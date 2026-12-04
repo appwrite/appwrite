@@ -229,6 +229,7 @@ function PushContent({
     data.data && typeof data.data === 'object'
       ? Object.entries(data.data as Record<string, unknown>)
       : []
+  const dataOnly = !title && !body && custom.length > 0
   const badge =
     typeof data.badge === 'number' || typeof data.badge === 'string'
       ? String(data.badge)
@@ -254,7 +255,12 @@ function PushContent({
   return (
     <div>
       <div className="px-6 py-6">
-        <div className="mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-border bg-background px-4 py-3.5 shadow-sm">
+        <div
+          className={cn(
+            'mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-border bg-background px-4 py-3.5',
+            dataOnly ? 'border-dashed' : 'shadow-sm',
+          )}
+        >
           <span
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground"
             aria-hidden
@@ -263,10 +269,14 @@ function PushContent({
           </span>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[13px] font-semibold text-foreground">
-              {title || t('No title')}
+              {dataOnly ? t('Data-only push') : title || t('No title')}
             </p>
             <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-5 text-muted-foreground">
-              {body || t('No content')}
+              {dataOnly
+                ? t(
+                    "Devices don't show this push. Your app receives the custom data below and decides what to show.",
+                  )
+                : body || t('No content')}
             </p>
           </div>
         </div>

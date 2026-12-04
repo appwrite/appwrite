@@ -225,6 +225,21 @@ function shippedPoints(metric: string) {
   }))
 }
 
+/**
+ * A push with data and no title or body, as an app sends one to run its own
+ * code on Android: devices don't show it, the app does.
+ */
+const DATA_ONLY = message(
+  6,
+  'push',
+  'sent',
+  {
+    data: { type: 'changelog', slug: '2026-10-27', title: 'Release notes' },
+    priority: 'normal',
+  },
+  108,
+)
+
 /** Newest first, as the messages list orders them. */
 const MESSAGES = [
   message(0, 'email', 'sent', { subject: 'Your October invoice' }, 1842),
@@ -233,6 +248,7 @@ const MESSAGES = [
   message(3, 'email', 'scheduled', { subject: 'Product update: November' }, 0),
   message(4, 'push', 'draft', { title: 'Weekend sale starts now' }, 0),
   message(5, 'email', 'sent', { subject: 'Welcome to Acme Docs' }, 318),
+  DATA_ONLY,
 ]
 
 function provider(
@@ -576,6 +592,14 @@ test.describe('messaging overview (mocked API)', () => {
     )
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible()
     await expect(page.getByText('Welcome to Acme Docs')).toBeVisible()
+    // A data-only push reads as its data, not as an empty message.
+    const dataOnly = page.getByRole('row').filter({ hasText: 'Data only' })
+    await expect(dataOnly).toHaveCount(1)
+    await expect(
+      dataOnly.getByText('type: changelog · slug: 2026-10-27'),
+    ).toBeVisible()
+    await expect(page.getByText('No content')).toHaveCount(0)
+    await attachScreenshot(page, 'messaging-messages')
   })
 
   test('breaks deliveries down on the Usage page', async ({ page }) => {
@@ -587,6 +611,7 @@ test.describe('messaging overview (mocked API)', () => {
     await expect(top.getByText('Your October invoice')).toBeVisible({
       timeout: 30_000,
     })
+    await expect(top.getByText(/^type: changelog/)).toBeVisible()
     await expect(
       card(page, 'Providers', 'rounded-lg').getByText('Twilio'),
     ).toBeVisible()
@@ -646,6 +671,20 @@ test.describe('messaging overview (mocked API)', () => {
       recipients.getByText('Push device', { exact: true }),
     ).toBeVisible()
     await attachScreenshot(page, 'messaging-message')
+  })
+
+  test('shows a data-only push as its data', async ({ page }) => {
+    await page.goto(`/projects/${PROJECT_ID}/messaging/${DATA_ONLY.$id}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const content = card(page, 'Content')
+    await expect(content.getByText('Data-only push')).toBeVisible({
+      timeout: 30_000,
+    })
+    await expect(content.getByText('No title')).toHaveCount(0)
+    await expect(content.getByText('No content')).toHaveCount(0)
+    await expect(content.getByText('2026-10-27')).toBeVisible()
+    await attachScreenshot(page, 'messaging-data-only-message')
   })
 
   test('names topic subscribers by address and device', async ({ page }) => {

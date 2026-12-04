@@ -2405,6 +2405,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
   HTML: 'HTML',
   'Plain text': 'טקסט פשוט',
   'Custom data': 'נתונים מותאמים אישית',
+  'Data only': 'נתונים בלבד',
+  'Data-only push': 'התראת push עם נתונים בלבד',
+  "Devices don't show this push. Your app receives the custom data below and decides what to show.":
+    'המכשירים לא מציגים את ההתראה הזו. האפליקציה שלכם מקבלת את הנתונים המותאמים אישית שלמטה ומחליטה מה להציג.',
   'Content available': 'Content available',
   '1 character': 'תו אחד',
   '{count} characters': '{count} תווים',

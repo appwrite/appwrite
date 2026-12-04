@@ -32,7 +32,11 @@ import {
   useProjectMessagingTopMessages,
   useProjectMessagingTopicsChart,
 } from '@/lib/react-query/hooks'
-import { getMessagePreview } from '@/lib/messaging/message-preview'
+import {
+  getMessagePreview,
+  getPushDataSummary,
+  isDataOnlyPush,
+} from '@/lib/messaging/message-preview'
 import { useT } from '@/lib/i18n/translate'
 import { useRefresh } from '@/components/global/shared/RefreshContext'
 import { UsageTimeSeriesChartCard } from './_components/UsageTimeSeriesChartCard'
@@ -139,7 +143,10 @@ export function MessagingSection({
     const names = new Map(
       (messageNamesQuery.data ?? []).map((message) => [
         message.$id,
-        getMessagePreview(message) ?? t('No content'),
+        getMessagePreview(message) ??
+          (isDataOnlyPush(message)
+            ? getPushDataSummary(message)
+            : t('No content')),
       ]),
     )
     return (topMessagesQuery.isError ? [] : (topMessagesQuery.data ?? [])).map(
