@@ -24,6 +24,14 @@ pub async fn call(lib: &str, op: &str, args: &Value, session: &mut Session) -> O
     }
 }
 
+/// Why the Rust build cannot run `op` at all, if it cannot.
+pub fn unbuilt(lib: &str, op: &str) -> Option<&'static str> {
+    match lib {
+        "database" => database::unbuilt(op),
+        _ => None,
+    }
+}
+
 /// The benchmarks of a library: name and what it times.
 pub fn benches(lib: &str) -> &'static [(&'static str, &'static str)] {
     match lib {

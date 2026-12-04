@@ -584,7 +584,7 @@ export const comparisonTables: ComparisonTable[] = [
                     free: '100 / month',
                     pro: '2,000 / month',
                     enterprise: 'Custom',
-                    info: 'A basic review uses 10 credits, a normal review 50, and an expert review 500. Failed reviews and answers to review comments are free.'
+                    info: 'A basic review uses 10 credits, a normal review 50, and an expert review 500. An answer to a review comment costs 1 credit, and failed reviews are free.'
                 },
                 {
                     title: 'Additional credits',
