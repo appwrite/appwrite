@@ -32,16 +32,29 @@ const QUERY_SECRET: &str = "query-secret-value";
 const BODY_SECRET: &str = "body-password-value";
 const SENTRY_KEY: &str = "public-sentry-key";
 
-/// Fails a request that asks for it with a server error, once CE authenticated it.
+/// What a replay's body holds, as a stored row would.
+const MARKER: &str = "stored-row-marker-value";
+const REPLAY: [(&str, &str); 4] = [
+    ("x-appwrite-key", KEY),
+    ("x-appwrite-shadow", "1"),
+    ("content-type", "application/vnd.appwrite.shadow+json"),
+    ("x-test-fail", "body"),
+];
+
+/// Fails a request that asks for it with a server error, once CE authenticated it; asked for
+/// `body`, with an error whose message quotes the request's body.
 struct Failing;
 
 impl Hooks for Failing {
     fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
         Box::pin(async move {
-            if context.request.header_or_empty("x-test-fail").is_empty() {
-                return Ok(());
+            match context.request.header_or_empty("x-test-fail") {
+                "" => Ok(()),
+                "body" => {
+                    Err(Error::internal(format!("failed on {}", String::from_utf8_lossy(context.request.body()))))
+                }
+                _ => Err(Error::internal("the database is gone")),
             }
-            Err(Error::internal("the database is gone"))
         })
     }
 }
@@ -215,7 +228,7 @@ async fn pools() -> HashMap<String, Connections> {
     key.put("resourceInternalId", project.sequence().cloned().unwrap_or_default());
     key.put("name", Value::from("Server"));
     key.put("secret", Value::from(KEY));
-    key.put("scopes", utopia_database::value::list([Value::from("users.read")]));
+    key.put("scopes", utopia_database::value::list([Value::from("users.read"), Value::from("users.write")]));
     key.put("sdks", utopia_database::value::list(Vec::<Value>::new()));
     platform.create_document("keys", key).await.unwrap();
     pools
@@ -242,12 +255,15 @@ async fn platform(pools: &HashMap<String, Connections>, shadow: Option<Arc<Shado
 
 /// `GET path` in project `active` with the headers given, a session cookie and a body: the status.
 async fn get(platform: &Platform, path: &str, headers: &[(&str, &str)]) -> u16 {
+    send(platform, "GET", path, headers, format!("{{\"password\":\"{BODY_SECRET}\"}}")).await
+}
+
+async fn send(platform: &Platform, method: &str, path: &str, headers: &[(&str, &str)], body: String) -> u16 {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = vec![("host", "localhost"), ("x-appwrite-project", "active"), ("cookie", COOKIE)];
     all.extend_from_slice(headers);
-    let body = Bytes::from(format!("{{\"password\":\"{BODY_SECRET}\"}}"));
-    let request = utopia_http::Request::new("GET", path, all, body);
+    let request = utopia_http::Request::new(method, path, all, Bytes::from(body));
     service.call(request).await.unwrap().into_http().status().as_u16()
 }
 
@@ -340,6 +356,29 @@ async fn server_errors_are_reported_to_sentry() {
     let event = parse(&envelope);
     assert_eq!(event["tags"]["shadow"], "true");
     assert_eq!(event["tags"]["project.id"], "active");
+
+    // A replay carries stored rows in its body: one that cannot be parsed is a client error and
+    // sends nothing, and one that fails is reported by type, without the message that quotes it,
+    // on a shadow process and on a live one.
+    assert_eq!(send(&shadow, "POST", "/v1/users", &REPLAY, format!("not json {MARKER}")).await, 400);
+    appwrite_core::span::flush();
+    assert!(received.recv_timeout(Duration::from_millis(300)).is_err(), "an event for an unreadable replay");
+    let write = serde_json::json!({ "userId": "u1", "password": MARKER }).to_string();
+    let replay = serde_json::json!({
+        "state": { "users": { "u1": { "$id": "u1", "password": MARKER } } },
+        "contentType": "application/json",
+        "body": write,
+    })
+    .to_string();
+    for process in [&shadow, &api] {
+        assert_eq!(send(process, "POST", "/v1/users", &REPLAY, replay.clone()).await, 500);
+        let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the replay's event never arrived");
+        assert!(!envelope.contains(MARKER), "{envelope}");
+        assert!(!envelope.contains("failed on"), "{envelope}");
+        let event = parse(&envelope);
+        assert_eq!(event["exception"]["values"][0]["type"], "general_unknown");
+        assert_eq!(event["request"]["method"], "POST");
+    }
 
     // A Sentry that never answers: more failures than its queue holds are still answered at once.
     Span::set_exporters(sentry(silent_sentry()));

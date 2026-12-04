@@ -50,6 +50,21 @@ pub fn flush() {
     Span::flush(FLUSH);
 }
 
+/// Whether the request is a dry run or a replay ([`crate::shadow`]), whose body holds stored
+/// rows: its error is reported by type, without the message it was raised with.
+fn carries_stored_rows(context: Option<&Context>) -> bool {
+    crate::shadow::dry_run().is_some()
+        || context.is_some_and(|context| {
+            let content_type = context.request.header_or_empty("content-type");
+            content_type
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case(crate::shadow::REPLAY_CONTENT_TYPE)
+        })
+}
+
 /// Finishes the span of a request that failed with the server error `error`.
 pub(crate) fn report(state: &State, context: Option<&Context>, error: &Error) {
     let span = Span::new(ACTION);
@@ -65,7 +80,8 @@ pub(crate) fn report(state: &State, context: Option<&Context>, error: &Error) {
         }
     }
     span.set("http.response.status_code", i64::from(error.status()));
-    let failure = Failure::new(error.kind.name(), error.message.as_bytes())
+    let message = if carries_stored_rows(context) { error.kind.description() } else { &error.message };
+    let failure = Failure::new(error.kind.name(), message.as_bytes())
         .code(i64::from(error.code))
         .at(error.location.file(), error.location.line());
     span.finish_with(None, Some(failure));
