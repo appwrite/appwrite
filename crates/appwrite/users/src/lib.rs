@@ -76,6 +76,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
+        for route in Users.routes() {
+            let write = route.method.as_str() != "GET";
+            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+        }
+    }
+
+    #[test]
     fn routes_keep_their_order() {
         let routes = Users.routes();
         let routes: Vec<(&str, &str, &str)> =
