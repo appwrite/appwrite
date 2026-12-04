@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.10",
+            "version": "10.3.11",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "bebe0b9fe584ff2fd544c25d5133735c50d40baf"
+                "reference": "a95e87e8faef6d0571a90d072712dc5a83ad504b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/bebe0b9fe584ff2fd544c25d5133735c50d40baf",
-                "reference": "bebe0b9fe584ff2fd544c25d5133735c50d40baf",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/a95e87e8faef6d0571a90d072712dc5a83ad504b",
+                "reference": "a95e87e8faef6d0571a90d072712dc5a83ad504b",
                 "shasum": ""
             },
             "require": {
@@ -4433,7 +4433,7 @@
                 "utopia-php/async": "^0.2",
                 "utopia-php/cache": "^8.0",
                 "utopia-php/console": "^0.1 || ^0.2",
-                "utopia-php/mongo": "^1.5.4",
+                "utopia-php/mongo": "^1.6.1",
                 "utopia-php/pools": "^2.0",
                 "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
@@ -4479,23 +4479,23 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.10"
+                "source": "https://github.com/utopia-php/database/tree/10.3.11"
             },
-            "time": "2026-12-04T19:36:51+00:00",
-            "published-time": "2026-12-04T19:44:52+00:00"
+            "time": "2026-12-04T20:27:12+00:00",
+            "published-time": "2026-12-04T20:27:20+00:00"
         },
         {
             "name": "utopia-php/mongo",
-            "version": "1.5.4",
+            "version": "1.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/mongo.git",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88"
+                "reference": "135413e43d08f18030490d8d4f51acf856261101"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
+                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/135413e43d08f18030490d8d4f51acf856261101",
+                "reference": "135413e43d08f18030490d8d4f51acf856261101",
                 "shasum": ""
             },
             "require": {
@@ -4540,9 +4540,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/mongo/issues",
-                "source": "https://github.com/utopia-php/mongo/tree/1.5.4"
+                "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-09-09T05:42:37+00:00"
+            "time": "2026-12-04T20:07:16+00:00",
+            "published-time": "2026-12-04T20:07:23+00:00"
         },
         {
             "name": "utopia-php/video",

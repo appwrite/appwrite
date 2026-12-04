@@ -113,7 +113,7 @@ impl TransactionState {
 /// PHP: the parameters of `new Client(...)`.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// The default database (`$database`).
+    /// The database the client starts on (`$database`).
     pub database: String,
     /// `$host`.
     pub host: String,
@@ -395,6 +395,8 @@ impl Link {
 /// PHP: `Utopia\Mongo\Client`.
 pub struct Client {
     config: Config,
+    /// The current database (`$database`), held per client like its link.
+    database: SyncMutex<String>,
     driver: SyncMutex<Option<mongodb::Client>>,
     link: SyncMutex<Link>,
 }
@@ -727,7 +729,8 @@ impl Client {
         if config.connect_timeout.is_some_and(|t| t.is_nan() || t <= 0.0) {
             return Err(Error::InvalidArgument("Connect timeout must be greater than 0".into()));
         }
-        Ok(Client { config, driver: SyncMutex::new(None), link: SyncMutex::new(Link::default()) })
+        let database = SyncMutex::new(config.database.clone());
+        Ok(Client { config, database, driver: SyncMutex::new(None), link: SyncMutex::new(Link::default()) })
     }
 
     fn link(&self) -> MutexGuard<'_, Link> {
@@ -813,6 +816,25 @@ impl Client {
     /// PHP: `createUuid()`.
     pub fn create_uuid(&self) -> String {
         crate::uuid::uuid7()
+    }
+
+    /// The database every operation without an explicit one runs against.
+    ///
+    /// PHP: `getDatabase()`.
+    pub fn database(&self) -> String {
+        self.database.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Points every later operation without an explicit database at
+    /// `name`; fails on an empty name.
+    ///
+    /// PHP: `setDatabase($name)`.
+    pub fn set_database(&self, name: &str) -> Result<&Self> {
+        if name.is_empty() || name == "0" {
+            return Err(Error::InvalidArgument("Database name cannot be empty".into()));
+        }
+        *self.database.lock().unwrap_or_else(|e| e.into_inner()) = name.to_owned();
+        Ok(self)
     }
 
     /// The client itself: MongoDB creates databases on the fly.
@@ -901,7 +923,8 @@ impl Client {
             command.remove("readConcern");
         }
         encodable(&command)?;
-        let database = driver.database(db.unwrap_or(&self.config.database));
+        let current = self.database();
+        let database = driver.database(db.unwrap_or(&current));
         let timeout = seconds(self.config.timeout);
         let name = command.keys().next().cloned().unwrap_or_default();
         let held = match command.get(command::GET_MORE) {
@@ -1191,7 +1214,8 @@ impl Client {
     pub async fn drop_database(&self, options: Document, db: Option<&str>) -> Result<bool> {
         let mut command = doc! { "dropDatabase": 1 };
         merge(&mut command, options);
-        let reply = self.query(command, Some(db.unwrap_or(&self.config.database))).await?;
+        let current = self.database();
+        let reply = self.query(command, Some(db.unwrap_or(&current))).await?;
         Ok(Self::ok(&reply))
     }
 
@@ -1990,7 +2014,7 @@ impl Client {
             connected: link.connected,
             host: self.config.host.clone(),
             port: self.config.port,
-            database: self.config.database.clone(),
+            database: self.database(),
             active_sessions: link.sessions.len(),
             cluster_time_set: link.cluster_time.is_some(),
             operation_time_set: link.operation_time.is_some(),
@@ -2156,6 +2180,17 @@ mod tests {
         assert_eq!(bad(Config::new("", "h", 1, "u", "p")), "Database name cannot be empty");
         assert_eq!(bad(Config::new("d", "h", 0, "u", "p")), "Port must be between 1 and 65535");
         assert_eq!(bad(Config::new("d", "h", 1, "u", "")), "Password cannot be empty");
+    }
+
+    #[test]
+    fn current_database() {
+        let client = client();
+        assert_eq!(client.database(), "db");
+        client.set_database("renamed").unwrap();
+        assert_eq!(client.database(), "renamed");
+        assert_eq!(client.connection_info().database, "renamed");
+        assert_eq!(client.set_database("").unwrap_err().message(), "Database name cannot be empty");
+        assert_eq!(client.database(), "renamed");
     }
 
     #[test]

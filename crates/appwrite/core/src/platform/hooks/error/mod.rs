@@ -57,7 +57,11 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
 /// Logs and reports a server error ([`crate::span`]); a client error is neither.
 fn failed(state: &State, context: Option<&Context>, error: &Error) {
     if error.status() >= 500 {
-        tracing::error!(error = %error, location = %error.location, "request failed");
+        if crate::span::carries_stored_rows(context) {
+            tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
+        } else {
+            tracing::error!(error = %error, location = %error.location, "request failed");
+        }
         crate::span::report(state, context, error);
     }
 }

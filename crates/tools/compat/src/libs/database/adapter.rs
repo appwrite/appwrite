@@ -299,11 +299,17 @@ async fn connection_of(a: &Args, key: &str) -> R<utopia_database::Result<Connect
     };
     config.user = text("username");
     config.password = text("password");
+    let options = spec.get("options").and_then(Json::as_object);
     // PDO::ATTR_TIMEOUT (2).
-    if let Some(Json::Object(attributes)) = spec.get("options")
-        && let Some(seconds) = attributes.get("2").and_then(Json::as_u64)
-    {
+    if let Some(seconds) = options.and_then(|o| o.get("2")).and_then(Json::as_u64) {
         config.timeout = std::time::Duration::from_secs(seconds);
+    }
+    // A test's PDO (not a stub) reads values as PDO does by default, keeping
+    // their types, unless it sets PDO::ATTR_STRINGIFY_FETCHES (17); a plain
+    // PDO has no createFunction(), Utopia's PDO (`wrapper`) has.
+    if !spec.is_empty() {
+        config.stringify = options.and_then(|o| o.get("17")).and_then(Json::as_bool).unwrap_or(false);
+        config.functions = spec.get("wrapper").and_then(Json::as_bool).unwrap_or(false);
     }
     Ok(Connection::connect(config).await)
 }
