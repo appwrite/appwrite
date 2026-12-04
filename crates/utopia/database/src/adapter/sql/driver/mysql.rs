@@ -127,9 +127,10 @@ impl Conn {
 
 /// `sql` with its values written in as literals, or `None` when one of them
 /// has no literal that reads the same under every `sql_mode`, or `sql` holds
-/// more than one statement (a prepared statement may not).
+/// more than one statement (a prepared statement may not) or an executable
+/// comment (`/*! */`, `/*M! */`: the server runs what the scan skips).
 fn inlined(sql: &str, values: &[Value]) -> Option<String> {
-    if placeholders::several_statements(sql, Dialect::Mysql) {
+    if sql.contains("/*!") || sql.contains("/*M!") || placeholders::several_statements(sql, Dialect::Mysql) {
         return None;
     }
     let literals = values.iter().map(literal).collect::<Option<Vec<_>>>()?;
@@ -340,7 +341,16 @@ fn fraction(micros: u32, decimals: u8) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::fraction;
+    use super::{Value, fraction, inlined};
+
+    #[test]
+    fn statements_the_scan_cannot_see_whole_keep_the_prepared_path() {
+        let one = [Value::Int(1)];
+        assert_eq!(inlined("SELECT ? /* note */", &one).as_deref(), Some("SELECT 1 /* note */"));
+        assert_eq!(inlined("SELECT ? /*!40101; SET @x=1 */", &one), None);
+        assert_eq!(inlined("SELECT ? /*M!100000 ; SET @x=1 */", &one), None);
+        assert_eq!(inlined("SELECT ?; SET @x=1", &one), None);
+    }
 
     #[test]
     fn fractions_print_the_columns_digits() {
