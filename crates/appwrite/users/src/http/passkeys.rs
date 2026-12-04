@@ -36,7 +36,7 @@ pub async fn list(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let mut queries = context.queries(&collections::PASSKEYS)?;
     let include_total = context.optional_bool("total", true)?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     queries.push(Query::equal("userInternalId", [user.sequence.to_string()]));
     queries.push(Query::equal("type", [PASSKEY]));
     queries.push(Query::equal("verified", [true]));
@@ -62,7 +62,7 @@ pub async fn list(context: &mut Context) -> Result<Response> {
 pub async fn get(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let passkey_id = context.required_str("passkeyId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let passkey = owned(context, &user, &passkey_id, true).await?;
     Ok(context.ok(&PasskeyModel { passkey: &passkey }))
 }
@@ -72,7 +72,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let passkey_id = context.required_str("passkeyId", &uid())?;
     let name = context.required_str("name", &Text::new(128))?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     owned(context, &user, &passkey_id, true).await?;
     let db = context.db()?;
     let mut updates = Document::default();
@@ -86,7 +86,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 pub async fn delete(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let passkey_id = context.required_str("passkeyId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     owned(context, &user, &passkey_id, false).await?;
     let db = context.db()?;
     db.delete_document("authenticators", &passkey_id).await?;
