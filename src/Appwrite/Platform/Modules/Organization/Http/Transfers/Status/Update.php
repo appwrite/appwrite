@@ -113,11 +113,10 @@ class Update extends Action
         }
 
         // All or nothing: a failed claim leaves the project where it was and the transfer usable
-        $installations = [];
-        $project = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $transfer, $project, $team, $permissions, $attributes, &$installations) {
+        [$project, $installations] = $authorization->skip(fn () => $dbForPlatform->withTransaction(function () use ($dbForPlatform, $transfer, $project, $team, $permissions, $attributes) {
             $installations = $this->claim($dbForPlatform, $transfer, $project, $team);
 
-            return $this->moveProject($dbForPlatform, $project, $team, $permissions, $attributes);
+            return [$this->moveProject($dbForPlatform, $project, $team, $permissions, $attributes), $installations];
         }));
 
         $authorization->skip(fn () => $this->announceMove($dbForPlatform, $project, $team, $queueForRealtime));
