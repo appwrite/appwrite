@@ -1028,8 +1028,19 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     }
     settle().await;
     assert_eq!(live_state().await, live_before);
-    // The mark means nothing to a live process: it makes the write.
-    let (status, body) = send(&rig.live, "PATCH", "/v1/users/u1/name", name, &[REPLAY[0]]).await;
+    // So is a write marked as a dry run from the current state: the live process would make
+    // the write PHP made a second time.
+    for (method, target, body) in [("PATCH", "/v1/users/u1/name", name), ("DELETE", "/v1/users/u1", "")] {
+        let (status, answer) = send(&rig.live, method, target, body, &[REPLAY[0]]).await;
+        assert_eq!(status, 405, "{method} {target}: {answer}");
+    }
+    settle().await;
+    assert_eq!(live_state().await, live_before);
+    // A marked read is served as any read, and a write that is not marked is made.
+    let (status, body) = send(&rig.live, "GET", "/v1/users/u1", "", &[REPLAY[0]]).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(parsed(&body)["name"], "Ada");
+    let (status, body) = send(&rig.live, "PATCH", "/v1/users/u1/name", name, &[]).await;
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert_ne!(rig.rows().await, untouched.0, "the live write wrote nothing");

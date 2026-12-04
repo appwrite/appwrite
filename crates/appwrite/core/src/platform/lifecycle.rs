@@ -52,8 +52,8 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
             }
         };
     }
-    if crate::shadow::is_replay(&request) {
-        let reason = "A replay is served in shadow mode only.";
+    if crate::shadow::is_replay(&request) || crate::shadow::may_dry_run(&request) {
+        let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
     serve(platform, request, route, params).await

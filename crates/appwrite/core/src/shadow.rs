@@ -81,9 +81,13 @@
 //! A dry run that names the build of the server that made the write ([`VERSION_HEADER`],
 //! PHP's `_APP_VERSION`) is answered only by the same build: otherwise it is a 409, and
 //! nothing runs, so a rollout that has the two on different releases is not reported as a
-//! difference. A process
-//! that is not in shadow mode answers a request of the replay content type with a 405 before
-//! anything else looks at it: its body is a wrapper, not the write.
+//! difference. The guard exists once PHP sends the header: a dry run that names no build is
+//! run.
+//!
+//! A process that is not in shadow mode answers a write marked as a dry run, and any request
+//! of the replay content type, with a 405 before anything else looks at it: it would make
+//! the write PHP already made a second time, or take a replay's wrapper for the write's body.
+//! A marked read is served there as any read: a copy that went astray costs a second read.
 //!
 //! The guards above stay armed under all of it. The dry run is a task-local ([`dry_run`]): a
 //! write made outside the request's future, or through a handle the dry run does not cover (the
