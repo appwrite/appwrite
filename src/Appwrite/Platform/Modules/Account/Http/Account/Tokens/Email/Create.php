@@ -78,7 +78,7 @@ class Create extends Action
                 Limit::attempts(['projectId', 'url', 'param.email'], 10),
                 Limit::attempts(['url', 'ip'], 10),
             ])
-            ->param('userId', 'unique()', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'ID for a new account. Optional: if the email address has never been used, a new account is created with this ID, or a random one when omitted. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. Either way, pass the returned token\'s `$id` as tokenId to createSession.', true, ['dbForProject'])
+            ->param('userId', 'unique()', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'ID for a new account: if the email address has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. Either way, pass the returned token\'s `$id` as tokenId to createSession.', true, ['dbForProject'])
             ->param('email', '', new EmailValidator(), 'User email.')
             ->param('phrase', false, new Boolean(), 'Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.', true)
             ->inject('request')
