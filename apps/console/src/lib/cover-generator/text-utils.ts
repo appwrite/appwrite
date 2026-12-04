@@ -23,7 +23,7 @@ export function escapeXml(value: string): string {
 }
 
 function withLineEllipsis(line: string, maxCharsPerLine: number): string {
-  const withoutTrail = line.replace(/[.\s]+$/u, '').trimEnd()
+  const withoutTrail = line.replace(/[.…\s]+$/u, '').trimEnd()
   const budget = Math.max(0, maxCharsPerLine - 3)
   if (withoutTrail.length > budget) {
     const cut = withoutTrail.slice(0, budget)
