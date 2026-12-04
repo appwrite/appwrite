@@ -1049,26 +1049,32 @@ mod tests {
     #[test]
     fn tracks_bottleneck_shrink_and_recovery() {
         let mut ctrl = Controller::new(Concurrency::Adaptive { min: 1, max: 64 }, Prefetch::Fixed(0));
-        for _ in 0..400 {
-            let l = ctrl.limit();
-            step_ok(&mut ctrl, bottleneck_rtt(l, 16, 20.0), l);
-        }
-        let phase1 = ctrl.limit();
-        assert!((8..=22).contains(&phase1), "phase 1 settled at {phase1}");
+        let mut run_phase = |steps: usize, capacity: usize| -> (f64, usize) {
+            let mut tail = Vec::new();
+            let tail_start = steps / 2;
+            for step in 0..steps {
+                let l = ctrl.limit();
+                step_ok(&mut ctrl, bottleneck_rtt(l, capacity, 20.0), l);
+                if step >= tail_start {
+                    tail.push(ctrl.limit());
+                }
+            }
+            let avg = tail.iter().map(|&v| v as f64).sum::<f64>() / tail.len() as f64;
+            let max = *tail.iter().max().unwrap();
+            (avg, max)
+        };
 
-        for _ in 0..400 {
-            let l = ctrl.limit();
-            step_ok(&mut ctrl, bottleneck_rtt(l, 4, 20.0), l);
-        }
-        let phase2 = ctrl.limit();
-        assert!((2..=7).contains(&phase2), "phase 2 backed off to {phase2}");
+        let (avg1, max1) = run_phase(600, 16);
+        assert!((14.0..=24.0).contains(&avg1) && max1 <= 26, "phase 1 settled at avg={avg1:.2}, max={max1}");
 
-        for _ in 0..500 {
-            let l = ctrl.limit();
-            step_ok(&mut ctrl, bottleneck_rtt(l, 16, 20.0), l);
-        }
-        let phase3 = ctrl.limit();
-        assert!((8..=22).contains(&phase3), "phase 3 recovered to {phase3}");
+        let (avg2, max2) = run_phase(600, 4);
+        assert!((3.0..=7.5).contains(&avg2) && max2 <= 9, "phase 2 backed off to avg={avg2:.2}, max={max2}");
+
+        let (avg3, max3) = run_phase(800, 16);
+        assert!(
+            (14.0..=24.0).contains(&avg3) && max3 <= 26 && avg3 >= avg2 * 2.0,
+            "phase 3 recovered to avg={avg3:.2}, max={max3} (phase 2 avg={avg2:.2})"
+        );
     }
 
     #[test]
