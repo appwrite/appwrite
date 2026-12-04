@@ -114,6 +114,7 @@ final class FPMResponseTest extends TestCase
     {
         $response = new FailingWriteResponse();
         $this->expectException(Disconnected::class);
+        $this->expectExceptionCode(499);
         ob_start();
         try {
             @$response->chunk(\str_repeat('x', 1024), true);
