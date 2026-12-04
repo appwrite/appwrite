@@ -209,7 +209,7 @@ class Factory implements Provisioner
 
         return (new DatabasePool($this->pools->get($name)))
             ->setHostname($name)
-            ->setDatabase($database ?: $this->database);
+            ->setDatabase($database !== '' ? $database : $this->database);
     }
 
     protected function configureDocumentTypes(Database $database): Database
