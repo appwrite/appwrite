@@ -36,6 +36,9 @@ export function RustHero() {
   const t = useT()
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
+  const lines = t(HEADLINE).split('\n')
+  /** The line that holds the word: on another line it is another element. */
+  const rustLine = lines.findIndex((line) => line.includes(RUST))
   const rustRef = useRef<HTMLSpanElement>(null)
   const sparksRef = useRef<RustSparksHandle>(null)
   /** Whether the strike has landed. */
@@ -61,7 +64,13 @@ export function RustHero() {
       data-ignited={ignited ? '' : undefined}
       className="relative isolate overflow-hidden border-b border-border bg-background"
     >
-      <RustSparks ref={sparksRef} originRef={rustRef} onIgnite={ignite} />
+      {/* The pass belongs to the word it crosses: a language that moves the word to another line gets a pass of its own. */}
+      <RustSparks
+        key={rustLine}
+        ref={sparksRef}
+        originRef={rustRef}
+        onIgnite={ignite}
+      />
 
       <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-12 text-center sm:px-6 sm:pt-16">
         <Button
@@ -83,23 +92,21 @@ export function RustHero() {
 
         {/* Sized from the viewport on large screens so the first line holds together. */}
         <h1 className="font-aeonik-pro mt-6 max-w-6xl pb-3 text-balance text-[38px] font-normal leading-[1.04] tracking-[-0.022em] text-foreground sm:text-[52px] lg:text-[clamp(56px,5.4vw,72px)]">
-          {t(HEADLINE)
-            .split('\n')
-            .map((line, lineIndex) => (
-              <Fragment key={lineIndex}>
-                {lineIndex > 0 ? <br /> : null}
-                {line.split(RUST).map((part, partIndex) => (
-                  <Fragment key={partIndex}>
-                    {partIndex > 0 ? (
-                      <span ref={rustRef} className="rust-metal-text">
-                        {RUST}
-                      </span>
-                    ) : null}
-                    {part}
-                  </Fragment>
-                ))}
-              </Fragment>
-            ))}
+          {lines.map((line, lineIndex) => (
+            <Fragment key={lineIndex}>
+              {lineIndex > 0 ? <br /> : null}
+              {line.split(RUST).map((part, partIndex) => (
+                <Fragment key={partIndex}>
+                  {partIndex > 0 ? (
+                    <span ref={rustRef} className="rust-metal-text">
+                      {RUST}
+                    </span>
+                  ) : null}
+                  {part}
+                </Fragment>
+              ))}
+            </Fragment>
+          ))}
           <span aria-hidden="true" className="heading-cursor" />
         </h1>
 
