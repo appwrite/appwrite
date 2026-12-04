@@ -128,6 +128,14 @@ abstract class Base extends Action
             return;
         }
 
+        // The state was signed for whoever could reach the project when the installation started. The project may
+        // have moved to another organization since, by a claimed transfer that removed its Git connections, so
+        // only a member of the organization that owns it now may connect one
+        if (!$authorization->skip(fn () => $user->isMember($dbForPlatform, (string) $project->getAttribute('teamInternalId', '')))) {
+            $this->failure($response, $redirectFailure, 'You are no longer a member of the organization that owns this project. Please restart the installation from the Appwrite Console.', Exception::USER_UNAUTHORIZED);
+            return;
+        }
+
         $protocol = System::getEnv('_APP_OPTIONS_FORCE_HTTPS') === 'disabled' ? 'http' : 'https';
         $hostname = $platform['consoleHostname'] ?? '';
 

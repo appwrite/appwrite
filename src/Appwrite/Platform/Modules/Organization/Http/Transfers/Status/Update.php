@@ -16,6 +16,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
+use Utopia\Console\Console;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
@@ -260,11 +261,19 @@ class Update extends Action
     protected function disconnectGit(Document $project, array $installations, DeletePublisher $publisherForDeletes): void
     {
         foreach ($installations as $installation) {
-            $publisherForDeletes->enqueue(new DeleteMessage(
+            $queued = $publisherForDeletes->enqueue(new DeleteMessage(
                 project: $project,
                 type: DELETE_TYPE_DOCUMENT,
                 document: $installation,
             ));
+
+            // The claim has committed and the installation is gone, so its credentials are already out of reach.
+            // A job the queue refused leaves only stale Git settings on functions and sites, which their next
+            // Git build clears when it finds the installation missing (see Builds::disconnectVcs()).
+            if ($queued === false) {
+                Span::add('transfer.vcs.disconnect.error', $installation->getId());
+                Console::warning('Failed to queue the Git disconnect of installation ' . $installation->getId() . ' for claimed project ' . $project->getId());
+            }
         }
     }
 }
