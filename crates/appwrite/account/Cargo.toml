@@ -1,0 +1,26 @@
+[package]
+name = "appwrite-account"
+description = "Appwrite Account service (/v1/account) for the Rust API."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# Stays in this repository: only crates/utopia is published.
+publish = false
+
+[dependencies]
+appwrite-core.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-http.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+http-body-util.workspace = true
+php-std.workspace = true
+serde_json.workspace = true
+tower.workspace = true
+utopia-async.workspace = true
+utopia-auth = { workspace = true, features = ["service"] }
+utopia-cache.workspace = true
+utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
+utopia-pools.workspace = true

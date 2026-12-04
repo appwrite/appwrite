@@ -18,7 +18,7 @@ use super::{Route, State};
 use crate::auth::{ApiKey, roles};
 use crate::database::Project;
 use crate::database::collections::Schema;
-use crate::database::documents::{Session, User};
+use crate::database::documents::{Device, Session, User};
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -230,6 +230,12 @@ impl Context {
         }
         self.db = Some(db.clone());
         Ok(db)
+    }
+
+    /// The `authDevice` resource: the account switching device the request
+    /// carries, when it verifies.
+    pub async fn auth_device(&mut self) -> Result<Option<Device>> {
+        super::hooks::resources::auth_device::resolve(self).await
     }
 
     /// The `geo` resource: where the request looks IPs up.
@@ -532,6 +538,13 @@ impl Context {
     /// Localised text.
     pub fn text(&self, key: &str, default: Option<&str>) -> String {
         self.state.translations.text(&self.locale, key, default)
+    }
+
+    /// A session's `countryName`: `countries.<code>`, or
+    /// `locale.country.unknown`.
+    pub fn country_name(&self, code: &str) -> String {
+        let unknown = self.text("locale.country.unknown", None);
+        self.text(&format!("countries.{}", code.to_lowercase()), Some(&unknown))
     }
 
     /// The `allowedHostnames` resource (CORS, origins and redirects).

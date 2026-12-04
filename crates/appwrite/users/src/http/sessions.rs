@@ -24,11 +24,6 @@ fn require_server(context: &Context) -> Result<()> {
     }
 }
 
-fn country_name(context: &Context, code: &str) -> String {
-    let unknown = context.text("locale.country.unknown", None);
-    context.text(&format!("countries.{}", code.to_lowercase()), Some(&unknown))
-}
-
 /// `POST /v1/users/:userId/sessions`.
 pub async fn create(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &CustomId)?;
@@ -70,7 +65,7 @@ pub async fn create(context: &mut Context) -> Result<Response> {
     db.purge_cached_document("users", &user.id).await?;
 
     let encoded = base::session_store(&user.id, &secret)?;
-    let country_name = country_name(context, &country);
+    let country_name = context.country_name(&country);
     let model = SessionModel {
         session: &session,
         user_name: user.name.as_deref().unwrap_or(""),
@@ -92,7 +87,7 @@ pub async fn list(context: &mut Context) -> Result<Response> {
     let include_total = context.optional_bool("total", true)?;
     let user = base::user_or_404(context, &user_id).await?;
     let names: Vec<String> =
-        user.sessions.iter().map(|s| country_name(context, s.country_code.as_deref().unwrap_or(""))).collect();
+        user.sessions.iter().map(|s| context.country_name(s.country_code.as_deref().unwrap_or(""))).collect();
     let render = context.render();
     let attributes = context.state.hooks.session_attributes(context);
     let sessions: Vec<SessionModel<'_>> = user
@@ -127,7 +122,7 @@ pub async fn delete(context: &mut Context) -> Result<Response> {
     db.delete_document("sessions", &session.id).await?;
     db.purge_cached_document("users", &user.id).await?;
     context.mqtt_revoke(&user.id).await;
-    let country = country_name(context, session.country_code.as_deref().unwrap_or(""));
+    let country = context.country_name(session.country_code.as_deref().unwrap_or(""));
     let model = SessionModel {
         session: &session,
         user_name: user.name.as_deref().unwrap_or(""),

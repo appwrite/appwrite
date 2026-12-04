@@ -8,12 +8,11 @@ use utopia_database::Permission;
 use utopia_database::Role;
 use utopia_database::database::Callback;
 use utopia_database::datetime::Timestamp;
-use utopia_database::validator::query::cursor::Cursor as CursorValidator;
-use utopia_database::value::{from_plain, list, to_text};
+use utopia_database::value::{from_plain, list};
 use utopia_database::{Database, Document, Kind, Query, Value};
 use utopia_emails::Address;
-use utopia_query::Method;
 
+pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, Target, User, text};
 use appwrite_core::database::filters;
 use appwrite_core::platform::Context;
@@ -88,44 +87,6 @@ pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> 
     let skipped = skipped(keep);
     let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
-}
-
-/// The first cursor query's document id, checked by the `Cursor` validator.
-pub fn cursor_id(queries: &[Query]) -> Result<Option<String>> {
-    let Some(cursor) = queries.iter().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore)) else {
-        return Ok(None);
-    };
-    let validator = CursorValidator::default();
-    if !validator.check(cursor) {
-        return Err(Error::with_message(ErrorType::GeneralQueryInvalid, validator.description()));
-    }
-    Ok(Some(cursor.value().map(|v| to_text(&utopia_database::value::from_query(v))).unwrap_or_default()))
-}
-
-/// `$cursor->setValue($cursorDocument)` on the first cursor query.
-pub fn set_cursor(queries: &mut [Query], document: Document) {
-    if let Some(cursor) = queries.iter_mut().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore))
-    {
-        cursor.set_value(utopia_database::value::to_query(&Value::from(document)));
-    }
-}
-
-/// Resolves the cursor of a list to the document it names in
-/// `collection`, or fails with `general_cursor_not_found` naming the
-/// cursor as a `label`.
-pub async fn resolve_cursor(db: &Database, collection: &str, queries: &mut [Query], label: &str) -> Result<()> {
-    let Some(id) = cursor_id(queries)? else {
-        return Ok(());
-    };
-    let document = db.get_document(collection, &id, Vec::new(), false).await?;
-    if document.is_empty() {
-        return Err(Error::with_message(
-            ErrorType::GeneralCursorNotFound,
-            format!("{label} '{id}' for the 'cursor' value not found."),
-        ));
-    }
-    set_cursor(queries, document);
-    Ok(())
 }
 
 /// JSON of the `user` model as the latest format renders it (an event
