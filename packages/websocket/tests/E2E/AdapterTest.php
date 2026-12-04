@@ -57,7 +57,7 @@ final class AdapterTest extends TestCase
 
             $this->assertSame([0x1, 'close'], $frames[0] ?? null, 'The message sent before the close must arrive first');
             $this->assertSame(0x8, $frames[1][0] ?? null, 'The server must send a close frame, not just drop the connection');
-            $this->assertSame($code, \unpack('n', $frames[1][1])[1]);
+            $this->assertSame(\pack('n', $code), $frames[1][1]);
         });
     }
 
@@ -116,9 +116,13 @@ final class AdapterTest extends TestCase
         for ($i = 0; $i < \strlen($payload); $i++) {
             $masked .= $payload[$i] ^ $mask[$i % 4];
         }
-        $socket->sendAll("\x81" . \chr(0x80 | \strlen($payload)) . $mask . $masked);
+        $socket->sendAll("\x81" . \pack('C', 0x80 | \strlen($payload)) . $mask . $masked);
 
-        while (($chunk = $socket->recv(65535, 5)) !== '' && $chunk !== false) {
+        while (true) {
+            $chunk = $socket->recv(65535, 5);
+            if (!\is_string($chunk) || $chunk === '') {
+                break;
+            }
             $data .= $chunk;
         }
         $socket->close();

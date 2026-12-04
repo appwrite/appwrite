@@ -52,7 +52,10 @@ class Workerman extends Adapter
 
     public function close(int $connection, int $code): void
     {
-        $tcp = TcpConnection::$connections[$connection];
+        $tcp = TcpConnection::$connections[$connection] ?? null;
+        if (!$tcp instanceof TcpConnection) {
+            return;
+        }
 
         if (!$this->isCloseCode($code)) {
             $tcp->close();
