@@ -154,6 +154,9 @@ $register->set('pools', function () {
     // instead of holding it. Must stay above the 2 s a queue retry blocks on a pop.
     $redisTimeout = (float) System::getEnv('_APP_REDIS_TIMEOUT', 3);
 
+    // MongoDB keeps a pool's data in the database its DSN names; Database\Factory reads it from here
+    $mongoDatabases = [];
+
     foreach ($connections as $key => $connection) {
         $type = $connection['type'];
         $multiple = $connection['multiple'];
@@ -180,6 +183,10 @@ $register->set('pools', function () {
 
             if (!in_array($dsnScheme, $schemes)) {
                 throw new Exception(Exception::GENERAL_SERVER_ERROR, "Invalid console database scheme");
+            }
+
+            if ($type === 'database' && $dsnScheme === 'mongodb') {
+                $mongoDatabases[$name] = $dsnDatabase;
             }
 
             /**
@@ -289,6 +296,8 @@ $register->set('pools', function () {
 
         Config::setParam('pools-' . $key, $config);
     }
+
+    Config::setParam('mongodb-databases', $mongoDatabases);
 
     return $group;
 });
