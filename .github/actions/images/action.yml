@@ -10,6 +10,10 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
+  services:
+    description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -32,6 +36,8 @@ runs:
 
     - name: Pull images
       shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
       run: |
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
@@ -55,6 +61,7 @@ runs:
         # Docker Hub registry timeouts are a common transient CI failure, so retry
         # the pull; `up` stays single-shot so genuine health failures still surface.
         for attempt in 1 2 3; do
+          [ "$SERVICES" = true ] || break
           if docker compose pull --quiet --ignore-buildable && pull_sidecar; then
             break
           elif [ "$attempt" -eq 3 ]; then

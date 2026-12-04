@@ -794,16 +794,17 @@ services:
       - traefik.constraint-label-stack=appwrite
       - traefik.docker.network=appwrite
       - traefik.http.services.appwrite_rust.loadbalancer.server.port=8080
-      # /v1/users, and the reads of /v1/account: its writes, OAuth2 and logs stay on PHP.
+      # /v1/users, the reads of /v1/account and its writes that send no message, create no
+      # session and write no cookie: the rest of /v1/account stays on PHP.
       # Marks what Rust served, so CI can tell the routing works (the API itself matches PHP header for header).
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`))) || (Method(`PATCH`) && (Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`))) || (Method(`POST`) && (Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`))) || (Method(`DELETE`) && (PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`))) || (Method(`PATCH`) && (Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`))) || (Method(`POST`) && (Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`))) || (Method(`DELETE`) && (PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -923,6 +924,12 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
       - _APP_CPU_NUM
       - _APP_CONNECTIONS_MAX
       - _APP_POOL_CLIENTS

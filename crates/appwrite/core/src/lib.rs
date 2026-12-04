@@ -16,6 +16,7 @@
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
 //! | [`platform`]  | `Appwrite\Platform`: modules, routes, request lifecycle   |
+//! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
@@ -34,6 +35,7 @@ pub mod locale;
 pub mod locking;
 pub mod network;
 pub mod platform;
+pub mod profiling;
 pub mod queue;
 pub mod request;
 pub mod response;

@@ -1,0 +1,46 @@
+[package]
+name = "worker-mails"
+description = "The mails queue's worker: renders email templates and delivers mail via utopia-emails."
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+repository = "https://github.com/appwrite/appwrite"
+# An app, not a library: nothing publishes it to crates.io.
+publish = false
+
+# A workspace of its own, with its own Cargo.lock: the server's image builds the root workspace
+# from crates/ alone (apps/ is outside its build context), so this cannot be a member of it.
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+md-5 = "0.10"
+# Queue and messaging metrics: OTLP over HTTP. The blocking client: the SDK's reader is a plain thread.
+opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
+opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
+php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
+redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager"] }
+# ring, the provider async-nats already uses: aws-lc, reqwest's default (via opentelemetry-otlp), needs cmake to build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "sync"] }
+utopia-circuit-breaker = { path = "../../crates/utopia/circuit-breaker", features = ["redis"] }
+utopia-client = { path = "../../crates/utopia/client" }
+utopia-config = { path = "../../crates/utopia/config" }
+utopia-dsn = { path = "../../crates/utopia/dsn" }
+utopia-emails = { path = "../../crates/utopia/emails", default-features = false, features = ["mail", "telemetry"] }
+utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
+utopia-smtp = { path = "../../crates/utopia/smtp" }
+# Without its Sentry transport: the worker writes its spans to stdout.
+utopia-span = { path = "../../crates/utopia/span", default-features = false }
+utopia-validators = { path = "../../crates/utopia/validators" }
+
+[dev-dependencies]
+async-nats = "0.53"
+tokio = { version = "1", features = ["io-util", "macros", "net"] }
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

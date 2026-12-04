@@ -31,33 +31,53 @@ pub const OPENSSL_KEY: &str = "account-test-openssl-key";
 /// `sha256("secret")`: the stored hash of every session and device secret here.
 pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b";
 
-/// The session cookies of `u1` (Ada), `u2` (Bob, blocked) and `u3` (Cy, an
-/// impersonator) in project `p1`, of the console user, and `p1`'s device
-/// cookie: each `base64({"id": ..., "secret": "secret"})`.
+/// The session cookies of `u1` (Ada), `u2` (Bob, blocked), `u3` (Cy, an
+/// impersonator), `u4` (Dee) and `u5` (Eve) in project `p1`, of the console
+/// user, and `p1`'s device cookie: each `base64({"id": ..., "secret": "secret"})`.
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const CY: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUzIiwic2VjcmV0Ijoic2VjcmV0In0=");
+pub const DEE: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InU0Iiwic2VjcmV0Ijoic2VjcmV0In0=");
+pub const EVE: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InU1Iiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const ADMIN: (&str, &str) = ("cookie", "a_session_console=eyJpZCI6ImFkbWluIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const DEVICE: (&str, &str) = ("cookie", "a_device_p1=eyJpZCI6ImQxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 
 /// Redis commands a fake server received, by name and key.
 pub type Commands = Arc<Mutex<Vec<String>>>;
 
+/// Redis commands a fake server received, with every argument.
+pub type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
+
 /// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
 /// subscriber, the rest `+OK`) and records them. Returns its port.
 pub fn fake_redis(commands: Commands) -> u16 {
+    recording_redis(commands, Arguments::default())
+}
+
+/// [`fake_redis`], keeping every argument of each command in `arguments` too.
+pub fn recording_redis(commands: Commands, arguments: Arguments) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
-            let commands = commands.clone();
-            std::thread::spawn(move || redis_session(stream, commands));
+            let (commands, arguments) = (commands.clone(), arguments.clone());
+            std::thread::spawn(move || redis_session(stream, commands, arguments));
         }
     });
     port
 }
 
-fn redis_session(stream: TcpStream, commands: Commands) {
+/// The JSON messages `command` sent to `key` (`LPUSH` to a queue, `PUBLISH`
+/// to a channel), oldest first.
+pub fn messages(arguments: &Arguments, command: &str, key: &str) -> Vec<Json> {
+    let sent = arguments.lock().unwrap();
+    sent.iter()
+        .filter(|args| args.len() == 3 && args[0].eq_ignore_ascii_case(command) && args[1] == key)
+        .map(|args| serde_json::from_str(&args[2]).unwrap())
+        .collect()
+}
+
+fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
@@ -84,6 +104,7 @@ fn redis_session(stream: TcpStream, commands: Commands) {
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));
+        arguments.lock().unwrap().push(args);
         if writer.write_all(reply).is_err() {
             return;
         }
@@ -100,11 +121,17 @@ pub fn effects(commands: &Commands) -> Vec<String> {
 pub struct CountingCache {
     inner: Memory,
     writes: AtomicUsize,
+    purged: Mutex<Vec<String>>,
 }
 
 impl CountingCache {
     pub fn writes(&self) -> usize {
         self.writes.load(Ordering::Relaxed)
+    }
+
+    /// The keys purged so far, emptied.
+    pub fn take_purged(&self) -> Vec<String> {
+        std::mem::take(&mut self.purged.lock().unwrap())
     }
 
     fn wrote(&self) {
@@ -133,6 +160,7 @@ impl Adapter for CountingCache {
 
     async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
         self.wrote();
+        self.purged.lock().unwrap().push(key.to_owned());
         self.inner.purge(key, hash).await
     }
 
@@ -275,6 +303,15 @@ pub fn document(id: &str, readers: &[&str], fields: &[(&str, Value)]) -> Documen
     document
 }
 
+/// `document`, which `user` may also update and delete.
+fn owned_by(mut document: Document, user: &str) -> Document {
+    let mut permissions = document.permissions().unwrap_or_default();
+    permissions.push(format!("update(\"user:{user}\")"));
+    permissions.push(format!("delete(\"user:{user}\")"));
+    document.put("$permissions", strings(&permissions.iter().map(String::as_str).collect::<Vec<_>>()));
+    document
+}
+
 /// The collections a user is read with: the user and its sub-queries.
 async fn user_collections(db: &Database) {
     let users = vec![
@@ -349,13 +386,13 @@ async fn user_collections(db: &Database) {
 }
 
 /// Creates a user and returns its sequence.
-async fn user(db: &Database, id: &str, fields: &[(&str, Value)]) -> String {
-    let created = db.create_document("users", document(id, &["any"], fields)).await.unwrap();
+pub async fn user(db: &Database, id: &str, fields: &[(&str, Value)]) -> String {
+    let created = db.create_document("users", owned_by(document(id, &["any"], fields), id)).await.unwrap();
     created.sequence().map(utopia_database::value::to_text).unwrap_or_default()
 }
 
 /// A session of `user` with secret `secret`, expiring in 2099.
-fn session(id: &str, user: &str, sequence: &str, fields: &[(&str, Value)]) -> Document {
+pub fn session(id: &str, user: &str, sequence: &str, fields: &[(&str, Value)]) -> Document {
     let mut all = vec![
         ("userId", Value::from(user)),
         ("userInternalId", Value::from(sequence)),
@@ -367,7 +404,7 @@ fn session(id: &str, user: &str, sequence: &str, fields: &[(&str, Value)]) -> Do
         ("expire", Value::from("2099-01-01T00:00:00.000+00:00")),
     ];
     all.extend(fields.iter().cloned());
-    document(id, &[&format!("user:{user}")], &all)
+    owned_by(document(id, &[&format!("user:{user}")], &all), user)
 }
 
 /// Seeds the databases, outside shadow mode. `auths` is project `p1`'s.
@@ -466,19 +503,50 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     db.create_document("sessions", session("s3", "u2", &bob, &[])).await.unwrap();
     db.create_document("sessions", session("s4", "u3", &cy, &[on_device])).await.unwrap();
 
-    for (id, owner, kind, verified) in [
-        ("k1", ada.as_str(), "passkey", true),
-        ("k2", ada.as_str(), "passkey", false),
-        ("k3", cy.as_str(), "passkey", true),
-        ("t1", ada.as_str(), "totp", true),
+    // Dee and Eve enforce MFA. Dee signed in long ago and completed no
+    // challenge; Eve's only second factor is her authenticator.
+    let dee = user(
+        &db,
+        "u4",
+        &[
+            ("name", Value::from("Dee")),
+            ("email", Value::from("dee@example.com")),
+            ("emailVerification", Value::Bool(true)),
+            ("mfa", Value::Bool(true)),
+            ("mfaRecoveryCodes", strings(&["cccccccccc"])),
+        ],
+    )
+    .await;
+    let eve = user(
+        &db,
+        "u5",
+        &[("name", Value::from("Eve")), ("email", Value::from("eve@example.com")), ("mfa", Value::Bool(true))],
+    )
+    .await;
+    let long_ago = ("$createdAt", Value::from("2020-01-01T00:00:00.000+00:00"));
+    let both = ("factors", strings(&["password", "email"]));
+    db.with_preserve_dates(true, db.create_document("sessions", session("s5", "u4", &dee, &[long_ago, both])))
+        .await
+        .unwrap();
+    let both = ("factors", strings(&["password", "totp"]));
+    let challenged = ("mfaUpdatedAt", Value::from("2099-01-01T00:00:00.000+00:00"));
+    db.create_document("sessions", session("s6", "u5", &eve, &[both, challenged])).await.unwrap();
+
+    for (id, user, sequence, kind, verified) in [
+        ("k1", "u1", ada.as_str(), "passkey", true),
+        ("k2", "u1", ada.as_str(), "passkey", false),
+        ("k3", "u3", cy.as_str(), "passkey", true),
+        ("k4", "u4", dee.as_str(), "passkey", true),
+        ("t1", "u1", ada.as_str(), "totp", true),
+        ("t2", "u5", eve.as_str(), "totp", true),
     ] {
         let fields = [
-            ("userInternalId", Value::from(owner)),
+            ("userInternalId", Value::from(sequence)),
             ("type", Value::from(kind)),
             ("name", Value::from(id)),
             ("verified", Value::Bool(verified)),
         ];
-        db.create_document("authenticators", document(id, &["users"], &fields)).await.unwrap();
+        db.create_document("authenticators", owned_by(document(id, &["users"], &fields), user)).await.unwrap();
     }
     for (id, user, sequence) in [("i1", "u1", ada.as_str()), ("i2", "u3", cy.as_str())] {
         let fields = [
@@ -488,7 +556,8 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
             ("providerEmail", Value::from("octo@example.com")),
             ("providerAccessToken", Value::from("provider-token")),
         ];
-        db.create_document("identities", document(id, &["users"], &fields)).await.unwrap();
+        let identity = owned_by(document(id, &[&format!("user:{user}")], &fields), user);
+        db.create_document("identities", identity).await.unwrap();
     }
     db.create_document("teams", document("team1", &["user:u1"], &[("name", Value::from("Crew"))])).await.unwrap();
     for (id, user, sequence) in [("m1", "u1", ada.as_str()), ("m2", "u3", cy.as_str())] {
@@ -512,7 +581,19 @@ pub async fn platform(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
 ) -> Platform {
+    platform_of(pools, cache, redis_port, shadow, "self-hosted").await
+}
+
+/// [`platform`] of an `edition` (`_APP_EDITION`): only `self-hosted` queues no audits.
+pub async fn platform_of(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+) -> Platform {
     let mut config = Config::from_env();
+    config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
@@ -548,6 +629,17 @@ impl Answer {
 
 /// `method target` in project `p1` (another one when `headers` names it).
 pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&str, &str)]) -> Answer {
+    send_json(platform, method, target, headers, None).await
+}
+
+/// [`send`] with a JSON `body`.
+pub async fn send_json(
+    platform: &Platform,
+    method: &str,
+    target: &str,
+    headers: &[(&str, &str)],
+    body: Option<&Json>,
+) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
     let mut all = vec![("host", "localhost")];
@@ -555,7 +647,14 @@ pub async fn send(platform: &Platform, method: &str, target: &str, headers: &[(&
         all.push(("x-appwrite-project", "p1"));
     }
     all.extend_from_slice(headers);
-    let request = utopia_http::Request::new(method, target, all, Bytes::new());
+    let body = match body {
+        Some(body) => {
+            all.push(("content-type", "application/json"));
+            Bytes::from(serde_json::to_vec(body).unwrap())
+        }
+        None => Bytes::new(),
+    };
+    let request = utopia_http::Request::new(method, target, all, body);
     let response = service.call(request).await.unwrap().into_http();
     let status = response.status().as_u16();
     let mut response_headers: HashMap<String, String> = HashMap::new();

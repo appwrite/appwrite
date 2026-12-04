@@ -36,6 +36,27 @@ impl Report {
     }
 }
 
+/// One of `count` CI jobs that split a run's case files between them: the
+/// `index`th (from 1) takes every `count`th file in sorted order.
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub index: usize,
+    pub count: usize,
+}
+
+impl Part {
+    /// Parses `<index>of<count>`, as in `database@postgres/2of3`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let invalid = || format!("bad part `{text}`: expected <index>of<count>, as in 2of3");
+        let (index, count) = text.split_once("of").ok_or_else(invalid)?;
+        let (index, count) = (index.parse().map_err(|_| invalid())?, count.parse().map_err(|_| invalid())?);
+        if index == 0 || index > count {
+            return Err(invalid());
+        }
+        Ok(Self { index, count })
+    }
+}
+
 pub struct FuzzOptions {
     pub op: Option<String>,
     pub iterations: Option<u64>,
@@ -277,16 +298,18 @@ impl Engine {
 
     /// Runs every case of `lib` (optionally only those whose label contains `filter`).
     pub fn run_lib(&mut self, lib: &str, filter: Option<&str>, fail_fast: bool) -> Result<Report, String> {
-        self.run_lib_files(lib, filter, None, fail_fast)
+        self.run_lib_files(lib, filter, None, None, fail_fast)
     }
 
     /// [`Engine::run_lib`] over the case files of one CI shard (see
-    /// [`spec::Spec::shards`]) when `shard` is given.
+    /// [`spec::Spec::shards`]) when `shard` is given, and of one [`Part`]
+    /// of them when `part` is.
     pub fn run_lib_files(
         &mut self,
         lib: &str,
         filter: Option<&str>,
         shard: Option<&str>,
+        part: Option<Part>,
         fail_fast: bool,
     ) -> Result<Report, String> {
         self.restart();
@@ -299,9 +322,15 @@ impl Engine {
             return Err(format!("{lib}: no shard `{shard}` (spec.json `shards`)"));
         }
         let mut report = Report::default();
+        let mut position = 0;
         for path in &paths {
             let file_name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
             if shard.is_some_and(|s| spec.shard_of(&file_name) != Some(s)) {
+                continue;
+            }
+            let selected = part.is_none_or(|p| position % p.count == p.index - 1);
+            position += 1;
+            if !selected {
                 continue;
             }
             let file = &cases::load_file(path)?;
@@ -675,8 +704,8 @@ impl Engine {
                 } else {
                     format!("{op_name}[{}]", profile.name)
                 };
-                // Nothing to compare PHP with, or a known gap its pull request closes.
-                if let Some(why) = crate::libs::unbuilt(lib, op_name).or(profile.pending.as_deref()) {
+                // Nothing to compare PHP with.
+                if let Some(why) = crate::libs::unbuilt(lib, op_name) {
                     eprintln!("  {lib} fuzz {title}: skipped ({why})");
                     continue;
                 }

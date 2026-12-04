@@ -736,7 +736,7 @@ if ($expected === '' || !hash_equals($expected, $state)) {
 
 try {
     // Create the session using the Appwrite client
-    $session = $account->createSession(secret: $secret, tokenId: $tokenId);
+    $session = $account->createSession(tokenId: $tokenId, secret: $secret);
 
     // Set the session cookie
     setcookie('a_session_<PROJECT_ID>', $session->secret, [
@@ -771,7 +771,7 @@ def oauth_success():
 
     try:
         # Create the session using the Appwrite client
-        session = account.create_session(secret=secret, token_id=token_id)
+        session = account.create_session(token_id=token_id, secret=secret)
 
         # Set the session cookie
         res = make_response(jsonify({'success': True}))
@@ -819,11 +819,7 @@ if expected.is_none() || expected.as_deref() != Some(state.as_str()) {
 }
 
 // Create the session using the Appwrite client
-let session = account.create_session(
-    &secret,
-    None,            // userId (deprecated)
-    Some(&token_id),
-).await?;
+let session = account.create_session(&token_id, &secret).await?;
 
 // Set the session cookie using the session secret
 // Use your framework's cookie API to set:
