@@ -4,11 +4,9 @@ import { useT } from '@/lib/i18n/translate'
 import {
   getMessagePreview,
   getPushDataContent,
-  getPushDataKeys,
+  formatPushDataKeys,
   isDataOnlyPush,
 } from '@/lib/messaging/message-preview'
-
-const SHOWN_KEYS = 3
 
 /**
  * The line a message is known by in lists. A data-only push has no title of
@@ -21,8 +19,6 @@ export function MessagePreview({ message }: { message: Models.Message }) {
     return <>{getMessagePreview(message) ?? t('No content')}</>
   }
   const { title } = getPushDataContent(message)
-  const keys = getPushDataKeys(message)
-  const hidden = keys.length - SHOWN_KEYS
   return (
     <span className="flex min-w-0 max-w-[420px] items-center gap-2">
       {title ? (
@@ -31,8 +27,7 @@ export function MessagePreview({ message }: { message: Models.Message }) {
         </span>
       ) : (
         <span className="truncate font-mono text-[12px] font-normal text-muted-foreground">
-          {keys.slice(0, SHOWN_KEYS).join(', ')}
-          {hidden > 0 && `, +${hidden}`}
+          {formatPushDataKeys(message)}
         </span>
       )}
       <Badge variant="info" className="shrink-0 text-[10px]">

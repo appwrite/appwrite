@@ -42,9 +42,19 @@ function readText(data: Record<string, unknown>, keys: string[]): string {
   return ''
 }
 
-/** The keys of a push's custom data, in the order they were sent. */
-export function getPushDataKeys(message: Models.Message): string[] {
-  return Object.keys(getPushData(message))
+const SHOWN_KEYS = 3
+
+/**
+ * A push's custom data keys on one line, in the order they were sent: the
+ * first few, then how many more, as in `type, orderId, version, +1`.
+ */
+export function formatPushDataKeys(message: Models.Message): string {
+  const keys = Object.keys(getPushData(message))
+  const hidden = keys.length - SHOWN_KEYS
+  return [
+    ...keys.slice(0, SHOWN_KEYS),
+    ...(hidden > 0 ? [`+${hidden}`] : []),
+  ].join(', ')
 }
 
 /**

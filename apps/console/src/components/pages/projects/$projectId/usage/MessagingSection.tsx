@@ -33,6 +33,7 @@ import {
   useProjectMessagingTopicsChart,
 } from '@/lib/react-query/hooks'
 import {
+  formatPushDataKeys,
   getMessagePreview,
   getPushDataContent,
   isDataOnlyPush,
@@ -145,7 +146,7 @@ export function MessagingSection({
         message.$id,
         getMessagePreview(message) ??
           (isDataOnlyPush(message)
-            ? getPushDataContent(message).title || t('Data-only push')
+            ? getPushDataContent(message).title || formatPushDataKeys(message)
             : t('No content')),
       ]),
     )

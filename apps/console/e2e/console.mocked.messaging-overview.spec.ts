@@ -631,7 +631,9 @@ test.describe('messaging overview (mocked API)', () => {
     await expect(top.getByText('Your October invoice')).toBeVisible({
       timeout: 30_000,
     })
+    // Data-only pushes go by their data's title, or by its keys.
     await expect(top.getByText('Introducing Appwrite Reviews')).toBeVisible()
+    await expect(top.getByText('type, orderId, version, +1')).toBeVisible()
     await expect(
       card(page, 'Providers', 'rounded-lg').getByText('Twilio'),
     ).toBeVisible()
