@@ -29,7 +29,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
-use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
@@ -39,6 +38,7 @@ use utopia_query::builder::Format;
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
 use utopia_span::exporter::SentryField;
 use utopia_span::{Exporter, Failure, Sentry, Span, Stdout};
+use utopia_telemetry::OtlpExporter;
 
 use crate::config::Config;
 use crate::snapshot::Versions;
@@ -69,11 +69,8 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    // reqwest is built without a provider of its own, for ClickHouse and the metrics exporter.
-    let _ = rustls::crypto::ring::default_provider().install_default();
     Span::set_exporters(exporters(&config));
     let start = span(&config, "process.start");
-    // Outside the runtime: the exporter's blocking HTTP client runs its own.
     let meters = match meters(&config) {
         Ok(meters) => meters,
         Err(error) => {
@@ -137,11 +134,7 @@ fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
     let Some(endpoint) = config.metrics.clone() else {
         return Ok(None);
     };
-    let exporter = MetricExporter::builder()
-        .with_http()
-        .with_endpoint(endpoint)
-        .build()
-        .map_err(|error| Failure::from_error(&error))?;
+    let exporter = OtlpExporter::new(&endpoint).map_err(|error| Failure::from_error(&error))?;
     let mut resource = Resource::builder_empty()
         .with_service_name("executions")
         .with_attribute(KeyValue::new("service.namespace", config.edition.clone()));

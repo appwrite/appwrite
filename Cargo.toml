@@ -139,8 +139,6 @@ mimalloc = { version = "0.1.52", default-features = false, features = ["local_dy
 # application that installs an SDK decides where they go. Without one, every instrument is a no-op.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
-# OTLP/HTTP for utopia-telemetry. The blocking client: the SDK's periodic reader is a plain thread.
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
 futures-executor = { version = "0.3", default-features = false, features = ["std"] }
 png = "0.18"
 # #[derive(Config)] (utopia-config-derive). `full`: a validator in an attribute is any expression.

@@ -21,7 +21,8 @@ pub(crate) enum Dialect {
     /// `'...'` (backslash escapes only in `E'...'`), `"identifiers"`,
     /// `$tag$...$tag$`, nested `/* */` and `--` comments; `??` is a `?`.
     Postgres,
-    /// `'...'` and `"..."` with backslash escapes, `` `identifiers` ``,
+    /// `'...'` and `"..."` with backslash escapes (but under
+    /// `NO_BACKSLASH_ESCAPES`), `` `identifiers` ``,
     /// `/* */`, `-- ` and `#` comments.
     Mysql,
     /// `'...'`, `"identifiers"`, `` `identifiers` ``, `[identifiers]`,
@@ -121,19 +122,21 @@ fn dollar_quote(s: &[u8], i: usize) -> Option<usize> {
 }
 
 /// The end of the quoted string, quoted identifier, comment or dollar
-/// quote opening at `i`, or `None` when none opens there.
-fn skip(sql: &[u8], i: usize, dialect: Dialect) -> Option<usize> {
+/// quote opening at `i`, or `None` when none opens there. MySQL's quotes take
+/// backslash escapes unless `standard` strings are on (`NO_BACKSLASH_ESCAPES`),
+/// so a value is never written where the server reads a quoted run.
+fn skip(sql: &[u8], i: usize, dialect: Dialect, standard: bool) -> Option<usize> {
     let next = sql.get(i + 1).copied();
     Some(match sql[i] {
         b'\'' => {
             let backslash = match dialect {
-                Dialect::Mysql => true,
+                Dialect::Mysql => !standard,
                 Dialect::Postgres => i > 0 && matches!(sql[i - 1], b'E' | b'e') && (i < 2 || !is_name(sql[i - 2])),
                 Dialect::Sqlite => false,
             };
             quoted(sql, i, b'\'', backslash)
         }
-        b'"' => quoted(sql, i, b'"', dialect == Dialect::Mysql),
+        b'"' => quoted(sql, i, b'"', dialect == Dialect::Mysql && !standard),
         b'`' if dialect != Dialect::Postgres => quoted(sql, i, b'`', false),
         b'[' if dialect == Dialect::Sqlite => quoted(sql, i, b']', false),
         b'/' if next == Some(b'*') => block_comment(sql, i, dialect == Dialect::Postgres),
@@ -152,11 +155,11 @@ fn skip(sql: &[u8], i: usize, dialect: Dialect) -> Option<usize> {
 }
 
 /// The placeholders of `sql`.
-fn scan(sql: &[u8], dialect: Dialect) -> Vec<Found> {
+fn scan(sql: &[u8], dialect: Dialect, standard: bool) -> Vec<Found> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < sql.len() {
-        if let Some(end) = skip(sql, i, dialect) {
+        if let Some(end) = skip(sql, i, dialect, standard) {
             i = end;
             continue;
         }
@@ -201,7 +204,7 @@ pub(crate) fn several_statements(sql: &str, dialect: Dialect) -> bool {
     let mut ended = false;
     let mut i = 0;
     while i < sql.len() {
-        if let Some(end) = skip(sql, i, dialect) {
+        if let Some(end) = skip(sql, i, dialect, false) {
             let comment = matches!(sql[i], b'/' | b'-' | b'#');
             if ended && !comment {
                 return true;
@@ -244,7 +247,7 @@ pub(crate) fn bind<'a>(
     if params.is_empty() {
         return Ok(Some((Cow::Borrowed(sql.as_bytes()), Vec::new())));
     }
-    let found = scan(sql.as_bytes(), dialect);
+    let found = scan(sql.as_bytes(), dialect, standard);
     let named = found.iter().any(|p| p.kind == Kind::Named);
     let positional = found.iter().any(|p| p.kind == Kind::Positional);
     if named && positional {
@@ -457,6 +460,12 @@ mod tests {
         assert_eq!(&*sql, b"SELECT NULL, -3, 1, 'a\\'b\\\"\\\\\\0\\n\\r\\Z\xc3\xa9\xed\xa0\x80\\\xe9\x80'".as_slice());
         let (sql, _) = bind("SELECT ?, ?, ?, ?", Dialect::Mysql, &params, true).unwrap().unwrap();
         assert_eq!(&*sql, b"SELECT NULL, -3, 1, 'a''b\"\\\0\n\r\x1a\xc3\xa9\xed\xa0\x80\xe9\x80'".as_slice());
+        // Under NO_BACKSLASH_ESCAPES `'a\'` ends at its second quote, so `'?'` is a string.
+        let (sql, _) =
+            bind(r"SELECT 'a\' AS a, '?' AS b, ? AS c", Dialect::Mysql, &[(Param::Position(1), Value::Int(-3))], true)
+                .unwrap()
+                .unwrap();
+        assert_eq!(&*sql, br"SELECT 'a\' AS a, '?' AS b, -3 AS c");
     }
 
     #[test]

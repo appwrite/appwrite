@@ -10,6 +10,7 @@ use redis::{Script, Value};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
+use crate::adaptive::{HINT_IO_TIMEOUT, HINT_TTL, Hint};
 use crate::consume::WAIT;
 use crate::{Delivery, Envelope, Error, Pull, Receipt, Result};
 
@@ -22,7 +23,7 @@ const RESERVATION_GRACE: u64 = 10;
 /// How often one worker on the queue sweeps it (`REAP_INTERVAL`, the sweep lock's expiry).
 const REAP_INTERVAL: Duration = Duration::from_secs(60);
 /// The most claims one sweep requeues, and messages one receive takes (`REAP_LIMIT`).
-const REAP_LIMIT: usize = 1_000;
+pub(crate) const REAP_LIMIT: usize = 1_000;
 /// How old a claim without a heartbeat must be before a sweep requeues it, in seconds: the
 /// `reapAfter` appwrite's PHP workers construct `Broker\Redis` with.
 const REAP_AFTER: i64 = 90_000;
@@ -113,6 +114,10 @@ impl Redis {
     /// `Broker\Redis::receive()`: up to `max` messages, waiting at most `expires` for the first.
     /// The queue is swept first when it is due.
     pub(crate) async fn receive(&self, max: usize, expires: Duration) -> Result<Vec<Delivery>> {
+        self.receive_with_parked(max, expires).await.map(|(deliveries, _)| deliveries)
+    }
+
+    async fn receive_with_parked(&self, max: usize, expires: Duration) -> Result<(Vec<Delivery>, usize)> {
         self.maintain().await;
 
         let token = token();
@@ -144,14 +149,15 @@ impl Redis {
             batch = RESERVE.key(&keys).arg(max).arg(RESERVATION_GRACE).invoke_async(&mut receive).await?;
         }
         if batch.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
         self.claim(batch, token, &reservation).await
     }
 
     /// `Broker\Redis::claim()`: the reserved messages become this worker's, each under the
-    /// receive's token. One that is not an envelope is parked on the poison list.
-    async fn claim(&self, batch: Vec<Vec<u8>>, token: String, reservation: &str) -> Result<Vec<Delivery>> {
+    /// receive's token. One that is not an envelope is parked on the poison list and counted in
+    /// the returned `parked` count so `pull` does not mistake poison entries for an empty queue.
+    async fn claim(&self, batch: Vec<Vec<u8>>, token: String, reservation: &str) -> Result<(Vec<Delivery>, usize)> {
         let mut keys = vec![
             self.key("reservations"),
             reservation.to_owned(),
@@ -184,22 +190,26 @@ impl Redis {
             claimed.push(raw);
             claimed.push(pid.into_bytes());
         }
+        let parked = poison.len();
         let mut invocation = CLAIM.key(keys);
         invocation.arg(CLAIM_TTL.as_secs()).arg(&token).arg(deliveries.len()).arg(claimed).arg(poison);
         let count: i64 = invocation.invoke_async(&mut self.commands.clone()).await?;
         // The reservation outlived its grace and went back on the queue, for any worker to take.
         if count == -1 {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), 0));
         }
-        Ok(deliveries)
+        Ok((deliveries, parked))
     }
 
-    /// The deliveries of one receive, open for up to WAIT.
+    /// The deliveries of one receive, open for up to WAIT. Parked poison messages yield `Ok(None)`
+    /// so `consume` counts them toward the pull's requested batch size.
     pub(crate) fn pull(&self, room: usize) -> Pull<'_> {
-        stream::once(self.receive(room, WAIT))
+        stream::once(self.receive_with_parked(room, WAIT))
             .flat_map(|received| {
                 stream::iter(match received {
-                    Ok(deliveries) => deliveries.into_iter().map(Ok).collect(),
+                    Ok((deliveries, parked)) => {
+                        deliveries.into_iter().map(|d| Ok(Some(d))).chain((0..parked).map(|_| Ok(None))).collect()
+                    }
                     Err(error) => vec![Err(error)],
                 })
             })
@@ -244,6 +254,32 @@ impl Redis {
         let _: i64 =
             EXTEND.key(&keys).arg(CLAIM_TTL.as_secs()).arg(token).invoke_async(&mut self.commands.clone()).await?;
         Ok(())
+    }
+
+    /// Best-effort read of the queue's adaptive warm-start hint from Redis.
+    pub(crate) async fn load_hint(&self) -> Option<Hint> {
+        let mut conn = self.commands.clone();
+        let key = self.key("adaptive");
+        let raw: Option<Vec<u8>> =
+            tokio::time::timeout(HINT_IO_TIMEOUT, redis::cmd("GET").arg(key).query_async(&mut conn))
+                .await
+                .ok()?
+                .ok()?;
+        serde_json::from_slice::<Hint>(&raw?).ok().filter(Hint::is_valid)
+    }
+
+    /// Best-effort write of the queue's adaptive warm-start hint to Redis with a short TTL.
+    pub(crate) async fn save_hint(&self, hint: Hint) {
+        let Ok(payload) = serde_json::to_vec(&hint) else {
+            return;
+        };
+        let mut conn = self.commands.clone();
+        let key = self.key("adaptive");
+        let _: std::result::Result<std::result::Result<(), _>, _> = tokio::time::timeout(
+            HINT_IO_TIMEOUT,
+            redis::cmd("SET").arg(key).arg(payload).arg("EX").arg(HINT_TTL.as_secs()).query_async(&mut conn),
+        )
+        .await;
     }
 
     /// `Broker\Redis::maintain()`, at most once per REAP_INTERVAL from this worker: one worker on

@@ -11,7 +11,7 @@ Email and password login is the most commonly used authentication method. Appwri
 You can use the Appwrite Client SDKs to create an account using email and password.
 
 ```client-web
-import { Client, Account, ID } from "appwrite";
+import { Client, Account } from "appwrite";
 
 const client = new Client()
     .setProject('<PROJECT_ID>') // Your project ID
@@ -162,7 +162,7 @@ promise.then(function (response) {
 
 ## Recover with a code {% #recover-with-code %}
 
-To recover a password with a code, call `createRecoveryOTP` with the user's email address, and Appwrite emails them a 6-digit code that is valid for 15 minutes. Keep the `userId` from the returned token, because you need it to confirm the code.
+To recover a password with a code, call `createRecoveryOTP` with the user's email address, and Appwrite emails them a 6-digit code that is valid for 15 minutes. Keep the returned token's `$id`, because you need it to confirm the code.
 
 {% multicode %}
 ```client-web
@@ -178,7 +178,7 @@ const token = await account.createRecoveryOTP({
     email: 'email@example.com'
 });
 
-const userId = token.userId;
+const tokenId = token.$id;
 ```
 
 ```client-flutter
@@ -194,7 +194,7 @@ final token = await account.createRecoveryOTP(
     email: 'email@example.com',
 );
 
-final userId = token.userId;
+final tokenId = token.$id;
 ```
 
 ```client-apple
@@ -210,7 +210,7 @@ let token = try await account.createRecoveryOTP(
     email: "email@example.com"
 )
 
-let userId = token.userId
+let tokenId = token.id
 ```
 
 ```client-android-kotlin
@@ -227,18 +227,18 @@ val token = account.createRecoveryOTP(
     email = "email@example.com"
 )
 
-val userId = token.userId
+val tokenId = token.id
 ```
 {% /multicode %}
 
-The returned `userId` identifies this recovery request, not the account, so the response looks the same whether or not the account exists. If no active user has that email address, Appwrite sends no email. Show the user the same message either way. For example, show "If an account exists for this email, a code is on its way."
+The returned token identifies this recovery request, not the account, so the response looks the same whether or not the account exists. If no active user has that email address, Appwrite sends no email. Show the user the same message either way. For example, show "If an account exists for this email, a code is on its way."
 
-Next, ask the user for the code from the email and a new password. Confirm the reset by passing the `userId` from the returned token, the code as the `secret`, and the new password. A code only works with the `userId` returned alongside it.
+Next, ask the user for the code from the email and a new password. Confirm the reset by passing the token's `$id` as `tokenId`, the code as the `secret`, and the new password. A code only works with its own token. SDKs released before `tokenId` pass the returned `userId`, which holds the same token ID.
 
 {% multicode %}
 ```client-web
 const response = await account.updateRecoveryOTP({
-    userId,
+    tokenId,
     secret: '<CODE>',
     password: '<NEW_PASSWORD>'
 });
@@ -246,7 +246,7 @@ const response = await account.updateRecoveryOTP({
 
 ```client-flutter
 final response = await account.updateRecoveryOTP(
-    userId: userId,
+    tokenId: tokenId,
     secret: '<CODE>',
     password: '<NEW_PASSWORD>',
 );
@@ -254,15 +254,15 @@ final response = await account.updateRecoveryOTP(
 
 ```client-apple
 let response = try await account.updateRecoveryOTP(
-    userId: userId,
     secret: "<CODE>",
-    password: "<NEW_PASSWORD>"
+    password: "<NEW_PASSWORD>",
+    tokenId: tokenId
 )
 ```
 
 ```client-android-kotlin
 val response = account.updateRecoveryOTP(
-    userId = userId,
+    tokenId = tokenId,
     secret = "<CODE>",
     password = "<NEW_PASSWORD>"
 )

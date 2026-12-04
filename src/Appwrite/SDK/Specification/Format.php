@@ -541,6 +541,14 @@ abstract class Format
             return true;
         }
 
+        // The server names a new account when userId is omitted, but SDKs keep it required so positional calls keep their order
+        if (
+            $paramName === 'userId'
+            && \in_array($methodName, ['account.createEmailToken', 'account.createPhoneToken', 'account.createMagicURLToken'], true)
+        ) {
+            return true;
+        }
+
         return !$optional;
     }
 
