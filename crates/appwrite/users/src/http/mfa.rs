@@ -19,7 +19,7 @@ use crate::base;
 pub async fn update(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let mfa = php::truthy(&context.required("mfa", &Boolean::STRICT)?);
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     let mut updates = Document::default();
     updates.put("mfa", DbValue::Bool(mfa));
     let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
@@ -30,7 +30,7 @@ pub async fn update(context: &mut Context) -> Result<Response> {
 /// `GET /v1/users/:userId/mfa/factors`.
 pub async fn factors(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[base::AUTHENTICATORS]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let model = MfaFactorsModel::of(&context.project, &user);
     Ok(context.ok(&model))
 }
@@ -39,7 +39,7 @@ pub async fn factors(context: &mut Context) -> Result<Response> {
 pub async fn challenge(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let challenge_id = context.required_str("challengeId", &Text::new(256))?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     let db = context.db()?;
     let challenge = documents::get::<Challenge>(&db, "challenges", &challenge_id).await?;
     let now = Timestamp::now();
@@ -55,7 +55,7 @@ pub async fn challenge(context: &mut Context) -> Result<Response> {
 /// `GET /v1/users/:userId/mfa/recovery-codes`.
 pub async fn get_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_or_404(context, &user_id).await?;
     if user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesNotFound));
     }
@@ -74,7 +74,7 @@ async fn store_codes(context: &mut Context, user: &User, codes: &[String]) -> Re
 /// `PATCH /v1/users/:userId/mfa/recovery-codes` (creates; responds 201).
 pub async fn create_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     if !user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesAlreadyExists));
     }
@@ -88,7 +88,7 @@ pub async fn create_recovery_codes(context: &mut Context) -> Result<Response> {
 /// `PUT /v1/users/:userId/mfa/recovery-codes` (regenerates).
 pub async fn update_recovery_codes(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
-    let user = base::user_or_404(context, &user_id, &[]).await?;
+    let user = base::user_for_change(context, &user_id, &[]).await?;
     if user.mfa_recovery_codes.is_empty() {
         return Err(Error::new(ErrorType::UserRecoveryCodesNotFound));
     }
@@ -103,7 +103,7 @@ pub async fn update_recovery_codes(context: &mut Context) -> Result<Response> {
 pub async fn delete_authenticator(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let _type = context.required_str("type", &WhiteList::new(&["totp"]))?;
-    let user = base::user_or_404(context, &user_id, &[base::AUTHENTICATORS]).await?;
+    let user = base::user_for_change(context, &user_id, &[base::AUTHENTICATORS]).await?;
     let Some(authenticator) = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp")).cloned() else {
         return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
     };
