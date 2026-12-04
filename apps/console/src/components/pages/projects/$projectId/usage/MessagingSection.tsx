@@ -34,7 +34,7 @@ import {
 } from '@/lib/react-query/hooks'
 import {
   getMessagePreview,
-  getPushDataSummary,
+  getPushDataContent,
   isDataOnlyPush,
 } from '@/lib/messaging/message-preview'
 import { useT } from '@/lib/i18n/translate'
@@ -145,7 +145,7 @@ export function MessagingSection({
         message.$id,
         getMessagePreview(message) ??
           (isDataOnlyPush(message)
-            ? getPushDataSummary(message)
+            ? getPushDataContent(message).title || t('Data-only push')
             : t('No content')),
       ]),
     )

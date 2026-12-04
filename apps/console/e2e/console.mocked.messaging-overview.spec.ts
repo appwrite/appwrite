@@ -234,10 +234,27 @@ const DATA_ONLY = message(
   'push',
   'sent',
   {
-    data: { type: 'changelog', slug: '2026-10-27', title: 'Release notes' },
+    data: {
+      type: 'changelog',
+      slug: '2026-10-27',
+      title: 'Introducing Appwrite Reviews',
+      message: 'AI code review for the pull requests in your repositories.',
+    },
     priority: 'normal',
   },
   108,
+)
+
+/** A data-only push that only tells the app to act, with nothing to show. */
+const SYNC = message(
+  7,
+  'push',
+  'sent',
+  {
+    data: { type: 'sync', orderId: 'A-1042', version: '3', force: 'true' },
+    priority: 'high',
+  },
+  40,
 )
 
 /** Newest first, as the messages list orders them. */
@@ -249,6 +266,7 @@ const MESSAGES = [
   message(4, 'push', 'draft', { title: 'Weekend sale starts now' }, 0),
   message(5, 'email', 'sent', { subject: 'Welcome to Acme Docs' }, 318),
   DATA_ONLY,
+  SYNC,
 ]
 
 function provider(
@@ -592,12 +610,14 @@ test.describe('messaging overview (mocked API)', () => {
     )
     await expect(page.getByPlaceholder('Search messages...')).toBeVisible()
     await expect(page.getByText('Welcome to Acme Docs')).toBeVisible()
-    // A data-only push reads as its data, not as an empty message.
+    // A data-only push reads as its data, not as an empty message: by the
+    // title the app shows from it, or by its keys when it carries none.
     const dataOnly = page.getByRole('row').filter({ hasText: 'Data only' })
-    await expect(dataOnly).toHaveCount(1)
+    await expect(dataOnly).toHaveCount(2)
     await expect(
-      dataOnly.getByText('type: changelog · slug: 2026-10-27'),
+      dataOnly.getByText('Introducing Appwrite Reviews'),
     ).toBeVisible()
+    await expect(dataOnly.getByText('type, orderId, version, +1')).toBeVisible()
     await expect(page.getByText('No content')).toHaveCount(0)
     await attachScreenshot(page, 'messaging-messages')
   })
@@ -611,7 +631,7 @@ test.describe('messaging overview (mocked API)', () => {
     await expect(top.getByText('Your October invoice')).toBeVisible({
       timeout: 30_000,
     })
-    await expect(top.getByText(/^type: changelog/)).toBeVisible()
+    await expect(top.getByText('Introducing Appwrite Reviews')).toBeVisible()
     await expect(
       card(page, 'Providers', 'rounded-lg').getByText('Twilio'),
     ).toBeVisible()
@@ -683,7 +703,9 @@ test.describe('messaging overview (mocked API)', () => {
     })
     await expect(content.getByText('No title')).toHaveCount(0)
     await expect(content.getByText('No content')).toHaveCount(0)
-    await expect(content.getByText('2026-10-27')).toBeVisible()
+    await expect(
+      content.getByText('Introducing Appwrite Reviews'),
+    ).toBeVisible()
     await attachScreenshot(page, 'messaging-data-only-message')
   })
 

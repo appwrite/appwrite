@@ -34,12 +34,30 @@ export function isDataOnlyPush(message: Models.Message): boolean {
   )
 }
 
-/** A push's custom data on one line, as `key: value` pairs. */
-export function getPushDataSummary(message: Models.Message): string {
-  return Object.entries(getPushData(message))
-    .map(
-      ([key, value]) =>
-        `${key}: ${typeof value === 'string' ? value : JSON.stringify(value)}`,
-    )
-    .join(' · ')
+function readText(data: Record<string, unknown>, keys: string[]): string {
+  for (const key of keys) {
+    const value = data[key]
+    if (typeof value === 'string' && value.trim() !== '') return value
+  }
+  return ''
+}
+
+/** The keys of a push's custom data, in the order they were sent. */
+export function getPushDataKeys(message: Models.Message): string[] {
+  return Object.keys(getPushData(message))
+}
+
+/**
+ * The title and text a data-only push carries for the app to show, under the
+ * keys apps use for them: `title`, and `body` or `message`.
+ */
+export function getPushDataContent(message: Models.Message): {
+  title: string
+  body: string
+} {
+  const data = getPushData(message)
+  return {
+    title: readText(data, ['title']),
+    body: readText(data, ['body', 'message']),
+  }
 }
