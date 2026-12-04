@@ -91,6 +91,27 @@ jobs:
           fetch-depth: 0
           submodules: 'recursive'
 
+      # A pull request that changes the Rust sources misses the layer cache for its Rust stages
+      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
+      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates apps/worker-executions apps/worker-mails app/config/locale/templates; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Expose the runner registry to workflow expressions
+        if: runner.environment == 'self-hosted'
+        run: echo "GCRUNNER_REGISTRY=${GCRUNNER_REGISTRY}" >> "${GITHUB_ENV}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
+
+      # Reads the layer caches Build keeps for main and this pull request, so it compiles only
+      # what neither holds.
       - name: Build the Docker image
         uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
         with:
@@ -99,6 +120,10 @@ jobs:
           load: true
           tags: pr_image:${{ github.sha }}
           target: production
+          cache-from: |
+            ${{ env.GCRUNNER_REGISTRY && format('type=registry,ref={0}/appwrite:buildcache', env.GCRUNNER_REGISTRY) || '' }}
+            ${{ env.GCRUNNER_REGISTRY && format('type=registry,ref={0}/appwrite:buildcache-{1}', env.GCRUNNER_REGISTRY, github.event.pull_request.number) || '' }}
+          build-args: ${{ steps.rust.outputs.arguments }}
 
       - name: Run Trivy vulnerability scanner on image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -698,8 +723,8 @@ jobs:
           path: ~/.kache
           key: kache-extension-${{ matrix.task }}-${{ github.run_id }}-${{ github.run_attempt }}
 
-  # The parity corpora and package tests on the extension Build compiled into the image, with the
-  # release profile the published image uses.
+  # The parity corpora and package tests on the extension Build compiled into the image: with the
+  # release profile the published image uses, except on pull requests that change Rust (no LTO).
   extension-php:
     name: Extension / PHP
     needs: [changes, build]
@@ -765,12 +790,29 @@ jobs:
       && format('gcrunner={0}/runner=build', github.run_id)
       || 'ubuntu-24.04' }}
     timeout-minutes: 30
+    env:
+      # Each pull request keeps a layer cache of its own beside main's, so builds of other
+      # branches cannot evict it: one shared cache meant every build compiled the Rust stages.
+      CACHE: ${{ github.event_name == 'pull_request' && format('buildcache-{0}', github.event.pull_request.number) || 'buildcache' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           submodules: recursive
+          fetch-depth: 2
+
+      # A pull request that changes the Rust sources misses the layer cache for its Rust stages
+      # anyway, so it compiles them without LTO: the same code, minutes faster. Other pull
+      # requests, main and releases keep Cargo.toml's release profile, the one main's cache holds.
+      - name: Choose the Rust profile
+        id: rust
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- Cargo.toml Cargo.lock rustfmt.toml .cargo rust-toolchain.toml \
+            crates apps/worker-executions apps/worker-mails app/config/locale/templates; then
+            printf 'arguments<<EOF\nCARGO_PROFILE_RELEASE_LTO=off\nCARGO_PROFILE_RELEASE_CODEGEN_UNITS=16\nEOF\n' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Login to Docker Hub
         if: ${{ env.DOCKERHUB_AUTH_AVAILABLE == 'true' }}
@@ -795,13 +837,17 @@ jobs:
           context: .
           push: true
           tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.IMAGE }}-${{ github.sha }}
-          cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
-          cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache,mode=max
+          cache-from: |
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
+            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+          # Release branches read main's cache but leave it alone.
+          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
           target: development
           build-args: |
             DEBUG=false
             TESTING=true
             VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
 
       # No layer cache: a fork's GitHub Actions cache can only grow the shared
       # 10 GB quota and would evict the caches main relies on.
@@ -817,6 +863,7 @@ jobs:
             DEBUG=false
             TESTING=true
             VERSION=dev
+            ${{ steps.rust.outputs.arguments }}
 
       - name: Upload Appwrite image
         if: runner.environment == 'github-hosted'
