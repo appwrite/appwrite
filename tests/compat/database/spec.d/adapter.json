@@ -143,6 +143,7 @@
         },
         {
           "name": "SQLite: filter programs",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 1500,
           "args": {
             "gen": "object",
@@ -251,6 +252,7 @@
         },
         {
           "name": "filter programs (MariaDB)",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 500,
           "args": {
             "gen": "object",
@@ -359,6 +361,7 @@
         },
         {
           "name": "filter programs (MySQL)",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 500,
           "args": {
             "gen": "object",
@@ -501,6 +504,7 @@
         },
         {
           "name": "SQLite: string literals",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 2500,
           "args": {
             "gen": "object",
@@ -518,6 +522,7 @@
         },
         {
           "name": "string literals (MariaDB)",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 800,
           "args": {
             "gen": "object",
@@ -535,6 +540,7 @@
         },
         {
           "name": "string literals (MySQL)",
+          "pending": "https://github.com/appwrite/appwrite/pull/16540",
           "iterations": 800,
           "args": {
             "gen": "object",

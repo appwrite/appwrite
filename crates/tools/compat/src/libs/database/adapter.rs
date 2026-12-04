@@ -959,6 +959,9 @@ fn feature(name: &str) -> R<Feature> {
 
 // ----- Fuzz programs -----
 
+/// There is no Rust MongoDB adapter yet: https://github.com/appwrite/appwrite/issues/16539
+pub(crate) const NO_MONGO: &str = "the MongoDB adapter is not in this build";
+
 /// The fuzz profiles' adapter for `driver`, one per namespace: schema
 /// `${ns}`, namespace `fz`, collection `fz` seeded with 24 documents and an
 /// empty `rt` (`$fuzzAdapter`).
@@ -969,7 +972,7 @@ async fn fuzz_adapter(a: &Args, driver: &str) -> R<utopia_database::Result<Arc<d
     }
     let adapter: Arc<dyn Adapter> = match driver {
         "sqlite" => open::sqlite(&a.cx, "fuzz.sqlite").await?,
-        "mongo" => return fault("the MongoDB adapter is not in this build"),
+        "mongo" => return fault(NO_MONGO),
         other => open::connect(&a.cx, other).await?,
     };
     let objects = matches!(driver, "postgres" | "mongo");
