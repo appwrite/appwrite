@@ -548,8 +548,8 @@ let token = try await account.updatePasskeyToken(
 )
 
 let session = try await account.createSession(
-    secret: token.secret,
-    tokenId: token.id
+    tokenId: token.id,
+    secret: token.secret
 )
 ```
 {% /tabsitem %}
