@@ -370,3 +370,93 @@ fn resolve(name: &[u8]) -> Option<String> {
     };
     Some(c.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_list_objects_v2_parses_entries_entities_cdata_and_pagination() {
+        let xml = br#"<?xml version="1.0" encoding="UTF-8"?>
+<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+  <Name>bucket</Name>
+  <Prefix>logs/</Prefix>
+  <KeyCount>2</KeyCount>
+  <MaxKeys>1000</MaxKeys>
+  <IsTruncated>true</IsTruncated>
+  <NextContinuationToken>tok&amp;1&lt;2&gt;</NextContinuationToken>
+  <Contents>
+    <Key>logs/a &amp; b &quot;c&quot; &#39;d&#x27;.txt</Key>
+    <LastModified>2026-12-04T11:00:00.000Z</LastModified>
+    <ETag>&quot;d41d8cd98f00b204e9800998ecf8427e&quot;</ETag>
+    <Size>42</Size>
+    <StorageClass>STANDARD</StorageClass>
+    <Owner><ID>owner-id</ID><DisplayName>owner</DisplayName></Owner>
+  </Contents>
+  <Contents>
+    <Key><![CDATA[logs/raw<1>&2.bin]]></Key>
+    <LastModified>2026-12-04T12:30:00Z</LastModified>
+    <ETag>"abc123"</ETag>
+    <Size>0</Size>
+  </Contents>
+  <CommonPrefixes>
+    <Prefix>logs/sub/</Prefix>
+  </CommonPrefixes>
+</ListBucketResult>"#;
+
+        let page = parse_list_objects_v2(xml).expect("valid ListObjectsV2 XML");
+        assert_eq!(page.is_truncated.as_deref(), Some("true"));
+        assert_eq!(page.next_continuation_token.as_deref(), Some("tok&1<2>"));
+        assert_eq!(page.contents.len(), 2);
+
+        assert_eq!(page.contents[0].key.as_deref(), Some("logs/a & b \"c\" 'd'.txt"));
+        assert_eq!(page.contents[0].size.as_deref(), Some("42"));
+        assert_eq!(page.contents[0].last_modified.as_deref(), Some("2026-12-04T11:00:00.000Z"));
+        assert_eq!(page.contents[0].etag.as_deref(), Some("\"d41d8cd98f00b204e9800998ecf8427e\""));
+
+        assert_eq!(page.contents[1].key.as_deref(), Some("logs/raw<1>&2.bin"));
+        assert_eq!(page.contents[1].size.as_deref(), Some("0"));
+        assert_eq!(page.contents[1].last_modified.as_deref(), Some("2026-12-04T12:30:00Z"));
+        assert_eq!(page.contents[1].etag.as_deref(), Some("\"abc123\""));
+    }
+
+    #[test]
+    fn parse_list_objects_v2_handles_empty_bucket_and_empty_tokens() {
+        let xml = br#"<ListBucketResult>
+            <IsTruncated>false</IsTruncated>
+            <NextContinuationToken/>
+        </ListBucketResult>"#;
+        let page = parse_list_objects_v2(xml).expect("empty bucket page");
+        assert_eq!(page.is_truncated.as_deref(), Some("false"));
+        assert_eq!(page.next_continuation_token, None);
+        assert!(page.contents.is_empty());
+
+        let xml_empty_pair = br#"<s3:ListBucketResult xmlns:s3="http://s3.amazonaws.com/doc/2006-03-01/">
+            <s3:IsTruncated>false</s3:IsTruncated>
+            <s3:NextContinuationToken></s3:NextContinuationToken>
+            <s3:Contents><s3:Key>k</s3:Key><s3:Size>1</s3:Size></s3:Contents>
+        </s3:ListBucketResult>"#;
+        let page = parse_list_objects_v2(xml_empty_pair).expect("namespaced page");
+        assert_eq!(page.next_continuation_token, None);
+        assert_eq!(page.contents.len(), 1);
+        assert_eq!(page.contents[0].key.as_deref(), Some("k"));
+        assert_eq!(page.contents[0].size.as_deref(), Some("1"));
+        assert_eq!(page.contents[0].etag, None);
+        assert_eq!(page.contents[0].last_modified, None);
+    }
+
+    #[test]
+    fn parse_list_objects_v2_rejects_malformed_xml() {
+        for bad in [
+            b"".as_slice(),
+            b"   \n\t ",
+            b"not xml at all",
+            b"<ListBucketResult><Contents><Key>unclosed",
+            b"<ListBucketResult><IsTruncated>true</Wrong></ListBucketResult>",
+            b"<A/><B/>",
+            b"stray<ListBucketResult/>",
+        ] {
+            assert!(parse_list_objects_v2(bad).is_none(), "expected None for {:?}", String::from_utf8_lossy(bad));
+        }
+    }
+}

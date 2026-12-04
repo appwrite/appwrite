@@ -752,3 +752,83 @@ fn iso8601_fast_path_matches_php_date_parser() {
     assert!(parse_iso8601_utc("Fri, 04 Dec 2026 11:00:00 GMT").is_none());
     assert!(date("Fri, 04 Dec 2026 11:00:00 GMT").is_some());
 }
+
+#[utopia_async::test]
+async fn list_files_and_delete_path_stream_paginated_listings() {
+    struct ListClient {
+        deleted_bodies: std::sync::Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl Client for ListClient {
+        async fn send(&self, request: &Request) -> std::result::Result<Response, TransportError> {
+            match request.method {
+                Method::Get if request.url.contains("continuation-token=page-2") => {
+                    Ok(Response::new(200).with_header("Content-Type", "application/xml").with_body(
+                        br#"<ListBucketResult>
+                            <IsTruncated>false</IsTruncated>
+                            <Contents>
+                                <Key>root/dir/b.txt</Key>
+                                <LastModified>2026-12-04T11:05:00.000Z</LastModified>
+                                <ETag>&quot;etag-b&quot;</ETag>
+                                <Size>99</Size>
+                            </Contents>
+                        </ListBucketResult>"#
+                            .as_slice(),
+                    ))
+                }
+                Method::Get => Ok(Response::new(200).with_header("Content-Type", "application/xml").with_body(
+                    br#"<ListBucketResult>
+                            <IsTruncated>true</IsTruncated>
+                            <NextContinuationToken>page-2</NextContinuationToken>
+                            <Contents>
+                                <Key>root/dir/a &amp; 1.txt</Key>
+                                <LastModified>2026-12-04T11:00:00.000Z</LastModified>
+                                <ETag>&quot;etag-a&quot;</ETag>
+                                <Size>12</Size>
+                            </Contents>
+                        </ListBucketResult>"#
+                        .as_slice(),
+                )),
+                Method::Post if request.url.contains("delete=") => {
+                    let bytes = request.body.bytes().await.unwrap();
+                    let body = String::from_utf8_lossy(&bytes).into_owned();
+                    self.deleted_bodies.lock().unwrap().push(body);
+                    Ok(Response::new(200)
+                        .with_header("Content-Type", "application/xml")
+                        .with_body(b"<DeleteResult></DeleteResult>".as_slice()))
+                }
+                _ => Ok(Response::new(405)),
+            }
+        }
+    }
+
+    let client = Arc::new(ListClient { deleted_bodies: Default::default() });
+    let device = S3::new("root", "k", "s", "https://b.s3.us-east-1.amazonaws.com", "us-east-1")
+        .unwrap()
+        .with_bucket("b")
+        .unwrap()
+        .with_client(client.clone());
+
+    let page1 = device.list_files("root/dir", 1, None).await.unwrap();
+    assert_eq!(page1.cursor.as_deref(), Some("page-2"));
+    assert_eq!(page1.files.len(), 1);
+    assert_eq!(page1.files[0].path, "root/dir/a & 1.txt");
+    assert_eq!(page1.files[0].size, 12);
+    assert_eq!(page1.files[0].etag.as_deref(), Some("etag-a"));
+    assert_eq!(page1.files[0].modified_at.unwrap().unix_timestamp(), 1_796_382_000);
+
+    let page2 = device.list_files("root/dir", 1, page1.cursor.as_deref()).await.unwrap();
+    assert_eq!(page2.cursor, None);
+    assert_eq!(page2.files.len(), 1);
+    assert_eq!(page2.files[0].path, "root/dir/b.txt");
+    assert_eq!(page2.files[0].size, 99);
+    assert_eq!(page2.files[0].etag.as_deref(), Some("etag-b"));
+
+    // delete_path walks both pages and submits all discovered keys for deletion.
+    assert!(device.delete_path("dir").await.unwrap());
+    let deletes = client.deleted_bodies.lock().unwrap();
+    assert_eq!(deletes.len(), 2);
+    assert!(deletes[0].contains("<Key>root/dir/a &amp; 1.txt</Key>"), "{}", deletes[0]);
+    assert!(deletes[1].contains("<Key>root/dir/b.txt</Key>"), "{}", deletes[1]);
+}

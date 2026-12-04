@@ -143,6 +143,7 @@ impl Local {
                 return Ok(Some((tmp, file)));
             }
             drop(file);
+            let _guard = lock_dir(&dir).ok();
             if written.is_err() || std::fs::rename(&tmp, &target).is_err() {
                 let _ = std::fs::remove_file(&tmp);
                 return Err(cant_write(&target));
@@ -167,7 +168,14 @@ impl Local {
                 .await?;
             }
             drop(file);
-            utopia_async::fs::rename(&tmp, path).await.map_err(|_| cant_write(path))
+            let target = path.to_owned();
+            let staged = tmp.clone();
+            blocking(move || {
+                let dir = php_std::path::dirname(&target);
+                let _guard = lock_dir(&dir).ok();
+                std::fs::rename(&staged, &target).map_err(|_| cant_write(&target))
+            })
+            .await
         }
         .await;
         if let Err(e) = result {
@@ -175,6 +183,65 @@ impl Local {
             return Err(e);
         }
         Ok(hex::encode(hash.finalize()))
+    }
+
+    /// Streams `data` into a temporary file next to `path`, returning the
+    /// staged path and the MD5 of the bytes written. Cleans up the temporary
+    /// file if reading or writing fails.
+    async fn stage_temp(&self, path: &str, mut data: Body) -> Result<(String, String)> {
+        let mut hash = Md5::new();
+        let ahead = read_ahead(&mut data).await;
+        let (chunk, last) = match &ahead {
+            Ok((chunk, last)) => (Some(chunk.clone()), *last),
+            Err(_) => (None, false),
+        };
+        if let Some(chunk) = &chunk {
+            hash.update(chunk);
+        }
+        let target = path.to_owned();
+        let (tmp, file) = blocking(move || {
+            let dir = php_std::path::dirname(&target);
+            let (tmp, mut file) =
+                temp_file(&dir, &format!("tmp_write_{}_", basename(&target))).map_err(|_| cant_write(&target))?;
+            let Some(chunk) = chunk else { return Ok((tmp, Some(file))) };
+            if io::Write::write_all(&mut file, &chunk).is_err() {
+                drop(file);
+                let _ = std::fs::remove_file(&tmp);
+                return Err(cant_write(&target));
+            }
+            if last {
+                drop(file);
+                Ok((tmp, None))
+            } else {
+                Ok((tmp, Some(file)))
+            }
+        })
+        .await?;
+        let Some(mut file) = file else { return Ok((tmp, hex::encode(hash.finalize()))) };
+        let result = async {
+            ahead.map_err(Error::Body)?;
+            loop {
+                let chunk: Bytes = data.read(PIPE_CHUNK_SIZE).await.map_err(Error::Body)?;
+                if chunk.is_empty() {
+                    break;
+                }
+                hash.update(&chunk);
+                let target = path.to_owned();
+                file = blocking(move || {
+                    io::Write::write_all(&mut file, &chunk).map_err(|_| cant_write(&target))?;
+                    Ok(file)
+                })
+                .await?;
+            }
+            drop(file);
+            Ok(())
+        }
+        .await;
+        if let Err(e) = result {
+            let _ = utopia_async::fs::remove_file(&tmp).await;
+            return Err(e);
+        }
+        Ok((tmp, hex::encode(hash.finalize())))
     }
 
     async fn count_chunks(&self, tmp: &str, path: &str) -> i64 {
@@ -236,21 +303,19 @@ impl Local {
     }
 
     async fn delete_path_at(&self, path: &str) -> bool {
-        let root_real = canonical(&self.root).await;
-        let Some(real) = canonical(&format!("{}/{path}", self.root)).await else { return false };
-        if !is_dir(&real).await {
+        let Some(root_real) = canonical(&self.root).await else { return false };
+        let raw = format!("{}/{}", self.root, path.trim_end_matches('/'));
+        if is_link(&raw).await {
+            return false;
+        }
+        let Some(real) = canonical(&raw).await else { return false };
+        if real == root_real || !Path::new(&real).starts_with(Path::new(&root_real)) || !is_dir(&real).await {
             return false;
         }
         for file in scan_directory(&real).await {
             if is_dir(&file).await && !is_link(&file).await {
-                // PHP strips the length of `root/` from the resolved path;
-                // here the resolved root is stripped (see the spec's quirks).
-                let base = match &root_real {
-                    Some(r) => format!("{r}/"),
-                    None => format!("{}/", self.root),
-                };
-                let relative = file.get(base.len()..).unwrap_or_default().to_owned();
-                Box::pin(self.delete_path_at(&relative)).await;
+                let Ok(relative) = Path::new(&file).strip_prefix(Path::new(&root_real)) else { continue };
+                Box::pin(self.delete_path_at(&relative.to_string_lossy())).await;
             } else {
                 let _ = self.delete(&file, true).await;
             }
@@ -401,10 +466,47 @@ impl Device for Local {
         if !exists(path).await {
             return Err(Error::precondition(format!("File {path} is gone")));
         }
-        if self.file_hash(path).await? != etag {
-            return Err(Error::precondition(format!("File {path} no longer has ETag {etag}")));
-        }
-        self.write_atomic(path, data, false).await
+        let (tmp, new_etag) = match self.stage_temp(path, data).await {
+            Ok(staged) => staged,
+            Err(err) => {
+                if !exists(path).await {
+                    return Err(Error::precondition(format!("File {path} is gone")));
+                }
+                return Err(err);
+            }
+        };
+        let (target, expected) = (path.to_owned(), etag.to_owned());
+        blocking(move || {
+            let dir = php_std::path::dirname(&target);
+            let commit = (|| -> Result<()> {
+                let _guard = match lock_dir(&dir) {
+                    Ok(guard) => guard,
+                    Err(_) if !Path::new(&target).exists() => {
+                        return Err(Error::precondition(format!("File {target} is gone")));
+                    }
+                    Err(_) => return Err(cant_write(&target)),
+                };
+                let mut existing = match std::fs::File::open(&target) {
+                    Ok(file) => file,
+                    Err(e) if e.kind() == io::ErrorKind::NotFound || std::fs::metadata(&target).is_err() => {
+                        return Err(Error::precondition(format!("File {target} is gone")));
+                    }
+                    Err(_) => return Err(Error::Storage(format!("Failed to hash file {target}"))),
+                };
+                let current = hash_std_file(&mut existing)
+                    .map_err(|_| Error::Storage(format!("Failed to hash file {target}")))?;
+                if current != expected {
+                    return Err(Error::precondition(format!("File {target} no longer has ETag {expected}")));
+                }
+                std::fs::rename(&tmp, &target).map_err(|_| cant_write(&target))
+            })();
+            if commit.is_err() {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            commit
+        })
+        .await?;
+        Ok(new_etag)
     }
 
     async fn copy(&self, source: &str, target: &str, to: Option<&dyn Device>, chunk_size: i64) -> Result<bool> {
@@ -689,16 +791,7 @@ fn read_file(path: &str, offset: u64, length: Option<u64>, etag: Option<&str>, s
         return Err(Error::NotModified(format!("File {path} has not been modified")));
     }
     if let Some(etag) = etag {
-        let mut hash = Md5::new();
-        let mut buffer = vec![0; 1 << 16];
-        loop {
-            let n = file.read(&mut buffer).map_err(|_| failed())?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buffer[..n]);
-        }
-        if hex::encode(hash.finalize()) != etag {
+        if hash_std_file(&mut file).map_err(|_| failed())? != etag {
             return Err(Error::precondition(format!("File {path} no longer has ETag {etag}")));
         }
         file.rewind().map_err(|_| failed())?;
@@ -721,6 +814,36 @@ fn read_file(path: &str, offset: u64, length: Option<u64>, etag: Option<&str>, s
     let mut window = Vec::with_capacity(capacity as usize);
     file.take(limit).read_to_end(&mut window).map_err(|_| failed())?;
     Ok(Body::from(window))
+}
+
+/// The MD5 of an open blocking file, read from where it is.
+fn hash_std_file(file: &mut std::fs::File) -> io::Result<String> {
+    use std::io::Read;
+
+    let mut hash = Md5::new();
+    let mut buffer = vec![0; 1 << 16];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    Ok(hex::encode(hash.finalize()))
+}
+
+/// Acquires an exclusive `flock` on `dir`, serializing conditional
+/// replacements and atomic renames across tasks and processes without
+/// leaving lock files behind.
+fn lock_dir(dir: &str) -> io::Result<std::fs::File> {
+    let file = std::fs::File::open(dir)?;
+    loop {
+        match rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive) {
+            Ok(()) => return Ok(file),
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(err) => return Err(io::Error::from(err)),
+        }
+    }
 }
 
 /// The MD5 of an open file, read from where it is.
@@ -852,5 +975,110 @@ mod tests {
     #[utopia_async::test(threads = 2)]
     async fn round_trip_on_multi_thread() {
         round_trip("multi-thread").await;
+    }
+
+    #[utopia_async::test]
+    async fn delete_path_is_constrained_to_root() {
+        let base = std::env::temp_dir().join(format!("utopia-storage-delete-path-{}", random()));
+        let root = base.join("root");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(root.join("nested/child")).unwrap();
+        std::fs::create_dir_all(root.join("keep")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join("nested/child/file.txt"), b"gone").unwrap();
+        std::fs::write(root.join("keep/file.txt"), b"stay").unwrap();
+        std::fs::write(outside.join("secret.txt"), b"outside").unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("link-out")).unwrap();
+        std::os::unix::fs::symlink(root.join("keep"), root.join("link-in")).unwrap();
+
+        let device = Local::new(root.to_string_lossy());
+
+        // Relative traversal outside root is refused.
+        assert!(!device.delete_path("../outside").await.unwrap());
+        assert!(outside.join("secret.txt").exists());
+
+        // Symlinks pointing outside or inside root are refused without touching targets.
+        assert!(!device.delete_path("link-out").await.unwrap());
+        assert!(!device.delete_path("link-out/").await.unwrap());
+        assert!(outside.join("secret.txt").exists());
+        assert!(!device.delete_path("link-in").await.unwrap());
+        assert!(root.join("keep/file.txt").exists());
+
+        // Deleting the root itself is refused.
+        for self_ref in ["", ".", "keep/.."] {
+            assert!(!device.delete_path(self_ref).await.unwrap(), "refuse {self_ref:?}");
+        }
+        assert!(root.join("keep/file.txt").exists());
+
+        // A real directory inside root is recursively removed.
+        assert!(device.delete_path("nested").await.unwrap());
+        assert!(!root.join("nested").exists());
+        assert!(root.join("keep/file.txt").exists());
+        assert!(outside.join("secret.txt").exists());
+
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[utopia_async::test(threads = 4)]
+    async fn replace_is_atomic_under_concurrent_writers() {
+        let root = std::env::temp_dir().join(format!("utopia-storage-replace-race-{}", random()));
+        let device = std::sync::Arc::new(Local::new(root.to_string_lossy()));
+        let path = device.path("state.txt");
+
+        // Missing file fails with PreconditionFailed.
+        let err = device.replace(&path, Body::from("x"), "deadbeef", "text/plain").await.unwrap_err();
+        assert!(matches!(err, Error::PreconditionFailed { .. }), "{err:?}");
+
+        let initial = device.write(&path, Body::from("v0"), "text/plain").await.unwrap();
+
+        // Wrong ETag fails with PreconditionFailed and leaves content intact.
+        let err = device
+            .replace(&path, Body::from("wrong"), "00000000000000000000000000000000", "text/plain")
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::PreconditionFailed { .. }), "{err:?}");
+        assert_eq!(&device.read(&path, 0, None, None, None).await.unwrap().bytes().await.unwrap()[..], b"v0");
+
+        // Run several rounds of 16 concurrent racers all conditioned on the same ETag.
+        let mut current = initial;
+        for round in 0..5 {
+            let start = std::sync::Arc::new(std::sync::Barrier::new(16));
+            let mut handles = Vec::with_capacity(16);
+            for worker in 0..16 {
+                let dev = device.clone();
+                let p = path.clone();
+                let expected = current.clone();
+                let barrier = start.clone();
+                handles.push(utopia_async::spawn(async move {
+                    let payload = format!("round-{round}-worker-{worker}");
+                    utopia_async::block_in_place(|| barrier.wait());
+                    let res = dev.replace(&p, Body::from(payload.clone()), &expected, "text/plain").await;
+                    (payload, res)
+                }));
+            }
+            let mut winners = Vec::new();
+            let mut conflicts = 0usize;
+            for handle in handles {
+                let (payload, res) = handle.await.unwrap();
+                match res {
+                    Ok(etag) => winners.push((payload, etag)),
+                    Err(Error::PreconditionFailed { .. }) => conflicts += 1,
+                    Err(other) => panic!("unexpected replace error: {other:?}"),
+                }
+            }
+            assert_eq!(winners.len(), 1, "expected exactly 1 winner in round {round}, got {winners:?}");
+            assert_eq!(conflicts, 15);
+            let (winner_payload, winner_etag) = winners.pop().unwrap();
+            let on_disk = device.read(&path, 0, None, None, None).await.unwrap().bytes().await.unwrap();
+            assert_eq!(on_disk.as_ref(), winner_payload.as_bytes());
+            assert_eq!(device.file_hash(&path).await.unwrap(), winner_etag);
+            current = winner_etag;
+        }
+
+        // No temporary files were leaked by losing racers.
+        let entries: Vec<_> = std::fs::read_dir(&root).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(entries.len(), 1, "leaked temp files: {entries:?}");
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }
