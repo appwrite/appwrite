@@ -59,7 +59,7 @@ export const reviewsProductContent: ProductPageContent = {
     {
       question: 'How is Reviews priced?',
       answer:
-        'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.',
+        'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.',
       links: [{ label: 'Pricing', href: '/pricing' }],
     },
     {

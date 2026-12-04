@@ -15,7 +15,7 @@ faqs:
   - question: "Which Git providers does Appwrite Reviews support?"
     answer: "Appwrite Reviews works with repositories on GitHub, GitLab, Gitea, Bitbucket, and Origin. On GitHub it runs through the Appwrite GitHub App and adds a check run to the reviewed commit. On GitLab, Gitea, and Bitbucket, reviews are posted as the account that connected the provider to Appwrite."
   - question: "How much does Appwrite Reviews cost?"
-    answer: "Reviews are billed in credits, with no per-seat fees. A review costs 10 credits at Basic strength, 50 at Normal, and 500 at Expert, and an answer to a question costs 1. The Free plan includes 100 credits a month, Start 500, Pro 2,000 per project, and Scale 20,000 per project. On paid plans, extra credits cost $1 per 100, up to your budget cap. See [Credits and billing](/docs/products/reviews/billing)."
+    answer: "Reviews are billed in credits, with no per-seat fees. A review costs 10 credits at Basic strength, 50 at Normal, and 500 at Expert, and an answer to a question costs 1. The Free plan includes 100 credits a month, Start 500, and Pro 2,000 per project. On paid plans, extra credits cost $1 per 100, up to your budget cap. See [Credits and billing](/docs/products/reviews/billing)."
   - question: "Does Appwrite Reviews run my tests?"
     answer: "At Normal and Expert strength, yes. The reviewer can install dependencies, build, and run your tests and type checkers in an isolated sandbox to confirm a finding before it's posted. Basic strength reads the code without running it. See [Review strength](/docs/products/reviews/strength)."
   - question: "Can Appwrite Reviews approve a pull request?"
@@ -158,7 +158,7 @@ Each repository is reviewed at a strength, and the strength sets the models, the
 
 Normal is the default and the right choice for most repositories, since it can run your tests to confirm a finding. Basic suits repositories with many small pull requests or no tests to run. Keep Expert for code where a missed bug is expensive, such as payments, authentication, or database migrations.
 
-Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro and 20,000 on Scale, for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
+Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
 
 # Track how reviews perform
 

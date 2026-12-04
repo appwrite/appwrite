@@ -1656,8 +1656,8 @@ export const jaProductPagesDictionary: Record<string, string> = {
   'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.':
     'はい。指摘に返信するか、アプリにメンションして質問できます。レビュアーはコードを読んで回答し、会話で結論が出れば指摘を解決済みにしたり却下したりできます。また、以降のレビューのために学習を保存することもできます。回答は 1 クレジットで、指摘の解決や却下は無料です。',
   'How is Reviews priced?': 'コードレビューの料金はどのように決まりますか?',
-  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
-    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジット、Scale には 20,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。回答は 1 クレジットです。失敗したレビュー、スキップされたレビュー、指摘を解決または却下する返信は無料です。',
+  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
+    'レビューには Appwrite プランのクレジットを使用し、シート単位の料金はかかりません。1 回のレビューで使うクレジットは、ベーシックが 10、ノーマルが 50、エキスパートが 500 です。Free には組織あたり月 100 クレジット、Pro にはプロジェクトあたり月 2,000 クレジットが含まれます。有料プランでは、追加クレジットは 100 クレジットあたり $1 です。回答は 1 クレジットです。失敗したレビュー、スキップされたレビュー、指摘を解決または却下する返信は無料です。',
   'Does Reviews work with self-hosted Appwrite?':
     'コードレビューはセルフホストの Appwrite でも使えますか?',
   'Self-hosted instances can opt in by running the review service with their own model provider. Reviews there read the code without running commands in a sandbox.':
