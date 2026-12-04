@@ -137,6 +137,12 @@ export type ConsoleProfileFeatures = {
    * the page returns 404.
    */
   beep: boolean
+  /**
+   * Rust homepage (`/home3`): the homepage variant for the completed Rust
+   * migration, with its rust theme and hero benchmark. Off in both profiles
+   * until launch; while it is off the page returns 404.
+   */
+  rustHome: boolean
 }
 
 /** Short labels for debug UI (profile comparison, etc.). */
@@ -184,6 +190,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   runtimeLogs: 'Runtime logs',
   zero: 'Zero',
   beep: 'Beep',
+  rustHome: 'Rust homepage',
 }
 
 export type ConsoleProfile = {
@@ -244,6 +251,8 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       runtimeLogs: false,
       zero: true,
       beep: true,
+      // Off until launch; enable from Debug → Feature flags.
+      rustHome: false,
     },
   },
   'self-hosted': {
@@ -291,6 +300,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       runtimeLogs: false,
       zero: false,
       beep: false,
+      rustHome: false,
     },
   },
 }
@@ -573,6 +583,7 @@ function applyCloudOnlyFeatureGates(
       sso: false,
       zero: false,
       beep: false,
+      rustHome: false,
     }
   }
   return features

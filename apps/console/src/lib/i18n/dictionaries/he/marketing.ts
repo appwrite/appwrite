@@ -1950,4 +1950,21 @@ export const heMarketingDictionary: Record<string, string> = {
     'פרויקטים אישיים',
   'Replay':
     'הפעלה מחדש',
+  // Rust homepage hero (/home3) and its benchmark.
+  'Appwrite now runs on Rust': 'Appwrite רץ עכשיו על Rust',
+  'The fastest backend on the planet,\npowered by Rust': 'ה-backend המהיר בעולם,\nמבוסס על Rust',
+  'Every Appwrite service is now written in Rust, so the same API answers faster on less hardware.':
+    'כל השירותים של Appwrite כתובים עכשיו ב-Rust, ולכן אותו API עונה מהר יותר עם פחות חומרה.',
+  'Benchmark scenario': 'תרחיש ההשוואה',
+  'Read a row': 'קריאת שורה',
+  'Write a row': 'כתיבת שורה',
+  'List rows': 'רשימת שורות',
+  'Serve a file': 'הגשת קובץ',
+  'req/s': 'בקשות/שנ׳',
+  'requests per second': 'בקשות לשנייה',
+  'p99 {latency} ms': 'p99 {latency} ms',
+  '{multiplier} more requests in the same second': '{multiplier} יותר בקשות באותה שנייה',
+  'Requests served in one second': 'בקשות שטופלו בשנייה אחת',
+  'How we measured': 'כך מדדנו',
+  'Sample figures, not a measurement': 'נתונים לדוגמה, לא מדידה',
 }

@@ -5,21 +5,23 @@ import { cn } from '@/lib/utils'
  * Soft ambient gradients without CSS blur filters - large blurs repaint the full
  * viewport on scroll and cause severe jank on the marketing home page.
  *
- * Blue/purple page wash uses #7C67FE (rgb 124, 103, 254) in light and dark mode.
+ * The pink and purple washes read `--soft-light-brand` and `--soft-light-accent`
+ * (RGB channels set in styles.css: brand pink and #7C67FE in light and dark
+ * mode), so a page theme can retint them.
  */
 const variants = {
   hero: {
     left: cn(
       'absolute -start-[42%] bottom-[-32%] h-[480px] w-[820px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.2)_0%,rgba(253,54,110,0.07)_38%,transparent_72%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.12)_0%,rgba(253,54,110,0.04)_38%,transparent_72%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.2)_0%,rgb(var(--soft-light-brand)/0.07)_38%,transparent_72%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.12)_0%,rgb(var(--soft-light-brand)/0.04)_38%,transparent_72%)]',
       'sm:-start-[38%] sm:h-[560px] sm:w-[980px]',
       'lg:-start-[36%] lg:h-[640px] lg:w-[1120px]',
     ),
     right: cn(
       'absolute -end-[44%] bottom-[-34%] h-[500px] w-[840px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.17)_0%,rgba(124,103,254,0.06)_40%,transparent_74%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.11)_0%,rgba(124,103,254,0.04)_40%,transparent_74%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.17)_0%,rgb(var(--soft-light-accent)/0.06)_40%,transparent_74%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.11)_0%,rgb(var(--soft-light-accent)/0.04)_40%,transparent_74%)]',
       'sm:-end-[40%] sm:h-[580px] sm:w-[1000px]',
       'lg:-end-[38%] lg:h-[660px] lg:w-[1140px]',
     ),
@@ -27,15 +29,15 @@ const variants = {
   pricing: {
     left: cn(
       'absolute -start-[52%] top-1/2 h-[780px] w-[1360px] -translate-y-1/2',
-      'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.18)_0%,rgba(253,54,110,0.06)_24%,transparent_58%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.11)_0%,rgba(253,54,110,0.035)_24%,transparent_58%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.18)_0%,rgb(var(--soft-light-brand)/0.06)_24%,transparent_58%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.11)_0%,rgb(var(--soft-light-brand)/0.035)_24%,transparent_58%)]',
       'sm:-start-[48%] sm:h-[920px] sm:w-[1620px]',
       'lg:-start-[46%] lg:h-[1040px] lg:w-[1860px]',
     ),
     right: cn(
       'absolute -end-[52%] top-1/2 h-[800px] w-[1380px] -translate-y-1/2',
-      'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.15)_0%,rgba(124,103,254,0.055)_26%,transparent_60%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.095)_0%,rgba(124,103,254,0.035)_26%,transparent_60%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.15)_0%,rgb(var(--soft-light-accent)/0.055)_26%,transparent_60%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.095)_0%,rgb(var(--soft-light-accent)/0.035)_26%,transparent_60%)]',
       'sm:-end-[48%] sm:h-[940px] sm:w-[1640px]',
       'lg:-end-[46%] lg:h-[1060px] lg:w-[1880px]',
     ),
@@ -44,8 +46,8 @@ const variants = {
   docs: {
     left: cn(
       'absolute -start-[42%] bottom-[-32%] h-[480px] w-[820px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.2)_0%,rgba(253,54,110,0.07)_38%,transparent_72%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.12)_0%,rgba(253,54,110,0.04)_38%,transparent_72%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.2)_0%,rgb(var(--soft-light-brand)/0.07)_38%,transparent_72%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.12)_0%,rgb(var(--soft-light-brand)/0.04)_38%,transparent_72%)]',
       'sm:-start-[38%] sm:h-[560px] sm:w-[980px]',
       'lg:-start-[36%] lg:h-[640px] lg:w-[1120px]',
     ),
@@ -68,8 +70,8 @@ const variants = {
     ),
     right: cn(
       'absolute -end-[40%] top-[-30%] h-[500px] w-[860px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.18)_0%,rgba(124,103,254,0.06)_40%,transparent_74%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.11)_0%,rgba(124,103,254,0.04)_40%,transparent_74%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.18)_0%,rgb(var(--soft-light-accent)/0.06)_40%,transparent_74%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.11)_0%,rgb(var(--soft-light-accent)/0.04)_40%,transparent_74%)]',
       'sm:-end-[36%] sm:top-[-32%] sm:h-[580px] sm:w-[1020px]',
       'lg:-end-[34%] lg:top-[-34%] lg:h-[660px] lg:w-[1160px]',
     ),
@@ -77,15 +79,15 @@ const variants = {
   testimonials: {
     left: cn(
       'absolute -start-[44%] bottom-[-34%] h-[500px] w-[860px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.18)_0%,rgba(253,54,110,0.06)_38%,transparent_72%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.11)_0%,rgba(253,54,110,0.04)_38%,transparent_72%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.18)_0%,rgb(var(--soft-light-brand)/0.06)_38%,transparent_72%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.11)_0%,rgb(var(--soft-light-brand)/0.04)_38%,transparent_72%)]',
       'sm:-start-[40%] sm:h-[580px] sm:w-[1020px]',
       'lg:-start-[38%] lg:h-[640px] lg:w-[1160px]',
     ),
     right: cn(
       'absolute -end-[44%] bottom-[-34%] h-[520px] w-[880px]',
-      'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.16)_0%,rgba(124,103,254,0.055)_40%,transparent_74%)]',
-      'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.1)_0%,rgba(124,103,254,0.035)_40%,transparent_74%)]',
+      'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.16)_0%,rgb(var(--soft-light-accent)/0.055)_40%,transparent_74%)]',
+      'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.1)_0%,rgb(var(--soft-light-accent)/0.035)_40%,transparent_74%)]',
       'sm:-end-[40%] sm:h-[600px] sm:w-[1040px]',
       'lg:-end-[38%] lg:h-[660px] lg:w-[1180px]',
     ),
@@ -95,8 +97,8 @@ const variants = {
 /** Single ambient wash for marketing sections - one secondary brand tone. */
 const singleSecondaryLightGradients = {
   purple: cn(
-    'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.16)_0%,rgba(124,103,254,0.055)_36%,transparent_70%)]',
-    'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.1)_0%,rgba(124,103,254,0.035)_36%,transparent_70%)]',
+    'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.16)_0%,rgb(var(--soft-light-accent)/0.055)_36%,transparent_70%)]',
+    'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.1)_0%,rgb(var(--soft-light-accent)/0.035)_36%,transparent_70%)]',
   ),
   /** Mint green secondary (#85DBD8) used on the home page plugins bento. */
   teal: cn(
@@ -138,12 +140,12 @@ export type SecondarySoftLightTone = keyof typeof singleSecondaryLightGradients
 /** Brand wash for product feature sections (e.g. providers grid). */
 const brandLightGradients = {
   pink: cn(
-    'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.2)_0%,rgba(253,54,110,0.07)_38%,transparent_72%)]',
-    'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.12)_0%,rgba(253,54,110,0.04)_38%,transparent_72%)]',
+    'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.2)_0%,rgb(var(--soft-light-brand)/0.07)_38%,transparent_72%)]',
+    'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.12)_0%,rgb(var(--soft-light-brand)/0.04)_38%,transparent_72%)]',
   ),
   purple: cn(
-    'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.17)_0%,rgba(124,103,254,0.06)_38%,transparent_72%)]',
-    'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.11)_0%,rgba(124,103,254,0.04)_38%,transparent_72%)]',
+    'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.17)_0%,rgb(var(--soft-light-accent)/0.06)_38%,transparent_72%)]',
+    'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.11)_0%,rgb(var(--soft-light-accent)/0.04)_38%,transparent_72%)]',
   ),
   teal: cn(
     'bg-[radial-gradient(ellipse_at_center,rgba(133,219,216,0.17)_0%,rgba(133,219,216,0.06)_38%,transparent_72%)]',
@@ -229,13 +231,13 @@ export function SectionSoftLight({
 const tileLights = {
   mcp: cn(
     'absolute -start-[36%] top-[-32%] h-[300px] w-[440px]',
-    'bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.15)_0%,rgba(124,103,254,0.055)_42%,transparent_74%)]',
-    'dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.05)_0%,rgba(124,103,254,0.016)_42%,transparent_74%)]',
+    'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.15)_0%,rgb(var(--soft-light-accent)/0.055)_42%,transparent_74%)]',
+    'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.05)_0%,rgb(var(--soft-light-accent)/0.016)_42%,transparent_74%)]',
   ),
   skills: cn(
     'absolute -end-[36%] top-[-32%] h-[300px] w-[440px]',
-    'bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.15)_0%,rgba(253,54,110,0.055)_42%,transparent_74%)]',
-    'dark:bg-[radial-gradient(ellipse_at_center,rgba(253,54,110,0.05)_0%,rgba(253,54,110,0.016)_42%,transparent_74%)]',
+    'bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.15)_0%,rgb(var(--soft-light-brand)/0.055)_42%,transparent_74%)]',
+    'dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-brand)/0.05)_0%,rgb(var(--soft-light-brand)/0.016)_42%,transparent_74%)]',
   ),
   plugins: cn(
     'absolute -start-[34%] bottom-[6%] h-[280px] w-[420px]',
@@ -322,7 +324,7 @@ export function ProductPageBrandLight() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden>
       <div className="absolute -start-[22%] top-[2%] h-[96%] w-[144%] bg-[radial-gradient(ellipse_at_center,rgba(133,219,216,0.14)_0%,rgba(133,219,216,0.045)_42%,transparent_76%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(133,219,216,0.09)_0%,rgba(133,219,216,0.028)_42%,transparent_76%)]" />
-      <div className="absolute -end-[22%] bottom-[2%] h-[96%] w-[144%] bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.11)_0%,rgba(124,103,254,0.034)_42%,transparent_76%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.075)_0%,rgba(124,103,254,0.022)_42%,transparent_76%)]" />
+      <div className="absolute -end-[22%] bottom-[2%] h-[96%] w-[144%] bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.11)_0%,rgb(var(--soft-light-accent)/0.034)_42%,transparent_76%)] dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.075)_0%,rgb(var(--soft-light-accent)/0.022)_42%,transparent_76%)]" />
       <div className="absolute left-1/2 top-1/2 h-[88%] w-[72%] -translate-x-1/2 -translate-y-1/2 bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--brand-cta)_10%,transparent)_0%,transparent_68%)] dark:bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--brand-cta)_7%,transparent)_0%,transparent_68%)]" />
     </div>
   )
@@ -378,7 +380,7 @@ export function ProductBentoHoverLight({
       />
       <div
         className={cn(
-          'absolute bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.07)_0%,rgba(124,103,254,0.022)_45%,transparent_78%)] dark:bg-[radial-gradient(ellipse_at_center,rgba(124,103,254,0.05)_0%,rgba(124,103,254,0.015)_45%,transparent_78%)]',
+          'absolute bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.07)_0%,rgb(var(--soft-light-accent)/0.022)_45%,transparent_78%)] dark:bg-[radial-gradient(ellipse_at_center,rgb(var(--soft-light-accent)/0.05)_0%,rgb(var(--soft-light-accent)/0.015)_45%,transparent_78%)]',
           productPage
             ? '-end-[18%] bottom-[0%] h-full w-[136%]'
             : tall
