@@ -1,7 +1,7 @@
 //! [`Mongo`]: the MongoDB adapter.
 //!
 //! A collection is a MongoDB collection named `<namespace>_<id>` in the
-//! client's database; a document is a BSON document whose internal
+//! adapter's current database; a document is a BSON document whose internal
 //! attributes are stored under `_uid` (`$id`), `_id` (`$sequence`, a UUIDv7
 //! string), `_tenant`, `_createdAt`, `_updatedAt` and `_permissions`, every
 //! other `$` key under `_`, and dots in keys as `__dot__`. Attributes need no
@@ -273,8 +273,10 @@ impl Mongo {
     /// PHP: `new Mongo($client)` with a client of another class.
     pub async fn with_driver(driver: Arc<dyn Driver>) -> Result<Mongo> {
         driver.connect().await.map_err(from_client)?;
+        let state = State::default();
+        state.lock().database = driver.database();
         Ok(Mongo {
-            state: State::default(),
+            state,
             driver,
             session: SyncMutex::new(None),
             schemaless: AtomicBool::new(false),
@@ -520,6 +522,15 @@ impl Mongo {
 impl Adapter for Mongo {
     fn state(&self) -> &State {
         &self.state
+    }
+
+    /// `setDatabase()`: also points the client at it, so operations follow
+    /// it like every other adapter's. An empty name, which PHP's client
+    /// refuses, leaves the client where it was.
+    fn set_database(&self, name: &str) {
+        let name = super::filter(name);
+        let _ = self.driver.set_database(&name);
+        self.state.lock().database = name;
     }
 
     fn as_any(&self) -> &dyn Any {
