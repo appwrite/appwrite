@@ -1069,7 +1069,7 @@ jobs:
           cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
 
   # The Users and Account E2E suites through Traefik, which sends /v1/users and the account
-  # reads to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
+  # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
   # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
   # default (PostgreSQL).
   e2e-rust:
@@ -1149,12 +1149,14 @@ jobs:
             echo "::error::POST /v1/account should be served by PHP"
             exit 1
           fi
-          served="$(backend /v1/account/prefs PATCH)"
-          echo "PATCH /v1/account/prefs: ${served:-php}"
-          if [ "$served" != "rust" ]; then
-            echo "::error::PATCH /v1/account/prefs did not reach the Rust API"
-            exit 1
-          fi
+          for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push"; do
+            served="$(backend "${route#* }" "${route%% *}")"
+            echo "$route: ${served:-php}"
+            if [ "$served" != "rust" ]; then
+              echo "::error::$route did not reach the Rust API"
+              exit 1
+            fi
+          done
 
       - name: Run the Users suite
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
