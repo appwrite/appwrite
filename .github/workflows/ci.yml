@@ -966,10 +966,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Each engine's case files split round-robin into three parts, one job each, so no job runs
-  # much over five minutes of cases. Fuzzing runs with part 1 of the default shard (postgres).
+  # Each engine's case files split round-robin into three parts (the unit tests' into one), one
+  # job each, so no job runs much over five minutes of cases. Fuzzing runs with part 1 of the
+  # default shard (postgres).
   database-compat:
-    name: Tests / Database / PHP and Rust (${{ matrix.engine }}, ${{ matrix.part }} of 3)
+    name: Tests / Database / PHP and Rust (${{ matrix.engine }}, ${{ matrix.part }} of ${{ matrix.parts }})
     needs: [changes, build, database-compat-build]
     if: needs.changes.outputs.extension == 'true'
     runs-on: >-
@@ -986,6 +987,12 @@ jobs:
       matrix:
         engine: [postgres, postgres-shared, mariadb, mysql, mongo]
         part: [1, 2, 3]
+        parts: [3]
+        include:
+          # The unit tests' cases run in memory and on SQLite, in a few minutes.
+          - engine: unit
+            part: 1
+            parts: 1
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1018,9 +1025,10 @@ jobs:
           COMPAT_SEED: ${{ github.run_number }}
           ENGINE: ${{ matrix.engine }}
           PART: ${{ matrix.part }}
+          PARTS: ${{ matrix.parts }}
         run: |
           chmod +x "${RUNNER_TEMP}/compat/compat" "${RUNNER_TEMP}/compat/compat-driver"
-          "${RUNNER_TEMP}/compat/compat" ci "database@${ENGINE}/${PART}of3"
+          "${RUNNER_TEMP}/compat/compat" ci "database@${ENGINE}/${PART}of${PARTS}"
 
   # The database crate on its own, beside Build: its filter signatures against the image's
   # utopia-php/database, and its SQL and Redis tests against the compat servers.

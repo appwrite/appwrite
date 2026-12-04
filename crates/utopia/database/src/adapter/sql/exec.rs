@@ -161,10 +161,16 @@ impl Prepared {
         ArrayKey::normalize(Str::from(column))
     }
 
+    /// A value as it is read: as [`fetched`] reads it, unless the rows keep
+    /// their types.
+    fn read(&self, value: &Value) -> Value {
+        if self.rows.native { value.clone() } else { fetched(value) }
+    }
+
     fn assoc(&self, row: &[Value]) -> Array {
         let mut a = Array::with_capacity(row.len());
         for (name, value) in self.rows.columns.iter().zip(row) {
-            a.set(Self::name(name), fetched(value));
+            a.set(Self::name(name), self.read(value));
         }
         a
     }
@@ -182,19 +188,19 @@ impl Prepared {
 
     /// Every row as a list of values.
     pub fn lists(&self) -> Vec<Array> {
-        self.rows.rows.iter().map(|row| Array::from_list(row.iter().map(fetched).collect())).collect()
+        self.rows.rows.iter().map(|row| Array::from_list(row.iter().map(|v| self.read(v)).collect())).collect()
     }
 
     /// The value of column `column` (0-based) of every row.
     pub fn column(&self, column: usize) -> Result<Vec<Value>> {
-        self.rows.rows.iter().map(|row| row.get(column).map(fetched).ok_or_else(invalid_column)).collect()
+        self.rows.rows.iter().map(|row| row.get(column).map(|v| self.read(v)).ok_or_else(invalid_column)).collect()
     }
 
     /// The value of column `column` (0-based) of the first row, `None`
     /// without rows.
     pub fn scalar(&self, column: usize) -> Result<Option<Value>> {
         match self.rows.rows.first() {
-            Some(row) => row.get(column).map(|v| Some(fetched(v))).ok_or_else(invalid_column),
+            Some(row) => row.get(column).map(|v| Some(self.read(v))).ok_or_else(invalid_column),
             None => Ok(None),
         }
     }
@@ -215,7 +221,7 @@ impl Prepared {
                 Value::Str(s) => ArrayKey::normalize(s),
                 _ => ArrayKey::Str(Str::from("")),
             };
-            out.set(key, fetched(value));
+            out.set(key, self.read(value));
         }
         Ok(out)
     }
