@@ -257,6 +257,8 @@ async fn pools() -> HashMap<String, Connections> {
 
 async fn platform(pools: &HashMap<String, Connections>, shadow: Option<Arc<Shadow>>) -> Platform {
     let mut config = Config::from_env();
+    // The pools are SQLite's, whatever the environment names.
+    config.databases.clear();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
     config.region = "fra".to_owned();

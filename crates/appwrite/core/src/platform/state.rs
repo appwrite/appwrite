@@ -194,6 +194,7 @@ impl State {
                 config.statement_timeout,
             )
             .with_hostnames(hostnames)
+            .with_engines(connection_engines(&config.databases))
             .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -453,6 +454,20 @@ fn connection_hostnames(databases: &[crate::config::DatabaseDsn]) -> HashMap<Str
         hostnames.insert(format!("database_{}", dsn.name), dsn.host.clone());
     }
     hostnames
+}
+
+/// The engine of each pool, by pool as [`connection_hostnames`] names them.
+fn connection_engines(databases: &[crate::config::DatabaseDsn]) -> HashMap<String, Engine> {
+    let mut engines = HashMap::new();
+    if let Some(engine) = databases.first().and_then(|console| engine_of(&console.scheme)) {
+        engines.insert("console".to_owned(), engine);
+    }
+    for dsn in databases {
+        if let Some(engine) = engine_of(&dsn.scheme) {
+            engines.insert(format!("database_{}", dsn.name), engine);
+        }
+    }
+    engines
 }
 
 #[cfg(test)]

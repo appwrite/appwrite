@@ -717,6 +717,8 @@ async fn platform(
     jobs: Arc<Recording>,
 ) -> Platform {
     let mut config = Config::from_env();
+    // The pools are SQLite's, whatever the environment names.
+    config.databases.clear();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
