@@ -151,6 +151,7 @@ name = "appwrite-core"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "appwrite-logging",
  "async-trait",
  "base64 0.22.1",
  "bytes",
@@ -189,6 +190,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-span",
  "utopia-system",
  "utopia-telemetry",
  "utopia-user-agent",
@@ -202,6 +204,15 @@ dependencies = [
  "appwrite-core",
  "serde_json",
  "utopia-http",
+]
+
+[[package]]
+name = "appwrite-logging"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "utopia-dsn",
+ "utopia-span",
 ]
 
 [[package]]
@@ -224,6 +235,7 @@ name = "appwrite-users"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "appwrite-logging",
  "async-trait",
  "bytes",
  "futures-util",
@@ -241,6 +253,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
 ]
