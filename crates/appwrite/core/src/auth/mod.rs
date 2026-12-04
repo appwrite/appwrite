@@ -1,5 +1,6 @@
 //! Authentication: API keys, sessions, JWTs, roles and scopes.
 
+pub mod cookies;
 pub mod jwt;
 pub mod otp_token;
 pub mod roles;

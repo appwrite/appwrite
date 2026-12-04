@@ -3,85 +3,11 @@
 
 mod support;
 
-use std::sync::Arc;
-
 use appwrite_core::auth::jwt;
-use appwrite_core::platform::Platform;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, ADMIN, Answer, Arguments, CY, Commands, CountingCache, DEE, EVE, OPENSSL_KEY, get, messages, platform_of,
-    pools, recording_redis, remove_databases, seed, send, send_json, settle,
+    ADA, ADMIN, Answer, CY, DEE, EVE, OPENSSL_KEY, Stack, get, messages, refused, remove_databases, send, stack,
 };
-use utopia_database::{Database, Document};
-
-/// A platform of an edition that queues audits, over the databases of
-/// `test`, with what it sends to Redis and purges from the cache.
-struct Stack {
-    platform: Platform,
-    db: Database,
-    cache: Arc<CountingCache>,
-    sent: Arguments,
-}
-
-async fn stack(test: &str, auths: &str) -> Stack {
-    let pools = pools(test).await;
-    let (_, db) = seed(&pools, auths).await;
-    let cache = Arc::new(CountingCache::default());
-    let sent = Arguments::default();
-    let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform_of(&pools, cache.clone(), redis, None, "cloud").await;
-    Stack { platform, db, cache, sent }
-}
-
-impl Stack {
-    async fn send(&self, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
-        send_json(&self.platform, method, target, headers, Some(&body)).await
-    }
-
-    async fn document(&self, collection: &str, id: &str) -> Document {
-        self.db.get_document(collection, id, Vec::new(), false).await.unwrap()
-    }
-
-    /// The audits queued since the last call, as the workers read them.
-    async fn audit_messages(&self) -> Vec<Json> {
-        settle().await;
-        let audits = messages(&self.sent, "LPUSH", "utopia-queue.queue.v1-audits");
-        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|key| !key.ends_with("v1-audits")));
-        audits.iter().map(|audit| audit["payload"].clone()).collect()
-    }
-
-    /// [`Stack::audit_messages`] as `(event, resource, user id)`.
-    async fn audits(&self) -> Vec<(String, String, String)> {
-        let text = |value: &Json| value.as_str().unwrap_or_default().to_owned();
-        let audits = self.audit_messages().await;
-        audits
-            .iter()
-            .map(|audit| (text(&audit["event"]), text(&audit["resource"]), text(&audit["user"]["$id"])))
-            .collect()
-    }
-
-    /// The realtime messages published since the last call: each one's
-    /// first event and its payload.
-    async fn events(&self) -> Vec<(String, Json)> {
-        settle().await;
-        let events = messages(&self.sent, "PUBLISH", "realtime");
-        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|key| key != "realtime"));
-        events
-            .iter()
-            .map(|message| &message["data"])
-            .map(|data| (data["events"][0].as_str().unwrap_or_default().to_owned(), data["payload"].clone()))
-            .collect()
-    }
-
-    /// Whether the cached document of user `id` was purged since the last call.
-    fn purged_user(&self, id: &str) -> bool {
-        self.cache.take_purged().iter().any(|key| key.ends_with(&format!(":users:{id}")))
-    }
-}
-
-fn refused(answer: &Answer) -> (u16, &str) {
-    (answer.status, answer.kind())
-}
 
 #[utopia_async::test]
 async fn the_name_is_updated() {

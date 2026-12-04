@@ -1,14 +1,15 @@
 //! The Account service (`src/Appwrite/Platform/Modules/Account`).
 //!
 //! The routes a signed-in user reads their own account with, and the writes
-//! that need no message, no new session and no OAuth provider. Every route
+//! that need no message, no new session and no OAuth provider: among them
+//! the ones that end sessions or the account, which delete the session cookies. Every route
 //! keeps the PHP contract: path, parameters and validators (in declaration
 //! order), groups, scopes, labels, events, audits, status codes and response
 //! models. The user, the session and the impersonated user are the
 //! request's own (`appwrite_core::platform::Context`), resolved by the `api`
 //! group's hooks; nothing here loads them again.
 //!
-//! The routes that sign in, send a message or write a cookie stay on PHP.
+//! The routes that sign in, send a message or set a session cookie stay on PHP.
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -22,10 +23,14 @@ const GROUPS_MFA_PROTECTED: &[Group] = &[Group::Api, Group::Account, Group::MfaP
 const GROUPS_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::RecentSession];
 const GROUPS_AUTH: &[Group] = &[Group::Api, Group::Account, Group::Auth];
 const ACCOUNT: &[&str] = &["account"];
+const TARGETS_WRITE: &[&str] = &["targets.write"];
 
 /// `APP_LIMIT_WRITE_RATE_DEFAULT * 2` JWTs per user in
 /// `APP_LIMIT_WRITE_RATE_PERIOD_DEFAULT` seconds.
 const JWT_LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 120, 60)];
+
+/// 100 session deletions per IP in `Limit::attempts()`'s default hour.
+const SESSION_DELETE_LIMITS: &[Limit] = &[Limit::attempts(&[Part::Url, Part::Ip], 100, 3600)];
 
 const fn audit(event: &'static str, resource: &'static str) -> Option<Audit> {
     Some(Audit { event, resource })
@@ -98,10 +103,14 @@ mod tests {
         let expected = [
             ("GET", "/v1/account", "get"),
             ("GET", "/v1/account/prefs", "getPrefs"),
+            ("DELETE", "/v1/account", "delete"),
             ("PATCH", "/v1/account/name", "updateName"),
             ("PATCH", "/v1/account/prefs", "updatePrefs"),
+            ("PATCH", "/v1/account/status", "updateStatus"),
             ("GET", "/v1/account/sessions", "listSessions"),
             ("GET", "/v1/account/sessions/:sessionId", "getSession"),
+            ("DELETE", "/v1/account/sessions", "deleteSessions"),
+            ("DELETE", "/v1/account/sessions/:sessionId", "deleteSession"),
             ("POST", "/v1/account/jwts", "createJWT"),
             ("GET", "/v1/account/identities", "listIdentities"),
             ("DELETE", "/v1/account/identities/:identityId", "deleteIdentity"),
@@ -117,6 +126,9 @@ mod tests {
             ("PATCH", "/v1/account/passkeys/:passkeyId", "updatePasskey"),
             ("DELETE", "/v1/account/passkeys/:passkeyId", "deletePasskey"),
             ("GET", "/v1/account/devices/:deviceId", "getDevice"),
+            ("POST", "/v1/account/targets/push", "createPushTarget"),
+            ("PUT", "/v1/account/targets/:targetId/push", "updatePushTarget"),
+            ("DELETE", "/v1/account/targets/:targetId/push", "deletePushTarget"),
         ];
         assert_eq!(routes, expected);
     }

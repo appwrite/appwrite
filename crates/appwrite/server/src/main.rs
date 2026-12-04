@@ -153,21 +153,27 @@ mod tests {
                 || self.methods.iter().any(|group| {
                     group.method == method
                         && (group.paths.iter().any(|p| p == path)
-                            || group.regexps.iter().any(|regexp| one_segment_under(regexp, path)))
+                            || group.regexps.iter().any(|regexp| segments_match(regexp, path)))
                 })
         }
     }
 
-    /// Whether `path` is one segment under the prefix of `regexp`, which must read
-    /// `^<prefix>/[^/]+$`: the only form the rule uses, for a route's last path parameter.
-    fn one_segment_under(regexp: &str, path: &str) -> bool {
-        let prefix = regexp
+    /// Whether `path` matches `regexp`, which must read `^/<segment>/...$` with `[^/]+` for
+    /// each path parameter: the only form the rule uses.
+    fn segments_match(regexp: &str, path: &str) -> bool {
+        let pattern = regexp
             .strip_prefix('^')
-            .and_then(|rest| rest.strip_suffix("/[^/]+$"))
-            .unwrap_or_else(|| panic!("{regexp}: not ^<prefix>/[^/]+$"));
-        path.strip_prefix(prefix)
-            .and_then(|rest| rest.strip_prefix('/'))
-            .is_some_and(|segment| !segment.is_empty() && !segment.contains('/'))
+            .and_then(|rest| rest.strip_suffix('$'))
+            .filter(|pattern| pattern.contains("/[^/]+"))
+            .unwrap_or_else(|| panic!("{regexp}: not ^<segments with [^/]+>$"));
+        // A parameter's class holds a `/` of its own.
+        let pattern = pattern.replace("[^/]+", ":");
+        let (pattern, path): (Vec<&str>, Vec<&str>) = (pattern.split('/').collect(), path.split('/').collect());
+        pattern.len() == path.len()
+            && pattern.iter().zip(&path).all(|(expected, segment)| match *expected {
+                ":" => !segment.is_empty(),
+                literal => literal == *segment,
+            })
     }
 
     fn traefik_rule() -> Rule {
@@ -273,18 +279,14 @@ mod tests {
     }
 
     /// Everything else under `/v1/account` stays on PHP: the routes that sign in, send a
-    /// message or write a cookie, OAuth2 and logs.
+    /// message or set a session cookie, OAuth2 and logs.
     #[test]
     fn traefik_keeps_the_other_account_routes_on_php() {
         let rule = traefik_rule();
         for (method, path) in [
             ("POST", "/v1/account"),
-            ("DELETE", "/v1/account"),
             ("PATCH", "/v1/account/email"),
             ("PATCH", "/v1/account/password"),
-            ("PATCH", "/v1/account/status"),
-            ("DELETE", "/v1/account/sessions"),
-            ("DELETE", "/v1/account/sessions/:sessionId"),
             ("PATCH", "/v1/account/sessions/:sessionId"),
             ("POST", "/v1/account/sessions/email"),
             ("GET", "/v1/account/sessions/oauth2/:provider"),
@@ -299,12 +301,20 @@ mod tests {
             ("POST", "/v1/account/mfa/authenticators/:type"),
             ("PUT", "/v1/account/mfa/authenticators/:type"),
             ("POST", "/v1/account/mfa/challenges"),
-            ("DELETE", "/v1/account/targets/:targetId/push"),
+            ("POST", "/v1/account/targets/:targetId/push"),
+            ("PUT", "/v1/account/targets/push"),
         ] {
             assert!(!rule.routes(method, path), "{method} {path} would reach Rust");
         }
         assert!(rule.routes("GET", "/v1/account/sessions/current"));
         assert!(rule.routes("PATCH", "/v1/account/prefs"));
+        assert!(rule.routes("PATCH", "/v1/account/status"));
+        assert!(rule.routes("DELETE", "/v1/account"));
+        assert!(rule.routes("DELETE", "/v1/account/sessions"));
+        assert!(rule.routes("DELETE", "/v1/account/sessions/:sessionId"));
+        assert!(rule.routes("POST", "/v1/account/targets/push"));
+        assert!(rule.routes("PUT", "/v1/account/targets/:targetId/push"));
+        assert!(rule.routes("DELETE", "/v1/account/targets/:targetId/push"));
         assert!(rule.routes("DELETE", "/v1/account/passkeys/:passkeyId"));
         assert!(rule.routes("POST", "/v1/account/jwt"));
         assert!(rule.routes("POST", "/v1/users"));

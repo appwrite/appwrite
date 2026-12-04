@@ -8,11 +8,15 @@ pub const ROUTES: &[Route] = &[
     // Account
     account::get::ROUTE,
     account::prefs::get::ROUTE,
+    account::delete::ROUTE,
     account::name::update::ROUTE,
     account::prefs::update::ROUTE,
+    account::status::update::ROUTE,
     // Sessions
     account::sessions::list::ROUTE,
     account::sessions::get::ROUTE,
+    account::sessions::bulk::delete::ROUTE,
+    account::sessions::delete::ROUTE,
     account::jwts::create::ROUTE,
     // Identities and memberships
     account::identities::list::ROUTE,
@@ -32,4 +36,8 @@ pub const ROUTES: &[Route] = &[
     account::passkeys::delete::ROUTE,
     // Devices
     account::devices::get::ROUTE,
+    // Targets
+    account::targets::push::create::ROUTE,
+    account::targets::push::update::ROUTE,
+    account::targets::push::delete::ROUTE,
 ];

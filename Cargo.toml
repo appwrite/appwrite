@@ -195,6 +195,11 @@ time = "0.3"
 # The PostgreSQL client (utopia-database's Postgres adapter; the compat tester
 # snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
 tokio-postgres = { version = "0.7.12", default-features = false, features = ["runtime"] }
+# The official MongoDB driver (utopia-mongo, and utopia-database's Mongo adapter through it)
+# and its BSON library; pure Rust, TLS on the workspace's rustls (ring). No SRV resolver: hosts
+# are dialled directly, as utopia-php/mongo dials them.
+mongodb = { version = "3.10", default-features = false, features = ["compat-3-3-0", "bson-3", "rustls-tls"] }
+bson = { version = "3.1", features = ["serde_json-1"] }
 
 # AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
 # writes with OpenSSL.

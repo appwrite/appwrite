@@ -23,7 +23,7 @@ use tower::Service;
 use utopia_cache::{Adapter, DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
-use utopia_database::{Attribute, Collection, Database, Document, PermissionType, Value};
+use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 
 /// What signs JWTs (`_APP_OPENSSL_KEY_V1`) in these tests.
 pub const OPENSSL_KEY: &str = "account-test-openssl-key";
@@ -40,6 +40,11 @@ pub const CY: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUzIiwic2VjcmV0Ij
 pub const DEE: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InU0Iiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const EVE: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InU1Iiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const ADMIN: (&str, &str) = ("cookie", "a_session_console=eyJpZCI6ImFkbWluIiwic2VjcmV0Ijoic2VjcmV0In0=");
+/// A phone's `User-Agent`: an Apple iPhone.
+pub const IPHONE: (&str, &str) = (
+    "user-agent",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+);
 pub const DEVICE: (&str, &str) = ("cookie", "a_device_p1=eyJpZCI6ImQxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 
 /// Redis commands a fake server received, by name and key.
@@ -220,6 +225,8 @@ pub async fn rows(platform: &Database, project: &Database) -> String {
         (project, "authenticators"),
         (project, "identities"),
         (project, "memberships"),
+        (project, "targets"),
+        (project, "presences"),
     ] {
         let documents =
             db.find(collection, vec![utopia_database::Query::limit(100)], PermissionType::Read).await.unwrap();
@@ -335,6 +342,7 @@ async fn user_collections(db: &Database) {
     let sessions = vec![
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
+        Attribute::string("deviceId", 64),
         Attribute::string("deviceInternalId", 64),
         Attribute::string("provider", 64),
         Attribute::string("providerAccessToken", 256),
@@ -368,9 +376,40 @@ async fn user_collections(db: &Database) {
     let devices = vec![
         Attribute::string("secret", 512),
         Attribute::string("activeSessionId", 64),
+        Attribute::string("activeSessionInternalId", 64),
         Attribute::datetime("expire"),
         filtered("sessions", "subQueryDeviceSessions"),
     ];
+    let targets = vec![
+        Attribute::string("userId", 64),
+        Attribute::string("userInternalId", 64),
+        Attribute::string("sessionId", 64),
+        Attribute::string("sessionInternalId", 64),
+        Attribute::string("providerType", 64),
+        Attribute::string("providerId", 64),
+        Attribute::string("providerInternalId", 64),
+        Attribute::string("identifier", 255),
+        Attribute::string("name", 255),
+        Attribute::boolean("expired"),
+    ];
+    let providers = vec![
+        Attribute::string("provider", 64),
+        Attribute::string("type", 64),
+        Attribute::boolean("enabled"),
+        filtered("options", "json"),
+        filtered("credentials", "json"),
+    ];
+    let subscribers = vec![
+        Attribute::string("targetInternalId", 64),
+        Attribute::string("topicId", 64),
+        Attribute::string("topicInternalId", 64),
+    ];
+    let unique = Index::unique("_key_identifier", ["identifier"], Vec::new(), Vec::new()).unwrap();
+    db.create_collection(
+        Collection::create("targets", "targets", targets, vec![unique], None, true, Default::default()).unwrap(),
+    )
+    .await
+    .unwrap();
     for (id, attributes) in [
         ("users", users),
         ("sessions", sessions),
@@ -378,7 +417,9 @@ async fn user_collections(db: &Database) {
         ("memberships", memberships),
         ("identities", identities),
         ("devices", devices),
-        ("targets", vec![Attribute::string("userInternalId", 64)]),
+        ("providers", providers),
+        ("subscribers", subscribers),
+        ("presences", vec![Attribute::string("userInternalId", 64)]),
         ("teams", vec![Attribute::string("name", 128)]),
     ] {
         db.create_collection(collection(id, attributes)).await.unwrap();
@@ -426,7 +467,11 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
     platform.create_collection(collection("projects", projects)).await.unwrap();
     let keys = vec![Attribute::string("resourceType", 64), Attribute::string("resourceInternalId", 64)];
     platform.create_collection(collection("keys", keys)).await.unwrap();
-    let rules = vec![Attribute::string("domain", 256), Attribute::string("projectId", 64)];
+    let rules = vec![
+        Attribute::string("domain", 256),
+        Attribute::string("projectId", 64),
+        Attribute::string("projectInternalId", 64),
+    ];
     platform.create_collection(collection("rules", rules)).await.unwrap();
     let fields = [
         ("name", Value::from("Account")),
@@ -656,7 +701,10 @@ pub async fn send_json(
 ) -> Answer {
     let mut service = platform.clone().into_service();
     std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
-    let mut all = vec![("host", "localhost")];
+    let mut all = Vec::new();
+    if !headers.iter().any(|(name, _)| *name == "host") {
+        all.push(("host", "localhost"));
+    }
     if !headers.iter().any(|(name, _)| *name == "x-appwrite-project") {
         all.push(("x-appwrite-project", "p1"));
     }
@@ -691,4 +739,113 @@ pub async fn get(platform: &Platform, target: &str, headers: &[(&str, &str)]) ->
 /// The background work a request leaves (the shutdown job, access times) has time to run.
 pub async fn settle() {
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+/// A platform of an edition that queues audits, over the databases of
+/// `test`, with what it sends to Redis and purges from the cache.
+pub struct Stack {
+    pub platform: Platform,
+    /// The platform's database (`console`).
+    pub console: Database,
+    pub db: Database,
+    pub cache: Arc<CountingCache>,
+    pub sent: Arguments,
+}
+
+pub async fn stack(test: &str, auths: &str) -> Stack {
+    let pools = pools(test).await;
+    let (console, db) = seed(&pools, auths).await;
+    let cache = Arc::new(CountingCache::default());
+    let sent = Arguments::default();
+    let redis = recording_redis(Commands::default(), sent.clone());
+    let platform = platform_of(&pools, cache.clone(), redis, None, "cloud").await;
+    Stack { platform, console, db, cache, sent }
+}
+
+impl Stack {
+    pub async fn send(&self, method: &str, target: &str, headers: &[(&str, &str)], body: Json) -> Answer {
+        send_json(&self.platform, method, target, headers, Some(&body)).await
+    }
+
+    /// The document as stored now: found, not read through this database's cache.
+    pub async fn document(&self, collection: &str, id: &str) -> Document {
+        self.db.find_one(collection, vec![utopia_database::Query::equal("$id", [id])]).await.unwrap()
+    }
+
+    /// The audits queued since the last call, as the workers read them.
+    pub async fn audit_messages(&self) -> Vec<Json> {
+        settle().await;
+        let audits = messages(&self.sent, "LPUSH", "utopia-queue.queue.v1-audits");
+        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|key| !key.ends_with("v1-audits")));
+        audits.iter().map(|audit| audit["payload"].clone()).collect()
+    }
+
+    /// [`Stack::audit_messages`] as `(event, resource, user id)`.
+    pub async fn audits(&self) -> Vec<(String, String, String)> {
+        let text = |value: &Json| value.as_str().unwrap_or_default().to_owned();
+        let audits = self.audit_messages().await;
+        audits
+            .iter()
+            .map(|audit| (text(&audit["event"]), text(&audit["resource"]), text(&audit["user"]["$id"])))
+            .collect()
+    }
+
+    /// The realtime messages published since the last call: each one's
+    /// first event and its payload.
+    pub async fn events(&self) -> Vec<(String, Json)> {
+        settle().await;
+        let events = messages(&self.sent, "PUBLISH", "realtime");
+        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|key| key != "realtime"));
+        events
+            .iter()
+            .map(|message| &message["data"])
+            .map(|data| (data["events"][0].as_str().unwrap_or_default().to_owned(), data["payload"].clone()))
+            .collect()
+    }
+
+    /// The messages queued for the deletes worker since the last call: each one's
+    /// type and document.
+    pub async fn deletes(&self) -> Vec<(String, Json)> {
+        settle().await;
+        let deletes = messages(&self.sent, "LPUSH", "utopia-queue.queue.v1-deletes");
+        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|key| !key.ends_with("v1-deletes")));
+        let payloads = deletes.iter().map(|message| &message["payload"]);
+        payloads
+            .map(|delete| (delete["type"].as_str().unwrap_or_default().to_owned(), delete["document"].clone()))
+            .collect()
+    }
+
+    /// Whether the cached document of user `id` was purged since the last call.
+    pub fn purged_user(&self, id: &str) -> bool {
+        self.cache.take_purged().iter().any(|key| key.ends_with(&format!(":users:{id}")))
+    }
+}
+
+pub fn refused(answer: &Answer) -> (u16, &str) {
+    (answer.status, answer.kind())
+}
+
+/// An `X-Appwrite-JWT` of project `p1` for `user`, bound to `session`.
+pub fn bearer(user: &str, session: &str) -> String {
+    let mut claims = serde_json::Map::new();
+    claims.insert("projectId".into(), "p1".into());
+    claims.insert("userId".into(), user.into());
+    claims.insert("sessionId".into(), session.into());
+    appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900)
+}
+
+/// An ephemeral API key of project `p1` with `scopes`, as `Key::encode` mints one.
+pub fn key(scopes: &[&str]) -> String {
+    let mut claims = serde_json::Map::new();
+    claims.insert("projectId".to_owned(), "p1".into());
+    claims.insert("scopes".to_owned(), Json::Array(scopes.iter().map(|scope| (*scope).into()).collect()));
+    claims.insert(appwrite_core::auth::PURPOSE_CLAIM.to_owned(), appwrite_core::auth::PURPOSE.into());
+    format!("ephemeral_{}", appwrite_core::auth::jwt::encode(OPENSSL_KEY, claims, 900))
+}
+
+/// The cookies a response deletes for the session cookie `name`: the legacy
+/// one, then the one with `SameSite`, as one `Set-Cookie` line.
+pub fn deleted_cookies(name: &str, attributes: &str) -> String {
+    let gone = "deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/";
+    format!("{name}_legacy={gone}{attributes}; HttpOnly, {name}={gone}{attributes}; HttpOnly; SameSite=None")
 }

@@ -275,10 +275,10 @@ async fn a_route_php_keeps_is_not_served() {
     let platform = serving("methods", "{}").await;
     for (method, target) in [
         ("POST", "/v1/account"),
-        ("DELETE", "/v1/account"),
         ("PUT", "/v1/account/prefs"),
         ("PATCH", "/v1/account/email"),
-        ("DELETE", "/v1/account/sessions/current"),
+        ("PATCH", "/v1/account/sessions/current"),
+        ("DELETE", "/v1/account/devices/current"),
         ("POST", "/v1/account/passkeys"),
         ("PUT", "/v1/account/mfa/authenticators/totp"),
     ] {

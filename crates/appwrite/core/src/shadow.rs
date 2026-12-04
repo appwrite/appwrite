@@ -517,6 +517,44 @@ impl utopia_cache::Adapter for Scratch {
         "dry-run"
     }
 
+    fn batchable(&self) -> bool {
+        true
+    }
+
+    async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<Fields> {
+        let now = Self::now();
+        Ok(self.with(|keys| {
+            let Some(held) = keys.get(key) else { return Fields::new() };
+            let live = |time: i64| time.checked_add(ttl).is_none_or(|expiry| expiry > now);
+            let mut names: Vec<&str> = match fields {
+                [] => held.fields.keys().map(String::as_str).collect(),
+                fields => fields.to_vec(),
+            };
+            if fields.is_empty() {
+                names.sort_unstable();
+            }
+            let mut loaded = Fields::new();
+            for name in names {
+                if let Some((time, data)) = held.fields.get(name)
+                    && live(*time)
+                {
+                    loaded.insert(name.to_owned(), data.clone());
+                }
+            }
+            loaded
+        }))
+    }
+
+    async fn save_many(&self, key: &str, data: &Fields, _ttl: i64) -> utopia_cache::Result<bool> {
+        if key.is_empty() || data.is_empty() {
+            return Ok(false);
+        }
+        for (field, value) in data {
+            self.put(key, value, field);
+        }
+        Ok(true)
+    }
+
     fn supports_versioning(&self) -> bool {
         true
     }
@@ -710,7 +748,10 @@ impl utopia_cache::Adapter for ReadOnlyCache {
     }
 
     fn batchable(&self) -> bool {
-        dry_run().is_none() && self.inner.dyn_batchable()
+        match dry_run() {
+            Some(run) => run.cache.batchable(),
+            None => self.inner.dyn_batchable(),
+        }
     }
 
     async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<Fields> {
@@ -978,6 +1019,12 @@ mod tests {
                 assert!(cache.save("k", &CacheValue::from("x"), "field", 0).await.unwrap());
                 assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("w")));
                 assert_eq!(cache.load("k", 60, "field").await.unwrap(), Some(CacheValue::from("x")));
+                // So is a batch.
+                let batch =
+                    Fields::from([("a".to_owned(), CacheValue::from("1")), ("b".to_owned(), CacheValue::from("2"))]);
+                assert!(cache.save_many("many", &batch, 0).await.unwrap());
+                assert_eq!(cache.load_many("many", 60, &[]).await.unwrap(), batch);
+                assert_eq!(cache.load_many("many", 60, &["b", "none"]).await.unwrap().len(), 1);
                 let lease = cache.lease("other").await.unwrap();
                 assert!(!lease.is_empty());
                 assert!(cache.purge("other", "").await.unwrap());
@@ -993,7 +1040,7 @@ mod tests {
         assert_eq!(shadow.blocked(Blocked::Cache), 1);
         let effects = run.effects();
         assert_eq!(effects["cache"]["purged"], serde_json::json!(["k", "k field", "other"]));
-        assert_eq!(effects["cache"]["saved"], serde_json::json!(["k", "k field", "other f"]));
+        assert_eq!(effects["cache"]["saved"], serde_json::json!(["k", "k field", "many a", "many b", "other f"]));
         assert!(!effects.to_string().contains("fresh"), "the effects carry a cached value");
 
         assert!(!cache.purge("k", "").await.unwrap());
