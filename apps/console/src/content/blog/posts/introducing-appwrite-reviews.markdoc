@@ -160,19 +160,6 @@ Normal is the default and the right choice for most repositories, since it can r
 
 Every plan includes credits each month: 100 on Free and 500 on Start, shared by the organization's projects, and 2,000 on Pro for each project. On paid plans, reviews keep running past the allowance with extra credits at $1 per 100, up to your [budget cap](/docs/advanced/billing/payments#budget-cap). On Free, reviews pause until the next billing cycle. [Credits and billing](/docs/products/reviews/billing) has the details.
 
-# Track how reviews perform
-
-{% only_dark %}
-![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/dark/performance.avif)
-{% /only_dark %}
-{% only_light %}
-![Performance tab with the summary tiles for the last 30 days and a chart of verdicts per day](/images/docs/reviews/performance.avif)
-{% /only_light %}
-
-The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days: the share approved, findings per pull request, the share of findings that were fixed rather than dismissed, and the median review time. The **Authors** and **Repositories** tables break the same figures down for each author and repository.
-
-**Findings by category** marks a kind of finding **Noisy** when your team dismisses most of them, so you know which preference to teach next.
-
 # When to reach for Appwrite Reviews
 
 Appwrite Reviews fits teams that:
