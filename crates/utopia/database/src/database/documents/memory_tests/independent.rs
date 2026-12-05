@@ -74,15 +74,21 @@ fn filtered(key: &str, filters: &[&str]) -> Attribute {
 /// `movies` with `keys`, `tags` (JSON), `hooks` and `links` filtered by
 /// `filter`, and `m1` stored: `m1` as read once `stored` is set.
 async fn read(filter: &str, stored: &AtomicBool) -> Result<Document> {
+    read_with(filter, stored, &[]).await
+}
+
+/// [`read`], with more attributes filtered by `filter`.
+async fn read_with(filter: &str, stored: &AtomicBool, more: &[&str]) -> Result<Document> {
     let db = memory("independent").await;
     db.authorization().add_role("any");
-    let attributes = vec![
+    let mut attributes = vec![
         filtered("keys", &[filter]),
         filtered("tags", &["json"]),
         filtered("hooks", &[filter]),
         Attribute::string("name", 64),
         filtered("links", &[filter]),
     ];
+    attributes.extend(more.iter().map(|key| filtered(key, &[filter])));
     collection(&db, "movies", attributes, crud(), false).await;
     let movie = doc(vec![("$id", s("m1")), ("name", s("Alien")), ("tags", crate::value::list([s("space")]))]);
     db.create_document("movies", movie).await.unwrap();
@@ -104,12 +110,6 @@ fn independent_decodes_run_together_and_read_as_one_by_one() {
         let sequential = read("readsAlone", &AtomicBool::new(false)).await.unwrap();
         assert_eq!(together.load(Ordering::SeqCst), 3);
         assert_eq!(alone.load(Ordering::SeqCst), 1);
-        let unstamped = |mut d: Document| {
-            for stamp in ["$createdAt", "$updatedAt"] {
-                d.put(stamp, Value::Null);
-            }
-            format!("{d:?}")
-        };
         assert_eq!(unstamped(concurrent.clone()), unstamped(sequential));
         assert_eq!(concurrent.get("keys"), Some(&s("keys:m1:1:movies")));
         assert_eq!(concurrent.get("links"), Some(&s("links:m1:1:movies")));
@@ -125,5 +125,33 @@ fn the_first_attribute_that_fails_decides_the_error() {
     block_on(async {
         let error = read("readsFailing", &fails).await.unwrap_err();
         assert_eq!(error.message(), "keys failed");
+    });
+}
+
+/// Unstamped text of a document read.
+fn unstamped(mut document: Document) -> String {
+    for stamp in ["$createdAt", "$updatedAt"] {
+        document.put(stamp, Value::Null);
+    }
+    format!("{document:?}")
+}
+
+#[test]
+fn more_independent_decodes_than_run_at_once_read_as_one_by_one() {
+    let _filters = crate::database::fixtures::global_filters();
+    let capped = register("readsCapped", true, Arc::default());
+    let alone = register("readsCappedAlone", false, Arc::default());
+    let _restore = Finally::new(|| {
+        remove_global_filter("readsCapped");
+        remove_global_filter("readsCappedAlone");
+    });
+    let more = ["webhooks", "platforms", "blocks", "sessions", "tokens"];
+    block_on(async {
+        let concurrent = read_with("readsCapped", &AtomicBool::new(false), &more).await.unwrap();
+        let sequential = read_with("readsCappedAlone", &AtomicBool::new(false), &more).await.unwrap();
+        assert_eq!(capped.load(Ordering::SeqCst), 4);
+        assert_eq!(alone.load(Ordering::SeqCst), 1);
+        assert_eq!(unstamped(concurrent.clone()), unstamped(sequential));
+        assert_eq!(concurrent.get("tokens"), Some(&s("tokens:m1:1:movies")));
     });
 }

@@ -15,6 +15,10 @@ use crate::error::{Error, Result};
 use crate::validator::big_int::BigInt;
 use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 
+/// The most [`Filter::independent`] decodes of one document that run at
+/// once, each holding a connection while it reads.
+const INDEPENDENT_DECODES_AT_ONCE: usize = 4;
+
 /// An attribute filter of every database: transforms an attribute's value
 /// on its way to the adapter ([`Filter::encode`]) and back
 /// ([`Filter::decode`]). Attributes name their filters; filters run in that
@@ -391,7 +395,7 @@ impl Database {
     }
 
     /// The decodes [`Database::decode`] makes with an [`Filter::independent`]
-    /// filter, made at the same time: for each attribute it decodes whose
+    /// filter, [`INDEPENDENT_DECODES_AT_ONCE`] at a time: for each attribute it decodes whose
     /// value is one node and whose only filter in effect is such a filter,
     /// that decode, by attribute key. None when fewer than two would run, or
     /// inside a transaction (one connection serves it).
@@ -436,11 +440,17 @@ impl Database {
         if ahead.len() < 2 {
             return Vec::new();
         }
-        let decodes = ahead.iter().map(|(key, filter)| {
-            let value = document.get(key).cloned().unwrap_or(Value::Null);
-            self.decode_attribute(filter, value, document, key)
-        });
-        let decoded = futures_util::future::join_all(decodes).await;
+        let decodes: Vec<super::BoxFuture<'_, Result<Value>>> = ahead
+            .iter()
+            .map(|&(key, filter)| -> super::BoxFuture<'_, Result<Value>> {
+                let value = document.get(key).cloned().unwrap_or(Value::Null);
+                Box::pin(self.decode_attribute(filter, value, document, key))
+            })
+            .collect();
+        let decoded: Vec<Result<Value>> = futures_util::stream::StreamExt::collect(
+            futures_util::stream::StreamExt::buffered(futures_util::stream::iter(decodes), INDEPENDENT_DECODES_AT_ONCE),
+        )
+        .await;
         ahead.into_iter().map(|(key, _)| key).zip(decoded).collect()
     }
 
