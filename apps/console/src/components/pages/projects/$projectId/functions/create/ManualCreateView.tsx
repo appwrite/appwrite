@@ -409,7 +409,7 @@ export function ManualCreateView({ runtimeFromSearch }: ManualCreateViewProps) {
               </p>
               {hasUnavailableSpecifications(specifications) && (
                 <p className="text-[11px] text-muted-foreground">
-                  <UpgradePlanLink orgId={project?.teamId} />{' '}
+                  <UpgradePlanLink orgId={project?.teamId} analytics="function-create-manual-spec-upgrade" />{' '}
                   {t('to unlock additional specifications.')}
                 </p>
               )}

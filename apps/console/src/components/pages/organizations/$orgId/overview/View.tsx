@@ -2801,6 +2801,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-reached-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2815,6 +2816,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-approaching-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2829,7 +2831,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('member-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2886,6 +2892,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                   to="/upgrade"
                                   search={{ orgId: orgId! }}
                                   className="font-medium underline hover:no-underline"
+                                  {...analyticsAttrs('project-limit-link-upgrade')}
                                 >
                                   {t('Upgrade')}
                                 </Link>{' '}
@@ -2899,7 +2906,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('project-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>

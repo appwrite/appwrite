@@ -24,6 +24,7 @@ import { getSupportHoursInLocalTime } from '@/lib/support'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
 import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 interface SupportPanelProps {
   orgId?: string | null
@@ -256,7 +257,12 @@ export function SupportPanel({ orgId, onNavigateAway }: SupportPanelProps) {
             <p className="mt-3 text-xs text-muted-foreground">
               {t('Upgrade your plan to get email support.')}
             </p>
-            <Button className="mt-2 w-full" size="sm" onClick={handleUpgrade}>
+            <Button
+              className="mt-2 w-full"
+              size="sm"
+              onClick={handleUpgrade}
+              {...analyticsAttrs('support-upgrade')}
+            >
               {t('Upgrade')}
             </Button>
           </>

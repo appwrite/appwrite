@@ -14,6 +14,7 @@ import { useT } from '@/lib/i18n/translate'
 import { useResumeProject } from '@/lib/react-query/hooks'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type PausedProjectCurtainProps = {
   projectId: string
@@ -263,7 +264,11 @@ export function PausedProjectCurtain({
       actions={
         <>
           <Button asChild variant="brandCta" className="gap-1.5">
-            <Link to="/upgrade" search={{ orgId: teamId }}>
+            <Link
+              to="/upgrade"
+              search={{ orgId: teamId }}
+              {...analyticsAttrs('paused-project-upgrade')}
+            >
               <ArrowUpCircle className="size-4" />
               {t('Upgrade plan')}
             </Link>

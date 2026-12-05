@@ -84,18 +84,22 @@ function getBaseClickEventName(element: HTMLElement): AnalyticsEventName {
  * Never derive names from visible text, aria-labels, or tooltips: those often
  * include resource names and create unbounded Plausible cardinality.
  */
-function getDynamicEventName(
+function getDynamicEvent(
   element: HTMLElement,
   fallback: AnalyticsEventName,
-) {
+): { eventName: string; props: AnalyticsProps } {
   const actionHost = element.closest<HTMLElement>('[data-analytics]')
   const actionId = actionHost?.getAttribute('data-analytics')
   if (actionId) {
     const catalogName = getAnalyticsActionEventName(actionId)
-    if (catalogName) return catalogName
+    // `action` carries the catalog id so reports can group clicks by button
+    // in one query (Plausible can't group by event name without goals).
+    if (catalogName) {
+      return { eventName: catalogName, props: { action: actionId } }
+    }
   }
 
-  return fallback
+  return { eventName: fallback, props: {} }
 }
 
 function getLinkProps(element: HTMLAnchorElement): AnalyticsProps {
@@ -270,10 +274,10 @@ export function useGlobalAnalyticsTracker() {
       }
 
       const baseEventName = getBaseClickEventName(element)
-      const eventName = getDynamicEventName(element, baseEventName)
-      const props = getClickProps(element, event)
+      const dynamic = getDynamicEvent(element, baseEventName)
+      const props = { ...getClickProps(element, event), ...dynamic.props }
       deferAfterPaint(() => {
-        track(eventName, props)
+        track(dynamic.eventName, props)
       })
     }
 
@@ -282,10 +286,10 @@ export function useGlobalAnalyticsTracker() {
       const element = event.target.closest<HTMLElement>(CHANGE_SELECTOR)
       if (!element || shouldSkipAnalytics(element)) return
 
-      const eventName = getDynamicEventName(element, 'Control Changed')
-      const props = getChangeProps(element)
+      const dynamic = getDynamicEvent(element, 'Control Changed')
+      const props = { ...getChangeProps(element), ...dynamic.props }
       deferAfterPaint(() => {
-        track(eventName, props)
+        track(dynamic.eventName, props)
       })
     }
 
