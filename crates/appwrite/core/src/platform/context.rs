@@ -592,7 +592,7 @@ impl Context {
     pub fn validate_redirect(&self, url: &str) -> std::result::Result<(), String> {
         let hosts = self.allowed_hostnames();
         let schemes = self.allowed_schemes();
-        crate::network::validate_redirect(url, &hosts, &schemes)
+        crate::network::validate_redirect(url, &hosts, &schemes, self.state.config.force_https)
     }
 
     /// Plan flags (`$plan`); empty in CE.
