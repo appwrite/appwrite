@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 appwrite-account.workspace = true
 appwrite-core.workspace = true
+appwrite-databases.workspace = true
 appwrite-health.workspace = true
 appwrite-teams.workspace = true
 appwrite-users.workspace = true

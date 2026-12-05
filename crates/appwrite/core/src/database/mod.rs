@@ -24,6 +24,7 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::Engine;
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
+use utopia_database::hook::relationships::Relationships;
 use utopia_database::hook::{Permissions, Tenancy};
 use utopia_database::{Adapter, Authorization, Database, Value};
 
@@ -266,6 +267,34 @@ impl Databases {
             database.set_namespace(&format!("_{}", project.sequence));
         }
         self.hooks(database)
+    }
+
+    /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
+    /// project keeps its collections in, `dsn` being its `database` attribute. It is configured
+    /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
+    /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
+    ///
+    /// `None` when the database is not on the project's database server (a dedicated
+    /// database, whose connection only PHP's factory makes), and for the console project.
+    pub fn tenant(&self, dsn: &str, project: &Project, authorization: Arc<Authorization>) -> Result<Option<Database>> {
+        if project.is_console() || project.id.is_empty() || project.database.is_empty() {
+            return Ok(None);
+        }
+        let parse = |value: &str| {
+            utopia_dsn::Dsn::parse(value)
+                .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{value}")))
+                .map_err(|e| Error::internal(format!("Invalid database DSN: {e}")))
+        };
+        let project_dsn = parse(&project.database)?;
+        let database_dsn = if dsn.is_empty() { project_dsn.clone() } else { parse(dsn)? };
+        if database_dsn.host() != project_dsn.host() {
+            return Ok(None);
+        }
+        let database = self.project(project, authorization)?;
+        database.set_drop_unknown_attributes(false);
+        database.set_check_grants(true);
+        database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        Ok(Some(database))
     }
 
     /// The path the filters' signatures carry ([`filters::register`]).

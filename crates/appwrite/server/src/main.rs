@@ -35,8 +35,13 @@ fn main() {
 /// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 4] =
-        [&appwrite_users::Users, &appwrite_account::Account, &appwrite_teams::Teams, &appwrite_health::Health];
+    let modules: [&dyn Module; 5] = [
+        &appwrite_users::Users,
+        &appwrite_account::Account,
+        &appwrite_teams::Teams,
+        &appwrite_databases::Databases,
+        &appwrite_health::Health,
+    ];
     modules
         .iter()
         .flat_map(|module| module.routes())
@@ -83,6 +88,7 @@ fn serve() {
             .module(&appwrite_users::Users)
             .module(&appwrite_account::Account)
             .module(&appwrite_teams::Teams)
+            .module(&appwrite_databases::Databases)
             .module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
@@ -359,6 +365,19 @@ mod tests {
         let routes = super::routes();
         for path in ["/v1/account/jwts", "/v1/account/jwt"] {
             assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
+        }
+    }
+
+    #[test]
+    fn the_routes_command_lists_every_module_s_routes() {
+        let routes = super::routes();
+        for path in [
+            "/v1/users",
+            "/v1/teams",
+            "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+            "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        ] {
+            assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }
     }
 }
