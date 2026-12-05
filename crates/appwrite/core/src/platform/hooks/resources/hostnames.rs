@@ -32,7 +32,7 @@ pub(in crate::platform) fn allowed_hostnames(
     rule: Option<&Rule>,
     admin: bool,
 ) -> Vec<String> {
-    let mut allowed = ctx_state.config.platform_hostnames();
+    let mut allowed = ctx_state.platform_hostnames();
     if let Some(host) = network::url_host(&ctx_state.config.console_url) {
         allowed.push(host);
     }

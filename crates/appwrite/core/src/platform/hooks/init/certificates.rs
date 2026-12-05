@@ -35,7 +35,7 @@ pub(in crate::platform) async fn certify(context: &Context) -> Result<()> {
     if context.request.uri().starts_with("/.well-known/acme-challenge") {
         return Ok(());
     }
-    if !state.config.platform_hostnames().contains(&name) {
+    if !state.platform_hostnames().contains(&name) {
         return Ok(());
     }
     // Whatever happens next, the hostname is not looked at again.

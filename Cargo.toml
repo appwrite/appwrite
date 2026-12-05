@@ -29,6 +29,7 @@ appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
+appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
 utopia-abuse = { path = "crates/utopia/abuse", version = "0.1.0" }
