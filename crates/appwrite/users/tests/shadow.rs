@@ -378,10 +378,27 @@ async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &s
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
-/// The background work a request leaves (the shutdown job, access times)
-/// has time to run.
+/// Time for background work that should not happen (a shadow request's, a failed one's) to show.
 async fn settle() {
     utopia_async::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+/// Hooks whose shutdown signals the end of a request's background work: the edition's shutdown
+/// hooks run last, in the task spawned after the response.
+#[derive(Default)]
+struct Finishing(utopia_async::sync::Notify);
+
+impl Hooks for Finishing {
+    fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.0.notify_one() })
+    }
+}
+
+/// Waits for a live request's background work to end, signalled on `done` by its shutdown hook.
+async fn finished(done: &utopia_async::sync::Notify) {
+    utopia_async::timeout(std::time::Duration::from_secs(30), done.notified())
+        .await
+        .expect("the request's background work never finished");
 }
 
 #[utopia_async::test]
@@ -435,10 +452,11 @@ async fn a_shadow_read_writes_nothing_and_a_write_is_refused() {
     // SDKs (under a lock) and the usage job.
     let commands = Commands::default();
     let port = fake_redis(commands.clone());
-    let live = platform(&pools, Arc::new(CountingCache::default()), port, None).await;
+    let finishing = Arc::new(Finishing::default());
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, finishing.clone()).await;
     let (status, body) = send(&live, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200, "{body}");
-    settle().await;
+    finished(&finishing.0).await;
     assert_ne!(rows(&platform_db, &project_db).await, before, "the read outside shadow mode wrote nothing");
     let effects = effects(&commands);
     assert!(effects.iter().any(|c| c.starts_with("SET lock:")), "{effects:?}");
@@ -460,10 +478,11 @@ async fn a_shadow_read_is_served_from_the_cache_a_live_read_filled() {
     assert_eq!(status, 200);
     assert_eq!(cache.hits(), Vec::<String>::new(), "a cold shadow read found cached documents");
 
-    let live = platform(&pools, cache.clone(), fake_redis(Commands::default()), None).await;
+    let finishing = Arc::new(Finishing::default());
+    let live = with_hooks(&pools, cache.clone(), fake_redis(Commands::default()), None, finishing.clone()).await;
     let (status, _) = send(&live, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200);
-    settle().await;
+    finished(&finishing.0).await;
 
     let filled = cache.writes();
     let before = cache.hits().len();
@@ -531,7 +550,7 @@ impl Broker for Recording {
 
 /// Hooks that supply [`Recording`] as the broker, as an edition supplies its own, and add to
 /// the usage message, as Cloud adds its team ids.
-struct Supplying(Arc<Recording>);
+struct Supplying(Arc<Recording>, utopia_async::sync::Notify);
 
 impl Hooks for Supplying {
     fn usage(&self, project: &appwrite_core::database::Project, query: &str, message: &mut serde_json::Value) {
@@ -542,6 +561,10 @@ impl Hooks for Supplying {
     fn broker<'a>(&'a self, _config: &'a Config) -> BoxFuture<'a, Result<Option<Arc<dyn Broker>>, BootError>> {
         let broker: Arc<dyn Broker> = self.0.clone();
         Box::pin(async move { Ok(Some(broker)) })
+    }
+
+    fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.1.notify_one() })
     }
 }
 
@@ -554,17 +577,17 @@ async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from
     let commands = Commands::default();
     let port = fake_redis(commands.clone());
     let shadow = Arc::new(Shadow::default());
-    let hooks = Arc::new(Supplying(broker.clone()));
+    let hooks = Arc::new(Supplying(broker.clone(), utopia_async::sync::Notify::new()));
     let shadowed = with_hooks(&pools, Arc::new(CountingCache::default()), port, Some(shadow), hooks.clone()).await;
     let (status, body) = send(&shadowed, "GET", "/v1/users/u1", "").await;
     assert_eq!(status, 200, "{body}");
     settle().await;
     assert!(broker.0.lock().unwrap().is_empty(), "a shadow read handed a job to the supplied broker");
 
-    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks.clone()).await;
     let (status, body) = send(&live, "GET", "/v1/users/u1?queries%5B%5D=x", "").await;
     assert_eq!(status, 200, "{body}");
-    settle().await;
+    finished(&hooks.1).await;
     let jobs = broker.0.lock().unwrap().clone();
     let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
     assert_eq!(usage.1["project"]["$id"], "p1");
@@ -612,7 +635,7 @@ struct Seen {
     updated: Mutex<Vec<String>>,
     /// `event userId` of each request the shutdown hook ran for.
     finished: Mutex<Vec<String>>,
-    /// Signalled each time the shutdown hook runs: it runs in a task spawned after the response.
+    /// Signalled each time the shutdown hook runs (see [`finished`]).
     ran: utopia_async::sync::Notify,
 }
 
@@ -668,9 +691,7 @@ async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_o
     let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
     let (status, body) = send(&live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;
     assert_eq!(status, 200, "{body}");
-    utopia_async::timeout(std::time::Duration::from_secs(30), seen.ran.notified())
-        .await
-        .expect("the shutdown hook never ran for the write");
+    finished(&seen.ran).await;
     assert_eq!(*seen.updated.lock().unwrap(), ["users/u1"], "the database hook missed the write");
     assert_eq!(*seen.finished.lock().unwrap(), ["users.[userId].update.name u1"]);
 
@@ -717,14 +738,15 @@ async fn a_live_read_keeps_the_project_until_php_purges_it() {
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap();
+    let finishing = Arc::new(Finishing::default());
+    let state = State::with_backends(config, finishing.clone(), None, backends).await.unwrap();
     let live = Platform::new(Arc::new(state)).module(&appwrite_users::Users);
 
-    // The first read records the key's access and SDK in the background, which purges the
-    // project; once that is done, a second read keeps the copy the rest of the test relies on.
+    // The first read records the key's access and SDK, which purges the project, and leaves its
+    // shutdown work; once that is done, a second read keeps the copy the rest of the test relies on.
     let (status, body) = send(&live, "GET", "/v1/users", "").await;
     assert_eq!(status, 200, "{body}");
-    settle().await;
+    finished(&finishing.0).await;
     let (status, body) = send(&live, "GET", "/v1/users", "").await;
     assert_eq!(status, 200, "{body}");
 
