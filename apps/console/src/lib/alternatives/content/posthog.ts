@@ -144,7 +144,7 @@ export const posthogAlternativeContent: AlternativeContent = {
     {
       question: 'Does Appwrite Analytics need a cookie banner like PostHog?',
       answer:
-        'Appwrite Analytics sets no cookies, stores no IP addresses, uses identifiers that expire daily, and honors Do Not Track and Global Privacy Control, so it is built to run without a consent banner. PostHog uses cookies by default and offers a cookieless mode you configure. Confirm what your own site needs with your counsel.',
+        'Appwrite Analytics sets no cookies, stores no IP addresses, uses identifiers that expire daily, and honors Do Not Track, so it is built to run without a consent banner. PostHog uses cookies by default and offers a cookieless mode you configure. Confirm what your own site needs with your counsel.',
       links: [{ label: 'Privacy and data', href: '/docs/products/analytics/privacy' }],
     },
     {
