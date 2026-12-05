@@ -436,6 +436,13 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// The platform's own hostnames (`$platform['hostnames']`, `app/config/platform.php`), in place
+    /// of CE's (`_APP_DOMAIN`, `_APP_CONSOLE_DOMAIN`, `_APP_MIGRATION_HOST`) when the edition
+    /// configures its own: every project allows them as origins, and they get no certificate.
+    fn platform_hostnames(&self) -> Option<Vec<String>> {
+        None
+    }
+
     /// Headers the edition appends to CE's CORS allow and expose lists (`app/config/cors.php`).
     fn cors(&self) -> crate::network::CorsAdditions {
         crate::network::CorsAdditions::default()
