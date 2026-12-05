@@ -84,13 +84,13 @@ class UploadManager {
       ...updates,
       updatedAt: Date.now(),
     }
-    if (this.ephemeralItems.has(item.id)) {
-      this.ephemeralItems.set(item.id, updated)
-    }
     if (updated.status !== 'pending' && updated.status !== 'uploading') {
       this.files.delete(item.id)
     }
     await db.saveUploadItem(updated)
+    if (!db.isUploadPersistenceAvailable()) {
+      this.ephemeralItems.set(item.id, updated)
+    }
   }
 
   /**
@@ -232,17 +232,22 @@ class UploadManager {
 
       // Convert fileData to File if needed
       // fileData might be a File object (from queueUpload), Blob (from IndexedDB), or ArrayBuffer
-      const fileData = this.files.get(item.id) ?? item.fileData
+      const picked = this.files.get(item.id)
       let file: File
-      if (fileData instanceof File) {
-        // Already a File object, use it directly
-        file = fileData
-      } else if (fileData instanceof Blob) {
-        // Convert Blob to File (IndexedDB may return Blob instead of File)
-        file = new File([fileData], item.fileName, { type: item.fileType })
-      } else if (fileData instanceof ArrayBuffer) {
+      if (picked) {
+        file = picked
+      } else if (item.fileData instanceof Blob) {
+        // Read a File or Blob restored from IndexedDB into memory: Safari fails to upload it as is
+        file = new File([await item.fileData.arrayBuffer()], item.fileName, {
+          type: item.fileType,
+        })
+      } else if (item.fileData instanceof ArrayBuffer) {
         // Convert ArrayBuffer back to File
-        file = this.arrayBufferToFile(fileData, item.fileName, item.fileType)
+        file = this.arrayBufferToFile(
+          item.fileData,
+          item.fileName,
+          item.fileType,
+        )
       } else {
         // Fallback: should not happen, but handle gracefully
         throw new Error('Invalid fileData type in upload item')
