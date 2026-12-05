@@ -10,8 +10,10 @@ use Appwrite\Deployment\Deployments;
 use Appwrite\Deployment\Retention;
 use Appwrite\Deployment\Retention\Reason;
 use Appwrite\Event\Message\Delete as DeleteMessage;
+use Appwrite\Event\Message\StatsResources as StatsResourcesMessage;
 use Appwrite\Event\Message\Usage;
 use Appwrite\Event\Publisher\Delete as DeletePublisher;
+use Appwrite\Event\Publisher\StatsResources as StatsResourcesPublisher;
 use Appwrite\Event\Publisher\Usage as UsagePublisher;
 use Appwrite\Event\Realtime;
 use Appwrite\Execution\Store;
@@ -109,7 +111,8 @@ class Deletes extends Action
             ->inject('queueForRealtime')
             ->inject('locks')
             ->inject('logs')
-            ->inject('uploads');
+            ->inject('uploads')
+            ->inject('publisherForStatsResources');
 
         if (System::getEnv('_APP_EDITION', 'self-hosted') === 'self-hosted') {
             $this
@@ -147,6 +150,7 @@ class Deletes extends Action
         callable $locks,
         Logs $logs,
         Uploads $uploads,
+        StatsResourcesPublisher $publisherForStatsResources,
         UsageConnection $usageConnection,
     ): void {
         $payload = $message->getPayload();
@@ -187,6 +191,7 @@ class Deletes extends Action
             $locks,
             $logs,
             $uploads,
+            $publisherForStatsResources,
         );
 
         // Sweep rows that landed between the purge and the delete. The
@@ -287,6 +292,7 @@ class Deletes extends Action
         ?callable $locks = null,
         ?Logs $logs = null,
         ?Uploads $uploads = null,
+        ?StatsResourcesPublisher $publisherForStatsResources = null,
     ): void {
         $payload = $message->getPayload();
 
@@ -319,12 +325,15 @@ class Deletes extends Action
                         break;
                     case DELETE_TYPE_SITES:
                         $this->deleteSite($dbForPlatform, $getProjectDB, $deviceForSites, $deviceForBuilds, $deviceForFiles, $document, $certificates, $project, $bus, $executionStore, $logs);
+                        $this->measureDeployments($getProjectDB($project), $project, RESOURCE_TYPE_SITES, $document->getId(), $document->getSequence(), $publisherForStatsResources);
                         break;
                     case DELETE_TYPE_FUNCTIONS:
                         $this->deleteFunction($dbForPlatform, $getProjectDB, $deviceForFunctions, $deviceForBuilds, $certificates, $document, $project, $executor, $bus, $executionStore, $logs);
+                        $this->measureDeployments($getProjectDB($project), $project, RESOURCE_TYPE_FUNCTIONS, $document->getId(), $document->getSequence(), $publisherForStatsResources);
                         break;
                     case DELETE_TYPE_DEPLOYMENTS:
                         $this->deleteDeployment($dbForPlatform, $getProjectDB, $deviceForFunctions, $deviceForSites, $deviceForBuilds, $deviceForFiles, $document, $certificates, $project, $executor, $bus);
+                        $this->measureDeployments($getProjectDB($project), $project, $document->getAttribute('resourceType', ''), $document->getAttribute('resourceId', ''), $document->getAttribute('resourceInternalId', ''), $publisherForStatsResources);
                         break;
                     case DELETE_TYPE_USERS:
                         $this->deleteUser($getProjectDB, $document, $project, $mqtt, $queueForRealtime, $publisherForUsage);
@@ -2459,6 +2468,45 @@ class Deletes extends Action
         } catch (Throwable $th) {
             Console::warning("Runtime for deployment {$deploymentId} skipped: " . $th->getMessage());
         }
+    }
+
+    /**
+     * Measure a function's or site's deployments again once they are deleted, so the
+     * storage that counts toward the plan's limit drops now instead of at the next hourly
+     * StatsResources sweep. A deleted function or site measures 0, replacing the last
+     * reading the sweep would otherwise leave behind for a day.
+     */
+    private function measureDeployments(Database $dbForProject, Document $project, string $resourceType, string $resourceId, string $resourceInternalId, ?StatsResourcesPublisher $publisherForStatsResources): void
+    {
+        if ($publisherForStatsResources === null || !\in_array($resourceType, [RESOURCE_TYPE_FUNCTIONS, RESOURCE_TYPE_SITES], true)) {
+            return;
+        }
+
+        $byResource = [
+            Query::equal('resourceInternalId', [$resourceInternalId]),
+            Query::equal('resourceType', [$resourceType]),
+        ];
+
+        try {
+            $deploymentsStorage = (int) $dbForProject->sum('deployments', 'sourceSize', $byResource);
+            $buildsStorage = (int) $dbForProject->sum('deployments', 'buildSize', $byResource);
+            $deployments = $dbForProject->count('deployments', $byResource);
+        } catch (Throwable $th) {
+            Console::warning("Failed to measure deployments of {$resourceType} {$resourceId}: " . $th->getMessage());
+            return;
+        }
+
+        $resource = \rtrim($resourceType, 's');
+        $publisherForStatsResources->enqueue(new StatsResourcesMessage(
+            project: $project,
+            gauges: [
+                ['metric' => METRIC_DEPLOYMENTS_STORAGE, 'value' => $deploymentsStorage, 'service' => $resourceType, 'resourceType' => $resource, 'resourceId' => $resourceId],
+                ['metric' => METRIC_BUILDS_STORAGE, 'value' => $buildsStorage, 'service' => $resourceType, 'resourceType' => $resource, 'resourceId' => $resourceId],
+                ['metric' => METRIC_DEPLOYMENTS, 'value' => $deployments, 'service' => $resourceType, 'resourceType' => $resource, 'resourceId' => $resourceId],
+                ['metric' => METRIC_BUILDS, 'value' => $deployments, 'service' => $resourceType, 'resourceType' => $resource, 'resourceId' => $resourceId],
+                ['metric' => METRIC_STORAGE, 'value' => $deploymentsStorage + $buildsStorage, 'service' => $resourceType, 'resourceType' => $resource, 'resourceId' => $resourceId],
+            ],
+        ));
     }
 
     /**
