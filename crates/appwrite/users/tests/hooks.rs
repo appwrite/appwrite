@@ -766,11 +766,7 @@ async fn preflight(platform: &Platform) -> HashMap<String, String> {
     let headers = vec![("host", "localhost"), ("origin", "http://localhost")];
     let request = utopia_http::Request::new("OPTIONS", "/v1/users", headers, Bytes::new());
     let response = service.call(request).await.unwrap().into_http();
-    response
-        .headers()
-        .iter()
-        .map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or_default().to_owned()))
-        .collect()
+    response.headers().iter().map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or_default().to_owned())).collect()
 }
 
 /// An edition's CORS additions follow CE's lists on a response and on the preflight
