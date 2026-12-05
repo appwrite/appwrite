@@ -196,7 +196,7 @@ final class Cases
                 return ['$ref' => "s{$index}", 'path' => $path];
             }
 
-            return $this->junction($value, $refs) ?? $this->tokens($value, $locals);
+            return $this->junction($value, $refs) ?? $this->embedded($value, $refs, $locals) ?? $this->tokens($value, $locals);
         }
         if (\is_array($value)) {
             // A datetime near now (Recorder::now()) replays as now.
@@ -282,6 +282,53 @@ final class Cases
         }
 
         return $out;
+    }
+
+    /**
+     * A string that embeds ids an earlier step returned (`read("user:<id>")`),
+     * as a `$concat` of its text and refs to those steps.
+     *
+     * @param list<int> $refs
+     * @param array<string, mixed>|null $locals
+     * @return array{'$concat': list<mixed>}|null
+     */
+    private function embedded(string $value, array &$refs, ?array $locals): ?array
+    {
+        $concat = [];
+        $text = '';
+        $length = \strlen($value);
+        $i = 0;
+        while ($i < $length) {
+            $j = $i;
+            while ($j < $length && ctype_alnum($value[$j])) {
+                $j++;
+            }
+            if ($j === $i) {
+                $text .= $value[$i++];
+                continue;
+            }
+            $token = substr($value, $i, $j - $i);
+            $i = $j;
+            if (!self::uniqid($token) || !isset($this->producers[$token]) || isset($this->fakes[$token])) {
+                $text .= $token;
+                continue;
+            }
+            [$index, $path] = $this->producers[$token];
+            $refs[] = $index;
+            if ($text !== '') {
+                $concat[] = $this->tokens($text, $locals);
+                $text = '';
+            }
+            $concat[] = ['$ref' => "s{$index}", 'path' => $path];
+        }
+        if ($concat === []) {
+            return null;
+        }
+        if ($text !== '') {
+            $concat[] = $this->tokens($text, $locals);
+        }
+
+        return ['$concat' => $concat];
     }
 
     private function fakeFor(string $token): string
