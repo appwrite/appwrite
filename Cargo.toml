@@ -70,11 +70,11 @@ async-nats = "0.53"
 # Redis for utopia-queue, which shares queues with utopia-php/queue's Broker\Redis through its Lua scripts.
 redis = { version = "1.8", default-features = false, features = ["tokio-comp", "connection-manager", "script"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "async-await-macro"] }
-argon2 = { version = "0.5", features = ["std"] }
+argon2 = { version = "0.6", features = ["std"] }
 # BLAKE2b for php-std's Argon2, which fills lanes on scoped threads (the `argon2` crate, a test
 # reference, fills them one after the other).
-blake2 = "0.10"
-blowfish = { version = "0.9", features = ["bcrypt"] }
+blake2 = "0.11"
+blowfish = { version = "0.10", features = ["bcrypt"] }
 # C brotli 1.2.1, built from source and linked statically: the library PHP's ext-brotli links.
 brotlic-sys = "0.2.5"
 bytes = "1"
@@ -85,26 +85,26 @@ hyper-rustls = { version = "0.27", default-features = false, features = ["http1"
 hyper-util = "0.1"
 cc = "1"
 foldhash = "0.2"
-getrandom = "0.3"
-gost94 = "0.10"
+getrandom = "0.4"
+gost94 = "0.11"
 hex = "0.4"
 hashbrown = { version = "0.17", default-features = false }
 indexmap = "2"
-md-5 = "0.10"
-md2 = "0.10"
+md-5 = "0.11"
+md2 = "0.11"
 # Byte search (utopia-user-agent: case-insensitive token scans); pure Rust.
 memchr = "2"
-ripemd = "0.1"
+ripemd = "0.2"
 rustix = { version = "1", default-features = false, features = ["std", "fs", "system"] }
 ryu = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "preserve_order", "float_roundtrip"] }
-sha1 = "0.10"
-sha2 = "0.10"
+sha1 = "0.11"
+sha2 = "0.11"
 # Firebase's modified scrypt (utopia-auth): AES-256 in CTR mode, and wiping derived keys.
-aes = "0.8"
+aes = "0.9"
 zeroize = "1"
-sha3 = "0.10"
+sha3 = "0.12"
 # A stack sized for the work (the extension's Utopia\\Query AST: a tree as deep as PHP takes).
 stacker = "0.1"
 # A kept stack for the same work (crates/extension/src/classes/stack.rs): psm switches to it,
@@ -112,7 +112,7 @@ stacker = "0.1"
 psm = "0.1"
 libc = "0.2"
 unsafe-libyaml = "0.2"
-whirlpool = "0.10"
+whirlpool = "0.11"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 fast_image_resize = { version = "6", default-features = false, features = ["std"] }
 gif = "0.14"
@@ -134,7 +134,7 @@ libheif-rs = { version = "3", default-features = false, features = ["v1_17"] }
 lru = { version = "0.19", default-features = false }
 # LZ4 1.10.0, built from source and linked statically, as PHP's ext-lz4 links it.
 lz4-sys = "1.11.1"
-lzma-rust2 = { version = "0.22", default-features = false, features = ["std", "encoder", "xz"] }
+lzma-rust2 = { version = "0.26", default-features = false, features = ["std", "encoder", "xz"] }
 # The extension's allocator: musl's, on the Alpine image, is slow. `local_dynamic_tls` is what a
 # library PHP loads with dlopen needs there.
 mimalloc = { version = "0.1.52", default-features = false, features = ["local_dynamic_tls"] }
@@ -176,7 +176,7 @@ postcard = { version = "1", default-features = false, features = ["use-std"] }
 pin-project-lite = "0.2"
 # SQLite (utopia-database's opt-in SQLite adapter), with the SQLite library built in.
 # `.cargo/config.toml` builds it with the compile options of the dev image's SQLite.
-rusqlite = { version = "0.41", features = ["bundled", "functions"] }
+rusqlite = { version = "0.43", features = ["bundled", "functions"] }
 # Socket options std and tokio do not expose (TCP keepalive times, for
 # utopia-async's hyper connector).
 socket2 = { version = "0.6", features = ["all"] }
@@ -192,7 +192,7 @@ webpki-roots = "1"
 
 # The PHP/Rust compatibility tester (crates/tools/compat): cases' fixtures and the
 # dates it reads and writes.
-base64 = "0.22"
+base64 = "0.23"
 time = "0.3"
 # The PostgreSQL client (utopia-database's Postgres adapter; the compat tester
 # snapshots schemas with it). No chrono: RUSTSEC-2026-0543.
@@ -205,7 +205,7 @@ bson = { version = "3.1", features = ["serde_json-1"] }
 
 # AES-256-GCM for appwrite-core's encrypted attributes (the `encrypt` filter), which PHP
 # writes with OpenSSL.
-aes-gcm = "0.10"
+aes-gcm = "0.11"
 # The CPU sampler of appwrite-core's opt-in profiling (`_APP_RUST_PROFILING_URL`): a SIGPROF
 # handler that unwinds through libgcc. Linux only.
 pprof = { version = "0.15", default-features = false }
@@ -213,16 +213,16 @@ pprof = { version = "0.15", default-features = false }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 
 # HMAC for utopia-auth's JWTs and utopia-abuse's keys.
-hmac = "0.12"
+hmac = "0.13"
 # XML parsing for utopia-cdn's CloudFront responses.
-quick-xml = "0.41"
+quick-xml = "0.42"
 # Brotli for utopia-http's responses; Dropbox's pure-Rust port of Google's C library.
 brotli = { version = "9", default-features = false, features = ["std"] }
 
 # utopia-auth's `service` feature: random tokens (rand), RSA JWT keys (num-bigint,
 # num-integer, rsa) and passkeys' P-256 signatures (p256).
 rand = { version = "0.10", default-features = false, features = ["thread_rng"] }
-num-bigint = { version = "0.4", default-features = false, features = ["std"] }
+num-bigint = { version = "0.5", default-features = false, features = ["std"] }
 num-integer = { version = "0.1", default-features = false, features = ["std"] }
 rsa = { version = "0.10", default-features = false, features = ["std", "encoding", "getrandom", "pkcs1v15"] }
 p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
