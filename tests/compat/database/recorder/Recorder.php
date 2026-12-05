@@ -596,6 +596,14 @@ final class Recorder
                 $out[] = $value;
             }
         }
+        // A document of the metadata collection is the definition of the collection it names.
+        $id = $named['id'] ?? ($named['document'] ?? null);
+        if ($id instanceof Document) {
+            $id = $id->getId();
+        }
+        if ($out === [Database::METADATA] && \is_string($id) && $id !== '') {
+            $out = [$id];
+        }
         // A relationship names its related collection.
         foreach ($named as $value) {
             if ($value instanceof \Utopia\Database\Relationship) {
