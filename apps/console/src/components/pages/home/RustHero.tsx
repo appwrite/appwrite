@@ -27,9 +27,10 @@ const HEADLINE = 'The fastest backend on the planet\npowered by Rust'
 /**
  * `/home3` hero: the homepage hero for the launch of Appwrite on Rust, lit in
  * rust (`data-home-accent` turns the page's light, see styles.css). An arc
- * welds the word "Rust", throwing spatter, and the bead it leaves cools to
- * rusted metal; as the arc breaks at the end of the word, the hero lights up
- * and the benchmark against Supabase under the buttons starts its first run.
+ * welds the word "Rust" stroke by stroke, throwing spatter, and each stroke
+ * cools behind it to rusted metal; as the arc breaks at the end of the word,
+ * the hero lights up and the benchmark against Supabase under the buttons
+ * starts its first run.
  * Each run it finishes throws a few more sparks off Appwrite's meter.
  */
 export function RustHero() {

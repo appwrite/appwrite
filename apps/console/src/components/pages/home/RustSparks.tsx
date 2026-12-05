@@ -7,6 +7,12 @@ import {
   useRef,
   type RefObject,
 } from 'react'
+import {
+  createWeldOverlay,
+  WELD_COOLS,
+  type WeldOverlay,
+} from '@/components/pages/home/rust-weld-overlay'
+import { arcAt } from '@/lib/marketing/rust-weld'
 
 /** Sparks fall slower than in life, in CSS pixels per second squared, so a shower can be followed. */
 const GRAVITY = 1100
@@ -30,6 +36,9 @@ const HEAT_STEPS = 20
 const BEAD_COOLS = 0.92
 /** Points along the word from which the bead glows. */
 const BEAD_POINTS = 12
+/** Where the arc runs over the letters themselves: every how many points of its path the bead glows from, and for how many seconds after the arc has passed. */
+const BEAD_STRIDE = 12
+const BEAD_GLOWS = 1.1
 /** An arc catches on the second touch: seconds after the first at which it goes out, then lights for good. */
 const TOUCHES = [0.05, 0.13]
 /** Seconds the arc holds one brightness before it changes. */
@@ -184,6 +193,22 @@ function paintSmoke(tone: string): HTMLCanvasElement | null {
   return sprite
 }
 
+/** A soft round glow in one tone, to be drawn at any size. */
+function paintGlow(tone: string): HTMLCanvasElement | null {
+  const sprite = document.createElement('canvas')
+  sprite.width = 64
+  sprite.height = 64
+  const context = sprite.getContext('2d')
+  if (!context) return null
+  const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32)
+  gradient.addColorStop(0, `rgba(${tone}, 1)`)
+  gradient.addColorStop(0.45, `rgba(${tone}, 0.35)`)
+  gradient.addColorStop(1, `rgba(${tone}, 0)`)
+  context.fillStyle = gradient
+  context.fillRect(0, 0, 64, 64)
+  return sprite
+}
+
 /** Whether the arc is lit, this long after it first touched the word. */
 function isLit(age: number): boolean {
   return age < TOUCHES[0] || age >= TOUCHES[1]
@@ -203,15 +228,21 @@ function findWeld(word: HTMLElement | null): Animation | null {
 
 /**
  * The launch moment of the Rust hero: the word "Rust" (`originRef`) is
- * welded. An arc catches at its first letter and runs to its last: a point
- * of blue-white light that is never steady, the light it casts on the hero,
- * the smoke that rises off it, and the spatter it throws, which falls,
- * bounces off the panels it lands on (`data-spark-surface`) and leaves the
- * trail a long exposure would keep. The bead it leaves glows as it cools
- * (the colors of the bead itself are in styles.css). As the arc breaks, a
- * last crackle leaves the weld, the hero lights up, and `onIgnite` is
- * called. `spray` throws a few more sparks, for each run the benchmark
- * finishes.
+ * welded. An arc catches at its first letter and runs along the strokes of
+ * each letter in turn, lifting between them: a point of blue-white light
+ * that is never steady, the light it casts on the hero, the smoke that rises
+ * off it, and the spatter it throws, which falls, bounces off the panels it
+ * lands on (`data-spark-surface`) and leaves the trail a long exposure would
+ * keep. Where it has passed, the letters turn white, then cool through
+ * yellow, orange and red to rusted metal (rust-weld-overlay.ts paints them
+ * in a canvas over the word while it lasts), and the bead glows behind them.
+ * As the arc breaks, a last crackle leaves the weld, the hero lights up, and
+ * `onIgnite` is called. `spray` throws a few more sparks, for each run the
+ * benchmark finishes.
+ *
+ * Where the letters cannot be painted, or the script arrives once the weld
+ * is under way, CSS sweeps the weld across the word instead (`rust-weld` in
+ * styles.css) and the arc follows it.
  *
  * Only the arc itself flickers hard, and it is small; the light it casts is
  * wide, dim and steadier, so nothing on the page flashes over an area that
@@ -231,6 +262,7 @@ export const RustSparks = forwardRef<
   }
 >(function RustSparks({ originRef, onIgnite }, ref) {
   const trailsRef = useRef<HTMLCanvasElement>(null)
+  const lettersRef = useRef<HTMLCanvasElement>(null)
   const sparksRef = useRef<HTMLCanvasElement>(null)
   const flashRef = useRef<HTMLDivElement>(null)
   const sprayRef = useRef<RustSparksHandle['spray']>(() => {})
@@ -272,11 +304,21 @@ export const RustSparks = forwardRef<
     let heat: string[] = []
     let tone = DARK_ARC
     let smoke: HTMLCanvasElement | null = null
+    let beadGlow: HTMLCanvasElement | null = null
     let sparks: Spark[] = []
     let trails: Trail[] = []
     let puffs: Puff[] = []
     let surfaces: Surface[] = []
-    /** The weld, while the arc crosses the word and the bead behind it cools. */
+    /** The weld of the letters, painted over the word while the arc runs its strokes and the bead behind it cools. */
+    let letters: WeldOverlay | null = null
+    /** Seconds into the weld of the letters; below 0 while the arc catches. */
+    let clock = 0
+    /** Where the arc is on the word, from its top-left corner. */
+    let onWord = { x: 0, y: 0 }
+    /** The word, faded out under the letters while they are painted, and its fade. */
+    let weldedWord: HTMLElement | null = null
+    let wordFade: Animation | null = null
+    /** The weld CSS sweeps across the word where the letters are not painted, while it runs. */
     let weld: Animation | null = null
     /** Whether the arc has broken. */
     let broken = false
@@ -313,6 +355,8 @@ export const RustSparks = forwardRef<
       heat = ramp(dark ? DARK_HEAT : LIGHT_HEAT)
       tone = dark ? DARK_ARC : LIGHT_ARC
       smoke = paintSmoke(tone.smoke)
+      beadGlow = paintGlow(tone.bead)
+      letters?.retheme()
     }
 
     const measureSurfaces = () => {
@@ -549,12 +593,33 @@ export const RustSparks = forwardRef<
       // The arc catches as the weld reaches the word.
       if (along < 0) return
       arcAge += elapsed
-
       const wasLit = lit
       lit = isLit(arcAge)
-      if (!lit) return
-      if (!wasLit) {
-        // Each touch spits as it catches.
+      if (lit) burn(elapsed, !wasLit)
+    }
+
+    /** Moves the arc along the strokes of the letters to where it is this far into their weld, and throws what it gives off in one frame. */
+    const followLetters = (elapsed: number) => {
+      const word = locateWord()
+      if (!letters || !word || clock >= letters.plan.duration) {
+        breakArc()
+        return
+      }
+      reach = reachOf(word)
+      const at = arcAt(letters.plan, Math.max(clock, 0))
+      onWord = at
+      arcX = word.left + at.x
+      arcY = word.top + at.y
+      arcAge += elapsed
+      const wasLit = lit
+      // The arc catches on the second touch, then lifts only between strokes.
+      lit = clock < 0 ? isLit(arcAge) : at.burning
+      if (lit) burn(elapsed, !wasLit)
+    }
+
+    /** The arc burns where it is for one frame: it spits as it catches, throws spatter and gives off smoke. */
+    const burn = (elapsed: number, catches: boolean) => {
+      if (catches) {
         for (let index = 0; index < 9 * density; index++) spatter(arcX, arcY)
       }
       owed += SPATTER_RATE * density * elapsed * (0.4 + 1.2 * crackle)
@@ -630,6 +695,76 @@ export const RustSparks = forwardRef<
         gradient.addColorStop(1, `rgba(${tone.bead}, 0)`)
         trailContext.fillStyle = gradient
         trailContext.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+      }
+    }
+
+    /** The bead glows behind the letters as it cools: brightest where the arc has just been. */
+    const drawLetterBead = () => {
+      const word = locateWord()
+      if (!word || !letters || !beadGlow) return
+      const radius = word.height * 0.42
+      const strength = dark ? 0.09 : 0.045
+      for (const { points, times } of letters.plan.passes) {
+        if (times[0] > clock) break
+        for (let index = 0; index < times.length; index += BEAD_STRIDE) {
+          const since = clock - times[index]
+          if (since < 0) break
+          if (since > BEAD_GLOWS) continue
+          trailContext.globalAlpha = (1 - since / BEAD_GLOWS) ** 2 * strength
+          trailContext.drawImage(
+            beadGlow,
+            word.left + points[index * 2] - radius,
+            word.top + points[index * 2 + 1] - radius,
+            radius * 2,
+            radius * 2,
+          )
+        }
+      }
+    }
+
+    /** Paints the letters as they are now, until the last of the bead has cooled. */
+    const paintLetters = () => {
+      if (!letters) return
+      if (clock >= letters.plan.duration + WELD_COOLS) {
+        finishLetters()
+        return
+      }
+      letters.paint(clock, onWord, arcLight)
+    }
+
+    /**
+     * The weld of the letters is over: the word comes back, in the rusted
+     * metal CSS paints it once its sweep is cancelled and the canvas ended
+     * on, as the canvas fades out. The two place a glyph a fraction of a
+     * pixel apart on some screens: they cross-fade rather than trade places.
+     */
+    const finishLetters = (fade = true) => {
+      const done = letters
+      if (!done) return
+      letters = null
+      const word = weldedWord
+      const hidden = wordFade
+      weldedWord = null
+      wordFade = null
+      word?.style.removeProperty('--rust-welded')
+      const canvas = lettersRef.current
+      if (!fade || !canvas || !word) {
+        hidden?.cancel()
+        done.clear()
+        return
+      }
+      const timing: KeyframeAnimationOptions = {
+        duration: 400,
+        easing: 'ease-out',
+        fill: 'forwards',
+      }
+      const showing = word.animate([{ opacity: 0 }, { opacity: 1 }], timing)
+      hidden?.cancel()
+      const fading = canvas.animate([{ opacity: 1 }, { opacity: 0 }], timing)
+      fading.onfinish = () => {
+        done.clear()
+        fading.cancel()
+        showing.cancel()
       }
     }
 
@@ -770,12 +905,24 @@ export const RustSparks = forwardRef<
       lastFrameAt = now
 
       const front = weld ? readWeld() : Number.NaN
-      const welding = weld !== null && !broken
+      const welding = (weld !== null || letters !== null) && !broken
       if (welding || pop > 0) flicker(elapsed)
-      if (welding) followArc(elapsed, front)
-      // The weld is over once the bead has cooled.
+      if (letters) {
+        clock += elapsed
+        if (!letters.update()) {
+          // The word can no longer be painted over: CSS shows it welded.
+          finishLetters(false)
+          breakArc()
+        } else if (!broken) {
+          followLetters(elapsed)
+        }
+      } else if (welding) {
+        followArc(elapsed, front)
+      }
+      // The sweep is over once the bead has cooled.
       if (Number.isNaN(front)) weld = null
-      if (weld && !broken) {
+      const burning = (weld !== null || letters !== null) && !broken
+      if (burning) {
         arcLight = lit ? 0.62 + 0.6 * crackle : 0
       } else {
         // The flash the arc breaks with dies away.
@@ -783,8 +930,7 @@ export const RustSparks = forwardRef<
         if (pop < 0.02) pop = 0
         arcLight = pop * (1.2 + 0.5 * crackle)
       }
-      const casting =
-        weld && !broken ? (lit ? 0.85 + 0.15 * crackle : 0) : pop * 1.4
+      const casting = burning ? (lit ? 0.85 + 0.15 * crackle : 0) : pop * 1.4
       castLight += (casting - castLight) * (1 - Math.exp(-elapsed * 16))
       if (castLight < 0.01 && casting === 0) castLight = 0
 
@@ -797,7 +943,8 @@ export const RustSparks = forwardRef<
         context.lineJoin = 'round'
       }
       if (castLight > 0) drawCast()
-      if (weld) drawBead(front)
+      if (letters) drawLetterBead()
+      else if (weld) drawBead(front)
       drawSmoke(elapsed)
 
       const trailColor = heat[Math.round(HEAT_STEPS * 0.55)]
@@ -941,11 +1088,13 @@ export const RustSparks = forwardRef<
       }
 
       if (arcLight > 0) drawArc()
+      paintLetters()
 
       trailContext.globalAlpha = 1
       sparkContext.globalAlpha = 1
       if (
         weld ||
+        letters ||
         castLight > 0 ||
         sparks.length > 0 ||
         trails.length > 0 ||
@@ -990,6 +1139,10 @@ export const RustSparks = forwardRef<
       trails = []
       puffs = []
       pop = 0
+      if (letters) {
+        finishLetters(false)
+        breakArc()
+      }
       schedule()
     }
 
@@ -1005,24 +1158,56 @@ export const RustSparks = forwardRef<
     reducedMotion.addEventListener('change', onMotionChange)
 
     // The weld starts once the headline is in its final typeface. Its CSS
-    // animation waits out a delay sized for a page that is slow to hydrate:
-    // skip what is left of it.
+    // sweep waits out a delay sized for a page that is slow to hydrate: while
+    // it waits, the arc takes over and runs over the letters themselves.
+    // Where they cannot be painted, it skips what is left of the delay and
+    // follows the sweep; once the sweep is under way, it follows it from there.
     let cancelled = false
-    void Promise.resolve(document.fonts?.ready).then(() => {
+    void Promise.resolve(document.fonts?.ready).then(async () => {
       if (cancelled) return
-      weld = reducedMotion.matches ? null : findWeld(originRef.current)
-      if (!weld) {
+      const word = originRef.current
+      const sweep = reducedMotion.matches ? null : findWeld(word)
+      if (!word || !sweep) {
         breakArc()
         return
       }
-      const delay = Number(weld.effect?.getComputedTiming().delay ?? 0)
-      if (Number(weld.currentTime ?? 0) < delay) weld.currentTime = delay
+      const delay = Number(sweep.effect?.getComputedTiming().delay ?? 0)
+      const waiting = () =>
+        sweep.playState !== 'finished' && Number(sweep.currentTime ?? 0) < delay
+      const canvas = lettersRef.current
+      if (canvas && waiting()) {
+        const overlay = await createWeldOverlay(
+          word,
+          canvas,
+          sparkCanvas,
+        ).catch(() => null)
+        if (cancelled) return
+        if (overlay && waiting() && !reducedMotion.matches) {
+          // The word keeps the color it has while the sweep waits, and fades
+          // out over the canvas, painted the same.
+          word.style.setProperty('--rust-welded', '-12%')
+          sweep.cancel()
+          letters = overlay
+          weldedWord = word
+          clock = -TOUCHES[1]
+          overlay.paint(clock, onWord, 0)
+          wordFade = word.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: 160,
+            fill: 'forwards',
+          })
+          schedule()
+          return
+        }
+      }
+      weld = sweep
+      if (waiting()) sweep.currentTime = delay
       schedule()
     })
 
     return () => {
       cancelled = true
       disposed = true
+      finishLetters(false)
       cancelAnimationFrame(frame)
       resizeObserver.disconnect()
       themeObserver.disconnect()
@@ -1039,6 +1224,12 @@ export const RustSparks = forwardRef<
         <div ref={flashRef} className="rust-hero-flash" />
         <canvas ref={trailsRef} className="absolute inset-0 h-full w-full" />
       </div>
+      {/* The letters while they are welded, laid over the word (rust-weld-overlay.ts). */}
+      <canvas
+        ref={lettersRef}
+        className="pointer-events-none absolute left-0 top-0 z-[1]"
+        aria-hidden
+      />
       <canvas
         ref={sparksRef}
         className="pointer-events-none absolute inset-x-0 top-0 z-[2] h-[min(100%,62rem)] w-full"
