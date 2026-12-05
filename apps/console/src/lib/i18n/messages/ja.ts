@@ -304,7 +304,7 @@ export const jaCatalog: EnCatalog = {
       seoDescription:
         'Appwrite は、認証、データベース、ストレージ、Functions、メッセージング、サイトを備えたオープンソースの開発者向けプラットフォームです。エージェントと開発者のためのオープンソースクラウド。', // pragma: allowlist secret
       announcementNew: 'Init 5',
-      announcementText: 'Appwrite Reviews の登場',
+      announcementText: 'TablesDB で JOIN と集計',
       heroTitleLineOne: 'エージェント＆開発者のための',
       heroTitleLineTwo: 'オープンソースクラウド',
       heroDescriptionLineOne:
