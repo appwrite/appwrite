@@ -1,0 +1,34 @@
+<svg width="482" height="340" viewBox="0 0 482 340" fill="none" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="netoMemorialGrad" x1="241" y1="26" x2="241" y2="381" gradientUnits="userSpaceOnUse">
+<stop stop-color="#19191C"/>
+<stop offset="0.17" stop-color="#2F1820"/>
+<stop offset="0.34" stop-color="#531A2C"/>
+<stop offset="0.51" stop-color="#9F1D42"/>
+<stop offset="0.68" stop-color="#FD366E"/>
+<stop offset="0.85" stop-color="#FEAFC5"/>
+<stop offset="1" stop-color="#EDEDF0"/>
+</linearGradient>
+<g id="netoMemorialBack">
+<path d="M104 296V268H164V296Z"/>
+<path d="M100 268V262H168V268Z"/>
+<path d="M318 296V268H378V296Z"/>
+<path d="M314 268V262H382V268Z"/>
+</g>
+<g id="netoMemorial">
+<path d="M164 290H318V296H164Z"/>
+<path d="M172 284H310V290H172Z"/>
+<path d="M180 278H302V284H180Z"/>
+<path d="M186 278C208 250 220 222 221 196L228 110L231 106L241 62L251 106L254 110L261 196C262 222 274 250 296 278Z"/>
+<path d="M96 296H386V310H96Z"/>
+</g>
+</defs>
+<use href="#netoMemorialBack" fill="#19191C"/>
+<use href="#netoMemorialBack" fill="url(#netoMemorialGrad)"/>
+<use href="#netoMemorialBack" stroke="#FD366E" stroke-width="1.36239"/>
+<use href="#netoMemorial" fill="#19191C"/>
+<use href="#netoMemorial" fill="url(#netoMemorialGrad)"/>
+<use href="#netoMemorial" stroke="#FD366E" stroke-width="1.36239"/>
+<g fill="#19191C" stroke="#FD366E" stroke-width="1.36239"><path d="M233 278V252L241 244L249 252V278Z"/></g>
+<g stroke="#FD366E" stroke-width="1.36239" stroke-linecap="round" fill="none"><path d="M241 62L236 106L233 196C231 226 227 252 221 278"/><path d="M241 62L246 106L249 196C251 226 255 252 261 278"/><path d="M228 110H254"/><path d="M221 196H261"/><path d="M112 268V296"/><path d="M370 268V296"/><path d="M123 268V296"/><path d="M359 268V296"/><path d="M134 268V296"/><path d="M348 268V296"/><path d="M145 268V296"/><path d="M337 268V296"/><path d="M156 268V296"/><path d="M326 268V296"/></g>
+</svg>
