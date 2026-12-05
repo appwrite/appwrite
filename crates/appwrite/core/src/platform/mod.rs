@@ -436,6 +436,11 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// Headers the edition appends to CE's CORS allow and expose lists (`app/config/cors.php`).
+    fn cors(&self) -> crate::network::CorsAdditions {
+        crate::network::CorsAdditions::default()
+    }
+
     /// The label of a role CE does not have (`roles.php`'s `label`), for the scope error.
     fn role_label(&self, _role: &str) -> Option<&'static str> {
         None

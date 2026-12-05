@@ -749,3 +749,44 @@ async fn forced_https_believes_a_trusted_proxy_s_forwarded_port_and_host() {
 
     remove_files("forced");
 }
+
+/// Headers it adds to CE's CORS lists.
+struct Cors;
+
+impl Hooks for Cors {
+    fn cors(&self) -> appwrite_core::network::CorsAdditions {
+        appwrite_core::network::CorsAdditions { allowed: &["X-Edition", "Authorization"], exposed: &["Date"] }
+    }
+}
+
+/// `OPTIONS /v1/users`: the preflight's headers.
+async fn preflight(platform: &Platform) -> HashMap<String, String> {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = vec![("host", "localhost"), ("origin", "http://localhost")];
+    let request = utopia_http::Request::new("OPTIONS", "/v1/users", headers, Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    response.headers().iter().map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or_default().to_owned())).collect()
+}
+
+/// An edition's CORS additions follow CE's lists on a response and on the preflight
+/// (an edition's `app/config/cors.php`), and CE's lists stay as they are without them.
+#[utopia_async::test]
+async fn an_edition_s_cors_headers_reach_responses_and_preflights() {
+    let pools = pools("cors").await;
+    let ce = platform(&pools, Arc::new(Roles)).await;
+    let edition = platform(&pools, Arc::new(Cors)).await;
+    let allowed = appwrite_core::network::CORS_ALLOW_HEADERS;
+    let exposed = appwrite_core::network::CORS_EXPOSE_HEADERS;
+
+    for headers in [call(&ce, &[]).await.3, preflight(&ce).await] {
+        assert_eq!(headers["access-control-allow-headers"], allowed);
+        assert_eq!(headers["access-control-expose-headers"], exposed);
+    }
+    for headers in [call(&edition, &[]).await.3, preflight(&edition).await] {
+        assert_eq!(headers["access-control-allow-headers"], format!("{allowed}, X-Edition, Authorization"));
+        assert_eq!(headers["access-control-expose-headers"], format!("{exposed}, Date"));
+    }
+
+    remove_files("cors");
+}

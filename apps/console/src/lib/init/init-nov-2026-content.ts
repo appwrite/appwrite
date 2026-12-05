@@ -357,9 +357,9 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
       {
         id: 'init5-day6-announce',
         typeLabel: 'Blog',
-        title: "What's next for TablesDB",
-        href: '/init',
-        actionLabel: 'Coming soon',
+        title: 'Announcing joins and aggregations in TablesDB',
+        href: '/blog/post/announcing-tablesdb-joins-and-aggregations',
+        actionLabel: 'Read article',
       },
       {
         id: 'init5-day6-docs',
