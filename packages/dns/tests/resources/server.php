@@ -45,6 +45,10 @@ $records = [
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_MX, ttl: 30, rdata: '10 mail.appwrite.io'),
     // Single CAA
     new Record(name: 'dev.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
+    // CAA inheritance tree for the DNS validator
+    new Record(name: 'certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "certainly.com"'),
+    new Record(name: 'certainly-full.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '128 issuewild "certainly.com;account=123456;validationmethods=dns-01"'),
+    new Record(name: 'letsencrypt.certainly.caa.appwrite.io', type: Record::TYPE_CAA, ttl: 30, rdata: '0 issue "letsencrypt.org"'),
     // Subdomain NS delegation
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns1.test.io'),
     new Record(name: 'delegated.appwrite.io', type: Record::TYPE_NS, ttl: 30, rdata: 'ns2.test.io'),
