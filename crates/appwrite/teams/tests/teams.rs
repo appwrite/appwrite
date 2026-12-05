@@ -1,0 +1,169 @@
+//! `GET /v1/teams`, `GET /v1/teams/:teamId` and `GET /v1/teams/:teamId/prefs`
+//! as their callers see them. Each test names the PHP it mirrors, under
+//! `src/Appwrite/Platform/Modules/Teams/Http/`.
+
+mod support;
+
+use serde_json::json;
+use support::{ADA, DEE, bearer, get, key, query, remove_databases, serving};
+
+/// `Teams/XList.php:38`, `Teams/Get.php:31`, `Preferences/Get.php:33`: each
+/// route needs `teams.read`, which a guest does not hold.
+#[utopia_async::test]
+async fn a_guest_and_a_key_without_the_scope_are_refused() {
+    let platform = serving("scope", "{}").await;
+    let users_only = key(&["users.read"]);
+    for target in ["/v1/teams", "/v1/teams/team1", "/v1/teams/team1/prefs"] {
+        let guest = get(&platform, target, &[]).await;
+        assert_eq!(guest.refusal(), (401, "general_unauthorized_scope"), "{target}");
+        assert_eq!(guest.body["message"], "User (role: guests) missing scopes ([\"teams.read\"])");
+        let answer = get(&platform, target, &[("x-appwrite-key", &users_only)]).await;
+        assert_eq!(answer.refusal(), (401, "general_unauthorized_scope"), "{target}");
+    }
+    remove_databases("scope");
+}
+
+/// `Teams/XList.php:91-104`: a session lists the teams it may read, a key
+/// all of them, both with the `total` the filters count.
+#[utopia_async::test]
+async fn the_list_holds_the_teams_the_caller_may_read() {
+    let platform = serving("list", "{}").await;
+
+    let ada = get(&platform, "/v1/teams", &[ADA]).await;
+    assert_eq!(ada.status, 200, "{}", ada.body);
+    assert_eq!(ada.keys(), ["total", "teams"]);
+    assert_eq!(ada.body["total"], 1);
+    let crew = &ada.body["teams"][0];
+    let keys: Vec<&str> = crew.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs"]);
+    assert_eq!((&crew["$id"], &crew["name"], &crew["total"]), (&json!("team1"), &json!("Crew"), &json!(4)));
+    assert_eq!(crew["prefs"], json!({"theme": "dark"}));
+
+    let dee = get(&platform, "/v1/teams", &[DEE]).await;
+    assert_eq!(dee.body["total"], 1);
+    assert_eq!(dee.body["teams"][0]["$id"], "team2");
+    // `Team::filter()`: empty prefs are an object.
+    assert_eq!(dee.body["teams"][0]["prefs"], json!({}));
+
+    let read = key(&["teams.read"]);
+    let all = get(&platform, "/v1/teams", &[("x-appwrite-key", &read)]).await;
+    assert_eq!(all.status, 200, "{}", all.body);
+    assert_eq!(all.body["total"], 2);
+    let ids: Vec<&Json> = all.body["teams"].as_array().unwrap().iter().map(|team| &team["$id"]).collect();
+    assert_eq!(ids, [&json!("team1"), &json!("team2")]);
+
+    // A JWT is the session it was issued for (`auth: JWT`).
+    let jwt = bearer("u1", "s1");
+    let by_jwt = get(&platform, "/v1/teams", &[("x-appwrite-jwt", &jwt)]).await;
+    assert_eq!((by_jwt.status, &by_jwt.body["total"]), (200, &json!(1)), "{}", by_jwt.body);
+    remove_databases("list");
+}
+
+type Json = serde_json::Value;
+
+/// `Teams/XList.php:52-54` and `:62-98`: the queries, the cursor, `total=false`
+/// and their errors.
+#[utopia_async::test]
+async fn the_list_takes_queries_a_cursor_and_total() {
+    let platform = serving("queries", "{}").await;
+    let read = key(&["teams.read"]);
+    let with_key = [("x-appwrite-key", read.as_str())];
+
+    let limited =
+        get(&platform, &format!("/v1/teams?{}", query(r#"{"method":"limit","values":[1]}"#)), &with_key).await;
+    assert_eq!(limited.status, 200, "{}", limited.body);
+    assert_eq!((&limited.body["total"], limited.body["teams"].as_array().unwrap().len()), (&json!(2), 1));
+
+    let named = get(
+        &platform,
+        &format!("/v1/teams?{}", query(r#"{"method":"equal","attribute":"name","values":["Other"]}"#)),
+        &with_key,
+    )
+    .await;
+    assert_eq!((&named.body["total"], &named.body["teams"][0]["$id"]), (&json!(1), &json!("team2")));
+
+    let ordered =
+        get(&platform, &format!("/v1/teams?{}", query(r#"{"method":"orderDesc","attribute":"total"}"#)), &with_key)
+            .await;
+    assert_eq!(ordered.body["teams"][0]["$id"], "team1");
+
+    let after =
+        get(&platform, &format!("/v1/teams?{}", query(r#"{"method":"cursorAfter","values":["team1"]}"#)), &with_key)
+            .await;
+    assert_eq!(after.status, 200, "{}", after.body);
+    // `total` counts the filters alone: the cursor does not narrow it.
+    assert_eq!((&after.body["total"], after.body["teams"].as_array().unwrap().len()), (&json!(2), 1));
+    assert_eq!(after.body["teams"][0]["$id"], "team2");
+
+    // `Teams/XList.php:82-86`: a cursor the caller cannot read is not found.
+    for (headers, id) in [(&with_key[..], "missing"), (&[ADA][..], "team2")] {
+        let target = format!("/v1/teams?{}", query(&format!(r#"{{"method":"cursorAfter","values":["{id}"]}}"#)));
+        let answer = get(&platform, &target, headers).await;
+        assert_eq!(answer.refusal(), (400, "general_cursor_not_found"), "{id}");
+        assert_eq!(answer.body["message"], format!("Team '{id}' for the 'cursor' value not found."));
+    }
+
+    // `Queries\Teams`: an attribute it does not allow, and a method no list takes.
+    let unknown = get(
+        &platform,
+        &format!("/v1/teams?{}", query(r#"{"method":"equal","attribute":"prefs","values":["x"]}"#)),
+        &with_key,
+    )
+    .await;
+    assert_eq!(unknown.refusal(), (400, "general_argument_invalid"));
+    assert_eq!(unknown.body["message"], "Invalid `queries` param: Invalid query: Attribute not found in schema: prefs");
+    let select =
+        get(&platform, &format!("/v1/teams?{}", query(r#"{"method":"select","values":["name"]}"#)), &with_key).await;
+    assert_eq!(select.refusal(), (400, "general_argument_invalid"));
+
+    let untotalled = get(&platform, "/v1/teams?total=false", &with_key).await;
+    assert_eq!((&untotalled.body["total"], untotalled.body["teams"].as_array().unwrap().len()), (&json!(0), 2));
+    let invalid = get(&platform, "/v1/teams?total=maybe", &with_key).await;
+    assert_eq!(invalid.refusal(), (400, "general_argument_invalid"));
+    assert_eq!(invalid.body["message"], "Invalid `total` param: Value must be a valid boolean");
+
+    let long = "x".repeat(257);
+    let search = get(&platform, &format!("/v1/teams?search={long}"), &with_key).await;
+    assert_eq!(search.refusal(), (400, "general_argument_invalid"));
+    assert_eq!(
+        search.body["message"],
+        "Invalid `search` param: Value must be a valid string and at least 1 chars and no longer than 256 chars"
+    );
+    remove_databases("queries");
+}
+
+/// `Teams/Get.php:45-59` and `Preferences/Get.php:47-69`: a team the caller
+/// cannot read is not found, and its prefs are the team's.
+#[utopia_async::test]
+async fn a_team_and_its_prefs() {
+    let platform = serving("get", "{}").await;
+
+    let team = get(&platform, "/v1/teams/team1", &[ADA]).await;
+    assert_eq!(team.status, 200, "{}", team.body);
+    assert_eq!(team.keys(), ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs"]);
+    assert_eq!(
+        (&team.body["$id"], &team.body["name"], &team.body["total"]),
+        (&json!("team1"), &json!("Crew"), &json!(4))
+    );
+    let prefs = get(&platform, "/v1/teams/team1/prefs", &[ADA]).await;
+    assert_eq!((prefs.status, &prefs.body), (200, &json!({"theme": "dark"})));
+
+    for target in ["/v1/teams/team2", "/v1/teams/team2/prefs", "/v1/teams/missing", "/v1/teams/missing/prefs"] {
+        let answer = get(&platform, target, &[ADA]).await;
+        assert_eq!(answer.refusal(), (404, "team_not_found"), "{target}");
+        assert_eq!(answer.body["message"], "Team with the requested ID could not be found.");
+    }
+
+    let read = key(&["teams.read"]);
+    let other = get(&platform, "/v1/teams/team2/prefs", &[("x-appwrite-key", &read)]).await;
+    assert_eq!((other.status, &other.body), (200, &json!({})));
+
+    // `UID`: at most 36 characters, of a-z, A-Z, 0-9, period, hyphen and underscore.
+    let long = "a".repeat(37);
+    for target in [format!("/v1/teams/{long}"), format!("/v1/teams/{long}/prefs"), "/v1/teams/_x".to_owned()] {
+        let answer = get(&platform, &target, &[ADA]).await;
+        assert_eq!(answer.refusal(), (400, "general_argument_invalid"), "{target}");
+        assert!(answer.body["message"].as_str().unwrap().starts_with("Invalid `teamId` param: "), "{}", answer.body);
+    }
+    remove_databases("get");
+}

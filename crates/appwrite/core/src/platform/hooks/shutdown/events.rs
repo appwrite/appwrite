@@ -12,19 +12,8 @@ use utopia_database::{PermissionType, Query};
 use super::{Job, raw};
 use crate::database::Databases;
 use crate::database::documents::Attributes;
+use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
-
-/// The membership payload fields the project's membership privacy policy
-/// governs: the field, the `auths` setting that makes it visible and that
-/// setting's default for older projects (as the read endpoints apply it).
-const MEMBERSHIP_PRIVACY: [(&str, &str, bool); 6] = [
-    ("userName", "membershipsUserName", true),
-    ("userEmail", "membershipsUserEmail", true),
-    ("userPhone", "membershipsUserPhone", true),
-    ("userId", "membershipsUserId", true),
-    ("mfa", "membershipsMfa", true),
-    ("userAccessedAt", "membershipsUserAccessedAt", false),
-];
 
 impl Job {
     pub(super) async fn realtime(&self, events: &[String], user_id: Option<&str>, payload: &RawValue) {
