@@ -1049,17 +1049,20 @@ jobs:
         engine: [postgres, postgres-shared, mariadb, mysql, mongo, pool]
         part: [1, 2, 3]
         parts: [3]
-        # The other shards, split so that each part runs in about 5 minutes.
+        # The other shards, split so that no part runs much over six minutes of cases (the Mirror's
+        # writes go to two servers, so its few files take the longest).
         include:
           - { engine: unit, part: 1, parts: 1 }
           - { engine: redis, part: 1, parts: 1 }
-          - { engine: embedded, part: 1, parts: 2 }
-          - { engine: embedded, part: 2, parts: 2 }
-          - { engine: mirror, part: 1, parts: 5 }
-          - { engine: mirror, part: 2, parts: 5 }
-          - { engine: mirror, part: 3, parts: 5 }
-          - { engine: mirror, part: 4, parts: 5 }
-          - { engine: mirror, part: 5, parts: 5 }
+          - { engine: embedded, part: 1, parts: 3 }
+          - { engine: embedded, part: 2, parts: 3 }
+          - { engine: embedded, part: 3, parts: 3 }
+          - { engine: mirror, part: 1, parts: 6 }
+          - { engine: mirror, part: 2, parts: 6 }
+          - { engine: mirror, part: 3, parts: 6 }
+          - { engine: mirror, part: 4, parts: 6 }
+          - { engine: mirror, part: 5, parts: 6 }
+          - { engine: mirror, part: 6, parts: 6 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
