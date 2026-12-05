@@ -10,6 +10,7 @@ mod counter_range;
 mod delete_race;
 mod engine;
 mod ids;
+mod independent;
 mod integer_rounding;
 mod numeric;
 mod relationship_queries;

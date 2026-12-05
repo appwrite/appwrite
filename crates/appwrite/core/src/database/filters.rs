@@ -326,6 +326,10 @@ impl Filter for Sub {
         true
     }
 
+    fn independent(&self) -> bool {
+        !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
+    }
+
     async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
