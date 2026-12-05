@@ -34,6 +34,14 @@ impl Api {
         }
     }
 
+    /// `getContext()`: `document` or `row`.
+    pub fn resource(self) -> &'static str {
+        match self {
+            Api::Collections => "document",
+            Api::Tables => "row",
+        }
+    }
+
     /// The path param naming the collection (`getGroupId()`).
     pub fn group_param(self) -> &'static str {
         match self {
