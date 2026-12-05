@@ -1,6 +1,6 @@
 //! Running cases and fuzz inputs against both drivers and comparing them.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -36,8 +36,8 @@ impl Report {
     }
 }
 
-/// One of `count` CI jobs that split a run's case files between them: the
-/// `index`th (from 1) takes every `count`th file in sorted order.
+/// One of `count` CI jobs that split a run's case files between them by
+/// weight (see [`Part::select`]).
 #[derive(Clone, Copy)]
 pub struct Part {
     pub index: usize,
@@ -54,6 +54,25 @@ impl Part {
             return Err(invalid());
         }
         Ok(Self { index, count })
+    }
+
+    /// The files of `files` (sorted) this part runs. Heaviest first, each
+    /// goes to the part with the least weight so far; a file weighs its
+    /// seconds in `weights`, or 1 when not listed.
+    pub fn select<'a>(&self, files: &[&'a str], weights: &BTreeMap<String, u64>) -> HashSet<&'a str> {
+        let weight = |file: &str| weights.get(file).copied().unwrap_or(1);
+        let mut ordered = files.to_vec();
+        ordered.sort_by_key(|file| std::cmp::Reverse(weight(file)));
+        let mut loads = vec![0; self.count];
+        let mut selected = HashSet::new();
+        for file in ordered {
+            let lightest = (0..self.count).min_by_key(|&i| loads[i]).unwrap_or(0);
+            loads[lightest] += weight(file);
+            if lightest == self.index - 1 {
+                selected.insert(file);
+            }
+        }
+        selected
     }
 }
 
@@ -324,16 +343,17 @@ impl Engine {
         {
             return Err(format!("{lib}: no shard `{shard}` (spec.json `shards`)"));
         }
+        let names: Vec<String> =
+            paths.iter().map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+        let files: Vec<&str> =
+            names.iter().map(String::as_str).filter(|n| shard.is_none_or(|s| spec.shard_of(n) == Some(s))).collect();
+        let selected = match part {
+            Some(p) => p.select(&files, &spec.weights),
+            None => files.iter().copied().collect(),
+        };
         let mut report = Report::default();
-        let mut position = 0;
-        for path in &paths {
-            let file_name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            if shard.is_some_and(|s| spec.shard_of(&file_name) != Some(s)) {
-                continue;
-            }
-            let selected = part.is_none_or(|p| position % p.count == p.index - 1);
-            position += 1;
-            if !selected {
+        for (path, file_name) in paths.iter().zip(&names) {
+            if !selected.contains(file_name.as_str()) {
                 continue;
             }
             let file = &cases::load_file(path)?;
@@ -1167,5 +1187,21 @@ mod tests {
             &spec,
             &case(vec![step(json!(true)), step(json!({ "$error": { "message": "other" } }))])
         ));
+    }
+
+    #[test]
+    fn parts_split_files_by_weight_and_round_robin_without_weights() {
+        let files = ["a", "b", "c", "d", "e"];
+        let parts = |weights: &BTreeMap<String, u64>| -> Vec<Vec<&str>> {
+            (1..=2)
+                .map(|index| {
+                    let selected = Part { index, count: 2 }.select(&files, weights);
+                    files.iter().copied().filter(|f| selected.contains(f)).collect()
+                })
+                .collect()
+        };
+        assert_eq!(parts(&BTreeMap::new()), [vec!["a", "c", "e"], vec!["b", "d"]]);
+        let weights = BTreeMap::from([("a".to_owned(), 30), ("c".to_owned(), 20), ("e".to_owned(), 10)]);
+        assert_eq!(parts(&weights), [vec!["a", "b"], vec!["c", "d", "e"]]);
     }
 }
