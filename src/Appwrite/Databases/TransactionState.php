@@ -663,6 +663,47 @@ class TransactionState
     }
 
     /**
+     * @param array<string> $documentIds
+     * @param array<Document> $pending
+     * @return array<string, string>
+     */
+    public function getStoredVersions(Document $database, Document $transaction, string $collectionId, array $documentIds, array $pending = []): array
+    {
+        $operations = \array_filter(
+            [...$this->getLogs($transaction), ...$pending],
+            static fn (Document|array $operation): bool => !\in_array($operation['action'], ['increment', 'decrement'], true),
+        );
+        $state = $this->replay($operations);
+        $untouched = \array_values(\array_unique(\array_filter(
+            $documentIds,
+            static fn (string $documentId): bool => !isset($state[$collectionId][$documentId]),
+        )));
+        if ($untouched === []) {
+            return [];
+        }
+
+        $dbForDatabases = $this->dbForDatabases($database);
+        $versions = [];
+
+        foreach (\array_chunk($untouched, \max(1, $dbForDatabases->getMaxQueryValues())) as $chunk) {
+            $stored = $this->authorization->skip(fn (): array => $dbForDatabases->find($collectionId, [
+                Query::equal(Document::ID, $chunk),
+                Query::select([Document::ID, Document::UPDATED_AT]),
+                Query::limit(\count($chunk)),
+            ]));
+
+            foreach ($stored as $document) {
+                $updatedAt = $document->getUpdatedAt();
+                if ($updatedAt !== null) {
+                    $versions[$document->getId()] = $updatedAt;
+                }
+            }
+        }
+
+        return $versions;
+    }
+
+    /**
      * Get the current state of a transaction by replaying its operations
      *
      * @param string $transactionId Transaction ID
@@ -721,6 +762,29 @@ class TransactionState
         $fallback = $key === 'attribute' ? 'column' : 'attribute';
 
         return (string) ($data[$key] ?? $data[$fallback] ?? '');
+    }
+
+    /**
+     * @param array<mixed> $documents
+     * @return array<string>
+     */
+    public static function idsOf(array $documents): array
+    {
+        $ids = [];
+
+        foreach ($documents as $document) {
+            $id = match (true) {
+                $document instanceof Document => $document->getAttribute(Document::ID),
+                \is_array($document) => $document[Document::ID] ?? null,
+                default => null,
+            };
+
+            if (\is_string($id) && $id !== '') {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 
     /**
