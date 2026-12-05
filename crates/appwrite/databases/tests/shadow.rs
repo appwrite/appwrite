@@ -12,7 +12,11 @@ use support::{
     ADA, Commands, CountingCache, effects, fake_redis, get, key, platform, pools, remove_databases, rows, seed, settle,
 };
 
-const READS: [&str; 4] = [
+const READS: [&str; 8] = [
+    "/v1/databases/legacy/collections/books/documents",
+    "/v1/databases/legacy/collections/notes/documents",
+    "/v1/databases/legacy/collections/books/documents?queries[]=%7B%22method%22%3A%22cursorAfter%22%2C%22values%22%3A%5B%22b1%22%5D%7D",
+    "/v1/tablesdb/tables/tables/people/rows",
     "/v1/databases/legacy/collections/books/documents/b1",
     "/v1/databases/legacy/collections/notes/documents/n1",
     "/v1/databases/legacy/collections/linked/documents/l1",

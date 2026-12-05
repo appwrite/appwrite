@@ -217,6 +217,7 @@ dependencies = [
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-query",
  "utopia-validators",
 ]
 
@@ -5121,9 +5122,11 @@ dependencies = [
  "bytes",
  "crc32fast",
  "flate2",
+ "foldhash",
  "getrandom 0.3.4",
  "hex",
  "indexmap",
+ "lru 0.19.2",
  "postcard",
  "redis",
  "rustix",

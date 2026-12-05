@@ -5,6 +5,11 @@
 //! (`Get.php:93-98`), the queries (`Get.php:100-104`, then `getDocument()`'s own validation,
 //! `Get.php:126-128`) and last the document (`Get.php:131-133`).
 //!
+//! `listDocuments` and `listRows` likewise (`XList.php`): scope, params (`XList.php:78-84`),
+//! database (`:101-104`), collection (`:106-109`), query parsing (`:111-115`), the cursor
+//! (`:131-166`), then the read, whose refusals `:239-254` map; an `Authorization` exception
+//! there is `general.php:1457`'s `user_unauthorized`.
+//!
 //! The validators' and queries' descriptions come from the Utopia libraries, which PHP runs as
 //! this same Rust code (the `utopia` extension): the tests pin them so a change is seen.
 
@@ -238,4 +243,148 @@ async fn refusals_answer_as_php_does_in_php_s_order() {
         assert_eq!(answer.error(), (*status, *kind, i64::from(*status), message.as_str()), "{target}: {}", answer.raw);
     }
     remove_databases("errors");
+}
+
+const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
+
+#[utopia_async::test]
+async fn list_refusals_answer_as_php_does_in_php_s_order() {
+    let stack = stack("list-errors").await;
+    let reader = key(&["documents.read"]);
+    let keyed = [("x-appwrite-key", reader.as_str())];
+    let unscoped = key(&["users.read"]);
+    let scope = [("x-appwrite-key", unscoped.as_str())];
+    let q = |json: &str| format!("queries[]={}", query(json));
+    let bad = q(r#"{"method":"nope"}"#);
+    let not_found = |kind: &str, id: &str| format!("{kind} with the requested ID '{id}' could not be found.");
+    let invalid = |message: &str| (400, "general_query_invalid", message.to_owned());
+
+    type Case<'a> = (String, &'a [(&'a str, &'a str)], (u16, &'a str, String));
+    let cases: Vec<Case> = vec![
+        (
+            "/v1/databases/_bad/collections/books/documents?total=x".into(),
+            &scope,
+            (
+                401,
+                "general_unauthorized_scope",
+                "app.p1@service.localhost (role: applications) missing scopes ([\"documents.read\"])".into(),
+            ),
+        ),
+        (
+            "/v1/databases/_bad/collections/_bad/documents?total=x".into(),
+            &keyed,
+            (400, "general_argument_invalid", format!("Invalid `databaseId` param: {UID}")),
+        ),
+        (
+            "/v1/tablesdb/nope/tables/_bad/rows?total=x".into(),
+            &keyed,
+            (400, "general_argument_invalid", format!("Invalid `tableId` param: {UID}")),
+        ),
+        (
+            "/v1/databases/nope/collections/nope/documents?queries=x".into(),
+            &keyed,
+            (400, "general_argument_invalid", QUERIES.into()),
+        ),
+        (
+            "/v1/databases/nope/collections/nope/documents?total=maybe".into(),
+            &keyed,
+            (400, "general_argument_invalid", "Invalid `total` param: Value must be a valid boolean".into()),
+        ),
+        (
+            "/v1/databases/nope/collections/nope/documents?ttl=86401".into(),
+            &keyed,
+            (
+                400,
+                "general_argument_invalid",
+                "Invalid `ttl` param: Value must be a valid range between 0 and 86,400".into(),
+            ),
+        ),
+        (
+            format!("/v1/databases/nope/collections/nope/documents?{bad}"),
+            &keyed,
+            (404, "database_not_found", not_found("Database", "nope")),
+        ),
+        (
+            format!("/v1/databases/legacy/collections/nope/documents?{bad}"),
+            &keyed,
+            (404, "collection_not_found", not_found("Collection", "nope")),
+        ),
+        (
+            format!("/v1/tablesdb/tables/tables/nope/rows?{bad}"),
+            &keyed,
+            (404, "table_not_found", not_found("Table", "nope")),
+        ),
+        (format!("{BOOKS}?{bad}"), &keyed, invalid("Invalid query method: nope")),
+        (format!("{BOOKS}?queries[]=nope"), &keyed, invalid("Invalid query: Syntax error")),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"equal","attribute":"nope","values":["x"]}"#)),
+            &keyed,
+            invalid("Invalid query: Attribute not found in schema: nope"),
+        ),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"equal","attribute":"title","values":[1]}"#)),
+            &keyed,
+            invalid("Invalid query: Query value is invalid for attribute \"title\""),
+        ),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"orderAsc","attribute":"nope"}"#)),
+            &keyed,
+            invalid("Invalid query: Attribute not found in schema: nope"),
+        ),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"limit","values":[-1]}"#)),
+            &keyed,
+            invalid(
+                "Invalid query: Invalid limit: Value must be a valid range between 1 and 9,223,372,036,854,775,807",
+            ),
+        ),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"search","attribute":"title","values":["x"]}"#)),
+            &keyed,
+            invalid("Searching by attribute \"title\" requires a fulltext index."),
+        ),
+        // The cursor: its UID, then its document.
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"cursorAfter","values":["_bad"]}"#)),
+            &keyed,
+            invalid(&format!("Invalid cursor: {UID}")),
+        ),
+        (
+            format!("{BOOKS}?{}", q(r#"{"method":"cursorAfter","values":["nope"]}"#)),
+            &keyed,
+            (400, "general_cursor_not_found", "Document 'nope' for the 'cursor' value not found.".into()),
+        ),
+        (
+            format!("/v1/tablesdb/tables/tables/people/rows?{}", q(r#"{"method":"cursorBefore","values":["nope"]}"#)),
+            &keyed,
+            (400, "general_cursor_not_found", "Row 'nope' for the 'cursor' value not found.".into()),
+        ),
+        // No read permission on the collection.
+        (
+            BOOKS.into(),
+            &[],
+            (401, "user_unauthorized", "The current user is not authorized to perform the requested action.".into()),
+        ),
+        (
+            "/v1/databases/off/collections/books/documents".into(),
+            &[ADA],
+            (404, "database_not_found", not_found("Database", "off")),
+        ),
+        (
+            "/v1/databases/legacy/collections/hidden/documents".into(),
+            &[ADA],
+            (404, "collection_not_found", not_found("Collection", "hidden")),
+        ),
+    ];
+    for (target, headers, (status, kind, message)) in &cases {
+        let answer = stack.get(target, headers).await;
+        assert_eq!(answer.error(), (*status, *kind, i64::from(*status), message.as_str()), "{target}: {}", answer.raw);
+    }
+
+    // Document security: what Bob may not read is left out, not refused.
+    let notes = stack.get("/v1/databases/legacy/collections/notes/documents", &[BOB]).await;
+    assert_eq!(notes.status, 200, "{}", notes.raw);
+    assert_eq!(notes.body["total"], 1);
+    assert_eq!(notes.body["documents"][0]["$id"], "n2");
+    remove_databases("list-errors");
 }
