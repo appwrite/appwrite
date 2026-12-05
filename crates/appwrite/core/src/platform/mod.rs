@@ -495,6 +495,12 @@ pub trait Hooks: Send + Sync + 'static {
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
+    /// Runs before a database of the project is opened for its collections (`getDatabasesDB`),
+    /// with its `databases` document: an edition refuses a database it keeps elsewhere.
+    fn databases_db(&self, _context: &mut Context, _database: &utopia_database::Document) -> Result<()> {
+        Ok(())
+    }
+
     /// Runs after a list of a database's documents was read, before the response is sent
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
     fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}

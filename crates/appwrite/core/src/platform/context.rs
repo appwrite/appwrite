@@ -234,11 +234,15 @@ impl Context {
         Ok(db)
     }
 
-    /// `getDatabasesDB($database)`: the database a database of the project, whose `database`
-    /// attribute is `dsn`, keeps its collections in ([`crate::database::Databases::tenant`]),
-    /// with the development timeout header applied. `None` for a database on another server.
-    pub fn databases_db(&mut self, dsn: &str) -> Result<Option<Database>> {
-        let Some(db) = self.state.databases.tenant(dsn, &self.project, self.authorization.clone())? else {
+    /// `getDatabasesDB($database)`: the database `database` (a `databases` document) keeps its
+    /// collections in ([`crate::database::Databases::tenant`]), once the edition accepts it
+    /// ([`super::Hooks::databases_db`]), with the development timeout header applied. `None` for
+    /// a database on another server.
+    pub fn databases_db(&mut self, database: &utopia_database::Document) -> Result<Option<Database>> {
+        let hooks = self.state.hooks.clone();
+        hooks.databases_db(self, database)?;
+        let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+        let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
             return Ok(None);
         };
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;

@@ -68,8 +68,7 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     if !transaction_id.is_null() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let dsn = parents.database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-    let Some(databases_db) = context.databases_db(&dsn)? else {
+    let Some(databases_db) = context.databases_db(&parents.database)? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;
