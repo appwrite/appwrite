@@ -805,6 +805,18 @@ impl<X: Extension> Array<X> {
         Array { repr: Some(Arc::new(repr)) }
     }
 
+    /// Each key with the value `f` makes of its entry, assigned in order to
+    /// a new array (of any extension) as `$a[$k] = $v`: what collecting
+    /// `(key, f(value))` from [`IntoIterator`] makes, without taking the
+    /// entries (a shared array is not copied first).
+    pub fn assign_map<Y: Extension>(&self, mut f: impl FnMut(&Value<X>) -> Value<Y>) -> Array<Y> {
+        let pairs: Vec<(ArrayKey, Value<Y>)> = match self.view() {
+            View::Packed(v) => v.iter().enumerate().map(|(i, v)| (ArrayKey::Int(i as i64), f(v))).collect(),
+            View::Hash(map) => map.entries.iter().map(|(k, v)| (k.clone(), f(v))).collect(),
+        };
+        Array::from_pairs(pairs)
+    }
+
     /// The entries in order, with borrowed keys.
     pub fn iter(&self) -> Iter<'_, X> {
         match self.view() {
@@ -1177,5 +1189,38 @@ mod tests {
         b.remove(&ArrayKey::Int(6));
         b.push(Value::Null).unwrap();
         assert_eq!(keys(&b), vec![ArrayKey::from("x"), ArrayKey::Int(7)]);
+    }
+
+    /// `assign_map` makes the array collecting `(key, f(value))` makes,
+    /// next free index included, from shared and unshared arrays alike.
+    #[test]
+    fn assign_map_is_collecting_the_mapped_entries() {
+        let mut holes: A = (0..12).map(Value::Int).collect();
+        holes.remove(&ArrayKey::Int(11));
+        holes.remove(&ArrayKey::Int(3));
+        let mut mixed = A::new();
+        mixed.set("a".into(), Value::Int(1));
+        mixed.set(ArrayKey::Int(7), Value::Str("x".into()));
+        mixed.set(ArrayKey::Str("8".into()), Value::Bool(true));
+        let strings: A = (0..80).map(|i| (ArrayKey::Str(format!("k{i}").into()), Value::Int(i))).collect();
+        let nested: A = [Value::Array(mixed.clone()), Value::Array(A::new()), Value::Null].into_iter().collect();
+        let mut emptied = mixed.clone();
+        for k in keys(&mixed) {
+            emptied.remove(&k);
+        }
+        for array in [A::new(), holes, mixed, strings, nested, emptied] {
+            let double = |v: &Value| match v {
+                Value::Int(i) => Value::Int(i * 2),
+                other => other.clone(),
+            };
+            let shared = array.clone();
+            let mut mapped = array.assign_map(double);
+            let mut collected: A = shared.into_iter().map(|(k, v)| (k, double(&v))).collect();
+            assert_eq!(mapped, collected);
+            assert_eq!(keys(&mapped), keys(&collected));
+            assert_eq!(mapped.is_list(), collected.is_list());
+            assert_eq!(mapped.push(Value::Null), collected.push(Value::Null));
+            assert_eq!(keys(&mapped), keys(&collected));
+        }
     }
 }
