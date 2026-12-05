@@ -12,19 +12,14 @@ use Utopia\DNS\Validator\DNS;
 /**
  * DNS Validator Tests
  *
- * DNS Setup (on Appwrite Labs digital ocean team, network tab):
- *
- * certainly.caa.appwrite.org: CAA 0 issue "certainly.com"
- *
- * certainly-full.caa.appwrite.org: CAA 128 issuewild "certainly.com;account=123456;validationmethods=dns-01"
- *
- * letsencrypt.certainly.caa.appwrite.org: CAA 0 issue "letsencrypt.org"
- *
- * Note: These tests require actual DNS records to be configured. Tests may fail if DNS records are not set up.
- * For CAA tests, use 'ns1.digitalocean.com' resolver to match the configured records.
+ * CNAME, A and AAAA tests query public DNS for records on appwrite.org.
+ * CAA tests query the fixture server in tests/resources/server.php.
  */
 final class DNSTest extends TestCase
 {
+    public const string SERVER = '127.0.0.1';
+    public const int PORT = 5300;
+
     public function setUp(): void
     {
     }
@@ -69,54 +64,48 @@ final class DNSTest extends TestCase
     }
 
     /**
-     * Test CAA record validation with retry mechanism
-     *
-     * Note: This test may be flaky due to DNS propagation delays.
-     * Consider implementing a retry mechanism if tests fail intermittently.
-     *
      * An apex without CAA records builds a Utopia\Domains\Domain, which only the utopia extension provides.
      */
     #[RequiresPhpExtension('utopia')]
     public function testCAA(): void
     {
-        $digitalOceanIp = '172.64.52.210'; // ping ns1.digitalocean.com
-        $certainly = new DNS('certainly.com', Record::TYPE_CAA, $digitalOceanIp);
-        $letsencrypt = new DNS('letsencrypt.org', Record::TYPE_CAA, $digitalOceanIp);
+        $certainly = new DNS('certainly.com', Record::TYPE_CAA, self::SERVER, self::PORT);
+        $letsencrypt = new DNS('letsencrypt.org', Record::TYPE_CAA, self::SERVER, self::PORT);
 
         // No CAA record succeeds on main domain & subdomains for any issuer
-        $this->assertTrue($certainly->isValid('caa.appwrite.org'));
-        $this->assertTrue($certainly->isValid('sub.caa.appwrite.org'));
-        $this->assertTrue($certainly->isValid('sub.sub.caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('sub.caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('sub.sub.caa.appwrite.org'));
+        $this->assertTrue($certainly->isValid('caa.appwrite.io'));
+        $this->assertTrue($certainly->isValid('sub.caa.appwrite.io'));
+        $this->assertTrue($certainly->isValid('sub.sub.caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('sub.caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('sub.sub.caa.appwrite.io'));
 
         // Custom flags and tag is allowed, but only for Certainly
-        $this->assertTrue($certainly->isValid('certainly-full.caa.appwrite.org'));
-        $this->assertFalse($letsencrypt->isValid('certainly-full.caa.appwrite.org'));
+        $this->assertTrue($certainly->isValid('certainly-full.caa.appwrite.io'));
+        $this->assertFalse($letsencrypt->isValid('certainly-full.caa.appwrite.io'));
 
         // Custom flags&tag are not allowed if validator includes specific flags&tag
-        $certainlyFull = new DNS('0 issue "certainly.com"', Record::TYPE_CAA, $digitalOceanIp);
-        $this->assertFalse($certainlyFull->isValid('certainly-full.caa.appwrite.org'));
+        $certainlyFull = new DNS('0 issue "certainly.com"', Record::TYPE_CAA, self::SERVER, self::PORT);
+        $this->assertFalse($certainlyFull->isValid('certainly-full.caa.appwrite.io'));
 
         // Custom flags&tag still allows if they match exactly
-        $certainlyFull = new DNS('128 issuewild "certainly.com;account=123456;validationmethods=dns-01"', Record::TYPE_CAA, $digitalOceanIp);
-        $this->assertTrue($certainlyFull->isValid('certainly-full.caa.appwrite.org'));
+        $certainlyFull = new DNS('128 issuewild "certainly.com;account=123456;validationmethods=dns-01"', Record::TYPE_CAA, self::SERVER, self::PORT);
+        $this->assertTrue($certainlyFull->isValid('certainly-full.caa.appwrite.io'));
 
         // Certainly CAA allows Certainly, but not LetsEncrypt; Same for subdomains
-        $this->assertTrue($certainly->isValid('certainly.caa.appwrite.org'));
-        $this->assertFalse($letsencrypt->isValid('certainly.caa.appwrite.org'));
-        $this->assertTrue($certainly->isValid('sub.certainly.caa.appwrite.org'));
-        $this->assertFalse($letsencrypt->isValid('sub.certainly.caa.appwrite.org'));
-        $this->assertTrue($certainly->isValid('sub.sub.certainly.caa.appwrite.org'));
-        $this->assertFalse($letsencrypt->isValid('sub.sub.certainly.caa.appwrite.org'));
+        $this->assertTrue($certainly->isValid('certainly.caa.appwrite.io'));
+        $this->assertFalse($letsencrypt->isValid('certainly.caa.appwrite.io'));
+        $this->assertTrue($certainly->isValid('sub.certainly.caa.appwrite.io'));
+        $this->assertFalse($letsencrypt->isValid('sub.certainly.caa.appwrite.io'));
+        $this->assertTrue($certainly->isValid('sub.sub.certainly.caa.appwrite.io'));
+        $this->assertFalse($letsencrypt->isValid('sub.sub.certainly.caa.appwrite.io'));
 
         // LetsEncrypt CAA on subdomain with parent allowing Certainly. Only LetsEncrypt is allowed; Same for subdomains
-        $this->assertFalse($certainly->isValid('letsencrypt.certainly.caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('letsencrypt.certainly.caa.appwrite.org'));
-        $this->assertFalse($certainly->isValid('sub.letsencrypt.certainly.caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('sub.letsencrypt.certainly.caa.appwrite.org'));
-        $this->assertFalse($certainly->isValid('sub.sub.letsencrypt.certainly.caa.appwrite.org'));
-        $this->assertTrue($letsencrypt->isValid('sub.sub.letsencrypt.certainly.caa.appwrite.org'));
+        $this->assertFalse($certainly->isValid('letsencrypt.certainly.caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('letsencrypt.certainly.caa.appwrite.io'));
+        $this->assertFalse($certainly->isValid('sub.letsencrypt.certainly.caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('sub.letsencrypt.certainly.caa.appwrite.io'));
+        $this->assertFalse($certainly->isValid('sub.sub.letsencrypt.certainly.caa.appwrite.io'));
+        $this->assertTrue($letsencrypt->isValid('sub.sub.letsencrypt.certainly.caa.appwrite.io'));
     }
 }
