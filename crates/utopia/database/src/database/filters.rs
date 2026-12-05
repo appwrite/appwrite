@@ -126,9 +126,11 @@ impl Database {
         registry().filters.iter().find(|(n, _, _)| n == name).map(|(_, f, _)| f.clone())
     }
 
-    /// The global filters' signatures by name, in registration order.
-    pub(crate) fn global_filter_signatures() -> Vec<(String, String)> {
-        registry().filters.iter().map(|(n, _, s)| (n.clone(), s.clone())).collect()
+    /// `f` over the global filters' names and signatures, in registration
+    /// order. The registry stays locked for reading while `f` runs.
+    pub(crate) fn with_global_filter_signatures<R>(f: impl FnOnce(&mut dyn Iterator<Item = (&str, &str)>) -> R) -> R {
+        let registry = registry();
+        f(&mut registry.filters.iter().map(|(n, _, s)| (n.as_str(), s.as_str())))
     }
 
     /// `document` ready for the adapter (`encode()`): each attribute's
