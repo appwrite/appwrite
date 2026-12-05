@@ -147,6 +147,19 @@ bin/compat fuzz database
 bin/compat check database
 ```
 
+### Record the cases
+
+The `Scope-*`, `MariaDB-*`, `MySQL-*`, `Mongo-*`, `Unit-*` and suite (`PostgresTest`, `PoolTest`, …) cases are recorded from the library's own tests, so every one can be recorded again after a `utopia-php/database` update:
+
+```bash
+docker compose build appwrite
+tests/compat/database/services.sh up
+bin/compat-record postgres CaseVariantUpsertTests
+bin/compat-record units Validator/
+```
+
+`bin/compat-record <profile> [<file filter>]` runs one e2e suite in PHP through a recording database ([`tests/compat/database/recorder`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/recorder)), writes a case per test to the files the filter names (all of them without one), records their expectations with `bin/compat record database` and masks the join rows the server leaves tied. The profiles are `postgres`, `shared`, `pool`, `mirror`, `redis`, `shared-redis`, `sqlite`, `sqlite-shared`, `memory`, `mariadb`, `shared-mariadb`, `mysql`, `shared-mysql`, `mongo`, `mongo-shared` and `mongo-schemaless`; `units` records the unit tests instead. Each run reads the library from the dev image's `vendor/` (`COMPAT_IMAGE`, `appwrite-dev` by default), so build it from the `composer.lock` you record against. The tests a case cannot carry are listed with the reason in the recorder (`NOT_PORTED`) or waived in [`tests/compat/database/spec.d`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/spec.d). `Adapter-MariaDB-*` and `Adapter-MySQL-*` are derived from the PostgreSQL `Adapter-*` cases by `python3 tests/compat/database/recorder/derive.py`; `core-*` cases are written by hand.
+
 ### Benchmark
 
 ```bash
