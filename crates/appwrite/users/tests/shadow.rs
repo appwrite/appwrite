@@ -612,6 +612,8 @@ struct Seen {
     updated: Mutex<Vec<String>>,
     /// `event userId` of each request the shutdown hook ran for.
     finished: Mutex<Vec<String>>,
+    /// Signalled each time the shutdown hook runs: it runs in a task spawned after the response.
+    ran: utopia_async::sync::Notify,
 }
 
 /// Records the project database's updates through a hook it adds there, as Cloud adds its change
@@ -642,6 +644,7 @@ impl Hooks for Watching {
             let event = request.event.clone().unwrap_or_default();
             let user = request.param("userId").unwrap_or_default();
             self.0.finished.lock().unwrap().push(format!("{event} {user}"));
+            self.0.ran.notify_one();
         })
     }
 }
@@ -665,7 +668,9 @@ async fn an_edition_s_database_and_shutdown_hooks_see_a_live_write_and_nothing_o
     let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks).await;
     let (status, body) = send(&live, "PATCH", "/v1/users/u1/name", r#"{"name":"Bob"}"#).await;
     assert_eq!(status, 200, "{body}");
-    settle().await;
+    utopia_async::timeout(std::time::Duration::from_secs(30), seen.ran.notified())
+        .await
+        .expect("the shutdown hook never ran for the write");
     assert_eq!(*seen.updated.lock().unwrap(), ["users/u1"], "the database hook missed the write");
     assert_eq!(*seen.finished.lock().unwrap(), ["users.[userId].update.name u1"]);
 
