@@ -99,43 +99,63 @@ impl Publisher {
     /// The payload is a PHP array: a JSON object or list.
     pub async fn publish(&self, queue: &str, payload: &Value) -> Result<String> {
         let pid = crate::id::uniqid();
-        let data = encode(queue, payload, now(), &pid)?;
-        match &self.broker {
-            Broker::Nats(broker) => broker.publish(queue, vec![(pid.clone(), data)]).await?,
-            Broker::Redis(redis) => {
-                let mut redis = redis.clone();
-                redis::cmd("LPUSH").arg(format!("{NAMESPACE}.queue.{queue}")).arg(data).exec_async(&mut redis).await?;
-            }
-        }
+        self.send(queue, now(), vec![(pid.clone(), payload)]).await?;
         Ok(pid)
+    }
+
+    /// [`publish`](Self::publish) under an id the caller chose, as `Broker\Nats`'s `messageId`
+    /// closure sets one. The id is the message's `pid`, which every delivery and requeue of it
+    /// keeps, so a consumer can store it once; on NATS it is also `Nats-Msg-Id`, so publishing it
+    /// again inside the stream's duplicate window stores one copy. Make it name the work, never
+    /// the clock.
+    ///
+    /// Refused if empty or holding CR, LF or NUL: it goes out as a header.
+    pub async fn publish_with_id(&self, queue: &str, id: &str, payload: &Value) -> Result<()> {
+        valid(id)?;
+        self.send(queue, now(), vec![(id.to_owned(), payload)]).await
     }
 
     /// `publishMany()`: enqueues every payload in one round trip, each under its own `pid`.
     pub async fn publish_many(&self, queue: &str, payloads: &[Value]) -> Result<Vec<String>> {
-        let timestamp = now();
-        let mut messages = Vec::with_capacity(payloads.len());
-        for payload in payloads {
-            let pid = crate::id::uniqid();
-            let data = encode(queue, payload, timestamp, &pid)?;
-            messages.push((pid, data));
-        }
+        let messages: Vec<(String, &Value)> = payloads.iter().map(|payload| (crate::id::uniqid(), payload)).collect();
         let pids = messages.iter().map(|(pid, _)| pid.clone()).collect();
-        if messages.is_empty() {
-            return Ok(pids);
+        self.send(queue, now(), messages).await?;
+        Ok(pids)
+    }
+
+    /// [`publish_many`](Self::publish_many) with each message under the id the caller chose, as in
+    /// [`publish_with_id`](Self::publish_with_id).
+    pub async fn publish_many_with_ids(&self, queue: &str, messages: &[(&str, &Value)]) -> Result<()> {
+        for (id, _) in messages {
+            valid(id)?;
+        }
+        let messages = messages.iter().map(|(id, payload)| ((*id).to_owned(), *payload)).collect();
+        self.send(queue, now(), messages).await
+    }
+
+    /// Encodes every message, then enqueues them in one round trip.
+    async fn send(&self, queue: &str, timestamp: i64, messages: Vec<(String, &Value)>) -> Result<()> {
+        let mut encoded = Vec::with_capacity(messages.len());
+        for (pid, payload) in messages {
+            let data = encode(queue, payload, timestamp, &pid)?;
+            encoded.push((pid, data));
+        }
+        if encoded.is_empty() {
+            return Ok(());
         }
         match &self.broker {
-            Broker::Nats(broker) => broker.publish(queue, messages).await?,
+            Broker::Nats(broker) => broker.publish(queue, encoded).await,
             Broker::Redis(redis) => {
                 let mut redis = redis.clone();
                 let mut push = redis::cmd("LPUSH");
                 push.arg(format!("{NAMESPACE}.queue.{queue}"));
-                for (_, data) in messages {
+                for (_, data) in encoded {
                     push.arg(data);
                 }
                 push.exec_async(&mut redis).await?;
+                Ok(())
             }
         }
-        Ok(pids)
     }
 
     /// Publishes the stream stored as duplicates of an id it already held (`duplicates()`): a
@@ -288,6 +308,15 @@ pub fn encode(queue: &str, payload: &Value, timestamp: i64, pid: &str) -> Result
     serde_json::to_vec(&envelope).map_err(|error| Error::Payload(error.to_string()))
 }
 
+/// `Broker\Nats::messageId()`'s check: the id is a header, and a CR or LF in one would end the
+/// header block and forge what follows.
+fn valid(id: &str) -> Result<()> {
+    if id.is_empty() || id.bytes().any(|b| matches!(b, b'\r' | b'\n' | 0)) {
+        return Err(Error::Payload("A message id must be a non-empty string free of CR, LF and NUL".to_owned()));
+    }
+    Ok(())
+}
+
 /// `time()`.
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
@@ -311,5 +340,13 @@ mod tests {
             panic!("a scalar payload was accepted")
         };
         assert_eq!(message, "A payload must be an array, 1 given");
+    }
+
+    #[test]
+    fn refuses_an_id_that_would_break_out_of_its_header() {
+        for id in ["", "a\r\nX: y", "a\nb", "a\0b"] {
+            assert!(matches!(valid(id), Err(Error::Payload(_))), "{id:?}");
+        }
+        assert!(valid("event-01a2.42").is_ok());
     }
 }

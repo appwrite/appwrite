@@ -155,6 +155,30 @@ async fn many_go_in_one_batch_and_a_republished_id_is_stored_once() {
 
 #[tokio::test]
 #[ignore = "needs a JetStream server: NATS_URL"]
+async fn an_id_the_caller_sets_is_the_pid_and_publishing_it_again_stores_one_copy() {
+    let js = js().await;
+    let queue = fresh(&js, "with-id").await;
+    let publisher = Publisher::nats(js.clone(), Provision::default());
+
+    publisher.publish_with_id(&queue, "event-1", &json!({ "n": 1 })).await.unwrap();
+    // A caller retrying after a publish it could not confirm.
+    publisher.publish_with_id(&queue, "event-1", &json!({ "n": 1 })).await.unwrap();
+
+    let stream = format!("Q_{}", queue.to_uppercase());
+    assert_eq!(js.get_stream(&stream).await.unwrap().info().await.unwrap().state.messages, 1);
+    assert_eq!(publisher.duplicates(), 1);
+    let stored = last(&js, &stream).await;
+    assert_eq!(stored.headers.get("Nats-Msg-Id").unwrap().as_str(), "event-1");
+    let worker = Worker::join(js.clone(), &queue, &Provision::default()).await.unwrap();
+    let delivery = worker.receive(1, Duration::from_secs(2)).await.unwrap().pop().expect("delivered");
+    assert_eq!(delivery.envelope.pid, "event-1");
+    worker.commit(delivery).await.unwrap();
+
+    assert!(publisher.publish_with_id(&queue, "a\r\nNats-Msg-Id: forged", &json!({})).await.is_err());
+}
+
+#[tokio::test]
+#[ignore = "needs a JetStream server: NATS_URL"]
 async fn refuses_a_stream_another_queue_owns() {
     let js = js().await;
     // `a.b` and `a_b` share the stream Q_A_B.

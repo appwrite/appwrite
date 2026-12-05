@@ -110,7 +110,7 @@ A stream that another queue's name maps to is refused rather than rewritten.
 
 ## Publish to a queue
 
-`Publisher` enqueues onto a queue on the connection a `nats://` or `redis://` DSN names, as `Broker\Nats::publish()` and `Broker\Redis::enqueue()` do with the JSON codec: the envelope `{pid, queue, timestamp, payload}`, as JSON that decodes to what PHP's `json_encode()` would have written (the bytes can differ: PHP escapes `/` and non-ASCII characters and writes `1.0` as `1`). Each call returns the message's `pid`.
+`Publisher` enqueues onto a queue on the connection a `nats://` or `redis://` DSN names, as `Broker\Nats::publish()` and `Broker\Redis::enqueue()` do with the JSON codec: the envelope `{pid, queue, timestamp, payload}`, as JSON that decodes to what PHP's `json_encode()` would have written (the bytes can differ: PHP escapes `/` and non-ASCII characters and writes `1.0` as `1`). Each call returns the message's `pid`. `publish_with_id` and `publish_many_with_ids` take the id from the caller instead, so a retried publish is one message: name the work, never the clock.
 
 ```rust
 use utopia_queue::Publisher;
@@ -131,4 +131,4 @@ The max-deliveries advisory and `reap()` stay with the PHP workers.
 
 ## Redis
 
-A `redis://[user:password@]host[:port]` DSN consumes the queue as `Broker\Redis` keeps it, with `Broker\Redis`'s own Lua scripts, so nothing is provisioned. A rejected message goes to the failed list, terminal or not, and waits there for PHP's `retry()`. Once a minute one worker on the queue returns reservations nobody claimed and requeues claims whose worker died, as `Broker\Redis::maintain()` does, whether that worker runs Rust or PHP.
+A `redis://[user:password@]host[:port]` DSN consumes the queue as `Broker\Redis` keeps it, with `Broker\Redis`'s own Lua scripts, so nothing is provisioned. A rejected message goes to the failed list, terminal or not, and waits there for PHP's `retry()`. Once a minute one worker on the queue returns reservations nobody claimed and requeues claims whose worker died, under their own `pid`, as `Broker\Redis::maintain()` does, whether that worker runs Rust or PHP.

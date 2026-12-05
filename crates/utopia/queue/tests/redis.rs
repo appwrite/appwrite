@@ -141,13 +141,10 @@ async fn what_a_dead_worker_held_runs_again() {
 
     let handled = consume(&worker, 2, |_| Ok(())).await;
 
-    // The claim comes back under a fresh pid, one attempt on.
+    // The claim comes back under its own pid, one attempt on.
     assert_eq!(handled.len(), 2, "{handled:?}");
     assert!(handled.contains(&("reserved".into(), 0)), "{handled:?}");
-    assert!(
-        handled.iter().any(|(pid, attempts)| pid != "reserved" && pid != "claimed" && *attempts == 1),
-        "{handled:?}"
-    );
+    assert!(handled.contains(&("claimed".into(), 1)), "{handled:?}");
     assert_eq!(get(&mut redis, &jobs).await, None);
     assert!(list(&mut redis, &key("processing", &queue)).await.is_empty());
     assert_eq!(get(&mut redis, &format!("utopia-queue.stats.{queue}.processing")).await.as_deref(), Some("0"));

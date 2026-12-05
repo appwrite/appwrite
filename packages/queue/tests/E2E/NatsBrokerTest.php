@@ -409,6 +409,34 @@ final class NatsBrokerTest extends TestCase
         $this->broker->commit($this->queue, $redelivered);
     }
 
+    public function testTwoCopiesOfOneMessageAreHeldApart(): void
+    {
+        // A redelivery that arrives while the first copy is still held has the same
+        // pid. Keyed by pid, the second copy replaced the first, and settling either
+        // settled whichever came last.
+        $this->broker->publish($this->queue, ['task' => 'twice']);
+
+        $first = $this->broker->receive($this->queue, 2)[0] ?? null;
+        $this->assertInstanceOf(Message::class, $first);
+        sleep(3);
+        $second = $this->broker->receive($this->queue, 3)[0] ?? null;
+        $this->assertInstanceOf(Message::class, $second);
+
+        $this->assertSame($first->getPid(), $second->getPid());
+        $this->assertNotSame($first->getReceipt(), $second->getReceipt());
+        $inFlight = new \ReflectionProperty(Nats::class, 'inFlight');
+        $held = $inFlight->getValue($this->broker);
+        $this->assertIsArray($held);
+        $this->assertSame([(string) $first->getReceipt(), (string) $second->getReceipt()], array_map(strval(...), array_keys($held)));
+
+        $this->broker->commit($this->queue, $first);
+        $held = $inFlight->getValue($this->broker);
+        $this->assertIsArray($held);
+        $this->assertSame([(string) $second->getReceipt()], array_map(strval(...), array_keys($held)));
+        $this->broker->commit($this->queue, $second);
+        $this->assertSame([], $inFlight->getValue($this->broker));
+    }
+
     public function testReceiveReturnsNullOnEmptyQueue(): void
     {
         $this->assertNotInstanceOf(Message::class, ($this->broker->receive($this->queue, 1)[0] ?? null));
@@ -2202,7 +2230,7 @@ final class NatsBrokerTest extends TestCase
         $this->assertInstanceOf(Message::class, $message);
 
         $inFlight = new \ReflectionProperty(Nats::class, 'inFlight');
-        $this->assertArrayHasKey($message->getPid(), $inFlight->getValue($this->broker));
+        $this->assertArrayHasKey((string) $message->getReceipt(), $inFlight->getValue($this->broker));
 
         // Closing the connection under the ack is the cheapest stand-in for the
         // transient failure this guards: ackSync() is a request-reply, so it
@@ -2219,7 +2247,7 @@ final class NatsBrokerTest extends TestCase
         }
 
         $this->assertArrayNotHasKey(
-            $message->getPid(),
+            (string) $message->getReceipt(),
             $inFlight->getValue($this->broker),
             'a message whose ack failed must not stay in the in-flight map',
         );

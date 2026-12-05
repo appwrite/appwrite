@@ -83,6 +83,7 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $retried);
         $this->assertSame(['n' => 1], $retried->getPayload(), 'the payload survives the requeue');
         $this->assertSame(1, $retried->getAttempts(), 'the requeue is counted');
+        $this->assertSame($claimed->getPid(), $retried->getPid(), 'a consumer that stores each message once finds the requeue by its pid');
     }
 
     public function testReapLeavesClaimsYoungerThanTheCutoff(): void
@@ -147,6 +148,7 @@ final class RedisBrokerRecoveryTest extends RedisTestCase
         $this->assertInstanceOf(\Utopia\Queue\Message::class, $retried);
         $this->assertSame(['n' => 1], $retried->getPayload());
         $this->assertSame(1, $retried->getAttempts());
+        $this->assertSame($claimed->getPid(), $retried->getPid());
     }
 
     public function testRetryParksExhaustedMessagesOnTheDeadQueue(): void
