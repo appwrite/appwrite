@@ -14,7 +14,6 @@ type MarketingHeroSectionProps = {
   title: string
   description: string
   align?: 'center' | 'left'
-  gradientTitle?: boolean
   wideFooter?: boolean
   children?: ReactNode
   footer?: ReactNode
@@ -27,7 +26,6 @@ export function MarketingHeroSection({
   title,
   description,
   align = 'center',
-  gradientTitle = false,
   wideFooter = false,
   children,
   footer,
@@ -71,15 +69,13 @@ export function MarketingHeroSection({
           className={cn(
             'font-aeonik-pro text-balance font-normal leading-none tracking-tight',
             eyebrow || leading ? 'mt-4' : '',
-            gradientTitle
-              ? 'text-gradient-brand sm:text-[40px] lg:text-[48px] text-[32px]'
-              : 'text-foreground sm:text-[40px] lg:text-[48px] text-[32px]',
+            'text-foreground sm:text-[40px] lg:text-[48px] text-[32px]',
             isCenter && 'mx-auto max-w-4xl',
             !isCenter && 'max-w-3xl',
           )}
         >
           {t(title)}
-          {!gradientTitle ? <span aria-hidden="true" className="heading-cursor" /> : null}
+          <span aria-hidden="true" className="heading-cursor" />
         </h1>
         <p
           className={cn(

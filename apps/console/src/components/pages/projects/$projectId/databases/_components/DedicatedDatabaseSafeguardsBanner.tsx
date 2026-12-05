@@ -1,5 +1,4 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useLocation } from '@tanstack/react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ID, type Models } from '@appwrite.io/console'
 import { Minus, Plus, ShieldAlert, X } from 'lucide-react'
@@ -31,26 +30,20 @@ import {
   MAX_DEDICATED_DB_HA_REPLICA_COUNT,
 } from '@/lib/database-create-pricing'
 import { mapDedicatedDatabaseSpecifications } from '@/lib/database-specs'
-import { planSupportsDedicatedDatabases } from '@/lib/databases/dedicated-database-plan'
 import {
   dedicatedDatabaseSafeguardsBannerId,
   DEDICATED_DB_DAILY_BACKUP_POLICY,
+  DEDICATED_DB_SAFEGUARD_DESCRIPTIONS,
   DEFAULT_DEDICATED_DB_PITR_RETENTION_DAYS,
-  getDedicatedDatabaseSafeguardGaps,
   MAX_DEDICATED_DB_PITR_RETENTION_DAYS,
   MIN_DEDICATED_DB_PITR_RETENTION_DAYS,
   type DedicatedDatabaseSafeguard,
 } from '@/lib/databases/dedicated-database-safeguards'
-import { isDedicatedDatabaseReady } from '@/lib/databases/dedicated-database-status'
 import { dedicatedDatabaseSourceFromEngine } from '@/lib/databases/dedicated-database-source'
 import { useT } from '@/lib/i18n/translate'
 import {
   useDatabaseSpecifications,
   useDismissConsoleBanner,
-  useMysqlBackupPolicies,
-  useOrganizationPlan,
-  usePostgresBackupPolicies,
-  useProject,
   useUpdateDedicatedDatabaseHa,
   useUpdateMysqlDatabase,
   useUpdatePostgresDatabase,
@@ -59,6 +52,7 @@ import { isConsoleBannerDismissed, type UserPrefs } from '@/lib/user-prefs-keys'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { useDatabaseAdminOperationsAccess } from './DatabaseOperationsLockContext'
+import { useDedicatedDatabaseSafeguards } from './useDedicatedDatabaseSafeguards'
 
 type NativeDedicatedEngine = 'postgresql' | 'mysql'
 
@@ -67,12 +61,6 @@ type DedicatedDatabaseSafeguardsBannerProps = {
   databaseId: string
   database: Models.DedicatedDatabase
   engine: NativeDedicatedEngine
-}
-
-const GAP_DESCRIPTIONS: Record<DedicatedDatabaseSafeguard, string> = {
-  replicas: 'No read replicas, so a primary failure takes it offline.',
-  pitr: 'Point-in-time recovery is off.',
-  backups: 'No scheduled backups.',
 }
 
 const GAP_ACTIONS: Record<DedicatedDatabaseSafeguard, string> = {
@@ -84,7 +72,8 @@ const GAP_ACTIONS: Record<DedicatedDatabaseSafeguard, string> = {
 /**
  * Warns on a ready PostgreSQL or MySQL database that has no replicas, no PITR
  * or no backup policy, and adds each one after a confirmation that states
- * its monthly price.
+ * its monthly price. Shown on every screen of the database, settings and
+ * backups included, until dismissed.
  */
 export function DedicatedDatabaseSafeguardsBanner({
   projectId,
@@ -93,50 +82,24 @@ export function DedicatedDatabaseSafeguardsBanner({
   engine,
 }: DedicatedDatabaseSafeguardsBannerProps) {
   const t = useT()
-  const { pathname } = useLocation()
   const { account } = useAuth()
   const { features } = useConsoleProfile()
-  const { project } = useProject(projectId)
-  const { plan } = useOrganizationPlan(project?.teamId)
   const dismissBanner = useDismissConsoleBanner()
   const { writeDisabled, writeTooltip } = useDatabaseAdminOperationsAccess()
   const [dialog, setDialog] = useState<DedicatedDatabaseSafeguard | null>(null)
 
-  const ready = isDedicatedDatabaseReady(database.status)
-  const backupsSupported = features.databaseBackups && ready
-  const postgresPolicies = usePostgresBackupPolicies(
-    backupsSupported && engine === 'postgresql' ? projectId : null,
+  const { gaps, plan } = useDedicatedDatabaseSafeguards({
+    projectId,
     databaseId,
-  )
-  const mysqlPolicies = useMysqlBackupPolicies(
-    backupsSupported && engine === 'mysql' ? projectId : null,
-    databaseId,
-  )
-  const policies = engine === 'postgresql' ? postgresPolicies : mysqlPolicies
-  const backupPolicyCount =
-    backupsSupported && policies.isSuccess
-      ? (policies.data?.policies.length ?? 0)
-      : null
-
-  const gaps = getDedicatedDatabaseSafeguardGaps(database, backupPolicyCount)
+    database,
+    engine,
+  })
   const bannerId = dedicatedDatabaseSafeguardsBannerId(databaseId, gaps)
   const dismissed = isConsoleBannerDismissed(
     (account as { prefs?: UserPrefs } | null | undefined)?.prefs,
     bannerId,
   )
-  // The settings and backups pages already manage these, and a banner there
-  // would repeat the form under it.
-  const onManagementPage =
-    pathname.includes(`/${databaseId}/settings`) ||
-    pathname.includes(`/${databaseId}/backups`)
-  const visible =
-    ready &&
-    planSupportsDedicatedDatabases(plan) === true &&
-    gaps.length > 0 &&
-    !dismissed &&
-    !onManagementPage
-
-  if (!visible) return null
+  if (gaps.length === 0 || dismissed) return null
 
   return (
     <>
@@ -181,7 +144,9 @@ export function DedicatedDatabaseSafeguardsBanner({
           {t('This database is not fully protected')}
         </p>
         <p className="mt-1 font-normal text-[12px] opacity-90">
-          {gaps.map((gap) => t(GAP_DESCRIPTIONS[gap])).join(' ')}
+          {gaps
+            .map((gap) => t(DEDICATED_DB_SAFEGUARD_DESCRIPTIONS[gap]))
+            .join(' ')}
         </p>
       </HeaderAlertBar>
 
