@@ -1,23 +1,123 @@
 //! `Appwrite\Utopia\Database\Hook\Metadata`: stamps `$databaseId` and `$collectionId` (or
 //! `$tableId`) on every document a read returns, and on the related documents nested in it,
 //! and counts the operations each document is metered for (`Appwrite\Usage\Operations`).
+//!
+//! PHP resolves a related collection's public ID and relationships as it meets them
+//! (`Metadata::resolver()`'s `discover()`, `getRelationships()`). Here they are read before the
+//! read, by the same walk: from the collection read, through each relationship's
+//! `relatedCollection`, over the database's collections ([`Graph::load`]). The decorator then
+//! reads no database while the read holds its connection.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::collections::{HashMap, VecDeque};
 
 use async_trait::async_trait;
 use utopia_database::database::RELATION_MAX_DEPTH;
 use utopia_database::event::Event;
 use utopia_database::hook::Decorator;
-use utopia_database::value::Ext;
-use utopia_database::{Collection, Document, Result, Value};
+use utopia_database::value::{Ext, to_text};
+use utopia_database::{Collection, Database, Document, Result, Value};
 
-/// A relationship attribute: its key and the internal ID of the collection it relates to
-/// (`options.relatedCollection`).
-#[derive(Debug, Clone)]
+use crate::api::Parents;
+
+/// A relationship attribute: its key and the internal ID of the collection it relates to.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Relationship {
     key: String,
     related: String,
+}
+
+/// The collections a read can reach through relationships, by their internal IDs
+/// (`database_<n>_collection_<m>`): their public IDs and their relationships.
+#[derive(Debug, Default)]
+pub(crate) struct Graph {
+    public_ids: HashMap<String, String>,
+    relationships: HashMap<String, Vec<Relationship>>,
+}
+
+impl Graph {
+    /// The collection of `parents` alone, which has no relationship.
+    pub(crate) fn single(parents: &Parents) -> Self {
+        let mut graph = Graph::default();
+        graph.public_ids.insert(parents.table.clone(), parents.collection.id().to_owned());
+        graph
+    }
+
+    /// The graph from the collection of `parents`, through every relationship, as `discover()`
+    /// walks it: each collection read from the database's catalog without authorization.
+    pub(crate) async fn load(db: &Database, parents: &Parents) -> Result<Self> {
+        if !parents.has_relationships() {
+            return Ok(Graph::single(parents));
+        }
+        let catalog = format!("database_{}", parents.database_sequence());
+        let table = |collection: &Document| {
+            format!("{catalog}_collection_{}", appwrite_core::database::documents::sequence_text(collection))
+        };
+        let mut graph = Graph::default();
+        // Relationships by the public ID of the collection they relate to, until every
+        // collection is read.
+        let mut named: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let mut seen = vec![parents.collection.id().to_owned()];
+        let mut pending = VecDeque::from([parents.collection.clone()]);
+        while let Some(collection) = pending.pop_front() {
+            let internal = table(&collection);
+            graph.public_ids.insert(internal.clone(), collection.id().to_owned());
+            let mut relationships = Vec::new();
+            for attribute in collection.documents("attributes").unwrap_or_default() {
+                if !matches!(attribute.get("type"), Some(Value::Str(kind)) if kind.as_bytes() == b"relationship") {
+                    continue;
+                }
+                let related = option(&attribute, "relatedCollection");
+                if related.is_empty() {
+                    continue;
+                }
+                if !seen.contains(&related) {
+                    seen.push(related.clone());
+                    let read = db.get_document(&catalog, &related, Vec::new(), false);
+                    let document = db.authorization().skip(db.silent(read)).await?;
+                    if !document.is_empty() {
+                        pending.push_back(document);
+                    }
+                }
+                relationships.push((attribute.get("key").map(to_text).unwrap_or_default(), related));
+            }
+            named.insert(internal, relationships);
+        }
+        let tables: HashMap<&str, &str> =
+            graph.public_ids.iter().map(|(internal, public)| (public.as_str(), internal.as_str())).collect();
+        let relationships = named
+            .into_iter()
+            .map(|(collection, relationships)| {
+                let relationships = relationships
+                    .into_iter()
+                    .filter_map(|(key, related)| {
+                        tables.get(related.as_str()).map(|table| Relationship { key, related: (*table).to_owned() })
+                    })
+                    .collect();
+                (collection, relationships)
+            })
+            .collect();
+        graph.relationships = relationships;
+        Ok(graph)
+    }
+
+    /// `publicId()`: the public ID of an internal collection ID, or the internal ID when the read
+    /// cannot reach that collection.
+    fn public_id(&self, internal: &str) -> String {
+        self.public_ids.get(internal).cloned().unwrap_or_else(|| internal.to_owned())
+    }
+
+    fn relationships(&self, collection: &str) -> &[Relationship] {
+        self.relationships.get(collection).map(Vec::as_slice).unwrap_or_default()
+    }
+}
+
+/// `options[$name]` of an attribute document, as text.
+fn option(attribute: &Document, name: &str) -> String {
+    match attribute.get("options") {
+        Some(Value::Array(options) | Value::Object(options)) => options.get_str(name).map(to_text).unwrap_or_default(),
+        Some(Value::Ext(Ext::Document(options))) => options.get(name).map(to_text).unwrap_or_default(),
+        _ => String::new(),
+    }
 }
 
 /// The decorator of one request's database (`getDatabasesDB`).
@@ -25,96 +125,73 @@ pub(crate) struct Metadata {
     database_id: String,
     /// `$collectionId` or `$tableId`.
     attribute: &'static str,
-    /// Internal collection IDs (`database_<n>_collection_<m>`) by their public ones.
-    public_ids: Mutex<HashMap<String, String>>,
-    relationships: Mutex<HashMap<String, Vec<Relationship>>>,
-    /// The operations of each document decorated, by its collection's internal ID and its ID:
-    /// the last decoration of a document is the one the caller receives.
-    operations: Mutex<HashMap<(String, String), i64>>,
+    graph: Graph,
 }
 
 impl Metadata {
-    /// The decorator of reads in database `database_id`, whose collection `table` (an internal
-    /// ID) is `collection_id`; `attribute` is `$collectionId` or `$tableId`.
-    pub(crate) fn new(database_id: &str, attribute: &'static str, table: &str, collection_id: &str) -> Self {
-        Metadata {
-            database_id: database_id.to_owned(),
-            attribute,
-            public_ids: Mutex::new(HashMap::from([(table.to_owned(), collection_id.to_owned())])),
-            relationships: Mutex::default(),
-            operations: Mutex::default(),
-        }
+    /// The decorator of reads in database `database_id`, over the collections of `graph`;
+    /// `attribute` is `$collectionId` or `$tableId`.
+    pub(crate) fn new(database_id: &str, attribute: &'static str, graph: Graph) -> Self {
+        Metadata { database_id: database_id.to_owned(), attribute, graph }
     }
 
-    /// `Operations::reads()`: the operations `documents` of collection `table` are metered for,
-    /// one for a document this decorator never saw.
+    /// `Operations::reads()`: the operations `documents` of collection `table` are metered for:
+    /// one each, and one more for each related document, or empty list of them, nested in it
+    /// (what `decorate()` records for each).
     pub(crate) fn reads<'a>(&self, table: &str, documents: impl IntoIterator<Item = &'a Document>) -> i64 {
-        let operations = self.operations.lock().unwrap_or_else(|e| e.into_inner());
-        documents
-            .into_iter()
-            .map(|document| operations.get(&(table.to_owned(), document.id().to_owned())).copied().unwrap_or(1))
-            .sum()
+        documents.into_iter().map(|document| 1 + self.count(table, document, 0)).sum()
     }
 
-    /// `publicId()`: the public ID of an internal collection ID, or the internal ID when it is
-    /// not one this decorator knows.
-    fn public_id(&self, internal: &str) -> String {
-        let ids = self.public_ids.lock().unwrap_or_else(|e| e.into_inner());
-        ids.get(internal).cloned().unwrap_or_else(|| internal.to_owned())
-    }
-
-    /// `getRelationships()`: the relationship attributes of `collection`, remembered by its ID.
-    fn remember(&self, collection: &Collection) -> Result<()> {
-        let mut cache = self.relationships.lock().unwrap_or_else(|e| e.into_inner());
-        if cache.contains_key(collection.id()) {
-            return Ok(());
-        }
-        let relationships = collection
-            .attributes()?
-            .iter()
-            .filter_map(|attribute| {
-                attribute
-                    .relationship
-                    .as_ref()
-                    .map(|r| Relationship { key: attribute.key.clone(), related: r.related_collection.clone() })
-            })
-            .collect();
-        cache.insert(collection.id().to_owned(), relationships);
-        Ok(())
-    }
-
-    fn relationships(&self, collection: &str) -> Vec<Relationship> {
-        let cache = self.relationships.lock().unwrap_or_else(|e| e.into_inner());
-        cache.get(collection).cloned().unwrap_or_default()
-    }
-
-    /// `decorateRelationships()`: stamps the related documents of `document`, a document of
-    /// `collection`, and returns how many operations they count for. A relationship PHP's
-    /// `empty()` holds empty counts one when it is a list: an object never is empty there.
-    fn decorate_relationships(&self, collection: &str, document: &mut Document, depth: i64) -> i64 {
+    /// The operations `decorateRelationships()` counts for the related documents of `document`,
+    /// a document of `collection`. A relationship PHP's `empty()` holds empty counts one when it
+    /// is a list: an object never is empty there.
+    fn count(&self, collection: &str, document: &Document, depth: i64) -> i64 {
         if depth >= RELATION_MAX_DEPTH - 1 {
             return 0;
         }
         let mut operations = 0;
-        let parent = self.public_id(collection);
-        for relationship in self.relationships(collection) {
+        for relationship in self.graph.relationships(collection) {
+            let Some(related) = document.get(&relationship.key) else {
+                continue;
+            };
+            if !related.truthy() {
+                operations += i64::from(matches!(related, Value::Array(_)));
+                continue;
+            }
+            let mut tally = |relation: &Value| {
+                if let Value::Ext(Ext::Document(relation)) = relation {
+                    operations += 1 + self.count(&relationship.related, relation, depth + 1);
+                }
+            };
+            match related {
+                Value::Array(relations) => relations.values().for_each(&mut tally),
+                relation => tally(relation),
+            }
+        }
+        operations
+    }
+
+    /// `decorateRelationships()`: stamps the related documents of `document`, a document of
+    /// `collection`.
+    fn decorate_relationships(&self, collection: &str, document: &mut Document, depth: i64) {
+        if depth >= RELATION_MAX_DEPTH - 1 {
+            return;
+        }
+        let parent = self.graph.public_id(collection);
+        for relationship in self.graph.relationships(collection) {
             let Some(related) = document.get_mut(&relationship.key) else {
                 continue;
             };
             if !related.truthy() {
-                if matches!(related, Value::Array(_)) {
-                    operations += 1;
-                }
                 continue;
             }
             let mut stamp = |relation: &mut Value| {
                 if let Value::Ext(Ext::Document(relation)) = relation {
-                    operations += 1;
                     relation.put("$databaseId", Value::from(self.database_id.as_str()));
                     let internal = relation.collection().to_owned();
-                    let id = if internal.is_empty() { parent.clone() } else { self.public_id(&internal) };
+                    let id = if internal.is_empty() { parent.clone() } else { self.graph.public_id(&internal) };
                     relation.put(self.attribute, Value::from(id.as_str()));
-                    operations += self.decorate_relationships(&relationship.related, relation, depth + 1);
+                    self.decorate_relationships(&relationship.related, relation, depth + 1);
                 }
             };
             match related {
@@ -122,7 +199,6 @@ impl Metadata {
                 relation => stamp(relation),
             }
         }
-        operations
     }
 }
 
@@ -132,13 +208,10 @@ impl Decorator for Metadata {
         if document.is_empty() || collection.id() == "_metadata" {
             return Ok(document);
         }
-        let collection_id = self.public_id(collection.id());
+        let collection_id = self.graph.public_id(collection.id());
         document.put("$databaseId", Value::from(self.database_id.as_str()));
         document.put(self.attribute, Value::from(collection_id.as_str()));
-        self.remember(collection)?;
-        let operations = 1 + self.decorate_relationships(collection.id(), &mut document, 0);
-        let key = (collection.id().to_owned(), document.id().to_owned());
-        self.operations.lock().unwrap_or_else(|e| e.into_inner()).insert(key, operations);
+        self.decorate_relationships(collection.id(), &mut document, 0);
         Ok(document)
     }
 }

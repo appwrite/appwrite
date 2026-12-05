@@ -20,7 +20,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use super::get::queries;
 use crate::api::{self, METRIC_READS, Parents};
-use crate::metadata::Metadata;
+use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
 use crate::unported::Unported;
 use crate::{Api, DOCUMENTS_READ};
@@ -73,10 +73,8 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         return Err(refuse(context, Unported::ListCache));
     }
     let selects = queries.iter().any(|q| q.method() == Method::Select);
-    if selects && parents.has_relationships() {
-        return Err(refuse(context, Unported::RelationshipSelect));
-    }
-    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), &parents.table, &collection_id));
+    let graph = Graph::load(&db, &parents).await?;
+    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     if let Some(id) = cursor_id(&queries)? {

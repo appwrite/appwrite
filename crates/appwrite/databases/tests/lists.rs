@@ -184,7 +184,6 @@ async fn unported_lists_are_refused_with_their_reason() {
         (format!("{BOOKS}?ttl=60"), "listCache"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
-        (with("/v1/databases/legacy/collections/linked/documents", &[Query::select(["title"])]), "relationshipSelect"),
     ] {
         let answer = keyed(&stack, &target).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
