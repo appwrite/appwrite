@@ -22,6 +22,8 @@ class UploadManager {
   private readonly maxConcurrentUploads = 3
   /** In-memory queue when IndexedDB writes are unavailable (e.g. Firefox private browsing). */
   private ephemeralItems = new Map<string, UploadItem>()
+  /** Files queued in this session, uploaded as picked: Safari fails to upload a File read back from IndexedDB. */
+  private files = new Map<string, File>()
 
   /**
    * Register a progress callback for an upload
@@ -85,6 +87,9 @@ class UploadManager {
     if (this.ephemeralItems.has(item.id)) {
       this.ephemeralItems.set(item.id, updated)
     }
+    if (updated.status !== 'pending' && updated.status !== 'uploading') {
+      this.files.delete(item.id)
+    }
     await db.saveUploadItem(updated)
   }
 
@@ -111,6 +116,7 @@ class UploadManager {
     permissions?: string[],
   ): Promise<string> {
     const uploadId = ID.unique()
+    this.files.set(uploadId, file)
 
     // Save File object directly to IndexedDB (non-blocking)
     // IndexedDB supports File/Blob objects, conversion to ArrayBuffer happens during processing
@@ -226,20 +232,17 @@ class UploadManager {
 
       // Convert fileData to File if needed
       // fileData might be a File object (from queueUpload), Blob (from IndexedDB), or ArrayBuffer
+      const fileData = this.files.get(item.id) ?? item.fileData
       let file: File
-      if (item.fileData instanceof File) {
+      if (fileData instanceof File) {
         // Already a File object, use it directly
-        file = item.fileData
-      } else if (item.fileData instanceof Blob) {
+        file = fileData
+      } else if (fileData instanceof Blob) {
         // Convert Blob to File (IndexedDB may return Blob instead of File)
-        file = new File([item.fileData], item.fileName, { type: item.fileType })
-      } else if (item.fileData instanceof ArrayBuffer) {
+        file = new File([fileData], item.fileName, { type: item.fileType })
+      } else if (fileData instanceof ArrayBuffer) {
         // Convert ArrayBuffer back to File
-        file = this.arrayBufferToFile(
-          item.fileData,
-          item.fileName,
-          item.fileType,
-        )
+        file = this.arrayBufferToFile(fileData, item.fileName, item.fileType)
       } else {
         // Fallback: should not happen, but handle gracefully
         throw new Error('Invalid fileData type in upload item')
@@ -522,6 +525,7 @@ class UploadManager {
    */
   async removeUploadItem(id: string): Promise<void> {
     this.ephemeralItems.delete(id)
+    this.files.delete(id)
     await db.deleteUploadItem(id)
   }
 
