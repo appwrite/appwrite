@@ -32,13 +32,15 @@ use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use serde_json::Value;
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
+use utopia_dsn::Dsn;
 use utopia_emails::{
     Attachment, DeliveryStatus, Mail, Mailer as UtopiaMailer, NoUnsubscribe, Recipient, ResendConfig, ResendTransport,
     SendError, SendOutcome, SmtpConfig, SmtpTransport, TemplateRegistry, Transport,
 };
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_smtp::{HostValidator, PublicHostname};
-use utopia_span::{Failure, Level, Span, Stdout};
+use utopia_span::exporter::SentryField;
+use utopia_span::{Exporter, Failure, Level, Sentry, Span, Stdout};
 
 use crate::breaker::{BreakerStore, GuardedSend, SmtpBreaker};
 use crate::config::Config;
@@ -47,6 +49,8 @@ use crate::template::{RenderInput, extract_variables, json_to_php_string, load_t
 /// The span of a message, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.mails";
 const X_MAILER: &str = "Appwrite Mailer";
+/// How long exit waits for in-flight Sentry envelopes to finish sending.
+const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
     let config = match load() {
@@ -59,15 +63,16 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(sample))]);
-    let start = span(&config, "process.start");
     let _ = rustls::crypto::ring::default_provider().install_default();
+    Span::set_exporters(exporters(&config));
+    let start = span(&config, "process.start");
 
     // Outside the runtime: the exporter's blocking HTTP client runs its own.
     let meters = match meters(&config) {
         Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(error));
+            Span::flush(SENTRY_FLUSH);
             return ExitCode::FAILURE;
         }
     };
@@ -76,6 +81,7 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(error) => {
             start.finish_with(None, Some(Failure::from_error(&error)));
+            Span::flush(SENTRY_FLUSH);
             return ExitCode::FAILURE;
         }
     };
@@ -114,6 +120,7 @@ fn main() -> ExitCode {
     if let Some(meters) = meters {
         let _ = meters.shutdown();
     }
+    Span::flush(SENTRY_FLUSH);
     code
 }
 
@@ -167,6 +174,52 @@ fn sample(span: &Span) -> bool {
         return true;
     }
     span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
+}
+
+/// Stdout plus Sentry when `_APP_LOGGING_CONFIG` holds a valid `sentry://PROJECT_ID:KEY@HOST/` DSN,
+/// matching `app/init/span.php`.
+fn exporters(config: &Config) -> Vec<Arc<dyn Exporter>> {
+    let mut exporters: Vec<Arc<dyn Exporter>> = vec![Arc::new(Stdout::new().sampler(sample))];
+    if let Some(sentry) = sentry(config) {
+        exporters.push(Arc::new(sentry));
+    }
+    exporters
+}
+
+fn sentry(config: &Config) -> Option<Sentry> {
+    let raw = config.logging.as_ref()?.expose();
+    match parse_sentry_dsn(raw).and_then(|dsn| Sentry::new(&dsn).map_err(|error| error.to_string())) {
+        Ok(mut sentry) => {
+            let environment = if config.environment == "production" { "production" } else { "staging" };
+            sentry = sentry.environment(environment).release(config.version.clone()).classifier(|key| match key {
+                "region" | "project.id" | "project.region" | "mail.template" | "mail.smtp_type" => SentryField::Tag,
+                _ => SentryField::Context,
+            });
+            if let Some(server) = config.service_identifier.as_ref().or(config.hostname.as_ref()) {
+                sentry = sentry.server_name(server.clone());
+            }
+            Some(sentry)
+        }
+        Err(error) => {
+            eprintln!("Invalid _APP_LOGGING_CONFIG, error reporting is disabled: {error}");
+            None
+        }
+    }
+}
+
+fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
+    let dsn = Dsn::parse(raw).map_err(|error| error.to_string())?;
+    if dsn.scheme() != "sentry" {
+        return Err("Only the sentry:// scheme is supported".to_string());
+    }
+    let project = String::from_utf8_lossy(dsn.user().unwrap_or_default());
+    let key = String::from_utf8_lossy(dsn.password().unwrap_or_default());
+    let host = dsn.host();
+    if project.is_empty() || key.is_empty() || host.is_empty() {
+        return Err("Invalid Sentry DSN: must include project ID, key, and host".to_string());
+    }
+    let port = dsn.port().map_or_else(String::new, |port| format!(":{port}"));
+    Ok(format!("https://{key}@{host}{port}/{project}"))
 }
 
 async fn connect(config: Config) -> Result<(MailRunner, Worker), Failure> {
@@ -1153,5 +1206,47 @@ mod tests {
         let start = Span::new("process.start");
         start.set("level", "info");
         assert!(sample(&start));
+    }
+
+    #[test]
+    fn sentry_exporter_converts_appwrite_dsn_and_tags_errors() {
+        let config = Config::load(&[&Environment::from_iter([
+            ("_APP_LOGGING_CONFIG", "sentry://42:pub_key@o0.ingest.sentry.io/"),
+            ("_APP_ENV", "production"),
+            ("_APP_VERSION", "1.53.252"),
+            ("_APP_REGION", "fra"),
+            ("HOSTNAME", "worker-mails-abc"),
+        ])])
+        .unwrap();
+
+        let sentry = sentry(&config).expect("valid sentry:// DSN enables Sentry");
+        let failed = span(&config, ACTION);
+        failed.set("project.id", "p1");
+        failed.set("mail.template", "verification");
+        failed.set("mail.smtp_type", "cloud");
+        failed.finish_with(None, Some(Failure::new("Mail", "SMTP 500: backend error")));
+
+        let request = sentry.request(&failed).expect("error span builds a Sentry envelope");
+        assert_eq!(request.url, "https://o0.ingest.sentry.io/api/42/envelope/");
+        assert!(request.headers.iter().any(|(k, v)| *k == "X-Sentry-Auth" && v.contains("sentry_key=pub_key")));
+        let body = String::from_utf8(request.body).unwrap();
+        let event: Value = serde_json::from_str(body.lines().nth(2).unwrap()).unwrap();
+        assert_eq!(event["environment"], "production");
+        assert_eq!(event["release"], "1.53.252");
+        assert_eq!(event["server_name"], "worker-mails-abc");
+        assert_eq!(event["transaction"], ACTION);
+        assert_eq!(event["tags"]["region"], "fra");
+        assert_eq!(event["tags"]["project.id"], "p1");
+        assert_eq!(event["tags"]["mail.template"], "verification");
+        assert_eq!(event["tags"]["mail.smtp_type"], "cloud");
+        assert_eq!(event["contexts"]["custom"]["queue.name"], "v1-mails");
+    }
+
+    #[test]
+    fn invalid_logging_config_disables_sentry_instead_of_failing() {
+        for bad in ["https://key@sentry.io/42", "sentry://onlyhost", "sentry://42@sentry.io/"] {
+            let config = Config::load(&[&Environment::from_iter([("_APP_LOGGING_CONFIG", bad)])]).unwrap();
+            assert!(sentry(&config).is_none(), "{bad}");
+        }
     }
 }

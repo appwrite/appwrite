@@ -45,6 +45,18 @@ pub struct Config {
     /// The metrics' `service.namespace`: `cloud` on Appwrite Cloud, `self-hosted` otherwise.
     #[key(env = "_APP_EDITION", path = "edition", default = "self-hosted")]
     pub edition: String,
+    /// Sentry DSN in Appwrite's `sentry://PROJECT_ID:KEY@HOST/` format. Without it, errors go to stdout only.
+    #[key(env = "_APP_LOGGING_CONFIG", path = "logging.config")]
+    pub logging: Option<Secret<String>>,
+    /// Appwrite environment (`production`, `staging`, `development`), mapped to Sentry's `environment`.
+    #[key(env = "_APP_ENV", path = "env", default = "development")]
+    pub environment: String,
+    /// Release version tagged on Sentry events.
+    #[key(env = "_APP_VERSION", path = "version", default = "UNKNOWN")]
+    pub version: String,
+    /// Server name tagged on Sentry events; falls back to `HOSTNAME`.
+    #[key(env = "_APP_LOGGING_SERVICE_IDENTIFIER", path = "logging.service_identifier")]
+    pub service_identifier: Option<String>,
 }
 
 impl Config {

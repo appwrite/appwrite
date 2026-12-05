@@ -29,3 +29,7 @@ Reads environment variables (over an optional YAML config file passed as the fir
 | `_APP_TELEMETRY_ENDPOINT_METRICS` | `telemetry.metrics` | unset | OTLP HTTP endpoint for `utopia-queue` and `messaging.send` metrics |
 | `_APP_EDITION` | `edition` | `self-hosted` | Metrics `service.namespace` (`cloud` on Appwrite Cloud) |
 | `_APP_REGION` | `region` | unset | `region` span attribute |
+| `_APP_LOGGING_CONFIG` | `logging.config` | unset | Sentry DSN (`sentry://PROJECT_ID:KEY@HOST/`); errors are reported to Sentry when set |
+| `_APP_ENV` | `env` | `development` | Sentry `environment` (`production` when `production`, else `staging`) |
+| `_APP_VERSION` | `version` | `UNKNOWN` | Sentry `release` |
+| `_APP_LOGGING_SERVICE_IDENTIFIER` | `logging.service_identifier` | `HOSTNAME` | Sentry `server_name` |

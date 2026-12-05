@@ -33,8 +33,7 @@ utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-emails = { path = "../../crates/utopia/emails", default-features = false, features = ["mail", "telemetry"] }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
 utopia-smtp = { path = "../../crates/utopia/smtp" }
-# Without its Sentry transport: the worker writes its spans to stdout.
-utopia-span = { path = "../../crates/utopia/span", default-features = false }
+utopia-span = { path = "../../crates/utopia/span" }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]
