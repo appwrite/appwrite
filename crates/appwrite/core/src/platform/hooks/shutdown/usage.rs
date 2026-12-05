@@ -12,7 +12,8 @@ impl Job {
         }
         // `general.php` looks the IP up for every API request; here it runs
         // after the response, from the in-process cache when it can.
-        let country = match self.state.geo.country_code(&self.request.ip).await.as_str() {
+        let country = match self.geo.as_deref().unwrap_or(&self.state.geo).country_code(&self.request.ip).await.as_str()
+        {
             "--" => String::new(),
             code => code.to_lowercase(),
         };

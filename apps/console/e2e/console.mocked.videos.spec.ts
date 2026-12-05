@@ -270,6 +270,58 @@ const STREAM: Record<string, { body: Buffer; type: string }> = {
   },
   'init.mp4': { body: fixture('init.mp4'), type: 'video/mp4' },
   'segment0.m4s': { body: fixture('segment0.m4s'), type: 'video/iso.segment' },
+  // One second of Opus in fMP4, for a stream with audio.
+  'audio-init.mp4': { body: fixture('audio-init.mp4'), type: 'audio/mp4' },
+  'audio-segment0.m4s': {
+    body: fixture('audio-segment0.m4s'),
+    type: 'video/iso.segment',
+  },
+}
+
+type AudioTrack = { language: string; label?: string }
+
+/**
+ * A DASH presentation shaped as the server writes one for two renditions of a
+ * source with several audio tracks: the video renditions in one set, and a set
+ * for each audio track, titled when its language does not single it out. Here
+ * track `n` keeps its files under `audio{n}/`, so a request names its track.
+ */
+function audioTracksMpd(tracks: AudioTrack[]): string {
+  const audio = tracks.map(
+    (
+      track,
+      index,
+    ) => `<AdaptationSet id="${index + 1}" contentType="audio" lang="${track.language}">
+      ${track.label ? `<Label>${track.label}</Label>` : ''}
+      <Representation id="a${index}" mimeType="audio/mp4" codecs="opus" bandwidth="16000" audioSamplingRate="48000">
+        <BaseURL>audio${index}/</BaseURL>
+        <SegmentList timescale="1000" duration="1000">
+          <Initialization sourceURL="audio-init.mp4"/>
+          <SegmentURL media="audio-segment0.m4s"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>`,
+  )
+  return `<?xml version="1.0" encoding="utf-8"?>
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" profiles="urn:mpeg:dash:profile:isoff-main:2011" type="static" mediaPresentationDuration="PT1S" minBufferTime="PT1S">
+  <Period id="0" start="PT0S">
+    <AdaptationSet id="0" contentType="video">
+      <Representation id="v0" mimeType="video/mp4" codecs="vp09.00.10.08" bandwidth="30000" width="96" height="54">
+        <SegmentList timescale="1000" duration="1000">
+          <Initialization sourceURL="init.mp4"/>
+          <SegmentURL media="segment0.m4s"/>
+        </SegmentList>
+      </Representation>
+      <Representation id="v1" mimeType="video/mp4" codecs="vp09.00.10.08" bandwidth="90000" width="192" height="108">
+        <SegmentList timescale="1000" duration="1000">
+          <Initialization sourceURL="init.mp4"/>
+          <SegmentURL media="segment0.m4s"/>
+        </SegmentList>
+      </Representation>
+    </AdaptationSet>
+    ${audio.join('\n    ')}
+  </Period>
+</MPD>`
 }
 
 /** The file a stream request is for, by its output's own name first (`hls/master.m3u8`). */
@@ -934,7 +986,10 @@ test.describe('videos (mocked API)', () => {
     expect(startupMs).toBeLessThan(1500)
     const hint = (await tile.locator('p').textContent()) ?? ''
     expect(hint.startsWith('Manifest (not counted): ')).toBe(true)
-    expect(duration(hint.split(': ')[1])).toBeGreaterThanOrEqual(1500)
+    // The hint is in 10 ms steps and timed by the player, not by the route's delay.
+    expect(duration(hint.split(': ')[1])).toBeGreaterThanOrEqual(
+      delays['master.m3u8'] - 100,
+    )
     await tile.screenshot({
       path: test.info().outputPath('videos-inspector-first-frame.png'),
     })
@@ -1677,5 +1732,121 @@ test.describe('videos (mocked API)', () => {
     await expect
       .poll(() => readyState(video), { timeout: 30_000 })
       .toBeGreaterThanOrEqual(2)
+  })
+
+  /** Opens a video whose DASH stream has these audio tracks and two renditions. */
+  async function openAudioTracks(page: Page, tracks: AudioTrack[]) {
+    await enableVideos(page)
+    const calls = await mockAppwriteApi(
+      page,
+      VIDEO,
+      [{ ...RENDITIONS[0], output: VideoOutput.Dash }],
+      PROFILES,
+      true,
+    )
+    await page.route('**/outputs/dash/master.mpd*', (route) =>
+      route.fulfill({
+        status: 200,
+        headers: {
+          ...corsHeaders(route),
+          'content-type': 'application/dash+xml',
+        },
+        body: audioTracksMpd(tracks),
+      }),
+    )
+    await open(page, `/${VIDEO_ID}`, (page) =>
+      page.getByRole('button', { name: 'Settings', exact: true }),
+    )
+    await expect
+      .poll(() => readyState(page.locator('video')), { timeout: 30_000 })
+      .toBeGreaterThanOrEqual(2)
+    /** Whether the files of the track at this place were asked for. */
+    const requested = (track: number) =>
+      calls.manifests.some((url) => url.pathname.includes(`/audio${track}/`))
+    return { requested }
+  }
+
+  const ENGLISH_AND_SPANISH: AudioTrack[] = [
+    { language: 'eng' },
+    { language: 'spa' },
+  ]
+
+  /** Opens a row of the player's settings, once the menu before it has closed. */
+  const openSettings = async (page: Page, row: string) => {
+    await expect(page.getByRole('menu')).toBeHidden()
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('menuitem', { name: row }).click()
+  }
+
+  const option = (page: Page, name: string | RegExp) =>
+    page.getByRole('menuitemradio', { name })
+
+  test('switches the audio track of a DASH stream', async ({ page }) => {
+    const { requested } = await openAudioTracks(page, ENGLISH_AND_SPANISH)
+
+    await openSettings(page, 'Audio')
+    await expect(page.getByRole('menuitemradio')).toHaveCount(2)
+    await expect(option(page, 'eng')).toBeChecked()
+    expect(requested(1)).toBe(false)
+
+    await option(page, 'spa').click()
+
+    // The other track's files are fetched, and the menu follows what plays.
+    await expect.poll(() => requested(1)).toBe(true)
+    await openSettings(page, 'Audio')
+    await expect(option(page, 'spa')).toBeChecked()
+    await expect(option(page, 'eng')).not.toBeChecked()
+  })
+
+  // Two tracks of one language are a single track to Shaka unless the
+  // manifest titles them, which the server does.
+  test('names DASH audio tracks that share a language by their title', async ({
+    page,
+  }) => {
+    const { requested } = await openAudioTracks(page, [
+      { language: 'eng', label: 'eng 0' },
+      { language: 'eng', label: 'eng 1' },
+    ])
+
+    await openSettings(page, 'Audio')
+    await expect(page.getByRole('menuitemradio')).toHaveText([
+      /^eng 0/,
+      /^eng 1/,
+    ])
+    await expect(option(page, 'eng 0')).toBeChecked()
+
+    await option(page, 'eng 1').click()
+
+    await expect.poll(() => requested(1)).toBe(true)
+  })
+
+  // Shaka pairs every video rendition with every audio track. A quality is a
+  // rendition, whatever audio plays with it.
+  test('lists each quality of a DASH stream once', async ({ page }) => {
+    await openAudioTracks(page, ENGLISH_AND_SPANISH)
+
+    await openSettings(page, 'Quality')
+
+    await expect(page.getByRole('menuitemradio')).toHaveText([
+      /^Auto/,
+      /^108p/,
+      /^54p/,
+    ])
+  })
+
+  test('keeps a locked DASH quality when the audio track changes', async ({
+    page,
+  }) => {
+    const { requested } = await openAudioTracks(page, ENGLISH_AND_SPANISH)
+
+    await openSettings(page, 'Quality')
+    await option(page, /^54p/).click()
+    await openSettings(page, 'Audio')
+    await option(page, 'spa').click()
+    await expect.poll(() => requested(1)).toBe(true)
+
+    await openSettings(page, 'Quality')
+    await expect(option(page, /^54p/)).toBeChecked()
+    await expect(option(page, /^108p/)).not.toBeChecked()
   })
 })

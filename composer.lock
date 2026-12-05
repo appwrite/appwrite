@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.9",
+            "version": "10.3.11",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
+                "reference": "a95e87e8faef6d0571a90d072712dc5a83ad504b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/a95e87e8faef6d0571a90d072712dc5a83ad504b",
+                "reference": "a95e87e8faef6d0571a90d072712dc5a83ad504b",
                 "shasum": ""
             },
             "require": {
@@ -4433,7 +4433,7 @@
                 "utopia-php/async": "^0.2",
                 "utopia-php/cache": "^8.0",
                 "utopia-php/console": "^0.1 || ^0.2",
-                "utopia-php/mongo": "^1.5.4",
+                "utopia-php/mongo": "^1.6.1",
                 "utopia-php/pools": "^2.0",
                 "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
@@ -4479,23 +4479,23 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.9"
+                "source": "https://github.com/utopia-php/database/tree/10.3.11"
             },
-            "time": "2026-12-02T08:57:04+00:00",
-            "published-time": "2026-12-02T08:58:22+00:00"
+            "time": "2026-12-04T20:27:12+00:00",
+            "published-time": "2026-12-04T20:27:20+00:00"
         },
         {
             "name": "utopia-php/mongo",
-            "version": "1.5.4",
+            "version": "1.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/mongo.git",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88"
+                "reference": "135413e43d08f18030490d8d4f51acf856261101"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
+                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/135413e43d08f18030490d8d4f51acf856261101",
+                "reference": "135413e43d08f18030490d8d4f51acf856261101",
                 "shasum": ""
             },
             "require": {
@@ -4540,9 +4540,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/mongo/issues",
-                "source": "https://github.com/utopia-php/mongo/tree/1.5.4"
+                "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-09-09T05:42:37+00:00"
+            "time": "2026-12-04T20:07:16+00:00",
+            "published-time": "2026-12-04T20:07:23+00:00"
         },
         {
             "name": "utopia-php/video",
@@ -4911,16 +4912,16 @@
     "packages-dev": [
         {
             "name": "appwrite/sdk-generator",
-            "version": "5.21.6",
+            "version": "5.22.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-generator.git",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734"
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/a6df190184abd2ca199ad43074022aae88532734",
-                "reference": "a6df190184abd2ca199ad43074022aae88532734",
+                "url": "https://api.github.com/repos/appwrite/sdk-generator/zipball/80b1a4ea819d99d547328dbe888d7838b69f8895",
+                "reference": "80b1a4ea819d99d547328dbe888d7838b69f8895",
                 "shasum": ""
             },
             "require": {
@@ -4958,9 +4959,10 @@
             "description": "SDK generator for Appwrite APIs across multiple programming languages and platforms",
             "support": {
                 "issues": "https://github.com/appwrite/sdk-generator/issues",
-                "source": "https://github.com/appwrite/sdk-generator/tree/5.21.6"
+                "source": "https://github.com/appwrite/sdk-generator/tree/5.22.1"
             },
-            "time": "2026-11-26T12:02:53+00:00"
+            "time": "2026-12-03T00:40:12+00:00",
+            "published-time": "2026-12-03T00:40:34+00:00"
         },
         {
             "name": "brianium/paratest",

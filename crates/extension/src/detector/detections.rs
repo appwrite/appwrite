@@ -17,11 +17,12 @@ use super::{
     Class, DETECTION, DETECTION_NAME, FALLBACK_FILE, FRAMEWORK_DETECTION, FRAMEWORK_DETECTION_NAME,
     FRAMEWORK_DETECTION_PACKAGER, FRAMEWORKS, Frozen, JS, Method, PACKAGER_DETECTION, PACKAGER_DETECTION_NAME,
     PACKAGERS, Param, RENDERING_DETECTION, RENDERING_DETECTION_NAME, RUNTIME_DETECTION, RUNTIME_DETECTION_NAME,
-    RUNTIME_DETECTION_PACKAGER, RUNTIMES, Ty, abstract_method, arity, guard, index_of, method, nothing, peek, read,
+    RUNTIME_DETECTION_PACKAGER, RUNTIMES, Ty, abstract_method, arity, index_of, method, nothing, peek, read,
     return_this, str_value, strings_, with_str, write,
 };
 use crate::classes::engine::{self, Declared, MAY_BE_NULL, MAY_BE_STRING, PropertyType};
 use crate::classes::leaf::{FunctionHandler, this};
+use crate::panic::{guard, guarded};
 
 /// A protected property declared in the class body.
 const BODY: Declared = Declared { private: false, readonly: false, promoted: false };
@@ -132,8 +133,6 @@ pub fn runtime_of(ce: *const ClassEntry) -> Option<&'static dyn Runtime> {
     RUNTIMES_TABLE.get(index).map(|leaf| leaf.1)
 }
 
-// The classes ---------------------------------------------------------------------------
-
 /// `abstract class Detection {}`.
 pub fn detection() -> Class {
     Class { name: DETECTION_NAME, parent: None, is_abstract: true, methods: Vec::new(), declare: nothing }
@@ -148,15 +147,15 @@ pub fn bases() -> Vec<Class> {
             parent: Some(DETECTION),
             is_abstract: true,
             methods: vec![
-                method("__construct", construct, &[], Ty::None),
-                method("setPackager", set_framework_packager, PACKAGER_PARAM, Ty::This),
+                method("__construct", guarded!(construct), &[], Ty::None),
+                method("setPackager", guarded!(set_framework_packager), PACKAGER_PARAM, Ty::This),
                 abstract_method("getName", &[], Ty::Str),
                 abstract_method("getFiles", &[], Ty::Array),
-                method("getPackages", empty_list, &[], Ty::Array),
+                method("getPackages", guarded!(empty_list), &[], Ty::Array),
                 abstract_method("getInstallCommand", &[], Ty::Str),
                 abstract_method("getBuildCommand", &[], Ty::Str),
                 abstract_method("getOutputDirectory", &[], Ty::Str),
-                method("getConfigFiles", empty_list, &[], Ty::Array),
+                method("getConfigFiles", guarded!(empty_list), &[], Ty::Array),
                 method("getAdapter", no_adapter, CONFIG_CONTENT, Ty::Str),
             ],
             declare: |class| declare_packager(class, &FRAMEWORK_DETECTION_PACKAGER),
@@ -166,8 +165,8 @@ pub fn bases() -> Vec<Class> {
             parent: Some(FRAMEWORK_DETECTION),
             is_abstract: true,
             methods: vec![
-                method("getPackages", empty_list, &[], Ty::Array),
-                method("getFiles", empty_list, &[], Ty::Array),
+                method("getPackages", guarded!(empty_list), &[], Ty::Array),
+                method("getFiles", guarded!(empty_list), &[], Ty::Array),
             ],
             declare: nothing,
         },
@@ -189,7 +188,7 @@ pub fn bases() -> Vec<Class> {
                     &[("fallbackFile", Ty::NullableStr, Some("null"))],
                     Ty::None,
                 ),
-                method("getFallbackFile", fallback_file, &[], Ty::NullableStr),
+                method("getFallbackFile", guarded!(fallback_file), &[], Ty::NullableStr),
                 abstract_method("getName", &[], Ty::Str),
                 abstract_method("getFiles", FRAMEWORK_PARAM, Ty::Array),
             ],
@@ -208,8 +207,8 @@ pub fn bases() -> Vec<Class> {
             parent: Some(DETECTION),
             is_abstract: true,
             methods: vec![
-                method("__construct", construct, &[], Ty::None),
-                method("setPackager", set_runtime_packager, PACKAGER_PARAM, Ty::This),
+                method("__construct", guarded!(construct), &[], Ty::None),
+                method("setPackager", guarded!(set_runtime_packager), PACKAGER_PARAM, Ty::This),
                 abstract_method("getName", &[], Ty::Str),
                 abstract_method("getLanguages", &[], Ty::Array),
                 abstract_method("getFileExtensions", &[], Ty::Array),
@@ -257,7 +256,7 @@ pub fn leaves() -> Vec<Class> {
         is_abstract: false,
         methods: vec![
             method("getFiles", ssr_files, FRAMEWORK_PARAM, Ty::Array),
-            method("getName", ssr_name, &[], Ty::Str),
+            method("getName", guarded!(ssr_name), &[], Ty::Str),
         ],
         declare: |class| {
             engine::declare_constant(class, "FRAMEWORK_FILES", engine::string_list_map(Ssr::FRAMEWORK_FILES), 0);
@@ -268,7 +267,7 @@ pub fn leaves() -> Vec<Class> {
         parent: Some(RENDERING_DETECTION),
         is_abstract: false,
         methods: vec![
-            method("getName", static_name, &[], Ty::Str),
+            method("getName", guarded!(static_name), &[], Ty::Str),
             method("getFiles", static_files, FRAMEWORK_PARAM, Ty::Array),
         ],
         declare: nothing,
@@ -304,8 +303,6 @@ fn framework_method(m: M, f: usize) -> Method {
         M::Adapter => method("getAdapter", FRAMEWORK_ADAPTER[f], CONFIG_CONTENT, Ty::Str),
     }
 }
-
-// What the leaves return, frozen in MINIT -------------------------------------------------
 
 /// The packagers whose commands differ, in the order of a command table; anything else (`''`,
 /// `bun`) gets the last entry, as every leaf's `match` defaults it.
@@ -409,7 +406,7 @@ pub fn freeze() {
 /// Generic handlers, one instantiation per leaf, as a table.
 macro_rules! per_leaf {
     ($handler:ident; $($i:literal)*) => {
-        [$($handler::<$i> as FunctionHandler),*]
+        [$(guarded!($handler::<$i>)),*]
     };
 }
 
@@ -445,13 +442,11 @@ fn packager_data(p: usize) -> Option<&'static PackagerData> {
     PACKAGER_DATA.get()?.get(p)
 }
 
-// The bases' methods ----------------------------------------------------------------------
-
 /// `public function __construct() {}`.
-extern "C" fn construct(_: &mut ExecuteData, _: &mut Zval) {}
+fn construct(_: &mut ExecuteData, _: &mut Zval) {}
 
 /// `return [];`.
-extern "C" fn empty_list(_: &mut ExecuteData, retval: &mut Zval) {
+fn empty_list(_: &mut ExecuteData, retval: &mut Zval) {
     *retval = engine::empty_array();
 }
 
@@ -486,12 +481,12 @@ fn set_packager(ex: &mut ExecuteData, retval: &mut Zval, declared_in: usize, pro
 }
 
 /// `Detection\Framework::setPackager()`.
-extern "C" fn set_framework_packager(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_framework_packager(ex: &mut ExecuteData, retval: &mut Zval) {
     set_packager(ex, retval, FRAMEWORK_DETECTION, &FRAMEWORK_DETECTION_PACKAGER);
 }
 
 /// `Detection\Runtime::setPackager()`.
-extern "C" fn set_runtime_packager(ex: &mut ExecuteData, retval: &mut Zval) {
+fn set_runtime_packager(ex: &mut ExecuteData, retval: &mut Zval) {
     set_packager(ex, retval, RUNTIME_DETECTION, &RUNTIME_DETECTION_PACKAGER);
 }
 
@@ -516,14 +511,12 @@ extern "C" fn rendering_construct(ex: &mut ExecuteData, _: &mut Zval) {
 }
 
 /// `getFallbackFile(): ?string`.
-extern "C" fn fallback_file(ex: &mut ExecuteData, retval: &mut Zval) {
+fn fallback_file(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(this) = this(ex) else { return };
     if let Some(value) = read(this, RENDERING_DETECTION, &FALLBACK_FILE) {
         *retval = value;
     }
 }
-
-// The leaves' methods ---------------------------------------------------------------------
 
 /// The command table entry for `$this->packager` (declared by the class at `declared_in`);
 /// `None` with an exception pending (a subclass that unset it).
@@ -533,74 +526,72 @@ fn packager_slot(ex: &mut ExecuteData, declared_in: usize, property: &engine::Pr
     peek(this, declared_in, property, |value| slot(value.zend_str().map_or(&[][..], |s| s.as_bytes())))
 }
 
-extern "C" fn framework_name<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn framework_name<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = framework_data(F) {
         data.name.set(retval);
     }
 }
 
-extern "C" fn framework_packages<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn framework_packages<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = framework_data(F) {
         data.packages.set(retval);
     }
 }
 
-extern "C" fn framework_files<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn framework_files<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = framework_data(F) {
         data.files.set(retval);
     }
 }
 
-extern "C" fn framework_install<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
+fn framework_install<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(slot) = packager_slot(ex, FRAMEWORK_DETECTION, &FRAMEWORK_DETECTION_PACKAGER) else { return };
     if let Some(data) = framework_data(F) {
         data.install[slot].set(retval);
     }
 }
 
-extern "C" fn framework_build<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
+fn framework_build<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(slot) = packager_slot(ex, FRAMEWORK_DETECTION, &FRAMEWORK_DETECTION_PACKAGER) else { return };
     if let Some(data) = framework_data(F) {
         data.build[slot].set(retval);
     }
 }
 
-extern "C" fn framework_output<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn framework_output<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = framework_data(F) {
         data.output.set(retval);
     }
 }
 
-extern "C" fn framework_config<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn framework_config<const F: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = framework_data(F) {
         data.config.set(retval);
     }
 }
 
-extern "C" fn framework_adapter<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
-    guard(|| {
-        if !arity(ex, 1, 1) {
-            return;
-        }
-        let Some(arg) = engine::arg(ex, 0) else { return };
-        let Some((_, _, framework, _)) = FRAMEWORKS_TABLE.get(F) else { return };
-        let Some(adapter) = with_str(ex, 1, arg, |config| framework.adapter(config)) else { return };
-        let strings = strings_();
-        match adapter {
-            Some(Adapter::Ssr) => strings.ssr.set(retval),
-            Some(Adapter::Static) => strings.static_.set(retval),
-            None => strings.empty.set(retval),
-        }
-    });
+fn framework_adapter<const F: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
+    if !arity(ex, 1, 1) {
+        return;
+    }
+    let Some(arg) = engine::arg(ex, 0) else { return };
+    let Some((_, _, framework, _)) = FRAMEWORKS_TABLE.get(F) else { return };
+    let Some(adapter) = with_str(ex, 1, arg, |config| framework.adapter(config)) else { return };
+    let strings = strings_();
+    match adapter {
+        Some(Adapter::Ssr) => strings.ssr.set(retval),
+        Some(Adapter::Static) => strings.static_.set(retval),
+        None => strings.empty.set(retval),
+    }
 }
 
-extern "C" fn packager_name<const P: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn packager_name<const P: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = packager_data(P) {
         data.name.set(retval);
     }
 }
 
-extern "C" fn packager_files<const P: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn packager_files<const P: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = packager_data(P) {
         data.files.set(retval);
     }
@@ -628,11 +619,11 @@ extern "C" fn ssr_files(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn ssr_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn ssr_name(_: &mut ExecuteData, retval: &mut Zval) {
     strings_().ssr.set(retval);
 }
 
-extern "C" fn static_name(_: &mut ExecuteData, retval: &mut Zval) {
+fn static_name(_: &mut ExecuteData, retval: &mut Zval) {
     strings_().static_.set(retval);
 }
 
@@ -648,38 +639,38 @@ extern "C" fn static_files(ex: &mut ExecuteData, retval: &mut Zval) {
     });
 }
 
-extern "C" fn runtime_name<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_name<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = runtime_data(R) {
         data.name.set(retval);
     }
 }
 
-extern "C" fn runtime_languages<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_languages<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = runtime_data(R) {
         data.languages.set(retval);
     }
 }
 
-extern "C" fn runtime_commands<const R: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_commands<const R: usize>(ex: &mut ExecuteData, retval: &mut Zval) {
     let Some(slot) = packager_slot(ex, RUNTIME_DETECTION, &RUNTIME_DETECTION_PACKAGER) else { return };
     if let Some(data) = runtime_data(R) {
         data.commands[slot].set(retval);
     }
 }
 
-extern "C" fn runtime_extensions<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_extensions<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = runtime_data(R) {
         data.extensions.set(retval);
     }
 }
 
-extern "C" fn runtime_files<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_files<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = runtime_data(R) {
         data.files.set(retval);
     }
 }
 
-extern "C" fn runtime_entrypoint<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
+fn runtime_entrypoint<const R: usize>(_: &mut ExecuteData, retval: &mut Zval) {
     if let Some(data) = runtime_data(R) {
         data.entrypoint.set(retval);
     }

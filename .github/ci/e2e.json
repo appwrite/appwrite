@@ -23,6 +23,7 @@
     "extension": [
       "crates/",
       "apps/worker-executions/",
+      "apps/worker-mails/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -46,6 +47,7 @@
     "checks": [
       "crates/",
       "apps/worker-executions/",
+      "apps/worker-mails/",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/",
@@ -89,7 +91,7 @@
         "src/Appwrite/Auth/Passkey/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/OTPToken.php",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/oAuthProviders.php",
         "packages/messaging/",
         "app/config/locale/",
@@ -347,7 +349,7 @@
       "paths": [
         "src/Appwrite/Platform/Modules/Teams/",
         "src/Appwrite/Platform/Modules/Organization/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "app/config/locale/",
         "packages/smtp/"
       ]
@@ -381,7 +383,7 @@
         "src/Appwrite/Platform/Modules/Users/",
         "src/Appwrite/Auth/MFA/",
         "src/Appwrite/Auth/Passkey/",
-        "src/Appwrite/Platform/Workers/Mails.php",
+        "apps/worker-mails/",
         "packages/smtp/"
       ]
     },

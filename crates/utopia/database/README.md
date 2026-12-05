@@ -114,7 +114,7 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Status
 
-Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters; the MongoDB adapter is not in this build yet. The MariaDB and MySQL adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@mariadb` and `database@mysql`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
+Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror, MongoDB (feature `mongo`) and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters. The PostgreSQL, MariaDB, MySQL and MongoDB adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@postgres`, `database@mariadb`, `database@mysql` and `database@mongo`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
 
 ## Contributing
 

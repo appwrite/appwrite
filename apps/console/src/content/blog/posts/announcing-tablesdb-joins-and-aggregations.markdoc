@@ -20,7 +20,7 @@ faqs:
   - question: "Do TablesDB joins and aggregations respect permissions?"
     answer: "Yes. You can only join a table you can read, and joined rows you can't read never match. Aggregations only count and sum rows the caller can read, so the same query can return different results for different users. Server SDKs with an API key that has the `rows.read` scope see every row. See [Permissions](/docs/products/databases/tablesdb/permissions)."
   - question: "Which Appwrite databases support joins and aggregations?"
-    answer: "Joins and aggregations work in TablesDB on SQL databases, on Appwrite Cloud and on self-hosted Appwrite 2.6.0 and later. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. Your SDK needs a version from [SDK versions](/docs/products/databases/tablesdb/queries#sdk-versions) or later."
+    answer: "Joins and aggregations work in TablesDB on SQL databases, on Appwrite Cloud and on self-hosted Appwrite 2.6.0 and later. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB."
   - question: "How do I send a long list of queries to TablesDB?"
     answer: "Use `createQuery()` instead of `listRows()`. It takes the same queries in the request body rather than the URL, returns the same row list, and accepts the same `transactionId`, `total`, and `ttl` options. A request accepts up to 100 queries. See [Send queries in the request body](/docs/products/databases/tablesdb/queries#create-query)."
 ---
@@ -450,8 +450,6 @@ A few limits apply. A query can have up to 8 joins, all to tables in the same da
 # Availability
 
 Joins and aggregations work in TablesDB on SQL databases. They are available on Appwrite Cloud today, and on self-hosted Appwrite 2.6.0 and later, except on installations that use MongoDB. They are not available in DocumentsDB.
-
-To use them from code, update your SDK. The query builder, joins, aggregations, and `Query.page()` arrived in the same release of each SDK, such as Web SDK 29.0.0, Node.js SDK 30.0.1, and Python SDK 25.0.0, and `createQuery()` one release later. The [SDK versions](/docs/products/databases/tablesdb/queries#sdk-versions) table lists every SDK.
 
 # Get started with joins and aggregations in TablesDB
 

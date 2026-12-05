@@ -19,9 +19,12 @@ export const ANALYTICS_ACTIONS = {
   'sidebar-collapse': 'Sidebar Collapse Clicked',
   'database-admin-nav-collapse': 'Database Admin Nav Collapse Clicked',
   'connect-project': 'Connect Project Clicked',
-  'connect-agent-mcp-cta': 'Connect Agent MCP CTA Clicked',
   'copy-connect-sdk-prompt': 'Connect SDK Prompt Copied',
   'copy-connect-agent-mcp-prompt': 'Connect Agent MCP Prompt Copied',
+  'agents-select-agent': 'Agents Agent Selected',
+  'agents-install-link': 'Agents Install Link Clicked',
+  'agents-copy-setup': 'Agents Setup Copied',
+  'agents-copy-try-prompt': 'Agents Try Prompt Copied',
   'header-create-menu': 'Header Create Menu Clicked',
   'feedback-open': 'Feedback Opened',
   'support-open': 'Support Opened',
@@ -84,6 +87,9 @@ export const ANALYTICS_ACTIONS = {
   'marketing-view-pricing': 'Marketing View Pricing Clicked',
   'home-start-project': 'Home Start Project Clicked',
   'home-view-docs': 'Home View Docs Clicked',
+  'home-agent-zero': 'Home Agent Zero Clicked',
+  'home-agent-zero-copy': 'Home Agent Zero Copy Clicked',
+  'home-mcp-connect': 'Home MCP Connect Clicked',
   'home-console-open': 'Home Console Open Clicked',
   'home-factory-station': 'Home Factory Station Clicked',
   'home-start-building': 'Home Start Building Clicked',
@@ -294,6 +300,9 @@ export const ANALYTICS_ACTIONS = {
 
   // Resource creation
   'create-project': 'Create Project Clicked',
+  // Project-sized card at the end of a small organization's project grid
+  'new-project-card-create': 'New Project Card Create Clicked',
+  'new-project-card-upgrade': 'New Project Card Upgrade Clicked',
   'create-organization': 'Create Organization Clicked',
   'create-database': 'Create Database Clicked',
   'postgres-promo-banner-try-now': 'PostgreSQL Promo Banner Try Now Clicked',

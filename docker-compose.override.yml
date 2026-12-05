@@ -214,14 +214,11 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-executions:
+    entrypoint: ["/usr/local/bin/worker-executions"]
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
+      dockerfile: apps/worker-executions/Dockerfile
+    image: appwrite-worker-executions-dev
   appwrite-worker-functions:
     build:
       context: .
@@ -249,18 +246,11 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-mails:
+    entrypoint: ["/usr/local/bin/worker-mails"]
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-mails/Dockerfile
+    image: appwrite-worker-mails-dev
     depends_on:
       - maildev
   appwrite-worker-notifications:
@@ -794,15 +784,17 @@ services:
       - traefik.constraint-label-stack=appwrite
       - traefik.docker.network=appwrite
       - traefik.http.services.appwrite_rust.loadbalancer.server.port=8080
+      # /v1/users, the reads of /v1/account and its writes that send no message, create no
+      # session and set no session cookie: the rest of /v1/account stays on PHP.
       # Marks what Rust served, so CI can tell the routing works (the API itself matches PHP header for header).
       - traefik.http.middlewares.appwrite_rust_backend.headers.customresponseheaders.X-Appwrite-Backend=rust
       - traefik.http.routers.appwrite_rust_http.entrypoints=appwrite_web
-      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_http.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`))) || (Method(`PATCH`) && (Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/status`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`))) || (Method(`POST`) && (Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/targets/push`))) || (Method(`PUT`) && (PathRegexp(`^/v1/account/targets/[^/]+/push$$`))) || (Method(`DELETE`) && (Path(`/v1/account`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`) || PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_http.priority=1000
       - traefik.http.routers.appwrite_rust_http.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_http.middlewares=appwrite_rust_backend
       - traefik.http.routers.appwrite_rust_https.entrypoints=appwrite_websecure
-      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`)) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
+      - traefik.http.routers.appwrite_rust_https.rule=(Host(`${_APP_DOMAIN:-localhost}`) || Host(`${_APP_CONSOLE_DOMAIN:-localhost}`) || Host(`localhost`)) && (Path(`/v1/users`) || PathPrefix(`/v1/users/`) || (Method(`GET`) && (Path(`/v1/account`) || Path(`/v1/account/prefs`) || Path(`/v1/account/sessions`) || Path(`/v1/account/identities`) || Path(`/v1/account/memberships`) || Path(`/v1/account/mfa/factors`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/passkeys`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/devices/[^/]+$$`))) || (Method(`PATCH`) && (Path(`/v1/account/name`) || Path(`/v1/account/prefs`) || Path(`/v1/account/status`) || Path(`/v1/account/mfa`) || Path(`/v1/account/mfa/recovery-codes`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`))) || (Method(`POST`) && (Path(`/v1/account/jwts`) || Path(`/v1/account/jwt`) || Path(`/v1/account/mfa/recovery-codes`) || Path(`/v1/account/targets/push`))) || (Method(`PUT`) && (PathRegexp(`^/v1/account/targets/[^/]+/push$$`))) || (Method(`DELETE`) && (Path(`/v1/account`) || Path(`/v1/account/sessions`) || PathRegexp(`^/v1/account/sessions/[^/]+$$`) || PathRegexp(`^/v1/account/targets/[^/]+/push$$`) || PathRegexp(`^/v1/account/identities/[^/]+$$`) || PathRegexp(`^/v1/account/passkeys/[^/]+$$`) || PathRegexp(`^/v1/account/mfa/authenticators/[^/]+$$`)))) && !HeaderRegexp(`x-appwrite-hostname`, `.+`)
       - traefik.http.routers.appwrite_rust_https.priority=1000
       - traefik.http.routers.appwrite_rust_https.service=appwrite_rust
       - traefik.http.routers.appwrite_rust_https.middlewares=appwrite_rust_backend
@@ -922,8 +914,33 @@ services:
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_CONSOLE_ROOT_SESSION
       - _APP_RUST_LOG
-      - _APP_RUST_WORKERS
-      - _APP_RUST_DB_POOL
+      - _APP_LOGGING_CONFIG
+      - _APP_VERSION
+      # CPU profiles to Pyroscope, off without a URL (crates/appwrite/core/src/profiling.rs).
+      - _APP_RUST_PROFILING_URL
+      - _APP_RUST_PROFILING_APP
+      - _APP_RUST_PROFILING_RATE
+      - _APP_RUST_PROFILING_INTERVAL
+      - _APP_RUST_PROFILING_LABELS
+      - _APP_CPU_NUM
+      - _APP_CONNECTIONS_MAX
+      - _APP_POOL_CLIENTS
+      - _APP_WORKER_MAX_COROUTINES
+
+  # The Rust API in shadow mode, beside a stack whose PHP API serves everything: it writes
+  # nothing, and answers a write only as a dry run (tests/e2e/Client.php, _APP_E2E_DRY_RUN).
+  # Reached by its name on the network only: no Traefik router, no published port.
+  appwrite-rust-shadow:
+    profiles: !override
+      - rust-shadow
+    extends:
+      service: appwrite-rust
+    container_name: appwrite-rust-shadow
+    ports: !reset []
+    labels: !reset []
+    volumes: !reset []
+    environment:
+      - _APP_RUST_SHADOW=enabled
 
 configs:
   redisinsight-connections.json:

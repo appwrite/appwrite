@@ -28,17 +28,17 @@ pub(in crate::platform) struct RequestInfo {
 }
 
 impl RequestInfo {
-    /// The metadata of the request `ctx` serves.
-    pub(in crate::platform) fn of(ctx: &Context) -> Self {
-        let request = &ctx.request;
+    /// The metadata of the request `context` serves.
+    pub(in crate::platform) fn of(context: &Context) -> Self {
+        let request = &context.request;
         let origin_host = request.header("origin").and_then(crate::network::url_host);
         RequestInfo {
             path: request.path().to_owned(),
             query: request.query_string().unwrap_or_default().to_owned(),
             method: request.method().to_owned(),
             user_agent: request.header_or_empty("user-agent").to_owned(),
-            hostname: origin_host.unwrap_or_else(|| ctx.hostname.clone()),
-            ip: ctx.ip.clone(),
+            hostname: origin_host.unwrap_or_else(|| context.hostname.clone()),
+            ip: context.ip.clone(),
             sdk: request.header_or_empty("x-sdk-name").to_lowercase(),
             sdk_name: request.header_or_empty("x-sdk-name").to_owned(),
             sdk_language: request.header_or_empty("x-sdk-language").to_owned(),

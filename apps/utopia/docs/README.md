@@ -31,7 +31,7 @@ The app serves on <http://localhost:3200>. `bun run generate` (`scripts/generate
 |---|---|
 | Libraries | the crates in `crates/utopia/*` (their `Cargo.toml`), `packages/*`, and the `utopia-php/*` packages in `composer.lock` |
 | Category | `[package.metadata.utopia]` in the crate's `Cargo.toml`, else `content/categories.json`, which also holds the category titles |
-| Status | the library's `stable` or `enabled` gate in `crates/extension/src/lib.rs`, and whether its PHP package still declares classes |
+| Status | the library's `Library` in `crates/extension/src` (stable, or `switchable: true`), and whether its PHP package still declares classes |
 | PHP classes served from Rust | `crates/extension/tests/libraries.expected`, matched to packages by their PSR-4 namespaces |
 | Size | lines in the crate's `src/` and in the PHP package's `src/` |
 | Overview, modules, items, examples | the crate's rustdoc JSON from docs.rs (`https://docs.rs/crate/<name>/<version>/json`) |

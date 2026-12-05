@@ -11,14 +11,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::datetime::DateTime as NaiveDateTime;
+use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
+use utopia_database::datetime::Timestamp;
 use utopia_database::{Database, Document, PermissionType};
 
 use super::documents::Attributes;
 use crate::Result;
-use crate::datetime;
 
 /// A project API key (`keys` with `resourceType = projects`).
 #[derive(Debug, Clone)]
@@ -29,8 +29,8 @@ pub struct Key {
     pub scopes: Vec<String>,
     /// Decrypted secret (`standard_<hex>`).
     pub secret: String,
-    pub expire: Option<NaiveDateTime>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub expire: Option<Timestamp>,
+    pub accessed_at: Option<Timestamp>,
     pub sdks: Vec<String>,
 }
 
@@ -99,8 +99,8 @@ pub struct Project {
     /// `parentInternalId`: the project an environment belongs to (Cloud), `None` otherwise.
     pub parent_internal_id: Option<String>,
     pub permissions: Vec<String>,
-    pub created_at: Option<NaiveDateTime>,
-    pub accessed_at: Option<NaiveDateTime>,
+    pub created_at: Option<Timestamp>,
+    pub accessed_at: Option<Timestamp>,
     pub services: Value,
     pub apis: Value,
     pub auths: Value,
@@ -197,7 +197,8 @@ impl Project {
                         utopia_system::env_or("_APP_CONSOLE_GITLAB_ENDPOINT", "https://gitlab.com").into_owned(),
                     ),
                 );
-                secret = crate::json::to_string(&Value::Object(gitlab));
+                secret = php_std::json::to_string(&Value::Object(gitlab), Flags::UNESCAPED_UNICODE)
+                    .unwrap_or_else(|_| "{}".to_owned());
             }
             oauth.insert(format!("{provider}Enabled"), Value::Bool(true));
             oauth.insert(format!("{provider}Secret"), Value::String(secret));
@@ -324,7 +325,7 @@ impl Project {
     /// The project in queue messages (PHP's `ProjectContext::toArray()`):
     /// its main fields, the empty ones left out.
     pub fn message_payload(&self) -> Value {
-        let created = self.created_at.map(|d| datetime::format_tz(&d)).unwrap_or_default();
+        let created = self.created_at.map(|d| d.format_tz()).unwrap_or_default();
         let fields = [
             ("$id", self.id.as_str()),
             ("$sequence", self.sequence.as_str()),
@@ -559,7 +560,7 @@ mod tests {
         assert_eq!(p.keys[0].sequence, 7);
         assert_eq!(p.keys[0].scopes, vec!["users.read"]);
         assert_eq!(p.platforms[0].kind, "flutter-ios");
-        assert_eq!(p.created_at, datetime::parse("2025-03-04 10:11:12.345"));
+        assert_eq!(p.created_at, Timestamp::parse("2025-03-04 10:11:12.345"));
         assert_eq!(p.read_roles(), vec!["team:t"]);
         assert_eq!(p.auths, Value::Array(Vec::new()));
         assert_eq!(p.document.get("status"), Some(&"paused".into()));

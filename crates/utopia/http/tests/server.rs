@@ -287,3 +287,49 @@ async fn serves_a_tower_service() {
     let _ = stop.send(());
     server.await.unwrap().unwrap();
 }
+
+/// Records that its request ran to the end, after a pause long enough for the client to leave.
+#[derive(Clone)]
+struct Finishes(Arc<std::sync::atomic::AtomicBool>);
+
+impl Service<Request> for Finishes {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        let done = self.0.clone();
+        Box::pin(async move {
+            utopia_async::sleep(Duration::from_millis(100)).await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Response::new())
+        })
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn a_request_whose_client_leaves_still_runs_to_its_end() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server =
+        utopia_async::spawn(serve_listener(listener, Finishes(done.clone()), ServerOptions::default(), async {
+            let _ = stopped.await;
+        }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    drop(stream);
+
+    utopia_async::sleep(Duration::from_millis(300)).await;
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst), "the request stopped when its client left");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}

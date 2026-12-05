@@ -72,7 +72,7 @@ assert_eq!(observed.iter().map(|o| o.value).collect::<Vec<_>>(), vec![Number::In
 
 ## Export to an OpenTelemetry collector
 
-`OpenTelemetry` aggregates in memory and sends everything as one OTLP request when you call `collect`, typically on a timer. Instruments that never recorded are not exported, and when nothing has a data point nothing is sent.
+`OpenTelemetry` records into the OpenTelemetry SDK, which exports every 60 seconds. `collect` exports now.
 
 ```rust
 use utopia_telemetry::{OpenTelemetry, Telemetry, Value};
@@ -80,7 +80,6 @@ use utopia_telemetry::{OpenTelemetry, Telemetry, Value};
 let telemetry = OpenTelemetry::new("http://otel-collector:4318/v1/metrics", "appwrite", "api", "api-1")?;
 telemetry.counter("http.server.requests", Some("{request}"), None).add(1, &[("route", Value::from("/v1/health"))]);
 
-// On a timer: `telemetry.collect().await` sends everything recorded so far.
 ```
 
 ## Record nothing

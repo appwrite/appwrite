@@ -111,22 +111,23 @@ utopia.libraries = "validators,dsn,domains"
 ## Switching a class on
 
 `Utopia\Image\Canvas`, `Utopia\Image\Font`, `Utopia\DSN\DSN`, `Utopia\Locale\Locale`,
-`Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email`, the validators
-of `packages/validators`, the password hashes of `packages/auth`, every class of
-`packages/detector`, `packages/compression` and `packages/balancer` and the 104 classes of
+`Utopia\UserAgent\UserAgent`, `Utopia\Domains\Domain`, `Utopia\Emails\Email` and its validators
+(`Utopia\Emails\Validator\*`), the validators of `packages/validators`, the password hashes of `packages/auth`, every class of
+`packages/detector`, `packages/compression` and `packages/balancer`, `Utopia\System\System` and the 104 classes of
 `packages/query` listed under [Utopia\Query](#utopiaquery-the-classifiers-the-tokenizers-query-the-ast-and-the-schemas) are registered unless
 `utopia.libraries` leaves them out: they have no PHP implementation. Their signatures are in `stubs/`, `packages/image/stubs/`,
 `packages/user-agent/stubs/`, `packages/domains/stubs/`, `packages/emails/stubs/`,
-`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/` and `packages/balancer/stubs/` for PHPStan, which runs without the
-extension. A library that still has a PHP implementation is registered only when
-`_APP_EXTENSION_LIBRARIES` names its package; today that is `emails-validators`
-(`packages/emails`' validators, apart from `emails`), `system` (`Utopia\System\System`) and
-`http-router` (`Utopia\Http\Router`).
+`packages/validators/stubs/`, `packages/auth/stubs/`, `packages/query/stubs/`, `packages/detector/stubs/`, `packages/compression/stubs/`, `packages/balancer/stubs/` and `packages/system/stubs/` for PHPStan.
+CI's PHPStan and Rector load the extension with `utopia.libraries = "system"`, since their bootstrap
+(`app/init/constants.php`) calls `System::getEnv()`; every other class comes from the stubs. A library that still has a PHP implementation is registered only when
+`_APP_EXTENSION_LIBRARIES` names its package; today there is none.
 Otherwise Composer loads the package's PHP class as before. (`Id`, `Role`, `Permission` and
 `DateTime` of `utopia-php/database`, and its `Key`, `Label` and `UID` validators, are registered by
 default too, but their PHP stays in `vendor/`: see
 [Utopia\Database](#utopiadatabase-id-role-permission-and-datetime) and
-[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid).)
+[Utopia\Database\Validator](#utopiadatabasevalidator-key-label-and-uid). So is
+`Utopia\Http\Router`, whose PHP stays in `packages/http`: see
+[Utopia\Http\Router](#utopiahttprouter).)
 
 ```sh
 _APP_EXTENSION_LIBRARIES=<package>,<package>   # those packages' classes from the extension
@@ -136,12 +137,21 @@ The extension reads it once, when PHP loads the module, so changing it takes a r
 deploy. Each library is canaried on Cloud this way before it becomes the default. A process that
 sets `utopia.libraries` does not read it: its list alone decides.
 
-CI runs `crates/extension/tests/run.sh` in the development image. It finds the switchable libraries
-from the `enabled()` calls in `src/lib.rs` and requires a parity corpus at `tests/<name>.php` for
-each. For every one it runs `packages/<name>/tests` on the extension and diffs the corpus on both
-implementations, first one library at a time, then with all of them on. A new library needs only
-its `enabled()` call, its corpus, its package tests and its name in `NAMES` (`src/libraries.rs`)
-and in `run.sh`'s `every`; there is no CI step to add.
+Each binding module describes its library with a `Library` (`src/libraries.rs`): its package's
+name, whether it is switchable, the libraries it needs, and its hooks into the module's lifecycle.
+`LIBRARIES` lists them, each after the libraries it needs, and `php --ri utopia` prints every one
+with its kind and whether the process registers it:
+
+```text
+Library => Kind => Registered
+dsn => stable => yes
+```
+
+CI runs `crates/extension/tests/run.sh` in the development image. It reads the switchable libraries
+from `php --ri utopia` and requires a parity corpus at `tests/<name>.php` for each. For every one it
+runs `packages/<name>/tests` on the extension and diffs the corpus on both implementations, first
+one library at a time, then with all of them on. A new library needs only its `Library` (with
+`switchable: true`) in `LIBRARIES`, its corpus and its package tests; there is no CI step to add.
 
 `tests/libraries.php` then checks `utopia.libraries`: with it unset, the extension must register
 exactly the classes listed in `tests/libraries.expected` (a class added to a default library adds
@@ -430,9 +440,10 @@ Known differences from the PHP classes:
 
 ## Utopia\System\System
 
-Over `crates/utopia/system`, registered only when `system` is switched on
-(`_APP_EXTENSION_LIBRARIES=system`, or named in `utopia.libraries`); Composer loads
-`packages/system/src/System.php` whenever the switch is off. Built by hand in `src/system.rs`: every
+Over `crates/utopia/system`, always registered. The PHP source was removed once it ran in every
+Cloud region (2026-12-01); its signatures are in `packages/system/stubs/`, for PHPStan and editors.
+Edge and DNS leave `system` out of `utopia.libraries` and keep the PHP class of the utopia-php/system
+release they lock (0.10.x); 0.11.x is the last release with it. Built by hand in `src/system.rs`: every
 public static method with `System.php`'s name, parameters, defaults and return type, the public
 constants (`X86`, `PPC`, `ARM64`, `ARMV7`, `ARMV8`) and the private ones (reflection lists them),
 and the same exceptions (`Exception`, `DivisionByZeroError`, `TypeError`) with the same messages. The
@@ -454,20 +465,22 @@ package has no other class.
   `src/`, where `__DIR__` points in `System.php`, found through the Composer autoloader (the current
   directory when no Composer autoloader knows the class).
 
-`packages/system/tests/SystemTest.php` runs on the extension. `tests/system.php` is identical on both
-(`run.sh`, the switchable libraries): reflection of the class, its constants and methods; every method
-on the same host, exactly where a second call gives the same answer (OS, architecture, hostname,
-CPUs, total memory and disk, the `is*()` checks, `getEnv()`) and by type, keys and range otherwise
-(free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
+`packages/system/tests` run on the extension, and so does `tests/system.php`, diffed against
+`tests/system.expected.jsonl`: what it printed on the PHP class before it was removed (it was
+identical on both, on the same host). It covers reflection of the class, its constants and methods;
+every method, exactly where the answer does not depend on the machine (OS and, on x86_64,
+architecture and the `is*()` checks), against what PHP's own functions read where it does (hostname,
+CPU count, total memory and disk, `PATH` and `HOME`), and by type, keys and range otherwise (the CPU
+limit and memory, free memory and disk, CPU, IO and network usage); `getEnv()` over set, empty, `"0"`, unset and
 binary variables, `putenv()` between calls, every kind of default, coercion and errors in weak and
 strict mode, named and extra arguments; the error cases; and, under Swoole, the waits yielding to
 other coroutines.
 
 Known differences from the PHP class:
 
-- `CgroupMemoryTest` does not run on the extension: it replaces `php_uname()`, `is_readable()` and
-  `file_get_contents()` with functions of the `Utopia\System` namespace, which only PHP code in that
-  namespace calls.
+- `getMemory()`'s cgroup cases (the package's `CgroupMemoryTest`, which replaced `php_uname()`,
+  `is_readable()` and `file_get_contents()` with functions of the `Utopia\System` namespace that only
+  PHP code calls) are the crate's `memory_follows_the_cgroup_limit` test.
 - The private helper methods (`getProcStatData()`, `countCpuList()`, ...) are not registered.
 - `getDiskTotal()`'s and `getDiskFree()`'s `$directory` is optional with no default value in
   reflection: an internal method's default is PHP source evaluated with no file, where `__DIR__`
@@ -479,10 +492,17 @@ Known differences from the PHP class:
 ## Utopia\Http\Router
 
 Over `crates/utopia/http`'s `Router` (the crate without its `server` feature: the routing table
-alone, no hyper or Tokio), registered only when `http-router` is switched on
-(`_APP_EXTENSION_LIBRARIES=http-router`, or named in `utopia.libraries`); Composer loads
-`packages/http/src/Router.php` whenever the switch is off. `Router::match()` runs on every API
-request. Built by hand in `src/http_router.rs`: every public static method with `Router.php`'s name,
+alone, no hyper or Tokio), always registered: Composer never loads `packages/http/src/Router.php`.
+`Router::match()` runs on every API request. The default since it ran in every Cloud region
+(2026-12-01). Unlike the other packages here, `packages/http` keeps its PHP `Router`: the
+`utopia-php/http` mirror is the HTTP framework of services that do not load the extension (the
+Open Runtimes executor, geo, pwned), so it does not require `ext-utopia`. `utopia.libraries`
+without `http-router` brings `Router.php` back, and the corpus below still runs against it. A
+service that loads the extension with an older `utopia-php/http` in `vendor/` should leave
+`http-router` out of `utopia.libraries`: the class works with this repository's `Route` and
+`RouteMatch`.
+
+Built by hand in `src/http_router.rs`: every public static method with `Router.php`'s name,
 parameters, return type and exceptions (`\Exception` with the same messages, and the
 `TypeError`s and `ArgumentCountError`s of a userland method), the typed constants
 `PLACEHOLDER_TOKEN` and `WILDCARD_TOKEN`, and the four protected static properties with their types
@@ -508,7 +528,7 @@ and defaults.
   own method (`resolveParams()` calling `match()`) works.
 
 `packages/http/tests`' `RouterTest`, `RouteTest` and `HttpTest` run on the extension.
-`tests/http-router.php` is identical on both (`run.sh`, the switchable libraries): reflection of the
+`tests/http-router.php` is identical on both (`run.sh`, "http-router (against PHP)"): reflection of the
 class, its constants, methods and static properties; argument coercion and errors (missing, extra and
 named arguments, callables); a generated table (placeholder precedence, overlapping templates, root,
 prefix and param wildcards, aliases on added and unadded routes, overrides on and off, every refused
@@ -545,11 +565,11 @@ Known differences from the PHP class:
 
 ## Utopia\Emails\Validator: Email, EmailCorporate, EmailDomain, EmailLocal and EmailNotDisposable
 
-Over `crates/utopia/emails`' validators (its `service` feature), registered only when
-`emails-validators` is switched on (`_APP_EXTENSION_LIBRARIES=emails-validators`, or named in
-`utopia.libraries`); Composer loads `packages/emails/src/Validator/*.php` whenever the switch is off.
-They are kept apart from `emails` (whose `Email` is the default) so they can be canaried and rolled
-back alone. `emails-validators` brings `validators`, since the classes extend
+Over `crates/utopia/emails`' validators (its `service` feature), always registered. The PHP
+sources (`packages/emails/src/Validator`) were removed once it ran in every Cloud region
+(2026-12-01, appwrite-labs/cloud#8128); their signatures are in `packages/emails/stubs/Validator/`,
+for PHPStan and editors. They stay a library of their own, `emails-validators`, apart from `emails`,
+so `utopia.libraries` can leave them out; it brings `validators`, since the classes extend
 `Utopia\Validator\Validator`. `Email` is the one Appwrite uses: account creation, email updates,
 recovery, email and magic-URL tokens, users, messaging providers and the `email` attribute format.
 
@@ -563,8 +583,9 @@ The PHP classes parse the value with `new Utopia\Emails\Email()`, whose `Utopia\
 answers `isKnown()`, `isTest()` and `getRegisterable()`; both are the extension's, over the same
 crates, so the classes here call the crate's `Address` directly and build no PHP objects.
 
-`packages/emails/tests/Validator` runs on the extension. `tests/emails-validators.php` is identical
-on both (`run.sh`, the switchable libraries). It covers reflection of the five classes; eight
+`packages/emails/tests/Validator` runs on the extension, and so does `tests/emails-validators.php`,
+diffed against `tests/emails-validators.expected.jsonl`: what it printed on the PHP classes before
+they were removed (it was identical on both). It covers reflection of the five classes; eight
 validators over 528 strings (local parts with every special character, quoted, commented, unicode
 and 64/65 characters long; free, disposable, corporate, test, unknown, IDN and punycode domains, IP
 literals, URLs and 253/254-character domains; leading, trailing and inner whitespace, NUL, control
@@ -681,9 +702,8 @@ checks, the free and disposable lists and the canonical forms of `packages/email
 extension had served it in every Cloud region (appwrite-labs/cloud#7503), the PHP class
 (`src/Email.php`) was removed from `packages/emails`, which now requires `ext-utopia` like
 `packages/image`; 0.8.x on Packagist is the last release that parses in PHP. The `Canonicals`
-provider classes stay PHP. The validators are PHP too unless `emails-validators` is switched on (see
-[Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable));
-in PHP they make `Email`s, so they use the extension's.
+provider classes stay PHP. The validators are the extension's too (see
+[Utopia\Emails\Validator](#utopiaemailsvalidator-email-emailcorporate-emaildomain-emaillocal-and-emailnotdisposable)).
 The crate embeds the lists as `crates/utopia/emails/data/{free,disposable}-domains.txt`, exported from
 the package's `data/*-domains.php` (which `import.php` refreshes, and which stay the lists' source)
 by `data/export.php`.

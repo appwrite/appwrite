@@ -57,6 +57,10 @@ import {
   USAGE_BREAKDOWN_DRAWER_LIMIT,
 } from '@/lib/usage/breakdown-limits'
 import { PREMIUM_GEO_REQUEST_DIMENSIONS } from '@/lib/usage/usage-filter-configs'
+import {
+  PremiumGeoRequiredError,
+  type PremiumGeoState,
+} from '@/lib/usage/premium-geo'
 import { partitionUsageBreakdownResourceIds } from '@/lib/usage/usage-resources-breakdown'
 import {
   fetchProjectImageTransformationsUsageOverview,
@@ -159,6 +163,12 @@ import {
   type VideosTrafficBreakdownDimension,
   type VideosTrafficEventMetric,
 } from '@/lib/usage/videos-usage'
+import {
+  fetchProjectAIUsageBreakdown,
+  fetchProjectAIUsageOverview,
+  type AIUsageBreakdownDimension,
+  type AIUsageEventMetric,
+} from '@/lib/usage/ai-usage'
 import {
   appendUsageFiltersToQueryKey,
   mergeUsageFetchOptions,
@@ -2369,12 +2379,35 @@ export type RequestsBreakdownQueryEntry = {
 /** Re-exported for firewall/usage breakdown gating (self-hosted vs premium geo). */
 export { PREMIUM_GEO_REQUEST_DIMENSIONS }
 
+/**
+ * A premium geo breakdown is sent only when the project has the add-on
+ * (`premiumGeo` on). Off, it is reported as the API's `addon_not_found` without
+ * the request, so the card shows the Premium Geo DB curtain; pending, it waits.
+ */
+function isPremiumGeoSectionHeld(
+  dimension: string,
+  premiumGeo: PremiumGeoState,
+): boolean {
+  return PREMIUM_GEO_REQUEST_DIMENSIONS.has(dimension) && premiumGeo !== 'on'
+}
+
+function premiumGeoRequiredEntry<TSection>(section: TSection) {
+  return {
+    section,
+    isLoading: false,
+    isError: true,
+    error: new PremiumGeoRequiredError(),
+    items: [] as UsageBreakdownItem[],
+  }
+}
+
 /** Fetches all request breakdown dimensions in parallel. */
 export function useProjectRequestsBreakdowns(
   projectId: string | null | undefined,
   dateRange: DateRange | undefined,
   enabled = true,
   allowCity = true,
+  premiumGeo: PremiumGeoState = 'on',
 ): RequestsBreakdownQueryEntry[] {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
   const sections = useMemo(
@@ -2396,13 +2429,22 @@ export function useProjectRequestsBreakdowns(
         logRetentionHours,
       dateRangePresetId,
       ),
-      enabled: enabled && !!projectId,
+      enabled:
+        enabled &&
+        !!projectId &&
+        !isPremiumGeoSectionHeld(section.dimension, premiumGeo),
     })),
   })
 
   return useMemo(
     () =>
       sections.map((section, index) => {
+        if (
+          premiumGeo === 'off' &&
+          PREMIUM_GEO_REQUEST_DIMENSIONS.has(section.dimension)
+        ) {
+          return premiumGeoRequiredEntry(section)
+        }
         const query = queries[index]
         return {
           section,
@@ -2412,7 +2454,7 @@ export function useProjectRequestsBreakdowns(
           items: query.data ?? [],
         }
       }),
-    [queries, sections],
+    [queries, sections, premiumGeo],
   )
 }
 
@@ -2595,6 +2637,7 @@ export function useProjectBandwidthBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
   allowCity = true,
+  premiumGeo: PremiumGeoState = 'on',
 ): BandwidthBreakdownQueryEntry[] {
   const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
   const sections = useMemo(
@@ -2616,13 +2659,23 @@ export function useProjectBandwidthBreakdowns(
         logRetentionHours,
         dateRangePresetId,
       ),
-      enabled: enabled && !!projectId && usageLogRetentionReady,
+      enabled:
+        enabled &&
+        !!projectId &&
+        usageLogRetentionReady &&
+        !isPremiumGeoSectionHeld(section.dimension, premiumGeo),
     })),
   })
 
   return useMemo(
     () =>
       sections.map((section, index) => {
+        if (
+          premiumGeo === 'off' &&
+          PREMIUM_GEO_REQUEST_DIMENSIONS.has(section.dimension)
+        ) {
+          return premiumGeoRequiredEntry(section)
+        }
         const query = queries[index]
         return {
           section,
@@ -2632,7 +2685,7 @@ export function useProjectBandwidthBreakdowns(
           items: query.data ?? [],
         }
       }),
-    [queries, sections],
+    [queries, sections, premiumGeo],
   )
 }
 
@@ -4962,6 +5015,120 @@ export function refetchProjectVideosUsageQueries(
         (query.queryKey[0] === 'usage-gauges' &&
           query.queryKey[1] === 'storage' &&
           query.queryKey[2] === 'videos')),
+  })
+}
+
+/** One AI metric over time: requests, input tokens or output tokens. */
+export function useProjectAIUsageChart(
+  projectId: string | null | undefined,
+  metric: AIUsageEventMetric,
+  dateRange: DateRange | undefined,
+  enabled = true,
+  interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return useQuery({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'ai',
+        metric,
+        'chart',
+        'project',
+        projectId,
+        rangeKeyPart,
+        interval,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectAIUsageOverview(
+        projectId!,
+        metric,
+        getBounds(),
+        interval,
+        mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Top statuses or models for one AI metric. */
+export function useProjectAIUsageBreakdown(
+  projectId: string | null | undefined,
+  metric: AIUsageEventMetric,
+  dimension: AIUsageBreakdownDimension,
+  dateRange: DateRange | undefined,
+  enabled = true,
+) {
+  const {
+    filterQueries,
+    logRetentionHours,
+    dateRangePresetId,
+    usageLogRetentionReady,
+  } = useUsageSectionFilterQueries()
+  const { rangeKeyPart, getBounds, refetchOnMountRolling } =
+    normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
+
+  return useQuery({
+    queryKey: appendUsageFiltersToQueryKey(
+      [
+        'usage-events',
+        'ai',
+        metric,
+        'breakdown',
+        dimension,
+        'project',
+        projectId,
+        rangeKeyPart,
+      ],
+      filterQueries,
+    ),
+    queryFn: () =>
+      fetchProjectAIUsageBreakdown(
+        projectId!,
+        metric,
+        getBounds(),
+        dimension,
+        usageBreakdownQueries(filterQueries),
+        logRetentionHours,
+      ),
+    ...usageEventsQueryOptionsBase,
+    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    refetchOnMount: refetchOnMountRolling
+      ? true
+      : usageEventsQueryOptionsBase.refetchOnMount,
+    gcTime: projectId ? 5 * 60 * 1000 : 0,
+    enabled: !!projectId && enabled && usageLogRetentionReady,
+  })
+}
+
+/** Refetch AI usage charts and breakdowns for a project. */
+export function refetchProjectAIUsageQueries(
+  queryClient: QueryClient,
+  projectId: string,
+) {
+  return queryClient.refetchQueries({
+    predicate: (query) =>
+      Array.isArray(query.queryKey) &&
+      query.queryKey.includes('project') &&
+      query.queryKey.includes(projectId) &&
+      query.queryKey[0] === 'usage-events' &&
+      query.queryKey[1] === 'ai',
   })
 }
 

@@ -36,3 +36,35 @@ async fn a_receive_at_max_ack_pending_returns_what_it_has() {
     js.delete_stream(&stream).await.unwrap();
     js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
 }
+
+#[tokio::test]
+#[ignore = "needs a JetStream server at NATS_URL"]
+async fn is_last_attempt_is_set_on_final_jetstream_delivery() {
+    let js = jetstream::new(async_nats::connect(std::env::var("NATS_URL").expect("NATS_URL")).await.unwrap());
+    let queue = format!("receive-last-attempt-{}", std::process::id());
+    let stream = format!("Q_{}", queue.to_uppercase());
+    let _ = js.delete_stream(&stream).await;
+    let _ = js.delete_stream(format!("{stream}_DEAD")).await;
+    let worker = Worker::join(
+        js.clone(),
+        &queue,
+        &Provision { max_deliver: 2, backoff: Some(vec![Duration::from_millis(50)]), ..Default::default() },
+    )
+    .await
+    .unwrap();
+    let body = format!(r#"{{"pid":"p1","queue":"{queue}","timestamp":0,"payload":{{"n":1}}}}"#);
+    js.publish(format!("q.{queue}.normal"), body.into()).await.unwrap().await.unwrap();
+
+    let first = worker.receive(1, Duration::from_secs(2)).await.unwrap().pop().unwrap();
+    assert_eq!(first.attempts, 0);
+    assert!(!first.is_last_attempt);
+    worker.reject(first, false).await.unwrap();
+
+    let second = worker.receive(1, Duration::from_secs(2)).await.unwrap().pop().unwrap();
+    assert_eq!(second.attempts, 1);
+    assert!(second.is_last_attempt);
+    worker.commit(second).await.unwrap();
+
+    js.delete_stream(&stream).await.unwrap();
+    js.delete_stream(format!("{stream}_DEAD")).await.unwrap();
+}

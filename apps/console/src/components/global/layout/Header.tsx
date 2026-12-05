@@ -100,7 +100,7 @@ import { SupportPopover } from '@/components/global/shared/SupportPopover'
 import { FeedbackPopover } from '@/components/global/shared/FeedbackPopover'
 import { ExperimentsPopover } from '@/components/global/shared/ExperimentsPopover'
 import { NotificationCenterPopover } from '@/components/global/shared/NotificationCenterPopover'
-import { hasQualityLabel } from '@/lib/experiments'
+import { EXPERIMENTS, hasQualityLabel } from '@/lib/experiments'
 import { useAgentChat } from '@/components/global/providers/AgentChat'
 import { isAgentPagePath } from '@/lib/assistant/agent-paths'
 import { Button } from '@/components/ui/button'
@@ -710,7 +710,9 @@ export function ConsoleHeader({
   })
   const { isScreenshotModeActive } = useScreenshotMode()
   const showExperiments =
-    !isScreenshotModeActive && hasQualityLabel(headerAccount?.labels)
+    !isScreenshotModeActive &&
+    EXPERIMENTS.length > 0 &&
+    hasQualityLabel(headerAccount?.labels)
   const showCenterSearch = centerSearch && !hideSearch && !preLaunch
   const showRightSearch = !hideSearch && !centerSearch && !preLaunch
   const { modKey: searchModKey, isMac } = usePlatform()

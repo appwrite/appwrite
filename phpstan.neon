@@ -25,6 +25,8 @@ parameters:
     - packages/detector/stubs
     - packages/compression/stubs
     - packages/balancer/stubs
+    - packages/system/stubs
+    - packages/emails/stubs/Validator
   excludePaths:
     - tests/resources
   ignoreErrors:
