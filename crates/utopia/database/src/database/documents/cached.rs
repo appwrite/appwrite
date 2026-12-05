@@ -97,6 +97,21 @@ fn is_text(value: Option<&php_std::Value>, expected: &str) -> bool {
     matches!(value, Some(php_std::Value::Str(s)) if s.as_bytes() == expected.as_bytes())
 }
 
+/// What a read under `epoch` may serve from a document slot's `entry` as
+/// loaded for `field` (`loadCachedDocument()` once the entry is read).
+pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch: &str) -> Option<Array> {
+    let Some(php_std::Value::Array(entry)) = entry else {
+        return None;
+    };
+    let Some(php_std::Value::Array(document)) = entry.get_str(VALUE) else {
+        return None;
+    };
+    if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
+        return None;
+    }
+    Some(plain_array(document))
+}
+
 impl Database {
     /// Whether a read inside a transaction may serve the document's cached
     /// copy: only when the open scope started the transaction and has not
@@ -115,16 +130,8 @@ impl Database {
         field: &str,
         epoch: &str,
     ) -> Result<Option<Array>> {
-        let Some(php_std::Value::Array(entry)) = self.cache().load(document_key, TTL, field).await? else {
-            return Ok(None);
-        };
-        let Some(php_std::Value::Array(document)) = entry.get_str(VALUE) else {
-            return Ok(None);
-        };
-        if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
-            return Ok(None);
-        }
-        Ok(Some(plain_array(document)))
+        let entry = self.cache().load(document_key, TTL, field).await?;
+        Ok(served_document(entry, field, epoch))
     }
 
     /// Caches a document's copy (or the absence marker) under `epoch`
