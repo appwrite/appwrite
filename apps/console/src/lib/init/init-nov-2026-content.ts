@@ -427,8 +427,8 @@ export const INIT_NOV_2026_SCHEDULE: LaunchEventScheduleItem[] = [
     day: 6,
     platform: 'reddit',
     title: 'Init 5 AMA',
-    startsAt: '2026-12-05T10:00:00-08:00',
-    href: 'https://www.reddit.com/r/appwrite/',
+    startsAt: '2026-12-05T05:30:00-08:00',
+    href: 'https://www.reddit.com/r/appwrite/s/xXay2c2gjK',
   },
 ]
 
