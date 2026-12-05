@@ -11,7 +11,7 @@ use super::compare::{diff, diff_path, mask, normalize, settle, short, sort_keys,
 use super::config::Config;
 use super::generate::{self, Rng};
 use super::process::Driver;
-use super::scrub::Scrubber;
+use super::scrub::{Scrubber, given, settle_given};
 use super::snapshot;
 use super::spec::{self, Mask, Spec};
 use crate::adapter::{Fault, OpResult, Outcome, Session};
@@ -149,10 +149,12 @@ fn comparable(result: &Outcome, ns: &str, masks: &[&Mask], scrub: &Scrubber) -> 
 }
 
 /// The first difference between a step's recording and a result, after its
-/// tolerance masks accept floats close to the recorded ones.
-fn off_record(expect: &Value, got: &Value, masks: &[&Mask]) -> Option<String> {
-    if masks.iter().all(|m| m.tolerance.is_none()) {
-        return diff(expect, got);
+/// tolerance masks accept floats close to the recorded ones and the ids its
+/// case passes in (`given`) match the `<uniqid>`s recorded for them.
+fn off_record(expect: &Value, got: &Value, masks: &[&Mask], given: &HashSet<String>) -> Option<String> {
+    let first = diff(expect, got)?;
+    if masks.iter().all(|m| m.tolerance.is_none()) && given.is_empty() {
+        return Some(first);
     }
     let mut expect = expect.clone();
     for m in masks {
@@ -160,6 +162,7 @@ fn off_record(expect: &Value, got: &Value, masks: &[&Mask]) -> Option<String> {
             settle(&mut expect, got, &m.paths, t);
         }
     }
+    settle_given(&mut expect, got, given);
     diff(&expect, got)
 }
 
@@ -428,6 +431,7 @@ impl Engine {
         let mut report = Report::default();
         let scrub = Scrubber::new(&spec.scrub);
         let kinds = Self::state_kinds(spec, case);
+        let given = given(case.steps.iter().map(|s| &s.args));
         let (ns_p, ns_r) = (self.ns('p'), self.ns('r'));
         self.cleanup(&kinds, &ns_p)?;
         self.cleanup(&kinds, &ns_r)?;
@@ -488,7 +492,7 @@ impl Engine {
             let masks = step_masks(spec, step);
             let (cp, cr) = (comparable(&op, &ns_p, &masks, &scrub), comparable(&or, &ns_r, &masks, &scrub));
             let differs = diff(&cp, &cr);
-            let off = step.expect.as_ref().and_then(|e| off_record(e, &cp, &masks));
+            let off = step.expect.as_ref().and_then(|e| off_record(e, &cp, &masks, &given));
             if let Some(d) = &differs {
                 report.differences.push(format!(
                     "{at}: php and rust differ at {d}\n      php:  {}\n      rust: {}",
@@ -550,6 +554,7 @@ impl Engine {
         let mut report = Report::default();
         let scrub = Scrubber::new(&spec.scrub);
         let kinds = Self::state_kinds(spec, case);
+        let given = given(case.steps.iter().map(|s| &s.args));
         let mut runs: Vec<(Vec<Value>, Vec<Value>)> = Vec::new();
         for (a, b) in [("php", "rust"), ("rust", "php")] {
             let ns = self.ns('x');
@@ -574,7 +579,7 @@ impl Engine {
                         let masks = step_masks(spec, step);
                         let c = comparable(&out, &ns, &masks, &scrub);
                         if let Some(expect) = &step.expect
-                            && let Some(d) = off_record(expect, &c, &masks)
+                            && let Some(d) = off_record(expect, &c, &masks, &given)
                         {
                             report.differences.push(format!(
                                 "{at}: differs from the recorded expectation at {d}\n      expect: {}\n      got:    {}",
@@ -624,7 +629,7 @@ impl Engine {
                 };
                 let (php, rust) = if step.side.as_deref() == Some("a") { (x, y) } else { (y, x) };
                 let differs = diff(php, rust);
-                let off = step.expect.as_ref().and_then(|e| off_record(e, php, &step_masks(spec, step)));
+                let off = step.expect.as_ref().and_then(|e| off_record(e, php, &step_masks(spec, step), &given));
                 self.trace_step(|| {
                     json!({
                         "op": step.op,
@@ -1074,6 +1079,7 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
                 continue;
             }
             let kinds = Engine::state_kinds(&spec, case);
+            let given = given(case.steps.iter().map(|s| &s.args));
             // Replay runs the adapters in this process, not in a driver.
             if (spec.case_needs_services(case, &kinds) && !services)
                 || cases::unmet(&case.requires).is_some()
@@ -1108,7 +1114,7 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
                         let masks = step_masks(&spec, step);
                         let c = comparable(&out, &ns, &masks, &scrub);
                         if let Some(expect) = &step.expect
-                            && let Some(d) = off_record(expect, &c, &masks)
+                            && let Some(d) = off_record(expect, &c, &masks, &given)
                         {
                             report.differences.push(format!(
                                 "{}: step {} `{}` differs from PHP's recorded result at {d}\n      expect: {}\n      rust:   {}",

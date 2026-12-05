@@ -1,6 +1,7 @@
 //! The `document` and `row` response models (`Response\Model\Document` and `Model\Row`): any
-//! attributes, as the document holds them, after `filter()`; and the `V21` response filter,
-//! which formats before 1.9.0 read `$sequence` as an integer.
+//! attributes, as the document holds them, after `filter()`; their lists (`BaseList`: `total`,
+//! then `documents` or `rows`); and the `V21` response filter, which formats before 1.9.0 read
+//! `$sequence` as an integer.
 
 use bytes::Bytes;
 use http::StatusCode;
@@ -18,13 +19,30 @@ fn stored_attributes(api: Api) -> [&'static str; 7] {
     ["$id", "$sequence", api.context_attribute(), "$databaseId", "$createdAt", "$updatedAt", "$permissions"]
 }
 
+/// `LOCATION_ATTRIBUTES`: what an `Aggregate` row does not answer with.
+fn location_attributes(api: Api) -> [&'static str; 2] {
+    ["$databaseId", api.context_attribute()]
+}
+
+/// A row of results: a stored document, or an `Aggregate` (a row of an aggregation or of a
+/// `distinct` read), which is not one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Document,
+    Aggregate,
+}
+
 /// `filter()`: the internal attributes removed and the stored ones cast to strings, in the
 /// document and in each related document nested in it.
-pub(crate) fn filter(api: Api, document: &mut Document) {
+pub(crate) fn filter(api: Api, document: &mut Document, kind: Kind) {
     document.remove("$collection");
     document.remove("$tenant");
     if matches!(document.raw("$id"), Some(Value::Str(id)) if id.is_empty()) {
         for attribute in stored_attributes(api) {
+            document.remove(attribute);
+        }
+    } else if kind == Kind::Aggregate {
+        for attribute in location_attributes(api) {
             document.remove(attribute);
         }
     } else if !document.is_empty() {
@@ -36,10 +54,10 @@ pub(crate) fn filter(api: Api, document: &mut Document) {
     each_mut(document.as_array_mut(), |value| match value {
         Value::Array(items) => each_mut(items, |item| {
             if let Value::Ext(Ext::Document(related)) = item {
-                filter(api, related);
+                filter(api, related, Kind::Document);
             }
         }),
-        Value::Ext(Ext::Document(related)) => filter(api, related),
+        Value::Ext(Ext::Document(related)) => filter(api, related, Kind::Document),
         _ => {}
     });
 }
@@ -81,19 +99,45 @@ fn cast_sequence(content: &mut php_std::Array) {
     });
 }
 
+/// `output($document, MODEL_DOCUMENT | MODEL_ROW)`: the filtered document, copied as an array.
+fn content(api: Api, mut document: Document, kind: Kind) -> php_std::Array {
+    filter(api, &mut document, kind);
+    match utopia_database::value::to_plain(&Value::Array(document.array_copy())) {
+        php_std::Value::Array(content) => content,
+        _ => php_std::Array::new(),
+    }
+}
+
 /// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:
 /// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
 /// left.
-pub(crate) fn document(context: &Context, api: Api, mut document: Document) -> Response {
-    filter(api, &mut document);
-    let php_std::Value::Array(mut content) = utopia_database::value::to_plain(&Value::Array(document.array_copy()))
-    else {
-        unreachable!("an array copies to an array");
-    };
+pub(crate) fn document(context: &Context, api: Api, document: Document) -> Response {
+    let mut content = content(api, document, Kind::Document);
     if context.render().before(1, 9, 0) {
         cast_sequence(&mut content);
     }
     json(&content)
+}
+
+/// The list as `$response->dynamic(new Document(['total' => $total, <group> => $documents]),
+/// MODEL_DOCUMENT_LIST | MODEL_ROW_LIST)` answers with it: `total`, then each document as
+/// [`document`] renders it, through the client's format filters (`V21::handleList()`).
+pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Response {
+    let cast = context.render().before(1, 9, 0);
+    let items = documents.into_iter().map(|document| {
+        let mut content = content(api, document, kind);
+        if cast {
+            cast_sequence(&mut content);
+        }
+        php_std::Value::Array(content)
+    });
+    let mut list = php_std::Array::new();
+    list.set(php_std::types::ArrayKey::from("total"), php_std::Value::Int(total));
+    list.set(
+        php_std::types::ArrayKey::from(api.sdk_group()),
+        php_std::Value::Array(php_std::Array::from_list(items.collect())),
+    );
+    json(&list)
 }
 
 /// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
@@ -140,7 +184,7 @@ mod tests {
             ("$createdAt", Value::from("2026-01-01T00:00:00.000+00:00")),
             ("title", Value::from("a")),
         ]);
-        filter(Api::Collections, &mut doc);
+        filter(Api::Collections, &mut doc, Kind::Document);
         let keys = keys(&doc);
         assert_eq!(keys, ["$id", "$sequence", "$createdAt", "title", "$updatedAt"]);
         assert_eq!(doc.get("$sequence"), Some(&Value::from("7")));
@@ -155,9 +199,22 @@ mod tests {
             ("$collectionId", Value::from("c")),
             ("count", Value::Int(2)),
         ]);
-        filter(Api::Tables, &mut doc);
+        filter(Api::Tables, &mut doc, Kind::Document);
         let keys = keys(&doc);
         assert_eq!(keys, ["$collectionId", "count"]);
+    }
+
+    #[test]
+    fn an_aggregate_loses_its_location_and_keeps_its_values() {
+        let mut doc = document(&[
+            ("$databaseId", Value::from("d")),
+            ("$tableId", Value::from("t")),
+            ("$sequence", Value::Int(3)),
+            ("count", Value::Int(2)),
+        ]);
+        filter(Api::Tables, &mut doc, Kind::Aggregate);
+        assert_eq!(keys(&doc), ["$sequence", "count"]);
+        assert_eq!(doc.get("$sequence"), Some(&Value::Int(3)));
     }
 
     #[test]
@@ -168,7 +225,7 @@ mod tests {
             ("one", Value::Ext(Ext::Document(Box::new(related.clone())))),
             ("many", Value::Array([(0.into(), Value::Ext(Ext::Document(Box::new(related))))].into_iter().collect())),
         ]);
-        filter(Api::Collections, &mut doc);
+        filter(Api::Collections, &mut doc, Kind::Document);
         let Some(Value::Ext(Ext::Document(one))) = doc.get("one") else { panic!() };
         assert_eq!(one.get("$sequence"), Some(&Value::from("2")));
         let Some(Value::Array(many)) = doc.get("many") else { panic!() };
