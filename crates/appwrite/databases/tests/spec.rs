@@ -103,8 +103,12 @@ fn every_route_is_its_php_action() {
         assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_DATABASES"), "{at}");
         assert_eq!(route.labels.resource_type, Some("databases"), "{at}");
         let api = if route.namespace == "tablesDB" { Api::Tables } else { Api::Collections };
-        let read = ["databaseId", api.group_param(), api.resource_param(), "queries", "transactionId"];
-        assert_eq!(action.params, read, "{at}");
+        let params: Vec<&str> = if route.name.starts_with("list") {
+            vec!["databaseId", api.group_param(), "queries", "transactionId", "total", "ttl"]
+        } else {
+            vec!["databaseId", api.group_param(), api.resource_param(), "queries", "transactionId"]
+        };
+        assert_eq!(action.params, params, "{at}");
     }
 }
 
@@ -126,9 +130,5 @@ fn the_routes_left_on_php_are_known() {
         })
         .map(|(path, _)| path.as_str())
         .collect::<std::collections::BTreeSet<_>>();
-    let expected = [
-        "/v1/databases/:databaseId/collections/:collectionId/documents",
-        "/v1/tablesdb/:databaseId/tables/:tableId/rows",
-    ];
-    assert_eq!(reads.into_iter().collect::<Vec<_>>(), expected);
+    assert_eq!(reads.into_iter().collect::<Vec<_>>(), Vec::<&str>::new());
 }

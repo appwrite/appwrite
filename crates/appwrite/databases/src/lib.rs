@@ -93,11 +93,19 @@ mod tests {
         let expected = [
             (
                 "GET",
+                "/v1/databases/:databaseId/collections/:collectionId/documents",
+                "listDocuments",
+                "databases",
+                "listDocuments",
+            ),
+            (
+                "GET",
                 "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
                 "getDocument",
                 "databases",
                 "getDocument",
             ),
+            ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "listRows", "tablesDB", "listRows"),
             ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "getRow", "tablesDB", "getRow"),
         ];
         assert_eq!(routes, expected);

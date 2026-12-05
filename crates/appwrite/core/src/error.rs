@@ -102,6 +102,7 @@ error_types! {
     DatabaseQueryOrderNull => ("database_query_order_null", 400, "The order attribute/column had a null value. Cursor pagination requires all documents/rows order attribute/column values are non-null."),
     DatabaseTimeout => ("database_timeout", 408, "Database timed out. Try adjusting your queries or adding an index."),
     DatabaseNotFound => ("database_not_found", 404, "Database with the requested ID '%s' could not be found."),
+    DatabaseQueryOutOfRange => ("database_query_out_of_range", 400, "The query computed a value outside the range the database can represent. Try narrowing the query or aggregating a different attribute/column."),
     CollectionNotFound => ("collection_not_found", 404, "Collection with the requested ID '%s' could not be found."),
     TableNotFound => ("table_not_found", 404, "Table with the requested ID '%s' could not be found."),
     DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),

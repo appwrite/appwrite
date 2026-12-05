@@ -18,6 +18,7 @@ serde_json.workspace = true
 tracing.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
+utopia-query.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
 
 [dev-dependencies]

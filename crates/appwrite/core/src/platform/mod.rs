@@ -488,6 +488,10 @@ pub trait Hooks: Send + Sync + 'static {
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
+    /// Runs after a list of a database's documents was read, before the response is sent
+    /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
+    fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}
+
     /// The broker jobs are published to, made once at boot. `None` is CE's: the Redis queues
     /// of `_APP_CONNECTIONS_QUEUE` (or `_APP_REDIS_*`), and no jobs when that is another
     /// broker. Shadow mode refuses every job before it reaches the broker returned here.
@@ -497,6 +501,18 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
         Box::pin(async { Ok(None) })
     }
+}
+
+/// A list of a database's documents, as [`Hooks::after_query`] sees it.
+pub struct ListedQuery<'a> {
+    /// How long the database took to read the list and count it, in milliseconds.
+    pub duration_ms: f64,
+    /// The database (`databases` document).
+    pub database: &'a utopia_database::Document,
+    /// The collection or table (`database_<sequence>` document).
+    pub collection: &'a utopia_database::Document,
+    /// The parsed queries, the cursor resolved to its document.
+    pub queries: &'a [utopia_database::Query],
 }
 
 /// A successful `api` request, as [`Hooks::shutdown`] sees it after the response.
