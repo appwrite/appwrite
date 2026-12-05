@@ -12,6 +12,7 @@ mod engine;
 mod ids;
 mod integer_rounding;
 mod numeric;
+mod prefetch;
 mod relationship_queries;
 mod toggles;
 

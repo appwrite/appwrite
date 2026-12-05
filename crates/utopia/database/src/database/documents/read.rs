@@ -3,8 +3,8 @@
 use md5::{Digest, Md5};
 
 use super::super::keys::json;
-use super::super::{BoxFuture, Database, METADATA, collection_definition};
-use super::cached::{CACHE_EMPTY_MARKER, Validity};
+use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
+use super::cached::{CACHE_EMPTY_MARKER, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -20,6 +20,15 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// A document's cache slot read while its collection's definition loads:
+/// the slot and field it was read for, and what the cache answered. A read
+/// serves it only in place of loading that same slot and field itself.
+pub(crate) struct Prefetched {
+    document_key: String,
+    field: String,
+    entry: Result<Option<php_std::Value>>,
 }
 
 impl Database {
@@ -57,14 +66,51 @@ impl Database {
             if empty(id) {
                 return Ok((self.new_document(collection, Array::new())?, None));
             }
-            let definition = if collection == METADATA && (!self.has_decorators() || self.are_events_silenced()) {
-                collection_definition()
+            let (definition, prefetched) = if collection == METADATA
+                && (!self.has_decorators() || self.are_events_silenced())
+            {
+                (collection_definition(), None)
+            } else if let Some((document_key, field)) = self.prefetchable(collection, id, &queries, for_update).await {
+                let cache = self.cache();
+                let (definition, entry) = futures_util::future::join(
+                    self.silent(self.get_collection(collection)),
+                    cache.load(&document_key, TTL, &field),
+                )
+                .await;
+                (definition?, Some(Prefetched { document_key, field, entry: entry.map_err(Error::from) }))
             } else {
-                self.silent(self.get_collection(collection)).await?
+                (self.silent(self.get_collection(collection)).await?, None)
             };
             let queries = self.rewrite_queries(Event::DocumentRead, &definition, queries).await?;
-            self.read_document(&definition, id, queries, for_update).await
+            Box::pin(self.read(&definition, id, queries, for_update, prefetched)).await
         })
+    }
+
+    /// The cache slot and field a read of document `id` without queries
+    /// would load, when it may be read alongside the collection's
+    /// definition: a cache that keeps versions, outside a transaction and
+    /// with no pending invalidation of the collection's slots.
+    async fn prefetchable(
+        &self,
+        collection: &str,
+        id: &str,
+        queries: &[Query],
+        for_update: bool,
+    ) -> Option<(String, String)> {
+        if collection == METADATA
+            || !queries.is_empty()
+            || for_update
+            || !self.cache().supports_versioning()
+            || self.inner.adapter.in_transaction()
+        {
+            return None;
+        }
+        let (collection_key, document_key, hash_key) = self.cache_keys(collection, Some(id), &[]).await.ok()?;
+        let blocked = self.context().is_some_and(|c| {
+            super::super::transactions::ContextState::get(&c.state().document_cache_mutations, &collection_key)
+                .is_some()
+        });
+        (!blocked).then(|| (document_key, md5_hex(hash_key)))
     }
 
     /// [`Database::get_document`] under a definition the caller already
@@ -78,7 +124,7 @@ impl Database {
         queries: Vec<Query>,
         for_update: bool,
     ) -> BoxFuture<'a, Result<(Document, Option<String>)>> {
-        Box::pin(self.read(collection, id, queries, for_update))
+        Box::pin(self.read(collection, id, queries, for_update, None))
     }
 
     async fn read(
@@ -87,6 +133,7 @@ impl Database {
         id: &str,
         queries: Vec<Query>,
         for_update: bool,
+        prefetched: Option<Prefetched>,
     ) -> Result<(Document, Option<String>)> {
         let collection_id = collection.id();
         if collection_id == METADATA && id == METADATA {
@@ -182,7 +229,10 @@ impl Database {
                 })
             })
         } else if let Some(epoch) = &epoch {
-            self.load_cached_document(&document_key, &field, epoch).await
+            match prefetched.filter(|p| p.document_key == document_key && p.field == field) {
+                Some(p) => p.entry.map(|entry| served_document(entry, &field, epoch)),
+                None => self.load_cached_document(&document_key, &field, epoch).await,
+            }
         } else {
             Ok(None)
         };
