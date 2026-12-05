@@ -1046,12 +1046,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgres, postgres-shared, mariadb, mysql, mongo, pool]
+        engine: [postgres-shared, mariadb, mysql, pool]
         part: [1, 2, 3]
         parts: [3]
         # The other shards, split so that no part runs much over six minutes of cases (the Mirror's
-        # writes go to two servers, so its few files take the longest).
+        # writes go to two servers, so its few files take the longest; postgres, the default shard,
+        # also checks coverage in its first part; mongo holds the three MongoDB suites).
         include:
+          - { engine: postgres, part: 1, parts: 5 }
+          - { engine: postgres, part: 2, parts: 5 }
+          - { engine: postgres, part: 3, parts: 5 }
+          - { engine: postgres, part: 4, parts: 5 }
+          - { engine: postgres, part: 5, parts: 5 }
+          - { engine: mongo, part: 1, parts: 6 }
+          - { engine: mongo, part: 2, parts: 6 }
+          - { engine: mongo, part: 3, parts: 6 }
+          - { engine: mongo, part: 4, parts: 6 }
+          - { engine: mongo, part: 5, parts: 6 }
+          - { engine: mongo, part: 6, parts: 6 }
           - { engine: unit, part: 1, parts: 1 }
           - { engine: redis, part: 1, parts: 1 }
           - { engine: embedded, part: 1, parts: 3 }
