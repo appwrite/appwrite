@@ -461,6 +461,12 @@ impl Answer {
     pub fn kind(&self) -> &str {
         self.body["type"].as_str().unwrap_or_default()
     }
+
+    /// The error as PHP answers it: the status, then the body's `type`, `code` and `message`.
+    pub fn error(&self) -> (u16, &str, i64, &str) {
+        let text = |key: &str| self.body[key].as_str().unwrap_or_default();
+        (self.status, text("type"), self.body["code"].as_i64().unwrap_or_default(), text("message"))
+    }
 }
 
 /// `method target` in project `p1` (another one when `headers` names it).
