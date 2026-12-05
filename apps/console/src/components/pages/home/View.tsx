@@ -127,11 +127,7 @@ export function View({ variant = 'default' }: { variant?: HomeVariant }) {
           <FactoryHero />
         ) : (
           <section className="relative isolate overflow-hidden border-b border-border bg-background">
-            <HomeSoftLights />
-            <div
-              className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px] [mask-image:radial-gradient(ellipse_80%_70%_at_50%_0%,black_40%,transparent_100%)]"
-              aria-hidden
-            />
+            <HomeSoftLights variant="home" />
             <div className="relative z-[1] mx-auto flex w-full max-w-7xl flex-col items-center px-4 pb-0 pt-14 text-center sm:px-6 sm:pt-20">
               <Button
                 variant="outline"

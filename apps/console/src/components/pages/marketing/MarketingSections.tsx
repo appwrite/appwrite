@@ -45,10 +45,6 @@ export function MarketingHeroSection({
     >
       <HomeSoftLights variant="hero" />
       <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
-      <div
         className={cn(
           'relative z-[1] mx-auto max-w-7xl px-4 py-16 sm:px-6 sm:py-20',
           isCenter ? 'text-center' : 'text-start',

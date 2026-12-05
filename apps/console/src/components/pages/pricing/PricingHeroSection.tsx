@@ -19,10 +19,6 @@ export function PricingHeroSection() {
   return (
     <section className="relative isolate overflow-hidden border-b border-border bg-background pb-14 pt-10 sm:pb-16 sm:pt-14 lg:pb-20">
       <HomeSoftLights variant="pricing" />
-      <div
-        className="absolute inset-0 z-0 bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-[length:18px_18px]"
-        aria-hidden
-      />
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 sm:px-6">
         <PricingSectionHeading
           as="h1"
