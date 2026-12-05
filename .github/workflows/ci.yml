@@ -1912,6 +1912,9 @@ jobs:
               docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev
               docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}" appwrite-worker-executions-dev:after
+              docker pull "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev
+              docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}" appwrite-worker-mails-dev:after
 
           - name: Setup k6
             uses: grafana/setup-k6-action@db07bd9765aac508ef18982e52ab937fe633a065 # v1.2.1
@@ -1948,6 +1951,15 @@ jobs:
               --tag appwrite-worker-executions-dev:before \
               /tmp/appwrite-benchmark-before
           fi
+          BEFORE_MAILS_IMAGE="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${BENCHMARK_BEFORE_SHA}"
+          if docker pull "$BEFORE_MAILS_IMAGE"; then
+            docker tag "$BEFORE_MAILS_IMAGE" appwrite-worker-mails-dev:before
+          elif [ -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile ]; then
+            docker build \
+              -f /tmp/appwrite-benchmark-before/apps/worker-mails/Dockerfile \
+              --tag appwrite-worker-mails-dev:before \
+              /tmp/appwrite-benchmark-before
+          fi
 
       - name: Start before Appwrite
         id: benchmark_before_start
@@ -1963,6 +1975,9 @@ jobs:
           docker tag "$IMAGE:before" "$IMAGE"
           if docker image inspect appwrite-worker-executions-dev:before >/dev/null 2>&1; then
             docker tag appwrite-worker-executions-dev:before appwrite-worker-executions-dev
+          fi
+          if docker image inspect appwrite-worker-mails-dev:before >/dev/null 2>&1; then
+            docker tag appwrite-worker-mails-dev:before appwrite-worker-mails-dev
           fi
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
@@ -2029,6 +2044,7 @@ jobs:
         run: |
           docker tag "$IMAGE:after" "$IMAGE"
           docker tag appwrite-worker-executions-dev:after appwrite-worker-executions-dev
+          docker tag appwrite-worker-mails-dev:after appwrite-worker-mails-dev
           docker compose up -d --wait --no-build
           for attempt in $(seq 1 10); do
             if curl -fsS http://localhost:9520/v1/health/version; then
