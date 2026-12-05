@@ -42,10 +42,12 @@ impl Graph {
         graph
     }
 
-    /// The graph from the collection of `parents`, through every relationship, as `discover()`
-    /// walks it: each collection read from the database's catalog without authorization.
-    pub(crate) async fn load(db: &Database, parents: &Parents) -> Result<Self> {
-        if !parents.has_relationships() {
+    /// The graph from the collection of `parents`, through each relationship, as `discover()`
+    /// walks it: each collection read from the database's catalog without authorization, to the
+    /// depth `decorateRelationships()` stamps to. Only a read that loads relationships (`selects`)
+    /// walks it.
+    pub(crate) async fn load(db: &Database, parents: &Parents, selects: bool) -> Result<Self> {
+        if !selects || !parents.has_relationships() {
             return Ok(Graph::single(parents));
         }
         let catalog = format!("database_{}", parents.database_sequence());
@@ -57,8 +59,8 @@ impl Graph {
         // collection is read.
         let mut named: HashMap<String, Vec<(String, String)>> = HashMap::new();
         let mut seen = vec![parents.collection.id().to_owned()];
-        let mut pending = VecDeque::from([parents.collection.clone()]);
-        while let Some(collection) = pending.pop_front() {
+        let mut pending = VecDeque::from([(parents.collection.clone(), 0)]);
+        while let Some((collection, depth)) = pending.pop_front() {
             let internal = table(&collection);
             graph.public_ids.insert(internal.clone(), collection.id().to_owned());
             let mut relationships = Vec::new();
@@ -70,12 +72,12 @@ impl Graph {
                 if related.is_empty() {
                     continue;
                 }
-                if !seen.contains(&related) {
+                if depth + 1 < RELATION_MAX_DEPTH && !seen.contains(&related) {
                     seen.push(related.clone());
                     let read = db.get_document(&catalog, &related, Vec::new(), false);
                     let document = db.authorization().skip(db.silent(read)).await?;
                     if !document.is_empty() {
-                        pending.push_back(document);
+                        pending.push_back((document, depth + 1));
                     }
                 }
                 relationships.push((attribute.get("key").map(to_text).unwrap_or_default(), related));

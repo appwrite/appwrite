@@ -73,7 +73,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         return Err(refuse(context, Unported::ListCache));
     }
     let selects = queries.iter().any(|q| q.method() == Method::Select);
-    let graph = Graph::load(&db, &parents).await?;
+    let graph = Graph::load(&db, &parents, selects).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 

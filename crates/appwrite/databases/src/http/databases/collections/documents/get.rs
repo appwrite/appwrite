@@ -72,7 +72,7 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     let Some(databases_db) = context.databases_db(&dsn)? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
-    let graph = Graph::load(&db, &parents).await?;
+    let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;
     let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
