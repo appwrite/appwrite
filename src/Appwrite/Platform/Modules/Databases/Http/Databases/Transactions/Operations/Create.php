@@ -157,6 +157,7 @@ class Create extends Action
             }
 
             $document = null;
+            $updatedAt = null;
             if (\in_array($operation['action'], ['update', 'delete', 'upsert', 'increment', 'decrement'])) {
                 $documentId = $operation[$this->getResourceId()] ?? null;
                 if (empty($documentId)) {
@@ -168,6 +169,10 @@ class Create extends Action
                 $document = $transactionState->getDocument($database, $collectionKey, $documentId, $transactionId, pending: $staged);
                 if ($document->isEmpty() && $operation['action'] !== 'upsert') {
                     throw new Exception($this->getNotFoundException(), params: [$documentId]);
+                }
+
+                if (\in_array($operation['action'], ['update', 'delete', 'upsert'])) {
+                    $updatedAt = $transactionState->getStoredUpdatedAt($database, $transaction, $collectionKey, $documentId, $staged);
                 }
             }
 
@@ -261,7 +266,7 @@ class Create extends Action
                 }
             }
 
-            $staged[] = new Document([
+            $log = new Document([
                 '$id' => Id::unique(),
                 'databaseInternalId' => $database->getSequence(),
                 'collectionInternalId' => $collection->getSequence(),
@@ -270,6 +275,10 @@ class Create extends Action
                 'action' => $operation['action'],
                 'data' => $operation['data'] ?? [],
             ]);
+            if ($updatedAt !== null) {
+                $log->setAttribute('documentUpdatedAt', $updatedAt);
+            }
+            $staged[] = $log;
         }
 
         $transaction = $authorization->skip(fn () => $this->stage($dbForProject, $transactionId, $staged, $maxBatch));

@@ -296,6 +296,7 @@ final class TransactionStateTest extends TestCase
                 Attribute::string('documentId'),
                 Attribute::string('action', size: 32, required: true),
                 Attribute::string('data', size: 1_000_000, required: true, filters: [Filter::Json]),
+                Attribute::datetime('documentUpdatedAt'),
             ],
             permissions: [Permission::create(Role::any())],
         ));
@@ -524,6 +525,47 @@ final class TransactionStateTest extends TestCase
         $pending = [$this->pending($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID)];
 
         $this->assertSame(20, $this->state->getDocument(new Document(), self::ORDERS, $order, $transaction->getId(), pending: $pending)->getAttribute('total'));
+    }
+
+    public function testStoredUpdatedAtOfARowTheTransactionHasNotTouched(): void
+    {
+        $transaction = $this->shop();
+        $stored = $this->store->getDocument(self::CUSTOMERS, 'ada')->getUpdatedAt();
+
+        $this->assertNotNull($stored, 'the stored row carries its committed version');
+        $this->assertSame($stored, $this->state->getStoredUpdatedAt(new Document(), $transaction, self::CUSTOMERS, 'ada'), 'a row the transaction has not touched reads its committed version');
+    }
+
+    public function testStoredUpdatedAtIsNullOnceTheTransactionTouchesTheRow(): void
+    {
+        $transaction = $this->shop();
+        $deleted = $this->order(15);
+        $kept = $this->order(10);
+        $this->stage($transaction, 'update', 'ada', ['name' => 'Ada Lovelace']);
+        $this->stage($transaction, 'delete', $deleted, [], self::ORDERS_INTERNAL_ID);
+        $pending = [$this->pending($transaction, 'delete', 'bob', [])];
+
+        $this->assertNull($this->state->getStoredUpdatedAt(new Document(), $transaction, self::CUSTOMERS, 'ada'), 'a staged update already recorded the version the transaction read');
+        $this->assertNull($this->state->getStoredUpdatedAt(new Document(), $transaction, self::ORDERS, $deleted), 'a staged delete already recorded the version the transaction read');
+        $this->assertSame($this->store->getDocument(self::ORDERS, $kept)->getUpdatedAt(), $this->state->getStoredUpdatedAt(new Document(), $transaction, self::ORDERS, $kept), 'a row beside a staged one still reads its committed version');
+        $this->assertSame($this->store->getDocument(self::CUSTOMERS, 'bob')->getUpdatedAt(), $this->state->getStoredUpdatedAt(new Document(), $transaction, self::CUSTOMERS, 'bob'), "without the request's own operations the row is untouched");
+        $this->assertNull($this->state->getStoredUpdatedAt(new Document(), $transaction, self::CUSTOMERS, 'bob', $pending), 'an earlier operation of the same request touching the row counts as touched');
+        $this->assertNull($this->state->getStoredUpdatedAt(new Document(), $transaction, self::CUSTOMERS, 'zed'), 'a row that does not exist has no version');
+    }
+
+    public function testStoredUpdatedAtIgnoresStagedIncrementsAndDecrements(): void
+    {
+        $transaction = $this->shop();
+        $order = $this->order(15);
+        $stored = $this->store->getDocument(self::ORDERS, $order)->getUpdatedAt();
+        $this->stage($transaction, 'increment', $order, ['column' => 'total', 'value' => 5], self::ORDERS_INTERNAL_ID);
+        $decrement = [$this->pending($transaction, 'decrement', $order, ['column' => 'total', 'value' => 2], self::ORDERS_INTERNAL_ID)];
+        $update = [$this->pending($transaction, 'update', $order, ['total' => 30], self::ORDERS_INTERNAL_ID)];
+
+        $this->assertNotNull($stored, 'the stored row carries its committed version');
+        $this->assertSame($stored, $this->state->getStoredUpdatedAt(new Document(), $transaction, self::ORDERS, $order), 'a staged increment records no version, so a later write to the row still reads the committed one');
+        $this->assertSame($stored, $this->state->getStoredUpdatedAt(new Document(), $transaction, self::ORDERS, $order, $decrement), 'a decrement earlier in the same request records no version either');
+        $this->assertNull($this->state->getStoredUpdatedAt(new Document(), $transaction, self::ORDERS, $order, $update), 'an update after the increment records the version, so the row then counts as touched');
     }
 
     private function order(int $total): string

@@ -407,6 +407,7 @@ return [
                 required: true,
                 filters: [Filter::Json],
             ),
+            Attribute::datetime(key: 'documentUpdatedAt'),
         ],
         'indexes' => [
             Index::key(key: '_key_transaction', attributes: ['transactionInternalId']),

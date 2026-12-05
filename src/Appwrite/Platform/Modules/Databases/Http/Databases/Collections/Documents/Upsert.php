@@ -213,7 +213,6 @@ class Upsert extends Action
             ->setResourceInternalId((string) $database->getSequence())
             ->addMetric($this->getDatabasesOperationWriteMetric(), \max(1, $writes));
 
-        // Handle transaction staging
         if ($transactionId !== null) {
             $transaction = ($isAPIKey || $isPrivilegedUser)
                 ? $authorization->skip(fn () => $dbForProject->getDocument('transactions', $transactionId))
@@ -231,7 +230,6 @@ class Upsert extends Action
                 throw new Exception(Exception::TRANSACTION_EXPIRED);
             }
 
-            // Enforce max operations per transaction
             $maxBatch = $plan['databasesTransactionSize'] ?? APP_LIMIT_DATABASE_TRANSACTION;
             $existing = $transaction->getAttribute('operations', 0);
             if (($existing + 1) > $maxBatch) {
@@ -249,7 +247,6 @@ class Upsert extends Action
                 );
             }
 
-            // Stage the operation in transaction logs
             $staged = new Document([
                 '$id' => Id::unique(),
                 'databaseInternalId' => $database->getSequence(),
@@ -260,11 +257,15 @@ class Upsert extends Action
                 'data' => $data,
             ]);
 
+            $updatedAt = $transactionState->getStoredUpdatedAt($database, $transaction, $collectionTableId, $documentId);
+            if ($updatedAt !== null) {
+                $staged->setAttribute('documentUpdatedAt', $updatedAt);
+            }
+
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
 
             $queueForEvents->reset();
 
-            // Return successful response without actually upserting document
             $groupId = $this->getGroupId();
             $mockDocument = new Document([
                 '$id' => $documentId,

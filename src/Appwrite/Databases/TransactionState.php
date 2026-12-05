@@ -662,6 +662,26 @@ class TransactionState
         };
     }
 
+    /** @param array<Document> $pending */
+    public function getStoredUpdatedAt(Document $database, Document $transaction, string $collectionId, string $documentId, array $pending = []): ?string
+    {
+        $operations = \array_filter(
+            [...$this->getLogs($transaction), ...$pending],
+            static fn (Document|array $operation): bool => !\in_array($operation['action'], ['increment', 'decrement'], true),
+        );
+        $state = $this->replay($operations);
+        if (isset($state[$collectionId][$documentId])) {
+            return null;
+        }
+
+        $stored = $this->authorization->skip(fn (): Document => $this->dbForDatabases($database)->getDocument($collectionId, $documentId, [Query::select([Document::UPDATED_AT])]));
+        if ($stored->isEmpty()) {
+            return null;
+        }
+
+        return $stored->getUpdatedAt();
+    }
+
     /**
      * Get the current state of a transaction by replaying its operations
      *
