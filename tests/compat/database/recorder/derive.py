@@ -64,7 +64,7 @@ def derive_case(case, driver):
 def main():
     for path in sorted(glob.glob(os.path.join(CASES, 'Adapter-*.json.zst'))):
         name = os.path.basename(path)[len('Adapter-'):-len('.json.zst')]
-        if name in ('PostgresTest', 'SQLite', 'Memory') or name.split('-')[0] in DRIVERS.values():
+        if name in ('PostgresTest', 'SQLite', 'Memory') or name.split('-')[0] in (*DRIVERS.values(), 'Mongo'):
             continue
         data = load(path)
         for driver, label in DRIVERS.items():

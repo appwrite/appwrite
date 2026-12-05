@@ -115,7 +115,10 @@ final class Rewriter extends NodeVisitorAbstract
                 return null;
             }
 
-            return $this->recorder($node instanceof Node\Expr\NullsafeMethodCall ? 'callNullsafe' : 'callObject', [$node->var, new Node\Scalar\String_($node->name->toString()), $args]);
+            // A nullsafe call's arguments are evaluated only when its target is not null.
+            return $node instanceof Node\Expr\NullsafeMethodCall
+                ? $this->recorder('callNullsafe', [$node->var, new Node\Scalar\String_($node->name->toString()), new Node\Expr\ArrowFunction(['expr' => $args])])
+                : $this->recorder('callObject', [$node->var, new Node\Scalar\String_($node->name->toString()), $args]);
         }
 
         return null;

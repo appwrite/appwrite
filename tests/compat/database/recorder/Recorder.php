@@ -1329,13 +1329,13 @@ final class Recorder
     }
 
     /**
-     * `$target?->method(...)` in test code.
+     * `$target?->method(...)` in test code, its arguments evaluated only for a target.
      *
-     * @param array<int|string, mixed> $args
+     * @param \Closure(): array<int|string, mixed> $args
      */
-    public static function callNullsafe(mixed $target, string $method, array $args): mixed
+    public static function callNullsafe(mixed $target, string $method, \Closure $args): mixed
     {
-        return $target === null ? null : self::callObject($target, $method, $args);
+        return $target === null ? null : self::callObject($target, $method, $args());
     }
 
     /**
