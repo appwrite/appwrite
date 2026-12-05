@@ -219,7 +219,16 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
 }
 
 async fn platform(pools: &HashMap<String, Connections>, hooks: Arc<dyn Hooks>) -> Platform {
+    platform_with(pools, hooks, |_| {}).await
+}
+
+async fn platform_with(
+    pools: &HashMap<String, Connections>,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
+    configure(&mut config);
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
@@ -558,6 +567,7 @@ impl Hooks for Reads {
             let read = serde_json::json!({
                 "hostname": context.hostname,
                 "requestHostname": context.request.hostname(),
+                "port": context.request.port(),
                 "cookieDomain": context.cookie_domain(),
                 "ip": context.ip,
                 "address": context.ip_addr().map(|address| address.to_string()),
@@ -603,6 +613,7 @@ async fn a_request_is_read_as_php_reads_it() {
         serde_json::json!({
             "hostname": "example.com",
             "requestHostname": "example.com",
+            "port": "443",
             "cookieDomain": ".example.com",
             "ip": "198.51.100.7",
             "address": "198.51.100.7",
@@ -634,12 +645,19 @@ async fn a_request_is_read_as_php_reads_it() {
     // A trusted proxy's forwarded host, which no other caller is believed for.
     let headers = [("host", "internal:8080"), ("x-forwarded-host", "user@Example.com:8443")];
     let forwarded = read(&edition, PROXY, &headers).await;
+    assert_eq!(forwarded["port"], "8443");
     assert_eq!(forwarded["hostname"], "example.com");
     assert_eq!(forwarded["requestHostname"], "example.com");
     assert_eq!(forwarded["cookieDomain"], ".example.com");
     let ignored = read(&edition, CLIENT, &headers).await;
     assert_eq!(ignored["hostname"], "internal");
     assert_eq!(ignored["cookieDomain"], ".internal");
+    assert_eq!(ignored["port"], "8080");
+
+    // Its forwarded port, likewise.
+    let headers = [("host", "internal:8080"), ("x-forwarded-port", "443")];
+    assert_eq!(read(&edition, PROXY, &headers).await["port"], "443");
+    assert_eq!(read(&edition, CLIENT, &headers).await["port"], "8080");
 
     // The address, as the proxy wrote it.
     let written = "2001:0db8:0000:0000:0000:0000:0000:0001";
@@ -673,4 +691,61 @@ async fn a_request_is_read_as_php_reads_it() {
     assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "Mozilla/5.0, BadBot");
 
     remove_files("reads");
+}
+
+/// `GET /v1/users` over plain HTTP from `remote` with `headers`: the status and the `Location`.
+async fn plain(platform: &Platform, remote: &str, headers: &[(&str, &str)]) -> (u16, String) {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("x-appwrite-project", "active")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new()).with_remote(remote, None);
+    let response = service.call(request).await.unwrap().into_http();
+    let location = response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    (response.status().as_u16(), location.to_owned())
+}
+
+/// Forced HTTPS spares `localhost` and `localhost:<getPort()>`, and redirects to
+/// `getHostname()` (`app/controllers/general.php:1135`, `:1207-1213`). `getPort()` and
+/// `getHostname()` read `X-Forwarded-Port` and `X-Forwarded-Host` of a trusted proxy alone
+/// (`src/Appwrite/Utopia/Request.php:35-41`, `packages/http/src/Adapter/Swoole/Request.php:125-156`).
+#[utopia_async::test]
+async fn forced_https_believes_a_trusted_proxy_s_forwarded_port_and_host() {
+    const PROXY: &str = "10.0.0.1";
+    const CLIENT: &str = "203.0.113.5";
+    let pools = pools("forced").await;
+    let edition = platform_with(&pools, Arc::new(Reads), |config| config.force_https = true).await;
+    let reached = (409, String::new());
+    let redirected = |to: &str| (301, to.to_owned());
+
+    // Without forwarded headers, from either: the local host is spared, another is redirected.
+    for remote in [PROXY, CLIENT] {
+        assert_eq!(plain(&edition, remote, &[("host", "localhost")]).await, reached, "{remote}");
+        assert_eq!(plain(&edition, remote, &[("host", "localhost:8080")]).await, reached, "{remote}");
+        let other = plain(&edition, remote, &[("host", "example.com:8080")]).await;
+        assert_eq!(other, redirected("https://example.com/v1/users"), "{remote}");
+    }
+
+    // A forwarded port: the trusted proxy's is the request's port, a client's is ignored.
+    let headers = [("host", "localhost:8080"), ("x-forwarded-port", "9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, redirected("https://localhost/v1/users"));
+    assert_eq!(plain(&edition, CLIENT, &headers).await, reached);
+    let headers = [("host", "localhost:9000"), ("x-forwarded-port", "9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, reached);
+    assert_eq!(plain(&edition, CLIENT, &headers).await, reached);
+    let headers = [("host", "localhost:8080"), ("x-forwarded-port", "8080, 9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await.0, 301);
+
+    // A forwarded host: the trusted proxy's is the redirect's, a client's is ignored.
+    let headers = [("host", "internal:8080"), ("x-forwarded-host", "Example.com:8443")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, redirected("https://example.com/v1/users"));
+    assert_eq!(plain(&edition, CLIENT, &headers).await, redirected("https://internal/v1/users"));
+
+    // The scheme a proxy names is believed of every caller, as before.
+    let headers = [("host", "example.com"), ("x-forwarded-proto", "https")];
+    for remote in [PROXY, CLIENT] {
+        assert_eq!(plain(&edition, remote, &headers).await, reached, "{remote}");
+    }
+
+    remove_files("forced");
 }

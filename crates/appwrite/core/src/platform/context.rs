@@ -729,6 +729,22 @@ mod tests {
         assert_eq!(trusting(request(&headers, "203.0.113.5"), &proxies()).hostname(), "internal");
     }
 
+    /// A trusted proxy's `X-Forwarded-Port` when it is a number, else the port of the host
+    /// (`packages/http/src/Adapter/Swoole/Request.php:125-137`); no other caller's is believed.
+    #[test]
+    fn a_forwarded_port_is_believed_of_a_trusted_proxy() {
+        let port = |headers: &[(&str, &str)], remote: &str| trusting(request(headers, remote), &proxies()).port();
+        let headers = [("host", "internal:8080"), ("x-forwarded-port", "9000, 443")];
+        assert_eq!(port(&headers, "10.0.0.1"), "443");
+        assert_eq!(port(&headers, "203.0.113.5"), "8080");
+        let headers = [("host", "internal:8080"), ("x-forwarded-host", "example.com:8443")];
+        assert_eq!(port(&headers, "10.0.0.1"), "8443");
+        assert_eq!(port(&headers, "203.0.113.5"), "8080");
+        let headers = [("host", "internal:8080"), ("x-forwarded-port", "https")];
+        assert_eq!(port(&headers, "10.0.0.1"), "8080");
+        assert_eq!(port(&[("host", "example.com")], "10.0.0.1"), "");
+    }
+
     /// `getHeaderLine('user-agent', $default)` (`packages/http/src/Request.php:356-365`) over the
     /// one value Swoole keeps of a repeated `User-Agent`, the last.
     #[test]
