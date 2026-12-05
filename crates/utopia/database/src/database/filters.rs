@@ -434,7 +434,7 @@ impl Database {
         if self.inner.adapter.casting().is_some() {
             return Ok(document);
         }
-        for attribute in collection.attributes_with(self.internal_attributes())? {
+        for attribute in collection.attributes()?.iter().chain(self.internal_attributes()) {
             let kind = attribute.kind;
             let typed = matches!(
                 kind,
@@ -449,37 +449,26 @@ impl Database {
                 continue;
             }
             let key = attribute.key.as_str();
+            if !attribute.array && document.get(key).is_some_and(|v| cast_keeps(kind, v)) {
+                continue;
+            }
             let Some(value) = document.get(key).cloned() else { continue };
-            let value = if attribute.array {
-                match value {
-                    Value::Str(s) => json_decode_assoc(s.as_bytes()),
-                    other => other,
-                }
-            } else {
-                Value::Array(Array::from_list(vec![value]))
+            if !attribute.array {
+                let value = cast_node(attribute, value);
+                document.put(key, value);
+                continue;
+            }
+            let mut value = match value {
+                Value::Str(s) => json_decode_assoc(s.as_bytes()),
+                other => other,
             };
-            let mut value = value;
             if let Value::Array(nodes) = &mut value {
                 let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
                 for k in keys {
                     let node = nodes.get(&k).cloned().unwrap_or(Value::Null);
-                    let node = match kind {
-                        ColumnType::Id => Value::Str(Str::from(to_text(&node))),
-                        ColumnType::Boolean => Value::Bool(node.truthy()),
-                        ColumnType::Integer => Value::Int(crate::value::to_long(&node)),
-                        ColumnType::BigInteger => match &node {
-                            Value::Str(s) if BigInt::fits_php_int(s.as_bytes(), attribute.signed) => {
-                                Value::Int(crate::value::to_long(&node))
-                            }
-                            _ => node,
-                        },
-                        ColumnType::Float | ColumnType::Double => Value::Float(node.to_double()),
-                        _ => node,
-                    };
-                    nodes.set(k, node);
+                    nodes.set(k, cast_node(attribute, node));
                 }
             }
-            let value = if attribute.array { value } else { first(&value) };
             document.put(key, value);
         }
         Ok(document)
@@ -653,6 +642,37 @@ fn first(value: &Value) -> Value {
     match value {
         Value::Array(a) => a.get(&ArrayKey::Int(0)).cloned().unwrap_or(Value::Null),
         _ => Value::Null,
+    }
+}
+
+/// One value of `attribute` as its type reads it (`casting()`'s cast of
+/// each node).
+fn cast_node(attribute: &Attribute, node: Value) -> Value {
+    match attribute.kind {
+        ColumnType::Id => Value::Str(Str::from(to_text(&node))),
+        ColumnType::Boolean => Value::Bool(node.truthy()),
+        ColumnType::Integer => Value::Int(crate::value::to_long(&node)),
+        ColumnType::BigInteger => match &node {
+            Value::Str(s) if BigInt::fits_php_int(s.as_bytes(), attribute.signed) => {
+                Value::Int(crate::value::to_long(&node))
+            }
+            _ => node,
+        },
+        ColumnType::Float | ColumnType::Double => Value::Float(node.to_double()),
+        _ => node,
+    }
+}
+
+/// Whether [`cast_node`] gives `value` back as it is, so casting leaves the
+/// document unchanged.
+fn cast_keeps(kind: ColumnType, value: &Value) -> bool {
+    match (kind, value) {
+        (ColumnType::Boolean, Value::Bool(_))
+        | (ColumnType::Integer, Value::Int(_))
+        | (ColumnType::Float | ColumnType::Double, Value::Float(_)) => true,
+        (ColumnType::BigInteger, value) => !matches!(value, Value::Str(_)),
+        (ColumnType::Id, Value::Str(s)) => std::str::from_utf8(s.as_bytes()).is_ok(),
+        _ => false,
     }
 }
 
@@ -916,6 +936,46 @@ impl Filter for ObjectFilter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A value casting leaves as it is is the value casting gives; every
+    /// other value is cast.
+    #[test]
+    fn casting_skips_only_values_it_would_keep() {
+        let attributes = [
+            Attribute::id("i"),
+            Attribute::boolean("b"),
+            Attribute::integer("n"),
+            Attribute::big_integer("g"),
+            Attribute::float("f"),
+            Attribute::double("d"),
+        ];
+        let values = [
+            Value::Null,
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::Int(7),
+            Value::Int(i64::MIN),
+            Value::Float(1.5),
+            Value::Float(f64::NAN),
+            Value::Float(-0.0),
+            Value::Str(Str::from("12")),
+            Value::Str(Str::from("abc")),
+            Value::Str(Str::copy_from(b"\xff\xfe")),
+            Value::Str(Str::from("99999999999999999999")),
+            Value::Array(Array::from_list(vec![Value::Int(1)])),
+        ];
+        for attribute in &attributes {
+            for value in &values {
+                if cast_keeps(attribute.kind, value) {
+                    let cast = cast_node(attribute, value.clone());
+                    assert_eq!(format!("{cast:?}"), format!("{value:?}"), "{:?} of {value:?}", attribute.kind);
+                }
+            }
+        }
+        assert!(!cast_keeps(ColumnType::Id, &Value::Str(Str::copy_from(b"\xff"))));
+        assert!(!cast_keeps(ColumnType::Integer, &Value::Str(Str::from("1"))));
+        assert!(!cast_keeps(ColumnType::BigInteger, &Value::Str(Str::from("1"))));
+    }
 
     #[test]
     fn finds_empty_objects_like_the_pcre_pattern() {
