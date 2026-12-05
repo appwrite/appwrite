@@ -115,7 +115,7 @@ async fn refusals_answer_as_php_does_in_php_s_order() {
             QUERIES.into(),
         ),
         (
-            format!("/v1/databases/nope/collections/nope/documents/x?queries=x"),
+            "/v1/databases/nope/collections/nope/documents/x?queries=x".into(),
             &keyed,
             400,
             "general_argument_invalid",
