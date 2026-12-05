@@ -351,9 +351,11 @@ export function RustBenchmark({
                   )}
                 >
                   {id === 'appwrite' ? (
+                    // The gear fills less of its box than the square of the TS
+                    // mark: drawn larger, it takes the same room.
                     <ProductFeaturePublicIcon
                       src="/icons/rust.svg"
-                      className="size-[18px] bg-[var(--rust-ink)]"
+                      className="-m-[3px] size-6 bg-[var(--rust-ink)]"
                     />
                   ) : (
                     <TypeScriptMark className="size-[18px] shrink-0" />
