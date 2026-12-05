@@ -2,6 +2,7 @@
 
 use std::net::IpAddr;
 
+use php_std::filter::{FILTER_VALIDATE_IP, Options, Value, filter_var};
 use utopia_validators::object::Hostname;
 
 use crate::database::project::Platform;
@@ -283,11 +284,23 @@ pub fn from_proxy(remote: Option<IpAddr>, trusted_proxies: &[String]) -> bool {
 /// entry, trimmed; `None` when missing or empty (`Request::trustedValue`).
 pub fn forwarded(headers: &utopia_http::Headers, name: &str) -> Option<String> {
     let line = headers.line(name)?;
-    let value = line.rsplit(',').next().unwrap_or("").trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B']);
+    let value = line.rsplit(',').next().unwrap_or("").trim_matches(BLANKS);
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-/// Client IP with trusted proxy handling (`Appwrite\Utopia\Request::getIP`).
+/// `filter_var($value, FILTER_VALIDATE_IP) !== false`.
+pub fn valid_ip(value: &str) -> bool {
+    let value = Value::Str(value.as_bytes().to_vec());
+    filter_var(&value, FILTER_VALIDATE_IP, &Options::Flags(0))
+        .is_ok_and(|filtered| !matches!(filtered.value, Value::Bool(false)))
+}
+
+/// The characters PHP's `trim()` strips.
+pub(crate) const BLANKS: [char; 6] = [' ', '\t', '\n', '\r', '\0', '\x0B'];
+
+/// Client IP with trusted proxy handling (`Appwrite\Utopia\Request::getIP`): the socket's
+/// address, or behind a trusted proxy the rightmost untrusted entry of the first trusted header
+/// that carries a valid address, as the proxy wrote it (not in its canonical form).
 pub fn client_ip(
     remote: IpAddr,
     headers: &utopia_http::Headers,
@@ -299,20 +312,21 @@ pub fn client_ip(
         return remote.to_string();
     }
     for name in trusted_headers {
-        let values: Vec<IpAddr> = headers
+        let values: Vec<&str> = headers
             .get(name.as_str())
             .unwrap_or(&[])
             .iter()
             .flat_map(|v| v.split(','))
-            .filter_map(|s| s.trim().parse::<IpAddr>().ok())
+            .map(|s| s.trim_matches(BLANKS))
+            .filter(|s| valid_ip(s))
             .collect();
         if values.is_empty() {
             continue;
         }
-        if let Some(ip) = values.iter().rev().find(|ip| !trusted(ip)) {
-            return ip.to_string();
+        if let Some(ip) = values.iter().rev().find(|ip| !ip.parse::<IpAddr>().is_ok_and(|ip| trusted(&ip))) {
+            return (*ip).to_owned();
         }
-        return values[0].to_string();
+        return values[0].to_owned();
     }
     remote.to_string()
 }
@@ -350,6 +364,71 @@ mod tests {
         assert_eq!(ip, "203.0.113.5");
         let ip = client_ip("8.8.8.8".parse().unwrap(), &h, &["x-forwarded-for".to_owned()], &proxies);
         assert_eq!(ip, "8.8.8.8");
+    }
+
+    /// `Appwrite\Utopia\Request::getIP()` (`src/Appwrite/Utopia/Request.php:45-77`).
+    fn forwarded_for(value: &str) -> String {
+        let mut h = utopia_http::Headers::new();
+        h.set("x-forwarded-for", value);
+        let proxies = vec!["10.0.0.0/8".to_owned(), "::1".to_owned()];
+        client_ip("10.0.0.1".parse().unwrap(), &h, &["x-forwarded-for".to_owned()], &proxies)
+    }
+
+    #[test]
+    fn a_canonical_forwarded_address_is_unchanged() {
+        for ip in ["203.0.113.5", "2001:db8::1", "::ffff:1.2.3.4", "::"] {
+            assert_eq!(forwarded_for(ip), ip);
+        }
+        assert_eq!(forwarded_for("198.51.100.7, 203.0.113.5, 10.0.0.2"), "203.0.113.5");
+        assert_eq!(forwarded_for("10.0.0.3, 10.0.0.2"), "10.0.0.3");
+    }
+
+    /// `filter_var()` validates the entry and `getIP()` returns it as the proxy wrote it
+    /// (`src/Appwrite/Utopia/Request.php:57-70`).
+    #[test]
+    fn a_forwarded_address_is_read_as_written() {
+        for ip in [
+            "2001:0DB8:0:0:0:0:0:1",
+            "2001:0db8:0000:0000:0000:0000:0000:0001",
+            "2001:DB8::1",
+            "::FFFF:1.2.3.4",
+            "0:0:0:0:0:ffff:102:304",
+            "00:0:0:0:0:0:0:2",
+        ] {
+            assert_eq!(forwarded_for(ip), ip);
+            assert_eq!(forwarded_for(&format!(" \t{ip}\n")), ip);
+            assert_eq!(forwarded_for(&format!("198.51.100.7,{ip} , 10.0.0.2")), ip);
+        }
+        // A proxy's own hop is passed over however it is written.
+        assert_eq!(forwarded_for("203.0.113.5, 0:0:0:0:0:0:0:1"), "203.0.113.5");
+        assert_eq!(forwarded_for("0:0:0:0:0:0:0:1, 10.0.0.2"), "0:0:0:0:0:0:0:1");
+    }
+
+    /// What `filter_var($ip, FILTER_VALIDATE_IP)` refuses after `trim()` is no entry
+    /// (`src/Appwrite/Utopia/Request.php:56-60`).
+    #[test]
+    fn an_invalid_forwarded_address_is_passed_over() {
+        for invalid in [
+            "[2001:db8::1]",
+            "1.2.3.4:80",
+            "[::1]:80",
+            "01.2.3.4",
+            "1.2.3",
+            "fe80::1%eth0",
+            "1::2::3",
+            "00000::1",
+            "1.2.3.4\u{a0}",
+            "unknown",
+            "",
+        ] {
+            assert_eq!(forwarded_for(invalid), "10.0.0.1", "{invalid:?}");
+            assert_eq!(forwarded_for(&format!("203.0.113.5, {invalid}")), "203.0.113.5", "{invalid:?}");
+        }
+        for (value, valid) in
+            [("1.2.3.4", true), ("2001:0DB8:0:0:0:0:0:1", true), (" 1.2.3.4", false), ("1.2.3.4 ", false)]
+        {
+            assert_eq!(valid_ip(value), valid, "{value:?}");
+        }
     }
 
     #[test]

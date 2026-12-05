@@ -4,7 +4,6 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use php_std::filter::{FILTER_VALIDATE_IP, Options, Value, filter_var};
 use utopia_domains::Domain;
 use utopia_http::{Cookie, Response, same_site};
 
@@ -13,13 +12,6 @@ use crate::platform::Context;
 /// `getRegisterable()` of `host`: empty when its suffix is unknown or it is no domain.
 fn registerable(host: &str) -> String {
     Domain::new(host).map(|domain| domain.registerable()).unwrap_or_default()
-}
-
-/// `filter_var($hostname, FILTER_VALIDATE_IP) !== false`.
-fn is_ip(hostname: &str) -> bool {
-    let value = Value::Str(hostname.as_bytes().to_vec());
-    filter_var(&value, FILTER_VALIDATE_IP, &Options::Flags(0))
-        .is_ok_and(|filtered| !matches!(filtered.value, Value::Bool(false)))
 }
 
 impl Context {
@@ -42,7 +34,7 @@ impl Context {
         let hostname = self.request.hostname();
         let config = &self.state.config;
         let migration = config.migration_host.as_deref().filter(|host| !host.is_empty() && *host != "0");
-        if hostname == "localhost" || migration == Some(hostname.as_str()) || is_ip(&hostname) {
+        if hostname == "localhost" || migration == Some(hostname.as_str()) || crate::network::valid_ip(&hostname) {
             return None;
         }
         if self.project.is_console() && config.console_root_session {
