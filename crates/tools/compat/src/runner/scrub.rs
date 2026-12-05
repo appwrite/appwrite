@@ -284,7 +284,15 @@ pub fn settle_given(expect: &mut Value, got: &Value, given: &HashSet<String>) {
             while !rest.is_empty() {
                 let end = rest.find(|c: char| !c.is_ascii_alphanumeric()).unwrap_or(rest.len());
                 let (token, after) = rest.split_at(end);
-                out.push_str(if given.contains(token) { "<uniqid>" } else { token });
+                if given.contains(token) {
+                    out.push_str("<uniqid>");
+                    if let Some(decimals) = more_entropy(after) {
+                        rest = &after[decimals..];
+                        continue;
+                    }
+                } else {
+                    out.push_str(token);
+                }
                 let mut chars = after.chars();
                 if let Some(c) = chars.next() {
                     out.push(c);
@@ -590,5 +598,17 @@ mod more_tests {
         let mut settled = expect.clone();
         settle_given(&mut settled, &result, &HashSet::new());
         assert_ne!(settled, result);
+
+        // uniqid('', true): its `.dddddddd` decimals go with it, as when it was recorded.
+        let entropy = format!("{:08x}a1b2c.12345678", recorded.unix_timestamp());
+        let result = json!(format!("id {entropy}, next"));
+        let mut expect = result.clone();
+        Scrubber::at(&uniqid, recorded).apply(&mut expect);
+        assert_eq!(expect, json!("id <uniqid>, next"));
+        let given = super::given(&[result.clone()]);
+        let mut got = result.clone();
+        Scrubber::at(&uniqid, later).apply(&mut got);
+        settle_given(&mut expect, &got, &given);
+        assert_eq!(expect, got);
     }
 }
