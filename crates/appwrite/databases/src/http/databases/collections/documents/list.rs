@@ -20,7 +20,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use super::get::queries;
 use crate::api::{self, METRIC_READS, Parents};
-use crate::metadata::Metadata;
+use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
 use crate::unported::Unported;
 use crate::{Api, DOCUMENTS_READ};
@@ -59,8 +59,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
 
     let mut queries = Query::parse_queries(&queries, false)?;
-    let dsn = parents.database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-    let Some(databases_db) = context.databases_db(&dsn)? else {
+    let Some(databases_db) = context.databases_db(&parents.database)? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     if !transaction_id.is_null() {
@@ -73,10 +72,8 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
         return Err(refuse(context, Unported::ListCache));
     }
     let selects = queries.iter().any(|q| q.method() == Method::Select);
-    if selects && parents.has_relationships() {
-        return Err(refuse(context, Unported::RelationshipSelect));
-    }
-    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), &parents.table, &collection_id));
+    let graph = Graph::load(&db, &parents, selects).await?;
+    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     if let Some(id) = cursor_id(&queries)? {

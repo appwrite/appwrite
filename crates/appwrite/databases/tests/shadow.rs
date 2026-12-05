@@ -19,7 +19,7 @@ const READS: [&str; 8] = [
     "/v1/tablesdb/tables/tables/people/rows",
     "/v1/databases/legacy/collections/books/documents/b1",
     "/v1/databases/legacy/collections/notes/documents/n1",
-    "/v1/databases/legacy/collections/linked/documents/l1",
+    "/v1/databases/legacy/collections/posts/documents/p1?queries[]=%7B%22method%22%3A%22select%22%2C%22values%22%3A%5B%22%2A%22%2C%22author.%2A%22%5D%7D",
     "/v1/tablesdb/tables/tables/people/rows/r1",
 ];
 

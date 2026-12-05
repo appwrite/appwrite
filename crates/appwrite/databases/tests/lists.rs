@@ -4,6 +4,7 @@
 
 mod support;
 
+use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
 use support::{ADA, BOB, Stack, key, remove_databases, stack};
 use utopia_database::Query;
@@ -184,7 +185,6 @@ async fn unported_lists_are_refused_with_their_reason() {
         (format!("{BOOKS}?ttl=60"), "listCache"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
-        (with("/v1/databases/legacy/collections/linked/documents", &[Query::select(["title"])]), "relationshipSelect"),
     ] {
         let answer = keyed(&stack, &target).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
@@ -246,4 +246,48 @@ async fn an_edition_sees_each_list_after_it_is_read() {
     support::get(&platform, &format!("{BOOKS}/b1"), &[("x-appwrite-key", &key)]).await;
     assert_eq!(*recording.0.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), 1)]);
     remove_databases("after");
+}
+
+/// An edition that keeps database `legacy` elsewhere, as Cloud keeps a dedicated database.
+#[derive(Default)]
+struct Elsewhere;
+
+impl appwrite_core::platform::Hooks for Elsewhere {
+    fn databases_db(
+        &self,
+        context: &mut appwrite_core::platform::Context,
+        database: &utopia_database::Document,
+    ) -> appwrite_core::Result<()> {
+        if database.id() != "legacy" {
+            return Ok(());
+        }
+        Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    }
+}
+
+/// `getDatabasesDB` (`Get.php:107`, `XList.php:117`): an edition may refuse a database before
+/// it is opened, after the queries are parsed, on every read.
+#[utopia_async::test]
+async fn an_edition_may_refuse_a_database_before_it_is_opened() {
+    let pools = support::pools("elsewhere").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let hooks = std::sync::Arc::new(Elsewhere);
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks)
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read", "rows.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for target in [BOOKS.to_owned(), format!("{BOOKS}/b1")] {
+        let answer = support::get(&platform, &target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
+        let reason = answer.headers.get("x-appwrite-unported-reason").map(String::as_str);
+        assert_eq!(reason, Some("dedicatedDatabase"), "{target}");
+        let bad = support::get(&platform, &format!("{target}?queries[]=nope"), &keyed).await;
+        assert_eq!(bad.kind(), "general_query_invalid", "{target}: {}", bad.raw);
+    }
+    let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
+    assert_eq!(rows.status, 200, "{}", rows.raw);
+    remove_databases("elsewhere");
 }

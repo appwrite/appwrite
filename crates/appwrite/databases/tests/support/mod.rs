@@ -24,6 +24,7 @@ use tower::Service;
 use utopia_cache::{Adapter, DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::relationship::Relationship;
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 
 /// What signs JWTs (`_APP_OPENSSL_KEY_V1`) in these tests.
@@ -612,10 +613,25 @@ pub async fn database(db: &Database, id: &str, kind: &str, enabled: bool, dsn: &
 pub struct Column {
     pub attribute: Attribute,
     pub kind: &'static str,
+    /// A relationship's `options`, as `createRelationshipAttribute` stores them.
+    pub options: Option<Value>,
 }
 
 pub fn column(attribute: Attribute, kind: &'static str) -> Column {
-    Column { attribute, kind }
+    Column { attribute, kind, options: None }
+}
+
+/// A two-way relationship attribute `key` to the collection `related` (a public ID).
+pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, side: &str) -> Column {
+    let options = format!(
+        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":true,"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
+    );
+    let options = php_std::json::decode(options.as_bytes(), Some(true), 512, php_std::json::Flags::NONE).unwrap();
+    Column {
+        attribute: Attribute::string(key, 255),
+        kind: "relationship",
+        options: Some(utopia_database::value::from_plain(options)),
+    }
 }
 
 /// `Collections\Create` and the attribute actions: collection `id` of database `database_id`
@@ -659,7 +675,10 @@ pub async fn collection_of(
             ("status", Value::from("available")),
             ("array", Value::Bool(column.attribute.array)),
         ];
-        let attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(options) = &column.options {
+            attribute.put("options", options.clone());
+        }
         db.create_document("attributes", attribute).await.unwrap();
         if column.kind != "relationship" {
             attributes.push(column.attribute.clone());
@@ -699,7 +718,9 @@ pub struct Seeded {
 ///
 /// - `legacy` (`legacy`): `books`, readable by users, without document security, holding `b1`
 ///   and `b2`; `notes`, with document security and no collection permission, holding `n1`
-///   (Ada's) and `n2` (anyone's); `hidden`, disabled; `linked`, with a relationship.
+///   (Ada's) and `n2` (anyone's); `hidden`, disabled; `posts` (`p1`, `p2`), each of whose
+///   `author` is `authors`' `a1`, whose `posts` lists them; `a2` has none; `a1`'s `publisher`
+///   is `publishers`' `pub1`, whose `authors` lists it.
 /// - `tables` (`tablesdb`): `people`, readable by anyone, holding `r1`.
 /// - `off` (`legacy`, disabled), with `books`; `docs` (`documentsdb`), with `books`;
 ///   `remote` (`legacy`, on another server), with `books`.
@@ -792,10 +813,62 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     let hidden =
         collection_of(&db, &legacy, "legacy", "hidden", &["read(\"any\")"], false, false, book_columns()).await;
     db.create_document(&hidden, document("h1", &[], &[("title", Value::from("Hidden"))])).await.unwrap();
-    let mut linked_columns = vec![column(Attribute::string("title", 128), "string")];
-    linked_columns.push(column(Attribute::string("author", 255), "relationship"));
-    let linked = collection_of(&db, &legacy, "legacy", "linked", &["read(\"any\")"], false, true, linked_columns).await;
-    db.create_document(&linked, document("l1", &[], &[("title", Value::from("Linked"))])).await.unwrap();
+    // `posts.author` (many to one) and its other side, `authors.posts`.
+    let authors = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "authors",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("name", 128), "string"),
+            relationship("posts", "posts", "manyToOne", "author", "child"),
+            relationship("publisher", "publishers", "manyToOne", "authors", "parent"),
+        ],
+    )
+    .await;
+    let posts = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "posts",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("title", 128), "string"),
+            relationship("author", "authors", "manyToOne", "posts", "parent"),
+        ],
+    )
+    .await;
+    let link = Relationship::many_to_one(&authors).key("author").two_way(true).two_way_key("posts");
+    db.create_relationship(&posts, link).await.unwrap();
+    let publishers = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "publishers",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("name", 128), "string"),
+            relationship("authors", "authors", "manyToOne", "publisher", "child"),
+        ],
+    )
+    .await;
+    let link = Relationship::many_to_one(&publishers).key("publisher").two_way(true).two_way_key("authors");
+    db.create_relationship(&authors, link).await.unwrap();
+    db.create_document(&publishers, document("pub1", &[], &[("name", Value::from("Penguin"))])).await.unwrap();
+    let fields = [("name", Value::from("Ada")), ("publisher", Value::from("pub1"))];
+    db.create_document(&authors, document("a1", &[], &fields)).await.unwrap();
+    db.create_document(&authors, document("a2", &[], &[("name", Value::from("Nobody"))])).await.unwrap();
+    for (id, title) in [("p1", "Hello"), ("p2", "World")] {
+        let fields = [("title", Value::from(title)), ("author", Value::from("a1"))];
+        db.create_document(&posts, document(id, &[], &fields)).await.unwrap();
+    }
 
     let tables = database(&db, "tables", "tablesdb", true, "database_db_main").await;
     let people = collection_of(

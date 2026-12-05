@@ -15,7 +15,7 @@ use appwrite_core::unported::refuse;
 use utopia_database::database::Hook;
 
 use crate::api::{self, METRIC_READS};
-use crate::metadata::Metadata;
+use crate::metadata::{Graph, Metadata};
 use crate::unported::Unported;
 use crate::{Api, DOCUMENTS_READ, model};
 
@@ -68,14 +68,11 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     if !transaction_id.is_null() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let dsn = parents.database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
-    let Some(databases_db) = context.databases_db(&dsn)? else {
+    let Some(databases_db) = context.databases_db(&parents.database)? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
-    if !selects.is_empty() && parents.has_relationships() {
-        return Err(refuse(context, Unported::RelationshipSelect));
-    }
-    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), &parents.table, &collection_id));
+    let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;
+    let metadata = Arc::new(Metadata::new(&database_id, api.context_attribute(), graph));
     databases_db.add_hook(Hook::decorator(metadata.clone()))?;
 
     let read = databases_db.get_document(&parents.table, &document_id, queries, false);
