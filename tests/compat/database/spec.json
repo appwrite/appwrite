@@ -83,7 +83,8 @@
             "MongoDBTest",
             "SharedTables-MongoDBTest",
             "Schemaless-MongoDBTest",
-            "Unit-Mongo"
+            "Unit-Mongo",
+            "core-Mongo"
         ],
         "unit": [
             "Unit-"
@@ -98,12 +99,12 @@
         "redis": [
             "Scope-Redis-",
             "Scope-SharedTables-Redis-",
-            "RedisTest",
             "core-Redis"
         ],
         "pool": [
             "Scope-Pool-",
-            "PoolTest"
+            "PoolTest",
+            "core-Pool"
         ],
         "mirror": [
             "Scope-Mirror-",
