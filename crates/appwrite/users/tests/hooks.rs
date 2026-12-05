@@ -543,3 +543,134 @@ async fn an_edition_s_privileged_roles_are_privileged() {
 
     remove_files("privileged");
 }
+
+/// Answers with what the request was read as: its host, the caller's address and user agent.
+/// Its guests may read users, so that a guest's request reaches `init` too.
+struct Reads;
+
+impl Hooks for Reads {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        (role == "guests").then(|| vec!["public".to_owned(), "users.read".to_owned()])
+    }
+
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let read = serde_json::json!({
+                "hostname": context.hostname,
+                "requestHostname": context.request.hostname(),
+                "cookieDomain": context.cookie_domain(),
+                "ip": context.ip,
+                "address": context.ip_addr().map(|address| address.to_string()),
+                "clientIp": context.client_ip(),
+                "userAgent": context.user_agent(""),
+            });
+            Err(Error::with_message(ErrorType::Custom(&REACHED), read.to_string()))
+        })
+    }
+}
+
+/// `GET /v1/users` from `remote` with `headers`: what [`Reads`] read.
+async fn read(platform: &Platform, remote: &str, headers: &[(&str, &str)]) -> Json {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("x-appwrite-project", "active")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new()).with_remote(remote, None);
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 409);
+    let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+    let body: Json = serde_json::from_slice(&body).unwrap_or_default();
+    serde_json::from_str(body["message"].as_str().unwrap_or_default()).unwrap_or_default()
+}
+
+/// The host as `getHostname()` reads it (`packages/http/src/Adapter/Swoole/Request.php:143-156`),
+/// the address as `getIP()` and `getClientIP()` (`src/Appwrite/Utopia/Request.php:45-77`,
+/// `:320-333`) and the user agent as `getUserAgent()` (`:297-310`).
+#[utopia_async::test]
+async fn a_request_is_read_as_php_reads_it() {
+    const PROXY: &str = "10.0.0.1";
+    const CLIENT: &str = "203.0.113.5";
+    let pools = pools("reads").await;
+    let edition = platform(&pools, Arc::new(Reads)).await;
+    let key = ("x-appwrite-key", KEY);
+
+    // An ordinary request.
+    let headers =
+        [("host", "example.com:443"), ("user-agent", "Mozilla/5.0"), ("x-forwarded-for", "198.51.100.7"), key];
+    let plain = read(&edition, PROXY, &headers).await;
+    assert_eq!(
+        plain,
+        serde_json::json!({
+            "hostname": "example.com",
+            "requestHostname": "example.com",
+            "cookieDomain": ".example.com",
+            "ip": "198.51.100.7",
+            "address": "198.51.100.7",
+            "clientIp": "198.51.100.7",
+            "userAgent": "Mozilla/5.0",
+        })
+    );
+    let direct = read(&edition, CLIENT, &headers).await;
+    assert_eq!((direct["ip"].as_str(), direct["hostname"].as_str()), (Some(CLIENT), Some("example.com")));
+    let v6 = read(&edition, PROXY, &[("host", "[::1]:8080"), ("x-forwarded-for", "2001:db8::1")]).await;
+    assert_eq!((v6["ip"].as_str(), v6["hostname"].as_str()), (Some("2001:db8::1"), Some("[::1]")));
+
+    // The host.
+    for (host, hostname) in [
+        ("x@admin.example.com", "admin.example.com"),
+        ("user:secret@localhost:80", "localhost"),
+        ("admin.example.com/x", "admin.example.com"),
+        ("admin.example.com?x", "admin.example.com"),
+        ("allowed.com:x@other.com", "other.com"),
+        ("a.com:99999", ""),
+    ] {
+        let odd = read(&edition, CLIENT, &[("host", host)]).await;
+        assert_eq!(odd["hostname"], hostname, "{host}");
+        assert_eq!(odd["requestHostname"], hostname, "{host}");
+    }
+    let odd = read(&edition, CLIENT, &[("host", "x@admin.example.com")]).await;
+    assert_eq!(odd["cookieDomain"], ".admin.example.com");
+
+    // A trusted proxy's forwarded host, which no other caller is believed for.
+    let headers = [("host", "internal:8080"), ("x-forwarded-host", "user@Example.com:8443")];
+    let forwarded = read(&edition, PROXY, &headers).await;
+    assert_eq!(forwarded["hostname"], "example.com");
+    assert_eq!(forwarded["requestHostname"], "example.com");
+    assert_eq!(forwarded["cookieDomain"], ".example.com");
+    let ignored = read(&edition, CLIENT, &headers).await;
+    assert_eq!(ignored["hostname"], "internal");
+    assert_eq!(ignored["cookieDomain"], ".internal");
+
+    // The address, as the proxy wrote it.
+    let written = "2001:0db8:0000:0000:0000:0000:0000:0001";
+    let long = read(&edition, PROXY, &[("host", "localhost"), ("x-forwarded-for", written)]).await;
+    assert_eq!(long["ip"], written);
+    assert_eq!(long["clientIp"], written);
+    assert_eq!(long["address"], "2001:db8::1");
+    let headers =
+        [("host", "localhost"), ("x-forwarded-for", "198.51.100.7"), ("x-forwarded-ip", " 2001:0DB8:0:0:0:0:0:9 ")];
+    assert_eq!(read(&edition, PROXY, &headers).await["clientIp"], "198.51.100.7");
+    let headers = [headers[0], headers[1], headers[2], key];
+    let named = read(&edition, PROXY, &headers).await;
+    assert_eq!(
+        (named["ip"].as_str(), named["clientIp"].as_str()),
+        (Some("198.51.100.7"), Some("2001:0DB8:0:0:0:0:0:9"))
+    );
+
+    // The user agent: the last `User-Agent`, and for a key every `X-Forwarded-User-Agent`.
+    let headers = [("host", "localhost"), ("user-agent", "Mozilla/5.0"), ("user-agent", "BadBot")];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "BadBot");
+    let headers = [("host", "localhost"), ("user-agent", "BadBot"), ("user-agent", "Mozilla/5.0")];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "Mozilla/5.0");
+    let headers = [
+        ("host", "localhost"),
+        ("user-agent", "sdk"),
+        ("x-forwarded-user-agent", "Mozilla/5.0"),
+        ("x-forwarded-user-agent", "BadBot"),
+    ];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "sdk");
+    let headers = [headers[0], headers[1], headers[2], headers[3], key];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "Mozilla/5.0, BadBot");
+
+    remove_files("reads");
+}

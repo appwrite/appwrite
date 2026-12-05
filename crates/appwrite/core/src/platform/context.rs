@@ -1,6 +1,6 @@
 //! Per-request context handed to actions.
 
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use bytes::Bytes;
 use http::StatusCode;
@@ -9,7 +9,7 @@ use php_std::value as php;
 use serde::Serialize;
 use serde_json::Value;
 use utopia_database::{Authorization, Database, Query};
-use utopia_http::{Request, Response, coerce};
+use utopia_http::{Request, Response, TrustedHeaders, coerce};
 use utopia_validators::object::Validator;
 
 use super::hooks::resources::database_listeners::{self, Listened, UsageMetric};
@@ -167,7 +167,8 @@ impl Context {
             &state.config.trusted_headers,
             &state.config.trusted_proxies,
         );
-        let hostname = request_hostname(&request, &state.config.trusted_proxies);
+        let request = trusting(request, &state.config.trusted_proxies);
+        let hostname = request.hostname();
         let locale = state.config.locale.clone();
         Self {
             path_params: path_params.into_iter().map(|(k, v)| (k, Value::String(v))).collect(),
@@ -513,12 +514,13 @@ impl Context {
 
     /// The `User-Agent` (with `X-Forwarded-User-Agent` for API keys).
     pub fn user_agent(&self, default: &str) -> String {
-        if self.is_key()
-            && let Some(v) = self.request.header("x-forwarded-user-agent").filter(|v| !v.is_empty())
-        {
-            return v.to_owned();
-        }
-        self.request.header("user-agent").map(str::to_owned).unwrap_or_else(|| default.to_owned())
+        user_agent(&self.request, self.is_key(), default)
+    }
+
+    /// [`Context::ip`] as an address. The text is the caller's address as its proxy wrote it,
+    /// which is what PHP stores and keys limits by; compare addresses and ranges on this.
+    pub fn ip_addr(&self) -> Option<std::net::IpAddr> {
+        self.ip.parse().ok()
     }
 
     /// The IP of the end user the request is made for (`getClientIP()`):
@@ -527,12 +529,9 @@ impl Context {
     /// tokens); rate limits and network rules stay on [`Context::ip`].
     pub fn client_ip(&self) -> String {
         if self.is_key()
-            && let Some(forwarded) = self.request.header("x-forwarded-ip")
+            && let Some(forwarded) = forwarded_ip(&self.request)
         {
-            let forwarded = forwarded.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0B']);
-            if forwarded.parse::<std::net::IpAddr>().is_ok() {
-                return forwarded.to_owned();
-            }
+            return forwarded;
         }
         self.ip.clone()
     }
@@ -600,17 +599,39 @@ fn forwarded(request: &Request, trusted_proxies: &[String], header: &str) -> Opt
     crate::network::forwarded(request.headers(), header)
 }
 
-/// Request hostname (a trusted proxy's `x-forwarded-host`, else `host`,
-/// lower-cased, no port).
-fn request_hostname(request: &Request, trusted_proxies: &[String]) -> String {
-    let raw =
-        forwarded(request, trusted_proxies, "x-forwarded-host").unwrap_or_else(|| request.header_line_or("host", ""));
-    let host = if raw.starts_with('[') {
-        raw.split(']').next().map(|h| format!("{h}]")).unwrap_or_default()
+/// The forwarded headers believed of a request a trusted proxy sent: its host and port, with
+/// the scheme every request is believed for. The client's address is [`crate::network::client_ip`]'s.
+static PROXIED: LazyLock<Arc<TrustedHeaders>> = LazyLock::new(|| {
+    Arc::new(TrustedHeaders::new([""; 0], ["x-forwarded-proto"], ["x-forwarded-host"], ["x-forwarded-port"]))
+});
+
+/// The request, believing `X-Forwarded-Host` and `X-Forwarded-Port` when it comes from a trusted
+/// proxy, so that [`Request::hostname`] and [`Request::port`] read what PHP's do
+/// (`Appwrite\Utopia\Request::__construct`).
+fn trusting(request: Request, trusted_proxies: &[String]) -> Request {
+    if crate::network::from_proxy(request.remote_addr(), trusted_proxies) {
+        request.with_trusted(PROXIED.clone())
     } else {
-        raw.split(':').next().unwrap_or("").to_owned()
-    };
-    host.to_lowercase()
+        request
+    }
+}
+
+/// `Appwrite\Utopia\Request::getUserAgent()`: `X-Forwarded-User-Agent` for an API key that
+/// sends one, else `User-Agent`, else `default`.
+fn user_agent(request: &Request, key: bool, default: &str) -> String {
+    if key && let Some(forwarded) = request.header_line("x-forwarded-user-agent").filter(|v| !v.is_empty() && v != "0")
+    {
+        return forwarded;
+    }
+    request.user_agent(default)
+}
+
+/// The address `X-Forwarded-IP` names, as written, when it is a valid one
+/// (`Appwrite\Utopia\Request::getClientIP()`).
+fn forwarded_ip(request: &Request) -> Option<String> {
+    let line = request.header_line("x-forwarded-ip")?;
+    let forwarded = line.trim_matches(crate::network::BLANKS);
+    crate::network::valid_ip(forwarded).then(|| forwarded.to_owned())
 }
 
 /// `$mqtt->revoke($projectId, $userId)`, for hooks without a [`Context`].
@@ -626,5 +647,133 @@ pub(crate) async fn mqtt_revoke(state: &State, project_id: &str, user_id: &str) 
     .unwrap_or_else(|_| "{}".to_owned());
     if let Err(e) = state.publish("mqtt", message.as_bytes()).await {
         tracing::error!(error = %e, "Failed to revoke MQTT connections");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+
+    use super::*;
+
+    fn request(headers: &[(&str, &str)], remote: &str) -> Request {
+        Request::new("GET", "/v1/health/version", headers.iter().copied(), Bytes::new()).with_remote(remote, None)
+    }
+
+    fn proxies() -> Vec<String> {
+        vec!["10.0.0.0/8".to_owned()]
+    }
+
+    fn hostname(host: &str) -> String {
+        trusting(request(&[("host", host)], "203.0.113.5"), &proxies()).hostname()
+    }
+
+    #[test]
+    fn an_ordinary_host_is_unchanged() {
+        for (host, expected) in [
+            ("example.com:443", "example.com"),
+            ("example.com", "example.com"),
+            ("Example.COM:8080", "example.com"),
+            ("localhost", "localhost"),
+            ("127.0.0.1:80", "127.0.0.1"),
+            ("[::1]", "[::1]"),
+            ("[::1]:8080", "[::1]"),
+            ("[2001:DB8::1]:443", "[2001:db8::1]"),
+        ] {
+            assert_eq!(hostname(host), expected, "{host}");
+        }
+    }
+
+    /// `strtolower(strval(parse_url($protocol . '://' . $host, PHP_URL_HOST)))`
+    /// (`packages/http/src/Adapter/Swoole/Request.php:143-148`); each value is what PHP 8.5 answers.
+    #[test]
+    fn the_host_is_read_as_parse_url_reads_it() {
+        for (host, expected) in [
+            ("x@admin.example.com", "admin.example.com"),
+            ("user@localhost", "localhost"),
+            ("user:secret@localhost:80", "localhost"),
+            ("user:p@ss@host.com", "host.com"),
+            ("@a.com", "a.com"),
+            ("admin.example.com/x", "admin.example.com"),
+            ("admin.example.com?x", "admin.example.com"),
+            ("admin.example.com#x", "admin.example.com"),
+            ("localhost?x", "localhost"),
+            ("a.com/b@c.com", "a.com"),
+            ("a.com?b@c.com", "a.com"),
+            ("allowed.com:x@other.com", "other.com"),
+            ("a.com:99999", ""),
+            ("a.com:65536", ""),
+            ("a.com:65535", "a.com"),
+            ("a.com:", "a.com"),
+            ("a.com:0", "a.com"),
+            ("a.com:8a", "a.com"),
+            ("a.com:80:90", "a.com:80"),
+            (":80", ""),
+            ("::1", ":"),
+            ("", ""),
+            ("a b.com", "a b.com"),
+            ("a.com\\b", "a.com\\b"),
+            ("a.com\tb", "a.com_b"),
+            ("ÄB.com", "Äb.com"),
+        ] {
+            assert_eq!(hostname(host), expected, "{host:?}");
+        }
+    }
+
+    /// A trusted proxy's `X-Forwarded-Host` (its rightmost entry) stands in for `Host`
+    /// (`packages/http/src/Adapter/Swoole/Request.php:153-156`, `src/Appwrite/Utopia/Request.php:35-41`).
+    #[test]
+    fn a_forwarded_host_is_read_the_same_way() {
+        let headers = [("host", "internal:8080"), ("x-forwarded-host", "spoofed.example, user@Example.com:8443/x")];
+        assert_eq!(trusting(request(&headers, "10.0.0.1"), &proxies()).hostname(), "example.com");
+        assert_eq!(trusting(request(&headers, "203.0.113.5"), &proxies()).hostname(), "internal");
+    }
+
+    /// `getHeaderLine('user-agent', $default)` (`packages/http/src/Request.php:356-365`) over the
+    /// one value Swoole keeps of a repeated `User-Agent`, the last.
+    #[test]
+    fn the_user_agent_is_the_last_one_sent() {
+        let one = request(&[("user-agent", "Mozilla/5.0")], "203.0.113.5");
+        assert_eq!(user_agent(&one, false, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&one, true, ""), "Mozilla/5.0");
+        let two = request(&[("user-agent", "Mozilla/5.0"), ("user-agent", "BadBot")], "203.0.113.5");
+        assert_eq!(user_agent(&two, false, ""), "BadBot");
+        let two = request(&[("user-agent", "BadBot"), ("User-Agent", "Mozilla/5.0")], "203.0.113.5");
+        assert_eq!(user_agent(&two, false, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&request(&[], "203.0.113.5"), true, "UNKNOWN"), "UNKNOWN");
+        assert_eq!(user_agent(&request(&[("user-agent", "")], "203.0.113.5"), false, "UNKNOWN"), "");
+    }
+
+    /// `getHeaderLine('x-forwarded-user-agent')`, kept when `!empty()` and the caller is an API key
+    /// (`src/Appwrite/Utopia/Request.php:297-310`): Swoole keeps every value of this header.
+    #[test]
+    fn a_repeated_forwarded_user_agent_is_read_whole() {
+        let headers = [("user-agent", "sdk"), ("x-forwarded-user-agent", "Mozilla/5.0")];
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "Mozilla/5.0");
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), false, ""), "sdk");
+        let headers =
+            [("user-agent", "sdk"), ("x-forwarded-user-agent", "Mozilla/5.0"), ("x-forwarded-user-agent", "BadBot")];
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "Mozilla/5.0, BadBot");
+        assert_eq!(user_agent(&request(&headers, "203.0.113.5"), false, ""), "sdk");
+        for empty in ["", "0"] {
+            let headers = [("user-agent", "sdk"), ("x-forwarded-user-agent", empty)];
+            assert_eq!(user_agent(&request(&headers, "203.0.113.5"), true, ""), "sdk", "{empty:?}");
+        }
+    }
+
+    /// `filter_var(trim(getHeaderLine('x-forwarded-ip')), FILTER_VALIDATE_IP)`
+    /// (`src/Appwrite/Utopia/Request.php:320-333`).
+    #[test]
+    fn a_forwarded_ip_is_read_as_written() {
+        let forwarded = |values: &[&str]| {
+            let headers: Vec<(&str, &str)> = values.iter().map(|value| ("x-forwarded-ip", *value)).collect();
+            forwarded_ip(&request(&headers, "203.0.113.5"))
+        };
+        assert_eq!(forwarded(&["203.0.113.9"]).as_deref(), Some("203.0.113.9"));
+        assert_eq!(forwarded(&[" 2001:0DB8:0:0:0:0:0:1 "]).as_deref(), Some("2001:0DB8:0:0:0:0:0:1"));
+        assert_eq!(forwarded(&["2001:db8::1"]).as_deref(), Some("2001:db8::1"));
+        for invalid in [&["203.0.113.9", "203.0.113.10"][..], &["[::1]"], &["1.2.3.4:80"], &["01.2.3.4"], &[""], &[]] {
+            assert_eq!(forwarded(invalid), None, "{invalid:?}");
+        }
     }
 }
