@@ -335,6 +335,7 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     surprise: true,
     dateLabel: 'DECEMBER 5',
     weekdayLabel: 'SATURDAY, DECEMBER 5',
+    films: [film('6b13dc7824320ce38d62', 'TablesDB')],
     title: "What's next for TablesDB",
     description: 'Joins, aggregates and grouping, all in one query.',
     longDescription:
