@@ -9,6 +9,7 @@ import {
   type CSSProperties,
 } from 'react'
 import { MarketingSiteLink } from '@/components/global/shared/MarketingSiteLink'
+import { ProductFeaturePublicIcon } from '@/components/pages/products/features/_components/ProductFeaturePublicIcon'
 import { SpriteIcon } from '@/components/ui/sprite-icon'
 import { analyticsAttrs } from '@/lib/analytics-actions'
 import { useI18n } from '@/lib/i18n'
@@ -29,6 +30,7 @@ const HOLD_MS = 4600
 /** The first run starts this long after the benchmark is ready and on screen. */
 const FIRST_RUN_DELAY_MS = 350
 
+/** Each platform, marked with the language it is written in. */
 const PLATFORMS = [
   { id: 'appwrite', name: 'Appwrite' },
   { id: 'supabase', name: 'Supabase' },
@@ -41,6 +43,48 @@ type LaneElements = {
   /** The bar at the head of the meter. */
   front: HTMLSpanElement | null
   count: HTMLSpanElement | null
+}
+
+/** The paths of the letters "TS" in `/icons/ts.svg`. */
+const TS_LETTERS = [
+  'M18.488 9.75c.612 0 1.154.037 1.627.111a6.38 6.38 0 0 1 1.306.34v2.458a3.95 3.95 0 0 0-.643-.361 5.093 5.093 0 0 0-.717-.26 5.453 5.453 0 0 0-1.426-.2c-.3 0-.573.028-.819.086a2.1 2.1 0 0 0-.623.242c-.17.104-.3.229-.393.374a.888.888 0 0 0-.14.49c0 .196.053.373.156.529.104.156.252.304.443.444s.423.276.696.41c.273.135.582.274.926.416.47.197.892.407 1.266.628.374.222.695.473.963.753.268.279.472.598.614.957.142.359.214.776.214 1.253 0 .657-.125 1.21-.373 1.656a3.033 3.033 0 0 1-1.012 1.085 4.38 4.38 0 0 1-1.487.596c-.566.12-1.163.18-1.79.18a9.916 9.916 0 0 1-1.84-.164 5.544 5.544 0 0 1-1.512-.493v-2.63a5.033 5.033 0 0 0 3.237 1.2c.333 0 .624-.03.872-.09.249-.06.456-.144.623-.25.166-.108.29-.234.373-.38a1.023 1.023 0 0 0-.074-1.089 2.12 2.12 0 0 0-.537-.5 5.597 5.597 0 0 0-.807-.444 8.983 8.983 0 0 0-1.006-.436c-.918-.383-1.602-.852-2.053-1.405-.45-.553-.676-1.222-.676-2.005 0-.614.123-1.141.369-1.582.246-.441.58-.804 1.004-1.089a4.494 4.494 0 0 1 1.47-.63 5.933 5.933 0 0 1 1.77-.257z',
+  'M3.375 9.938h9.563v2.166H9.506v9.646H6.789V12.104H3.375z',
+]
+
+/**
+ * TypeScript's mark: "TS" knocked out of a rounded square. The letters of
+ * `/icons/ts.svg` run to the square's edge, which reads as cut off at the
+ * size of a name; here they keep a margin.
+ */
+function TypeScriptMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      className={className}
+      aria-hidden
+    >
+      <mask id="rust-bench-ts">
+        <rect width="24" height="24" fill="white" />
+        <g
+          fill="black"
+          transform="translate(20 20) scale(0.8) translate(-21.75 -21.9)"
+        >
+          {TS_LETTERS.map((path) => (
+            <path key={path} d={path} />
+          ))}
+        </g>
+      </mask>
+      <rect
+        x="2"
+        y="2"
+        width="20"
+        height="20"
+        rx="4"
+        mask="url(#rust-bench-ts)"
+      />
+    </svg>
+  )
 }
 
 /**
@@ -296,16 +340,24 @@ export function RustBenchmark({
             {PLATFORMS.map(({ id, name }) => (
               <div
                 key={id}
-                className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[5.25rem_minmax(0,1fr)_9.5rem]"
+                className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[6rem_minmax(0,1fr)_9.5rem]"
               >
                 <span
                   className={cn(
-                    'text-[13px] font-medium',
+                    'flex items-center gap-2 text-[13px] font-medium',
                     id === 'appwrite'
                       ? 'text-foreground'
                       : 'text-muted-foreground',
                   )}
                 >
+                  {id === 'appwrite' ? (
+                    <ProductFeaturePublicIcon
+                      src="/icons/rust.svg"
+                      className="size-[18px] bg-[var(--rust-ink)]"
+                    />
+                  ) : (
+                    <TypeScriptMark className="size-[18px] shrink-0" />
+                  )}
                   {name}
                 </span>
                 <div
