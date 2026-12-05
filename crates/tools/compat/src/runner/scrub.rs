@@ -605,7 +605,7 @@ mod more_tests {
         let mut expect = result.clone();
         Scrubber::at(&uniqid, recorded).apply(&mut expect);
         assert_eq!(expect, json!("id <uniqid>, next"));
-        let given = super::given(&[result.clone()]);
+        let given = super::given(std::slice::from_ref(&result));
         let mut got = result.clone();
         Scrubber::at(&uniqid, later).apply(&mut got);
         settle_given(&mut expect, &got, &given);
