@@ -22,26 +22,29 @@ const RUST_ANNOUNCEMENT_HREF = '/blog/post/appwrite-is-moving-from-php-to-rust'
 const RUST = 'Rust'
 
 /** A translation breaks the headline where it reads best, with a line feed. */
-const HEADLINE = 'The fastest backend on the planet,\npowered by Rust'
+const HEADLINE = 'The fastest backend on the planet\npowered by Rust'
 
 /**
  * `/home3` hero: the homepage hero for the launch of Appwrite on Rust, lit in
- * rust (`data-home-accent` turns the page's light, see styles.css). A torch
- * crosses the word "Rust" and leaves it rusted metal; as it leaves the word
- * a strike of sparks bursts from it, the hero lights up, and the benchmark
- * against Supabase under the buttons starts its first run. Each run it
- * finishes throws a few more sparks off Appwrite's meter.
+ * rust (`data-home-accent` turns the page's light, see styles.css). An arc
+ * welds the word "Rust", throwing spatter, and the bead it leaves cools to
+ * rusted metal; as the arc breaks at the end of the word, the hero lights up
+ * and the benchmark against Supabase under the buttons starts its first run.
+ * Each run it finishes throws a few more sparks off Appwrite's meter.
  */
 export function RustHero() {
   const t = useT()
   const { catalog } = useI18n()
   const homeCopy = catalog.website.home
-  const lines = t(HEADLINE).split('\n')
+  const headline = t(HEADLINE)
+  const lines = headline.split('\n')
+  /** Where the headline ends on the word, the cursor that closes it is welded with the word. */
+  const cursorInWord = headline.endsWith(RUST)
   /** The line that holds the word: on another line it is another element. */
   const rustLine = lines.findIndex((line) => line.includes(RUST))
   const rustRef = useRef<HTMLSpanElement>(null)
   const sparksRef = useRef<RustSparksHandle>(null)
-  /** Whether the strike has landed. */
+  /** Whether the weld is finished. */
   const [ignited, setIgnited] = useState(false)
   const ignite = useCallback(() => setIgnited(true), [])
 
@@ -64,7 +67,7 @@ export function RustHero() {
       data-ignited={ignited ? '' : undefined}
       className="relative isolate overflow-hidden border-b border-border bg-background"
     >
-      {/* The pass belongs to the word it crosses: a language that moves the word to another line gets a pass of its own. */}
+      {/* The weld belongs to the word it crosses: a language that moves the word to another line gets a weld of its own. */}
       <RustSparks
         key={rustLine}
         ref={sparksRef}
@@ -100,6 +103,9 @@ export function RustHero() {
                   {partIndex > 0 ? (
                     <span ref={rustRef} className="rust-metal-text">
                       {RUST}
+                      {cursorInWord ? (
+                        <span aria-hidden="true" className="heading-cursor" />
+                      ) : null}
                     </span>
                   ) : null}
                   {part}
@@ -107,7 +113,9 @@ export function RustHero() {
               ))}
             </Fragment>
           ))}
-          <span aria-hidden="true" className="heading-cursor" />
+          {cursorInWord ? null : (
+            <span aria-hidden="true" className="heading-cursor" />
+          )}
         </h1>
 
         <p className="mx-auto mt-6 max-w-4xl text-[15px] leading-6 text-muted-foreground sm:text-[16px] sm:leading-7">

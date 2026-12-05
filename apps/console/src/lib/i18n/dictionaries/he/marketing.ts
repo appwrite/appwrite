@@ -1960,7 +1960,7 @@ export const heMarketingDictionary: Record<string, string> = {
   'Signed in · Auth': 'מחובר · Auth',
   // Rust homepage hero (/home3) and its benchmark.
   'Appwrite now runs on Rust': 'Appwrite רץ עכשיו על Rust',
-  'The fastest backend on the planet,\npowered by Rust': 'ה-backend המהיר בעולם,\nמבוסס על Rust',
+  'The fastest backend on the planet\npowered by Rust': 'ה-backend המהיר בעולם\nמבוסס על Rust',
   'Every Appwrite service is now written in Rust, so the same API answers faster on less hardware.':
     'כל השירותים של Appwrite כתובים עכשיו ב-Rust, ולכן אותו API עונה מהר יותר עם פחות חומרה.',
   'Benchmark scenario': 'תרחיש ההשוואה',

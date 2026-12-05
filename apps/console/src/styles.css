@@ -3990,20 +3990,24 @@ html:not(.dark) .init5-online-strike {
 
 /*
  * Rust as a material, for the hero and all it holds: the light it gives off
- * (RGB channels), its ink for figures, the tone of a lit surface, metal at
- * working heat, and the rusted metal itself, from where the light catches it
- * to the oxide at its foot, with its grain: bright flecks, and the pits
- * where the oxide is deepest.
+ * (RGB channels), its ink for figures, the tone of a lit surface, a weld
+ * from the arc back to where it has cooled, the arc's light on bare metal,
+ * and the rusted metal itself, from where the light catches it to the oxide
+ * at its foot, with its grain: bright flecks, and the pits where the oxide
+ * is deepest.
  */
 [data-home-accent='rust'] {
   --rust-glow: 190 78 34;
   --rust-ember: 214 92 36;
   --rust-ink: #a8421a;
   --rust-lit: #b5481c;
-  --rust-warm: #dd5a1e;
-  --rust-white: #ff9a3c;
-  --rust-heat-tint: 255 150 60;
-  --rust-heat-strength: 0.4;
+  --rust-weld-arc: #fff2d6;
+  --rust-weld-pool: #ffb13b;
+  --rust-weld-yellow: #f7901f;
+  --rust-weld-orange: #e2631b;
+  --rust-weld-red: #b9401a;
+  --rust-weld-dull: rgb(120 36 14 / 0.5);
+  --rust-weld-light: #7fa6ff;
   --rust-metal-1: #dc9166;
   --rust-metal-2: #b9501f;
   --rust-metal-3: #97390f;
@@ -4018,10 +4022,13 @@ html.dark [data-home-accent='rust'] {
   --rust-ember: 246 118 52;
   --rust-ink: #e39566;
   --rust-lit: #cf6b3b;
-  --rust-warm: #ffa552;
-  --rust-white: #fff4e2;
-  --rust-heat-tint: 255 226 190;
-  --rust-heat-strength: 1;
+  --rust-weld-arc: #ffffff;
+  --rust-weld-pool: #fff3cf;
+  --rust-weld-yellow: #ffc95e;
+  --rust-weld-orange: #ff8d32;
+  --rust-weld-red: #d9501f;
+  --rust-weld-dull: rgb(150 44 20 / 0.6);
+  --rust-weld-light: #dce8ff;
   --rust-metal-1: #f3c7a3;
   --rust-metal-2: #dc8450;
   --rust-metal-3: #bd5526;
@@ -4030,7 +4037,7 @@ html.dark [data-home-accent='rust'] {
 }
 
 /*
- * The hero's light. It is one tone, and it comes up as the strike lands
+ * The hero's light. It is one tone, and it comes up as the weld is finished
  * (`data-ignited`, set by RustHero).
  */
 .rust-hero-light {
@@ -4053,7 +4060,7 @@ html.dark [data-home-accent='rust'] {
   }
 }
 
-/* The light of the strike: RustSparks places it on the word and plays it once. */
+/* The glow of the finished weld: RustSparks places it on the word and plays it once. */
 .rust-hero-flash {
   position: absolute;
   left: var(--flash-x, 50%);
@@ -4071,44 +4078,42 @@ html.dark [data-home-accent='rust'] {
   opacity: 0;
 }
 
-/* How far the torch has crossed the word "Rust"; from 150% on it has left it. */
-@property --rust-forged {
+/*
+ * Where the welding arc is on the word "Rust": 0% at its first letter, 100%
+ * at its last. Past that the arc is gone and the bead behind it goes on
+ * cooling; from 192% on it is all rusted metal.
+ */
+@property --rust-welded {
   syntax: '<percentage>';
   inherits: false;
-  initial-value: 150%;
-}
-
-/* How much of the pass's heat the word still holds, from 0 to 1. */
-@property --rust-heat {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 0;
+  initial-value: 200%;
 }
 
 /*
- * "Rust" in the headline. It loads in the headline's color; a torch crosses
- * it from its first letter to its last, and what it leaves behind cools to
- * rusted metal: lit at the top of a letter, oxide at its foot, pitted and
- * flecked. A sheen crosses it now and then.
+ * "Rust" in the headline. It loads in the headline's color, and an arc welds
+ * it from its first letter to its last. Just ahead of the arc the letters
+ * catch its light; behind it the bead is molten, then yellow, orange and a
+ * dull red as it cools, and what is left is rusted metal: lit at the top of
+ * a letter, oxide at its foot, pitted and flecked. Each point cools for the
+ * same time after the arc has passed it, so the last letter glows last. A
+ * sheen crosses the word now and then.
  *
- * The pass waits out a delay sized for a page that is slow to hydrate;
- * RustSparks skips what is left of it and throws the sparks.
+ * The weld waits out a delay sized for a page that is slow to hydrate;
+ * RustSparks skips what is left of it and draws the arc.
  */
 .rust-metal-text {
   background-image:
     linear-gradient(
-      100deg,
-      transparent calc(var(--rust-forged, 150%) - 44%),
-      var(--rust-warm) calc(var(--rust-forged, 150%) - 24%),
-      var(--rust-white) calc(var(--rust-forged, 150%) - 9%),
-      var(--foreground) var(--rust-forged, 150%)
-    ),
-    linear-gradient(
-      rgb(
-          var(--rust-heat-tint) /
-            calc(var(--rust-heat, 0) * var(--rust-heat-strength) * 0.62)
-        )
-        0 0
+      90deg,
+      transparent calc(var(--rust-welded, 200%) - 92%),
+      var(--rust-weld-dull) calc(var(--rust-welded, 200%) - 74%),
+      var(--rust-weld-red) calc(var(--rust-welded, 200%) - 54%),
+      var(--rust-weld-orange) calc(var(--rust-welded, 200%) - 34%),
+      var(--rust-weld-yellow) calc(var(--rust-welded, 200%) - 18%),
+      var(--rust-weld-pool) calc(var(--rust-welded, 200%) - 6%),
+      var(--rust-weld-arc) var(--rust-welded, 200%),
+      var(--rust-weld-light) calc(var(--rust-welded, 200%) + 3%),
+      var(--foreground) calc(var(--rust-welded, 200%) + 10%)
     ),
     linear-gradient(
       100deg,
@@ -4126,49 +4131,37 @@ html.dark [data-home-accent='rust'] {
     );
   background-size:
     100% 100%,
-    100% 100%,
     300% 100%,
     190px 190px,
     230px 230px,
     100% 100%;
   background-position:
     0 0,
-    0 0,
     150% 0,
     0 0,
     0 0,
     0 0;
-  background-repeat: no-repeat, no-repeat, no-repeat, repeat, repeat, no-repeat;
+  background-repeat: no-repeat, no-repeat, repeat, repeat, no-repeat;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(
-    0 0 0.42em
-      rgb(
-        var(--rust-glow) /
-          calc(var(--rust-heat, 0) * var(--rust-heat-strength) * 0.5)
-      )
-  );
   animation:
-    rust-forge 3800ms linear 5000ms backwards,
+    rust-weld 3400ms linear 5000ms backwards,
     rust-sheen 8s cubic-bezier(0.45, 0, 0.2, 1) 9s infinite;
 }
 
-/* The pass, then the cooling. */
-@keyframes rust-forge {
-  0% {
-    --rust-forged: 0%;
-    --rust-heat: 0;
-    animation-timing-function: cubic-bezier(0.5, 0, 0.35, 1);
+/* The cursor that closes the headline, where it follows the word, is welded with it and cools to the same metal. */
+.rust-metal-text .heading-cursor::after {
+  color: transparent;
+}
+
+/* The arc runs at a welder's steady pace; it starts just off the word, so the light ahead of it is not on the word while it waits. */
+@keyframes rust-weld {
+  from {
+    --rust-welded: -12%;
   }
-  30% {
-    --rust-forged: 150%;
-    --rust-heat: 1;
-    animation-timing-function: cubic-bezier(0.25, 0.6, 0.3, 1);
-  }
-  100% {
-    --rust-forged: 150%;
-    --rust-heat: 0;
+  to {
+    --rust-welded: 200%;
   }
 }
 
@@ -4177,7 +4170,6 @@ html.dark [data-home-accent='rust'] {
   82% {
     background-position:
       0 0,
-      0 0,
       150% 0,
       0 0,
       0 0,
@@ -4185,7 +4177,6 @@ html.dark [data-home-accent='rust'] {
   }
   100% {
     background-position:
-      0 0,
       0 0,
       -50% 0,
       0 0,

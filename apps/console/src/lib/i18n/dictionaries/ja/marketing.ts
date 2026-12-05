@@ -1802,7 +1802,7 @@ export const jaMarketingDictionary: Record<string, string> = {
   'Signed in · Auth': 'サインイン済み · Auth',
   // Rust homepage hero (/home3) and its benchmark.
   'Appwrite now runs on Rust': 'Appwrite が Rust で動くようになりました',
-  'The fastest backend on the planet,\npowered by Rust': 'Rust で動く、\n地球上で最速のバックエンド',
+  'The fastest backend on the planet\npowered by Rust': 'Rust で動く\n地球上で最速のバックエンド',
   'Every Appwrite service is now written in Rust, so the same API answers faster on less hardware.':
     'Appwrite のすべてのサービスが Rust で書き直されました。同じ API が、より少ないハードウェアで、より速く応答します。',
   'Benchmark scenario': 'ベンチマークのシナリオ',
