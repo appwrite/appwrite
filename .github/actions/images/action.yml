@@ -41,10 +41,26 @@ runs:
       run: |
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
-          docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar" &
+          exec_image="appwrite-worker-executions-dev"
+          mails_image="appwrite-worker-mails-dev"
+          (
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-executions.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-mails.tar"
+          ) &
         else
           image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
-          docker pull --quiet "$image" &
+          exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
+          mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+          (
+            docker pull --quiet "$image" &
+            p1=$!
+            docker pull --quiet "$exec_image" &
+            p2=$!
+            docker pull --quiet "$mails_image" &
+            p3=$!
+            wait "$p1" && wait "$p2" && wait "$p3"
+          ) &
         fi
         pull=$!
 
@@ -74,3 +90,5 @@ runs:
 
         wait "$pull"
         docker tag "$image" "$IMAGE"
+        docker tag "$exec_image" appwrite-worker-executions-dev
+        docker tag "$mails_image" appwrite-worker-mails-dev
