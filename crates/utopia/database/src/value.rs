@@ -419,15 +419,21 @@ pub fn as_str(value: &Value) -> Option<&str> {
 
 /// A plain PHP value (no objects of this library) as a database value.
 pub fn from_plain(value: php_std::Value) -> Value {
+    from_plain_ref(&value)
+}
+
+/// [`from_plain`] of a borrowed value: arrays are rebuilt from their
+/// entries, which stay where they are.
+pub fn from_plain_ref(value: &php_std::Value) -> Value {
     match value {
         php_std::Value::Null => Value::Null,
-        php_std::Value::Bool(b) => Value::Bool(b),
-        php_std::Value::Int(i) => Value::Int(i),
-        php_std::Value::Float(f) => Value::Float(f),
-        php_std::Value::Str(s) => Value::Str(s),
-        php_std::Value::Array(a) => Value::Array(a.into_iter().map(|(k, v)| (k, from_plain(v))).collect()),
-        php_std::Value::Object(a) => Value::Object(a.into_iter().map(|(k, v)| (k, from_plain(v))).collect()),
-        php_std::Value::Ext(never) => match never {},
+        php_std::Value::Bool(b) => Value::Bool(*b),
+        php_std::Value::Int(i) => Value::Int(*i),
+        php_std::Value::Float(f) => Value::Float(*f),
+        php_std::Value::Str(s) => Value::Str(s.clone()),
+        php_std::Value::Array(a) => Value::Array(a.assign_map(from_plain_ref)),
+        php_std::Value::Object(a) => Value::Object(a.assign_map(from_plain_ref)),
+        php_std::Value::Ext(never) => match *never {},
     }
 }
 

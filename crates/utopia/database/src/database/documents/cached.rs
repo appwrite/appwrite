@@ -18,7 +18,7 @@ use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::Document;
 use crate::error::Result;
-use crate::value::{Array, ArrayKey, Str, Value, from_plain, to_plain};
+use crate::value::{Array, ArrayKey, Str, Value, from_plain_ref, to_plain};
 
 /// The marker a cached miss holds (`CACHE_EMPTY_MARKER`).
 pub(crate) const CACHE_EMPTY_MARKER: &str = "$empty";
@@ -76,10 +76,7 @@ pub(crate) fn create_document_cache_token() -> String {
 
 /// A cache array (string keys, plain values) as a database array.
 pub(crate) fn plain_array(array: &php_std::Array) -> Array {
-    match from_plain(php_std::Value::Array(array.clone())) {
-        Value::Array(a) => a,
-        _ => Array::new(),
-    }
+    array.assign_map(from_plain_ref)
 }
 
 /// An associative array of cache values.
