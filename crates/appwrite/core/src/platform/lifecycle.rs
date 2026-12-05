@@ -227,7 +227,7 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
 pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Response {
     let allowed = context.allowed_hostnames();
     let origin = context.request.header_or_empty("origin");
-    let mut cors = network::cors_headers(origin, &allowed);
+    let mut cors = network::cors_headers(origin, &allowed, context.state.hooks.cors());
     // A bearer is a header credential: any origin reads what it returns, without credentials.
     if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);

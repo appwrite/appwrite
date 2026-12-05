@@ -116,12 +116,28 @@ fn host_allowed(allowed: &Hostname, host: &str) -> bool {
     allowed.matches(host) || (LOOPBACK_ALIASES.contains(&host) && allowed.matches("localhost"))
 }
 
-/// CORS headers for a response (`Appwrite\Network\Cors::headers`).
-pub fn cors_headers(origin: &str, allowed_hosts: &[String]) -> Vec<(&'static str, String)> {
+/// Headers an edition appends to CE's CORS lists (its `app/config/cors.php` additions).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CorsAdditions {
+    pub allowed: &'static [&'static str],
+    pub exposed: &'static [&'static str],
+}
+
+fn joined(base: &str, more: &[&str]) -> String {
+    let mut out = base.to_owned();
+    for header in more {
+        out.push_str(", ");
+        out.push_str(header);
+    }
+    out
+}
+
+/// CORS headers for a response (`Appwrite\Network\Cors::headers`), with the edition's additions.
+pub fn cors_headers(origin: &str, allowed_hosts: &[String], additions: CorsAdditions) -> Vec<(&'static str, String)> {
     let mut headers = vec![
         ("access-control-allow-methods", CORS_ALLOW_METHODS.to_owned()),
-        ("access-control-allow-headers", CORS_ALLOW_HEADERS.to_owned()),
-        ("access-control-expose-headers", CORS_EXPOSE_HEADERS.to_owned()),
+        ("access-control-allow-headers", joined(CORS_ALLOW_HEADERS, additions.allowed)),
+        ("access-control-expose-headers", joined(CORS_EXPOSE_HEADERS, additions.exposed)),
         ("access-control-allow-credentials", "true".to_owned()),
         ("access-control-max-age", "86400".to_owned()),
     ];
@@ -351,8 +367,18 @@ mod tests {
             validate_origin("http://evil.com", &allowed, &[]).unwrap_err(),
             "Invalid Origin. Register your new client (evil.com) as a new Web platform on your project console dashboard"
         );
-        let cors = cors_headers("http://localhost", &allowed);
+        let cors = cors_headers("http://localhost", &allowed, CorsAdditions::default());
         assert!(cors.iter().any(|(k, v)| *k == "access-control-allow-origin" && v == "http://localhost"));
+        assert!(cors.iter().any(|(k, v)| *k == "access-control-expose-headers" && v == CORS_EXPOSE_HEADERS));
+    }
+
+    #[test]
+    fn an_edition_s_cors_headers_follow_ce_s() {
+        let additions = CorsAdditions { allowed: &["X-Edition", "Authorization"], exposed: &["Date"] };
+        let cors = cors_headers("", &[], additions);
+        let value = |name: &str| cors.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap();
+        assert_eq!(value("access-control-allow-headers"), format!("{CORS_ALLOW_HEADERS}, X-Edition, Authorization"));
+        assert_eq!(value("access-control-expose-headers"), "X-Appwrite-Session, X-Fallback-Cookies, Date");
     }
 
     #[test]

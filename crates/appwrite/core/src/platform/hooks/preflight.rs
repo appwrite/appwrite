@@ -16,7 +16,7 @@ pub(in crate::platform) fn preflight(state: &Arc<State>, request: &Request) -> R
     let mut response = Response::no_content_response();
     let console = state.projects.console();
     let allowed = allowed_hostnames(state, &console, true, request, None, false);
-    for (k, v) in network::cors_headers(request.header_or_empty("origin"), &allowed) {
+    for (k, v) in network::cors_headers(request.header_or_empty("origin"), &allowed, state.hooks.cors()) {
         response.add(k, &v);
     }
     response.set("server", "Appwrite");
