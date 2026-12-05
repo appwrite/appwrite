@@ -2390,6 +2390,101 @@ trait WebhooksBase
         $this->assertEquals('webhook_not_found', $delete['body']['type']);
     }
 
+    public function testWebhookRequestTimestampPreconditions(): void
+    {
+        $webhook = $this->createWebhook(
+            Id::unique(),
+            'Conditional Precondition Webhook',
+            ['users.*.create'],
+            null,
+            'https://appwrite.io',
+            null,
+            null,
+            null
+        );
+
+        $this->assertEquals(201, $webhook['headers']['status-code']);
+        $webhookId = $webhook['body']['$id'];
+        $initialUpdatedAt = $webhook['body']['$updatedAt'];
+
+        $defaultHeaders = array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+
+        // Intervening update advances $updatedAt
+        \usleep(2000);
+        $updated = $this->client->call(
+            Client::METHOD_PUT,
+            '/webhooks/' . $webhookId,
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $initialUpdatedAt]),
+            [
+                'name' => 'Updated Webhook',
+                'events' => ['users.*.create'],
+                'url' => 'https://appwrite.io',
+            ]
+        );
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $latestUpdatedAt = $updated['body']['$updatedAt'];
+
+        // Stale timestamp on PUT fails with 409
+        $staleUpdate = $this->client->call(
+            Client::METHOD_PUT,
+            '/webhooks/' . $webhookId,
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $initialUpdatedAt]),
+            [
+                'name' => 'Stale Update',
+                'events' => ['users.*.create'],
+                'url' => 'https://appwrite.io',
+            ]
+        );
+        $this->assertEquals(409, $staleUpdate['headers']['status-code']);
+        $this->assertEquals('webhook_update_conflict', $staleUpdate['body']['type']);
+
+        // Stale timestamp on PATCH /secret fails with 409, current succeeds with 200
+        $staleSecret = $this->client->call(
+            Client::METHOD_PATCH,
+            '/webhooks/' . $webhookId . '/secret',
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $initialUpdatedAt]),
+            []
+        );
+        $this->assertEquals(409, $staleSecret['headers']['status-code']);
+        $this->assertEquals('webhook_update_conflict', $staleSecret['body']['type']);
+
+        $secretUpdated = $this->client->call(
+            Client::METHOD_PATCH,
+            '/webhooks/' . $webhookId . '/secret',
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $latestUpdatedAt]),
+            []
+        );
+        $this->assertEquals(200, $secretUpdated['headers']['status-code']);
+        $latestUpdatedAt = $secretUpdated['body']['$updatedAt'];
+
+        // Stale timestamp on DELETE fails with 409 and preserves the webhook
+        $staleDelete = $this->client->call(
+            Client::METHOD_DELETE,
+            '/webhooks/' . $webhookId,
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $initialUpdatedAt])
+        );
+        $this->assertEquals(409, $staleDelete['headers']['status-code']);
+        $this->assertEquals('webhook_update_conflict', $staleDelete['body']['type']);
+
+        $get = $this->getWebhook($webhookId);
+        $this->assertEquals(200, $get['headers']['status-code']);
+
+        // Current timestamp on DELETE succeeds with 204
+        $matchingDelete = $this->client->call(
+            Client::METHOD_DELETE,
+            '/webhooks/' . $webhookId,
+            array_merge($defaultHeaders, ['x-appwrite-timestamp' => $latestUpdatedAt])
+        );
+        $this->assertEquals(204, $matchingDelete['headers']['status-code']);
+
+        $getAfter = $this->getWebhook($webhookId);
+        $this->assertEquals(404, $getAfter['headers']['status-code']);
+        $this->assertEquals('webhook_not_found', $getAfter['body']['type']);
+    }
+
     // =========================================================================
     // Backward compatibility tests (1.9.0 response format)
     // =========================================================================
