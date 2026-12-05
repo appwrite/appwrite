@@ -719,7 +719,8 @@ pub struct Seeded {
 /// - `legacy` (`legacy`): `books`, readable by users, without document security, holding `b1`
 ///   and `b2`; `notes`, with document security and no collection permission, holding `n1`
 ///   (Ada's) and `n2` (anyone's); `hidden`, disabled; `posts` (`p1`, `p2`), each of whose
-///   `author` is `authors`' `a1`, whose `posts` lists them; `a2` has none.
+///   `author` is `authors`' `a1`, whose `posts` lists them; `a2` has none; `a1`'s `publisher`
+///   is `publishers`' `pub1`, whose `authors` lists it.
 /// - `tables` (`tablesdb`): `people`, readable by anyone, holding `r1`.
 /// - `off` (`legacy`, disabled), with `books`; `docs` (`documentsdb`), with `books`;
 ///   `remote` (`legacy`, on another server), with `books`.
@@ -824,6 +825,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
         vec![
             column(Attribute::string("name", 128), "string"),
             relationship("posts", "posts", "manyToOne", "author", "child"),
+            relationship("publisher", "publishers", "manyToOne", "authors", "parent"),
         ],
     )
     .await;
@@ -843,7 +845,25 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     .await;
     let link = Relationship::many_to_one(&authors).key("author").two_way(true).two_way_key("posts");
     db.create_relationship(&posts, link).await.unwrap();
-    db.create_document(&authors, document("a1", &[], &[("name", Value::from("Ada"))])).await.unwrap();
+    let publishers = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "publishers",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("name", 128), "string"),
+            relationship("authors", "authors", "manyToOne", "publisher", "child"),
+        ],
+    )
+    .await;
+    let link = Relationship::many_to_one(&publishers).key("publisher").two_way(true).two_way_key("authors");
+    db.create_relationship(&authors, link).await.unwrap();
+    db.create_document(&publishers, document("pub1", &[], &[("name", Value::from("Penguin"))])).await.unwrap();
+    let fields = [("name", Value::from("Ada")), ("publisher", Value::from("pub1"))];
+    db.create_document(&authors, document("a1", &[], &fields)).await.unwrap();
     db.create_document(&authors, document("a2", &[], &[("name", Value::from("Nobody"))])).await.unwrap();
     for (id, title) in [("p1", "Hello"), ("p2", "World")] {
         let fields = [("title", Value::from(title)), ("author", Value::from("a1"))];

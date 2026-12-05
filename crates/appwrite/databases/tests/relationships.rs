@@ -41,6 +41,23 @@ async fn a_selected_relationship_is_loaded_and_stamped() {
     remove_databases("related");
 }
 
+/// `decorateRelationships()` recurses: a document related to a related document (a post's
+/// author's publisher) is stamped with its own collection and counts one more read.
+#[utopia_async::test]
+async fn a_relationship_of_a_relationship_is_loaded_and_stamped() {
+    let stack = stack("two-hops").await;
+    let answer = keyed(&stack, &select(P1, &["*", "author.*", "author.publisher.*"])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    let publisher = &answer.body["author"]["publisher"];
+    assert_eq!(publisher["$id"], "pub1", "{}", answer.raw);
+    assert_eq!(publisher["name"], "Penguin");
+    assert_eq!(publisher["$databaseId"], "legacy");
+    assert_eq!(publisher["$collectionId"], "publishers", "{}", answer.raw);
+    assert_eq!(answer.body["author"]["$collectionId"], "authors");
+    assert_eq!(answer.headers.get("x-debug-operations").map(String::as_str), Some("3"));
+    remove_databases("two-hops");
+}
+
 /// The other side: a list of related documents, each one more read; an empty list is one.
 #[utopia_async::test]
 async fn a_list_of_related_documents_counts_each() {
