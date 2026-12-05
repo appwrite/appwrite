@@ -1462,6 +1462,7 @@
         "Utopia\\Database\\Adapter\\Mongo::renameAttribute",
         "Utopia\\Database\\Adapter\\Mongo::renameIndex",
         "Utopia\\Database\\Adapter\\Mongo::rollbackTransaction",
+        "Utopia\\Database\\Adapter\\Mongo::setDatabase",
         "Utopia\\Database\\Adapter\\Mongo::setSchemaless",
         "Utopia\\Database\\Adapter\\Mongo::setTimeout",
         "Utopia\\Database\\Adapter\\Mongo::startTransaction",
