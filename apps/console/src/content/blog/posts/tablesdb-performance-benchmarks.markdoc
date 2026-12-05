@@ -149,7 +149,7 @@ On [Appwrite Cloud](/sign-in), TablesDB already runs on the new database layer, 
 
 Self-hosted instances get it by [upgrading](/docs/advanced/self-hosting/production/updates) to Appwrite 2.6.0 or later. Appwrite 2.6.0 ships version 8.3.12 of the database layer, two patch releases after the 8.3.10 build the benchmark measured. Neither patch is a performance change.
 
-Your queries don't change. The same SDK calls run on the faster code, and joins and aggregations need an [SDK version](/docs/products/databases/tablesdb/queries#sdk-versions) that includes them. Start with the calls this benchmark measured:
+Your queries don't change. The same SDK calls run on the faster code. Start with the calls this benchmark measured:
 
 - [Bulk operations](/docs/products/databases/tablesdb/bulk-operations)
 - [Relationships](/docs/products/databases/tablesdb/relationships)
