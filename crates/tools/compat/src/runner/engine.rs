@@ -1182,4 +1182,20 @@ mod tests {
             &case(vec![step(json!(true)), step(json!({ "$error": { "message": "other" } }))])
         ));
     }
+
+    #[test]
+    fn parts_split_files_by_weight_and_round_robin_without_weights() {
+        let files = ["a", "b", "c", "d", "e"];
+        let parts = |weights: &BTreeMap<String, u64>| -> Vec<Vec<&str>> {
+            (1..=2)
+                .map(|index| {
+                    let selected = Part { index, count: 2 }.select(&files, weights);
+                    files.iter().copied().filter(|f| selected.contains(f)).collect()
+                })
+                .collect()
+        };
+        assert_eq!(parts(&BTreeMap::new()), [vec!["a", "c", "e"], vec!["b", "d"]]);
+        let weights = BTreeMap::from([("a".to_owned(), 30), ("c".to_owned(), 20), ("e".to_owned(), 10)]);
+        assert_eq!(parts(&weights), [vec!["a", "b"], vec!["c", "d", "e"]]);
+    }
 }
