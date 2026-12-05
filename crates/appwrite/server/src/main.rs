@@ -367,4 +367,17 @@ mod tests {
             assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
         }
     }
+
+    #[test]
+    fn the_routes_command_lists_every_module_s_routes() {
+        let routes = super::routes();
+        for path in [
+            "/v1/users",
+            "/v1/teams",
+            "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
+            "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+        ] {
+            assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
+        }
+    }
 }
