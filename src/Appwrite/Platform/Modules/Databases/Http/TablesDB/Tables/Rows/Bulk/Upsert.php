@@ -73,6 +73,7 @@ class Upsert extends DocumentsUpsert
             ->inject('eventProcessor')
             ->inject('user')
             ->inject('authorization')
+            ->inject('transactionState')
             ->callback($this->action(...));
     }
 }

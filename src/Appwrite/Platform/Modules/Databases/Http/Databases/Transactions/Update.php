@@ -332,7 +332,7 @@ class Update extends Action
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
                             case 'bulkUpsert':
-                                $count = $this->handleBulkUpsertOperation($dbForDatabases, $transactionState, $collectionId, $data, $createdAt, $state, $bulkDocuments[$operation->getId()]);
+                                $count = $this->handleBulkUpsertOperation($dbForDatabases, $transactionState, $collectionId, $data, $createdAt, $verified[$collectionId] ?? [], $state, $bulkDocuments[$operation->getId()]);
                                 $totalOperations += $count;
                                 $databaseOperations[$databaseInternalId] = ($databaseOperations[$databaseInternalId] ?? 0) + $count;
                                 break;
@@ -688,24 +688,28 @@ class Update extends Action
      */
     private function assertUnchanged(Database $dbForDatabases, Authorization $authorization, array $operations): array
     {
-        $staged = [];
+        $recorded = [];
         $verified = [];
 
         foreach ($operations as $operation) {
-            $documentId = $operation->getAttribute('documentId');
-            $updatedAt = $operation->getAttribute('documentUpdatedAt');
+            $versions = $operation->getAttribute('versions');
 
-            if ($documentId === null || !\is_string($updatedAt) || $updatedAt === '') {
+            if (!\is_array($versions)) {
                 continue;
             }
 
             $collectionId = "database_{$operation->getAttribute('databaseInternalId')}_collection_{$operation->getAttribute('collectionInternalId')}";
-            $staged[$collectionId][$documentId] ??= $operation;
+
+            foreach ($versions as $documentId => $version) {
+                if (\is_string($version) && $version !== '') {
+                    $recorded[$collectionId][$documentId] ??= $operation;
+                }
+            }
         }
 
-        \ksort($staged, SORT_STRING);
+        \ksort($recorded, SORT_STRING);
 
-        foreach ($staged as $collectionId => $documents) {
+        foreach ($recorded as $collectionId => $documents) {
             \ksort($documents, SORT_STRING);
 
             foreach ($documents as $documentId => $operation) {
@@ -731,7 +735,7 @@ class Update extends Action
         ));
 
         if ($current->isEmpty()) {
-            if ($operation->getAttribute('action') === 'upsert') {
+            if (\in_array($operation->getAttribute('action'), ['upsert', 'bulkUpsert'], true)) {
                 throw new ConflictException('Document was deleted after it was staged');
             }
 
@@ -740,7 +744,7 @@ class Update extends Action
 
         $updatedAt = $current->getUpdatedAt();
 
-        if ($updatedAt === null || $this->instant($updatedAt) !== $this->instant($operation->getAttribute('documentUpdatedAt'))) {
+        if ($updatedAt === null || $this->instant($updatedAt) !== $this->instant($operation->getAttribute('versions')[$documentId])) {
             throw new ConflictException('Document was updated after it was staged');
         }
 
@@ -1141,16 +1145,8 @@ class Update extends Action
     }
 
     /**
-     * Handle bulk upsert operation with manual timestamp checking
-     *
-     * @param Database $dbForDatabases
-     * @param TransactionState $transactionState
-     * @param string $collectionId
-     * @param array $data
-     * @param \DateTime $createdAt
-     * @param array &$state
+     * @param array<string, true> $verified
      * @param array<Document> &$affected
-     * @return int Number of documents upserted
      * @throws ConflictException
      * @throws \Utopia\Database\Exception
      */
@@ -1160,6 +1156,7 @@ class Update extends Action
         string $collectionId,
         array $data,
         \DateTime $createdAt,
+        array $verified,
         array &$state,
         array &$affected
     ): int {
@@ -1177,11 +1174,11 @@ class Update extends Action
         $count = $dbForDatabases->upsertDocuments(
             $collectionId,
             $mergedDocuments,
-            onNext: function (Document $upserted, ?Document $old) use (&$state, &$affected, $collectionId, $createdAt) {
+            onNext: function (Document $upserted, ?Document $old) use (&$state, &$affected, $collectionId, $createdAt, $verified) {
                 if ($old !== null) {
                     $dependent = isset($state[$collectionId][$upserted->getId()]);
 
-                    if (!$dependent) {
+                    if (!$dependent && !isset($verified[$upserted->getId()])) {
                         $oldUpdatedAt = new \DateTime($old->getUpdatedAt());
                         if ($oldUpdatedAt > $createdAt) {
                             throw new ConflictException('Document was updated after the request timestamp');

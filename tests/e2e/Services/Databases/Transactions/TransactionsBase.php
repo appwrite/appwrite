@@ -1534,6 +1534,109 @@ trait TransactionsBase
         $this->assertSame('theirs', $record['body']['status'], 'The row must keep the outside write.');
     }
 
+    public function testCommitConflictsWithAWriteCommittedAfterABulkUpsertStaged(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertConflictDB');
+
+        foreach (['operation', 'route'] as $recordId) {
+            $this->createConflictRecord($databaseId, $containerId, $recordId);
+        }
+
+        $operationTransactionId = $this->startTransaction();
+        $this->stageOperation($operationTransactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'operation', 'status' => 'mine', 'count' => 0],
+            ],
+        ]);
+
+        $routeTransactionId = $this->startTransaction();
+        $route = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $containerId, null), $this->keyHeaders(), [
+            $this->getRecordResource() => [
+                ['$id' => 'route', 'status' => 'mine', 'count' => 0],
+            ],
+            'transactionId' => $routeTransactionId,
+        ]);
+        $this->assertSame(200, $route['headers']['status-code'], 'Staging the bulk upsert through the bulk route should succeed.');
+
+        $transactionIds = [
+            'operation' => $operationTransactionId,
+            'route' => $routeTransactionId,
+        ];
+
+        foreach (\array_keys($transactionIds) as $recordId) {
+            $this->writeOutsideTransaction($databaseId, $containerId, $recordId);
+        }
+
+        foreach ($transactionIds as $recordId => $transactionId) {
+            $this->assertTransactionConflict(
+                $this->commitTransaction($transactionId),
+                "The bulk upsert of '{$recordId}' must conflict with the write committed after it staged.",
+            );
+
+            $record = $this->readRecord($databaseId, $containerId, $recordId);
+            $this->assertSame(200, $record['headers']['status-code']);
+            $this->assertSame('theirs', $record['body']['status'], "The conflicting commit must not overwrite the outside write to '{$recordId}'.");
+        }
+    }
+
+    public function testCommitConflictsWithABulkUpsertOfARowDeletedAfterStaging(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertDeletedConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'claimed', 'status' => 'mine', 'count' => 0],
+            ],
+        ]);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $containerId, 'claimed'), $this->keyHeaders());
+        $this->assertSame(204, $delete['headers']['status-code']);
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'A bulk upsert staged against an existing row must conflict once that row is deleted, not recreate it.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(404, $record['headers']['status-code'], 'The row deleted outside the transaction must stay deleted.');
+    }
+
+    public function testCommitAppliesABulkUpsertOfANewRowAndAnUnchangedRow(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertUnchangedDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'claimed', 'status' => 'mine', 'count' => 0],
+                ['$id' => 'created', 'status' => 'new', 'count' => 0],
+            ],
+        ]);
+
+        $commit = $this->commitTransaction($transactionId);
+        $this->assertSame(200, $commit['headers']['status-code'], 'A bulk upsert of an unchanged row and a row absent at staging must commit.');
+
+        $claimed = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $claimed['headers']['status-code']);
+        $this->assertSame('mine', $claimed['body']['status'], 'The bulk upsert must update the unchanged row.');
+
+        $created = $this->readRecord($databaseId, $containerId, 'created');
+        $this->assertSame(200, $created['headers']['status-code'], 'The bulk upsert must create the row absent at staging.');
+        $this->assertSame('new', $created['body']['status']);
+    }
+
     /**
      * @return array<string, string>
      */

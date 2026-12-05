@@ -156,15 +156,14 @@ class Create extends Action
                 }
             }
 
+            $collectionKey = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
             $document = null;
-            $updatedAt = null;
+            $versions = [];
             if (\in_array($operation['action'], ['update', 'delete', 'upsert', 'increment', 'decrement'])) {
                 $documentId = $operation[$this->getResourceId()] ?? null;
                 if (empty($documentId)) {
                     throw new Exception(Exception::GENERAL_BAD_REQUEST, \ucfirst($this->getResource()) . ' ID is required for ' . $operation['action'] . ' operations');
                 }
-
-                $collectionKey = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
 
                 $document = $transactionState->getDocument($database, $collectionKey, $documentId, $transactionId, pending: $staged);
                 if ($document->isEmpty() && $operation['action'] !== 'upsert') {
@@ -172,8 +171,12 @@ class Create extends Action
                 }
 
                 if (\in_array($operation['action'], ['update', 'delete', 'upsert'])) {
-                    $updatedAt = $transactionState->getStoredUpdatedAt($database, $transaction, $collectionKey, $documentId, $staged);
+                    $versions = $transactionState->getStoredVersions($database, $transaction, $collectionKey, [$documentId], $staged);
                 }
+            }
+
+            if ($operation['action'] === 'bulkUpsert' && \is_array($operation['data'] ?? null)) {
+                $versions = $transactionState->getStoredVersions($database, $transaction, $collectionKey, TransactionState::idsOf($operation['data']), $staged);
             }
 
             // Bulk operations skip permission validation entirely (API key/admin only, already checked above)
@@ -216,7 +219,6 @@ class Create extends Action
 
                 // For individual operations, enforce permissions unless using API key/admin
                 if (!$isAPIKey && !$isPrivilegedUser) {
-                    $collectionKey = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
                     $exists = $document !== null && !$document->isEmpty();
 
                     if ($operation['action'] === 'delete') {
@@ -275,8 +277,8 @@ class Create extends Action
                 'action' => $operation['action'],
                 'data' => $operation['data'] ?? [],
             ]);
-            if ($updatedAt !== null) {
-                $log->setAttribute('documentUpdatedAt', $updatedAt);
+            if ($versions !== []) {
+                $log->setAttribute('versions', $versions);
             }
             $staged[] = $log;
         }

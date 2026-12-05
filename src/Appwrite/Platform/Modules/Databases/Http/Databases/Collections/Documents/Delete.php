@@ -177,9 +177,9 @@ class Delete extends Action
                 'data' => [],
             ]);
 
-            $updatedAt = $transactionState->getStoredUpdatedAt($database, $transaction, $collectionTableId, $documentId);
-            if ($updatedAt !== null) {
-                $staged->setAttribute('documentUpdatedAt', $updatedAt);
+            $versions = $transactionState->getStoredVersions($database, $transaction, $collectionTableId, [$documentId]);
+            if ($versions !== []) {
+                $staged->setAttribute('versions', $versions);
             }
 
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);

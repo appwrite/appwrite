@@ -318,9 +318,9 @@ class V25 extends Migration
                 case 'transactionLogs':
                     if ($collectionType === 'projects') {
                         try {
-                            $this->createAttributeFromCollection($this->dbForProject, $id, 'documentUpdatedAt');
+                            $this->createAttributeFromCollection($this->dbForProject, $id, 'versions');
                         } catch (Throwable $th) {
-                            Console::warning("Failed to create attribute \"documentUpdatedAt\" in collection {$id}: {$th->getMessage()}");
+                            Console::warning("Failed to create attribute \"versions\" in collection {$id}: {$th->getMessage()}");
                         }
                         $this->dbForProject->purgeCachedCollection($id);
                     }
