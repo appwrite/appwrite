@@ -10,10 +10,7 @@ use Utopia\DNS\Message\Record;
 use Utopia\DNS\Validator\DNS;
 
 /**
- * DNS Validator Tests
- *
- * CNAME, A and AAAA tests query public DNS for records on appwrite.org.
- * CAA tests query the fixture server in tests/resources/server.php.
+ * DNS Validator Tests, against the fixture server in tests/resources/server.php
  */
 final class DNSTest extends TestCase
 {
@@ -30,37 +27,37 @@ final class DNSTest extends TestCase
 
     public function testCNAME(): void
     {
-        $validator = new DNS('appwrite.io', Record::TYPE_CNAME);
+        $validator = new DNS('appwrite.io', Record::TYPE_CNAME, self::SERVER, self::PORT);
 
         $this->assertFalse($validator->isValid(''));
         $this->assertFalse($validator->isValid(null));
         $this->assertFalse($validator->isValid(false));
-        $this->assertTrue($validator->isValid('cname-unit-test.appwrite.org'));
-        $this->assertFalse($validator->isValid('test1.appwrite.org'));
+        $this->assertTrue($validator->isValid('cname-unit-test.appwrite.io'));
+        $this->assertFalse($validator->isValid('test1.appwrite.io'));
     }
 
     public function testA(): void
     {
         // IPv4 for documentation purposes
-        $validator = new DNS('203.0.113.1', Record::TYPE_A);
+        $validator = new DNS('203.0.113.1', Record::TYPE_A, self::SERVER, self::PORT);
 
         $this->assertFalse($validator->isValid(''));
         $this->assertFalse($validator->isValid(null));
         $this->assertFalse($validator->isValid(false));
-        $this->assertTrue($validator->isValid('a-unit-test.appwrite.org'));
-        $this->assertFalse($validator->isValid('test1.appwrite.org'));
+        $this->assertTrue($validator->isValid('a-unit-test.appwrite.io'));
+        $this->assertFalse($validator->isValid('test1.appwrite.io'));
     }
 
     public function testAAAA(): void
     {
         // IPv6 for documentation purposes
-        $validator = new DNS('2001:db8::1', Record::TYPE_AAAA);
+        $validator = new DNS('2001:db8::1', Record::TYPE_AAAA, self::SERVER, self::PORT);
 
         $this->assertFalse($validator->isValid(''));
         $this->assertFalse($validator->isValid(null));
         $this->assertFalse($validator->isValid(false));
-        $this->assertTrue($validator->isValid('aaaa-unit-test.appwrite.org'));
-        $this->assertFalse($validator->isValid('test1.appwrite.org'));
+        $this->assertTrue($validator->isValid('aaaa-unit-test.appwrite.io'));
+        $this->assertFalse($validator->isValid('test1.appwrite.io'));
     }
 
     /**
