@@ -790,3 +790,33 @@ async fn an_edition_s_cors_headers_reach_responses_and_preflights() {
 
     remove_files("cors");
 }
+
+/// Hostnames of its own in place of CE's; its guests may read users, as [`Roles`]' may.
+struct Hostnames;
+
+impl Hooks for Hostnames {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Roles.role_scopes(role)
+    }
+
+    fn platform_hostnames(&self) -> Option<Vec<String>> {
+        Some(vec!["app.example".to_owned()])
+    }
+}
+
+/// An edition's platform hostnames are origins every project allows (`$platform['hostnames']`),
+/// in place of CE's.
+#[utopia_async::test]
+async fn an_edition_s_platform_hostnames_are_allowed_origins() {
+    let pools = pools("hostnames").await;
+    let ce = platform(&pools, Arc::new(Roles)).await;
+    let edition = platform(&pools, Arc::new(Hostnames)).await;
+
+    let (status, kind, _, _) = call(&ce, &[("origin", "https://app.example")]).await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    let (status, kind, _, headers) = call(&edition, &[("origin", "https://app.example")]).await;
+    assert_ne!(kind, "general_unknown_origin", "{status}");
+    assert_eq!(headers["access-control-allow-origin"], "https://app.example");
+
+    remove_files("hostnames");
+}

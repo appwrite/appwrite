@@ -234,6 +234,11 @@ impl State {
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
 
+    /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
+    pub fn platform_hostnames(&self) -> Vec<String> {
+        self.hooks.platform_hostnames().unwrap_or_else(|| self.config.platform_hostnames())
+    }
+
     /// Whether this process runs in shadow mode.
     pub fn is_shadow(&self) -> bool {
         self.shadow.is_some()

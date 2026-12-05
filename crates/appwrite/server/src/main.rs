@@ -35,8 +35,13 @@ fn main() {
 /// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 4] =
-        [&appwrite_users::Users, &appwrite_account::Account, &appwrite_databases::Databases, &appwrite_health::Health];
+    let modules: [&dyn Module; 5] = [
+        &appwrite_users::Users,
+        &appwrite_account::Account,
+        &appwrite_teams::Teams,
+        &appwrite_databases::Databases,
+        &appwrite_health::Health,
+    ];
     modules
         .iter()
         .flat_map(|module| module.routes())
@@ -82,6 +87,7 @@ fn serve() {
         let platform = Platform::new(state)
             .module(&appwrite_users::Users)
             .module(&appwrite_account::Account)
+            .module(&appwrite_teams::Teams)
             .module(&appwrite_databases::Databases)
             .module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
@@ -260,8 +266,8 @@ mod tests {
         routes
     }
 
-    /// Traefik sends this binary every request its rule matches, so the Users and Account
-    /// modules must serve exactly the PHP routes under it: one PHP adds there is otherwise a
+    /// Traefik sends this binary every request its rule matches, so the Users, Account and
+    /// Teams modules must serve exactly the PHP routes under it: one PHP adds there is otherwise a
     /// 404, and one Rust serves outside it is never reached.
     #[test]
     fn traefik_sends_rust_exactly_the_routes_its_modules_serve() {
@@ -269,7 +275,7 @@ mod tests {
         assert!(!rule.paths.is_empty() || !rule.prefixes.is_empty(), "the rule matches no path");
         let php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
-        let modules: [&dyn Module; 2] = [&appwrite_users::Users, &appwrite_account::Account];
+        let modules: [&dyn Module; 3] = [&appwrite_users::Users, &appwrite_account::Account, &appwrite_teams::Teams];
         let rust: BTreeSet<(String, String)> = modules
             .iter()
             .flat_map(|module| module.routes())
@@ -323,6 +329,37 @@ mod tests {
         assert!(rule.routes("POST", "/v1/account/jwt"));
         assert!(rule.routes("POST", "/v1/users"));
     }
+    /// The Teams writes stay on PHP, and so do the routes of other services under `/v1/teams`
+    /// an edition adds.
+    #[test]
+    fn traefik_keeps_the_teams_writes_on_php() {
+        let rule = traefik_rule();
+        for (method, path) in [
+            ("POST", "/v1/teams"),
+            ("PUT", "/v1/teams/:teamId"),
+            ("DELETE", "/v1/teams/:teamId"),
+            ("PUT", "/v1/teams/:teamId/prefs"),
+            ("POST", "/v1/teams/:teamId/memberships"),
+            ("PATCH", "/v1/teams/:teamId/memberships/:membershipId"),
+            ("DELETE", "/v1/teams/:teamId/memberships/:membershipId"),
+            ("PATCH", "/v1/teams/:teamId/memberships/:membershipId/status"),
+            ("GET", "/v1/teams/:teamId/installations"),
+            ("GET", "/v1/teams/:teamId/sso/providers/:providerId"),
+            ("GET", "/v1/avatars/teams/:teamId/photo"),
+        ] {
+            assert!(!rule.routes(method, path), "{method} {path} would reach Rust");
+        }
+        for path in [
+            "/v1/teams",
+            "/v1/teams/:teamId",
+            "/v1/teams/:teamId/prefs",
+            "/v1/teams/:teamId/memberships",
+            "/v1/teams/:teamId/memberships/:membershipId",
+        ] {
+            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_a_route_s_aliases() {
         let routes = super::routes();
