@@ -451,8 +451,6 @@ A few limits apply. A query can have up to 8 joins, all to tables in the same da
 
 Joins and aggregations work in TablesDB on SQL databases. They are available on Appwrite Cloud today, and on self-hosted Appwrite 2.6.0 and later, except on installations that use MongoDB. They are not available in DocumentsDB.
 
-To use them from code, update your SDK. The query builder, joins, aggregations, and `Query.page()` arrived in the same release of each SDK, such as Web SDK 29.0.0, Node.js SDK 30.0.1, and Python SDK 25.0.0, and `createQuery()` one release later. The [SDK versions](/docs/products/databases/tablesdb/queries#sdk-versions) table lists every SDK.
-
 # Get started with joins and aggregations in TablesDB
 
 Start with one list that makes two requests today, such as orders with their customers' names, and turn it into a single join. Then find the screen that downloads rows only to count them, and replace it with an aggregation.
