@@ -5,6 +5,8 @@
 //! sees writes when there are some. A broker the binary supplies
 //! ([`Hooks::broker`]) gets nothing from a shadow read either, and neither do an edition's
 //! database and shutdown hooks ([`Hooks::database`], [`Hooks::shutdown`]), which see a live write.
+//! A live read's usage job and `Strict-Transport-Security` name the scheme PHP's
+//! `getProtocol()` does.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -595,6 +597,73 @@ async fn a_supplied_broker_gets_no_job_from_a_shadow_read_and_the_usage_job_from
     // The supplied broker took the jobs: nothing went to the Redis queues.
     assert!(!effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "{:?}", effects(&commands));
     remove_databases("broker");
+}
+
+/// A live `GET /v1/users/u1` from `remote` over `protocol` with `headers`: the usage message's
+/// `protocol`, and the response's `Strict-Transport-Security`.
+async fn protocol_read(
+    live: &Platform,
+    hooks: &Supplying,
+    remote: &str,
+    protocol: &str,
+    headers: &[(&str, &str)],
+) -> (String, Option<String>) {
+    hooks.0.0.lock().unwrap().clear();
+    let mut service = live.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", KEY)];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users/u1", all, Bytes::new())
+        .with_remote(remote, None)
+        .with_protocol(protocol);
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 200);
+    let hsts = response.headers().get("strict-transport-security").map(|v| v.to_str().unwrap().to_owned());
+    drop(response);
+    finished(&hooks.1).await;
+    let jobs = hooks.0.0.lock().unwrap().clone();
+    let usage = jobs.iter().find(|(queue, _)| queue == "v1-stats-usage").unwrap_or_else(|| panic!("{jobs:?}"));
+    let protocols: Vec<&str> =
+        usage.1["metrics"].as_array().unwrap().iter().map(|m| m["protocol"].as_str().unwrap()).collect();
+    assert!(!protocols.is_empty() && protocols.iter().all(|p| *p == protocols[0]), "{protocols:?}");
+    (protocols[0].to_owned(), hsts)
+}
+
+/// The usage message's `protocol` and the `Strict-Transport-Security` header follow PHP's
+/// `getProtocol()` (`app/controllers/general.php:989`, `:1242`): the first `X-Forwarded-Proto`
+/// entry naming a known scheme, believed of every peer (`Appwrite\Utopia\Request` trusts only
+/// the forwarded host and port to proxies), else `http` over HTTP/1.1 and `https` otherwise
+/// (`packages/http/src/Adapter/Swoole/Request.php:99-120`).
+#[utopia_async::test]
+async fn usage_protocol_and_hsts_follow_php_s_get_protocol() {
+    const PROXY: &str = "10.0.0.1";
+    const CLIENT: &str = "203.0.113.5";
+    let pools = pools("protocol").await;
+    seed(&pools).await;
+    let hooks = Arc::new(Supplying(Arc::new(Recording::default()), utopia_async::sync::Notify::new()));
+    let port = fake_redis(Commands::default());
+    let live = with_hooks(&pools, Arc::new(CountingCache::default()), port, None, hooks.clone()).await;
+    let http = ("http".to_owned(), None);
+    let https = ("https".to_owned(), Some("max-age=10886400".to_owned()));
+
+    for remote in [PROXY, CLIENT] {
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.1", &[]).await, http, "{remote}");
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/2", &[]).await, https, "{remote}");
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.0", &[]).await, https, "{remote}");
+        let forwarded = [("x-forwarded-proto", "https")];
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.1", &forwarded).await, https, "{remote}");
+        let forwarded = [("x-forwarded-proto", " HTTPS , http")];
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.1", &forwarded).await, https, "{remote}");
+        let forwarded = [("x-forwarded-proto", "http")];
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/2", &forwarded).await, http, "{remote}");
+        // A scheme PHP does not know, or none, falls back to the request line.
+        let forwarded = [("x-forwarded-proto", "ftp")];
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.1", &forwarded).await, http, "{remote}");
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/2", &forwarded).await, https, "{remote}");
+        let forwarded = [("x-forwarded-proto", "")];
+        assert_eq!(protocol_read(&live, &hooks, remote, "HTTP/1.1", &forwarded).await, http, "{remote}");
+    }
+    remove_databases("protocol");
 }
 
 /// Shadow mode's cache keeps no versions, so a shadow process cannot tell that PHP purged a

@@ -232,11 +232,7 @@ pub(super) fn finalize(mut context: Context, result: Result<Response>) -> Respon
     if context.state.hooks.bearer(&context) && !cors.iter().any(|(k, _)| *k == "access-control-allow-origin") {
         cors = network::bearer_cors_headers(origin, cors);
     }
-    let https = context
-        .request
-        .header("x-forwarded-proto")
-        .map(|p| p.split(',').next().unwrap_or("").trim().eq_ignore_ascii_case("https"))
-        .unwrap_or(false);
+    let https = context.request.protocol() == "https";
 
     // A response a hook sent stays as it was sent (with the CORS and
     // security headers when they came before it); an error after it only
