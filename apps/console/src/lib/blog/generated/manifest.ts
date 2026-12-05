@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-tablesdb-joins-and-aggregations",
+    "href": "/blog/post/announcing-tablesdb-joins-and-aggregations",
+    "title": "Announcing joins and aggregations in TablesDB",
+    "description": "TablesDB now joins tables and aggregates rows on the server, with a query builder in every Appwrite SDK and request-body queries for long query lists.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-tablesdb-joins-and-aggregations/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-reviews",
     "href": "/blog/post/introducing-appwrite-reviews",
     "title": "Introducing Appwrite Reviews: AI code review for every PR",
