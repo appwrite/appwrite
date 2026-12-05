@@ -403,7 +403,7 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   dns:
-    image: alpinelinux/unbound:latest@sha256:8d2611fe8fcbd8e26b6f88e2eb0c3b803368195d50cfa0c30fdfaa5087076709
+    image: alpinelinux/unbound:latest@sha256:0e9b0f32430f92bbc71af89aa900e97737b113fb29b9ba2f22cecd8d40a7ab41
     container_name: appwrite-dns
     restart: unless-stopped
     logging:
