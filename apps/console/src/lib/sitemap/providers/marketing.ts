@@ -12,6 +12,7 @@ const NON_HTML_MARKETING_PATHS = new Set(['/llms/txt', '/llms-full/txt'])
 const NOINDEX_MARKETING_PATHS = new Set<string>([
   ...SECRET_CAMPAIGN_PATHS,
   '/home1',
+  '/home3',
   ...UNLAUNCHED_MARKETING_PATHS,
 ])
 
