@@ -1,0 +1,320 @@
+//! The API's metrics, under PHP's instrument names, and its slow-request log.
+
+use std::fmt::{self, Write as _};
+use std::sync::Arc;
+use std::time::Duration;
+
+use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
+
+use crate::config::Config;
+
+/// utopia-php/http's `http.server.request.duration` buckets, in seconds.
+const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
+
+/// OTLP to `telemetry_endpoint`, or [`NoTelemetry`] without one.
+pub fn from_config(config: &Config) -> Arc<dyn Telemetry> {
+    let Some(endpoint) = config.telemetry_endpoint.as_deref() else {
+        return Arc::new(NoTelemetry);
+    };
+    let instance = utopia_system::env("HOSTNAME").unwrap_or_else(|| "localhost".to_owned());
+    match utopia_telemetry::OpenTelemetry::new(endpoint, &config.edition, &config.telemetry_service, &instance) {
+        Ok(telemetry) => {
+            tracing::info!(
+                endpoint,
+                namespace = config.edition,
+                service = config.telemetry_service,
+                "exporting metrics"
+            );
+            Arc::new(telemetry)
+        }
+        Err(e) => {
+            tracing::error!(endpoint, error = %e, "metrics endpoint refused: no metrics are exported");
+            Arc::new(NoTelemetry)
+        }
+    }
+}
+
+/// utopia-php/http's server instruments.
+#[derive(Clone)]
+pub struct HttpInstruments {
+    request_duration: Histogram,
+    active_requests: UpDownCounter,
+    request_body_size: Histogram,
+    response_body_size: Histogram,
+}
+
+/// Left in the response's extensions by the lifecycle for the metrics layer.
+#[derive(Clone)]
+pub struct Matched {
+    /// `None` when no route matched: utopia-php/http then records no `http.route`.
+    pub route: Option<&'static str>,
+    pub project: String,
+}
+
+pub struct Served<'a> {
+    pub method: &'a str,
+    pub scheme: &'a str,
+    pub route: Option<&'static str>,
+    pub status: u16,
+    pub request_size: usize,
+    pub response_size: usize,
+    pub duration: Duration,
+}
+
+impl HttpInstruments {
+    pub fn new(telemetry: &dyn Telemetry) -> Self {
+        Self {
+            request_duration: telemetry.histogram(
+                "http.server.request.duration",
+                Some("s"),
+                None,
+                Some(&DURATION_BUCKETS),
+            ),
+            active_requests: telemetry.up_down_counter("http.server.active_requests", Some("{request}"), None),
+            request_body_size: telemetry.histogram("http.server.request.body.size", Some("By"), None, None),
+            response_body_size: telemetry.histogram("http.server.response.body.size", Some("By"), None, None),
+        }
+    }
+
+    /// The request stays active until the guard drops, completed or cancelled.
+    pub fn started(&self, method: &str, scheme: &str) -> Active {
+        self.active_requests.add(1, &active(method, scheme));
+        Active { counter: self.active_requests.clone(), method: method.to_owned(), scheme: scheme.to_owned() }
+    }
+
+    pub fn ended(&self, served: &Served<'_>) {
+        let mut attributes =
+            vec![("url.scheme", Value::from(served.scheme)), ("http.request.method", Value::from(served.method))];
+        if let Some(route) = served.route {
+            attributes.push(("http.route", Value::from(route)));
+        }
+        attributes.push(("http.response.status_code", Value::Int(i64::from(served.status))));
+        self.request_duration.record(served.duration.as_secs_f64(), &attributes);
+        self.request_body_size.record(served.request_size as f64, &attributes);
+        self.response_body_size.record(served.response_size as f64, &attributes);
+    }
+}
+
+pub struct Active {
+    counter: UpDownCounter,
+    method: String,
+    scheme: String,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.counter.add(-1, &active(&self.method, &self.scheme));
+    }
+}
+
+fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2] {
+    [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
+}
+
+pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pools: &utopia_pools::Timings) {
+    if threshold.is_zero() || served.duration <= threshold {
+        return;
+    }
+    let total = served.duration;
+    let wait = pools.wait();
+    // `held` includes `wait`.
+    let database = pools.held().saturating_sub(wait);
+    let other = total.saturating_sub(pools.held());
+    tracing::warn!(
+        method = served.method,
+        route = served.route.unwrap_or(""),
+        project,
+        status = served.status,
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(database),
+        other_ms = millis(other),
+        connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        "slow request"
+    );
+}
+
+/// Logs a request dropped before it finished (the client gave up) once it ran past `threshold`,
+/// with the same split of its time as [`log_if_slow`].
+pub fn log_unfinished(
+    threshold: Duration,
+    total: Duration,
+    method: &str,
+    path: &str,
+    project: &str,
+    pools: &utopia_pools::Timings,
+) {
+    if threshold.is_zero() || total <= threshold {
+        return;
+    }
+    let wait = pools.wait();
+    tracing::warn!(
+        method,
+        path,
+        project,
+        total_ms = millis(total),
+        pool_wait_ms = millis(wait),
+        database_ms = millis(pools.held().saturating_sub(wait)),
+        other_ms = millis(total.saturating_sub(pools.held())),
+        connections = pools.pops(),
+        pools = %ByPool(&pools.pools()),
+        "slow request dropped unfinished"
+    );
+}
+
+/// Each pool's share of a request's `connections`, `database_ms` and `pool_wait_ms`, as
+/// `console{connections:1,database_ms:2,pool_wait_ms:0},database_db_main{...}`, in the order
+/// the request first reached them: one value to a log parser, with no field of its own. A byte of a name
+/// other than a letter, a digit, `_`, `-` or `.` is percent-encoded. A
+/// share in milliseconds is the running total's growth, so the shares add up to the request's
+/// own field.
+struct ByPool<'a>(&'a [utopia_pools::PoolTimings]);
+
+impl fmt::Display for ByPool<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (mut database, mut wait) = (Duration::ZERO, Duration::ZERO);
+        for (i, pool) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            let (database_before, wait_before) = (millis(database), millis(wait));
+            database += pool.held().saturating_sub(pool.wait());
+            wait += pool.wait();
+            for byte in pool.name().bytes() {
+                if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+                    f.write_char(char::from(byte))?;
+                } else {
+                    write!(f, "%{byte:02X}")?;
+                }
+            }
+            write!(
+                f,
+                "{{connections:{},database_ms:{},pool_wait_ms:{}}}",
+                pool.pops(),
+                millis(database) - database_before,
+                millis(wait) - wait_before,
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_telemetry::{Kind, MemoryTelemetry};
+
+    use super::*;
+
+    fn served(route: Option<&'static str>) -> Served<'static> {
+        Served {
+            method: "GET",
+            scheme: "http",
+            route,
+            status: 200,
+            request_size: 0,
+            response_size: 12,
+            duration: Duration::from_millis(30),
+        }
+    }
+
+    #[test]
+    fn a_request_is_recorded_under_utopia_php_http_s_names_and_leaves_no_request_active() {
+        let telemetry = MemoryTelemetry::new();
+        let instruments = HttpInstruments::new(&telemetry);
+        instruments.started("GET", "http");
+        instruments.ended(&served(Some("/v1/users/:userId")));
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert_eq!(durations.len(), 1);
+        let attributes: Vec<(String, String)> =
+            durations[0].attributes.iter().map(|(k, v)| (k.clone(), format!("{v:?}"))).collect();
+        let keys: Vec<&str> = attributes.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys, ["url.scheme", "http.request.method", "http.route", "http.response.status_code"]);
+        assert!(attributes[2].1.contains("/v1/users/:userId"), "{attributes:?}");
+        let active: f64 = telemetry
+            .values(Kind::UpDownCounter, "http.server.active_requests")
+            .unwrap()
+            .into_iter()
+            .map(|n| n.as_f64())
+            .sum();
+        assert_eq!(active, 0.0);
+        assert!(telemetry.values(Kind::Histogram, "http.server.response.body.size").is_some());
+    }
+
+    #[test]
+    fn a_request_no_route_matched_has_no_route_attribute() {
+        let telemetry = MemoryTelemetry::new();
+        HttpInstruments::new(&telemetry).ended(&served(None));
+        let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
+        assert!(durations[0].attributes.iter().all(|(k, _)| k != "http.route"));
+    }
+
+    #[test]
+    fn a_pool_s_share_splits_the_time_its_connections_were_held_from_the_wait_for_them() {
+        let pools = [utopia_pools::PoolTimings::new("console", 3, Duration::from_millis(5), Duration::from_millis(47))];
+        assert_eq!(ByPool(&pools).to_string(), "console{connections:3,database_ms:42,pool_wait_ms:5}");
+    }
+
+    #[test]
+    fn the_pools_shares_add_up_to_the_request_s_milliseconds() {
+        let share =
+            |name| utopia_pools::PoolTimings::new(name, 1, Duration::from_micros(600), Duration::from_micros(1300));
+        let pools = [share("console"), share("database_db_main"), share("database_db_other")];
+        assert_eq!(
+            ByPool(&pools).to_string(),
+            "console{connections:1,database_ms:0,pool_wait_ms:0},\
+             database_db_main{connections:1,database_ms:1,pool_wait_ms:1},\
+             database_db_other{connections:1,database_ms:1,pool_wait_ms:0}"
+        );
+        // 3 x 0.6 ms waited and 3 x 0.7 ms held: the request's own fields read 1 and 2.
+        assert_eq!(millis(Duration::from_micros(1800)), 1);
+        assert_eq!(millis(Duration::from_micros(2100)), 2);
+    }
+
+    #[test]
+    fn a_pool_s_name_stays_one_word() {
+        let share = |name| utopia_pools::PoolTimings::new(name, 1, Duration::ZERO, Duration::ZERO);
+        assert_eq!(
+            ByPool(&[share("my db={1},é%")]).to_string(),
+            "my%20db%3D%7B1%7D%2C%C3%A9%25{connections:1,database_ms:0,pool_wait_ms:0}"
+        );
+        assert_ne!(ByPool(&[share("db main")]).to_string(), ByPool(&[share("db_main")]).to_string());
+    }
+
+    #[utopia_async::test]
+    async fn a_request_s_pools_are_listed_in_the_order_it_reached_them() {
+        use utopia_pools::{Channel, Error, Pool, Timings};
+
+        let pool = |name| Pool::new(Channel::new(), name, 1, || async { Ok::<_, std::io::Error>(()) }, 1.0).unwrap();
+        let (console, project) = (pool("console"), pool("database_db_main"));
+        let timings = Arc::new(Timings::default());
+        assert_eq!(ByPool(&timings.pools()).to_string(), "");
+        timings
+            .clone()
+            .scope(async {
+                console.with(async |_: &()| Ok::<_, Error>(())).await.unwrap();
+                for _ in 0..2 {
+                    project
+                        .with(async |_: &()| {
+                            utopia_async::sleep(Duration::from_millis(20)).await;
+                            Ok::<_, Error>(())
+                        })
+                        .await
+                        .unwrap();
+                }
+            })
+            .await;
+
+        let listed = ByPool(&timings.pools()).to_string();
+        let (first, second) = listed.split_once("},").unwrap();
+        assert!(first.starts_with("console{connections:1,database_ms:"), "{listed}");
+        assert!(second.starts_with("database_db_main{connections:2,database_ms:"), "{listed}");
+        let database = second.split("database_ms:").nth(1).unwrap().split(',').next().unwrap();
+        assert!(database.parse::<u64>().unwrap() >= 40, "{listed}");
+        assert!(!listed.contains([' ', '=']), "{listed}");
+    }
+}

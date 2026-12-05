@@ -76,6 +76,12 @@ Utopia\Detector\Detector\Runtime
 Utopia\Detector\Detector\Strategy
 Utopia\Domains\Domain
 Utopia\Emails\Email
+Utopia\Emails\Validator\Email
+Utopia\Emails\Validator\EmailCorporate
+Utopia\Emails\Validator\EmailDomain
+Utopia\Emails\Validator\EmailLocal
+Utopia\Emails\Validator\EmailNotDisposable
+Utopia\Http\Router
 Utopia\Image\Canvas
 Utopia\Image\Font
 Utopia\Locale\Locale
@@ -183,6 +189,7 @@ Utopia\Query\Tokenizer\PostgreSQL
 Utopia\Query\Tokenizer\SQLite
 Utopia\Query\Tokenizer\Tokenizer
 Utopia\Query\Type
+Utopia\System\System
 Utopia\UserAgent\UserAgent
 Utopia\Validator\AllOf
 Utopia\Validator\AnyOf

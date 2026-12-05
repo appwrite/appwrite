@@ -1333,6 +1333,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'תאבדו גישה לתכונות פרימיום, וחברי ארגון מעבר למגבלה החינמית יוסרו.',
   "You'll pay": 'תשלמו',
+  'Start another app or a separate environment.':
+    'התחילו אפליקציה נוספת או סביבה נפרדת.',
+  'Need more projects?':
+    'צריכים עוד פרויקטים?',
+  "You've used all the projects your plan includes.":
+    'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
     'הגעתם למגבלת הפרויקטים בתוכנית שלכם',
   "You've reached the limit of": 'הגעתם למגבלה של',

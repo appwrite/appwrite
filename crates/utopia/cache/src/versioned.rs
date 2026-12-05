@@ -56,6 +56,13 @@ local value = false
 if ARGV[2] ~= '' then value = redis.call('HGET', KEYS[1], ARGV[2]) end
 return {version, value}";
 
+/// The key's version (none when it has none, which this never creates) and the value of field
+/// `ARGV[1]` (none when empty).
+pub const LUA_PEEK: &str = "local version = redis.call('HGET', KEYS[1], '__utopia_version__')
+local value = false
+if ARGV[1] ~= '' then value = redis.call('HGET', KEYS[1], ARGV[1]) end
+return {version, value}";
+
 /// Writes field `ARGV[2]` = `ARGV[3]` and version `ARGV[4]` only when the
 /// version is `ARGV[1]` and the key is past its tombstone (`ARGV[5]` = grace
 /// window, ms).
@@ -150,6 +157,29 @@ async fn snapshot<T: Transport>(
 #[cfg_attr(not(feature = "redis"), allow(dead_code))]
 pub(crate) async fn version<T: Transport>(transport: &T, key: &str) -> Result<String> {
     Ok(snapshot(transport, key, "", "Unable to obtain cache version").await?.0)
+}
+
+/// [`load_versioned`] without creating a version: `None` when the key has none.
+#[cfg_attr(not(feature = "redis"), allow(dead_code))]
+pub(crate) async fn peek_versioned<T: Transport, C: Codec>(
+    transport: &T,
+    envelope: &Envelope<C>,
+    key: &str,
+) -> Result<Option<Snapshot>> {
+    let reply = run(transport, LUA_PEEK, key, &[key.as_bytes()]).await?;
+    let unavailable = || Error::Unavailable { message: "Unable to read cache snapshot".to_owned(), previous: None };
+    let Reply::Array(items) = reply else { return Err(unavailable()) };
+    let mut items = items.into_iter();
+    let version = match items.next() {
+        Some(Reply::Str(version)) => String::from_utf8_lossy(&version).into_owned(),
+        Some(Reply::Nil) | None => return Ok(None),
+        _ => return Err(unavailable()),
+    };
+    let value = match items.next() {
+        Some(Reply::Str(stored)) => envelope.decode(&stored, i64::MAX, crate::adapter::now()),
+        _ => None,
+    };
+    Ok(Some(Snapshot { version, value }))
 }
 
 /// PHP: `loadVersioned`.

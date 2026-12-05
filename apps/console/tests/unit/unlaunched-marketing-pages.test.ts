@@ -51,10 +51,10 @@ describe('Zero release gate', () => {
 })
 
 describe('Init 5 product pages', () => {
-  test('Monitors, Beep, and Reviews pages are unlaunched marketing pages', () => {
-    for (const path of ['/products/monitors', '/products/beep', '/products/reviews']) {
-      expect(UNLAUNCHED_MARKETING_PATHS).toContain(path)
-    }
+  test('Monitors, Beep, and Reviews pages are launched', () => {
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/monitors')
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/beep')
+    expect(UNLAUNCHED_MARKETING_PATHS).not.toContain('/products/reviews')
   })
 
   test('each follows its own launch flag', () => {
@@ -85,9 +85,9 @@ describe('Appwrite Reviews comparisons', () => {
     expect(reviewsComparisons).toEqual(['coderabbit', 'copilot', 'bugbot', 'greptile'])
   })
 
-  test('stay unlaunched until Reviews ships', () => {
+  test('launch with Reviews and follow its flag', () => {
     for (const id of reviewsComparisons) {
-      expect(UNLAUNCHED_MARKETING_PATHS).toContain(`/alternative-to/${id}`)
+      expect(UNLAUNCHED_MARKETING_PATHS).not.toContain(`/alternative-to/${id}`)
       expect(isAlternativeReleased(id, ALL_OFF)).toBe(false)
       expect(isAlternativeReleased(id, { ...ALL_OFF, reviews: true })).toBe(true)
     }

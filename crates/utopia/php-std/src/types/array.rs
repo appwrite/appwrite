@@ -338,14 +338,21 @@ fn distinct<X: Extension>(entries: &[(ArrayKey, Value<X>)]) -> bool {
         // keys, or rarely keys alike at both ends) compare bytes.
         return (1..n).all(|i| (0..i).all(|j| prints[i] != prints[j] || entries[i].0 != entries[j].0));
     }
+    // Each fingerprint marks one of 256 bits: only a fingerprint whose bit
+    // is taken is compared with the ones before it.
     let mut prints = [0u64; LAZY];
-    for (print, (k, _)) in prints.iter_mut().zip(entries) {
-        *print = fingerprint(k.as_ref());
+    let mut bits = [0u64; 4];
+    for (i, (k, _)) in entries.iter().enumerate() {
+        let print = fingerprint(k.as_ref());
+        let bit = (print.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 56) as usize;
+        let (word, mask) = (bit >> 6, 1u64 << (bit & 63));
+        if bits[word] & mask != 0 && prints[..i].contains(&print) {
+            return false;
+        }
+        bits[word] |= mask;
+        prints[i] = print;
     }
-    // Sorted, equal fingerprints are neighbours.
-    let prints = &mut prints[..n];
-    prints.sort_unstable();
-    prints.windows(2).all(|w| w[0] != w[1])
+    true
 }
 
 impl<X: Extension> Table<X> {

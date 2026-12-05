@@ -4,7 +4,7 @@
 //! | Engine | Driver | Statements |
 //! |---|---|---|
 //! | PostgreSQL (feature `postgres`) | `tokio-postgres` | extended protocol, parameters sent as text for the server to type |
-//! | MariaDB, MySQL (feature `mariadb`) | `mysql_async` | server-side prepared statements (binary protocol); text protocol without parameters |
+//! | MariaDB, MySQL (feature `mariadb`) | `mysql_async` | text protocol, values written in as literals (as `pdo_mysql`'s emulated prepares) |
 //! | SQLite (feature `sqlite`) | `rusqlite` | prepared and bound natively |
 //!
 //! [`Connection::query`] runs one statement and returns its [`Rows`] with
@@ -105,6 +105,15 @@ pub struct Config {
     /// keys of the documents it reads) when the server is reached at another
     /// address than its name (`host`): a container alias, a proxy.
     pub hostname: Option<String>,
+    /// SQLite: whether fetched integers and reals read as strings
+    /// (`PDO::ATTR_STRINGIFY_FETCHES`, which the adapters' connections set).
+    /// Without it a value keeps its storage class, as a plain `PDO` reads it.
+    /// `true` by default.
+    pub stringify: bool,
+    /// SQLite: whether the adapter can register its `REGEXP` function on the
+    /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
+    /// `PDO` have and a plain `PDO` does not). `true` by default.
+    pub functions: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -117,6 +126,8 @@ impl std::fmt::Debug for Config {
             .field("database", &self.database)
             .field("timeout", &self.timeout)
             .field("hostname", &self.hostname)
+            .field("stringify", &self.stringify)
+            .field("functions", &self.functions)
             .finish_non_exhaustive()
     }
 }
@@ -132,6 +143,8 @@ impl Config {
             database: None,
             timeout: Duration::from_secs(3),
             hostname: None,
+            stringify: true,
+            functions: true,
         }
     }
 
@@ -310,6 +323,9 @@ pub struct Rows {
     /// MariaDB/MySQL: the id an `AUTO_INCREMENT` insert generated (0 for
     /// none).
     pub last_insert_id: u64,
+    /// The values keep their types instead of reading as strings (SQLite
+    /// without [`Config::stringify`](Config#structfield.stringify)).
+    pub native: bool,
 }
 
 /// The message a statement is refused with after a lost transaction.
@@ -389,16 +405,42 @@ impl Link {
         }
     }
 
-    async fn query(&mut self, driver: Driver, sql: &str, values: Vec<Value>) -> Result<Rows> {
+    /// Whether a backslash is plain text in a quoted literal
+    /// (`standard_conforming_strings` on PostgreSQL, `NO_BACKSLASH_ESCAPES`
+    /// on MariaDB/MySQL; always on SQLite).
+    fn standard_strings(&self) -> bool {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.standard_strings(),
+            #[cfg(feature = "mariadb")]
+            Link::Mysql(c) => c.no_backslash_escapes(),
+            _ => true,
+        }
+    }
+
+    /// Runs a statement as [`placeholders::bind`] wrote it: UTF-8 but on
+    /// MariaDB/MySQL, whose literals carry a value's bytes as they are.
+    async fn query(&mut self, driver: Driver, sql: &[u8], values: Vec<Value>) -> Result<Rows> {
         let _ = (sql, &values);
         match self {
             #[cfg(feature = "postgres")]
-            Link::Postgres(c) => c.query(sql, values).await,
+            Link::Postgres(c) => c.query(utf8(sql)?).await,
             #[cfg(feature = "mariadb")]
-            Link::Mysql(c) => c.query(sql, values).await,
+            Link::Mysql(c) => c.query(sql).await,
             #[cfg(feature = "sqlite")]
-            Link::Sqlite(c) => c.query(sql, values),
+            Link::Sqlite(c) => c.query(utf8(sql)?, values),
             Link::Closed => Err(closed(driver)),
+        }
+    }
+
+    /// SQLite: compiles a statement without running it, failing as running
+    /// it would. The other engines' statements are only sent when they run.
+    fn compile(&self, sql: &str) -> Result<()> {
+        let _ = sql;
+        match self {
+            #[cfg(feature = "sqlite")]
+            Link::Sqlite(c) => c.compile(sql),
+            _ => Ok(()),
         }
     }
 
@@ -426,6 +468,13 @@ impl Link {
             Link::Closed => {}
         }
     }
+}
+
+/// A statement [`placeholders::bind`] wrote for PostgreSQL or SQLite, which
+/// is UTF-8: its SQL is, and so are the literals it writes in.
+#[cfg_attr(not(any(feature = "postgres", feature = "sqlite")), allow(dead_code))]
+fn utf8(sql: &[u8]) -> Result<&str> {
+    std::str::from_utf8(sql).map_err(|_| invalid_parameter("statement is not UTF-8"))
 }
 
 /// A transaction control statement.
@@ -487,16 +536,19 @@ impl Connection {
 
     /// Runs one statement with its bound values and returns its rows.
     ///
-    /// The statement is prepared by the engine with the values bound
-    /// natively; MariaDB/MySQL run a statement without values over the text
-    /// protocol (so it may hold several queries; the first one's rows are
-    /// returned and a later one's failure fails the call).
+    /// SQLite prepares the statement with the values bound natively;
+    /// PostgreSQL and MariaDB/MySQL get them written in as literals, as
+    /// `pdo_pgsql` and `pdo_mysql` do (on PostgreSQL a value that is not
+    /// UTF-8 leaves the statement unrun and returns no rows, as `pdo_pgsql`
+    /// does). MariaDB/MySQL run it over the text protocol, so it may hold
+    /// several queries: the first one's rows are returned and a later one's
+    /// failure fails the call.
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
-        let (text, values) = placeholders::bind(sql, self.config.driver.dialect(), params)?;
         let driver = self.config.driver;
-        let result = self.link.query(driver, &text, values.clone()).await;
-        match result {
+        let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+        let Some((text, values)) = bound else { return Ok(Rows::default()) };
+        match self.link.query(driver, &text, values).await {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
@@ -504,10 +556,20 @@ impl Connection {
                     self.lost = Some(e.clone());
                     return Err(e);
                 }
+                let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+                let Some((text, values)) = bound else { return Ok(Rows::default()) };
                 self.link.query(driver, &text, values).await
             }
             other => other,
         }
+    }
+
+    /// SQLite: compiles `sql` without running it, failing as running it
+    /// would (`pdo_sqlite` prepares natively, so a statement that does not
+    /// compile fails before its values are bound). Nothing on the other
+    /// engines, whose emulated prepares send nothing until they run.
+    pub fn compile(&self, sql: &str) -> Result<()> {
+        self.link.compile(sql)
     }
 
     /// Runs statements without parameters (several separated by `;`) and
@@ -654,11 +716,12 @@ impl Connection {
     /// and the `u` modifier; a `null` operand, a pattern longer than 512
     /// bytes or one that fails never matches; one that does not compile
     /// fails the statement as an invalid query), again on every reconnect.
-    /// Returns whether it was registered (`false` on other engines).
+    /// Returns whether it was registered (`false` on other engines, and
+    /// without [`Config::functions`](Config#structfield.functions)).
     pub fn register_regexp(&mut self) -> bool {
         match &self.link {
             #[cfg(feature = "sqlite")]
-            Link::Sqlite(c) => {
+            Link::Sqlite(c) if self.config.functions => {
                 self.regexp = c.register_regexp();
                 self.regexp
             }

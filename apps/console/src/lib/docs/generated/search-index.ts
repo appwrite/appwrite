@@ -1884,8 +1884,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "See who visits your websites and apps with Appwrite Analytics. Track pageviews and custom events without cookies, and see where visitors come from, what they view, and how much of your traffic comes from bots and AI.",
     "excerpt": "Appwrite **Analytics** shows how people find and use your websites, mobile apps, and AI agents: who visits, where they came from, the pages or screens they viewed, where they are, and the devices they use, next to your own events, such as signups and purchases. A site on Appwrite Sites needs no code, a website needs one script tag, and apps use the Android, Apple, Flutter, React Native, or Web SDK. Anything else can send events over REST. Analytics works…",
     "breadcrumbs": [
-      "products",
-      "Analytics"
+      "Analytics",
+      "Getting started",
+      "Overview"
     ]
   },
   {
@@ -1894,8 +1895,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics recognizes bots, AI crawlers, and AI assistants from their user agent and network, where they appear on the dashboard, and how they count toward your plan.",
     "excerpt": "Not every visit comes from a person. Search engines index your pages, AI companies crawl them for training and answers, social sites fetch link previews, and monitors check that your site is up. Appwrite recognizes these clients from their user agent and the network they connect from, and labels their events, so the dashboard shows how much of your traffic is automated and who sends it. How bots are recognized Appwrite checks three things for every event, in this order:…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Bots and AI traffic"
     ]
   },
@@ -1905,8 +1906,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Record the actions that matter to your product in Appwrite Analytics, such as signups and purchases, with event names and props from the browser, mobile apps, or your server.",
     "excerpt": "Pageviews show where people go. Custom events show what they do there: a signup, a purchase, an invite sent, a plan upgraded. Each custom event has a name and optional props, and appears in the **Custom events** card on the property's dashboard. Send an event Send a custom event with the class in your website or app, or from your server with an API key. These examples continue from the setup in Track a website, Track a mobile app, and…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track custom events"
     ]
   },
@@ -1916,8 +1917,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "A tour of the Appwrite Analytics dashboard, from the metrics, chart, and notes to date ranges, live visitors, and the cards that break traffic down by source, page, location, technology, bots, and custom events.",
     "excerpt": "Each property has a dashboard on its **Analytics** tab. It shows the property's traffic for the selected date range: the headline metrics, a chart over time, and cards that break visits down by where they came from, what they viewed, and who sent them. Metrics and chart The top of the dashboard has a tab for each metric: **Unique visitors**, **Visits**, **Pageviews**, **Events**, **Users**, **Views per visit**, **Bounce rate**, **Visit duration**, and **Engagement time**. **Users** appears when the property identifies…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Dashboard"
     ]
   },
@@ -1927,8 +1928,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Events are the records every Appwrite Analytics metric is built from. Learn which events the `Tracking` class sends, how custom events differ, and what Appwrite adds to each event.",
     "excerpt": "An event is one thing that happened in your app: a page was viewed, a link was clicked, a purchase completed. Every figure on an analytics dashboard, from visitors to bounce rate, is calculated from the events a property receives. Each event has a name and the URL it happened on. It can also carry a referrer, the viewport width, scroll depth, engagement time, and custom props. Events the class sends The class in each Appwrite SDK uses these event…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Events"
     ]
   },
@@ -1938,8 +1939,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Download Appwrite Analytics data as a PDF report to share, or as CSV files to analyze in a spreadsheet, using the dashboard's date range, filters, and comparison.",
     "excerpt": "Export a property's analytics to share them with people who don't use Appwrite, or to work with the numbers in a spreadsheet. An export contains what the dashboard shows: the same date range, filters, and comparison period. Export from the dashboard 1. Open the property's dashboard. 2. Set the date range, filters, and comparison you want in the export. See Filter and compare traffic. 3. Click **Export** and select **PDF report** or **CSV data**. The file downloads with a name…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Export a report"
     ]
   },
@@ -1949,8 +1950,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Narrow the Appwrite Analytics dashboard to the traffic you care about with filters, save filters for later, and compare a date range with an earlier period.",
     "excerpt": "Filters narrow the whole dashboard to traffic that matches, such as visitors from search engines or visits to one page. Comparisons show how a date range differs from an earlier one. Use both together, for example to see whether traffic grew compared with last month. Filter from a card Click a row in any card, such as on the **Channels** tab of **Traffic sources**, and every metric, the chart, and the other cards update to that traffic. The filter appears…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Filter and compare traffic"
     ]
   },
@@ -1960,8 +1961,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn what Appwrite Analytics shows into Firewall rules for a site. Block a country, serve only one country, or deny a bot or a page, starting from the dashboard.",
     "excerpt": "Analytics shows who visits your site, and Firewall decides who reaches it. When a property tracks a site hosted on Appwrite Sites, its dashboard can start a Firewall rule for that site from a country, region, city, hostname, page, or bot on the dashboard. Before you start - The property must be linked to the site: its domain has to be one of the site's domains. See Properties. - Your role must allow creating Firewall rules in the project. Start…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Block traffic with Firewall"
     ]
   },
@@ -1971,8 +1972,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Appwrite Analytics plan limits for events, properties, and data retention, and the size limits for events, properties, and metric queries.",
     "excerpt": "This page lists how many events Appwrite Analytics accepts on each plan, how long the data stays readable, and the size limits that apply to every event and request. Plan limits | | Free | Start | Pro | Enterprise | | --- | --- | --- | --- | --- | | Events | 50K per month per organization | 50K per month per project | 100K per month per project | Custom | | Additional events | Not…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Limits and retention"
     ]
   },
@@ -1982,8 +1983,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "excerpt": "Every figure on an analytics dashboard comes from the events a property receives. This page defines each metric and breakdown, and shows how to read the same numbers from code. Dashboard metrics The row of metrics at the top of the dashboard covers the selected date range. - **Unique visitors**: distinct visitors in the range. Visitor IDs change every day, so someone who returns on three days counts three times. See Visitors and sessions. - **Visits**: visits that started in…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Metrics"
     ]
   },
@@ -1993,8 +1994,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Add Appwrite Analytics to an Android, Apple, Flutter, or React Native app. Track installs, updates, screen views, push notifications, time in the app, and your own events.",
     "excerpt": "The Android, Apple, Flutter, and React Native SDKs each include a class. One call to records installs, updates, and when the app goes to the background and comes back. Connect to your navigation to record screen views, and call it from your push handler to see which notifications people open. Before you start Create a **Mobile** property and copy its property ID, which the Console shows next to the property name. Register the app in the same project. The SDK…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track a mobile app"
     ]
   },
@@ -2004,8 +2005,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events through a domain you own, with a custom API domain or a small proxy on your site, so tracking requests stay first-party.",
     "excerpt": "The class sends events to your project's Appwrite endpoint, such as . Ad blockers and privacy extensions block requests that match their filter lists, which name known tracking hosts and URL patterns. Sending events to a domain you own keeps them clear of entries written for third-party hosts. A site on Appwrite Sites with analytics turned on needs no setup here: Appwrite already sends its events through the site's own domain. See Properties. Choose a method For any other site,…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Serve tracking from your domain"
     ]
   },
@@ -2015,8 +2016,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "What Appwrite Analytics collects and stores for each event, how visitor IDs work without cookies, and the controls you have over tracking and data.",
     "excerpt": "Appwrite Analytics works without cookies and doesn't store IP addresses. This page lists what it collects, what it keeps, and the controls available, to help describe your analytics accurately to your users. No cookies or stored visitor identifiers Appwrite doesn't set cookies for analytics, and the class in the Appwrite SDKs doesn't keep visitor identifiers on the device. In the browser, it doesn't write to , , or any other storage. In an app, it keeps only a marker with…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Privacy"
     ]
   },
@@ -2026,8 +2027,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "A property collects Appwrite Analytics events for one website or app. Create properties, control which origins can send events, link a property to a site, and turn off or delete a property.",
     "excerpt": "A property is one website, mobile app, or AI agent you track. Every event belongs to a property, and each property has its own dashboard, settings, and property ID. A project can hold several properties, for example one for your marketing site and one for your mobile app. Your tracking code and the Analytics API identify a property by its property ID. The Console shows it next to the property name, with a button to copy it. Properties in a…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Properties"
     ]
   },
@@ -2037,9 +2038,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Track your first website visit with Appwrite Analytics. Create a property, add one script tag to your site, and see the visit on the dashboard.",
     "excerpt": "Create an analytics property, add tracking to a website with one script tag, and see your first visit on the dashboard. A site hosted on Appwrite Sites needs no code: turn on **Web analytics** in the site's **Settings** and click **Update** instead. See Properties. Add your site to the project Appwrite accepts events from a browser only when the site's hostname belongs to one of the project's apps. If the hostname isn't registered, add it as a Web app. 1.…",
     "breadcrumbs": [
-      "products",
       "Analytics",
-      "Start with Analytics"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
@@ -2048,8 +2049,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events with a plain HTTP request from any platform, such as games, desktop apps, and command-line tools.",
     "excerpt": "Any client that can make an HTTP request can send analytics events. Use REST on platforms without an Appwrite class, such as a game engine, a smart TV app, a desktop app, or a command-line tool. Android, Apple, Flutter, and React Native apps have a class instead. See Track a mobile app. Each event is one request to your property. Client-side events need no API key. Send an event Send the event name and the URL it happened on. Appwrite…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Send events over REST"
     ]
   },
@@ -2059,8 +2060,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Send Appwrite Analytics events from your backend with an API key, and attach server-side actions such as purchases to the visitor who made them.",
     "excerpt": "Some events happen on your server: an order that completes, a subscription that renews, a job that finishes. Send them from your backend with a server SDK and an API key. To join the visitor's browser visit, pass their IP address and user agent with a URL on the same hostname. To count the event toward a signed-in user, pass their user ID. That event starts a visit of its own. Create an API key Server-side events use an API…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track events from your server"
     ]
   },
@@ -2070,8 +2071,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics works out where visitors come from, with channels, referring sources, and UTM campaign parameters.",
     "excerpt": "On a **Web** property, the **Traffic sources** card on the dashboard shows where visitors came from in three ways: the type of source as a **channel**, the referring site as a **source**, and the UTM tags on the link they followed as a **campaign**. Appwrite works these out from two fields of each event: the referrer, which is the page a visitor came from, and the event URL. In a single-page app, the browser keeps the original referrer while the…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Traffic sources"
     ]
   },
@@ -2081,8 +2082,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "How Appwrite Analytics identifies visitors without cookies, groups their events into visits, and works out bounces, entry and exit pages, visit duration, and live visitors.",
     "excerpt": "Appwrite Analytics counts people and their visits without cookies or anything else stored on their device. It works out who sent each event from the request itself, then groups each visitor's events into visits. Visitors Appwrite gives every event a visitor ID: a one-way hash of these values. - A salt: a random value that changes every day at midnight UTC. - Who sent it: the user ID when Appwrite knows who sent the event, or else the IP address…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Concepts",
       "Visitors and sessions"
     ]
   },
@@ -2092,8 +2093,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Add Appwrite Analytics to a website or web app with one script tag or the Web SDK. Track pageviews, outbound links, scroll depth, engagement time, and file downloads from the browser.",
     "excerpt": "The Appwrite Web SDK includes a class that records visits from the browser. A call to tracks pageviews, outbound link clicks, scroll depth, and engagement time. File downloads and your own events each take one more line. On a site without a build step, such as a static site or a CMS theme, the tracker script sets up from one script tag. In an app with a build step, install the SDK from npm instead. A site hosted on Appwrite…",
     "breadcrumbs": [
-      "products",
       "Analytics",
+      "Guides",
       "Track a website"
     ]
   },
@@ -2137,6 +2138,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Appwrite Analytics can link the events your sites, apps, and AI agents send to the users in **Auth**. Each user then gets an **Analytics** tab with their activity across every property in the project: how often they come back, which pages or screens they open, and which events they send. Events record the user ID only, never an email address or a name. Anonymous visitors aren't affected. Identify signed-in users 1. In your project, open **Analytics** and select a property.…",
     "breadcrumbs": [
       "Auth",
+      "Concepts",
       "Analytics"
     ]
   },
@@ -5195,6 +5197,61 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     ]
   },
   {
+    "slug": "products/monitors",
+    "title": "Monitors",
+    "description": "Watch project usage and check endpoint availability with Appwrite Monitors. Configure alerts, choose who to notify, and track recovery in the Console.",
+    "excerpt": "Appwrite **Monitors** checks your project usage or an endpoint on a schedule. A monitor opens an alert when a usage condition is met or an endpoint check fails. You can choose who gets notified, escalate to more people until someone responds, and review when each alert fired and recovered. You manage monitors and their alerts under **Observe** > **Monitors** in your project. Monitor types | Type | What it checks | Where to use it | | --- | ---…",
+    "breadcrumbs": [
+      "Monitors",
+      "Getting started",
+      "Overview"
+    ]
+  },
+  {
+    "slug": "products/monitors/alerts",
+    "title": "Alerts and notifications",
+    "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
+    "excerpt": "An alert records one period during which a monitor's condition is met or an endpoint check is failing. Appwrite opens the alert as **Firing** and marks it **Resolved** when a check passes again. If the monitor fires again after it recovers, Appwrite opens a new alert. Review and acknowledge alerts 1. In your project, open **Observe** > **Monitors** and select the **Alerts** tab. 2. Filter by **All**, **Firing**, or **Resolved**, then select an alert to see when it started, the…",
+    "breadcrumbs": [
+      "Monitors",
+      "Guides",
+      "Alerts and notifications"
+    ]
+  },
+  {
+    "slug": "products/monitors/endpoint-checks",
+    "title": "Endpoint checks",
+    "description": "Check HTTP, DNS, TCP, and SMTP endpoints on a schedule with Appwrite Cloud synthetic checks, and set the rules that open an alert.",
+    "excerpt": "Endpoint checks, called synthetic checks in the Console, are available on paid Appwrite Cloud plans. Appwrite connects to your target on a schedule and opens an alert when the check fails. Synthetic checks count toward one allowance for the whole organization, across all of its projects. Pro includes 10 checks, and each additional check costs $2 per month. The shortest check interval is 1 minute on Pro and 30 seconds on Enterprise. Synthetic checks aren't available on the Free plan,…",
+    "breadcrumbs": [
+      "Monitors",
+      "Guides",
+      "Endpoint checks"
+    ]
+  },
+  {
+    "slug": "products/monitors/quick-start",
+    "title": "Start with Monitors",
+    "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
+    "excerpt": "In this quick start you create a monitor that alerts your team when your project sends more than 1 GB of data in an hour. Open Monitors Sign in to the Appwrite Console and open a project. Open **Monitors** under **Observe** in the sidebar and click **Create monitor**. If the dialog asks for a type, choose **Usage**. Set the condition 1. Under **Condition**, set the **Metric** to **Outbound bandwidth** and leave **Applies to** on **The whole project**. 2. Set **Alert…",
+    "breadcrumbs": [
+      "Monitors",
+      "Getting started",
+      "Quick start"
+    ]
+  },
+  {
+    "slug": "products/monitors/usage",
+    "title": "Usage monitors",
+    "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
+    "excerpt": "Usage monitors compare a metric with a threshold. In your project, open **Observe** > **Monitors** and click **Create monitor**. On Appwrite Cloud, choose **Usage** as the type. Under **Condition**, choose a **Metric**, what it **Applies to**, a comparator, and a threshold. **Applies to** only lists the scopes that metric supports. You can also create a monitor from a usage chart by dragging a threshold onto it, or start from a function, site, bucket, or database. Choose a metric and scope…",
+    "breadcrumbs": [
+      "Monitors",
+      "Guides",
+      "Usage monitors"
+    ]
+  },
+  {
     "slug": "products/network",
     "title": "Network",
     "description": "Discover Appwrite's network architecture with global regions, edge nodes, and optimized routing. Explore how it ensures low latency, reliable performance, and scalable infrastructure for modern applications.",
@@ -5332,18 +5389,19 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Review pull requests with AI using Appwrite Reviews. Turn it on for GitHub, GitLab, Gitea, Bitbucket, and Origin repositories and get findings, a verdict, and a merge confidence grade on every pull request.",
     "excerpt": "Appwrite **Reviews** reviews the pull requests in your Git repositories with AI. Turn it on for a repository, and each pull request gets a review where it was opened: a summary, findings on the lines they concern, a verdict, and a merge confidence grade. Mention the reviewer in a comment to ask about a change, request another review, or teach it how your team works. You turn on reviews and follow them under **Review** in your project. Reviews is available…",
     "breadcrumbs": [
-      "products",
-      "Reviews"
+      "Reviews",
+      "Getting started",
+      "Overview"
     ]
   },
   {
     "slug": "products/reviews/billing",
     "title": "Credits and billing",
     "description": "Learn how Appwrite Reviews is billed in credits, how many credits each plan includes every month, and what extra credits cost.",
-    "excerpt": "Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its strength: 10 for Basic, 50 for Normal, and 500 for Expert. Answers to mentions are free. A review you request in a comment costs credits like any other review. Credits by plan Each plan includes credits every month: | Plan | Credits per month | Allowance | Past the allowance | |------|-------------------|-----------|--------------------| | Free | 100 | Shared by the organization's projects |…",
+    "excerpt": "Reviews are billed in credits, and there are no per-seat fees. A review costs credits by its strength: 10 for Basic, 50 for Normal, and 500 for Expert. An answer to a question in a mention costs 1 credit. A review you request in a comment costs credits like any other review, and resolving or dismissing a finding by replying to it is free. Credits by plan Each plan includes credits every month: | Plan | Credits per month |…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Credits and billing"
     ]
   },
@@ -5351,10 +5409,10 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "slug": "products/reviews/configuration",
     "title": "Configure a repository",
     "description": "Configure Appwrite Reviews for a repository with a file in its root. Choose which branches and files get reviewed, add instructions for the reviewer, set up the sandbox, and see every setting with its default.",
-    "excerpt": "Every setting is optional. To change one, add a file to the root of the repository. The file is read from each pull request's base branch, so a pull request can't change how it's reviewed. Edits to the file apply once they're merged. If the file has invalid JSON or an invalid setting, the review uses the defaults and says why. The line is optional. It gives your editor autocompletion and a description of every setting. Settings lists every setting…",
+    "excerpt": "Every setting is optional. To change one, add an file to the root of the repository. The file is read from each pull request's base branch, so a pull request can't change how it's reviewed. Edits to the file apply once they're merged. If the file has invalid JSON or an invalid setting, the review uses the defaults and says why. Settings lists every setting with its default. Choose what gets reviewed - **Branches**: limits reviews to pull requests into…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Configure a repository"
     ]
   },
@@ -5364,8 +5422,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn on Appwrite Reviews for the repository a function or site deploys from, and see the reviews of pull requests that change its code.",
     "excerpt": "A function or site that deploys from a Git repository can have that repository's pull requests reviewed. You turn it on from the function or site, and its **Reviews** tab shows the reviews that change its code. Code review is a setting of the repository, not of the function or site. Turning it on reviews every pull request in the repository, and applies to every function and site in the project that deploys from it. When you create a function…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Review functions and sites"
     ]
   },
@@ -5375,8 +5433,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn what starts an Appwrite review, what the reviewer reads, how it checks its findings, and when it reviews a pull request again.",
     "excerpt": "Every review goes through the same four steps, from the change on the pull request to the comments posted on it. 1. **A pull request changes**: Appwrite queues a review when a pull request is opened, reopened, or marked ready for review, and when new commits are pushed to it. If several pushes arrive before the review starts, only the latest commit is reviewed. 2. **The reviewer reads the code**: It checks out the pull request and reads the repository,…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "How reviews work"
     ]
   },
@@ -5386,8 +5444,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Teach Appwrite Reviews how your team works. Learnings are preferences the reviewer remembers from pull request conversations and follows in later reviews.",
     "excerpt": "A learning is a preference someone asked the reviewer to remember in a pull request conversation. Later reviews and answers in the same repository follow it. Add a learning Ask the reviewer to remember the preference in a comment on a pull request: On GitLab and Gitea, mention the account that connected the provider instead of . See Mention the reviewer. The reviewer only acts on comments from people with access to the repository, so people outside your team can't…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Learnings"
     ]
   },
@@ -5397,8 +5455,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Mention Appwrite Reviews in a pull request comment to request a new review, ask about a change, or teach it a preference, on GitHub, GitLab, Gitea, Bitbucket, and Origin.",
     "excerpt": "Mention the reviewer in a comment on a pull request to talk to it. What it does depends on what you ask. Request a review reviews the whole pull request again, at its latest commit. Use it for a pull request that was open before you turned on reviews, or in a repository where automatic reviews are off. A review you request costs credits like any other review. Ask a question Any other mention gets one answer in the thread:…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Mention the reviewer"
     ]
   },
@@ -5408,8 +5466,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Track how Appwrite Reviews performs for each repository and author. See approval rates, findings per pull request, how many findings get fixed, and the median review time.",
     "excerpt": "The **Performance** tab of the **Review** page shows how pull requests fared in review over the last 7, 30, or 90 days. Pick a range at the top of the tab, and a repository to narrow everything to it. Summary The tiles at the top compare the range with the same number of days before it. | Tile | What it shows | |------|---------------| | Pull requests | Pull requests reviewed, and how many reviews they got | | Approved…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Guides",
       "Track performance"
     ]
   },
@@ -5419,9 +5477,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Turn on Appwrite Reviews for a Git repository and get your first AI review on a pull request.",
     "excerpt": "In this quick start you connect a Git repository, turn on reviews for it, and open a pull request to get your first review. Choose repositories 1. Sign in to Appwrite Cloud and open a project. 2. Open **Review** in the sidebar. 3. Click **Choose repositories**. If your project isn't connected to a Git provider yet, click **Add installation** and connect GitHub, GitLab, Gitea, Bitbucket, or Origin. On GitHub, this installs the Appwrite GitHub App on the account or organization…",
     "breadcrumbs": [
-      "products",
       "Reviews",
-      "Start with Reviews"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
@@ -5430,8 +5488,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Understand what an Appwrite review posts on a pull request, a summary, findings by severity, a verdict, and a merge confidence grade from S to F, and where to find it in the Console.",
     "excerpt": "A completed review posts a summary, findings, and a verdict on the pull request, and grades how ready the pull request is to merge. The Console keeps every review with its findings and the steps the reviewer took. Summary The summary says what the pull request changes. After new commits, the reviewer updates its summary instead of posting a new one. Findings A finding is a problem the reviewer found, posted as an inline comment on the line it concerns.…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Review results"
     ]
   },
@@ -5441,8 +5499,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Choose how hard Appwrite Reviews reviews each repository. Compare Basic, Normal, and Expert strength, the models and tools each uses, and what each costs in credits.",
     "excerpt": "Each repository is reviewed at a strength. Higher strengths use stronger models and more tools, and cost more credits. | Strength | How it reviews | Credits per review | |----------|----------------|--------------------| | Basic | Cheaper models that read the code without running it | 10 | | Normal | The default models, running commands in a sandbox | 50 | | Expert | Stronger models that split the work across subagents and run commands in a sandbox | 500 |…",
     "breadcrumbs": [
-      "products",
       "Reviews",
+      "Concepts",
       "Review strength"
     ]
   },
@@ -5892,8 +5950,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Stream video and audio with Appwrite Videos. Turn files in Storage into adaptive HLS, DASH, and CMAF streams with encoding profiles, captions, and scrubbing thumbnails.",
     "excerpt": "Appwrite **Videos** turns video and audio files in Storage into adaptive streams. You create a video from a file that is already in a bucket, encode it into a ladder of renditions, and hand the master manifest URL to any HLS or DASH player. The source file stays in its bucket, untouched. Each video has its own permissions, so who can watch a stream is separate from who can download the file. You manage videos under **Videos** in your project,…",
     "breadcrumbs": [
-      "products",
-      "Videos"
+      "Videos",
+      "Getting started",
+      "Overview"
     ]
   },
   {
@@ -5902,8 +5961,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Add WebVTT or SubRip captions to an Appwrite video, use subtitle tracks embedded in the source, and set a default language for players.",
     "excerpt": "**Captions** are text tracks attached to a video. Players pick them up from the master manifest and let viewers switch languages. A caption comes from a file in Storage, from the caption editor in the Console, or from the source file itself. Appwrite does not transcribe speech, so to caption a video that has no track yet, upload the output of a transcription service or write the track in the caption editor. Captions make a video usable with the sound…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Captions"
     ]
   },
@@ -5913,8 +5972,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Use the Appwrite Videos inspector to watch a playback session's experience score, buffer, bitrate, network requests, and manifests.",
     "excerpt": "The **inspector** shows what the player in the Console is doing while it plays a video. Use it to check how fast a stream starts, whether it rebuffers, which renditions it picks, and what the player actually requested. Open the inspector 1. Open **Videos** in your project and select a video with at least one ready rendition. 2. Play the video on its **Overview**. The inspector shows under the player and fills in as the session runs. To give it…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Guides",
       "Inspect playback"
     ]
   },
@@ -5924,8 +5983,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn the difference between HLS, DASH, and CMAF outputs in Appwrite Videos, where to find each master manifest, and which players support them.",
     "excerpt": "An **output** is the streaming format a rendition is packaged in. Appwrite Videos packages renditions as **HLS**, **DASH**, or **CMAF**. Each output has a **master manifest**: the playlist a player loads first, which lists every rendition and caption track so the player can pick the best one. What a manifest looks like A manifest is a small text file. You rarely read one, but seeing it makes the rest of this page easier to follow. Here is a CMAF HLS…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Outputs"
     ]
   },
@@ -5935,8 +5994,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how Appwrite Videos controls who can watch a stream with per-video permissions, and which scopes manage videos and encoding profiles.",
     "excerpt": "Appwrite Videos has two kinds of access: who can **watch** a stream, and who can **manage** videos, renditions, captions, and profiles. Playback Each video has its own permissions. Manifest, segment, caption, timeline, and thumbnail requests check the video's **read** permission. The source file's permissions in Storage are checked only when the video is created: whoever creates it must be able to read the file. After that, playback never looks at the file, so the source can stay private while its…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Permissions"
     ]
   },
@@ -5946,8 +6005,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Play Appwrite Videos streams on the web, Apple platforms, Android, Flutter, and React Native by loading the master manifest in a standard player.",
     "excerpt": "Appwrite Videos streams work with standard HLS and DASH players. You give the player the master manifest URL, and it handles adaptive bitrate and captions on its own. There is no Appwrite SDK to add for playback. To put a video on a website without building a player, embed the video player with an iframe instead. Open a video and select **Install**. Pick a platform, player, framework, and format to get install steps and code with your stream URL already…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Guides",
       "Play a video in your app"
     ]
   },
@@ -5957,9 +6016,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Embed the Appwrite video player on any website with an iframe. It streams adaptively, shows captions, and takes options for start time, autoplay, looping, controls, and accent color.",
     "excerpt": "Every video comes with a hosted player, the same one you use in the Console. Embed it on any website with an , or share its link, and viewers get adaptive streaming, captions, keyboard shortcuts, and picture in picture without you building a player. To build playback into your own app with hls.js, Shaka Player, AVPlayer, ExoPlayer, or another player, see Play a video in your app. What viewers get - **Adaptive streaming**: The player switches between your renditions as…",
     "breadcrumbs": [
-      "products",
       "Videos",
-      "Embed the video player"
+      "Guides",
+      "Embed the player"
     ]
   },
   {
@@ -5968,8 +6027,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how Appwrite Videos encoding profiles set the resolution, bitrate, and codec of each rendition, and how profile changes apply.",
     "excerpt": "An **encoding profile** is a reusable encoding target. It sets the resolution, video bitrate, audio bitrate, and codec for every rendition encoded from it. Profiles belong to a project and are shared by all its videos. Together, the profiles you encode a video with form its **bitrate ladder**: a set of renditions from low to high quality that players switch between as bandwidth changes. Resolution and bitrate Two numbers decide how a rendition looks and how much data it needs:…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Encoding profiles"
     ]
   },
@@ -5979,9 +6038,9 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Create your first Appwrite video from a Storage file, encode an adaptive ladder, and play the stream in a browser.",
     "excerpt": "In this quick start you create a video from a file, encode it into a few renditions, and play the stream with a web player. Create encoding profiles New projects have no encoding profiles, so create a small ladder first. You only do this once per project. 1. Sign in to Appwrite Cloud and open a project. 2. Open **Videos** in the sidebar and select **Encoding profiles**. 3. Click **Create profile**. 4. Select the **360p**, **720p**, and **1080p** presets, and…",
     "breadcrumbs": [
-      "products",
       "Videos",
-      "Start with Videos"
+      "Getting started",
+      "Quick start"
     ]
   },
   {
@@ -5990,8 +6049,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how Appwrite Videos encodes a rendition per profile and output, how rendition status and progress work, and how to retry a failed encode.",
     "excerpt": "A **rendition** is one encoded copy of a video at the resolution and bitrate of one profile, packaged for one output. The renditions of a video make up the ladder that adaptive players switch between. Why several renditions Viewers watch on very different connections. If you only had a 1080p copy, someone on a slow mobile network would wait for it to buffer. With a ladder of renditions, the player starts on one it can fetch quickly, then moves up…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Renditions"
     ]
   },
@@ -6001,8 +6060,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how Appwrite Videos generates sprite sheets and a WebVTT index for scrubbing thumbnails, and how to load them in your player.",
     "excerpt": "The **timeline** gives a video scrubbing thumbnails: viewers see a preview frame while they drag across the progress bar. It is made of **sprite sheets**, images that pack many thumbnails into a grid, plus a **WebVTT index** that maps each time range to a thumbnail inside a sprite. Why sprite sheets A one-hour video could need hundreds of thumbnails. Loading each as its own image would mean hundreds of requests the moment a viewer starts scrubbing. A sprite sheet packs…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Timeline"
     ]
   },
@@ -6012,8 +6071,8 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Learn how an Appwrite video points at a Storage file, which metadata it holds, how its status is derived, and what deleting it removes.",
     "excerpt": "A **video** is the root resource in Appwrite Videos. It points at a video or audio file in a Storage bucket and holds the media metadata probed from that file. Renditions, captions, and the timeline all belong to a video. Source file You create a video from a file in a Storage bucket, using the bucket ID and the file ID. The file must be a video or audio file, such as MP4, MOV, WebM, MKV, MP3, or M4A, and…",
     "breadcrumbs": [
-      "products",
       "Videos",
+      "Concepts",
       "Videos"
     ]
   },
@@ -6349,7 +6408,6 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "description": "Get started with Appwrite SDKs and learn how to use them to add authentication, user management, file storage, and more to your apps.",
     "excerpt": "Appwrite provides SDK libraries for major programming languages and platforms so you don't have to write code for interacting with our API protocols from scratch. We're always working on improving and extending the current stack of available platforms and SDKs, listed below is a list of official libraries the Appwrite team is maintaining. Client Client libraries for integrating with Appwrite to build client-based applications and websites. Read one of the many quick starts guides for your framework of choice to…",
     "breadcrumbs": [
-      "SDKs",
       "SDKs"
     ]
   },
@@ -6983,6 +7041,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Appwrite Beep is the Appwrite Cloud app for your phone. It sends a push when one of your monitors fires, shows what is firing across your organizations, and keeps project usage and the Appwrite changelog one tap away. Beep is built for reading and triage. Acknowledging an alert, snoozing pushes, and adjusting a threshold happen in the app, and anything else opens the Appwrite Console. - Download on the App Store for iPhone and iPad - Get it on Google…",
     "breadcrumbs": [
       "Tooling",
+      "Tools",
       "Appwrite Beep"
     ]
   },
@@ -7136,6 +7195,7 @@ export const DOCS_SEARCH_INDEX: DocsSearchEntry[] = [
     "excerpt": "Running creates an Appwrite Zero project without an account and links it to the current directory. Additional subcommands report remaining time, open the Console, extend the build window, list Zero projects created on this machine, and delete a project. requires Appwrite CLI 28.15.0 or later. Update the CLI to the latest release first. Start a Zero project Run inside an existing app directory, or pass a directory name to create a new one: The CLI writes , signs in to…",
     "breadcrumbs": [
       "Tooling",
+      "Guides",
       "Zero"
     ]
   },

@@ -14,6 +14,12 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
+/// Rust API's one pool takes it whole.
+pub fn instance_connections(max: i64, clients: i64) -> usize {
+    (max / clients.max(1)).max(1) as usize
+}
+
 /// Number of CPUs available to the process (sizes the Rust runtime's
 /// worker and connection pools).
 pub fn cpus() -> usize {
@@ -170,6 +176,9 @@ fn openssl_keys() -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub development: bool,
+    /// The build's version: `_APP_VERSION`, which a Cloud image sets to its release tag, or
+    /// [`crate::VERSION`] when it is not set.
+    pub version: String,
     pub edition: String,
     pub locale: String,
     pub region: String,
@@ -203,6 +212,10 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
+    /// Whether a database's cache keys carry the host of its connections
+    /// instead of its pool's name. CE's factory names each pooled adapter
+    /// after its pool; Cloud's does not, so its keys carry the DSN's host.
+    pub connection_hostnames: bool,
     /// Where the image installs server-ce's `app/init/database/filters.php`:
     /// the path PHP's filter signatures carry, and so the document cache
     /// keys (`database::filters::register`). A property of the image, not
@@ -223,6 +236,15 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
+    pub telemetry_endpoint: Option<String>,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub telemetry_service: String,
+    /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
+    pub slow_request: Duration,
+    /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
+    /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
+    pub profiling: Option<crate::profiling::Settings>,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -345,6 +367,7 @@ impl Config {
         let cpus = cpus();
         Self {
             development: env_or("_APP_ENV", "production") == "development",
+            version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
             edition: env_or("_APP_EDITION", "self-hosted").into_owned(),
             locale: env_or("_APP_LOCALE", "en").into_owned(),
             region: env_or("_APP_REGION", "default").into_owned(),
@@ -382,6 +405,7 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
+            connection_hostnames: false,
             filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
@@ -391,9 +415,14 @@ impl Config {
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
-            db_pool_size: env_int("_APP_RUST_DB_POOL", (cpus * 8).max(16) as i64) as usize,
+            db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
+                .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
+            telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
+            telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            profiling: crate::profiling::Settings::from_env(),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),

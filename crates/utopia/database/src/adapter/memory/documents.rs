@@ -131,8 +131,7 @@ pub(crate) fn resolve_nested_path(mut value: Value, path: &str) -> Value {
     value
 }
 
-/// The string values of the `select` queries (`getSelectAttributes()`,
-/// `extractSelections()`).
+/// The string values of the `select` queries (`extractSelections()`).
 pub(crate) fn selections(queries: &[Query]) -> Vec<Vec<u8>> {
     queries
         .iter()
@@ -147,29 +146,6 @@ pub(crate) fn selections(queries: &[Query]) -> Vec<Vec<u8>> {
                 .collect::<Vec<_>>()
         })
         .collect()
-}
-
-/// `projectRow($row, $selections)`: the selected attributes and every
-/// internal one (`$...`, `_...`).
-fn project_row(row: Array, selections: &[Vec<u8>]) -> Array {
-    if selections.iter().any(|v| v == b"*") {
-        return row;
-    }
-    let mut projected = Array::new();
-    for (field, value) in row.iter() {
-        let name = key_text(field);
-        if name.starts_with('$') || name.starts_with('_') {
-            projected.set(field.to_owned(), value.clone());
-            continue;
-        }
-        // `in_array($field, $selections, true)`: an integer key never equals a string.
-        if let KeyRef::Str(f) = field
-            && selections.iter().any(|v| v.as_slice() == f)
-        {
-            projected.set(field.to_owned(), value.clone());
-        }
-    }
-    projected
 }
 
 impl Store {
@@ -274,12 +250,7 @@ impl Store {
         let Some((_, row)) = self.locate_document(ctx, &key, collection.id(), id) else {
             return Ok(Document::empty());
         };
-        let mut row = self.row_to_document(&row, None, Some(&key));
-        let selections = selections(queries);
-        if !selections.is_empty() {
-            row = project_row(row, &selections);
-        }
-        Document::from_storage(row)
+        Document::from_storage(self.row_to_document(&row, Some(&selections(queries)), Some(&key)))
     }
 
     /// `rowToDocument($row, $selections, $storageKey)`: internal columns to

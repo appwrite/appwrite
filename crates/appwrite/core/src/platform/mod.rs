@@ -27,6 +27,7 @@ use std::task::Poll;
 
 use serde_json::{Map, Value};
 use tower::{Service, ServiceBuilder};
+use utopia_database::{Authorization, Database};
 use utopia_http::{Compression, CompressionLayer, Method, Request, Response, Router};
 
 pub use context::{Context, EventState, Mode, Store};
@@ -57,6 +58,9 @@ pub struct Audit {
 pub struct Route {
     pub method: Method,
     pub path: &'static str,
+    /// `httpAlias()`: other paths that reach the route. The route keeps its
+    /// own path (`$route->getPath()`) whichever one matched.
+    pub aliases: &'static [&'static str],
     /// `getName()`.
     pub name: &'static str,
     /// SDK namespace (`users`), used for service toggles and onboarding.
@@ -68,9 +72,68 @@ pub struct Route {
     /// Event pattern (`users.[userId].update.name`).
     pub event: Option<&'static str>,
     pub audit: Option<Audit>,
-    pub groups: &'static [&'static str],
+    pub groups: &'static [Group],
     pub labels: Labels,
     pub action: Action,
+}
+
+/// A route group (`groups()`): which init and shutdown hooks wrap the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    /// `api`: authentication, scopes, abuse and events.
+    Api,
+    /// `auth`: the project's authentication methods apply.
+    Auth,
+    /// `session`: the route creates a session.
+    Session,
+    /// `mfa`: the route may run before the session has its factors.
+    Mfa,
+    /// `mfaProtected`: the route needs a recent MFA challenge.
+    MfaProtected,
+    /// `recentSession`: the route needs a recently created session.
+    RecentSession,
+    /// `organization`: the route acts on the organization of the request.
+    Organization,
+    /// `database`, a project service the console has none of.
+    Database,
+    /// `functions`, a project service the console has none of.
+    Functions,
+    /// `sites`, a project service the console has none of.
+    Sites,
+    /// `messaging`, a project service the console has none of.
+    Messaging,
+    Account,
+    Health,
+    Presences,
+    Projects,
+    Teams,
+    Users,
+}
+
+/// `auth.type`: the authentication method a route uses
+/// (`app/config/auth.php`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Authentication {
+    /// `email-password`
+    EmailPassword,
+    /// `magic-url`
+    MagicUrl,
+    Anonymous,
+    Phone,
+    Invites,
+    Jwt,
+    /// `email-otp`
+    EmailOtp,
+    Passkey,
+}
+
+/// `impersonation`: what an impersonator may do through the route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Impersonation {
+    /// `allow`: write through an account route.
+    Allow,
+    /// `deny`: nothing, on any method.
+    Deny,
 }
 
 /// The labels the generic hooks read.
@@ -79,14 +142,13 @@ pub struct Labels {
     /// `abuse`: the route's rate limits, each counted on its own.
     pub abuse: &'static [Limit],
     /// `auth.type`: the authentication method the route uses.
-    pub auth_type: &'static str,
+    pub authentication: Option<Authentication>,
     /// `session.allowActive`: the route may create a session for a caller
     /// who has one.
     pub session_allow_active: bool,
-    /// `impersonation`: `allow` lets an impersonator write through an
-    /// account route, `deny` refuses the route on any method, empty refuses
-    /// account writes only.
-    pub impersonation: &'static str,
+    /// `impersonation`: `None` refuses an impersonator's account writes
+    /// only.
+    pub impersonation: Option<Impersonation>,
     /// `error`: errors render the HTML error page for non-SDK requests
     /// (`app/views/general/error.phtml`).
     pub error_page: bool,
@@ -105,15 +167,19 @@ pub struct Labels {
     /// `cache.negotiate`: params that, set to `auto`, are picked from the
     /// `Accept` header: `(param, [(value, MIME type)])` in preference order.
     pub cache_negotiate: &'static [(&'static str, &'static [(&'static str, &'static str)])],
+    /// Rust only: a shadow process may run the route's writes as a dry run
+    /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
+    /// through the request's project database, the cache or the publishers.
+    pub dry_run: bool,
 }
 
 impl Labels {
     /// PHP's defaults for a route that sets none of them.
     pub const NONE: Labels = Labels {
         abuse: &[],
-        auth_type: "",
+        authentication: None,
         session_allow_active: false,
-        impersonation: "",
+        impersonation: None,
         error_page: false,
         any_origin: false,
         cache: false,
@@ -121,6 +187,7 @@ impl Labels {
         cache_resource_type: "",
         cache_params: None,
         cache_negotiate: &[],
+        dry_run: false,
     };
 }
 
@@ -129,9 +196,8 @@ impl Labels {
 /// may take in a window, what counts as a hit, and who it counts for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limit {
-    /// The parts the count is kept per (`projectId`, `userId`, `userAgent`,
-    /// `ip`, `url`, `method`, `chunkId` or `param.<name>`).
-    pub by: &'static [&'static str],
+    /// The parts the count is kept per.
+    pub by: &'static [Part],
     /// Hits per window.
     pub limit: i64,
     /// The window, in seconds.
@@ -145,12 +211,12 @@ pub struct Limit {
 
 impl Limit {
     /// `Limit::attempts($by, $limit, $seconds)`: every request counts.
-    pub const fn attempts(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn attempts(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: false, everyone: false }
     }
 
     /// `Limit::failures($by, $limit, $seconds)`: only failed requests count.
-    pub const fn failures(by: &'static [&'static str], limit: i64, seconds: i64) -> Limit {
+    pub const fn failures(by: &'static [Part], limit: i64, seconds: i64) -> Limit {
         Limit { by, limit, seconds, failures: true, everyone: false }
     }
 
@@ -170,7 +236,8 @@ impl Limit {
         self.by
             .iter()
             .map(|part| {
-                let value = values.iter().find(|(k, _)| k == part).map(|(_, v)| v.as_str()).unwrap_or("");
+                let part = part.to_string();
+                let value = values.iter().find(|(k, _)| *k == part).map(|(_, v)| v.as_str()).unwrap_or("");
                 format!("{part}:{value}")
             })
             .collect::<Vec<_>>()
@@ -178,8 +245,37 @@ impl Limit {
     }
 }
 
+/// What an abuse count is kept per (PHP: `Limit::PARTS`, or `param.<name>`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    ProjectId,
+    UserId,
+    UserAgent,
+    Ip,
+    Url,
+    Method,
+    ChunkId,
+    /// `param.<name>`: a request or path parameter.
+    Param(&'static str),
+}
+
+impl std::fmt::Display for Part {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Part::ProjectId => formatter.write_str("projectId"),
+            Part::UserId => formatter.write_str("userId"),
+            Part::UserAgent => formatter.write_str("userAgent"),
+            Part::Ip => formatter.write_str("ip"),
+            Part::Url => formatter.write_str("url"),
+            Part::Method => formatter.write_str("method"),
+            Part::ChunkId => formatter.write_str("chunkId"),
+            Part::Param(name) => write!(formatter, "param.{name}"),
+        }
+    }
+}
+
 impl Route {
-    pub fn has_group(&self, group: &str) -> bool {
+    pub fn has_group(&self, group: Group) -> bool {
         self.groups.contains(&group)
     }
 }
@@ -189,9 +285,9 @@ impl Route {
 macro_rules! action {
     ($f:path) => {{
         fn __action(
-            ctx: &mut $crate::platform::Context,
+            context: &mut $crate::platform::Context,
         ) -> $crate::platform::BoxFuture<'_, $crate::Result<$crate::platform::Reply>> {
-            Box::pin($f(ctx))
+            Box::pin($f(context))
         }
         __action as $crate::platform::Action
     }};
@@ -206,6 +302,72 @@ pub trait Module: Send + Sync {
     fn routes(&self) -> Vec<Route>;
 }
 
+/// Inputs available to an edition after project resolution and before authentication.
+/// A refusal here takes precedence over subsequent authentication and route checks.
+pub struct ProjectPhase<'a> {
+    pub request: &'a Request,
+    pub route: &'a Route,
+    pub region: &'a str,
+    /// Credentials for an edition's alternate geo resolver.
+    pub geo_secret: Option<&'a str>,
+    /// The geo resolver to use for this request once the project selects it.
+    pub geo: &'a mut Option<Arc<crate::geo::Geo>>,
+    pub platform_db: &'a Database,
+    pub extensions: &'a mut http::Extensions,
+    projects: &'a crate::database::project::ProjectStore,
+    project: &'a mut Arc<Project>,
+    found: &'a mut bool,
+}
+
+impl ProjectPhase<'_> {
+    /// The project to serve. Its edition-specific attributes are in [`Project::document`],
+    /// which is empty for both the console and an unknown project.
+    pub fn project(&self) -> &Project {
+        self.project
+    }
+
+    /// Whether the project to serve exists, including the console.
+    pub fn project_found(&self) -> bool {
+        *self.found
+    }
+
+    /// Resolve another project through the same platform store as the named project.
+    pub async fn lookup_project(&self, id: &str) -> Result<Option<Arc<Project>>> {
+        self.projects.get(self.platform_db, id).await
+    }
+
+    /// Serve this project for the rest of the request. Mode and key checks retain the named ID.
+    pub fn serve_project(&mut self, project: Arc<Project>) {
+        *self.project = project;
+        *self.found = true;
+    }
+}
+
+/// The names a project's clients address it by (PHP: the `Project` document's `getSessionKey()`,
+/// `getDeviceKey()` and `getCallbackScheme()`), as [`Hooks::project_names`] gives them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectNames {
+    /// The session cookie, which is also the session's key in `X-Fallback-Cookies`; the legacy
+    /// cookie is this name with `_legacy` appended.
+    pub session: String,
+    /// The account switching device cookie, read as the session cookie is.
+    pub device: String,
+    /// The URL scheme a native app's OAuth2 callback and origin use.
+    pub callback_scheme: String,
+}
+
+impl ProjectNames {
+    /// CE's names for the project `id`: `a_session_<id>`, `a_device_<id>` and
+    /// `appwrite-callback-<id>`.
+    pub fn of(id: &str) -> Self {
+        Self {
+            session: format!("a_session_{id}"),
+            device: format!("a_device_{id}"),
+            callback_scheme: format!("appwrite-callback-{id}"),
+        }
+    }
+}
+
 /// Extension points for editions built on top of CE (e.g. Appwrite Cloud).
 ///
 /// All methods have CE defaults. Hooks are called a handful of times per
@@ -214,30 +376,106 @@ pub trait Hooks: Send + Sync + 'static {
     /// Plan flags for the request's project (`$plan`); `None` means no plan restrictions. A
     /// hook that resolves the plan keeps it in [`Context::extensions`] from [`Hooks::project`]:
     /// CE's own hooks read it before [`Hooks::init`] runs.
-    fn plan(&self, _ctx: &Context) -> Option<Map<String, Value>> {
+    fn plan(&self, _context: &Context) -> Option<Map<String, Value>> {
         None
     }
 
     /// `passwordValidator` hook, called before storing a plaintext password.
     fn password_validator<'a>(
         &'a self,
-        _ctx: &'a Context,
+        _context: &'a Context,
         _password: &'a str,
         _user: Option<&'a User>,
     ) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
+    /// The attributes an edition's `session` model adds after CE's for this request, each
+    /// rendered as the session document holds it (`null` when unset). Cloud renders
+    /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
+    /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
+    fn session_attributes(&self, _context: &Context) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
-    fn project<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    /// It may serve another project in place of the one named with [`ProjectPhase::serve_project`] (Cloud's
+    /// environments): the user, the key and the action then act in it, while the mode and the
+    /// key's project check still compare the request against the project it named.
+    fn project<'a>(&'a self, _phase: ProjectPhase<'a>) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
     }
 
-    /// Runs after authentication, before the action.
-    fn init<'a>(&'a self, _ctx: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+    /// An edition's own credentials, resolved at each [`Credential`] step of CE's `mode`, `user`
+    /// and `apiKey` resources (Cloud's OAuth2 access tokens and app keys). A key the
+    /// [`Credential::Key`] step leaves in [`Context::key`] replaces CE's.
+    fn credentials<'a>(&'a self, _context: &'a mut Context, _step: Credential) -> BoxFuture<'a, Result<()>> {
         Box::pin(async { Ok(()) })
+    }
+
+    /// The names `project`'s clients address it by: its session cookie, its device cookie and
+    /// its callback scheme. CE's are [`ProjectNames::of`] the project's ID. An edition that
+    /// serves a project under another one's ID (Cloud's environments, whose own ID is internal)
+    /// names it by the IDs its clients send. `project` is the served project, or the console
+    /// where PHP reads the console's names (the session cookie in admin mode).
+    fn project_names(&self, project: &Project) -> ProjectNames {
+        ProjectNames::of(&project.id)
+    }
+
+    /// Whether the `user` resource reads the session cookie (CE always does).
+    fn session_cookie(&self, _context: &Context) -> bool {
+        true
+    }
+
+    /// Whether a bearer credential the edition resolved authenticates the request: any URL
+    /// passes the origin check, and an origin no platform allows reads the response without
+    /// credentials (Cloud's `originValidator` and `cors`).
+    fn bearer(&self, _context: &Context) -> bool {
+        false
+    }
+
+    /// Headers the edition appends to CE's CORS allow and expose lists (`app/config/cors.php`).
+    fn cors(&self) -> crate::network::CorsAdditions {
+        crate::network::CorsAdditions::default()
+    }
+
+    /// The label of a role CE does not have (`roles.php`'s `label`), for the scope error.
+    fn role_label(&self, _role: &str) -> Option<&'static str> {
+        None
+    }
+
+    /// Whether a role CE does not have is privileged (`User::isPrivileged` of the edition's
+    /// user document): its holder sees sensitive fields and bypasses abuse limits and
+    /// service toggles as CE's owner, developer and admin do.
+    fn privileged_role(&self, _role: &str) -> bool {
+        false
+    }
+
+    /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
+    /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
+    fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
+        None
+    }
+
+    /// Runs after authentication, before the action.
+    fn init<'a>(&'a self, _context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// Runs on the request's project database when it is first opened, after CE's listeners:
+    /// the database hooks an edition adds to `dbForProject` (Cloud's change capture, for one).
+    /// Not called for the console, whose database is the platform's.
+    fn database(&self, _context: &Context, _db: &Database) -> Result<()> {
+        Ok(())
+    }
+
+    /// Runs after a successful `api` request's shutdown work, in the same background task: the
+    /// `shutdown` hooks an edition registers for its groups. Never called in shadow mode, which
+    /// has no shutdown work.
+    fn shutdown<'a>(&'a self, _request: &'a Finished) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     /// Edits a request's usage message before it is published: `message` is
@@ -254,6 +492,41 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
         Box::pin(async { Ok(None) })
     }
+}
+
+/// A successful `api` request, as [`Hooks::shutdown`] sees it after the response.
+pub struct Finished {
+    pub state: Arc<State>,
+    pub project: Arc<Project>,
+    pub route: Arc<Route>,
+    /// The event an action set (`setEvent()`), over the route's; `None` when it has none or the
+    /// action reset it.
+    pub event: Option<String>,
+    /// The event's params (`$queueForEvents->getParam()`).
+    pub params: Vec<(String, String)>,
+    /// The request's authorization, shared by its databases.
+    pub authorization: Arc<Authorization>,
+}
+
+impl Finished {
+    /// An event param (`getParam()`).
+    pub fn param(&self, name: &str) -> Option<&str> {
+        self.params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
+    }
+}
+
+/// Where [`Hooks::credentials`] runs, in PHP's order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credential {
+    /// After CE's `mode`, before the `user` resource: a credential that raises the mode.
+    Mode,
+    /// At the end of the `user` resource, after the account key's user and before the
+    /// impersonation: the user a credential speaks for.
+    User,
+    /// Before CE's `apiKey`: a key set here replaces CE's decoding of `X-Appwrite-Key`.
+    Key,
+    /// After CE's `apiKey`, before the `auth` hook refuses a key header that resolved no key.
+    KeyResolved,
 }
 
 /// CE hooks (no-ops).
@@ -296,10 +569,11 @@ impl Platform {
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
-            routes.paths.push((route.method.clone(), route.path));
-            let method = route.method.clone();
-            let path = route.path;
-            routes.router.add(method, path, Arc::new(route));
+            let route = Arc::new(route);
+            for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
+                routes.paths.push((route.method.clone(), path));
+                routes.router.add(route.method.clone(), path, route.clone());
+            }
         }
         tracing::info!(module = module.name(), "module registered");
         self
@@ -315,8 +589,8 @@ impl Platform {
     }
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
-    /// any method but `GET` and `HEAD`, the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent),
+    /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
+    /// hooks (scheduled with the size sent), metrics,
     /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -330,8 +604,9 @@ impl Platform {
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
-            .layer(layers::PreflightLayer::new(state))
+            .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
+            .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

@@ -1,20 +1,13 @@
 //! MariaDB and MySQL over `mysql_async`.
 //!
-//! A statement with values is prepared on the server and executed with
-//! them bound (the binary protocol; `mysql_async` caches the prepared
-//! statements of the connection). A statement without values runs over the
-//! text protocol, so a script of several queries runs whole: its first
-//! result is returned and any query's failure fails it.
-//!
-//! Values a prepared statement fetches keep their types: integers, floats
-//! and doubles as numbers, dates and times as the text the server writes
-//! them in (`2024-01-02 03:04:05.678`, at the column's fractional digits),
-//! everything else (strings, decimals, JSON, geometries) as bytes. Over the
-//! text protocol the server sends every value as its text, and so they come.
+//! A statement comes with its values written in as literals (see
+//! [`super::placeholders`]), as PHP's `pdo_mysql` sends it with emulated
+//! prepares, and runs over the text protocol, so a script of several
+//! queries runs whole: its first result is returned and any query's failure
+//! fails it. The server sends every value as its text, and so it comes.
 
-use mysql_async::consts::ColumnType;
 use mysql_async::prelude::Queryable;
-use mysql_async::{BinaryProtocol, Column, Conn as Connection, OptsBuilder, Params, QueryResult, TextProtocol};
+use mysql_async::{Conn as Connection, OptsBuilder, QueryResult, TextProtocol};
 
 use super::{Config, Rows, connect_error, error};
 use crate::error::{Error, Result};
@@ -23,8 +16,8 @@ use crate::value::{Str, Value};
 /// `SERVER_STATUS_IN_TRANS`.
 const SERVER_STATUS_IN_TRANS: u16 = 0x0001;
 
-/// How many prepared statements a connection keeps.
-const STATEMENT_CACHE: usize = 128;
+/// `SERVER_STATUS_NO_BACKSLASH_ESCAPES`.
+const SERVER_STATUS_NO_BACKSLASH_ESCAPES: u16 = 0x0200;
 
 /// One connection.
 pub(crate) struct Conn {
@@ -46,7 +39,6 @@ impl Conn {
             .pass(config.password.clone())
             .db_name(config.database.clone().filter(|d| !d.is_empty()))
             .prefer_socket(false)
-            .stmt_cache_size(STATEMENT_CACHE)
             .max_allowed_packet(Some(1 << 30))
             .wait_timeout(Some(28800));
         let conn = match utopia_async::timeout(config.timeout, Connection::new(opts)).await {
@@ -54,7 +46,9 @@ impl Conn {
             Ok(Err(e)) => return Err(connection_error(&e)),
             Err(_) => return Err(connect_error("HY000", 2002, "Connection timed out")),
         };
-        Ok(Conn { conn: Some(conn), status: 0, last_insert_id: 0 })
+        // The status the handshake reported: `NO_BACKSLASH_ESCAPES` before any statement runs.
+        let status = conn.last_ok_packet().map_or(0, |ok| ok.status_flags().bits());
+        Ok(Conn { conn: Some(conn), status, last_insert_id: 0 })
     }
 
     /// Whether the server reported an open transaction with its last result.
@@ -62,25 +56,23 @@ impl Conn {
         self.status & SERVER_STATUS_IN_TRANS != 0
     }
 
+    /// Whether a backslash is plain text in a quoted literal: the server
+    /// reported `NO_BACKSLASH_ESCAPES` with its last result.
+    pub(crate) fn no_backslash_escapes(&self) -> bool {
+        self.status & SERVER_STATUS_NO_BACKSLASH_ESCAPES != 0
+    }
+
     /// The id the last statement's insert generated (0 for none).
     pub(crate) fn last_insert_id(&self) -> u64 {
         self.last_insert_id
     }
 
-    /// One statement: prepared with its values, or run as text without.
-    pub(crate) async fn query(&mut self, sql: &str, values: Vec<Value>) -> Result<Rows> {
+    /// One statement, its values written in, as text.
+    pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
         let Some(conn) = self.conn.as_mut() else { return Err(gone()) };
-        let outcome = if values.is_empty() {
-            match conn.query_iter(sql).await {
-                Ok(result) => read::<TextProtocol>(result).await,
-                Err(e) => Err(error_of(e)),
-            }
-        } else {
-            let params = Params::Positional(values.into_iter().map(bind).collect());
-            match conn.exec_iter(sql, params).await {
-                Ok(result) => read::<BinaryProtocol>(result).await,
-                Err(e) => Err(error_of(e)),
-            }
+        let outcome = match conn.query_iter(sql).await {
+            Ok(result) => read(result).await,
+            Err(e) => Err(error_of(e)),
         };
         self.settle();
         let rows = outcome?;
@@ -90,7 +82,7 @@ impl Conn {
 
     /// Statements without values, as text: the first one's changed rows.
     pub(crate) async fn batch(&mut self, sql: &str) -> Result<u64> {
-        self.query(sql, Vec::new()).await.map(|rows| rows.affected)
+        self.query(sql.as_bytes()).await.map(|rows| rows.affected)
     }
 
     /// Keeps the server status of the last result and forgets a connection
@@ -115,7 +107,7 @@ impl Conn {
 
 /// Reads every result of a statement: the first one's rows; the failure of
 /// any query fails it.
-async fn read<P: mysql_async::prelude::Protocol>(mut result: QueryResult<'_, '_, P>) -> Result<Rows> {
+async fn read(mut result: QueryResult<'_, '_, TextProtocol>) -> Result<Rows> {
     let mut first: Option<Rows> = None;
     loop {
         let affected = result.affected_rows();
@@ -126,13 +118,7 @@ async fn read<P: mysql_async::prelude::Protocol>(mut result: QueryResult<'_, '_,
             match result.next().await {
                 Ok(Some(row)) => {
                     if first.is_none() {
-                        rows.push(
-                            row.unwrap_raw()
-                                .into_iter()
-                                .zip(columns.iter())
-                                .map(|(v, c)| fetch(v.unwrap_or(mysql_async::Value::NULL), c))
-                                .collect(),
-                        );
+                        rows.push(row.unwrap_raw().into_iter().map(fetch).collect());
                     }
                 }
                 Ok(None) => break,
@@ -146,6 +132,7 @@ async fn read<P: mysql_async::prelude::Protocol>(mut result: QueryResult<'_, '_,
                 affected: if has_rows { rows.len() as u64 } else { affected },
                 last_insert_id: if has_rows { 0 } else { insert_id },
                 rows,
+                native: false,
             });
         }
         if result.columns().is_none() {
@@ -186,80 +173,11 @@ fn connection_error(e: &mysql_async::Error) -> Error {
     }
 }
 
-/// A value as the driver binds it.
-fn bind(value: Value) -> mysql_async::Value {
+/// A fetched value: its text, or `NULL`.
+fn fetch(value: Option<mysql_async::Value>) -> Value {
     match value {
-        Value::Null => mysql_async::Value::NULL,
-        Value::Bool(b) => mysql_async::Value::Int(i64::from(b)),
-        Value::Int(i) => mysql_async::Value::Int(i),
-        Value::Float(f) => mysql_async::Value::Double(f),
-        Value::Str(s) => mysql_async::Value::Bytes(s.as_bytes().to_vec()),
-        other => mysql_async::Value::Bytes(crate::value::to_text(&other).into_bytes()),
-    }
-}
-
-/// A fetched value: numbers as numbers (a `FLOAT` as the double its
-/// shortest decimal reads as, as the server prints it; a float of fixed
-/// fractional digits as the server prints it), dates and times as the
-/// server prints them, anything else as bytes.
-fn fetch(value: mysql_async::Value, column: &Column) -> Value {
-    match value {
-        mysql_async::Value::NULL => Value::Null,
-        mysql_async::Value::Bytes(b) => Value::Str(Str::from(b)),
-        mysql_async::Value::Int(i) => Value::Int(i),
-        mysql_async::Value::UInt(u) => {
-            i64::try_from(u).map_or_else(|_| Value::Str(Str::from(u.to_string())), Value::Int)
-        }
-        mysql_async::Value::Float(f) => at_decimals(f.to_string().parse().unwrap_or(f64::from(f)), column),
-        mysql_async::Value::Double(d) => at_decimals(d, column),
-        mysql_async::Value::Date(year, month, day, hour, minute, second, micros) => {
-            let date = format!("{year:04}-{month:02}-{day:02}");
-            if matches!(column.column_type(), ColumnType::MYSQL_TYPE_DATE | ColumnType::MYSQL_TYPE_NEWDATE) {
-                return Value::Str(Str::from(date));
-            }
-            let time = format!("{date} {hour:02}:{minute:02}:{second:02}{}", fraction(micros, column.decimals()));
-            Value::Str(Str::from(time))
-        }
-        mysql_async::Value::Time(negative, days, hours, minutes, seconds, micros) => {
-            let hours = u64::from(days) * 24 + u64::from(hours);
-            let sign = if negative { "-" } else { "" };
-            let time = format!("{sign}{hours:02}:{minutes:02}:{seconds:02}{}", fraction(micros, column.decimals()));
-            Value::Str(Str::from(time))
-        }
-    }
-}
-
-/// `NOT_FIXED_DEC`: a column whose floats print their shortest digits.
-const NOT_FIXED_DEC: u8 = 31;
-
-/// A float: as a number, or, when its column prints a fixed number of
-/// fractional digits (`VAR_POP()` 4, a `DOUBLE(10,2)` 2), as the server
-/// writes it at those digits.
-fn at_decimals(value: f64, column: &Column) -> Value {
-    let decimals = column.decimals();
-    if decimals >= NOT_FIXED_DEC || !value.is_finite() {
-        return Value::Float(value);
-    }
-    Value::Str(Str::from(format!("{value:.0$}", usize::from(decimals))))
-}
-
-/// The fractional seconds a column of `decimals` digits prints.
-fn fraction(micros: u32, decimals: u8) -> String {
-    if decimals == 0 || decimals > 6 {
-        return String::new();
-    }
-    let digits = format!("{micros:06}");
-    format!(".{}", &digits[..usize::from(decimals)])
-}
-
-#[cfg(test)]
-mod tests {
-    use super::fraction;
-
-    #[test]
-    fn fractions_print_the_columns_digits() {
-        assert_eq!(fraction(678_000, 3), ".678");
-        assert_eq!(fraction(5, 6), ".000005");
-        assert_eq!(fraction(5, 0), "");
+        Some(mysql_async::Value::Bytes(b)) => Value::Str(Str::from(b)),
+        Some(mysql_async::Value::NULL) | None => Value::Null,
+        Some(other) => Value::Str(Str::from(other.as_sql(true))),
     }
 }

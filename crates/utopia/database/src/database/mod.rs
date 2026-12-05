@@ -377,7 +377,8 @@ impl Database {
     }
 
     /// Whether `other` is a handle of this same database.
-    pub fn same(&self, other: &Database) -> bool {
+    #[cfg(test)]
+    pub(crate) fn same(&self, other: &Database) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 
@@ -589,7 +590,7 @@ impl Database {
     }
 
     /// `$cacheWriterTimeout`.
-    pub fn cache_writer_timeout(&self) -> i64 {
+    pub(crate) fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
 

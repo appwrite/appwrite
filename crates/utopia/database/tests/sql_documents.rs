@@ -1016,7 +1016,7 @@ mod locked_document_read {
             (
                 Engine::Postgres,
                 "bdocs_locked_p",
-                "SELECT * FROM \"bdocs_locked_p\".\"ns_books\" AS \"table_main\" WHERE \"_uid\" = :_uid",
+                "SELECT * FROM \"bdocs_locked_p\".\"ns_books\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid",
             ),
         ] {
             let Some(fx) = books(engine, db, false, Value::Null).await else { continue };
@@ -1059,13 +1059,13 @@ mod locked_document_read {
                 Engine::Postgres,
                 "books",
                 Value::Int(3),
-                "SELECT * FROM \"bdocs_locked_ps\".\"ns_books\" AS \"table_main\" WHERE \"_uid\" = :_uid AND \"table_main\"._tenant IN (:_tenant)",
+                "SELECT * FROM \"bdocs_locked_ps\".\"ns_books\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND \"table_main\"._tenant IN (:_tenant)",
             ),
             (
                 Engine::Postgres,
                 "_metadata",
                 Value::Int(3),
-                "SELECT * FROM \"bdocs_locked_ps\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)",
+                "SELECT * FROM \"bdocs_locked_ps\".\"ns__metadata\" AS \"table_main\" WHERE \"_uid\" COLLATE utf8_ci_ai = :_uid AND (\"table_main\"._tenant IN (:_tenant) OR \"table_main\"._tenant IS NULL)",
             ),
         ];
         for (engine, name, tenant, select) in cases {

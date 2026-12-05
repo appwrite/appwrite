@@ -7,15 +7,14 @@ use utopia_auth::hashes::{Argon2, Sha};
 use utopia_database::Permission;
 use utopia_database::Role;
 use utopia_database::database::Callback;
-use utopia_database::validator::query::cursor::Cursor as CursorValidator;
-use utopia_database::value::{from_plain, list, to_text};
+use utopia_database::datetime::Timestamp;
+use utopia_database::value::{from_plain, list};
 use utopia_database::{Database, Document, Kind, Query, Value};
 use utopia_emails::Address;
-use utopia_query::Method;
 
+pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
 use appwrite_core::database::documents::{self, Attributes, Target, User, text};
 use appwrite_core::database::filters;
-use appwrite_core::datetime;
 use appwrite_core::platform::Context;
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
@@ -60,73 +59,40 @@ pub fn id_or_unique(id: String) -> String {
     if id == "unique()" { appwrite_core::database::unique_id() } else { id }
 }
 
+/// The `subQueryAuthenticators` filter.
+pub const AUTHENTICATORS: &str = "subQueryAuthenticators";
 /// The `subQueryTargets` filter: the user model's `targets`.
 pub const TARGETS: &str = "subQueryTargets";
 /// The `subQuerySessions` filter.
 pub const SESSIONS: &str = "subQuerySessions";
-/// The `subQueryAuthenticators` filter.
-pub const AUTHENTICATORS: &str = "subQueryAuthenticators";
 
 /// The user sub-query filters (`APP_USERS_SUBQUERIES`) other than `keep`.
 pub(crate) fn skipped(keep: &[&str]) -> Vec<String> {
     filters::USERS_SUBQUERIES.iter().filter(|f| !keep.contains(f)).map(|f| (*f).to_owned()).collect()
 }
 
-/// `getDocument('users', $userId)` running only the sub-queries in `keep`,
-/// or `user_not_found`. Each sub-query is a find; PHP's user list skips
-/// those it does not answer with the same `skipFilters`. An action reads
-/// what it uses: one that changes the user purges it anyway, so the whole
-/// document would be read and cached for nothing. (The document read is
-/// cached apart from the whole one: its filters are part of the cache key.)
-pub async fn user_or_404(ctx: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+/// `getDocument('users', $userId)`, or `user_not_found`: the whole document,
+/// sub-queries included, as PHP reads it, so a miss fills PHP's cache entry.
+pub async fn user_or_404(context: &mut Context, id: &str) -> Result<User> {
+    let db = context.db()?;
+    let user = documents::load_user(&db, id).await?;
+    user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
+}
+
+/// The user an action changes, running only the sub-queries in `keep`, or
+/// `user_not_found`. A hit serves PHP's whole entry; a miss reads less and
+/// fills nothing, and the change purges the entry anyway.
+pub async fn user_for_change(context: &mut Context, id: &str, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(keep);
     let user = db.skip_filters(Some(skipped.as_slice()), documents::load_user(&db, id)).await?;
     user.ok_or_else(|| Error::new(ErrorType::UserNotFound))
 }
 
-/// The first cursor query's document id, checked by the `Cursor` validator.
-pub fn cursor_id(queries: &[Query]) -> Result<Option<String>> {
-    let Some(cursor) = queries.iter().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore)) else {
-        return Ok(None);
-    };
-    let validator = CursorValidator::default();
-    if !validator.check(cursor) {
-        return Err(Error::with_message(ErrorType::GeneralQueryInvalid, validator.description()));
-    }
-    Ok(Some(cursor.value().map(|v| to_text(&utopia_database::value::from_query(v))).unwrap_or_default()))
-}
-
-/// `$cursor->setValue($cursorDocument)` on the first cursor query.
-pub fn set_cursor(queries: &mut [Query], document: Document) {
-    if let Some(cursor) = queries.iter_mut().find(|q| matches!(q.method(), Method::CursorAfter | Method::CursorBefore))
-    {
-        cursor.set_value(utopia_database::value::to_query(&Value::from(document)));
-    }
-}
-
-/// Resolves the cursor of a list to the document it names in
-/// `collection`, or fails with `general_cursor_not_found` naming the
-/// cursor as a `label`.
-pub async fn resolve_cursor(db: &Database, collection: &str, queries: &mut [Query], label: &str) -> Result<()> {
-    let Some(id) = cursor_id(queries)? else {
-        return Ok(());
-    };
-    let document = db.get_document(collection, &id, Vec::new(), false).await?;
-    if document.is_empty() {
-        return Err(Error::with_message(
-            ErrorType::GeneralCursorNotFound,
-            format!("{label} '{id}' for the 'cursor' value not found."),
-        ));
-    }
-    set_cursor(queries, document);
-    Ok(())
-}
-
 /// JSON of the `user` model as the latest format renders it (an event
 /// payload, which PHP takes before the response's format filters).
-pub fn user_payload(ctx: &Context, user: &User) -> Bytes {
-    Bytes::from(appwrite_core::response::current(&UserModel { user, render: ctx.render() }))
+pub fn user_payload(context: &Context, user: &User) -> Bytes {
+    Bytes::from(appwrite_core::response::current(&UserModel { user, render: context.render() }))
 }
 
 /// `updateDocument('users', $id, $updates)`: the user as stored, decoded
@@ -134,8 +100,8 @@ pub fn user_payload(ctx: &Context, user: &User) -> Bytes {
 /// action reads from it). The update runs none ([`user_or_404`]): it would
 /// run them on its locked read of the user too. The kept ones run once on
 /// its result, as its decode would.
-pub async fn update_user(ctx: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn update_user(context: &mut Context, id: &str, updates: Document, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(&[]);
     let mut updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", id, updates)).await?;
     if updated.is_empty() {
@@ -152,8 +118,8 @@ pub async fn update_user(ctx: &mut Context, id: &str, updates: Document, keep: &
 /// user's recovery tokens are deleted and the update made in one
 /// transaction, so no recovery lands between the two
 /// (`User::deleteRecoveryTokens`).
-pub async fn update_password(ctx: &mut Context, user: &User, updates: Document, keep: &[&str]) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn update_password(context: &mut Context, user: &User, updates: Document, keep: &[&str]) -> Result<User> {
+    let db = context.db()?;
     let skipped = skipped(&[]);
     let id = user.id.clone();
     let sequence = user.sequence.to_string();
@@ -243,27 +209,27 @@ impl Metadata {
 }
 
 /// Email policy gates (`disposable`, `canonical`, `free`, `corporate`).
-pub fn check_email_policy(ctx: &Context, meta: &Metadata) -> Result<()> {
-    let project = &ctx.project;
-    if ctx.plan_allows("supportsDisposableEmailValidation")
+pub fn check_email_policy(context: &Context, meta: &Metadata) -> Result<()> {
+    let project = &context.project;
+    if context.plan_allows("supportsDisposableEmailValidation")
         && project.auth_bool("disposableEmails", false)
         && meta.is_disposable == Some(true)
     {
         return Err(Error::new(ErrorType::UserEmailDisposable));
     }
-    if ctx.plan_allows("supportsCanonicalEmailValidation")
+    if context.plan_allows("supportsCanonicalEmailValidation")
         && project.auth_bool("canonicalEmails", false)
         && !meta.is_canonical.unwrap_or(true)
     {
         return Err(Error::new(ErrorType::UserEmailNotCanonical));
     }
-    if ctx.plan_allows("supportsFreeEmailValidation")
+    if context.plan_allows("supportsFreeEmailValidation")
         && project.auth_bool("freeEmails", false)
         && meta.is_free == Some(true)
     {
         return Err(Error::new(ErrorType::UserEmailFree));
     }
-    if ctx.plan_allows("supportsCorporateEmailValidation")
+    if context.plan_allows("supportsCorporateEmailValidation")
         && project.auth_bool("corporateEmails", false)
         && !meta.is_corporate.unwrap_or(true)
     {
@@ -285,10 +251,10 @@ pub fn owner_permissions(user_id: &str) -> Value {
 pub fn new_target(user: &User, provider_type: &str, identifier: &str) -> Document {
     let mut target = Document::default();
     target.put("$permissions", owner_permissions(&user.id));
-    target.put("userId", Value::from(user.id.as_str()));
+    target.put("userId", user.id.as_str().into());
     target.put("userInternalId", documents::internal_id(user.sequence));
-    target.put("providerType", Value::from(provider_type));
-    target.put("identifier", Value::from(identifier));
+    target.put("providerType", provider_type.into());
+    target.put("identifier", identifier.into());
     target
 }
 
@@ -335,10 +301,10 @@ pub struct NewUser {
 }
 
 /// `Users\Base::createUser`.
-pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
-    let db = ctx.db()?;
+pub async fn create_user(context: &mut Context, input: NewUser) -> Result<User> {
+    let db = context.db()?;
     let name = input.name.unwrap_or_default();
-    let history_limit = ctx.project.auth_int("passwordHistory", 0);
+    let history_limit = context.project.auth_int("passwordHistory", 0);
     let email = input.email.filter(|e| !e.is_empty()).map(|e| e.to_lowercase());
 
     if let Some(email) = &email
@@ -349,7 +315,7 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
 
     let user_id = id_or_unique(input.user_id);
 
-    if ctx.project.auth_bool("personalDataCheck", false)
+    if context.project.auth_bool("personalDataCheck", false)
         && !appwrite_core::validators::personal_data_ok(
             input.password.as_deref(),
             &user_id,
@@ -359,7 +325,7 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
             true,
             // Hashed imports cannot be checked against the deny list.
             &if input.hash.name() == "plaintext" {
-                ctx.project.auth_strings("personalDataDenyList")
+                context.project.auth_strings("personalDataDenyList")
             } else {
                 Vec::new()
             },
@@ -369,20 +335,20 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
     }
 
     let meta = Metadata::of(email.as_deref());
-    check_email_policy(ctx, &meta)?;
+    check_email_policy(context, &meta)?;
 
     let plaintext = input.hash.name() == "plaintext";
     let password = input.password.filter(|p| !p.is_empty());
     let (hashed, hash) = match &password {
         Some(p) if plaintext => {
-            ctx.state.hooks.password_validator(ctx, p, None).await?;
+            context.state.hooks.password_validator(context, p, None).await?;
             (Some(hash_password(p.clone()).await?), proof())
         }
         Some(p) => (Some(p.clone()), input.hash),
         None => (None, proof()),
     };
 
-    let now = datetime::value(&datetime::now());
+    let now = Value::from(Timestamp::now());
     let history: Vec<String> = match (&hashed, history_limit) {
         (Some(h), limit) if limit != 0 => vec![h.clone()],
         _ => Vec::new(),
@@ -410,16 +376,16 @@ pub async fn create_user(ctx: &mut Context, input: NewUser) -> Result<User> {
     user.put("password", text(hashed.as_deref()));
     user.put("passwordHistory", documents::strings(&history));
     user.put("passwordUpdate", if hashed.is_some() { now.clone() } else { Value::Null });
-    user.put("hash", Value::from(hash.name()));
+    user.put("hash", hash.name().into());
     user.put("hashOptions", hash_options(hash.as_ref()));
     user.put("registration", now);
     user.put("reset", Value::Bool(false));
-    user.put("name", Value::from(name.as_str()));
+    user.put("name", name.as_str().into());
     user.put("prefs", Value::Object(Default::default()));
     user.put("sessions", Value::Null);
     user.put("tokens", Value::Null);
     user.put("memberships", Value::Null);
-    user.put("search", Value::from(search.as_str()));
+    user.put("search", search.as_str().into());
     meta.apply(&mut user);
     user.put("passwordPwned", input.password_pwned.map(Value::Bool).unwrap_or(Value::Null));
 

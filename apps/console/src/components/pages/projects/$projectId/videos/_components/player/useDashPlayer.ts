@@ -195,19 +195,39 @@ function variantTracks(player: shaka.Player): shaka.extern.Track[] {
   return player.getVariantTracks().filter((t) => t.type === 'variant')
 }
 
+/**
+ * The rung of the quality ladder a variant plays.
+ *
+ * Shaka pairs every video rendition with every audio rendition of every audio
+ * track, so two renditions with two audio tracks are eight variants on a
+ * ladder of two. Quality is the video rendition. An audio-only stream has no
+ * video, and its ladder is the audio renditions.
+ */
+function rungOf(track: shaka.extern.Track): number | null {
+  return track.videoId ?? track.audioId
+}
+
+/** One level per rung, at the rung's own bitrate whatever audio it is paired with. */
 function buildLevels(tracks: shaka.extern.Track[]): StreamVariantInfo[] {
-  const sorted = [...tracks].sort((a, b) => b.bandwidth - a.bandwidth)
-  return sorted.map((track, index) => ({
+  const rungs = new Map<number, shaka.extern.Track>()
+  for (const track of tracks) {
+    const rung = rungOf(track)
+    if (rung != null && !rungs.has(rung)) rungs.set(rung, track)
+  }
+  const bitrate = (track: shaka.extern.Track) =>
+    track.videoBandwidth ?? track.bandwidth
+  const sorted = [...rungs].sort(([, a], [, b]) => bitrate(b) - bitrate(a))
+  return sorted.map(([rung, track], index) => ({
     index,
-    trackId: track.id,
+    trackId: rung,
     width: track.width ?? 0,
     height: track.height ?? 0,
-    bitrate: track.bandwidth,
-    averageBitrate: track.bandwidth,
+    bitrate: bitrate(track),
+    averageBitrate: bitrate(track),
     frameRate: track.frameRate ?? 0,
     videoCodec: track.videoCodec ?? undefined,
     audioCodec: track.audioCodec ?? undefined,
-    name: track.label ?? track.language ?? `Variant ${index}`,
+    name: track.videoLabel ?? `Variant ${index}`,
     url: '',
   }))
 }
@@ -217,7 +237,22 @@ function levelIndexForTrack(
   track: shaka.extern.Track | undefined,
 ): number {
   if (!track) return -1
-  return levels.findIndex((l) => l.trackId === track.id)
+  return levels.findIndex((l) => l.trackId === rungOf(track))
+}
+
+/**
+ * Shaka's audio tracks carry no id. Their place in the list does not change
+ * while a manifest is loaded, so it is the id `setAudioTrack` is given back.
+ */
+function buildAudioTracks(
+  tracks: shaka.extern.AudioTrack[],
+): StreamTrackInfo[] {
+  return tracks.map((track, id) => ({
+    id,
+    name: track.label || track.originalLanguage || `Track ${id}`,
+    lang: track.originalLanguage ?? undefined,
+    default: track.primary,
+  }))
 }
 
 export type DashPlayerSource = { url: string; type: 'dash' }
@@ -253,12 +288,15 @@ export function useDashPlayer(
     const levels = buildLevels(variantTracks(player))
     levelsRef.current = levels
 
+    const audioTracks = player.getAudioTracks()
     const textTracks = player.getTextTracks()
     const activeText = textTracks.find((t) => t.active)
 
     setState((prev) => ({
       ...prev,
       levels,
+      audioTracks: buildAudioTracks(audioTracks),
+      currentAudioTrack: audioTracks.findIndex((t) => t.active),
       subtitleTracks: textTracks.map((t) => ({
         id: t.id,
         name: t.label || t.language || `Track ${t.id}`,
@@ -414,6 +452,11 @@ export function useDashPlayer(
         syncTracks(created)
       })
 
+      // A switch the viewer asked for, such as another audio track.
+      created.addEventListener('variantchanged', () => {
+        syncTracks(created)
+      })
+
       const manifestUrl = applyVideoStreamAccess(src, access)
       pushEvent({ kind: 'info', name: 'LOAD_SOURCE', detail: manifestUrl })
 
@@ -542,7 +585,12 @@ export function useDashPlayer(
       }
       const variant = levelsRef.current.find((l) => l.index === level)
       if (!variant) return
-      const track = variantTracks(player).find((t) => t.id === variant.trackId)
+      // The rung with the audio that is playing, so the audio track stays. An
+      // audio-only rung is a single variant.
+      const tracks = variantTracks(player)
+      const playing = tracks.find((t) => t.active)
+      const rung = tracks.filter((t) => rungOf(t) === variant.trackId)
+      const track = rung.find((t) => t.audioId === playing?.audioId) ?? rung[0]
       if (!track) return
       player.configure({ abr: { enabled: false } })
       player.selectVariantTrack(track, true)
@@ -570,8 +618,11 @@ export function useDashPlayer(
     setState((prev) => ({ ...prev, currentSubtitleTrack: id }))
   }, [])
 
-  const setAudioTrack = useCallback((_id: number) => {
-    // Variant tracks bundle audio; separate audio selection is not exposed yet.
+  const setAudioTrack = useCallback((id: number) => {
+    const player = playerRef.current
+    const track = player?.getAudioTracks()[id]
+    if (!player || !track) return
+    player.selectAudioTrack(track)
   }, [])
 
   const clearEvents = useCallback(() => {

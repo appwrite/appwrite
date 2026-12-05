@@ -118,6 +118,10 @@ import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
 import {
+  NewProjectCard,
+  NEW_PROJECT_CARD_MAX_PROJECTS,
+} from './_components/NewProjectCard'
+import {
   ProjectListCardFooter,
   ProjectListCardMain} from './_components/ProjectListCardContent'
 import { ProjectListCardRequestsChart } from './_components/ProjectListRequestsChart'
@@ -2028,6 +2032,41 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     zeroAccount,
   ])
 
+  // Organizations with only a few projects get a project-sized card at the
+  // end of the grid: create another project, or upgrade at the plan's limit.
+  const projectsPlanLimit = Number(
+    organizationPlan?.addons?.projects?.limit ??
+      organizationPlan?.addons?.projects?.planIncluded,
+  )
+  const showNewProjectCard =
+    !!orgId &&
+    !projectsSearchActive &&
+    !showProjectsLoading &&
+    !showsFirstRunProjectsEmptyState &&
+    !showProjectsLockedAlert &&
+    canManageProjects &&
+    !zeroAccount &&
+    totalProjectsCount > 0 &&
+    totalProjectsCount < NEW_PROJECT_CARD_MAX_PROJECTS
+  // Rows share the tallest height, so a card wrapping to its own row still
+  // matches the project cards.
+  const newProjectCardGridClassName = cn(
+    RESOURCE_CARD_GRID_CLASSNAME,
+    'auto-rows-fr',
+  )
+  const newProjectCard =
+    showNewProjectCard && orgId ? (
+      <NewProjectCard
+        orgId={orgId}
+        limit={Number.isNaN(projectsPlanLimit) ? null : projectsPlanLimit}
+        used={totalProjectsCount}
+        onCreate={() => setCreateProjectDialogOpen(true)}
+      />
+    ) : null
+  // All projects pinned: the card ends the pinned grid instead.
+  const newProjectCardInPinned =
+    !!newProjectCard && displayedProjectsByTeam.length === 0
+
   const showProjectUsageCharts =
     features.usageStats ||
     (isSelfHosted && !isUsageStatsCapabilityResolved())
@@ -3078,7 +3117,13 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       }
                                     />
                                   ) : (
-                                  <div className={RESOURCE_CARD_GRID_CLASSNAME}>
+                                  <div
+                                    className={
+                                      newProjectCardInPinned
+                                        ? newProjectCardGridClassName
+                                        : RESOURCE_CARD_GRID_CLASSNAME
+                                    }
+                                  >
                                     {pinnedProjects.map((project, index) => {
                                       const isDragActive =
                                         canReorderPinned &&
@@ -3293,6 +3338,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                         </ProjectContextMenu>
                                       )
                                     })}
+                                    {newProjectCardInPinned && newProjectCard}
                                   </div>
                                   )}
                                 </div>
@@ -3340,7 +3386,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                       />
                                     ) : (
                                     <div
-                                      className={RESOURCE_CARD_GRID_CLASSNAME}
+                                      className={
+                                        newProjectCard
+                                          ? newProjectCardGridClassName
+                                          : RESOURCE_CARD_GRID_CLASSNAME
+                                      }
                                     >
                                       {projects.map((project) => {
                                         const canPin =
@@ -3462,6 +3512,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                           </ProjectContextMenu>
                                         )
                                       })}
+                                      {newProjectCard}
                                     </div>
                                     )}
                                   </div>

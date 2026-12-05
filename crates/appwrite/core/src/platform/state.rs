@@ -19,6 +19,8 @@ use crate::database::{Connections, Databases};
 use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
+use crate::telemetry::HttpInstruments;
+use utopia_telemetry::{NoTelemetry, Telemetry};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -47,6 +49,11 @@ pub struct State {
     /// Shadow mode (`_APP_RUST_SHADOW=enabled`): reads only, nothing
     /// written, published or scheduled ([`crate::shadow`]).
     pub shadow: Option<Arc<Shadow>>,
+    /// Where the pools, cache and requests record metrics.
+    pub telemetry: Arc<dyn Telemetry>,
+    pub http: HttpInstruments,
+    /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
+    pub profiler: Option<crate::profiling::Profiler>,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -73,6 +80,7 @@ impl State {
     /// Connects to Redis and the databases and loads static data.
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
+        let telemetry = crate::telemetry::from_config(&config);
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -91,7 +99,9 @@ impl State {
             let connections = match by_server.get(&server) {
                 Some(c) => c.clone(),
                 None => {
-                    let c = connect(dsn, engine, config.db_pool_size).await?;
+                    // The first database is the console's.
+                    let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
+                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -115,7 +125,19 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        Self::with_backends(config, hooks, Shadow::from_env(), backends).await
+        let mut state =
+            Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        Ok(state)
+    }
+
+    /// Records the cache's and requests' metrics with `telemetry`; pools take theirs in
+    /// [`State::new`].
+    pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
+        self.cache.set_telemetry(telemetry.clone());
+        self.http = HttpInstruments::new(&*telemetry);
+        self.telemetry = telemetry;
+        self
     }
 
     /// The state over connected backends: shadow mode (when `shadow` is
@@ -129,7 +151,7 @@ impl State {
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
         if shadow.is_some() {
-            tracing::warn!("shadow mode: serving GET and HEAD only, with every write refused");
+            tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
         let cache = match &shadow {
             Some(shadow) => Arc::new(ReadOnlyCache::new(cache, shadow.clone())),
@@ -159,6 +181,10 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let engines = connection_engines(&pools).await;
+        let hostnames =
+            if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
+
         Ok(Self {
             databases: Databases::new(
                 pools,
@@ -168,6 +194,8 @@ impl State {
                 config.shared_tables.clone(),
                 config.statement_timeout,
             )
+            .with_hostnames(hostnames)
+            .with_engines(engines)
             .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -183,12 +211,25 @@ impl State {
             certified: std::sync::Mutex::default(),
             shadow,
             config,
+            telemetry: Arc::new(NoTelemetry),
+            http: HttpInstruments::new(&NoTelemetry),
+            profiler: None,
         })
     }
 
     /// `PUBLISH <channel> <message>` on the pub/sub connection; nothing
-    /// with a `none://` one (PHP's `PubSub\Adapter\None`).
+    /// with a `none://` one (PHP's `PubSub\Adapter\None`), and nothing but
+    /// a counted refusal in shadow mode.
     pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        if self.is_shadow()
+            && let Some(run) = crate::shadow::dry_run()
+        {
+            run.published(channel, message);
+            return Ok(());
+        }
+        if self.refuse_in_shadow(Blocked::Publish, channel) {
+            return Ok(());
+        }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
     }
@@ -332,16 +373,23 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
     config.user(&dsn.user).password(&dsn.password).database(&dsn.database)
 }
 
-/// A pool of `size` connections to `dsn` (opened as they are needed), as
-/// `app/init/registers.php` builds a `database` pool: the engine's adapter over
-/// [`driver_config`], on the DSN's database. Waits up to 30 seconds for the server,
-/// then answers ahead what every connection answers alike ([`Pool::warm`]).
-async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Connections, BootError> {
+/// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
+/// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
+/// database. Waits up to 30 seconds for the server, answers ahead what every
+/// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
+/// ([`fill`]) before the server listens.
+async fn connect(
+    dsn: &DatabaseDsn,
+    name: &str,
+    engine: Engine,
+    size: usize,
+    telemetry: &dyn Telemetry,
+) -> Result<Connections, BootError> {
     let config = driver_config(dsn, engine);
     let database = dsn.database.clone();
-    let pool = utopia_pools::Pool::new(
+    let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
-        &format!("database_{}", dsn.name),
+        name,
         size.max(1),
         move || {
             let (config, database) = (config.clone(), database.clone());
@@ -352,6 +400,7 @@ async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Conne
             }
         },
         10.0,
+        telemetry,
     )?;
     let mut attempt = 0;
     loop {
@@ -365,7 +414,65 @@ async fn connect(dsn: &DatabaseDsn, engine: Engine, size: usize) -> Result<Conne
             Err(e) => return Err(e.into()),
         }
     }
+    let opened = fill(&pool).await;
+    tracing::info!(database = dsn.name, opened, size = pool.size(), "database pool opened");
     Ok(Connections { pool })
+}
+
+/// Opens every connection `pool` may hold, all at once, and leaves them
+/// idle; returns how many are idle. Opening a connection takes a few round
+/// trips (TCP, TLS, the handshake), and across regions each is tens of
+/// milliseconds: without this, the first requests on a new process pay them.
+/// A connection that fails to open is left for the first request that needs
+/// it, as before.
+async fn fill<T, A>(pool: &utopia_pools::Pool<T, A>) -> usize
+where
+    T: utopia_pools::Resource,
+    A: utopia_pools::Adapter<T>,
+{
+    let taken = futures_util::future::join_all((0..pool.size()).map(|_| pool.pop())).await;
+    let mut opened = 0;
+    for connection in taken {
+        match connection {
+            Ok(connection) => {
+                pool.reclaim(&connection);
+                opened += 1;
+            }
+            Err(e) => tracing::warn!(error = %e, pool = pool.name(), "could not open a pooled connection"),
+        }
+    }
+    opened
+}
+
+/// The host of each pool's DSN, by pool: `console` for the first database,
+/// `database_<name>` for each.
+fn connection_hostnames(databases: &[crate::config::DatabaseDsn]) -> HashMap<String, String> {
+    let mut hostnames = HashMap::new();
+    if let Some(console) = databases.first() {
+        hostnames.insert("console".to_owned(), console.host.clone());
+    }
+    for dsn in databases {
+        hostnames.insert(format!("database_{}", dsn.name), dsn.host.clone());
+    }
+    hostnames
+}
+
+/// The engine of each pool, as a connection of it says: the adapter the pool was opened with,
+/// not a second reading of its DSN. A pool that gives no connection, or one that is not SQL,
+/// has none.
+async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<String, Engine> {
+    let mut engines = HashMap::new();
+    for (name, connections) in pools {
+        let Ok(connection) = connections.pool.pop().await else { continue };
+        if let Some(sql) = connection.resource().0.as_any().downcast_ref::<Sql>() {
+            engines.insert(name.clone(), sql.engine());
+        }
+        connections.pool.reclaim(&connection);
+    }
+    let mut named: Vec<String> = engines.iter().map(|(pool, engine)| format!("{pool}={engine:?}")).collect();
+    named.sort();
+    tracing::info!(engines = %named.join(","), unread = pools.len() - engines.len(), "database pool engines");
+    engines
 }
 
 #[cfg(test)]
@@ -382,6 +489,19 @@ mod tests {
             password: "password".to_owned(),
             database: "appwrite".to_owned(),
         }
+    }
+
+    #[test]
+    fn each_pool_reports_the_host_of_its_dsn() {
+        let mut console = dsn("mysql", 3306);
+        console.name = "db_console".to_owned();
+        console.host = "proxysql-console".to_owned();
+        let hostnames = connection_hostnames(&[console, dsn("mysql", 3306)]);
+        assert_eq!(hostnames["console"], "proxysql-console");
+        assert_eq!(hostnames["database_db_console"], "proxysql-console");
+        assert_eq!(hostnames["database_db_main"], "db");
+        assert_eq!(hostnames.len(), 3);
+        assert!(connection_hostnames(&[]).is_empty());
     }
 
     fn redis(source: &str, scheme: &str) -> RedisDsn {
@@ -520,6 +640,65 @@ mod tests {
             e.to_string(),
             "_APP_CONNECTIONS_LOCKS uses 'none'; the Rust API supports redis and redis-multiplexing"
         );
+    }
+
+    /// A pool of `size` connections that counts how many it opens and fails
+    /// to open the ones `fails` picks (by their order).
+    fn counted(
+        size: usize,
+        fails: fn(usize) -> bool,
+    ) -> (utopia_pools::Pool<u64, utopia_pools::Channel<u64>>, Arc<std::sync::atomic::AtomicUsize>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let counter = attempts.clone();
+        let pool = utopia_pools::Pool::new(
+            utopia_pools::Channel::new(),
+            "database_db_main",
+            size,
+            move || {
+                let n = counter.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    utopia_async::sleep(Duration::from_millis(50)).await;
+                    if fails(n) { Err("refused") } else { Ok(n as u64) }
+                }
+            },
+            10.0,
+        )
+        .unwrap();
+        (pool, attempts)
+    }
+
+    /// Every pooled connection is open and idle after boot, opened
+    /// together rather than one after another.
+    #[utopia_async::test]
+    async fn the_pool_opens_every_connection_at_boot() {
+        use utopia_pools::Adapter;
+        let (pool, attempts) = counted(8, |_| false);
+        let started = std::time::Instant::now();
+        assert_eq!(fill(&pool).await, 8);
+        assert!(started.elapsed() < Duration::from_millis(4 * 50), "opened one after another");
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 8);
+        assert!(pool.is_full());
+        assert_eq!(pool.adapter().count(), 8, "every connection idle");
+
+        // A request then takes an open connection; nothing more is opened.
+        let connection = pool.pop().await.unwrap();
+        pool.reclaim(&connection);
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 8);
+    }
+
+    /// A connection that fails to open at boot does not fail the boot: its
+    /// slot stays free and the first request that needs it opens it.
+    #[utopia_async::test]
+    async fn a_connection_that_fails_to_open_is_opened_later() {
+        use utopia_pools::Adapter;
+        let (pool, attempts) = counted(4, |n| n == 1);
+        assert_eq!(fill(&pool).await, 3);
+        assert_eq!(pool.adapter().count(), 3);
+        assert!(pool.is_full(), "the failed slot is free");
+        let taken: Vec<_> = futures_util::future::join_all((0..4).map(|_| pool.pop())).await;
+        assert!(taken.iter().all(Result::is_ok));
+        assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 5);
     }
 
     #[test]

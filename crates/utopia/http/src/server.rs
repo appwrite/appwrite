@@ -111,7 +111,7 @@ where
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                async move { Ok::<_, Infallible>(dispatch(app, req, remote, &options, &in_flight, &buffered).await) }
+                async move { Ok::<_, Infallible>(detached(app, req, remote, options, in_flight, buffered).await) }
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
@@ -141,6 +141,31 @@ where
         utopia_async::sleep(Duration::from_millis(20)).await;
     }
     Ok(())
+}
+
+/// [`dispatch`] as its own task: a client that leaves drops only the wait, so the request runs to
+/// its end, as a Swoole worker finishes a request whose client left. The task holds the
+/// request's place in `in_flight`, so it still counts towards `max_concurrency` and the graceful
+/// shutdown still waits for it.
+async fn detached<A>(
+    app: A,
+    req: hyper::Request<Incoming>,
+    remote: SocketAddr,
+    options: Arc<ServerOptions>,
+    in_flight: Arc<AtomicUsize>,
+    buffered: Arc<AtomicUsize>,
+) -> http::Response<Body>
+where
+    A: Service<Request, Error = Infallible> + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
+    let task = utopia_async::spawn(async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await });
+    match task.await {
+        Ok(response) => response,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(_) => closed(),
+    }
 }
 
 async fn dispatch<A>(

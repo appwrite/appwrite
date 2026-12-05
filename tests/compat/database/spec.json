@@ -1,6 +1,6 @@
 {
     "lib": "database",
-    "description": "The full conversion of utopia-php/database 8.1 (with the query and builder types of utopia-php/query it extends): Database (collections, attributes, indexes, documents, bulk operations, upserts, increments, aggregations, joins, relationships, permissions, tenancy, hooks, codecs, caching and the query cache, transactions and savepoints, the query and schema builders, profiling), the value objects (Document, Collection, Attribute, Index, Relationship, Query, Operator, the update models, events), the helpers and validators, over every adapter: PostgreSQL, MariaDB, MySQL, SQLite, the in-memory one, MongoDB, Redis, Pool and ReadWritePool, and Mirror (with its filters), and the shared Redis caches.",
+    "description": "The full conversion of utopia-php/database 10.3.11 (with the query and builder types of utopia-php/query it extends): Database (collections, attributes, indexes, documents, bulk operations, upserts, increments, aggregations, joins, relationships, permissions, tenancy, hooks, codecs, caching and the query cache, transactions and savepoints, the query and schema builders, profiling), the value objects (Document, Collection, Attribute, Index, Relationship, Query, Operator, the update models, events), the helpers and validators, over every adapter: PostgreSQL, MariaDB, MySQL, SQLite, the in-memory one, MongoDB, Redis, Pool and ReadWritePool, and Mirror (with its filters), and the shared Redis caches.",
     "complete": true,
     "php": {
         "src": [
@@ -60,6 +60,13 @@
         }
     },
     "shards": {
+        "postgres": [
+            "*"
+        ],
+        "postgres-shared": [
+            "Scope-SharedTables-",
+            "SharedTables-"
+        ],
         "mariadb": [
             "MariaDB-",
             "Adapter-MariaDB-",
@@ -69,6 +76,39 @@
             "MySQL-",
             "Adapter-MySQL-",
             "MySQLTest"
+        ],
+        "mongo": [
+            "Mongo-",
+            "Adapter-Mongo-",
+            "MongoDBTest",
+            "SharedTables-MongoDBTest",
+            "Schemaless-MongoDBTest",
+            "Unit-Mongo"
+        ],
+        "unit": [
+            "Unit-"
+        ],
+        "embedded": [
+            "Scope-Memory-",
+            "MemoryTest",
+            "Scope-SQLite-",
+            "SQLiteTest",
+            "SharedTables-SQLiteTest"
+        ],
+        "redis": [
+            "Scope-Redis-",
+            "Scope-SharedTables-Redis-",
+            "RedisTest",
+            "core-Redis"
+        ],
+        "pool": [
+            "Scope-Pool-",
+            "PoolTest"
+        ],
+        "mirror": [
+            "Scope-Mirror-",
+            "MirrorTest",
+            "core-Mirror"
         ]
     }
 }

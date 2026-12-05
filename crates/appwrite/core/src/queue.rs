@@ -1,6 +1,7 @@
 //! Jobs for the queues the PHP workers consume.
 //!
-//! [`Publisher`] is what the API publishes through. It refuses every job in shadow mode,
+//! [`Publisher`] is what the API publishes through. It refuses every job in shadow mode (a dry
+//! run's are recorded instead, [`crate::shadow::DryRun`]),
 //! whichever [`Broker`] is behind it, so an edition's broker cannot publish from a shadow
 //! process.
 //!
@@ -67,6 +68,11 @@ impl Publisher {
     pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), String> {
         // First, before anything reaches a broker: no broker can publish from a shadow process.
         if let Some(shadow) = &self.shadow {
+            // A dry run records the job it would have published.
+            if let Some(run) = crate::shadow::dry_run() {
+                run.queued(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?);
+                return Ok(());
+            }
             shadow.block(Blocked::Publish, queue);
             return Err("Shadow mode publishes no jobs.".to_owned());
         }
@@ -192,6 +198,26 @@ mod tests {
         }
         assert!(broker.0.lock().unwrap().is_empty(), "a shadow process handed a job to its broker");
         assert_eq!(shadow.blocked(Blocked::Publish), 3);
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_records_its_jobs_and_no_broker_gets_them() {
+        let broker = Arc::new(Recording::default());
+        let shadow = Arc::new(Shadow::default());
+        let publisher = Publisher::with_broker(broker.clone()).with_shadow(Some(shadow.clone()));
+        let run = crate::shadow::DryRun::current(true);
+        run.scope(publisher.publish("v1-audits", &serde_json::json!({ "event": "user.update" }))).await.unwrap();
+        assert_eq!(
+            run.effects()["queues"],
+            serde_json::json!([{ "queue": "v1-audits", "payload": { "event": "user.update" } }])
+        );
+        assert!(broker.0.lock().unwrap().is_empty(), "a dry run handed a job to its broker");
+        assert_eq!(shadow.blocked_total(), 0);
+
+        // The same publisher outside a shadow process ignores the dry run: it publishes.
+        let live = Publisher::with_broker(broker.clone());
+        run.scope(live.publish("v1-audits", &serde_json::json!({}))).await.unwrap();
+        assert_eq!(broker.0.lock().unwrap().len(), 1);
     }
 
     #[utopia_async::test]

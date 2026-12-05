@@ -1231,6 +1231,12 @@ export const jaOrganizationsDictionary: Record<string, string> = {
     'プランの上限を超える組織メンバーごとに料金が請求されます。',
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'プレミアム機能へのアクセスを失い、無料プランの上限を超える組織メンバーは削除されます。',
+  'Start another app or a separate environment.':
+    '新しいアプリや別の環境を作成できます。',
+  'Need more projects?':
+    'さらにプロジェクトが必要ですか？',
+  "You've used all the projects your plan includes.":
+    'プランに含まれるプロジェクトをすべて使用しています。',
   "You've reached the limit for projects on your plan":
     'プランのプロジェクト上限に達しました',
   "Your default payment method has failed and you don't have a backup method. Please add a new payment method to continue using our services.":

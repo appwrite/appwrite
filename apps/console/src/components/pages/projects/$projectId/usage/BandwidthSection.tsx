@@ -30,6 +30,7 @@ import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
 import { useUsageFilters } from './usage-filters-context'
 import { useUsageChartBrushSelect } from '@/hooks/use-usage-chart-brush'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { useProjectPremiumGeo } from '@/hooks/use-project-premium-geo'
 import { useT } from '@/lib/i18n/translate'
 import {
   formatBandwidthTotal,
@@ -495,6 +496,7 @@ export function BandwidthSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
   const { isSelfHosted } = useConsoleProfile()
+  const premiumGeo = useProjectPremiumGeo(projectId)
   const [breakdownDrawer, setBreakdownDrawer] =
     useState<BandwidthBreakdownDrawerState | null>(null)
   const { project } = useProject(projectId)
@@ -517,6 +519,7 @@ export function BandwidthSection({
     dateRange,
     showBreakdown,
     !isSelfHosted,
+    premiumGeo,
   )
 
   const { standardEntries, resourceEntry, resourceTypeEntry } = useMemo(

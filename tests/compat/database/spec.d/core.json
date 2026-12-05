@@ -1462,6 +1462,7 @@
         "Utopia\\Database\\Adapter\\Mongo::renameAttribute",
         "Utopia\\Database\\Adapter\\Mongo::renameIndex",
         "Utopia\\Database\\Adapter\\Mongo::rollbackTransaction",
+        "Utopia\\Database\\Adapter\\Mongo::setDatabase",
         "Utopia\\Database\\Adapter\\Mongo::setSchemaless",
         "Utopia\\Database\\Adapter\\Mongo::setTimeout",
         "Utopia\\Database\\Adapter\\Mongo::startTransaction",
@@ -1872,6 +1873,12 @@
       "doc": "A raw command (a list of strings) on the database of the Redis adapter (service database-redis-adapter), keys naming the case namespace only: corrupts state behind the adapter; null",
       "services": [
         "database-redis-adapter"
+      ]
+    },
+    "db.mongo": {
+      "doc": "A raw command (`command`, a JSON object as text) on the MongoDB adapter's client, in its database: corrupts state behind the adapter; null",
+      "services": [
+        "database-mongo"
       ]
     }
   },
