@@ -5,10 +5,12 @@ import { CodeXml, Copy, SquareArrowOutUpRight, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
@@ -85,14 +87,13 @@ function OptionRow({
 }
 
 /**
- * The Preview button's panel: the public player page live in a frame, with
+ * The Preview button's dialog: the public player page live in a frame, with
  * every option it reads from its query string. Options and the query string
  * edit each other, so either one can be changed.
  */
-export function VideoPreviewPopover({
+export function VideoPreviewDialog({
   projectId,
   video,
-  align = 'end',
   children,
 }: {
   projectId: string
@@ -100,7 +101,6 @@ export function VideoPreviewPopover({
     name?: string | null
     duration?: number
   }
-  align?: 'start' | 'end'
   /** The Preview button. */
   children: ReactNode
 }) {
@@ -146,31 +146,36 @@ export function VideoPreviewPopover({
   }
 
   return (
-    <Popover
+    <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next)
         if (!next) setDraft(null)
       }}
     >
-      <PopoverTrigger asChild>{children}</PopoverTrigger>
-      <PopoverContent
-        align={align}
-        side="bottom"
-        sideOffset={8}
-        collisionPadding={16}
-        className="flex max-h-[min(calc(100dvh-5rem),780px)] w-[min(calc(100vw-2rem),1120px)] flex-col overflow-hidden p-0 shadow-xl"
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent
+        showCloseButton={false}
+        // Open on the panel, not in the query string.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          ;(event.currentTarget as HTMLElement).focus()
+        }}
+        // Side by side, the width follows the window's height so the whole
+        // 16:9 player fits under the header, query string and footer (16rem
+        // in all), next to the 19rem options and 2.5rem of padding.
+        className="flex max-h-(--preview-height) w-[min(calc(100vw-2rem),1120px)] max-w-none flex-col gap-0 overflow-hidden bg-popover p-0 shadow-xl outline-hidden [--preview-height:min(calc(100dvh-2rem),780px)] sm:max-w-none md:w-[min(calc(100vw-2rem),max(40rem,min(1120px,calc((var(--preview-height)-16rem)*16/9+21.5rem))))]"
       >
         <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <h3 className="text-[14px] font-semibold text-foreground">
+            <DialogTitle className="text-[14px] leading-normal font-semibold text-foreground">
               {t('Player preview')}
-            </h3>
-            <p className="mt-1 text-[12px] text-muted-foreground">
+            </DialogTitle>
+            <DialogDescription className="mt-1 text-[12px]">
               {t(
                 'Each option is a parameter in the player URL, so a link or embed that carries it plays the same way.',
               )}
-            </p>
+            </DialogDescription>
           </div>
           <Button
             type="button"
@@ -185,8 +190,8 @@ export function VideoPreviewPopover({
         </div>
 
         <div className="grid min-h-0 flex-1 overflow-y-auto md:grid-cols-[minmax(0,1fr)_19rem] md:overflow-hidden">
-          <div className="flex min-w-0 flex-col gap-4 bg-muted/30 p-4 md:p-5">
-            <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black shadow-sm ring-1 ring-border">
+          <div className="flex min-w-0 flex-col gap-4 bg-muted/30 p-4 md:overflow-y-auto md:p-5">
+            <div className="relative aspect-video w-full shrink-0 overflow-hidden rounded-lg bg-black shadow-sm ring-1 ring-border">
               {open ? (
                 <iframe
                   src={previewUrl}
@@ -420,7 +425,7 @@ export function VideoPreviewPopover({
             </Button>
           </div>
         </div>
-      </PopoverContent>
-    </Popover>
+      </DialogContent>
+    </Dialog>
   )
 }
