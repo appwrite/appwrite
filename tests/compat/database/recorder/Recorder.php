@@ -214,8 +214,14 @@ final class Recorder
      */
     public static function flushStatistics(\Utopia\Database\Database $database): void
     {
-        $database->getAdapter()->rawQuery('SELECT count(*) AS flushed FROM (SELECT pg_stat_force_next_flush()) AS flush', []);
-        $database->getAdapter()->rawQuery('SELECT count(*) AS cleared FROM (SELECT pg_stat_clear_snapshot()) AS clear', []);
+        // Recorded here, as a Mirror's adapter is not a recording one.
+        $adapter = $database->getAdapter();
+        if (!$adapter instanceof \Utopia\Database\Adapter\Feature\RawQuery) {
+            return;
+        }
+        foreach (['SELECT count(*) AS flushed FROM (SELECT pg_stat_force_next_flush()) AS flush', 'SELECT count(*) AS cleared FROM (SELECT pg_stat_clear_snapshot()) AS clear'] as $query) {
+            self::call($adapter, 'adapter', 'rawQuery', [$query], fn (string $query) => $adapter->rawQuery($query));
+        }
     }
 
     /** @var array<int, int> the test that registered each hook of the suite (by object id) */
