@@ -171,6 +171,10 @@ pub struct Labels {
     /// ([`crate::shadow::DryRun`]). Every write the action and its shutdown work make must go
     /// through the request's project database, the cache or the publishers.
     pub dry_run: bool,
+    /// `resourceType`: the kind of project resource the route acts on (`databases`), whose
+    /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
+    /// blocks read it.
+    pub resource_type: Option<&'static str>,
 }
 
 impl Labels {
@@ -188,6 +192,7 @@ impl Labels {
         cache_params: None,
         cache_negotiate: &[],
         dry_run: false,
+        resource_type: None,
     };
 }
 

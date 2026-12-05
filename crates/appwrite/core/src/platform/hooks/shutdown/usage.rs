@@ -54,6 +54,9 @@ impl Job {
                     metric.resource_type = kind.clone();
                     metric.resource_internal_id = internal_id.clone();
                 }
+                if let Some(id) = &recorded.resource_id {
+                    metric.resource_id = id.clone();
+                }
                 metric
             })
             .collect();

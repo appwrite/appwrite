@@ -1,0 +1,193 @@
+//! The `document` and `row` response models (`Response\Model\Document` and `Model\Row`): any
+//! attributes, as the document holds them, after `filter()`; and the `V21` response filter,
+//! which formats before 1.9.0 read `$sequence` as an integer.
+
+use bytes::Bytes;
+use http::StatusCode;
+use php_std::json::Flags;
+use utopia_database::value::{Ext, to_text};
+use utopia_database::{Document, Value};
+use utopia_http::Response;
+
+use appwrite_core::platform::Context;
+
+use crate::{Api, each_mut};
+
+/// `STORED_ATTRIBUTES`: what a document that is not stored (`$id` = `''`) does not answer with.
+fn stored_attributes(api: Api) -> [&'static str; 7] {
+    ["$id", "$sequence", api.context_attribute(), "$databaseId", "$createdAt", "$updatedAt", "$permissions"]
+}
+
+/// `filter()`: the internal attributes removed and the stored ones cast to strings, in the
+/// document and in each related document nested in it.
+pub(crate) fn filter(api: Api, document: &mut Document) {
+    document.remove("$collection");
+    document.remove("$tenant");
+    if matches!(document.raw("$id"), Some(Value::Str(id)) if id.is_empty()) {
+        for attribute in stored_attributes(api) {
+            document.remove(attribute);
+        }
+    } else if !document.is_empty() {
+        for attribute in ["$sequence", "$createdAt", "$updatedAt"] {
+            let text = document.get(attribute).map(to_text).unwrap_or_default();
+            document.put(attribute, Value::from(text.as_str()));
+        }
+    }
+    each_mut(document.as_array_mut(), |value| match value {
+        Value::Array(items) => each_mut(items, |item| {
+            if let Value::Ext(Ext::Document(related)) = item {
+                filter(api, related);
+            }
+        }),
+        Value::Ext(Ext::Document(related)) => filter(api, related),
+        _ => {}
+    });
+}
+
+/// `V21::castSequence()`: `$sequence` as an integer (`0` when it is not numeric), in the
+/// document and in each document nested in it.
+fn cast_sequence(content: &mut php_std::Array) {
+    let key = php_std::types::ArrayKey::normalize(php_std::Str::from("$sequence"));
+    if let Some(sequence) = content.get_mut(&key)
+        && !matches!(sequence, php_std::Value::Null)
+    {
+        *sequence = php_std::Value::Int(match sequence {
+            php_std::Value::Int(i) => *i,
+            php_std::Value::Str(s) if php_std::value::numeric_bytes_ex(s.as_bytes()).is_some() => {
+                php_std::format::str_to_int(s.as_bytes())
+            }
+            php_std::Value::Float(f) => php_std::format::dval_to_lval(*f),
+            php_std::Value::Bool(b) => i64::from(*b),
+            _ => 0,
+        });
+    }
+    let identified =
+        |array: &php_std::Array| array.get_str("$id").is_some_and(|id| !matches!(id, php_std::Value::Null));
+    each_mut(content, |value| {
+        let php_std::Value::Array(value) = value else {
+            return;
+        };
+        if identified(value) {
+            cast_sequence(value);
+            return;
+        }
+        each_mut(value, |item| {
+            if let php_std::Value::Array(item) = item
+                && identified(item)
+            {
+                cast_sequence(item);
+            }
+        });
+    });
+}
+
+/// The document as `$response->dynamic($document, MODEL_DOCUMENT | MODEL_ROW)` answers with it:
+/// filtered, copied as an array, through the client's format filters, then `{}` when nothing is
+/// left.
+pub(crate) fn document(context: &Context, api: Api, mut document: Document) -> Response {
+    filter(api, &mut document);
+    let php_std::Value::Array(mut content) = utopia_database::value::to_plain(&Value::Array(document.array_copy()))
+    else {
+        unreachable!("an array copies to an array");
+    };
+    if context.render().before(1, 9, 0) {
+        cast_sequence(&mut content);
+    }
+    json(&content)
+}
+
+/// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
+pub(crate) fn json(content: &php_std::Array) -> Response {
+    let body = if content.is_empty() {
+        "{}".to_owned()
+    } else {
+        let value: php_std::Value = php_std::Value::Array(content.clone());
+        php_std::json::encode(&value, Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .unwrap_or_else(|_| "{}".to_owned())
+    };
+    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn keys(document: &Document) -> Vec<String> {
+        document
+            .keys()
+            .map(|key| match key {
+                php_std::types::KeyRef::Str(key) => String::from_utf8_lossy(key).into_owned(),
+                php_std::types::KeyRef::Int(key) => key.to_string(),
+            })
+            .collect()
+    }
+
+    fn document(pairs: &[(&str, Value)]) -> Document {
+        let mut document = Document::default();
+        for (key, value) in pairs {
+            document.put(*key, value.clone());
+        }
+        document
+    }
+
+    #[test]
+    fn stored_attributes_become_text_and_internal_ones_go() {
+        let mut doc = document(&[
+            ("$id", Value::from("d1")),
+            ("$sequence", Value::Int(7)),
+            ("$collection", Value::from("database_1_collection_2")),
+            ("$tenant", Value::Int(3)),
+            ("$createdAt", Value::from("2026-01-01T00:00:00.000+00:00")),
+            ("title", Value::from("a")),
+        ]);
+        filter(Api::Collections, &mut doc);
+        let keys = keys(&doc);
+        assert_eq!(keys, ["$id", "$sequence", "$createdAt", "title", "$updatedAt"]);
+        assert_eq!(doc.get("$sequence"), Some(&Value::from("7")));
+        assert_eq!(doc.get("$updatedAt"), Some(&Value::from("")));
+    }
+
+    #[test]
+    fn an_unstored_document_loses_its_stored_attributes() {
+        let mut doc = document(&[
+            ("$id", Value::from("")),
+            ("$tableId", Value::from("t")),
+            ("$collectionId", Value::from("c")),
+            ("count", Value::Int(2)),
+        ]);
+        filter(Api::Tables, &mut doc);
+        let keys = keys(&doc);
+        assert_eq!(keys, ["$collectionId", "count"]);
+    }
+
+    #[test]
+    fn related_documents_are_filtered_too() {
+        let related = document(&[("$id", Value::from("r")), ("$sequence", Value::Int(2))]);
+        let mut doc = document(&[
+            ("$id", Value::from("d")),
+            ("one", Value::Ext(Ext::Document(Box::new(related.clone())))),
+            ("many", Value::Array([(0.into(), Value::Ext(Ext::Document(Box::new(related))))].into_iter().collect())),
+        ]);
+        filter(Api::Collections, &mut doc);
+        let Some(Value::Ext(Ext::Document(one))) = doc.get("one") else { panic!() };
+        assert_eq!(one.get("$sequence"), Some(&Value::from("2")));
+        let Some(Value::Array(many)) = doc.get("many") else { panic!() };
+        let Some(Value::Ext(Ext::Document(first))) = many.values().next() else { panic!() };
+        assert_eq!(first.get("$createdAt"), Some(&Value::from("")));
+    }
+
+    #[test]
+    fn v21_reads_the_sequence_as_an_integer() {
+        let json = br#"{"$id":"d","$sequence":"12","n":{"$id":"r","$sequence":"x"},"l":[{"$id":"q","$sequence":"3"}],"s":"4"}"#;
+        let php_std::Value::Array(mut content) = php_std::json::decode(json, Some(true), 512, Flags::NONE).unwrap()
+        else {
+            panic!()
+        };
+        cast_sequence(&mut content);
+        let out = php_std::json::encode(&php_std::Value::Array(content), Flags::NONE, 512).unwrap();
+        assert_eq!(
+            out,
+            r#"{"$id":"d","$sequence":12,"n":{"$id":"r","$sequence":0},"l":[{"$id":"q","$sequence":3}],"s":"4"}"#
+        );
+    }
+}

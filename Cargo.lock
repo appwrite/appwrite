@@ -199,6 +199,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-databases"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "async-trait",
+ "bytes",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "tracing",
+ "utopia-async",
+ "utopia-auth",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-health"
 version = "0.1.0"
 dependencies = [
@@ -222,6 +244,7 @@ version = "0.1.0"
 dependencies = [
  "appwrite-account",
  "appwrite-core",
+ "appwrite-databases",
  "appwrite-health",
  "appwrite-users",
  "mimalloc",

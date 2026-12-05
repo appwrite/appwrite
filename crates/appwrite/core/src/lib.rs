@@ -19,6 +19,7 @@
 //! | [`profiling`] | (Rust only) CPU profiles to Pyroscope, `_APP_RUST_PROFILING_URL` |
 //! | [`shadow`]    | (Rust only) read-only shadow mode, `_APP_RUST_SHADOW`     |
 //! | [`span`]      | `app/init/span.php`: server errors to Sentry, `_APP_LOGGING_CONFIG` |
+//! | [`unported`]  | (Rust only) refusing what the Rust API has no port of yet  |
 //!
 //! Service modules (Users, Teams, ...) live in their own crates and plug into
 //! [`platform::Platform`]. Appwrite Cloud extends CE by registering extra
@@ -44,6 +45,7 @@ pub mod shadow;
 pub mod span;
 pub mod telemetry;
 pub mod template;
+pub mod unported;
 pub mod validators;
 
 pub use error::{CustomType, Error, ErrorType};

@@ -234,6 +234,17 @@ impl Context {
         Ok(db)
     }
 
+    /// `getDatabasesDB($database)`: the database a database of the project, whose `database`
+    /// attribute is `dsn`, keeps its collections in ([`crate::database::Databases::tenant`]),
+    /// with the development timeout header applied. `None` for a database on another server.
+    pub fn databases_db(&mut self, dsn: &str) -> Result<Option<Database>> {
+        let Some(db) = self.state.databases.tenant(dsn, &self.project, self.authorization.clone())? else {
+            return Ok(None);
+        };
+        super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
+        Ok(Some(db))
+    }
+
     /// The `authDevice` resource: the account switching device the request
     /// carries, when it verifies.
     pub async fn auth_device(&mut self) -> Result<Option<Device>> {
@@ -477,6 +488,13 @@ impl Context {
     /// Records a usage metric (database listener equivalent).
     pub fn metric(&mut self, key: &str, value: i64) {
         self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(UsageMetric::new(key, value));
+    }
+
+    /// Records a usage metric counted against a resource of the project (`$usage->setResource($kind)
+    /// ->setResourceId($id)->setResourceInternalId($internal_id)->addMetric($key, $value)`).
+    pub fn resource_metric(&mut self, key: &str, value: i64, kind: &str, id: &str, internal_id: &str) {
+        let metric = UsageMetric::of_resource(key, value, kind, id, internal_id);
+        self.listened.lock().unwrap_or_else(|e| e.into_inner()).metrics.push(metric);
     }
 
     /// JSON response with PHP encoding.

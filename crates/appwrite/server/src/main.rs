@@ -35,7 +35,8 @@ fn main() {
 /// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 3] = [&appwrite_users::Users, &appwrite_account::Account, &appwrite_health::Health];
+    let modules: [&dyn Module; 4] =
+        [&appwrite_users::Users, &appwrite_account::Account, &appwrite_databases::Databases, &appwrite_health::Health];
     modules
         .iter()
         .flat_map(|module| module.routes())
@@ -81,6 +82,7 @@ fn serve() {
         let platform = Platform::new(state)
             .module(&appwrite_users::Users)
             .module(&appwrite_account::Account)
+            .module(&appwrite_databases::Databases)
             .module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.

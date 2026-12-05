@@ -101,6 +101,11 @@ error_types! {
     UserPhoneAlreadyVerified => ("user_phone_already_verified", 409, "User phone is already verified"),
     DatabaseQueryOrderNull => ("database_query_order_null", 400, "The order attribute/column had a null value. Cursor pagination requires all documents/rows order attribute/column values are non-null."),
     DatabaseTimeout => ("database_timeout", 408, "Database timed out. Try adjusting your queries or adding an index."),
+    DatabaseNotFound => ("database_not_found", 404, "Database with the requested ID '%s' could not be found."),
+    CollectionNotFound => ("collection_not_found", 404, "Collection with the requested ID '%s' could not be found."),
+    TableNotFound => ("table_not_found", 404, "Table with the requested ID '%s' could not be found."),
+    DocumentNotFound => ("document_not_found", 404, "Document with the requested ID '%s' could not be found."),
+    RowNotFound => ("row_not_found", 404, "Row with the requested ID '%s' could not be found."),
     ProviderNotFound => ("provider_not_found", 404, "Provider with the requested ID could not be found."),
     DocumentAlreadyExists => ("document_already_exists", 409, "Document with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID."),
     ProviderIncorrectType => ("provider_incorrect_type", 400, "Provider with the requested ID is of the incorrect type."),
@@ -200,6 +205,22 @@ impl Error {
         Self { kind, message: message.into(), code, location: Location::caller() }
     }
 
+    /// Error with the default message, its `%s` replaced by `params` in order
+    /// (`new Exception($type, params: $params)`, which `sprintf()`s them).
+    #[track_caller]
+    pub fn with_params(kind: ErrorType, params: &[&str]) -> Self {
+        let mut message = String::new();
+        let mut params = params.iter();
+        let mut rest = kind.description();
+        while let Some(at) = rest.find("%s") {
+            message.push_str(&rest[..at]);
+            message.push_str(params.next().copied().unwrap_or(""));
+            rest = &rest[at + 2..];
+        }
+        message.push_str(rest);
+        Self::with_message(kind, message)
+    }
+
     /// `Invalid `<key>` param: <description>`.
     #[track_caller]
     pub fn invalid_param(key: &str, description: &str) -> Self {
@@ -283,6 +304,13 @@ mod tests {
         let e = Error::new(ErrorType::UserNotFound);
         assert_eq!(e.status(), 404);
         assert_eq!(e.kind.name(), "user_not_found");
+    }
+
+    #[test]
+    fn params_fill_the_description_as_sprintf_does() {
+        let e = Error::with_params(ErrorType::DocumentNotFound, &["d1"]);
+        assert_eq!(e.message, "Document with the requested ID 'd1' could not be found.");
+        assert_eq!(e.status(), 404);
     }
 
     #[test]

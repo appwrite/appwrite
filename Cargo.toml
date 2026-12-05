@@ -26,6 +26,7 @@ publish = true
 # Appwrite's Rust services (crates/appwrite), not published.
 appwrite-account = { path = "crates/appwrite/account" }
 appwrite-core = { path = "crates/appwrite/core" }
+appwrite-databases = { path = "crates/appwrite/databases" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-users = { path = "crates/appwrite/users" }

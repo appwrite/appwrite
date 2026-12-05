@@ -253,7 +253,7 @@ pub(in crate::platform) async fn auth(
     // Service and API toggles.
     let privileged_or_key = context.is_privileged() || context.is_key();
     if !context.route.namespace.is_empty()
-        && context.project.service_disabled(context.route.namespace)
+        && context.project.service_disabled(&context.route.namespace.to_lowercase())
         && !privileged_or_key
     {
         return Err(Error::new(ErrorType::GeneralServiceDisabled));
