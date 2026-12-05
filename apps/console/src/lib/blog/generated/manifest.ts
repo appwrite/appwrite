@@ -17,6 +17,20 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "hasCover": true
   },
   {
+    "slug": "tablesdb-performance-benchmarks",
+    "href": "/blog/post/tablesdb-performance-benchmarks",
+    "title": "TablesDB benchmarks: up to 73% faster bulk writes",
+    "description": "We benchmarked the database layer behind TablesDB on PostgreSQL, MariaDB, and MongoDB. Bulk writes are up to 73% faster and nested creates take half the time.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "performance",
+    "featured": false,
+    "cover": "/images/blog/tablesdb-performance-benchmarks/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-reviews",
     "href": "/blog/post/introducing-appwrite-reviews",
     "title": "Introducing Appwrite Reviews: AI code review for every PR",
