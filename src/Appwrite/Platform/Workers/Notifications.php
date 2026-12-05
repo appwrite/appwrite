@@ -219,7 +219,7 @@ class Notifications extends Action
         return match ($channel) {
             NOTIFICATION_TYPE_EMAIL => $this->dispatchEmail($recipient, $messageId, $payload, $project, $register, $dbForPlatform, $platform),
             NOTIFICATION_TYPE_CONSOLE => $this->dispatchConsole($recipient, $messageId, $payload, $project, $dbForPlatform),
-            NOTIFICATION_TYPE_WEBHOOK => $this->dispatchWebhook($recipient, $payload, $clientForWebhooks),
+            NOTIFICATION_TYPE_WEBHOOK => $this->dispatchWebhook($recipient, $messageId, $payload, $clientForWebhooks),
             NOTIFICATION_TYPE_PUSH => $this->dispatchPush($recipient, $messageId, $payload, $project, $dbForPlatform),
             default => throw new Exception('Unsupported notification channel: ' . $channel),
         };
@@ -534,7 +534,7 @@ class Notifications extends Action
     /**
      * @param array{address: string, channel: string, signatureKey?: string, resourceType: string, resourceId: string, resourceInternalId: string, parentResourceType: string, parentResourceId: string, parentResourceInternalId: string} $recipient
      */
-    protected function dispatchWebhook(array $recipient, array $payload, Client $clientForWebhooks): ?string
+    protected function dispatchWebhook(array $recipient, string $messageId, array $payload, Client $clientForWebhooks): ?string
     {
         $address = $recipient['address'];
         $signatureKey = $recipient['signatureKey'] ?? null;
@@ -557,9 +557,11 @@ class Notifications extends Action
             urls: [$address],
             payload: $body,
             signingSecret: $signatureKey,
+            // The alert's id is the same on every retry, so a receiver can drop repeats by it
+            deliveryId: $messageId !== '' ? self::buildAlertId($messageId, $recipient) : null,
         );
 
-        $adapter = new WebhookAdapter($clientForWebhooks);
+        $adapter = $this->createWebhookAdapter($clientForWebhooks);
         $result = $adapter->send($message);
 
         if (($result['deliveredTo'] ?? 0) === 0) {
@@ -569,6 +571,11 @@ class Notifications extends Action
 
         // Caller persists the alert AFTER successful dispatch.
         return null;
+    }
+
+    protected function createWebhookAdapter(Client $clientForWebhooks): WebhookAdapter
+    {
+        return new WebhookAdapter($clientForWebhooks);
     }
 
     /**

@@ -27,7 +27,7 @@ const STEPS: ProductEmptyStateStep[] = [
     icon: ShieldCheck,
     title: 'Verify the signature',
     description:
-      'Check the X-Appwrite-Webhook-Signature header to confirm every request came from your project.',
+      'Check the X-Appwrite-Webhook-Signature-SHA256 header to confirm every request came from your project.',
   },
 ]
 

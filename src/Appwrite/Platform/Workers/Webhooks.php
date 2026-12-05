@@ -11,6 +11,7 @@ use Appwrite\Extend\Exception as AppwriteException;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Template\Template;
 use Appwrite\Usage\Context as UsageContext;
+use Appwrite\Webhooks\Signatures;
 use Exception;
 use Psr\Http\Message\UriInterface;
 use Swoole\Coroutine\System as Resolver;
@@ -155,6 +156,8 @@ class Webhooks extends Action
 
         $signatureKey = $webhook->getAttribute('signatureKey');
         $signature = base64_encode(hash_hmac('sha1', $rawUrl . $payload, $signatureKey, true));
+        // Signed at each attempt, so a retry is not rejected as stale
+        $timestamp = \time();
         $httpUser = $webhook->getAttribute('httpUser');
         $httpPass = $webhook->getAttribute('httpPass');
 
@@ -182,6 +185,8 @@ class Webhooks extends Action
                     'X-' . APP_NAME . '-Webhook-User-Id' => $user->getId(),
                     'X-' . APP_NAME . '-Webhook-Project-Id' => $project->getId(),
                     'X-' . APP_NAME . '-Webhook-Signature' => $signature,
+                    Signatures::TIMESTAMP_HEADER => (string) $timestamp,
+                    ...Signatures::headers($signatureKey, $deliveryId, $timestamp, $rawUrl, $payload),
                 ],
             );
 

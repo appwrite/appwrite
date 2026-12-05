@@ -37,6 +37,7 @@ import { openDialogAfterOverlayCloses } from '@/lib/utils/overlay-lock'
 import type { Models } from '@appwrite.io/console'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 import { useT } from '@/lib/i18n/translate'
+import { isShortWebhookSecret } from '@/lib/utils/webhook-secret'
 
 function getWebhookSecret(webhook: Models.Webhook | null | undefined) {
   if (!webhook) return ''
@@ -473,7 +474,7 @@ export function WebhookDrawer({
                       </h3>
                       <p className="mt-2 text-[13px] text-muted-foreground">
                         {t(
-                          'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature header.', // pragma: allowlist secret
+                          'Used to validate incoming webhook payloads with the X-Appwrite-Webhook-Signature-SHA256 header.', // pragma: allowlist secret
                         )}{' '}
                         <DocsRouteLink
                           className="link-neutral inline-flex items-center gap-1"
@@ -636,9 +637,23 @@ export function WebhookDrawer({
                   disabled={regenerateSignatureMutation.isPending}
                   autoComplete="new-password"
                 />
-                <p className="text-[12px] text-muted-foreground">
-                  {t('Used to validate incoming webhook payloads.')}
-                </p>
+                {isShortWebhookSecret(customSecret) ? (
+                  <p
+                    className="text-[12px] text-amber-600 dark:text-amber-400"
+                    aria-live="polite"
+                  >
+                    {t(
+                      'Short secrets can be guessed. Use at least 32 characters, or leave it empty to generate a strong one.',
+                    )}
+                  </p>
+                ) : (
+                  <p
+                    className="text-[12px] text-muted-foreground"
+                    aria-live="polite"
+                  >
+                    {t('Used to validate incoming webhook payloads.')}
+                  </p>
+                )}
               </div>
             )}
           </div>

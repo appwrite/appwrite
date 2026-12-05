@@ -78,6 +78,57 @@ final class WebhookTest extends TestCase
         $this->assertSame($expected, $signature);
     }
 
+    public function testSigningSecretAlsoSendsTheProjectWebhookSignatures(): void
+    {
+        $adapter = new CapturingWebhook(new Client(new CurlAdapter()));
+        $secret = 'super-secret';
+
+        $adapter->send(new WebhookMessage(
+            urls: ['https://hooks.example.test/a', 'https://hooks.example.test/b'],
+            payload: ['subject' => 'Signed'],
+            signingSecret: $secret,
+            deliveryId: 'alert-1',
+        ));
+
+        $this->assertCount(2, $adapter->captured);
+        $seen = [];
+        foreach ($adapter->captured as $request) {
+            $headers = [];
+            foreach ($request['headers'] as $header) {
+                [$name, $value] = \explode(': ', $header, 2);
+                $headers[$name] = $value;
+            }
+
+            $this->assertSame('alert-1', $headers['X-Appwrite-Webhook-Delivery-Id'] ?? null);
+            $timestamp = $headers['X-Appwrite-Webhook-Timestamp'];
+
+            // The legacy header is unchanged
+            $this->assertSame('sha256=' . \hash_hmac('sha256', $timestamp . '.' . $request['body'], $secret), $headers['X-Appwrite-Webhook-Signature']);
+
+            $signed = 'alert-1.' . $timestamp . '.' . $request['url'] . '.' . $request['body'];
+            foreach (['SHA256' => 'sha256', 'SHA384' => 'sha384', 'SHA512' => 'sha512', 'SHA3-512' => 'sha3-512'] as $suffix => $algorithm) {
+                $this->assertSame(
+                    \base64_encode(\hash_hmac($algorithm, $signed, $secret, true)),
+                    $headers['X-Appwrite-Webhook-Signature-' . $suffix] ?? null,
+                    $suffix,
+                );
+            }
+            $seen[] = $headers['X-Appwrite-Webhook-Signature-SHA256'];
+        }
+
+        // Each URL gets signatures of its own
+        $this->assertNotSame($seen[0], $seen[1]);
+    }
+
+    public function testDeliveryIdIsGeneratedWhenNotGiven(): void
+    {
+        $adapter = new CapturingWebhook(new Client(new CurlAdapter()));
+        $adapter->send(new WebhookMessage(urls: ['https://hooks.example.test/x'], payload: []));
+
+        $headerLine = \implode("\n", $adapter->captured[0]['headers']);
+        $this->assertMatchesRegularExpression('/X-Appwrite-Webhook-Delivery-Id: [0-9a-f]{32}/', $headerLine);
+    }
+
     public function testNoSecretLeavesPayloadUnsigned(): void
     {
         $adapter = new CapturingWebhook(new Client(new CurlAdapter()));
