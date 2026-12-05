@@ -1026,8 +1026,9 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Each engine's case files split round-robin into three parts (the unit tests' into one), one
-  # job each, so no job runs much over five minutes of cases. Fuzzing runs with part 1 of the
+  # Each shard's case files split round-robin into parts (three for the servers, more for the
+  # Mirror's two, fewer for the smaller shards), one job each, so no job runs much over five
+  # minutes of cases. Fuzzing runs with part 1 of the
   # default shard (postgres).
   database-compat:
     name: Tests / Database / PHP and Rust (${{ matrix.engine }}, ${{ matrix.part }} of ${{ matrix.parts }})
@@ -1045,14 +1046,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        engine: [postgres, postgres-shared, mariadb, mysql, mongo]
+        engine: [postgres, postgres-shared, mariadb, mysql, mongo, pool]
         part: [1, 2, 3]
         parts: [3]
+        # The other shards, split so that each part runs in about 5 minutes.
         include:
-          # The unit tests' cases run in memory and on SQLite, in a few minutes.
-          - engine: unit
-            part: 1
-            parts: 1
+          - { engine: unit, part: 1, parts: 1 }
+          - { engine: redis, part: 1, parts: 1 }
+          - { engine: embedded, part: 1, parts: 2 }
+          - { engine: embedded, part: 2, parts: 2 }
+          - { engine: mirror, part: 1, parts: 5 }
+          - { engine: mirror, part: 2, parts: 5 }
+          - { engine: mirror, part: 3, parts: 5 }
+          - { engine: mirror, part: 4, parts: 5 }
+          - { engine: mirror, part: 5, parts: 5 }
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
