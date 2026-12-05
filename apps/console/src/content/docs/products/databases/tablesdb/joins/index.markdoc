@@ -9,7 +9,7 @@ A **join** reads rows from two or more tables in a single request, matching rows
 Joins are [queries](/docs/products/databases/tablesdb/queries). You pass them to `listRows()` in the `queries` array, next to your filters, ordering, and pagination.
 
 {% info title="Availability" %}
-Joins work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted Appwrite, joins need version 2.6.0 or later. The join helpers on the `Query` class need a recent SDK, listed in [SDK versions](/docs/products/databases/tablesdb/queries#sdk-versions).
+Joins work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted Appwrite, joins need version 2.6.0 or later.
 {% /info %}
 
 # Use cases {% #use-cases %}

@@ -9,7 +9,7 @@ description: Count, sum, average, and group TablesDB rows on the server, filter 
 Aggregations are [queries](/docs/products/databases/tablesdb/queries). You pass them to `listRows()` in the `queries` array, and combine them with filters, grouping, and [joins](/docs/products/databases/tablesdb/joins).
 
 {% info title="Availability" %}
-Aggregations work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted Appwrite, aggregations need version 2.6.0 or later. The aggregation helpers on the `Query` class need a recent SDK, listed in [SDK versions](/docs/products/databases/tablesdb/queries#sdk-versions).
+Aggregations work in TablesDB on SQL databases. They are not available in DocumentsDB, or on self-hosted installations that use MongoDB. On self-hosted Appwrite, aggregations need version 2.6.0 or later.
 {% /info %}
 
 # Use cases {% #use-cases %}
@@ -329,8 +329,6 @@ Filters run before the aggregation, so only paid orders are counted and summed.
 For statistics and bit flags, there are also `Query.stddev()`, `Query.stddevPop()`, `Query.stddevSamp()`, `Query.variance()`, `Query.varPop()`, `Query.varSamp()`, `Query.bitAnd()`, `Query.bitOr()`, and `Query.bitXor()`. `Query.stddev()` and `Query.variance()` return the population values, the same as `Query.stddevPop()` and `Query.varPop()`. The bit functions need an integer column.
 
 Over an empty set of rows, counts return `0` and every other function returns `null`.
-
-Method names follow each SDK's conventions: `Query.count_distinct()` and `Query.group_by()` in Python, Ruby, and Rust, `query.CountDistinct()` in Go, and `Query.CountDistinct()` in .NET. In Go and Rust, pass every argument, with an empty string for no alias.
 
 # Name results with aliases {% #aliases %}
 
