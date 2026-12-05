@@ -181,6 +181,7 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
@@ -194,6 +195,7 @@ impl State {
                 config.statement_timeout,
             )
             .with_hostnames(hostnames)
+            .with_engines(engines)
             .with_shadow(shadow.clone()),
             projects: ProjectStore::new(&config.region),
             cache,
@@ -453,6 +455,24 @@ fn connection_hostnames(databases: &[crate::config::DatabaseDsn]) -> HashMap<Str
         hostnames.insert(format!("database_{}", dsn.name), dsn.host.clone());
     }
     hostnames
+}
+
+/// The engine of each pool, as a connection of it says: the adapter the pool was opened with,
+/// not a second reading of its DSN. A pool that gives no connection, or one that is not SQL,
+/// has none.
+async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<String, Engine> {
+    let mut engines = HashMap::new();
+    for (name, connections) in pools {
+        let Ok(connection) = connections.pool.pop().await else { continue };
+        if let Some(sql) = connection.resource().0.as_any().downcast_ref::<Sql>() {
+            engines.insert(name.clone(), sql.engine());
+        }
+        connections.pool.reclaim(&connection);
+    }
+    let mut named: Vec<String> = engines.iter().map(|(pool, engine)| format!("{pool}={engine:?}")).collect();
+    named.sort();
+    tracing::info!(engines = %named.join(","), unread = pools.len() - engines.len(), "database pool engines");
+    engines
 }
 
 #[cfg(test)]

@@ -21,6 +21,7 @@ use std::sync::Arc;
 use utopia_cache::Cache;
 use utopia_database::adapter::overlay::{Buffer, Overlay};
 use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::Engine;
 use utopia_database::database::Hook;
 use utopia_database::event::Event;
 use utopia_database::hook::{Permissions, Tenancy};
@@ -82,6 +83,8 @@ pub struct Databases {
     /// The hostname of a pool's adapter, where it is not the pool's name
     /// ([`Databases::with_hostnames`]).
     hostnames: HashMap<String, String>,
+    /// The engine of a pool, where the process knows it ([`Databases::with_engines`]).
+    engines: HashMap<String, Engine>,
 }
 
 impl Databases {
@@ -108,6 +111,7 @@ impl Databases {
             hostname: php_std::system::gethostname(),
             guard: None,
             hostnames: HashMap::new(),
+            engines: HashMap::new(),
         }
     }
 
@@ -118,6 +122,16 @@ impl Databases {
     /// host of the connection's DSN, and the cache keys carry it.
     pub fn with_hostnames(mut self, hostnames: HashMap<String, String>) -> Self {
         self.hostnames = hostnames;
+        self
+    }
+
+    /// Names the engine of each pool. A replay ([`crate::shadow::Mode::Replay`]) carries rows
+    /// as PHP's MariaDB adapter stores them, which is how MariaDB and MySQL give them and not
+    /// how Postgres does: one for a project on a pool of another engine, or of none named
+    /// here, is refused. SQLite is no server's engine: it is served so that the tests, whose
+    /// pools are SQLite, replay the rows MariaDB gave.
+    pub fn with_engines(mut self, engines: HashMap<String, Engine>) -> Self {
+        self.engines = engines;
         self
     }
 
@@ -223,7 +237,19 @@ impl Databases {
             .map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
         // A shadow process's dry run of a write: the project's documents are read through its
         // overlay and written to its buffer. The platform database is not part of it.
-        let buffer = self.guard.as_ref().and_then(|_| crate::shadow::dry_run()).map(|run| run.buffer());
+        let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
+        if let Some(run) = &run
+            && run.mode() == crate::shadow::Mode::Replay
+            && !matches!(self.engines.get(dsn.host()), Some(Engine::MariaDb | Engine::MySql | Engine::Sqlite))
+        {
+            run.skipped("engine");
+            return Err(Error::with_code(
+                ErrorType::GeneralNotImplemented,
+                "A replay is served for a project on MariaDB or MySQL only.",
+                409,
+            ));
+        }
+        let buffer = run.map(|run| run.buffer());
         let database = self.database(dsn.host(), authorization, &project.id, buffer)?;
         if self.shared_tables.iter().any(|t| t == dsn.host()) {
             let namespace = match dsn.param("namespace") {
@@ -296,6 +322,49 @@ mod tests {
             Vec::new(),
             std::time::Duration::from_secs(15),
         )
+    }
+
+    /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
+    /// another engine, or of an engine nobody named, gets none: a 409 before any database is
+    /// made, with nothing run. A dry run from the current state is served on any.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn a_replay_is_refused_for_a_project_on_another_engine() {
+        filters::tests::serial(async {
+            use crate::shadow::{DryRun, Shadow};
+            let mut document = utopia_database::Document::default();
+            document.put("$id", Value::from("p1"));
+            document.put("$sequence", Value::from("1"));
+            document.put("database", Value::from("database_db_main"));
+            let project = Project::from(&document);
+            let replay = || DryRun::replay(br#"{"state":{},"body":"{}"}"#, true).unwrap().0;
+            let on = |engine: Option<Engine>| async move {
+                let engines = engine.map(|engine| ("database_db_main".to_owned(), engine)).into_iter().collect();
+                databases().await.with_engines(engines).with_shadow(Some(Arc::new(Shadow::default())))
+            };
+
+            for engine in [Some(Engine::Postgres), None] {
+                let databases = on(engine).await;
+                let run = replay();
+                let refused =
+                    run.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                let Err(error) = refused else { panic!("a replay on {engine:?} was served") };
+                assert_eq!(error.status(), 409, "{engine:?}");
+                assert_eq!(error.kind.name(), "general_not_implemented", "{engine:?}");
+                assert_eq!(run.effects()["skipped"], serde_json::json!(["engine"]), "{engine:?}");
+
+                let current = DryRun::current(false);
+                let served =
+                    current.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "a dry run from the current state on {engine:?}");
+            }
+            for engine in [Some(Engine::MariaDb), Some(Engine::MySql), Some(Engine::Sqlite)] {
+                let databases = on(engine).await;
+                let served =
+                    replay().scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "{engine:?}");
+            }
+        });
     }
 
     /// Cloud's platform database (`platformNamespace: 'console15x'`) and its
