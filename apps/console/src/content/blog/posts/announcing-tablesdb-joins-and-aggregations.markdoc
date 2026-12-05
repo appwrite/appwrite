@@ -31,6 +31,8 @@ A list of orders that shows each customer's name. A dashboard with revenue per c
 
 Today, we are announcing **joins and aggregations in TablesDB**, along with a query builder in every Appwrite SDK.
 
+{% video project="659868b10fff07726b85" id="6b140302c0f813a014bb" title="What's next for TablesDB" thumbnail="/images/blog/announcing-tablesdb-joins-and-aggregations/poster.avif" /%}
+
 # What's new in TablesDB queries
 
 - **Joins.** `Query.join()`, `Query.leftJoin()`, `Query.rightJoin()`, `Query.fullOuterJoin()`, and `Query.crossJoin()` read rows from up to 8 more tables in the same request, matched on any columns with `=`, `<`, `>`, and other operators.

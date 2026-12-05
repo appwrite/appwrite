@@ -335,10 +335,12 @@ export const INIT_NOV_2026_DAYS: LaunchEventDay[] = [
     surprise: true,
     dateLabel: 'DECEMBER 5',
     weekdayLabel: 'SATURDAY, DECEMBER 5',
+    films: [film('6b140302c0f813a014bb', 'TablesDB')],
     title: "What's next for TablesDB",
-    description: 'Joins, aggregates and grouping, all in one query.',
+    description:
+      'Joins, aggregates and grouping in one query, and faster on every engine.',
     longDescription:
-      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB.',
+      'Join up to eight tables, aggregate rows with count, sum, average and more, and group the results, all in a single query. Plus Query.relationship(), new spatial operators, Query.page(), a query builder, and createQuery on TablesDB, DocumentsDB and VectorsDB. And it is faster on every engine: filtering by thousands of IDs is up to 28× faster, and writing a thousand rows at once takes about half the time.',
     icon: Table2,
     visual: {
       mockVisualId: 'tablesdb',
