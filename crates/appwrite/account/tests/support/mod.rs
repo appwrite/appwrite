@@ -226,7 +226,7 @@ pub async fn rows(platform: &Database, project: &Database) -> String {
         (project, "identities"),
         (project, "memberships"),
         (project, "targets"),
-        (project, "presences"),
+        (project, "presenceLogs"),
     ] {
         let documents =
             db.find(collection, vec![utopia_database::Query::limit(100)], PermissionType::Read).await.unwrap();
@@ -419,7 +419,7 @@ async fn user_collections(db: &Database) {
         ("devices", devices),
         ("providers", providers),
         ("subscribers", subscribers),
-        ("presences", vec![Attribute::string("userInternalId", 64)]),
+        ("presenceLogs", vec![Attribute::string("userInternalId", 64)]),
         ("teams", vec![Attribute::string("name", 128)]),
     ] {
         db.create_collection(collection(id, attributes)).await.unwrap();

@@ -387,7 +387,7 @@ async fn user_collections(db: &Database) {
         ("devices", devices),
         ("providers", providers),
         ("subscribers", subscribers),
-        ("presences", vec![Attribute::string("userInternalId", 64)]),
+        ("presenceLogs", vec![Attribute::string("userInternalId", 64)]),
         ("teams", vec![Attribute::string("name", 128)]),
     ] {
         db.create_collection(collection(id, attributes)).await.unwrap();

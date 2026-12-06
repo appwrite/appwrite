@@ -430,7 +430,7 @@ fn project_collections() -> Vec<(&'static str, Vec<Attribute>, Vec<Index>)> {
         ("memberships", memberships, vec![]),
         ("targets", targets, vec![unique("_key_identifier", "identifier")]),
         ("identities", strings(&["userId", "userInternalId", "provider", "providerUid", "providerEmail"]), vec![]),
-        ("presences", strings(&["userId", "userInternalId", "status"]), vec![]),
+        ("presenceLogs", strings(&["userId", "userInternalId", "status"]), vec![]),
         (
             "subscribers",
             strings(&["targetId", "targetInternalId", "userId", "userInternalId", "topicId", "topicInternalId"]),
@@ -527,7 +527,7 @@ async fn seed_grace(db: &Database) {
     db.create_document("challenges", document("c1", &challenge)).await.unwrap();
     let identity = owned(&[("provider", "github".into()), ("providerEmail", "octo@example.com".into())]);
     db.create_document("identities", document("i1", &identity)).await.unwrap();
-    db.create_document("presences", document("pr1", &owned(&[("status", "online".into())]))).await.unwrap();
+    db.create_document("presenceLogs", document("pr1", &owned(&[("status", "online".into())]))).await.unwrap();
 }
 
 /// The collections [`rows`] reads back.
@@ -539,7 +539,7 @@ const PROJECT_COLLECTIONS: [&str; 11] = [
     "authenticators",
     "challenges",
     "identities",
-    "presences",
+    "presenceLogs",
     "subscribers",
     "topics",
     "memberships",
