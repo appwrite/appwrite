@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
+use Appwrite\Messaging\PushService;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
@@ -19,13 +20,16 @@ use Utopia\Database\Collection;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Filter;
 use Utopia\Database\Index;
 use Utopia\Database\Permission;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Messaging\Adapter\Email as EmailAdapter;
+use Utopia\Messaging\Adapter\Push as PushAdapter;
 use Utopia\Messaging\Messages\Email as EmailMessage;
+use Utopia\Messaging\Messages\Push as PushMessage;
 use Utopia\Pools\Adapter\Stack;
 use Utopia\Pools\Pool;
 use Utopia\Query\OrderDirection;
@@ -165,6 +169,36 @@ class SpyEmailAdapter extends EmailAdapter
     }
 }
 
+/**
+ * Captures the PushMessages handed to the push service, accepting every one.
+ */
+class SpyPushAdapter extends PushAdapter
+{
+    /** @var array<int, PushMessage> */
+    public array $sent = [];
+
+    public function getName(): string
+    {
+        return 'SpyPush';
+    }
+
+    public function getMaxMessagesPerRequest(): int
+    {
+        return 1000;
+    }
+
+    protected function process(PushMessage $message): array
+    {
+        $this->sent[] = $message;
+
+        return [
+            'deliveredTo' => 1,
+            'type' => $this->getType(),
+            'results' => [['recipient' => $message->getTo()[0] ?? '', 'status' => 'sent']],
+        ];
+    }
+}
+
 final class NotificationsTest extends TestCase
 {
     private Database $database;
@@ -195,6 +229,13 @@ final class NotificationsTest extends TestCase
         $this->database->createCollection(Collection::create(id: 'notifications', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any()), Permission::delete(Role::any())], documentSecurity: false));
         $this->database->createCollection(Collection::create(id: 'monitorAlerts', permissions: [Permission::create(Role::any()), Permission::read(Role::any())], documentSecurity: false));
         $this->database->createAttribute('monitorAlerts', Attribute::datetime(key: 'acknowledgedAt'));
+        $this->database->createCollection(Collection::create(id: 'users', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any())], documentSecurity: false));
+        $this->database->createAttribute('users', Attribute::string(key: 'prefs', size: 65535, default: new \stdClass(), filters: [Filter::Json]));
+        $this->database->createCollection(Collection::create(id: 'targets', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any())], documentSecurity: false));
+        $this->database->createAttribute('targets', Attribute::string(key: 'userId'));
+        $this->database->createAttribute('targets', Attribute::string(key: 'providerType', size: 64));
+        $this->database->createAttribute('targets', Attribute::string(key: 'identifier'));
+        $this->database->createAttribute('targets', Attribute::boolean(key: 'expired', default: false));
         $this->database->createAttribute('notifications', Attribute::string(key: 'messageId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'recipientHash', size: 64, required: true));
         $this->database->createAttribute('notifications', Attribute::string(key: 'type', size: 64, default: 'info'));
@@ -213,6 +254,7 @@ final class NotificationsTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::id(key: 'teamInternalId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
@@ -771,6 +813,8 @@ final class NotificationsTest extends TestCase
                 'subject' => 'Heads up',
                 'body' => 'b',
                 'deduplicationKey' => 'persist-email',
+                // A message that names no type still carries the key.
+                'type' => '',
             ];
 
             $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
@@ -789,6 +833,7 @@ final class NotificationsTest extends TestCase
         $this->assertSame('user-7-internal', $row->getAttribute('resourceInternalId'));
         $this->assertFalse($row->getAttribute('read'), 'new alerts default to unread');
         $this->assertSame(\md5('persist-email'), $row->getAttribute('messageId'));
+        $this->assertSame('info', $row->getAttribute('type'));
     }
 
     /**
@@ -1328,6 +1373,118 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+    }
+
+    public function testConsoleChannelFilesAnOrganizationNotificationUnderItsTeam(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+
+        $payload = [
+            'project' => ['$id' => 'console'],
+            'recipients' => [[
+                'address' => 'user-billing',
+                'channel' => NOTIFICATION_TYPE_CONSOLE,
+                'resourceInternalId' => '7',
+                'parentResourceType' => RESOURCE_TYPE_TEAMS,
+                'parentResourceId' => 'team-1',
+                'parentResourceInternalId' => '42',
+            ]],
+            'type' => 'error',
+            'subject' => 'Payment failed for Acme',
+            'preview' => 'Update your payment method.',
+            'deduplicationKey' => 'billing-payment-failed',
+            'push' => ['data' => ['type' => 'billing', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('error', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame('42', (string) $rows[0]->getAttribute('teamInternalId'));
+        $this->assertSame('console', $rows[0]->getAttribute('projectId'));
+        // The console project is not stored, so its sequence is 'console', which the BIGINT column refuses.
+        $this->assertSame('0', (string) $rows[0]->getAttribute('projectInternalId'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+    }
+
+    public function testConsoleChannelTypeOutranksAlertSeverity(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [$this->userRecipient('user-typed', NOTIFICATION_TYPE_CONSOLE, 'user-typed')],
+            'type' => 'warning',
+            'subject' => 'Budget',
+            'deduplicationKey' => 'typed-alert',
+            'push' => ['data' => ['type' => 'alert', 'severity' => 'critical', 'organizationId' => 'team-1']],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('warning', $rows[0]->getAttribute('type'));
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'), 'the alert\'s organization still names the team');
+    }
+
+    public function testPushOtherThanAlertIsDeliveredAndHonoursOrganizationMute(): void
+    {
+        $adapter = new SpyPushAdapter();
+        $worker = new Notifications();
+        $console = new Document(['$id' => 'console', '$sequence' => 'console']);
+        $this->database->createDocument('users', new Document(['$id' => 'user-push']));
+        $this->database->createDocument('targets', new Document([
+            '$id' => 'target-1',
+            'userId' => 'user-push',
+            'providerType' => MESSAGE_TYPE_PUSH,
+            'identifier' => 'fcm-token',
+        ]));
+
+        $payload = [
+            'project' => ['$id' => 'console'],
+            'recipients' => [[
+                'address' => 'user-push',
+                'channel' => NOTIFICATION_TYPE_PUSH,
+                'resourceType' => RESOURCE_TYPE_USERS,
+                'resourceId' => 'user-push',
+                'resourceInternalId' => '7',
+                'parentResourceType' => RESOURCE_TYPE_TEAMS,
+                'parentResourceId' => 'team-1',
+                'parentResourceInternalId' => '42',
+            ]],
+            'type' => 'error',
+            'subject' => 'Payment failed for Acme',
+            'deduplicationKey' => 'billing-push',
+            'push' => [
+                'title' => 'Payment failed for Acme',
+                'body' => 'Update your payment method.',
+                'tag' => 'billing:team-1:payment-failed',
+                'data' => ['type' => 'billing', 'organizationId' => 'team-1', 'url' => 'https://console.test/organizations/team-1/settings/billing'],
+            ],
+        ];
+
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry, [PushService::FCM->value => $adapter]);
+
+        $this->assertCount(1, $adapter->sent);
+        $data = $adapter->sent[0]->getData();
+        $this->assertSame('billing', $data['type']);
+        $this->assertSame('Payment failed for Acme', $data['title']);
+        $this->assertSame('billing:team-1:payment-failed', $data['tag']);
+        $rows = $this->database->find('notifications', [Query::equal('channel', [NOTIFICATION_TYPE_PUSH])]);
+        $this->assertCount(1, $rows);
+        $this->assertSame('error', $rows[0]->getAttribute('type'));
+        $this->assertSame('0', (string) $rows[0]->getAttribute('projectInternalId'));
+
+        // A user who muted the organization gets none of its pushes.
+        $this->database->updateDocument('users', 'user-push', new Document(['prefs' => ['beep' => ['mutedOrganizationIds' => ['team-1']]]]));
+        $payload['deduplicationKey'] = 'billing-push-muted';
+        $worker->action($this->buildMessage($payload), $console, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry, [PushService::FCM->value => $adapter]);
+
+        $this->assertCount(1, $adapter->sent);
     }
 
     public function testSnoozeHoldsBackPushesUntilItEnds(): void
