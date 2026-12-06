@@ -6,7 +6,7 @@
 //! `interval` the samples are resolved to function names, encoded as a gzipped pprof profile and
 //! sent to `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
 //! `pyroscope.receive_http` both serve. A push that fails is dropped and logged (at most one
-//! warning in [`WARN_EVERY`]); it never reaches a request.
+//! warning every ten minutes); it never reaches a request.
 //!
 //! | variable                       | default         |                                              |
 //! |--------------------------------|-----------------|----------------------------------------------|
