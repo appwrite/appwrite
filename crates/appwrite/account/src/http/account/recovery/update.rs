@@ -21,6 +21,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].recovery.[tokenId].update",
     audit: audit("recovery.update", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

@@ -254,9 +254,10 @@ class Client
 
     /**
      * Append a dry run and the request's own answer to `_APP_E2E_DRY_RUN_OUT`'s directory, one JSON line per pair in a file per process,
-     * for `tests/e2e/dry-run/compare.py`. Secrets are redacted as the line is written ({@see Client::redact()}).
+     * for `tests/e2e/dry-run/compare.py`. Secrets are redacted as the line is written ({@see Client::redact()}). `$batch` names the
+     * requests sent at the same time, whose dry runs all start from the state before any of them.
      */
-    private function recordDryRun(?array $dryRun, string $method, string $path, array $response, string $error = ''): void
+    private function recordDryRun(?array $dryRun, string $method, string $path, array $response, string $error = '', ?string $batch = null): void
     {
         if ($dryRun === null) {
             return;
@@ -285,6 +286,7 @@ class Client
 
             $line = \json_encode([
                 'test' => $this->test(),
+                'batch' => $batch,
                 'method' => $method,
                 'path' => $path,
                 'status' => $response['headers']['status-code'] ?? 0,
@@ -378,6 +380,7 @@ class Client
         foreach ($requests as $index => [$method, $path, $headers, $params]) {
             $dryRuns[$index] = $this->dryRun($method, $path, $headers, $params);
         }
+        $batch = \uniqid('', true);
 
         $multi = curl_multi_init();
         $handles = [];
@@ -407,12 +410,12 @@ class Client
             } catch (\Throwable $error) {
                 $responseHeaders[$index]['status-code'] = curl_getinfo($ch, CURLINFO_HTTP_CODE);
                 $this->record($ch, $method, $path, $requests[$index][2], $params, ['headers' => $responseHeaders[$index], 'body' => $body], $error->getMessage());
-                $this->recordDryRun($dryRuns[$index], $method, $path, ['headers' => $responseHeaders[$index], 'body' => $body], $error::class);
+                $this->recordDryRun($dryRuns[$index], $method, $path, ['headers' => $responseHeaders[$index], 'body' => $body], $error::class, $batch);
                 $failure ??= $error;
                 continue;
             }
             $this->record($ch, $method, $path, $requests[$index][2], $params, $responses[$index]);
-            $this->recordDryRun($dryRuns[$index], $method, $path, $responses[$index]);
+            $this->recordDryRun($dryRuns[$index], $method, $path, $responses[$index], '', $batch);
         }
         curl_multi_close($multi);
 

@@ -28,6 +28,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].recovery.[tokenId].create",
     audit: audit("recovery.create", ""),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

@@ -21,6 +21,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].sessions.[sessionId].delete",
     audit: audit("session.delete", "user/{user.$id}"),
     labels: Labels { abuse: SESSION_DELETE_LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

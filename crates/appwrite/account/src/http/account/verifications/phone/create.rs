@@ -22,6 +22,7 @@ const LIMITS: &[Limit] = &[
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/phone",
+    aliases: &["/v1/account/verification/phone"],
     name: "createPhoneVerification",
     sdk: "createPhoneVerification",
     scopes: ACCOUNT,
@@ -29,6 +30,7 @@ pub const ROUTE: Route = route!(
     audit: audit("verification.create", "user/{response.userId}"),
     groups: GROUPS_AUTH,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

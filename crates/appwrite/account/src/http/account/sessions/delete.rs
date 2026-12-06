@@ -23,6 +23,7 @@ pub const ROUTE: Route = route!(
     audit: audit("session.delete", "user/{user.$id}"),
     groups: GROUPS_MFA,
     labels: Labels { abuse: SESSION_DELETE_LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

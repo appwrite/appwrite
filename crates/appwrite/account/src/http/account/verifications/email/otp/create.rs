@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].verification.[tokenId].create",
     audit: audit("verification.create", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

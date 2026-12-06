@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].update.mfa",
     audit: audit("user.update", "user/{response.$id}"),
     groups: GROUPS_MFA_PROTECTED,
+    dry_run: true,
     action: action
 );
 

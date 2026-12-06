@@ -18,12 +18,14 @@ const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::U
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/email",
+    aliases: &["/v1/account/verification"],
     name: "createEmailVerification",
     sdk: "createEmailVerification",
     scopes: ACCOUNT,
     event: "users.[userId].verification.[tokenId].create",
     audit: audit("verification.create", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

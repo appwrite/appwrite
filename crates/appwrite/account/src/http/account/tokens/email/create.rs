@@ -28,6 +28,7 @@ pub const ROUTE: Route = route!(
     audit: audit("session.create", ""),
     groups: GROUPS_AUTH,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::EmailOtp), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

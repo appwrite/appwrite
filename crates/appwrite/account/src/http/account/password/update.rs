@@ -26,6 +26,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].update.password",
     audit: audit("user.update", "user/{response.$id}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

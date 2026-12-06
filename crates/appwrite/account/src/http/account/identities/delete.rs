@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].identities.[identityId].delete",
     audit: audit("identity.delete", "identity/{request.$identityId}"),
+    dry_run: true,
     action: action
 );
 
