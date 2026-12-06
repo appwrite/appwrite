@@ -195,7 +195,8 @@ impl Rig {
 
 #[utopia_async::test]
 async fn every_account_write_dry_runs_as_the_write_it_precedes() {
-    let auths = r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}]}"#;
+    let auths =
+        r#"{"mockNumbers": [{"phone": "+15550001111", "otp": "123456"}, {"phone": "+15550002222", "otp": "654321"}]}"#;
     let mut rig = Rig::new("shadow_writes", auths).await;
 
     // A guest signs up and in, by every method.
@@ -204,7 +205,8 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     rig.write("POST", "/v1/account", "/v1/account", &[], Some(account), 201).await;
     let password = json!({"email": "neo@example.com", "password": "correct horse battery"});
     let route = "/v1/account/sessions/email";
-    rig.write("POST", route, route, &[], Some(password), 201).await;
+    let neo = rig.write("POST", route, route, &[], Some(password), 201).await;
+    let neo = session_cookie(&neo);
     let route = "/v1/account/sessions/anonymous";
     let anonymous = rig.write("POST", route, route, &[], Some(json!({})), 201).await;
     let anonymous = session_cookie(&anonymous);
@@ -228,6 +230,42 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     let token = rig.write("POST", route, route, &[], Some(json!({"userId": "ph", "phone": "+15550001111"})), 201).await;
     let route = "/v1/account/sessions/phone";
     rig.write("PUT", route, route, &[], Some(json!({"userId": token.body["$id"], "secret": "123456"})), 201).await;
+
+    // Neo proves and changes his addresses, then his password, and recovers it twice.
+    let me = [("cookie", neo.as_str())];
+    let route = "/v1/account/verifications/email";
+    rig.write("POST", route, route, &me, Some(json!({"url": "http://localhost/verify"})), 201).await;
+    let redirect = rig.queued("v1-mails")["variables"]["redirect"].as_str().unwrap().to_owned();
+    let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": secret})), 200).await;
+    let route = "/v1/account/email";
+    let email = json!({"email": "neo2@example.com", "password": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(email), 200).await;
+    let route = "/v1/account/verifications/email/otp";
+    rig.write("POST", route, route, &me, Some(json!({})), 201).await;
+    let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": code})), 200).await;
+    let route = "/v1/account/phone";
+    let phone = json!({"phone": "+15550002222", "password": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(phone), 200).await;
+    let route = "/v1/account/verifications/phone";
+    rig.write("POST", route, route, &me, Some(json!({})), 201).await;
+    rig.write("PUT", route, route, &[], Some(json!({"userId": "neo", "secret": "654321"})), 200).await;
+    let route = "/v1/account/password";
+    let changed = json!({"password": "battery staple horse", "oldPassword": "correct horse battery"});
+    rig.write("PATCH", route, route, &me, Some(changed), 200).await;
+    let route = "/v1/account/recovery";
+    let recovery = json!({"email": "neo2@example.com", "url": "http://localhost/reset"});
+    rig.write("POST", route, route, &[], Some(recovery), 201).await;
+    let redirect = rig.queued("v1-mails")["variables"]["redirect"].as_str().unwrap().to_owned();
+    let secret = redirect.split("secret=").nth(1).unwrap().split('&').next().unwrap().to_owned();
+    let reset = json!({"userId": "neo", "secret": secret, "password": "horse battery staple"});
+    rig.write("PUT", route, route, &[], Some(reset), 200).await;
+    let route = "/v1/account/recovery/otp";
+    let token = rig.write("POST", route, route, &[], Some(json!({"email": "neo2@example.com"})), 201).await;
+    let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    let reset = json!({"tokenId": token.body["$id"], "secret": code, "password": "staple battery horse"});
+    rig.write("PUT", route, route, &[], Some(reset), 200).await;
 
     // Ada changes her account.
     let route = "/v1/account/name";

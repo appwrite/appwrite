@@ -23,6 +23,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].verification.[tokenId].update",
     audit: audit("verification.update", "user/{response.userId}"),
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

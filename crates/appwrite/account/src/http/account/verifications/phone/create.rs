@@ -29,6 +29,7 @@ pub const ROUTE: Route = route!(
     audit: audit("verification.create", "user/{response.userId}"),
     groups: GROUPS_AUTH,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

@@ -103,6 +103,19 @@ ROUTES = [
     ('POST', '/v1/account/tokens/email'),
     ('POST', '/v1/account/tokens/magic-url'),
     ('POST', '/v1/account/tokens/phone'),
+    ('PATCH', '/v1/account/email'),
+    ('PATCH', '/v1/account/password'),
+    ('PATCH', '/v1/account/phone'),
+    ('POST', '/v1/account/verifications/email'),
+    ('PUT', '/v1/account/verifications/email'),
+    ('POST', '/v1/account/verifications/email/otp'),
+    ('PUT', '/v1/account/verifications/email/otp'),
+    ('POST', '/v1/account/verifications/phone'),
+    ('PUT', '/v1/account/verifications/phone'),
+    ('POST', '/v1/account/recovery'),
+    ('PUT', '/v1/account/recovery'),
+    ('POST', '/v1/account/recovery/otp'),
+    ('PUT', '/v1/account/recovery/otp'),
 ]
 
 # Legacy paths that reach a route of ROUTES, as the route's `aliases` list them.
