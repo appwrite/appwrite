@@ -704,7 +704,10 @@ impl Write for WriteGuard {
 /// reads the database instead.
 ///
 /// In a dry run ([`dry_run`]) the cache under it is not used at all: every call goes to the dry
-/// run's own cache ([`Scratch`]), and the saves and purges are recorded.
+/// run's own cache ([`Scratch`]), and the saves and purges are recorded. Its loads, which start
+/// empty and so mostly miss, are counted under the adapter name `dry-run`, apart from the cache's.
+const DRY_RUN_CACHE: &str = "dry-run";
+
 pub struct ReadOnlyCache {
     inner: Arc<dyn DynAdapter>,
     shadow: Arc<Shadow>,
@@ -774,7 +777,10 @@ impl utopia_cache::Adapter for ReadOnlyCache {
     }
 
     fn name(&self, key: Option<&str>) -> &str {
-        self.inner.dyn_name(key)
+        match dry_run() {
+            Some(_) => DRY_RUN_CACHE,
+            None => self.inner.dyn_name(key),
+        }
     }
 
     fn batchable(&self) -> bool {
@@ -1028,6 +1034,18 @@ mod tests {
         let second = DryRun::current(false).scope(cache.lease("k")).await.unwrap();
         assert!(!first.is_empty());
         assert_ne!(first, second, "a copy kept under the first dry run's version would be current in the second");
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_runs_cache_is_counted_apart_from_the_cache() {
+        let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
+        let name = backing.dyn_name(None).to_owned();
+        let cache = ReadOnlyCache::new(backing, Arc::new(Shadow::default()));
+        assert_eq!(utopia_cache::Adapter::name(&cache, None), name);
+        let inside =
+            DryRun::current(false).scope(async { utopia_cache::Adapter::name(&cache, Some("k")).to_owned() }).await;
+        assert_eq!(inside, "dry-run");
+        assert_ne!(inside, name);
     }
 
     #[utopia_async::test]
