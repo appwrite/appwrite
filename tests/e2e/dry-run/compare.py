@@ -271,14 +271,14 @@ def lost_race(record, batch, route, prefix):
     batch) are all dry-run from the state before any of them, so each dry run answers as the write that
     won does. It lost when another write of its batch to the same route won with the very answer its
     own dry run gave (that write's dry run matching it), and it was answered otherwise."""
-    status = record['dryRun'].get('status')
+    dry = record['dryRun']
     for other in batch:
         if other is record or other['method'] != record['method']:
             continue
         if route_of(other['method'], other['path'], prefix) != route:
             continue
-        if other.get('status') == status and not compared(other, other['dryRun']):
-            return record.get('status') != status
+        if not compared(other, dry) and not compared(other, other['dryRun']):
+            return record.get('status') != dry.get('status')
     return False
 
 
