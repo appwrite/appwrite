@@ -161,7 +161,7 @@ final class ListCacheRustCustomServerTest extends Scope
         $key = $this->keyOf($collectionId);
         $this->assertNotNull($key, $case . ': nothing cached');
         $fields = $this->fields($collectionId);
-        $empty = $written['body']['total'] === 0 || $written['body'][$rows ? 'rows' : 'documents'] === [];
+        $empty = $written['body'][$rows ? 'rows' : 'documents'] === [];
         $types = \array_map(fn (string $field): string => \substr($field, \strrpos($field, ':') + 1), \array_keys($fields));
         $this->assertSame(match (true) {
             $empty => ['total'],
