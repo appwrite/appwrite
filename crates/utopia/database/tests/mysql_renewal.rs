@@ -75,3 +75,11 @@ async fn a_transaction_keeps_its_connection_until_it_ends() {
     connection.commit().await.unwrap();
     renewed_from(&mut connection, &first).await;
 }
+
+#[utopia_async::test]
+async fn a_large_row_of_a_later_result_renews_the_connection() {
+    let Some(mut connection) = connect().await else { return };
+    let first = connection_id(&mut connection).await;
+    connection.batch("SELECT 1; SELECT REPEAT('x', 1048576)").await.unwrap();
+    renewed_from(&mut connection, &first).await;
+}

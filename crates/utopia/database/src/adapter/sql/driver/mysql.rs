@@ -131,7 +131,7 @@ fn tls(_opts: OptsBuilder) -> Result<OptsBuilder> {
 
 /// Reads every result of a statement: the first one's rows; the failure of
 /// any query fails it. Raises `largest_row` to the size of the largest row
-/// of the first result.
+/// of any result.
 async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut usize) -> Result<Rows> {
     let mut first: Option<Rows> = None;
     loop {
@@ -142,9 +142,9 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut u
         loop {
             match result.next().await {
                 Ok(Some(row)) => {
+                    let values = row.unwrap_raw();
+                    *largest_row = (*largest_row).max(values.iter().map(size).sum());
                     if first.is_none() {
-                        let values = row.unwrap_raw();
-                        *largest_row = (*largest_row).max(values.iter().map(size).sum());
                         rows.push(values.into_iter().map(fetch).collect());
                     }
                 }
