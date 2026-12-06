@@ -1362,7 +1362,7 @@ jobs:
           docker compose logs --timestamps traefik | tail -n 200
 
   e2e-rust-dry-run:
-    name: Tests / E2E / Users dry-run on Rust (${{ matrix.engine }})
+    name: Tests / E2E / Users and Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 45
@@ -1415,27 +1415,32 @@ jobs:
             exit 1
           fi
 
-      - name: Run the Users suite, each write dry-run on Rust first
+      - name: Run the Users and Account suites, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow:8080 \
-            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
-            --exclude-group abuseEnabled --log-junit /tmp/dry-run/with-dry-runs.xml \
-            || echo "::warning::the Users suite failed with the dry runs"
+          for suite in Users Account; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow:8080 \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/users,/v1/account \
+              -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
+              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
+              || echo "::warning::the ${suite} suite failed with the dry runs"
+          done
 
-      - name: Run the Users suite without the dry runs
+      - name: Run the Users and Account suites without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
-            --exclude-group abuseEnabled --log-junit /tmp/dry-run/without-dry-runs.xml \
-            || echo "::warning::the Users suite failed without the dry runs"
+          for suite in Users Account; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
+              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-without-dry-runs.xml" \
+              || echo "::warning::the ${suite} suite failed without the dry runs"
+          done
 
       - name: Collect the pairs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1445,7 +1450,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: users-dry-run-${{ matrix.engine }}
+          name: users-account-dry-run-${{ matrix.engine }}
           path: dry-run
           if-no-files-found: error
           retention-days: 7
@@ -1458,9 +1463,15 @@ jobs:
           python3 tests/e2e/dry-run/compare.py pairs dry-run --allowlist tests/e2e/dry-run/allowlist.json \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify the suite ends the same with and without the dry runs
+      - name: Verify the suites end the same with and without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        run: python3 tests/e2e/dry-run/compare.py junit dry-run/with-dry-runs.xml dry-run/without-dry-runs.xml
+        run: |
+          status=0
+          for suite in Users Account; do
+            echo "${suite}:"
+            python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
+          done
+          exit "${status}"
 
       - name: Verify the shadow Rust API refused no write
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

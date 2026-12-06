@@ -3,5 +3,15 @@
         "route": "POST /v1/users/phpass",
         "field": "body.hashOptions.random_state",
         "reason": "phpass seeds its options with the time and the process id of whoever imports the hash"
+    },
+    {
+        "route": "*",
+        "condition": "unmatched",
+        "reason": "the Account writes PHP still serves alone (verifications, recovery, OAuth2, MFA challenges, email, password and phone updates, session updates) have no Rust route to dry-run"
+    },
+    {
+        "route": "*",
+        "condition": "console",
+        "reason": "a dry run does not cover the console project, whose documents are the platform database's, which has no overlay (appwrite_core::shadow)"
     }
 ]

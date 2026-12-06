@@ -88,6 +88,22 @@ class Pairs(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('allowlist entry not needed', output)
 
+    def test_an_alias_is_compared_as_its_route(self):
+        routes = [('POST', '/v1/account/jwts')]
+        code, output = self.run_pairs([pair('POST', '/account/jwt', 201, {'jwt': 'x'}, dry_body={'jwt': 'y'})], routes=routes)
+        self.assertEqual(code, 0, output)
+        self.assertIn('| POST /v1/account/jwts | 1 | 1 |', output)
+
+    def test_a_write_to_the_console_project_is_explained_by_its_condition(self):
+        console = pair('POST', '/users', 201, {'name': 'Ada'}, dry_status=501, dry_body={'code': 501})
+        console['dryRun']['effects'] = {'skipped': ['console-project']}
+        records = [console, pair('DELETE', '/users/x', 204, '', dry_body=None)]
+        code, output = self.run_pairs(records)
+        self.assertEqual(code, 1)
+        allowed = [{'route': '*', 'condition': 'console', 'reason': 'a test'}]
+        code, output = self.run_pairs(records, allowlist=allowed)
+        self.assertEqual(code, 0, output)
+
 
 class Junit(unittest.TestCase):
     REPORT = '<testsuites><testsuite name="" tests="{tests}" errors="0" failures="{failures}" skipped="0">{cases}</testsuite></testsuites>'
