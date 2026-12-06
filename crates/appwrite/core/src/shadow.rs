@@ -26,7 +26,7 @@
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
 //! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. The
-//! request must also carry the process's key (`_APP_RUST_SHADOW_KEY`) in [`KEY_HEADER`], since a
+//! request must also carry the process's key ([`key`] of `_APP_OPENSSL_KEY_V1`) in [`KEY_HEADER`], since a
 //! dry run's effects hold the documents it wrote, password hashes included: without it, or when
 //! the process has no key, it is a 401 and nothing runs. Then the action runs as a dry run
 //! ([`DryRun`]) and nothing is written:
@@ -143,7 +143,7 @@ impl Blocked {
 /// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind).
 #[derive(Debug, Default)]
 pub struct Shadow {
-    /// `_APP_RUST_SHADOW_KEY`: what a dry run must carry; empty, none is run.
+    /// What a dry run must carry ([`key`]); empty, none is run.
     key: String,
     database: AtomicU64,
     cache: AtomicU64,
@@ -151,10 +151,10 @@ pub struct Shadow {
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with `_APP_RUST_SHADOW_KEY`.
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with the [`key`] of `_APP_OPENSSL_KEY_V1`.
     pub fn from_env() -> Option<Arc<Shadow>> {
         (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
-            .then(|| Arc::new(Shadow::new(utopia_system::env_or("_APP_RUST_SHADOW_KEY", ""))))
+            .then(|| Arc::new(Shadow::new(key(&utopia_system::env_raw("_APP_OPENSSL_KEY_V1").unwrap_or_default()))))
     }
 
     /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
@@ -209,8 +209,25 @@ pub fn serves(method: &str) -> bool {
 
 /// Marks a write sent to the shadow process to be run as a dry run.
 pub const HEADER: &str = "x-appwrite-shadow";
-/// The process's key (`_APP_RUST_SHADOW_KEY`), which a dry run must carry ([`Shadow::admits`]).
+/// The process's key ([`key`]), which a dry run must carry ([`Shadow::admits`]).
 pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
+
+/// What [`key`] signs.
+const KEY_LABEL: &[u8] = b"rust-shadow";
+
+/// The key a dry run carries: the hex HMAC-SHA256 of `rust-shadow` under `secret`
+/// (`_APP_OPENSSL_KEY_V1`), as PHP's `hash_hmac('sha256', 'rust-shadow', $secret)` gives it, so
+/// every process holding the secret knows it. Empty for an empty secret, which runs no dry run.
+pub fn key(secret: &str) -> String {
+    use hmac::{Hmac, Mac};
+    if secret.is_empty() {
+        return String::new();
+    }
+    let mut mac =
+        <Hmac<sha2::Sha256> as Mac>::new_from_slice(secret.as_bytes()).expect("HMAC takes keys of any length");
+    mac.update(KEY_LABEL);
+    mac.finalize().into_bytes().iter().map(|byte| format!("{byte:02x}")).collect()
+}
 /// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
@@ -909,6 +926,20 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The key is PHP's `hash_hmac('sha256', 'rust-shadow', $secret)`; no secret, no key, and no
+    /// request is admitted.
+    #[test]
+    fn the_key_is_php_s_hmac_of_the_openssl_key() {
+        assert_eq!(key("fixture-openssl-key"), "e1612114304364062c474116b261e16ea44e842d5e383bc6fd53ea0f686a1c67");
+        assert_eq!(key(""), "");
+
+        let request = |sent: &str| Request::new("POST", "/v1/users", [(KEY_HEADER, sent)], bytes::Bytes::new());
+        let shadow = Shadow::new(key("fixture-openssl-key"));
+        assert!(shadow.admits(&request(&key("fixture-openssl-key"))));
+        assert!(!shadow.admits(&request(&key("another-key"))));
+        assert!(!Shadow::new(key("")).admits(&request("")));
+    }
     use utopia_cache::{Cache, Memory};
 
     #[test]

@@ -943,8 +943,6 @@ services:
     volumes: !reset []
     environment:
       - _APP_RUST_SHADOW=enabled
-      # What a dry run must carry in X-Appwrite-Shadow-Key; unset, none is run.
-      - _APP_RUST_SHADOW_KEY
 
 configs:
   redisinsight-connections.json:
