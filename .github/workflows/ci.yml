@@ -1374,7 +1374,6 @@ jobs:
         engine: [mariadb]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust-shadow
-      _APP_RUST_SHADOW_KEY: ci-shadow-key
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1422,7 +1421,6 @@ jobs:
           docker compose exec -T \
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow:8080 \
-            -e _APP_E2E_DRY_RUN_KEY="${_APP_RUST_SHADOW_KEY}" \
             -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
             --exclude-group abuseEnabled --log-junit /tmp/dry-run/with-dry-runs.xml \
