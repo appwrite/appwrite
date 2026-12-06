@@ -4234,6 +4234,17 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
 
+        // The project's own requests may read a cached copy of the project for a moment.
+        $this->assertEventually(function () use ($projectId) {
+            $response = $this->client->call(Client::METHOD_GET, '/project/policies/session-limit', [
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'x-appwrite-key' => $this->getProject()['apiKey'],
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals(100, $response['body']['total']);
+        });
+
         try {
             // The browser signs in through the provider, so it holds the session both callbacks will ride.
             $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/' . $provider);
