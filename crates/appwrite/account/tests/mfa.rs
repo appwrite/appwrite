@@ -94,6 +94,27 @@ async fn an_authenticator_is_enrolled_with_a_code_spent_once() {
         refused(&stack.send("PUT", "/v1/account/mfa/challenges", &me, challenge).await),
         (401, "user_invalid_token")
     );
+
+    // A code of a step not yet spent completes it, once.
+    let fresh = code(&secret);
+    let mut rewound = utopia_database::Document::default();
+    let data = json!({"secret": secret, "step": now() / 30 - 1});
+    rewound.put("data", utopia_database::Value::from_json(&data));
+    stack.db.update_document("authenticators", authenticator.id(), rewound).await.unwrap();
+    // The platform caches the row in its own cache.
+    utopia_cache::Adapter::flush(&*stack.cache).await.unwrap();
+    let challenge = json!({"challengeId": answer.body["$id"], "otp": fresh});
+    let completed = stack.send("PUT", "/v1/account/mfa/challenges", &me, challenge).await;
+    assert_eq!(completed.status, 200, "{}", completed.body);
+    assert!(completed.body["factors"].as_array().unwrap().contains(&json!("totp")), "{}", completed.body);
+    let spent = stack.db.find_one("authenticators", mine()).await.unwrap();
+    assert_eq!(spent.json("data").unwrap()["step"], json!(now() / 30));
+    let again = stack.send("POST", "/v1/account/mfa/challenges", &me, json!({"factor": "totp"})).await;
+    let replay = json!({"challengeId": again.body["$id"], "otp": fresh});
+    assert_eq!(
+        refused(&stack.send("PUT", "/v1/account/mfa/challenges", &me, replay).await),
+        (401, "user_invalid_token")
+    );
     remove_databases("mfa_enrol");
 }
 

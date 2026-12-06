@@ -17,6 +17,13 @@ use crate::{ACCOUNT, GROUPS_MFA, audit};
 const LIMITS: &[Limit] =
     &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("challengeId")], 10, 3600).everyone()];
 
+/// The transaction's error when the challenge, code or step was claimed by another request.
+const LOST: &str = "The challenge was claimed by another request";
+
+fn lost() -> utopia_database::Error {
+    utopia_database::Error::new(utopia_database::Kind::Exception, LOST)
+}
+
 pub const ROUTE: Route = route!(
     PUT "/v1/account/mfa/challenges",
     name: "updateMFAChallenge",
@@ -48,6 +55,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let Some(user) = context.user.clone() else {
         return Err(Error::new(ErrorType::UserInvalidToken));
     };
+    // PHP's action takes a `Document $session`: without one it fails, here before anything is
+    // spent.
+    let Some(mut session) = context.session.clone() else {
+        return Err(Error::internal("The request has no session"));
+    };
     let step = match kind.as_str() {
         totp::TOTP => totp::step(&db, &user, &otp, false).await?,
         _ => None,
@@ -78,7 +90,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             if kind == RECOVERY_CODE {
                 let codes = locked.strings("mfaRecoveryCodes");
                 if !codes.contains(&otp) {
-                    return Ok(false);
+                    return Err(lost());
                 }
                 let left: Vec<String> = codes.into_iter().filter(|code| *code != otp).collect();
                 let mut updates = Document::default();
@@ -89,21 +101,23 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             if let Some(step) = step
                 && !totp::spend(&db, &user, step, false).await?
             {
-                return Ok(false);
+                return Err(lost());
             }
-            db.delete_document("challenges", &challenge_id).await
+            // Lost to a concurrent confirmation: the error rolls back the code or step spent above.
+            if !db.delete_document("challenges", &challenge_id).await? {
+                return Err(lost());
+            }
+            Ok(())
         }
     }))
-    .await?;
-    if !claimed {
-        return Err(Error::new(ErrorType::UserInvalidToken));
+    .await;
+    match claimed {
+        Ok(()) => {}
+        Err(error) if error.message() == LOST => return Err(Error::new(ErrorType::UserInvalidToken)),
+        Err(error) => return Err(error.into()),
     }
     db.purge_cached_document("users", &user.id).await?;
 
-    // PHP's action takes a `Document $session`: without one it fails.
-    let Some(mut session) = context.session.clone() else {
-        return Err(Error::internal("The request has no session"));
-    };
     if !session.factors.contains(&kind) {
         session.factors.push(kind);
     }

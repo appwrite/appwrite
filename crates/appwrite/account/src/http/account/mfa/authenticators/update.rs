@@ -40,6 +40,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     if authenticator.verified == Some(true) {
         return Err(Error::new(ErrorType::UserAuthenticatorAlreadyVerified));
     }
+    // PHP's action takes a `Document $session`: without one it fails, here before the code is
+    // spent.
+    let Some(session) = context.session.clone() else {
+        return Err(Error::internal("The request has no session"));
+    };
     let db = context.db()?;
     let Some(step) = totp::step(&db, &user, &otp, true).await? else {
         return Err(Error::new(ErrorType::UserInvalidToken));
@@ -66,10 +71,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     db.purge_cached_document("users", &user.id).await?;
 
-    // PHP's action takes a `Document $session`: without one it fails.
-    let Some(session) = context.session.clone() else {
-        return Err(Error::internal("The request has no session"));
-    };
     let mut factors = session.factors.clone();
     if !factors.contains(&kind) {
         factors.push(kind);
