@@ -86,6 +86,8 @@ pub struct Databases {
     hostnames: HashMap<String, String>,
     /// The engine of a pool, where the process knows it ([`Databases::with_engines`]).
     engines: HashMap<String, Engine>,
+    /// The edition's hooks on every platform database ([`Databases::with_platform_hooks`]).
+    platform_hooks: Vec<Hook>,
 }
 
 impl Databases {
@@ -113,6 +115,7 @@ impl Databases {
             guard: None,
             hostnames: HashMap::new(),
             engines: HashMap::new(),
+            platform_hooks: Vec::new(),
         }
     }
 
@@ -133,6 +136,13 @@ impl Databases {
     /// pools are SQLite, replay the rows MariaDB gave.
     pub fn with_engines(mut self, engines: HashMap<String, Engine>) -> Self {
         self.engines = engines;
+        self
+    }
+
+    /// Databases whose every platform database has `hooks` after its own: the hooks an edition
+    /// adds to `dbForPlatform` (Cloud's cross-region cache purge, for one).
+    pub fn with_platform_hooks(mut self, hooks: Vec<Hook>) -> Self {
+        self.platform_hooks = hooks;
         self
     }
 
@@ -208,7 +218,11 @@ impl Databases {
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
         let database = self.database("console", authorization, Project::CONSOLE, None)?;
         database.set_namespace(&self.platform_namespace);
-        self.hooks(database)
+        let database = self.hooks(database)?;
+        for hook in &self.platform_hooks {
+            database.add_hook(hook.clone())?;
+        }
+        Ok(database)
     }
 
     /// `dbForProject` (`getProjectDB`): the platform database for the
@@ -423,6 +437,51 @@ mod tests {
             assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
             assert!(cache.purge(&document, "").await.unwrap());
             assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
+        });
+    }
+
+    /// What a hook on the platform databases heard: the documents purged.
+    #[derive(Default)]
+    struct Purges(std::sync::Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl utopia_database::hook::Lifecycle for Purges {
+        async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+            if let utopia_database::event::Domain::DocumentPurged { collection, id } = event {
+                self.0.lock().unwrap().push(format!("{collection}/{id}"));
+            }
+            Ok(())
+        }
+    }
+
+    /// An edition's platform hooks are on every platform database, the console project's
+    /// included, and on no project's.
+    #[test]
+    fn the_editions_platform_hooks_hear_every_platform_database() {
+        filters::tests::serial(async {
+            let purges = Arc::new(Purges::default());
+            let databases = databases().await.with_platform_hooks(vec![Hook::lifecycle(purges.clone())]);
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+
+            databases.platform(Databases::unchecked()).unwrap().purge_cached_document("projects", "p1").await.unwrap();
+            databases.platform(Databases::unchecked()).unwrap().purge_cached_document("keys", "k1").await.unwrap();
+            databases
+                .project(&Project::empty(), Databases::unchecked())
+                .unwrap()
+                .purge_cached_document("teams", "t1")
+                .await
+                .unwrap();
+            databases
+                .project(&project, Databases::unchecked())
+                .unwrap()
+                .purge_cached_document("users", "u1")
+                .await
+                .unwrap();
+
+            assert_eq!(*purges.0.lock().unwrap(), ["projects/p1", "keys/k1", "teams/t1"]);
         });
     }
 
