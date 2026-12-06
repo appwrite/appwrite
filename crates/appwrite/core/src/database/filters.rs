@@ -685,7 +685,7 @@ pub(crate) mod tests {
     }
 
     /// A document's cache key with every filter registered, as PHP
-    /// (utopia-php/database 10.3.9) computes it: recorded from
+    /// (utopia-php/database 10.4.0) computes it: recorded from
     /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
     /// from CE's path ([`FILTERS_PHP`]) and from Cloud's ([`VENDOR`]). A
     /// changed signature changes the key; registering another path replaces
@@ -693,8 +693,8 @@ pub(crate) mod tests {
     #[test]
     fn cache_keys_match_php() {
         serial(async {
-            let ce = "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7";
-            let vendor = "default-cache-:appwrite:_1::collection:users:u1:587e11645fcb649a8d29190efb96709a";
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
             assert_eq!(cache_key(VENDOR).await, vendor);
             assert_eq!(cache_key(FILTERS_PHP).await, ce);
