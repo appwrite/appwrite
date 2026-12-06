@@ -1339,6 +1339,17 @@ jobs:
             --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
             --exclude-group responseCacheOutage
 
+      # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
+      # runtime must serve the lists the other cached in the shared Redis.
+      - name: Run the list cache test against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust:8080/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+
       # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
       # matching) passes all the same, so count what Traefik sent to the Rust API: the suites
       # make about 400 requests to /v1/users and 300 account reads.
