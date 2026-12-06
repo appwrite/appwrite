@@ -351,7 +351,7 @@ impl DryRun {
                     return Err(format!("The replay's state: {collection}/{id} holds another document's $id"));
                 }
                 buffer.seed(collection, id, document);
-                started.entry(collection.clone()).or_default().insert(id.clone());
+                started.entry(collection.to_ascii_lowercase()).or_default().insert(id.to_ascii_lowercase());
             }
         }
         let ids = match wrapped.remove("ids") {
@@ -483,7 +483,8 @@ pub struct Scratch {
     versions: AtomicU64,
     /// The keys saved, purged or swapped in this dry run; `None` once it flushed them all.
     changed: Mutex<Option<std::collections::HashSet<String>>>,
-    /// A replay's state: the documents, by collection, it reads as they were before PHP's write.
+    /// A replay's state: the documents, by collection, it reads as they were before PHP's write,
+    /// in lowercase as the cache folds its keys.
     started: HashMap<String, std::collections::HashSet<String>>,
 }
 
@@ -536,6 +537,7 @@ impl Scratch {
     /// Whether `key` is the cache of a document of the replay's state, or of its collection's
     /// queries: `…:collection:<collection>:<id>` or `…:collection:<collection>:query`.
     fn started(&self, key: &str) -> bool {
+        let key = key.to_ascii_lowercase();
         let Some((_, entry)) = key.rsplit_once(":collection:") else { return false };
         let Some((collection, id)) = entry.split_once(':') else { return false };
         self.started.get(collection).is_some_and(|ids| id == "query" || ids.contains(id))
@@ -1150,7 +1152,7 @@ mod tests {
     async fn a_replay_reads_its_state_and_never_the_cache_of_it() {
         use utopia_cache::Adapter;
         let cache = ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()));
-        let wrapped = serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" }, "u2": null } } });
+        let wrapped = serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" }, "U2": null } } });
         let (run, _, _) = DryRun::replay(wrapped.to_string().as_bytes(), true).unwrap();
         let key = |entry: &str| format!("default-cache-db:appwrite:_1::collection:{entry}");
 
@@ -1162,6 +1164,13 @@ mod tests {
             for entry in ["users:u3", "targets:u1", "users"] {
                 assert_eq!(cache.load(&key(entry), 60, "h").await.unwrap(), Some(CacheValue::from("live")), "{entry}");
             }
+            let folded = Cache::from_dyn(Arc::new(ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()))));
+            assert_eq!(
+                folded.load(&key("users:U2"), 60, "").await.unwrap(),
+                None,
+                "a state id the cache folded was read live"
+            );
+            assert_eq!(folded.load(&key("users:U3"), 60, "").await.unwrap(), Some(CacheValue::from("live")));
         })
         .await;
     }
@@ -1248,7 +1257,10 @@ mod tests {
 
         run.scope(async {
             assert_eq!(cache.list("k").await.unwrap(), ["live"]);
-            assert_eq!(cache.load_many("k", &["f"], 60).await.unwrap().len(), 1);
+            assert_eq!(
+                cache.load_many("k", &["f"], 60).await.unwrap(),
+                Fields::from([("f".to_owned(), CacheValue::from("live"))])
+            );
             assert_eq!(cache.load_bytes("k", "f").await.unwrap(), Some(b"live".to_vec()));
 
             assert!(cache.purge("k", "").await.unwrap());
