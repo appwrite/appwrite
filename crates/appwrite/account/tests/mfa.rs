@@ -177,3 +177,32 @@ async fn a_challenge_is_completed_by_an_emailed_code_or_a_recovery_code() {
     assert_eq!(refused(&phone).1, "user_phone_not_found");
     remove_databases("mfa_challenge");
 }
+
+#[utopia_async::test]
+async fn a_phone_challenge_texts_the_bare_code() {
+    let stack = stack_configured("mfa_phone", "{}", senders).await;
+    let cookie = signed_up(&stack, "neo", "neo@example.com").await;
+    let me = [("cookie", cookie.as_str())];
+    let mut verified = utopia_database::Document::default();
+    verified.put("phone", utopia_database::Value::from("+14155552671"));
+    verified.put("phoneVerification", utopia_database::Value::from(true));
+    stack.db.update_document("users", "neo", verified).await.unwrap();
+    // The platform caches the row in its own cache.
+    utopia_cache::Adapter::flush(&*stack.cache).await.unwrap();
+    stack.queued("v1-messaging").await;
+
+    let answer = stack.send("POST", "/v1/account/mfa/challenges", &me, json!({"factor": "phone"})).await;
+    assert_eq!(answer.status, 201, "{}", answer.body);
+    let id = answer.body["$id"].as_str().unwrap().to_owned();
+    let sent = stack.queued("v1-messaging").await;
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0]["recipients"], json!(["+14155552671"]));
+    assert_eq!(sent[0]["message"]["$id"], json!(id));
+    let code = sent[0]["message"]["data"]["content"].as_str().unwrap().to_owned();
+    assert_eq!(stack.document("challenges", &id).await.string("code").as_deref(), Some(code.as_str()));
+
+    let answer = stack.send("PUT", "/v1/account/mfa/challenges", &me, json!({"challengeId": id, "otp": code})).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert!(answer.body["factors"].as_array().unwrap().contains(&json!("phone")), "{}", answer.body);
+    remove_databases("mfa_phone");
+}

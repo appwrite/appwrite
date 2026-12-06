@@ -31,7 +31,7 @@ pub const ROUTE: Route = route!(
 /// The code is spent, and the session gains the factor.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let kind = context.required_str("type", &WhiteList::new(&[TOTP]))?;
-    let otp = context.optional_str("otp", "", &Text::new(256))?.unwrap_or_default();
+    let otp = context.required_str("otp", &Text::new(256))?;
     let Some(user) = context.user.clone() else {
         return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
     };

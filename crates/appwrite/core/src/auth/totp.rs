@@ -104,6 +104,10 @@ pub async fn step(db: &Database, user: &User, otp: &str, enrolling: bool) -> Res
     let Some(authenticator) = authenticator(user, enrolling) else { return Ok(None) };
     let stored =
         db.authorization().skip(db.get_document("authenticators", &authenticator.id, Vec::new(), false)).await?;
+    // Removed or replaced since the user was read.
+    if stored.is_empty() {
+        return Ok(None);
+    }
     let data = stored.json("data").unwrap_or(Json::Null);
     let secret = data.get("secret").and_then(Json::as_str).unwrap_or_default();
     let timestamp =

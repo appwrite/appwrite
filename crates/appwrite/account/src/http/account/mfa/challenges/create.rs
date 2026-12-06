@@ -1,6 +1,6 @@
 //! `POST /v1/account/mfa/challenges`: `Modules/Account/Http/Account/MFA/Challenges/Create.php`.
 
-use serde_json::{Map, Value as Json};
+use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
 use utopia_database::{Document, Value};
 use utopia_http::Response;
@@ -114,10 +114,9 @@ pub async fn action(context: &mut Context) -> Result<Response> {
                     console_sender: false,
                 },
             )?;
-            // Unlike the token mails, no phrase or team variable and no sender override.
+            // Unlike the token mails, no phrase or team variable.
             message.variables.remove("phrase");
             message.variables.remove("team");
-            message.custom_mail_options = Map::new();
             message.headers = OtpToken::headers(&code, &context.request.origin(""));
             mail = Some(message);
             Some(("email", user.email.clone()))

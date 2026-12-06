@@ -41,8 +41,8 @@ pub const ROUTE: Route = route!(
 /// `PUT /v1/account/mfa/challenges`: `otp` completes the challenge. The challenge, a TOTP
 /// code's time step and a recovery code are each spent, and the session gains the factor.
 pub async fn action(context: &mut Context) -> Result<Response> {
-    let challenge_id = context.optional_str("challengeId", "", &Text::new(256))?.unwrap_or_default();
-    let otp = context.optional_str("otp", "", &Text::new(256))?.unwrap_or_default();
+    let challenge_id = context.required_str("challengeId", &Text::new(256))?;
+    let otp = context.required_str("otp", &Text::new(256))?;
     let db = context.db()?;
     let challenge = db.get_document("challenges", &challenge_id, Vec::new(), false).await?;
     if challenge.is_empty() {
