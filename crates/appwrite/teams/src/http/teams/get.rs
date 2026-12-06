@@ -22,7 +22,8 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut Context) -> Result<Response> {
     let team_id = context.required_str("teamId", &uid())?;
     let team = team_or_404(context, &team_id).await?;
-    Ok(context.ok(&TeamModel { team: &team }))
+    let attributes = context.state.hooks.team_attributes(context);
+    Ok(context.ok(&TeamModel { team: &team, attributes }))
 }
 
 /// `$dbForProject->getDocument('teams', $teamId)`, or `team_not_found`: a

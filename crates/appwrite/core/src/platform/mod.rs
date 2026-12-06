@@ -403,6 +403,13 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `team` model adds after CE's, each rendered as the team
+    /// document holds it or as its default. Cloud's `Team` model adds `ssoRequired`
+    /// (default `false`). None by default.
+    fn team_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
