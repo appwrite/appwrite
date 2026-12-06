@@ -3,6 +3,7 @@ import {
   type AnalyticsEventName,
   type AnalyticsProps,
   getSafeInternalPathParts,
+  rememberAnalyticsAction,
 } from '@/lib/analytics'
 import { getAnalyticsActionEventName } from '@/lib/analytics-actions'
 import { deferAfterPaint } from '@/lib/defer-after-paint'
@@ -17,6 +18,7 @@ const CLICK_SELECTOR = [
   '[role="button"]',
   '[role="menuitem"]',
   '[role="option"]',
+  '[role="radio"]',
   '[role="tab"]',
   '[role="switch"]',
   '[role="checkbox"]',
@@ -65,7 +67,9 @@ function getBaseClickEventName(element: HTMLElement): AnalyticsEventName {
   if (role === 'tab') return 'Tab Changed'
   if (role === 'menuitem') return 'Menu Item Clicked'
   if (role === 'option') return 'Control Changed'
-  if (role === 'switch' || role === 'checkbox') return 'Control Changed'
+  if (role === 'switch' || role === 'checkbox' || role === 'radio') {
+    return 'Control Changed'
+  }
   if (element instanceof HTMLAnchorElement) {
     try {
       const url = new URL(element.href)
@@ -275,6 +279,10 @@ export function useGlobalAnalyticsTracker() {
 
       const baseEventName = getBaseClickEventName(element)
       const dynamic = getDynamicEvent(element, baseEventName)
+      // Before the click navigates, so the page it opens can read its source.
+      if (typeof dynamic.props.action === 'string') {
+        rememberAnalyticsAction(dynamic.props.action)
+      }
       const props = { ...getClickProps(element, event), ...dynamic.props }
       deferAfterPaint(() => {
         track(dynamic.eventName, props)

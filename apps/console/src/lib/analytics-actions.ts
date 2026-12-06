@@ -276,6 +276,21 @@ export const ANALYTICS_ACTIONS = {
   'upgrade-apply-coupon-confirm': 'Upgrade Apply Coupon Confirm Clicked',
   'upgrade-free-conflict-choice': 'Upgrade Free Conflict Choice Selected',
 
+  // Upgrade page lifecycle: sent from code, not clicks
+  // (src/hooks/use-upgrade-page-analytics.ts). Every `upgrade-*` id is an
+  // event on the upgrade page, so one report query can group them all.
+  'upgrade-page-viewed': 'Upgrade Page Viewed',
+  'upgrade-page-plan-selected': 'Upgrade Page Plan Selected',
+  'upgrade-page-payment-added': 'Upgrade Page Payment Method Added',
+  'upgrade-page-payment-failed': 'Upgrade Page Payment Method Failed',
+  'upgrade-page-coupon-applied': 'Upgrade Page Coupon Applied',
+  'upgrade-page-estimate-failed': 'Upgrade Page Estimate Failed',
+  'upgrade-page-submitted': 'Upgrade Page Submitted',
+  'upgrade-page-authentication': 'Upgrade Page Payment Authentication',
+  'upgrade-page-completed': 'Upgrade Page Completed',
+  'upgrade-page-failed': 'Upgrade Page Failed',
+  'upgrade-page-left': 'Upgrade Page Left',
+
   // In-console sales links (see `SALES_SOURCES`)
   'billing-contact-sales': 'Billing Contact Sales Clicked',
   'settings-contact-sales': 'Settings Contact Sales Clicked',
