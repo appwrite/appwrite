@@ -12,7 +12,7 @@ use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::mfa::challenges::{RECOVERY_CODE, check_enabled};
-use crate::{ACCOUNT, audit};
+use crate::{ACCOUNT, GROUPS_MFA, audit};
 
 const LIMITS: &[Limit] =
     &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::Param("challengeId")], 10, 3600).everyone()];
@@ -24,6 +24,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].sessions.[sessionId].create",
     audit: audit("challenges.update", "user/{response.userId}"),
+    groups: GROUPS_MFA,
     labels: Labels { abuse: LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
     action: action
 );

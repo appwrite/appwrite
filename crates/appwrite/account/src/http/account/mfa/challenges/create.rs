@@ -19,7 +19,7 @@ use crate::base::owner_permissions;
 use crate::http::account::mfa::challenges::{RECOVERY_CODE, check_enabled};
 use crate::http::account::tokens::{TokenMail, token_mail};
 use crate::links::base_template;
-use crate::{ACCOUNT, audit};
+use crate::{ACCOUNT, GROUPS_MFA, audit};
 
 const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600)];
 
@@ -30,6 +30,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].challenges.[challengeId].create",
     audit: audit("challenge.create", "user/{response.userId}"),
+    groups: GROUPS_MFA,
     labels: Labels { abuse: LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
     action: action
 );
