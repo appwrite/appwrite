@@ -137,6 +137,7 @@ impl Database {
 
     /// The upsert both entry points share (`upsert()`): how many documents
     /// were created and how many updated.
+    #[allow(clippy::too_many_arguments)]
     async fn upsert(
         &self,
         collection: &str,
