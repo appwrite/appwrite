@@ -1,5 +1,5 @@
-//! The response models of the Functions reads (`Response\Model\Func`, `Deployment`, `Execution`,
-//! `Variable`, `Headers` and their lists), rendered as `Response::output()` renders a model:
+//! The response models of the Functions and Sites reads (`Response\Model\Func`, `Site`,
+//! `Deployment`, `Execution`, `Variable`, `Headers` and their lists), rendered as `Response::output()` renders a model:
 //! each rule in order, the document's value as it holds it or the rule's default, sensitive rules
 //! blanked for callers who may not see them and dates given their offset. Then the client's
 //! response format filters (`V16` to `V27`) and, for a list of deployments, its `select`
@@ -29,6 +29,8 @@ enum Default {
     Str(&'static str),
     Bool(bool),
     Int(i64),
+    /// `null`.
+    Null,
     List,
     /// `DateTime::now()`.
     Now,
@@ -40,6 +42,7 @@ impl Default {
             Default::Str(s) => Value::from(s),
             Default::Bool(b) => Value::Bool(b),
             Default::Int(i) => Value::Int(i),
+            Default::Null => Value::Null,
             Default::List => Value::Array(Default::empty()),
             Default::Now => Value::from(utopia_database::datetime::now().as_str()),
         }
@@ -102,7 +105,7 @@ const fn sensitive(rule: Rule) -> Rule {
 
 /// A model: its rules in order and its `filter()`.
 #[derive(Debug)]
-pub(crate) struct Model {
+pub struct Model {
     kind: Kind,
     /// The key of the model's list (`BaseList`) that holds its items.
     list_key: &'static str,
@@ -113,7 +116,7 @@ pub(crate) struct Model {
 fn unfiltered(_: &mut Document) {}
 
 /// `Response\Model\Variable`.
-pub(crate) static VARIABLE: Model = Model {
+pub static VARIABLE: Model = Model {
     kind: Kind::Variable,
     list_key: "variables",
     rules: &[
@@ -138,7 +141,7 @@ fn variable_filter(document: &mut Document) {
 }
 
 /// `Response\Model\Func`.
-pub(crate) static FUNCTION: Model = Model {
+pub static FUNCTION: Model = Model {
     kind: Kind::Function,
     list_key: "functions",
     rules: &[
@@ -183,8 +186,56 @@ pub(crate) static FUNCTION: Model = Model {
     filter: unfiltered,
 };
 
+/// `Response\Model\Site`.
+pub static SITE: Model = Model {
+    kind: Kind::Site,
+    list_key: "sites",
+    rules: &[
+        string("$id", ""),
+        datetime("$createdAt"),
+        datetime("$updatedAt"),
+        string("name", ""),
+        string("description", ""),
+        boolean("enabled", true),
+        boolean("live", true),
+        boolean("logging", true),
+        string("framework", ""),
+        integer("deploymentRetention", 0),
+        string("deploymentId", ""),
+        datetime("deploymentCreatedAt"),
+        string("deploymentScreenshotLight", ""),
+        string("deploymentScreenshotDark", ""),
+        string("latestDeploymentId", ""),
+        datetime("latestDeploymentCreatedAt"),
+        string("latestDeploymentStatus", ""),
+        strings("scopes"),
+        models("vars", "variable", &VARIABLE),
+        integer("timeout", 15),
+        string("installCommand", ""),
+        string("buildCommand", ""),
+        string("startCommand", ""),
+        string("outputDirectory", ""),
+        string("installationId", ""),
+        string("providerRepositoryId", ""),
+        string("providerBranch", ""),
+        string("providerRootDirectory", ""),
+        boolean("providerSilentMode", false),
+        boolean("providerComments", true),
+        boolean("providerDeployments", true),
+        boolean("providerStatuses", true),
+        strings("providerBranches"),
+        strings("providerPaths"),
+        string("buildSpecification", SPECIFICATION_DEFAULT),
+        string("runtimeSpecification", SPECIFICATION_DEFAULT),
+        string("buildRuntime", ""),
+        rule("adapter", "string", Default::Null),
+        rule("fallbackFile", "string", Default::Null),
+    ],
+    filter: unfiltered,
+};
+
 /// `Response\Model\Deployment`.
-pub(crate) static DEPLOYMENT: Model = Model {
+pub static DEPLOYMENT: Model = Model {
     kind: Kind::Deployment,
     list_key: "deployments",
     rules: &[
@@ -224,7 +275,7 @@ static HEADERS: Model =
     Model { kind: Kind::Headers, list_key: "", rules: &[string("name", ""), string("value", "")], filter: unfiltered };
 
 /// `Response\Model\Execution`.
-pub(crate) static EXECUTION: Model = Model {
+pub static EXECUTION: Model = Model {
     kind: Kind::Execution,
     list_key: "executions",
     rules: &[
@@ -315,12 +366,7 @@ fn format_datetime(value: Plain) -> Plain {
 
 /// `Response::output($document, $model)`. `sensitive`: whether the caller sees sensitive rules
 /// (a key or a privileged user). `attributes`: the rules an edition's model adds after CE's.
-pub(crate) fn output(
-    model: &Model,
-    document: &Document,
-    sensitive: bool,
-    attributes: &[ModelAttribute],
-) -> Result<Content> {
+pub fn output(model: &Model, document: &Document, sensitive: bool, attributes: &[ModelAttribute]) -> Result<Content> {
     let mut data = document.clone();
     (model.filter)(&mut data);
     let mut out = Content::with_capacity(model.rules.len() + attributes.len());
@@ -381,8 +427,9 @@ pub(crate) fn output(
 
 /// A model the response format filters know.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Function,
+    Site,
     Deployment,
     Execution,
     Variable,
@@ -416,14 +463,14 @@ fn rename(content: &mut Content, from: &str, to: &str) {
 
 /// The response format filters PHP adds for `render`'s format, newest first, on one model of
 /// `kind` (`list`: an item of the model's list, which `V18` does not filter).
-pub(crate) fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
+pub fn format(render: Render, kind: Kind, list: bool, content: &mut Content) {
     if render.before(2, 0, 0) && kind == Kind::Execution {
         // `V27::parseExecution()`.
         rename(content, "resourceId", "functionId");
         unset(content, &["resourceType"]);
     }
-    if render.before(1, 9, 0) && kind == Kind::Function {
-        // `V21::parseSpecs()`.
+    if render.before(1, 9, 0) && matches!(kind, Kind::Function | Kind::Site) {
+        // `V21::parseFunction()` and `V21::parseSite()`: `parseSpecs()`.
         let specification = match content.get(&key("buildSpecification")).filter(|v| !matches!(v, Plain::Null)) {
             Some(value) => value.clone(),
             None => or(content, "specification", Plain::Null),
@@ -456,7 +503,7 @@ pub(crate) fn format(render: Render, kind: Kind, list: bool, content: &mut Conte
                 unset(content, &["sourceSize", "buildDuration", "totalSize", "screenshotLight", "screenshotDark"]);
             }
             Kind::Variable => unset(content, &["secret"]),
-            Kind::Execution | Kind::Headers => {}
+            Kind::Site | Kind::Execution | Kind::Headers => {}
         }
     }
     if render.before(1, 6, 0) && !list {
@@ -491,7 +538,7 @@ pub(crate) fn format(render: Render, kind: Kind, list: bool, content: &mut Conte
                 rename(content, "errors", "stderr");
             }
             Kind::Variable => rename(content, "resourceId", "functionId"),
-            Kind::Function | Kind::Headers => {}
+            Kind::Function | Kind::Site | Kind::Headers => {}
         }
     }
 }
@@ -506,7 +553,7 @@ fn add(a: &Plain, b: &Plain) -> Plain {
 
 /// `ListSelection::parse()`: each item of the list's `items` key keeps the attributes the
 /// `select` queries name and every `$` attribute; a `*` keeps everything.
-pub(crate) fn select(selected: &[String], items: &mut [Plain]) {
+pub fn select(selected: &[String], items: &mut [Plain]) {
     if selected.is_empty() || selected.iter().any(|s| s == "*") {
         return;
     }
@@ -524,12 +571,7 @@ pub(crate) fn select(selected: &[String], items: &mut [Plain]) {
 }
 
 /// `$response->dynamic($document, $model)`: the model, through the client's format filters.
-pub(crate) fn one(
-    context: &Context,
-    model: &Model,
-    document: &Document,
-    attributes: &[ModelAttribute],
-) -> Result<Response> {
+pub fn one(context: &Context, model: &Model, document: &Document, attributes: &[ModelAttribute]) -> Result<Response> {
     let render = context.render();
     let mut content = output(model, document, render.sensitive, attributes)?;
     format(render, model.kind, false, &mut content);
@@ -539,7 +581,7 @@ pub(crate) fn one(
 /// `$response->dynamic(new Document(['<items>' => $documents, 'total' => $total]), $listModel)`:
 /// `total` then the items, each through the client's format filters; `selected` names the
 /// attributes a `select` keeps (`ListSelection`).
-pub(crate) fn list(
+pub fn list(
     context: &Context,
     model: &Model,
     total: i64,
@@ -603,6 +645,7 @@ mod tests {
             Default::Str(s) => format!("'{s}'"),
             Default::Bool(b) => b.to_string(),
             Default::Int(i) => i.to_string(),
+            Default::Null => "null".to_owned(),
             Default::List => "[]".to_owned(),
             Default::Now => "DateTime::now()".to_owned(),
         }
@@ -613,6 +656,7 @@ mod tests {
     fn the_models_are_php_s() {
         for (file, model) in [
             ("Func.php", &FUNCTION),
+            ("Site.php", &SITE),
             ("Deployment.php", &DEPLOYMENT),
             ("Execution.php", &EXECUTION),
             ("Variable.php", &VARIABLE),

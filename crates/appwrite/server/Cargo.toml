@@ -17,6 +17,7 @@ appwrite-account.workspace = true
 appwrite-core.workspace = true
 appwrite-databases.workspace = true
 appwrite-functions.workspace = true
+appwrite-sites.workspace = true
 appwrite-health.workspace = true
 appwrite-messaging.workspace = true
 appwrite-storage.workspace = true

@@ -294,6 +294,7 @@ dependencies = [
  "appwrite-functions",
  "appwrite-health",
  "appwrite-messaging",
+ "appwrite-sites",
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
@@ -302,6 +303,27 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-http",
+]
+
+[[package]]
+name = "appwrite-sites"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-functions",
+ "bytes",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-telemetry",
+ "utopia-validators",
 ]
 
 [[package]]

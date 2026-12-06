@@ -164,6 +164,8 @@ error_types! {
     StorageFileNotPublic => ("storage_file_not_public", 403, "The requested file is not publicly readable."),
     StorageBucketTransformationsDisabled => ("storage_bucket_transformations_disabled", 403, "Image transformations are disabled for the requested bucket."),
     FunctionNotFound => ("function_not_found", 404, "Function with the requested ID could not be found."),
+    SiteNotFound => ("site_not_found", 404, "Site with the requested ID could not be found."),
+    LogNotFound => ("log_not_found", 404, "Log with the requested ID could not be found."),
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
