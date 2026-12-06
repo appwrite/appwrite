@@ -104,16 +104,18 @@ class Pairs(unittest.TestCase):
         code, output = self.run_pairs(records, allowlist=allowed)
         self.assertEqual(code, 0, output)
 
-    def test_a_dry_run_in_a_batch_answers_as_the_write_that_won_the_race(self):
+    def test_a_write_that_lost_a_race_is_explained_by_its_condition(self):
         won = pair('POST', '/users', 200, {'name': 'Ada'}, dry_body={'name': 'Ada'})
         lost = pair('POST', '/users', 401, {'code': 401}, dry_status=200, dry_body={'name': 'Ada'})
         alone = pair('DELETE', '/users/x', 204, '', dry_body=None)
-        code, output = self.run_pairs([lost, won, alone])
-        self.assertEqual(code, 1)
+        allowed = [{'route': '*', 'condition': 'raced', 'reason': 'a test'}]
         won['batch'] = lost['batch'] = 'b1'
-        code, output = self.run_pairs([lost, won, alone])
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
         self.assertEqual(code, 0, output)
-
+        # Without a sibling that won with the dry run's answer, the difference is the pair's own.
+        won['batch'] = 'b2'
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 1, output)
 
 class Junit(unittest.TestCase):
     REPORT = '<testsuites><testsuite name="" tests="{tests}" errors="0" failures="{failures}" skipped="0">{cases}</testsuite></testsuites>'

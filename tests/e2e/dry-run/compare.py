@@ -22,7 +22,8 @@ The allowlist is a JSON list of entries, each `{"route", "field" or "condition",
 * `field`: a difference to ignore, as the report names it (`status`, `body.accessedAt`,
   `body.targets.*.expired`; `*` matches one or more segments);
 * `condition`: `refused` (the shadow answered without a dry run), `error` (the dry run could not be
-  made or read), `console` (a write to the console project, which a dry run does not cover: its
+  made or read), `raced` (a write sent at once with others that lost the race to one of them, see
+  `lost_race`), `console` (a write to the console project, which a dry run does not cover: its
   effects skip `console-project`), `never-requested` (no test writes to the route) or `unmatched` (the
   request matches no route below);
 * `reason`: one line saying why it is expected.
@@ -142,7 +143,7 @@ SECRETS = re.compile(
 )
 # What development mode adds to an error.
 DEVELOPMENT = {'file', 'line', 'trace'}
-CONDITIONS = {'refused', 'error', 'console', 'never-requested', 'unmatched'}
+CONDITIONS = {'refused', 'error', 'raced', 'console', 'never-requested', 'unmatched'}
 
 
 def redact(value, secret=False):
@@ -265,6 +266,22 @@ def compared(write, dry):
     return found
 
 
+def lost_race(record, batch, route, prefix):
+    """Whether `record` is a write that lost a race its dry run could not see: writes sent at once (one
+    batch) are all dry-run from the state before any of them, so each dry run answers as the write that
+    won does. It lost when another write of its batch to the same route won with the very answer its
+    own dry run gave (that write's dry run matching it), and it was answered otherwise."""
+    status = record['dryRun'].get('status')
+    for other in batch:
+        if other is record or other['method'] != record['method']:
+            continue
+        if route_of(other['method'], other['path'], prefix) != route:
+            continue
+        if other.get('status') == status and not compared(other, other['dryRun']):
+            return record.get('status') != status
+    return False
+
+
 def shown(value):
     """A value of a difference, for the report: redacted whatever key it was under."""
     text = json.dumps(value, ensure_ascii=False)
@@ -350,12 +367,11 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        # Identical writes sent at the same time (one batch) all start from one state, and which of them
-        # wins is the race's: a dry run of one answers as the write that won it, so it is compared with
-        # the closest of them.
-        siblings = [other for other in batches.get(record.get('batch'), []) if other['method'] == record['method']
-                    and route_of(other['method'], other['path'], arguments.prefix) == matched]
-        found = min((compared(write, dry) for write in [record] + siblings), key=len)
+        found = compared(record, dry)
+        if found and lost_race(record, batches.get(record.get('batch'), []), matched, arguments.prefix):
+            if allowlist.allows(route, condition='raced'):
+                row['allowed'] += 1
+                continue
         unexplained = [(field, what) for field, what in found if not allowlist.allows(route, field=field)]
         if unexplained:
             row['differ'] += 1

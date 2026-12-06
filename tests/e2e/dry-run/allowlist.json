@@ -18,5 +18,10 @@
         "route": "*",
         "condition": "console",
         "reason": "a dry run does not cover the console project, whose documents are the platform database's, which has no overlay (appwrite_core::shadow)"
+    },
+    {
+        "route": "*",
+        "condition": "raced",
+        "reason": "writes sent at once (callConcurrently) are all dry-run from the state before any of them, so the dry run of a write that lost the race answers as the winner, whose own dry run matched"
     }
 ]
