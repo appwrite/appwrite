@@ -10,7 +10,8 @@ use appwrite_core::platform::{Context, DefaultHooks, Hooks};
 use appwrite_core::response::ModelAttribute;
 use serde_json::json;
 use support::{
-    ADA, Commands, DEE, bearer, fake_redis, get, key, platform_with, pools, query, remove_databases, seed, serving,
+    ADA, Arguments, Commands, DEE, bearer, fake_redis, get, key, messages, platform_with, pools, query,
+    recording_redis, remove_databases, seed, serving,
 };
 use utopia_cache::Memory;
 use utopia_database::{Attribute, Value};
@@ -226,4 +227,53 @@ async fn an_edition_s_team_attributes_follow_ce_s() {
     assert_eq!(one.status, 200, "{}", one.body);
     assert!(one.body.get("ssoRequired").is_none(), "{}", one.body);
     remove_databases("edition-attributes");
+}
+
+/// An edition that queues a job for every platform document purged, as Cloud queues its
+/// cross-region cache purges.
+struct PlatformPurges;
+
+struct Queued(appwrite_core::queue::Publisher);
+
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Queued {
+    async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
+        if let utopia_database::event::Domain::DocumentPurged { collection, id } = event {
+            self.0.publish("v1-purges", &json!({ "collection": collection, "id": id })).await.ok();
+        }
+        Ok(())
+    }
+}
+
+impl Hooks for PlatformPurges {
+    fn platform_hooks(
+        &self,
+        _config: &appwrite_core::config::Config,
+        publisher: &appwrite_core::queue::Publisher,
+    ) -> Vec<utopia_database::database::Hook> {
+        vec![utopia_database::database::Hook::lifecycle(Arc::new(Queued(publisher.clone())))]
+    }
+}
+
+/// The hooks an edition adds to the platform databases are made at boot, with the process's
+/// publisher, and hear every platform database the state opens.
+#[utopia_async::test]
+async fn an_edition_s_platform_hooks_queue_through_the_state_s_publisher() {
+    let pools = pools("platform-hooks").await;
+    seed(&pools, "{}").await;
+    let arguments = Arguments::default();
+    let redis = recording_redis(Commands::default(), arguments.clone());
+    let platform = platform_with(&pools, Arc::new(Memory::new()), redis, None, Arc::new(PlatformPurges)).await;
+
+    let databases = &platform.state().databases;
+    let unchecked = appwrite_core::database::Databases::unchecked;
+    databases.platform(unchecked()).unwrap().purge_cached_document("projects", "p1").await.unwrap();
+    databases.platform(unchecked()).unwrap().purge_cached_document("keys", "k1").await.unwrap();
+
+    let queued: Vec<Json> = messages(&arguments, "LPUSH", "utopia-queue.queue.v1-purges")
+        .into_iter()
+        .map(|job| job["payload"].clone())
+        .collect();
+    assert_eq!(queued, [json!({ "collection": "projects", "id": "p1" }), json!({ "collection": "keys", "id": "k1" })]);
+    remove_databases("platform-hooks");
 }
