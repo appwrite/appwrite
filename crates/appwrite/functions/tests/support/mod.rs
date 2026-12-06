@@ -32,6 +32,7 @@ use utopia_cache::{DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Database, Document, PermissionType, Value};
+use utopia_telemetry::{NoTelemetry, Telemetry};
 
 /// What signs JWTs and keys (`_APP_OPENSSL_KEY_V1`) in these tests.
 pub const OPENSSL_KEY: &str = "functions-test-openssl-key";
@@ -567,6 +568,7 @@ pub async fn platform_with(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
+    telemetry: Arc<dyn Telemetry>,
 ) -> Platform {
     let mut config = Config::from_env();
     config.edition = "self-hosted".to_owned();
@@ -587,7 +589,7 @@ pub async fn platform_with(
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap();
+    let state = State::with_backends(config, hooks, shadow, backends).await.unwrap().with_telemetry(telemetry);
     Platform::new(Arc::new(state)).module(&appwrite_functions::Functions)
 }
 
@@ -595,8 +597,8 @@ pub async fn platform_with(
 pub async fn serving(test: &str, clickhouse: Option<&ClickHouse>) -> (Platform, Seeded) {
     let pools = pools(test).await;
     let seeded = seed(&pools).await;
-    let platform =
-        platform_with(&pools, clickhouse, fake_redis(Commands::default()), None, Arc::new(DefaultHooks)).await;
+    let redis = fake_redis(Commands::default());
+    let platform = platform_with(&pools, clickhouse, redis, None, Arc::new(DefaultHooks), Arc::new(NoTelemetry)).await;
     (platform, seeded)
 }
 

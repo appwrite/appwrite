@@ -15,7 +15,66 @@ use utopia_pools::Timings;
 
 use super::hooks::{error, preflight, shutdown};
 use super::{BoxFuture, State};
+use crate::fallback::Fallback;
 use crate::telemetry::{self, HttpInstruments, Matched, Served};
+
+/// Has the PHP API serve a request the inner service declined ([`crate::fallback`]); without a
+/// fallback, the refusal is the answer.
+#[derive(Clone)]
+pub(super) struct FallbackLayer {
+    fallback: Option<Arc<Fallback>>,
+}
+
+impl FallbackLayer {
+    pub(super) fn new(fallback: Option<Arc<Fallback>>) -> Self {
+        Self { fallback }
+    }
+}
+
+impl<S> Layer<S> for FallbackLayer {
+    type Service = FallbackTo<S>;
+
+    fn layer(&self, inner: S) -> FallbackTo<S> {
+        FallbackTo { inner, fallback: self.fallback.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct FallbackTo<S> {
+    inner: S,
+    fallback: Option<Arc<Fallback>>,
+}
+
+impl<S> Service<Request> for FallbackTo<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible>,
+    S::Future: Send + 'static,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = Either<S::Future, BoxFuture<'static, Result<Response, Infallible>>>;
+
+    fn poll_ready(&mut self, context: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let Some(fallback) = self.fallback.clone() else {
+            return Either::Left(self.inner.call(request));
+        };
+        let start = Instant::now();
+        // The request as it arrived: the inner service may rewrite its own.
+        let original = request.clone();
+        let response = self.inner.call(request);
+        Either::Right(Box::pin(async move {
+            let response = response.await?;
+            if !Fallback::declined(&response) {
+                return Ok(response);
+            }
+            Ok(fallback.forward(&original, response, start).await)
+        }))
+    }
+}
 
 /// In shadow mode, answers any method but `GET` and `HEAD` with a 405
 /// before anything else runs ([`crate::shadow`]), unless the request may
