@@ -184,8 +184,8 @@ class Client
     /**
      * With `_APP_E2E_DRY_RUN` set to the base URL of a Rust API in shadow mode, send a write to it as a dry run before the request itself
      * is made: the same method, path, headers and body, marked `X-Appwrite-Shadow: 1` and `X-Appwrite-Shadow-Effects: 1`, under the Host
-     * of the real endpoint. Only writes whose path starts with one of `_APP_E2E_DRY_RUN_PATHS` (comma separated, `/v1/users` by default)
-     * are sent.
+     * of the real endpoint, with the shadow API's key (`_APP_E2E_DRY_RUN_KEY`) in `X-Appwrite-Shadow-Key`. Only writes whose path starts
+     * with one of `_APP_E2E_DRY_RUN_PATHS` (comma separated, `/v1/users` by default) are sent.
      *
      * Returns null when the request is not one to dry-run, else the dry run's `status`, `body` and `effects`, the `httpStatus` of the
      * answer that carried them, and the `error` that kept them from being read. It never throws: the request itself goes on whatever
@@ -218,7 +218,7 @@ class Client
 
         $result = ['status' => 0, 'body' => null, 'effects' => null, 'httpStatus' => 0, 'error' => ''];
         try {
-            $extra = ['x-appwrite-shadow' => '1', 'x-appwrite-shadow-effects' => '1'];
+            $extra = ['x-appwrite-shadow' => '1', 'x-appwrite-shadow-key' => \getenv('_APP_E2E_DRY_RUN_KEY') ?: '', 'x-appwrite-shadow-effects' => '1'];
             // The shadow API is reached by its own address: it resolves the project's domain from the Host the real request carries.
             $named = \array_filter(\array_keys(\array_merge($this->headers, $headers)), fn ($key) => \strtolower((string) $key) === 'host');
             if ($named === [] && isset($endpoint['host'])) {

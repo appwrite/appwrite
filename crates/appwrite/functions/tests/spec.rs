@@ -1,6 +1,6 @@
 //! Each route the module serves against the PHP action that serves it today
 //! (`src/Appwrite/Platform/Modules/Functions/Http`): method and path, SDK name, scopes, groups,
-//! the `resourceType` label, and the params in declaration order.
+//! the `resourceType` and `usage.resource` labels, and the params in declaration order.
 
 use std::path::{Path, PathBuf};
 
@@ -57,6 +57,8 @@ fn every_route_is_its_php_action() {
         assert_eq!(sdk.as_deref(), Some(route.sdk_method), "{file}");
         assert_eq!(label(&source, "scope"), route.scopes, "{file}");
         assert_eq!(label(&source, "resourceType"), ["RESOURCE_TYPE_FUNCTIONS"], "{file}");
+        let usage = label(&source, "usage.resource").into_iter().next().unwrap_or_default();
+        assert_eq!(usage, route.labels.usage_resource, "{file}");
         assert!(source.contains("->groups(['api', 'functions'])"), "{file}");
         assert_eq!(quoted(&source, "->param('"), params, "{file}");
     }

@@ -171,7 +171,7 @@ flate2 = "1"
 http = "1"
 # The MariaDB/MySQL client (utopia-database's MariaDB and MySQL adapters:
 # server-side prepared statements, text scripts, server status and errors);
-# pure Rust (no TLS, flate2's Rust backend).
+# pure Rust (flate2's Rust backend; TLS with utopia-database's `mariadb-tls`).
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 # Compact serde binary format for cache entries only Rust reads (utopia-cache's
 # Native codec); pure Rust, with a stable documented wire format.

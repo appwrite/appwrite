@@ -34,9 +34,11 @@ const SENTRY_KEY: &str = "public-sentry-key";
 
 /// What a replay's body holds, as a stored row would.
 const MARKER: &str = "stored-row-marker-value";
-const REPLAY: [(&str, &str); 4] = [
+const SHADOW_KEY: &str = "shadow-key";
+const REPLAY: [(&str, &str); 5] = [
     ("x-appwrite-key", KEY),
     ("x-appwrite-shadow", "1"),
+    ("x-appwrite-shadow-key", SHADOW_KEY),
     ("content-type", "application/vnd.appwrite.shadow+json"),
     ("x-test-fail", "body"),
 ];
@@ -63,7 +65,8 @@ impl Captured {
 }
 
 /// Fails a request that asks for it with a server error, once CE authenticated it; asked for
-/// `body`, with an error whose message quotes the request's body.
+/// `body`, with an error whose message quotes the request's body; asked for `panic`, by
+/// panicking.
 struct Failing;
 
 impl Hooks for Failing {
@@ -71,6 +74,7 @@ impl Hooks for Failing {
         Box::pin(async move {
             match context.request.header_or_empty("x-test-fail") {
                 "" => Ok(()),
+                "panic" => panic!("the hook panicked"),
                 "body" => {
                     Err(Error::internal(format!("failed on {}", String::from_utf8_lossy(context.request.body()))))
                 }
@@ -370,8 +374,15 @@ async fn server_errors_are_reported_to_sentry() {
         assert!(!envelope.contains(secret), "{secret} in {envelope}");
     }
 
+    // A panic is a server error: answered with a 500 and sent as one.
+    assert_eq!(get(&api, "/v1/users", &[("x-appwrite-key", KEY), ("x-test-fail", "panic")]).await, 500);
+    let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the panic's event never arrived");
+    let exception = &parse(&envelope)["exception"]["values"][0];
+    assert_eq!(exception["type"], "general_unknown");
+    assert_eq!(exception["value"], "the hook panicked");
+
     // Shadow mode reports too, tagged.
-    let shadow = platform(&pools, Some(Arc::new(Shadow::default()))).await;
+    let shadow = platform(&pools, Some(Arc::new(Shadow::new(SHADOW_KEY)))).await;
     assert_eq!(fail(&shadow).await, 500);
     let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the shadow event never arrived");
     let event = parse(&envelope);

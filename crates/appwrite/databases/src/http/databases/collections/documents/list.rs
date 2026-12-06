@@ -60,7 +60,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
 
     let mut queries = Query::parse_queries(&queries, false)?;
-    let Some(databases_db) = context.databases_db(&parents.database)? else {
+    let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     if !transaction_id.is_null() {

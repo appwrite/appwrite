@@ -16,6 +16,7 @@ pub const ROUTE: Route = route!(
     name: "getExecution",
     sdk: "getExecution",
     scopes: EXECUTIONS_READ,
+    usage: "function/{request.functionId}",
     action: action
 );
 

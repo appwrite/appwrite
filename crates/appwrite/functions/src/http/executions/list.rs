@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     name: "listExecutions",
     sdk: "listExecutions",
     scopes: EXECUTIONS_READ,
+    usage: "function/{request.functionId}",
     action: action
 );
 
