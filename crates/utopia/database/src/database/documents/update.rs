@@ -186,6 +186,11 @@ impl Database {
                             .await?;
 
                         let mut document = self.cast_after_document(collection, document)?;
+                        self.join(Event::DocumentUpdate, || Domain::DocumentUpdated {
+                            collection: collection.id().to_owned(),
+                            document: document.clone(),
+                        })
+                        .await?;
 
                         let mut purged: Vec<String> = Vec::new();
                         for purged_id in [id, old.id(), document.id()] {
@@ -584,6 +589,12 @@ impl Database {
                             .adapter
                             .update_documents(collection, adapter_updates, written.clone(), &keeps)
                             .await?;
+                        self.join(Event::DocumentsUpdate, || Domain::DocumentBatchUpdated {
+                            collection: collection.id().to_owned(),
+                            count: written.len() as i64,
+                            ids: written.iter().map(|document| document.id().to_owned()).collect(),
+                        })
+                        .await?;
 
                         for document in &written {
                             self.with_document_tenant(

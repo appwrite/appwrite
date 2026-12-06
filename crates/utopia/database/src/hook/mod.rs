@@ -67,6 +67,18 @@ pub trait Lifecycle: Send + Sync {
     fn selective(&self) -> Option<&dyn Selective> {
         None
     }
+
+    /// Whether the hook runs in the transaction of the document write it
+    /// handles, before that write commits: what it writes through the
+    /// database commits with the write, and its error rolls the write back.
+    /// Such a hook is handed the document writes only (created, updated,
+    /// upserted, increased, decreased and deleted, one or a batch at a
+    /// time), each with the documents as the adapter wrote them, before
+    /// relationships are populated and before they are decoded or decorated.
+    /// A batch write hands it one event per batch.
+    fn transactional(&self) -> bool {
+        false
+    }
 }
 
 /// Gives a [`Lifecycle`] hook a stable name: registering a named hook

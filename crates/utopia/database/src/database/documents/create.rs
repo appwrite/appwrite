@@ -55,6 +55,11 @@ impl Database {
                         }
 
                         let document = self.inner.adapter.create_document(collection, document).await?;
+                        self.join(Event::DocumentCreate, || Domain::DocumentCreated {
+                            collection: collection.id().to_owned(),
+                            document: document.clone(),
+                        })
+                        .await?;
                         self.with_document_tenant(
                             &document,
                             self.purge_cached_document_internal(collection.id(), Some(document.id())),
@@ -236,6 +241,12 @@ impl Database {
                 let (collection, chunk) = (&collection, chunk.clone());
                 async move {
                     let batch = self.inner.adapter.create_documents(collection, chunk.clone()).await?;
+                    self.join(Event::DocumentsCreate, || Domain::DocumentBatchCreated {
+                        collection: collection.id().to_owned(),
+                        count: batch.len() as i64,
+                        ids: batch.iter().map(|document| document.id().to_owned()).collect(),
+                    })
+                    .await?;
                     for document in &chunk {
                         self.with_document_tenant(
                             document,
