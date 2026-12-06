@@ -252,6 +252,14 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert!(by_pool.starts_with("console{connections:"), "{line}");
     let taken = by_pool.split("{connections:").skip(1).map(|rest| rest.split(',').next().unwrap());
     assert_eq!(taken.map(|n| n.parse::<u64>().unwrap()).sum::<u64>().to_string(), connections, "{line}");
+    // Each kind of call by pool, named and timed: nothing they were given.
+    let calls = line.split("calls=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    let events: Vec<&str> = calls.split("},").map(|call| call.split('@').next().unwrap()).collect();
+    assert!(events.contains(&"getDocument") && events.contains(&"find"), "{line}");
+    assert!(
+        calls.split("},").all(|call| call.contains("{calls:") && call.contains(",ms:") && call.contains(",max_ms:")),
+        "{line}"
+    );
     assert!(!line.contains(KEY), "{line}");
 
     remove_databases("slow");

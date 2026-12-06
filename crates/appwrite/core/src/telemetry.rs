@@ -131,6 +131,7 @@ pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pool
         other_ms = millis(other),
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
         "slow request"
     );
 }
@@ -159,6 +160,7 @@ pub fn log_unfinished(
         other_ms = millis(total.saturating_sub(pools.held())),
         connections = pools.pops(),
         pools = %ByPool(&pools.pools()),
+        calls = %ByCall(&pools.calls()),
         "slow request dropped unfinished"
     );
 }
@@ -181,13 +183,7 @@ impl fmt::Display for ByPool<'_> {
             let (database_before, wait_before) = (millis(database), millis(wait));
             database += pool.held().saturating_sub(pool.wait());
             wait += pool.wait();
-            for byte in pool.name().bytes() {
-                if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
-                    f.write_char(char::from(byte))?;
-                } else {
-                    write!(f, "%{byte:02X}")?;
-                }
-            }
+            name(f, pool.name())?;
             write!(
                 f,
                 "{{connections:{},database_ms:{},pool_wait_ms:{}}}",
@@ -198,6 +194,40 @@ impl fmt::Display for ByPool<'_> {
         }
         Ok(())
     }
+}
+
+/// Each kind of database call a request made on each pool, as
+/// `find@database_db_main{calls:2,ms:80,max_ms:50},getDocument@console{...}`, in the order the
+/// request first made them: the call's name (`find`, `count`, `getDocument`...), the pool, how
+/// many, their total time and the longest, each without the wait for its connection. Names only:
+/// never a value, a query or SQL.
+struct ByCall<'a>(&'a [utopia_pools::CallTimings]);
+
+impl fmt::Display for ByCall<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, call) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str(",")?;
+            }
+            name(f, call.event())?;
+            f.write_str("@")?;
+            name(f, call.pool())?;
+            write!(f, "{{calls:{},ms:{},max_ms:{}}}", call.calls(), millis(call.took()), millis(call.longest()))?;
+        }
+        Ok(())
+    }
+}
+
+/// A name, with each byte other than a letter, a digit, `_`, `-` or `.` percent-encoded.
+fn name(f: &mut fmt::Formatter<'_>, name: &str) -> fmt::Result {
+    for byte in name.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.') {
+            f.write_char(char::from(byte))?;
+        } else {
+            write!(f, "%{byte:02X}")?;
+        }
+    }
+    Ok(())
 }
 
 fn millis(duration: Duration) -> u64 {
@@ -251,6 +281,20 @@ mod tests {
         HttpInstruments::new(&telemetry).ended(&served(None));
         let durations = telemetry.points(Kind::Histogram, "http.server.request.duration").unwrap();
         assert!(durations[0].attributes.iter().all(|(k, _)| k != "http.route"));
+    }
+
+    #[test]
+    fn each_kind_of_call_is_named_with_its_pool_count_and_times() {
+        let ms = Duration::from_millis;
+        let calls = [
+            utopia_pools::CallTimings::new("database_db_main", "find", 2, ms(8213), ms(8100)),
+            utopia_pools::CallTimings::new("console db", "getDocument", 1, ms(3), ms(3)),
+        ];
+        assert_eq!(
+            ByCall(&calls).to_string(),
+            "find@database_db_main{calls:2,ms:8213,max_ms:8100},getDocument@console%20db{calls:1,ms:3,max_ms:3}"
+        );
+        assert_eq!(ByCall(&[]).to_string(), "");
     }
 
     #[test]
