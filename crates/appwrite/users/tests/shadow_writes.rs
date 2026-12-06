@@ -1213,6 +1213,27 @@ async fn a_dry_run_of_a_create_gets_php_s_ids_and_a_delete_reads_the_documents_t
     rig.done();
 }
 
+#[utopia_async::test]
+async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_it() {
+    let rig = Rig::new("mfa-mqtt").await;
+
+    let envelope = rig.dry_run("PATCH", "/v1/users/u2/mfa", r#"{"mfa":true}"#).await;
+    assert_eq!(envelope["status"], 200, "{envelope}");
+    let published = envelope["effects"]["pubsub"].as_array().unwrap();
+    assert!(
+        published.iter().any(|p| p["channel"] == "mqtt"
+            && p["message"]["action"] == "revoke"
+            && p["message"]["userId"] == "u2"),
+        "{published:?}"
+    );
+    assert!(!effects(&rig.shadow_redis).iter().any(|c| c.starts_with("PUBLISH")), "the dry run published");
+
+    let (status, body, _, _) = rig.live("PATCH", "/v1/users/u2/mfa", r#"{"mfa":false}"#).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(effects(&rig.live_redis).contains(&"PUBLISH mqtt".to_owned()), "{:?}", effects(&rig.live_redis));
+    rig.done();
+}
+
 /// One write route, the request the tests make to it, and the keys under which a dry run and
 /// the write each hold a value of their own (a generated id, a salted hash, a secret): those
 /// are compared by shape, as are the times each took as now.
