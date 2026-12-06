@@ -30,6 +30,7 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 use utopia_query::schema::IndexType;
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
 
@@ -626,6 +627,8 @@ struct Rig {
     shadow: Arc<Shadow>,
     shadow_jobs: Arc<Recording>,
     shadow_redis: Commands,
+    /// What both platforms exported.
+    metrics: Arc<MemoryTelemetry>,
 }
 
 impl Rig {
@@ -635,12 +638,15 @@ impl Rig {
         let cache = Arc::new(CountingCache::default());
         let live_jobs = Arc::new(Recording::default());
         let live_redis = Commands::default();
-        let live = platform(&pools, cache.clone(), fake_redis(live_redis.clone()), None, live_jobs.clone()).await;
+        let metrics = Arc::new(MemoryTelemetry::new());
+        let live_port = fake_redis(live_redis.clone());
+        let live = platform(&pools, cache.clone(), live_port, None, live_jobs.clone(), metrics.clone()).await;
         let shadow = Arc::new(Shadow::new(SHADOW_KEY));
         let shadow_jobs = Arc::new(Recording::default());
         let shadow_redis = Commands::default();
         let port = fake_redis(shadow_redis.clone());
-        let shadowed = platform(&pools, cache.clone(), port, Some(shadow.clone()), shadow_jobs.clone()).await;
+        let shadowed =
+            platform(&pools, cache.clone(), port, Some(shadow.clone()), shadow_jobs.clone(), metrics.clone()).await;
         Rig {
             test,
             platform_db,
@@ -653,7 +659,17 @@ impl Rig {
             shadow,
             shadow_jobs,
             shadow_redis,
+            metrics,
         }
+    }
+
+    /// The dry runs counted (`shadow.dry_runs`) under `outcome`.
+    fn dry_runs(&self, outcome: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "shadow.dry_runs").unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            point.attributes.iter().any(|(name, value)| name == "outcome" && *value == outcome.into())
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
     async fn rows(&self) -> String {
@@ -721,6 +737,7 @@ async fn platform(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
     jobs: Arc<Recording>,
+    metrics: Arc<MemoryTelemetry>,
 ) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -740,6 +757,7 @@ async fn platform(
         pools: pools.clone(),
     };
     let state = State::with_backends(config, Arc::new(Supplying(jobs)), shadow, backends).await.unwrap();
+    let state = state.with_telemetry(metrics);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
@@ -1029,6 +1047,8 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         assert_eq!(status, 200, "{headers:?}: {answer}");
     }
     rig.assert_untouched(&untouched).await;
+    let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
+    assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
@@ -1054,6 +1074,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     }
     settle().await;
     assert_eq!(live_state().await, live_before);
+    assert_eq!(rig.dry_runs("live"), 14.0);
     // A marked read is served as any read, and a write that is not marked is made.
     let (status, body) = send(&rig.live, "GET", "/v1/users/u1", "", &[REPLAY[0]]).await;
     assert_eq!(status, 200, "{body}");

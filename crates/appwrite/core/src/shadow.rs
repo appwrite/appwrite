@@ -1032,6 +1032,8 @@ mod tests {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
         Cache::from_dyn(backing.clone()).save("k", &CacheValue::from("v"), "", 0).await.unwrap();
         let shadow = Arc::new(Shadow::default());
+        let metrics = utopia_telemetry::MemoryTelemetry::new();
+        shadow.set_telemetry(&metrics);
         let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone())));
 
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
@@ -1048,6 +1050,10 @@ mod tests {
         assert_eq!(backing.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert_eq!(backing.load("other", 60, "").await.unwrap(), None);
         assert_eq!(shadow.blocked(Blocked::Cache), 1);
+        let exported = metrics.points(utopia_telemetry::Kind::Counter, "shadow.writes.blocked").unwrap();
+        assert_eq!(exported.len(), 1);
+        assert_eq!(exported[0].value, 1.into());
+        assert_eq!(exported[0].attributes, [("kind".to_owned(), Value::from("cache"))]);
     }
 
     #[test]
