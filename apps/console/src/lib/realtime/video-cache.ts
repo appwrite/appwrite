@@ -210,7 +210,6 @@ export function handleVideoRealtimeEvents(
   if (rendition) {
     const [event, videoId] = rendition
     const remove = event.endsWith('.delete')
-    const listKey = videoKeys.renditions(projectId, videoId)
     const detailKey = videoKeys.detail(projectId, videoId)
     const playbackKey = [
       'video-user-playback',
@@ -220,19 +219,11 @@ export function handleVideoRealtimeEvents(
     ] as const
 
     if (!payload?.$id) {
-      void queryClient.refetchQueries({ queryKey: listKey })
       void queryClient.refetchQueries({ queryKey: detailKey })
       void queryClient.refetchQueries({ queryKey: playbackKey })
       return
     }
 
-    const listMerged = mergeIntoList(
-      queryClient,
-      listKey,
-      'renditions',
-      payload,
-      remove,
-    )
     const detailMerged = mergeNestedOnVideo(
       queryClient,
       projectId,
@@ -247,7 +238,6 @@ export function handleVideoRealtimeEvents(
       payload,
       remove,
     )
-    if (!listMerged) void queryClient.refetchQueries({ queryKey: listKey })
     if (!detailMerged) void queryClient.refetchQueries({ queryKey: detailKey })
     if (!playbackMerged) {
       void queryClient.refetchQueries({ queryKey: playbackKey })

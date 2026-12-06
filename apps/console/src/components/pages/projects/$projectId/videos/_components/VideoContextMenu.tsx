@@ -28,12 +28,13 @@ import {
   ContextMenuSubTrigger,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import type { Models } from '@appwrite.io/console'
 import {
   fetchProjectVideo,
   useDeleteVideo,
   useOrganizationScopes,
   useProject,
-  useVideoRenditions,
+  videoRenditions,
 } from '@/lib/react-query/hooks'
 import { VideoPreviewEmbedMenu } from './VideoPreviewEmbedMenu'
 import { canShowVideoSettings } from '@/lib/console-access-checks'
@@ -56,7 +57,7 @@ import { useT } from '@/lib/i18n/translate'
 
 interface VideoContextMenuProps {
   projectId: string
-  video: { $id: string; name?: string | null; duration?: number }
+  video: Models.Video
   children: React.ReactNode
 }
 
@@ -75,8 +76,7 @@ export function VideoContextMenu({
   const { access } = useOrganizationScopes(project?.teamId)
   const canWrite = canShowVideoSettings(access, features)
   const inspector = useVideoInspector()
-  const { data: renditionsData } = useVideoRenditions(projectId, video.$id)
-  const renditions = renditionsData?.renditions ?? []
+  const renditions = videoRenditions(video)
 
   const videoHref = buildConsoleUrl(
     `/projects/${projectId}/videos/${video.$id}`,

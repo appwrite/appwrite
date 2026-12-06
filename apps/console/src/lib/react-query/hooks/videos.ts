@@ -215,11 +215,16 @@ export async function fetchProjectVideo(
   return await sdk.forProject(projectId).videos.get({ videoId })
 }
 
+/**
+ * Renditions nested on GET /videos/:id (every status). Prefer this over
+ * `listRenditions` so players and Console pages share one document read.
+ */
 export async function fetchVideoRenditions(
   projectId: string,
   videoId: string,
 ): Promise<Models.VideoRenditionList> {
-  return await sdk.forProject(projectId).videos.listRenditions({ videoId })
+  const renditions = videoRenditions(await fetchProjectVideo(projectId, videoId))
+  return { total: renditions.length, renditions }
 }
 
 export async function fetchVideoCaptions(
@@ -420,16 +425,15 @@ export function videoQueryOptions(
   })
 }
 
+/**
+ * Prefetch path for pages that need renditions: load the video document
+ * (nested `renditions`) rather than GET .../renditions.
+ */
 export function videoRenditionsQueryOptions(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
 ) {
-  return queryOptions({
-    queryKey: videoKeys.renditions(projectId, videoId),
-    queryFn: () => fetchVideoRenditions(projectId!, videoId!),
-    enabled: !!projectId && !!videoId,
-    ...PREFETCHED_QUERY_DEFAULTS,
-  })
+  return videoQueryOptions(projectId, videoId)
 }
 
 /**
@@ -664,7 +668,13 @@ export function useVideoRenditions(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
 ) {
-  return useQuery(videoRenditionsQueryOptions(projectId, videoId))
+  return useQuery({
+    ...videoQueryOptions(projectId, videoId),
+    select: (video): Models.VideoRenditionList => {
+      const renditions = videoRenditions(video)
+      return { total: renditions.length, renditions }
+    },
+  })
 }
 
 export function useVideoCaptions(
@@ -768,7 +778,7 @@ export function useCreateVideoRenditions(
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.renditions(projectId, videoId),
+        queryKey: videoKeys.detail(projectId, videoId),
       })
     },
   })
@@ -786,7 +796,7 @@ export function useDeleteVideoRendition(
         .videos.deleteRendition({ videoId: videoId!, renditionId }),
     onSuccess: async () => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.renditions(projectId, videoId),
+        queryKey: videoKeys.detail(projectId, videoId),
       })
     },
   })
