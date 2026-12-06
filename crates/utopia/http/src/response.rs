@@ -21,6 +21,7 @@ pub mod same_site;
 mod stream;
 mod wire;
 
+use std::borrow::Cow;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
@@ -239,7 +240,7 @@ impl Response {
             }
             self.disable_payload = true;
         } else if let Some(body) = self.staged.take() {
-            self.send(&body);
+            self.send_body(Cow::Owned(Vec::from(body)));
         }
     }
 
@@ -596,6 +597,12 @@ impl Response {
     ///
     /// PHP: `send($body)`.
     pub fn send(&mut self, body: &[u8]) {
+        self.send_body(Cow::Borrowed(body));
+    }
+
+    /// [`send`](Self::send) of a body that is borrowed or owned: an owned body, or its
+    /// compressed copy, becomes the wire's body without another copy.
+    fn send_body(&mut self, body: Cow<'_, [u8]>) {
         if self.sent {
             return;
         }
@@ -610,7 +617,7 @@ impl Response {
             && let Some(algorithm) =
                 compression::from_accept_encoding(&self.accept_encoding, &self.compression_supported)
         {
-            let out = algorithm.compress(body);
+            let out = algorithm.compress(&body);
             self.remove_header("Content-Length");
             self.add_header("Content-Length", out.len().to_string());
             self.add_header("Content-Encoding", algorithm.content_encoding());
@@ -618,7 +625,10 @@ impl Response {
             self.add_header("Vary", "Accept-Encoding");
             compressed = Some(out);
         }
-        let body = compressed.as_deref().unwrap_or(body);
+        let body = match compressed {
+            Some(out) => Cow::Owned(out),
+            None => body,
+        };
 
         self.debug_speed();
         self.append_headers();
@@ -631,8 +641,17 @@ impl Response {
 
         self.size += self.headers_size() + body.len();
 
-        if body.len() <= CHUNK_SIZE {
-            self.out_end(Some(body));
+        if self.stream.is_none() && !self.wire.ended && self.wire.body.is_empty()
+            && let Cow::Owned(body) = body
+        {
+            // What writing it in chunks and ending leaves on the wire, without the copy.
+            if body.len() > CHUNK_SIZE {
+                self.wire.writes += body.len().div_ceil(CHUNK_SIZE);
+            }
+            self.wire.body = body;
+            self.wire.ended = true;
+        } else if body.len() <= CHUNK_SIZE {
+            self.out_end(Some(&body));
         } else {
             // Stop at the first write the client cannot take: it has gone, or
             // stopped reading, and the rest would only be buffered for nobody.
@@ -990,6 +1009,32 @@ mod tests {
         assert_eq!(r.wire().body, b"body");
         assert_eq!(r.wire().cookies[0].name, "name");
         assert!(r.set_status_code(0).is_err());
+    }
+
+    /// A staged body reaches the wire as sending a borrowed copy of it would leave it: whole,
+    /// in as many writes, or compressed.
+    #[test]
+    fn a_staged_body_is_sent_as_send_sends_it() {
+        let small = b"{\"a\":1}".to_vec();
+        let large: Vec<u8> = (0..CHUNK_SIZE * 2 + 7).map(|i| b'a' + (i % 26) as u8).collect();
+        let headers = |r: &Response| {
+            let mut headers = r.wire().headers.clone();
+            headers.retain(|(name, _)| name != "x-debug-speed");
+            headers
+        };
+        for (body, accept) in [(small.clone(), ""), (large.clone(), ""), (large, "gzip"), (small, "gzip")] {
+            let mut sent = Response::new();
+            sent.set_content_type("application/json", "UTF-8").set_compression_min_size(4).set_accept_encoding(accept);
+            sent.send(&body);
+            let mut staged = Response::json_bytes(StatusCode::OK, body.clone());
+            staged.set_compression_min_size(4).set_accept_encoding(accept);
+            staged.flush();
+            assert_eq!(staged.wire().body, sent.wire().body);
+            assert_eq!(staged.wire().writes, sent.wire().writes);
+            assert_eq!(staged.wire().ended, sent.wire().ended);
+            assert_eq!(headers(&staged), headers(&sent));
+            assert_eq!(accept == "gzip", staged.wire().body != body);
+        }
     }
 
     /// `getSize()`: every `name: value` line, two bytes between lines, and the body.
