@@ -128,9 +128,10 @@ impl Rig {
         let shadow = Arc::new(Shadow::new(SHADOW_KEY));
         let shadow_redis = Commands::default();
         let port = recording_redis(shadow_redis.clone(), Arguments::default());
-        let shadowed = platform_configured(&pools, cache.clone(), port, Some(shadow.clone()), "cloud", hooks(), senders)
-            .await
-            .module(&appwrite_account::Account);
+        let shadowed =
+            platform_configured(&pools, cache.clone(), port, Some(shadow.clone()), "cloud", hooks(), senders)
+                .await
+                .module(&appwrite_account::Account);
         Rig {
             platform_db,
             project_db,
@@ -198,7 +199,8 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     let mut rig = Rig::new("shadow_writes", auths).await;
 
     // A guest signs up and in, by every method.
-    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery", "name": "Neo"});
+    let account =
+        json!({"userId": "neo", "email": "neo@example.com", "password": "correct horse battery", "name": "Neo"});
     rig.write("POST", "/v1/account", "/v1/account", &[], Some(account), 201).await;
     let password = json!({"email": "neo@example.com", "password": "correct horse battery"});
     let route = "/v1/account/sessions/email";
@@ -208,7 +210,8 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     let anonymous = session_cookie(&anonymous);
 
     let route = "/v1/account/tokens/email";
-    let token = rig.write("POST", route, route, &[], Some(json!({"userId": "otp", "email": "otp@example.com"})), 201).await;
+    let token =
+        rig.write("POST", route, route, &[], Some(json!({"userId": "otp", "email": "otp@example.com"})), 201).await;
     let code = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
     let redeem = json!({"tokenId": token.body["$id"], "secret": code});
     let route = "/v1/account/sessions/token";

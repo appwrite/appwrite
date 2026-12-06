@@ -19,8 +19,7 @@ pub(super) async fn track_access(context: &mut Context) {
     let now = Timestamp::now();
     let threshold = now.add_seconds(-86_400);
     let state = context.state.clone();
-    if !dry_run && !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true)
-    {
+    if !dry_run && !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
         let project = context.project.clone();
         let state = state.clone();
         utopia_async::spawn(async move {
