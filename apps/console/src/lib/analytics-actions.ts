@@ -189,6 +189,8 @@ export const ANALYTICS_ACTIONS = {
     'Member Limit Approaching Link Upgrade Clicked',
   'project-limit-upgrade': 'Project Limit Upgrade Clicked',
   'project-limit-link-upgrade': 'Project Limit Link Upgrade Clicked',
+  'projects-usage-upgrade': 'Projects Usage Upgrade Clicked',
+  'projects-usage-details': 'Projects Usage Details Clicked',
   'invite-members-upgrade': 'Invite Members Upgrade Clicked',
   'buy-domain-upgrade': 'Buy Domain Upgrade Clicked',
   'domain-checkout-upgrade': 'Domain Checkout Upgrade Clicked',
