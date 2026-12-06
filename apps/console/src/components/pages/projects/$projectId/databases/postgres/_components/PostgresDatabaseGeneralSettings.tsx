@@ -428,7 +428,10 @@ export function PostgresDatabaseComputeTierCard({
       </Table>
       {hasLockedDatabaseSpecifications(specs) ? (
         <div className="px-6 py-3">
-          <SpecificationsUpgradeNote orgId={project?.teamId} />
+          <SpecificationsUpgradeNote
+            orgId={project?.teamId}
+            analytics="postgres-spec-note-upgrade"
+          />
         </div>
       ) : null}
     </div>

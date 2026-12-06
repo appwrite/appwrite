@@ -386,6 +386,37 @@ export function buildWebhooksUsageCategoryMetrics(): UsageCategory['metrics'] {
   }))
 }
 
+export type AppsUsageCategory = {
+  id: 'apps'
+  label: 'Apps'
+  icon: 'AppWindow'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const APPS_USAGE_CATEGORY: AppsUsageCategory = {
+  id: 'apps',
+  label: 'Apps',
+  icon: 'AppWindow',
+  description: 'Installs and registered apps for your OAuth2 server.',
+  metrics: [
+    { id: 'installs', name: 'Installs' },
+    { id: 'apps', name: 'Apps' },
+  ],
+}
+
+export function buildAppsUsageCategoryMetrics(): UsageCategory['metrics'] {
+  return APPS_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: metric.id,
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
 export type StorageUsageCategory = {
   id: 'storage'
   label: 'Storage'
@@ -464,6 +495,39 @@ export function buildVideosUsageCategoryMetrics(): UsageCategory['metrics'] {
     name: metric.name,
     description: '',
     unit: units[metric.id] ?? 'count',
+    currentValue: 0,
+    quota: null,
+    timeSeries: [],
+  }))
+}
+
+export type AIUsageCategory = {
+  id: 'ai'
+  label: 'AI'
+  icon: 'Sparkles'
+  description: string
+  metrics: { id: string; name: string }[]
+}
+
+export const AI_USAGE_CATEGORY: AIUsageCategory = {
+  id: 'ai',
+  label: 'AI',
+  icon: 'Sparkles',
+  description:
+    'AI requests and the tokens they used, with breakdowns by status and by model.',
+  metrics: [
+    { id: 'requests', name: 'Requests' },
+    { id: 'input-tokens', name: 'Input tokens' },
+    { id: 'output-tokens', name: 'Output tokens' },
+  ],
+}
+
+export function buildAIUsageCategoryMetrics(): UsageCategory['metrics'] {
+  return AI_USAGE_CATEGORY.metrics.map((metric) => ({
+    id: metric.id,
+    name: metric.name,
+    description: '',
+    unit: metric.id === 'requests' ? 'requests' : 'tokens',
     currentValue: 0,
     quota: null,
     timeSeries: [],

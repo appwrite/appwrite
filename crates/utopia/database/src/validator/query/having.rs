@@ -132,26 +132,19 @@ impl Having {
         let Some(filter) = state.filter.as_ref().and_then(|f| f.as_any().downcast_ref::<Filter>()) else {
             return true;
         };
-        queries.into_iter().all(|condition| self.is_valid_condition(&state, condition, filter, false))
+        queries.into_iter().all(|condition| self.is_valid_condition(&state, condition, filter))
     }
 
-    fn is_valid_condition(&self, state: &State, condition: &utopia_query::Query, filter: &Filter, inner: bool) -> bool {
+    fn is_valid_condition(&self, state: &State, condition: &utopia_query::Query, filter: &Filter) -> bool {
         let method = condition.method();
         if !is_filter_method(method) {
             return self.fail("Having conditions must be filter queries");
         }
         if method == Method::And || method == Method::Or {
-            if !condition.nested().all(|child| self.is_valid_condition(state, child, filter, true)) {
-                return false;
-            }
-            return self.is_valid_filter(condition, filter);
+            return self.is_valid_logical_condition(state, condition, filter);
         }
         let attribute = condition.attribute();
         if let Some(aggregation) = state.aggregations.get(attribute) {
-            if inner {
-                return self
-                    .fail(format!("Aggregate alias \"{attribute}\" can only be compared at the top level of having"));
-            }
             return self.is_valid_alias_condition(condition, aggregation, filter);
         }
         if !state.group_by.contains(attribute) {
@@ -159,6 +152,29 @@ impl Having {
                 .fail(format!("Having can only compare an aggregate alias or a groupBy attribute: {attribute}"));
         }
         self.is_valid_filter(condition, filter)
+    }
+
+    /// Each condition of an `and()` or `or()` is checked as a having
+    /// condition, so it may compare an aggregate alias, which the filter rules
+    /// would look up as an attribute.
+    fn is_valid_logical_condition(&self, state: &State, condition: &utopia_query::Query, filter: &Filter) -> bool {
+        let method = ucfirst(condition.method().as_str());
+        let children = condition.values();
+        if !children.is_list() {
+            return self.fail(format!("{method} query values must be a list"));
+        }
+        for child in children.values() {
+            let Some(child) = nested(child) else {
+                return self.fail(format!("{method} queries can only contain filter queries"));
+            };
+            if !self.is_valid_condition(state, child, filter) {
+                return false;
+            }
+        }
+        if children.len() < 2 {
+            return self.fail(format!("{method} queries require at least two queries"));
+        }
+        true
     }
 
     fn is_valid_alias_condition(
@@ -173,6 +189,9 @@ impl Having {
             return self.fail(format!("Aggregate alias \"{alias}\" cannot be compared with {}", method.as_str()));
         }
         let values = condition.values();
+        if !values.is_list() {
+            return self.fail(format!("{} query values must be a list", ucfirst(method.as_str())));
+        }
         if EXTREMA.contains(aggregate) {
             let compared = utopia_query::Query::new(method, attribute.clone(), values.clone(), "");
             return self.is_valid_filter(&compared, filter);

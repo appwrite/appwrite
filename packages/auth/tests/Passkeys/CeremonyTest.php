@@ -6,6 +6,7 @@ namespace Utopia\Auth\Tests\Passkeys;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Utopia\Auth\Passkeys\Algorithm;
 use Utopia\Auth\Passkeys\Ceremony;
 use Utopia\Auth\Passkeys\Credential;
 use Utopia\Auth\Passkeys\Exception;
@@ -31,6 +32,10 @@ final class CeremonyTest extends TestCase
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'residentKey'));
         $this->assertSame('required', Authenticator::string($options, 'authenticatorSelection', 'userVerification'));
         $this->assertSame('none', Authenticator::string($options, 'attestation'));
+        $this->assertSame([['type' => 'public-key', 'alg' => -7], ['type' => 'public-key', 'alg' => -257]], $options['pubKeyCredParams']);
+
+        $ceremony = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::RS256]);
+        $this->assertSame([['type' => 'public-key', 'alg' => -257]], $ceremony->register('user@example.com', 'User')->options['pubKeyCredParams']);
     }
 
     public function testExistingPasskeysAreExcludedAndShareTheUserHandle(): void
@@ -62,6 +67,25 @@ final class CeremonyTest extends TestCase
 
         $signedIn = $this->signIn($authenticator, $registered);
         $this->assertSame($registered->identifier, $signedIn->identifier);
+        $this->assertSame(Algorithm::ES256, $registered->algorithm);
+        $this->assertSame(Algorithm::ES256, $signedIn->algorithm);
+
+
+        $rsa = new Authenticator(algorithm: Algorithm::RS256);
+        $registered = $this->register($rsa);
+        $this->assertSame(Algorithm::RS256, $registered->algorithm);
+
+        // Passkeys keep signing in after their algorithm stops being offered
+        $narrowed = new Ceremony(new RelyingParty('localhost', 'Test', [self::ORIGIN]), [Algorithm::ES256]);
+        $challenge = $narrowed->authenticate();
+        $signedIn = $narrowed->verifyAuthentication($challenge->state, $rsa->authenticate($challenge->options, self::ORIGIN), $registered->record);
+        $this->assertSame($registered->identifier, $signedIn->identifier);
+        $this->assertSame(Algorithm::RS256, $signedIn->algorithm);
+
+        // but new passkeys must use an offered one
+        $offered = $narrowed->register('user@example.com', 'User');
+        $this->expectException(Exception::class);
+        $narrowed->verifyRegistration($offered->state, (new Authenticator(algorithm: Algorithm::RS256))->register($offered->options, self::ORIGIN));
     }
 
     public function testIdentifyMatchesTheRegisteredPasskey(): void

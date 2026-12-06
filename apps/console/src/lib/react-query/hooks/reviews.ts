@@ -400,6 +400,8 @@ export function repositoryReviewsQueryOptions(
       query.state.data?.pages.some((page) => page.reviews.some(isReviewRunning))
         ? REVIEW_POLL_INTERVAL
         : false,
+    // The tab's loader prefetches this list; kept, it is there on first paint.
+    gcTime: projectId && repositoryId ? 5 * 60 * 1000 : 0,
   })
 }
 

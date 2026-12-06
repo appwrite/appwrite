@@ -1267,7 +1267,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Metrics",
     "description": "How Appwrite Analytics calculates visitors, visits, pageviews, bounce rate, visit duration, and engagement time, which breakdowns it offers, and how to read metrics from your own code.",
     "layout": "article",
-    "readingTimeMinutes": 7
+    "readingTimeMinutes": 8
   },
   {
     "slug": "products/analytics/mobile",
@@ -2513,6 +2513,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "readingTimeMinutes": 1
   },
   {
+    "slug": "products/databases/tablesdb/aggregations",
+    "title": "Aggregations",
+    "description": "Count, sum, average, and group TablesDB rows on the server, filter groups with having, list distinct values, and aggregate across joined tables.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
     "slug": "products/databases/tablesdb/ai-suggestions",
     "title": "AI suggestions",
     "description": "Use AI suggestions to automatically generate database schemas. Learn how to create tables with recommended columns and indexes based on your table name and context.",
@@ -2567,6 +2574,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Query geographic data with distance, intersects, overlaps, and other location-based operations using spatial columns.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/databases/tablesdb/joins",
+    "title": "Joins",
+    "description": "Combine rows from several tables in one TablesDB query with inner, left, right, full outer, and cross joins, then select, filter, and sort the joined columns.",
+    "layout": "article",
+    "readingTimeMinutes": 7
   },
   {
     "slug": "products/databases/tablesdb/legacy/atomic-numeric-operations",
@@ -2692,7 +2706,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Queries",
     "description": "Harness the power of querying with Appwrite tablesDB. Discover various query options, filtering, sorting, and advanced querying techniques.",
     "layout": "article",
-    "readingTimeMinutes": 8
+    "readingTimeMinutes": 10
   },
   {
     "slug": "products/databases/tablesdb/quick-start",
@@ -3330,6 +3344,41 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Send SMS messages to your Appwrite users using Vonage and Appwrite Messaging.",
     "layout": "article",
     "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/monitors",
+    "title": "Monitors",
+    "description": "Watch project usage and check endpoint availability with Appwrite Monitors. Configure alerts, choose who to notify, and track recovery in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 3
+  },
+  {
+    "slug": "products/monitors/alerts",
+    "title": "Alerts and notifications",
+    "description": "Review Appwrite monitor alerts, notify organization members, and use escalations to reach the right people when an alert keeps firing.",
+    "layout": "article",
+    "readingTimeMinutes": 8
+  },
+  {
+    "slug": "products/monitors/endpoint-checks",
+    "title": "Endpoint checks",
+    "description": "Check HTTP, DNS, TCP, and SMTP endpoints on a schedule with Appwrite Cloud synthetic checks, and set the rules that open an alert.",
+    "layout": "article",
+    "readingTimeMinutes": 6
+  },
+  {
+    "slug": "products/monitors/quick-start",
+    "title": "Start with Monitors",
+    "description": "Create your first Appwrite usage monitor, get alerted when outbound bandwidth spikes, and check its first reading in the Console.",
+    "layout": "article",
+    "readingTimeMinutes": 2
+  },
+  {
+    "slug": "products/monitors/usage",
+    "title": "Usage monitors",
+    "description": "Set thresholds on Appwrite usage metrics and monitor your whole project or an individual resource from the Console or a server SDK.",
+    "layout": "article",
+    "readingTimeMinutes": 9
   },
   {
     "slug": "products/network",

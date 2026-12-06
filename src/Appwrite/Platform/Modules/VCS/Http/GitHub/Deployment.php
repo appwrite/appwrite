@@ -7,6 +7,7 @@ use Appwrite\Deployment\GitAction;
 use Appwrite\Extend\Exception;
 use Appwrite\Platform\Modules\Compute\Base as ComputeBase;
 use Appwrite\Vcs\Comment;
+use Appwrite\Vcs\DeliveredCommit;
 use Utopia\Bus\Bus;
 use Utopia\Config\Config;
 use Utopia\Console\Console;
@@ -55,6 +56,7 @@ trait Deployment
     ) {
         $errors = [];
         $heads = [];
+        $deliveredCommit = new DeliveredCommit($vcs);
         $provider = $vcs->getName();
         foreach ($repositories as $repository) {
             $logBase = "vcs.{$provider}.event.repo.unknown";
@@ -125,7 +127,7 @@ trait Deployment
                 if ($validator->isValid($providerCommitMessage)) {
                     Span::add("{$logBase}.build.skipped.reason", $validator->getDescription());
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'the commit message asks to skip deployments');
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'message', 'the commit message asks to skip deployments');
                     continue;
                 }
 
@@ -134,7 +136,7 @@ trait Deployment
                 if (!$branchTrigger->isValid($providerBranch)) {
                     Span::add("{$logBase}.build.skipped.reason", 'branch');
                     Span::add("{$logBase}.build.skipped", 'true');
-                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, "branch '{$providerBranch}' does not match the deployment branches");
+                    $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'branch', "branch '{$providerBranch}' does not match the deployment branches");
                     continue;
                 }
 
@@ -152,7 +154,7 @@ trait Deployment
                     if (!$pathMatched) {
                         Span::add("{$logBase}.build.skipped.reason", 'path');
                         Span::add("{$logBase}.build.skipped", 'true');
-                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $providerCommitHash, 'no changed file matches the deployment paths');
+                        $this->reportSkip($vcs, $providerInstallationId, $repository, $project, $resource, $dbForProject, $authorization, $deliveredCommit, $providerCommitHash, $providerBranch, $providerPullRequestId, 'path', 'no changed file matches the deployment paths');
                         continue;
                     }
                 }
@@ -727,18 +729,60 @@ trait Deployment
     /**
      * Reports a push the resource's triggers skipped as a neutral check, keyed
      * like the build's, so the commit says why nothing was deployed.
+     *
+     * The skip check shares the build's name and key, so it would replace
+     * whatever the build reported. It is only written for a commit the
+     * resource has never deployed, so a push of an already built commit to a
+     * branch or path outside the triggers cannot turn its failed build into a
+     * passing check. On providers whose deliveries are signed with the one
+     * instance-wide secret it is also only written once the provider reports
+     * the commit as the head of the branch or pull request (DeliveredCommit)
+     * and confirms the cause, so a forged delivery cannot mark an arbitrary
+     * commit as passing.
+     *
+     * @param string $cause what skipped the push: 'message', 'branch' or 'path'
      */
-    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, string $providerCommitHash, string $reason): void
+    private function reportSkip(Git $vcs, string $providerInstallationId, Document $repository, Document $project, Document $resource, Database $dbForProject, Authorization $authorization, DeliveredCommit $deliveredCommit, string $providerCommitHash, string $providerBranch, string $providerPullRequestId, string $cause, string $reason): void
     {
         if ($providerCommitHash === '' || $resource->getAttribute('providerSilentMode', false) === true || $resource->getAttribute('providerStatuses', true) === false) {
             return;
         }
 
         try {
+            $deployed = $authorization->skip(fn () => $dbForProject->findOne('deployments', [
+                Query::equal('resourceInternalId', [$resource->getSequence()]),
+                Query::equal('resourceType', [$resource->getCollection()]),
+                Query::equal('providerCommitHash', [$providerCommitHash]),
+            ]));
+            if (!$deployed->isEmpty()) {
+                return;
+            }
+
             $providerRepositoryId = $repository->getAttribute('providerRepositoryId');
+            $owner = $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId);
+            $repositoryName = $vcs->getRepositoryName($providerRepositoryId);
+
+            if (!$deliveredCommit->isTrusted($owner, $repositoryName, $providerBranch, $providerPullRequestId, $providerCommitHash)) {
+                return;
+            }
+
+            // Past the commit and branch, the delivery body is the sender's word, so only a
+            // cause the provider confirms is reported: the branch is the one the commit heads,
+            // the message is the commit's own, and changed files are not looked up.
+            if (!$deliveredCommit->isInstallationScoped()) {
+                $confirmed = match ($cause) {
+                    'branch' => true,
+                    'message' => (new Contains(VCS_DEPLOYMENT_SKIP_PATTERNS))->isValid($deliveredCommit->message($owner, $repositoryName, $providerCommitHash)),
+                    default => false,
+                };
+                if (!$confirmed) {
+                    return;
+                }
+            }
+
             $vcs->updateCheck(
-                $vcs->getOwnerName($providerInstallationId, (int) $providerRepositoryId),
-                $vcs->getRepositoryName($providerRepositoryId),
+                $owner,
+                $repositoryName,
                 $providerCommitHash,
                 'neutral',
                 $resource->getAttribute('name'),

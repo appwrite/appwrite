@@ -1,0 +1,502 @@
+//! Appwrite's databases on `utopia-database`.
+//!
+//! * [`Databases`]: the platform database and per-project databases
+//!   (dedicated namespaces or shared tables), configured as
+//!   `Appwrite\Database\Factory` configures them.
+//! * [`filters`]: the attribute filters of `app/init/database/filters.php`.
+//! * [`documents`]: typed views of the documents the Rust services read.
+//! * [`collections`]: the `Queries\*` validators of list endpoints.
+
+pub mod collections;
+pub mod cursor;
+pub mod documents;
+pub mod filters;
+pub mod memberships;
+pub mod project;
+pub mod targets;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use utopia_cache::Cache;
+use utopia_database::adapter::overlay::{Buffer, Overlay};
+use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::Engine;
+use utopia_database::database::Hook;
+use utopia_database::event::Event;
+use utopia_database::hook::relationships::Relationships;
+use utopia_database::hook::{Permissions, Tenancy};
+use utopia_database::{Adapter, Authorization, Database, Value};
+
+use crate::shadow::{Shadow, WriteGuard};
+use crate::{Error, ErrorType, Result};
+
+pub use project::Project;
+
+/// `APP_DATABASE`: the schema every table lives in.
+pub const SCHEMA: &str = "appwrite";
+
+/// `APP_DATABASE_QUERY_MAX_VALUES`.
+pub const QUERY_MAX_VALUES: i64 = 500;
+
+/// `APP_LIMIT_COUNT`.
+pub const LIMIT_COUNT: i64 = 5000;
+
+/// `ID::unique()`. In a dry run ([`crate::shadow::DryRun`]), the ids PHP generated first.
+pub fn unique_id() -> String {
+    utopia_database::id::unique().unwrap_or_default()
+}
+
+/// The connections of one database server, as PHP's `pools` group holds
+/// them. Idle connections wait in a [`utopia_pools::Channel`], as in PHP's
+/// Swoole pool adapter: a request finding none waits for one to come back
+/// instead of polling for it.
+#[derive(Clone)]
+pub struct Connections {
+    pub pool: utopia_pools::Pool<Pooled, utopia_pools::Channel<Pooled>>,
+}
+
+impl Connections {
+    /// A database adapter drawing connections from this pool, under
+    /// `hostname`: the hostname is part of the cache keys.
+    fn adapter(&self, hostname: &str) -> Arc<dyn Adapter> {
+        let adapter = Pool::new(self.pool.clone());
+        adapter.set_hostname(hostname);
+        Arc::new(adapter)
+    }
+}
+
+/// Platform (`_console`) and project databases (`Appwrite\Database\Factory`).
+pub struct Databases {
+    pools: HashMap<String, Connections>,
+    cache: Arc<Cache>,
+    /// The platform database's namespace (`Factory`'s `$platformNamespace`).
+    platform_namespace: String,
+    /// Where the image installs server-ce's `filters.php` ([`filters::register`]).
+    filters_path: String,
+    shared_tables: Vec<String>,
+    /// `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
+    timeout: i64,
+    /// `gethostname()`, the `host` of every database's metadata.
+    hostname: String,
+    /// Shadow mode: every database refuses writes.
+    guard: Option<Arc<WriteGuard>>,
+    /// The hostname of a pool's adapter, where it is not the pool's name
+    /// ([`Databases::with_hostnames`]).
+    hostnames: HashMap<String, String>,
+    /// The engine of a pool, where the process knows it ([`Databases::with_engines`]).
+    engines: HashMap<String, Engine>,
+}
+
+impl Databases {
+    /// `pools` by name (`console`, `database_<name>`), the platform database
+    /// under `platform_namespace` (`_console`); registers Appwrite's filters
+    /// with the signatures of the `filters.php` at `filters_path`
+    /// ([`filters::FILTERS_PHP`] in CE's image).
+    pub fn new(
+        pools: HashMap<String, Connections>,
+        cache: Arc<Cache>,
+        platform_namespace: &str,
+        filters_path: &str,
+        shared_tables: Vec<String>,
+        timeout: std::time::Duration,
+    ) -> Self {
+        filters::register(filters_path);
+        Self {
+            pools,
+            cache,
+            platform_namespace: platform_namespace.to_owned(),
+            filters_path: filters_path.to_owned(),
+            shared_tables,
+            timeout: timeout.as_millis() as i64,
+            hostname: php_std::system::gethostname(),
+            guard: None,
+            hostnames: HashMap::new(),
+            engines: HashMap::new(),
+        }
+    }
+
+    /// Databases whose adapters report `hostnames` (by pool) instead of
+    /// their pool's name. CE's factory names each adapter after its pool
+    /// (`(new DatabasePool($pools->get($name)))->setHostname($name)`). A
+    /// factory that names none, as Cloud's does, leaves PHP reporting the
+    /// host of the connection's DSN, and the cache keys carry it.
+    pub fn with_hostnames(mut self, hostnames: HashMap<String, String>) -> Self {
+        self.hostnames = hostnames;
+        self
+    }
+
+    /// Names the engine of each pool. A replay ([`crate::shadow::Mode::Replay`]) carries rows
+    /// as PHP's MariaDB adapter stores them, which is how MariaDB and MySQL give them and not
+    /// how Postgres does: one for a project on a pool of another engine, or of none named
+    /// here, is refused. SQLite is no server's engine: it is served so that the tests, whose
+    /// pools are SQLite, replay the rows MariaDB gave.
+    pub fn with_engines(mut self, engines: HashMap<String, Engine>) -> Self {
+        self.engines = engines;
+        self
+    }
+
+    /// The databases of a shadow process: each refuses every write
+    /// ([`WriteGuard`]).
+    pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
+        self
+    }
+
+    /// A database on pool `name`, with the settings every Appwrite database
+    /// has (`Factory::platform()` / `project()` before their scoping):
+    /// `newDatabase()`, `setDatabase()`, `setAuthorization()`,
+    /// `setDropUnknownAttributes(true)`, `configureDocumentTypes()` and
+    /// `configureOptions()`.
+    ///
+    /// With `buffer` the database is a dry run: an [`Overlay`] over the pool's adapter, which
+    /// shares that adapter's settings, so the shadow guards [`Databases::hooks`] adds stay on
+    /// the adapter under it.
+    fn database(
+        &self,
+        name: &str,
+        authorization: Arc<Authorization>,
+        project: &str,
+        buffer: Option<Arc<Buffer>>,
+    ) -> Result<Database> {
+        let connections =
+            self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
+        let hostname = self.hostnames.get(name).map_or(name, String::as_str);
+        let adapter = connections.adapter(hostname);
+        let adapter: Arc<dyn Adapter> = match buffer {
+            Some(buffer) => Arc::new(Overlay::new(adapter, buffer)),
+            None => adapter,
+        };
+        let database = Database::new(adapter, self.cache.clone());
+        database.set_database(SCHEMA);
+        database.set_authorization(authorization);
+        database.set_drop_unknown_attributes(true);
+        database.set_document_type("users", "Appwrite\\Utopia\\Database\\Documents\\User");
+        database.set_metadata("host", Value::from(self.hostname.as_str()));
+        database.set_metadata("project", Value::from(project));
+        if self.timeout > 0 {
+            database.set_timeout(self.timeout, Event::All)?;
+        }
+        database.set_max_query_values(QUERY_MAX_VALUES);
+        Ok(database)
+    }
+
+    /// `applyHooks()` (without relationships): permissions, and the tenant
+    /// of rows under shared tables. In shadow mode, the write guard.
+    fn hooks(&self, database: Database) -> Result<Database> {
+        if let Some(guard) = &self.guard {
+            // The adapter refuses whatever is not a read, raw statements
+            // included; every refusal is counted and logged.
+            database.set_read_only(Some(guard.refused()));
+            database.add_hook(Hook::transform(guard.clone()))?;
+            database.add_hook(Hook::write(guard.clone()))?;
+        }
+        database.add_hook(Hook::write(Arc::new(Permissions::new())))?;
+        if database.shared_tables() && !matches!(database.tenant(), Value::Null) {
+            database.add_hook(Hook::write(Arc::new(Tenancy::default())))?;
+        }
+        Ok(database)
+    }
+
+    /// An authorization that checks nothing, for work done outside a
+    /// request's permissions (PHP wraps it in `$authorization->skip()`).
+    pub fn unchecked() -> Arc<Authorization> {
+        Arc::new(Authorization::new(false))
+    }
+
+    /// `dbForPlatform`.
+    pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
+        let database = self.database("console", authorization, Project::CONSOLE, None)?;
+        database.set_namespace(&self.platform_namespace);
+        self.hooks(database)
+    }
+
+    /// `dbForProject` (`getProjectDB`): the platform database for the
+    /// console project.
+    pub fn project(&self, project: &Project, authorization: Arc<Authorization>) -> Result<Database> {
+        if project.is_console() || project.id.is_empty() {
+            // A dry run buffers the project database's writes alone: the console's documents
+            // are the platform database's, which stays read-only. Refused here, before the
+            // write, and named in the effects, so no guard has to refuse it.
+            if self.guard.is_some()
+                && let Some(run) = crate::shadow::dry_run()
+            {
+                run.skipped("console-project");
+                return Err(Error::with_message(
+                    ErrorType::GeneralNotImplemented,
+                    "A dry run does not cover the console project.",
+                ));
+            }
+            return self.platform(authorization);
+        }
+        if project.database.is_empty() {
+            return Err(Error::with_message(ErrorType::GeneralServerError, "Project database is not configured"));
+        }
+        // A bare pool name (no scheme) reads as `mysql://<name>`, as in PHP.
+        let dsn = utopia_dsn::Dsn::parse(&project.database)
+            .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{}", project.database)))
+            .map_err(|e| Error::internal(format!("Invalid project database DSN: {e}")))?;
+        // A shadow process's dry run of a write: the project's documents are read through its
+        // overlay and written to its buffer. The platform database is not part of it.
+        let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
+        if let Some(run) = &run
+            && run.mode() == crate::shadow::Mode::Replay
+            && !matches!(self.engines.get(dsn.host()), Some(Engine::MariaDb | Engine::MySql | Engine::Sqlite))
+        {
+            run.skipped("engine");
+            return Err(Error::with_code(
+                ErrorType::GeneralNotImplemented,
+                "A replay is served for a project on MariaDB or MySQL only.",
+                409,
+            ));
+        }
+        let buffer = run.map(|run| run.buffer());
+        let database = self.database(dsn.host(), authorization, &project.id, buffer)?;
+        if self.shared_tables.iter().any(|t| t == dsn.host()) {
+            let namespace = match dsn.param("namespace") {
+                Ok(Some(ns)) => String::from_utf8_lossy(ns).into_owned(),
+                _ => String::new(),
+            };
+            database
+                .set_shared_tables(true)
+                .set_global_collections(&collections::project_global_collections())
+                .set_tenant(Value::Int(project.sequence_i64()));
+            database.set_namespace(&namespace);
+        } else {
+            database.set_shared_tables(false).set_tenant(Value::Null);
+            database.set_namespace(&format!("_{}", project.sequence));
+        }
+        self.hooks(database)
+    }
+
+    /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
+    /// project keeps its collections in, `dsn` being its `database` attribute. It is configured
+    /// as `tenant()` configures it: no unknown attributes dropped, grants checked, and the
+    /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
+    ///
+    /// `None` when the database is not on the project's database server (a dedicated
+    /// database, whose connection only PHP's factory makes), and for the console project.
+    pub fn tenant(&self, dsn: &str, project: &Project, authorization: Arc<Authorization>) -> Result<Option<Database>> {
+        if project.is_console() || project.id.is_empty() || project.database.is_empty() {
+            return Ok(None);
+        }
+        let parse = |value: &str| {
+            utopia_dsn::Dsn::parse(value)
+                .or_else(|_| utopia_dsn::Dsn::parse(&format!("mysql://{value}")))
+                .map_err(|e| Error::internal(format!("Invalid database DSN: {e}")))
+        };
+        let project_dsn = parse(&project.database)?;
+        let database_dsn = if dsn.is_empty() { project_dsn.clone() } else { parse(dsn)? };
+        if database_dsn.host() != project_dsn.host() {
+            return Ok(None);
+        }
+        let database = self.project(project, authorization)?;
+        database.set_drop_unknown_attributes(false);
+        database.set_check_grants(true);
+        database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        Ok(Some(database))
+    }
+
+    /// The path the filters' signatures carry ([`filters::register`]).
+    pub fn filters_path(&self) -> &str {
+        &self.filters_path
+    }
+
+    pub fn cache(&self) -> &Arc<Cache> {
+        &self.cache
+    }
+
+    pub fn pools(&self) -> impl Iterator<Item = (&String, &Connections)> {
+        self.pools.iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Databases over pools of in-memory SQLite connections: the cache keys
+    /// name the pool, which a database reads once it knows its adapter has
+    /// a connection.
+    async fn databases() -> Databases {
+        let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+        databases_with(cache, "_console").await
+    }
+
+    /// [`databases`] over `cache`, the platform database under `platform_namespace`.
+    async fn databases_with(cache: Arc<Cache>, platform_namespace: &str) -> Databases {
+        use utopia_database::adapter::sql::{Engine, Sql};
+        let mut pools = HashMap::new();
+        for name in ["console", "database_db_main"] {
+            let pool = utopia_pools::Pool::new(
+                utopia_pools::Channel::new(),
+                name,
+                1,
+                || async {
+                    Ok::<_, utopia_database::Error>(Pooled::new(
+                        Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory()).await?,
+                    ))
+                },
+                1.0,
+            )
+            .unwrap();
+            Pool::new(pool.clone()).warm().await.unwrap();
+            pools.insert(name.to_owned(), Connections { pool });
+        }
+        Databases::new(
+            pools,
+            cache,
+            platform_namespace,
+            filters::FILTERS_PHP,
+            Vec::new(),
+            std::time::Duration::from_secs(15),
+        )
+    }
+
+    /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
+    /// another engine, or of an engine nobody named, gets none: a 409 before any database is
+    /// made, with nothing run. A dry run from the current state is served on any.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn a_replay_is_refused_for_a_project_on_another_engine() {
+        filters::tests::serial(async {
+            use crate::shadow::{DryRun, Shadow};
+            let mut document = utopia_database::Document::default();
+            document.put("$id", Value::from("p1"));
+            document.put("$sequence", Value::from("1"));
+            document.put("database", Value::from("database_db_main"));
+            let project = Project::from(&document);
+            let replay = || DryRun::replay(br#"{"state":{},"body":"{}"}"#, true).unwrap().0;
+            let on = |engine: Option<Engine>| async move {
+                let engines = engine.map(|engine| ("database_db_main".to_owned(), engine)).into_iter().collect();
+                databases().await.with_engines(engines).with_shadow(Some(Arc::new(Shadow::default())))
+            };
+
+            for engine in [Some(Engine::Postgres), None] {
+                let databases = on(engine).await;
+                let run = replay();
+                let refused =
+                    run.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                let Err(error) = refused else { panic!("a replay on {engine:?} was served") };
+                assert_eq!(error.status(), 409, "{engine:?}");
+                assert_eq!(error.kind.name(), "general_not_implemented", "{engine:?}");
+                assert_eq!(run.effects()["skipped"], serde_json::json!(["engine"]), "{engine:?}");
+
+                let current = DryRun::current(false);
+                let served =
+                    current.scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "a dry run from the current state on {engine:?}");
+            }
+            for engine in [Some(Engine::MariaDb), Some(Engine::MySql), Some(Engine::Sqlite)] {
+                let databases = on(engine).await;
+                let served =
+                    replay().scope(async { databases.project(&project, Arc::new(Authorization::new(true))) }).await;
+                assert!(served.is_ok(), "{engine:?}");
+            }
+        });
+    }
+
+    /// Cloud's platform database (`platformNamespace: 'console15x'`) and its
+    /// cache (`$cache->withNamespace('v2:')`): `withNamespace` puts the
+    /// namespace before the database's key. Cloud's factory names no pooled
+    /// adapter, so the key carries the host of the console's DSN and PHP stores
+    /// `v2:default-cache-mariadb:appwrite:console15x::collection:projects:p1`.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn cloud_namespaces_match_php() {
+        filters::tests::serial(async {
+            let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
+            let cache = Arc::new(backing.with_namespace("v2:"));
+            let hostnames = HashMap::from([("console".to_owned(), "mariadb".to_owned())]);
+            let databases = databases_with(cache.clone(), "console15x").await.with_hostnames(hostnames);
+            let platform = databases.platform(Databases::unchecked()).unwrap();
+            assert_eq!(platform.namespace(), "console15x");
+
+            let (_, document, _) = platform.cache_keys("projects", Some("p1"), &[]).await.unwrap();
+            assert_eq!(document, "default-cache-mariadb:appwrite:console15x::collection:projects:p1");
+            // What PHP's `Cache::key()` stores: `strtolower($namespace . $key)`.
+            let stored = "v2:default-cache-mariadb:appwrite:console15x::collection:projects:p1";
+            let value = php_std::Value::from("cached by PHP");
+            assert!(backing.save(stored, &value, "h", 0).await.unwrap());
+            assert_eq!(cache.load(&document, 60, "h").await.unwrap(), Some(value.clone()));
+            assert!(cache.save(&document, &value, "rust", 0).await.unwrap());
+            assert_eq!(backing.load(stored, 60, "rust").await.unwrap(), Some(value));
+            assert!(cache.purge(&document, "").await.unwrap());
+            assert_eq!(backing.load(stored, 60, "h").await.unwrap(), None, "a Rust purge drops PHP's entry");
+        });
+    }
+
+    /// A pool with no hostname of its own keeps its name, as CE's factory
+    /// names it.
+    #[test]
+    fn a_pool_without_a_hostname_is_named_after_itself() {
+        filters::tests::serial(async {
+            let hostnames = HashMap::from([("console".to_owned(), "mariadb".to_owned())]);
+            let databases = databases().await.with_hostnames(hostnames);
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            assert_eq!(
+                db.cache_keys("users", Some("u1"), &[]).await.unwrap().1,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1"
+            );
+        });
+    }
+
+    /// The keys PHP's `Factory` databases give (`getCacheKeys()` and
+    /// `getQueryCacheKey()` with Appwrite's filters): the cache is shared, so
+    /// they must be the same. The hashes cover the filters' signatures, which
+    /// `filters::tests::signatures_match_the_php_source` pins to PHP's source.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn cache_keys_match_php() {
+        filters::tests::serial(async {
+            let databases = databases().await;
+            let authorization = Databases::unchecked();
+            let platform = databases.platform(authorization.clone()).unwrap();
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let db = databases.project(&project, authorization).unwrap();
+
+            let keys = |k: (String, String, String)| [k.0, k.1, k.2];
+            assert_eq!(
+                keys(platform.cache_keys("projects", Some("p1"), &[]).await.unwrap()),
+                [
+                    "default-cache-console:appwrite:_console::collection:projects",
+                    "default-cache-console:appwrite:_console::collection:projects:p1",
+                    "default-cache-console:appwrite:_console::collection:projects:p1:2c1d696dcfac0af84157b09a8f94d85b",
+                ]
+            );
+            assert_eq!(
+                keys(db.cache_keys("users", Some("u1"), &[]).await.unwrap()),
+                [
+                    "default-cache-database_db_main:appwrite:_7::collection:users",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1",
+                    "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b",
+                ]
+            );
+            let selects = ["name".to_owned(), "$id".to_owned()];
+            assert_eq!(
+                db.cache_keys("users", Some("u1"), &selects).await.unwrap().2,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:9472919e216ce00d4cafbf9a99d131e7"
+            );
+            assert_eq!(
+                db.query_cache_key("users", None).await.unwrap(),
+                "default-cache-database_db_main:appwrite:_7::collection:users:query"
+            );
+            // PHP memoises the hash on whether any filter is active, so a read
+            // skipping the sub-queries shares the field of a full read.
+            let skipped = filters::names(filters::USERS_SUBQUERIES);
+            let (_, _, hash) =
+                db.skip_filters(Some(skipped.as_slice()), db.cache_keys("users", Some("u1"), &[])).await.unwrap();
+            assert_eq!(
+                hash,
+                "default-cache-database_db_main:appwrite:_7::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b"
+            );
+        });
+    }
+}

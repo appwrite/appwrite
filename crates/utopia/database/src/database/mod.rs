@@ -377,7 +377,8 @@ impl Database {
     }
 
     /// Whether `other` is a handle of this same database.
-    pub fn same(&self, other: &Database) -> bool {
+    #[cfg(test)]
+    pub(crate) fn same(&self, other: &Database) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 
@@ -589,7 +590,7 @@ impl Database {
     }
 
     /// `$cacheWriterTimeout`.
-    pub fn cache_writer_timeout(&self) -> i64 {
+    pub(crate) fn cache_writer_timeout(&self) -> i64 {
         self.settings().cache_writer_timeout
     }
 
@@ -829,6 +830,19 @@ impl Database {
             db.clear_document_types();
         }
         self.settings().document_types = vec![(METADATA.to_owned(), crate::collection::CLASS.to_owned())];
+    }
+
+    /// With `Some`, makes the adapter refuse every statement that does not
+    /// read and report each refusal ([`Adapter::set_read_only`]), on this
+    /// database and its mirrors; `None` makes them writable again.
+    ///
+    /// Rust only.
+    pub fn set_read_only(&self, refused: Option<crate::adapter::Refused>) -> &Self {
+        self.inner.adapter.set_read_only(refused.clone());
+        for db in self.mirrored() {
+            db.set_read_only(refused.clone());
+        }
+        self
     }
 
     /// Whether `ALTER TABLE` statements take `LOCK=SHARED`, on adapters that

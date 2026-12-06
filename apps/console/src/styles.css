@@ -651,7 +651,7 @@ html:not([lang='en']):not([lang='he']) {
     font-family: var(--font-inter-overview);
   }
 
-  /* Hero/marketing headline gradient - tints from --brand-cta (theme primary on debug palettes). */
+  /* Homepage hero headline gradient - tints from --brand-cta (theme primary on debug palettes). */
   .text-gradient-brand {
     background-image: linear-gradient(
       145deg,

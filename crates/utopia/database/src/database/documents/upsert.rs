@@ -182,6 +182,13 @@ impl Database {
         for (index, document) in documents.into_iter().enumerate() {
             let old = existing.get(&self.upsert_key(&document)).cloned().unwrap_or_default();
 
+            // A case- or accent-variant id updates the stored document under its stored id, as
+            // update_document() does
+            let mut document = document;
+            if !old.is_empty() && old.id() != document.id() {
+                document.put(document::ID, Value::Str(Str::from(old.id())));
+            }
+
             let mut document = self.remove_unknown_attributes(&collection, document, None);
             let unchanged = self.round_operators(&collection, &mut document)?;
             if !old.is_empty() {
@@ -227,24 +234,21 @@ impl Database {
                     let previous = old_attributes.get_str(key).cloned().unwrap_or(Value::Null);
                     !previous.loose_eq(value)
                 });
-                // Also check whether the stored document has attributes the new one does not.
+                // Omitted declared attributes keep their stored values, so only omitted undeclared ones are removals.
                 differs
                     || old_attributes.keys().any(|key| {
                         let key = key_text(&key);
-                        !internal.contains(&key.as_str()) && !regular.iter().any(|(k, _)| *k == key)
+                        !internal.contains(&key.as_str())
+                            && !attributes.iter().any(|declared| declared.key == key)
+                            && !regular.iter().any(|(k, _)| *k == key)
                     })
             };
 
-            if !has_changes {
-                // The document is the stored one: skip it.
-                if let Some(slot) = tracked.as_deref_mut().and_then(|t| t.get_mut(index)) {
-                    *slot = document;
-                }
-                continue;
-            }
-
             // A new document needs create permission on the collection; a stored one update
             // permission on the collection, or on the document under document security.
+            // Checked before the unchanged skip below: otherwise a caller without permission could
+            // tell an unchanged copy of a document it cannot read (skipped) from any other payload
+            // (refused), learning its contents.
             if old.is_empty() {
                 self.authorize_permissions(
                     PermissionType::Create,
@@ -256,6 +260,14 @@ impl Database {
                     permissions.extend(old.permissions_by_type(PermissionType::Update)?);
                 }
                 self.authorize_permissions(PermissionType::Update, permissions)?;
+            }
+
+            if !has_changes {
+                // The document is the stored one: skip it.
+                if let Some(slot) = tracked.as_deref_mut().and_then(|t| t.get_mut(index)) {
+                    *slot = document;
+                }
+                continue;
             }
 
             let updated_at = document.updated_at().map(str::to_owned);
@@ -282,13 +294,13 @@ impl Database {
             };
             document.put(document::CREATED_AT, created_at);
 
-            // Force matching optional parameter sets. Doesn't use decode, as that
-            // intentionally skips null defaults to reduce the payload size.
+            // Doesn't use decode, as that intentionally skips null defaults to reduce the payload size.
             for declared in &attributes {
-                if !declared.required && !document.has(&declared.key) {
-                    let value = old.get_or(&declared.key, &declared.default).clone();
-                    document.put(declared.key.as_str(), value);
+                if document.has(&declared.key) || (declared.required && old.is_empty()) {
+                    continue;
                 }
+                let value = old.get_or(&declared.key, &declared.default).clone();
+                document.put(declared.key.as_str(), value);
             }
 
             if skip_permissions_update {
@@ -481,31 +493,78 @@ impl Database {
             }
         }
 
-        let max = self.max_query_values();
-        let authorization = self.authorization();
+        let max = self.max_query_values().max(1) as usize;
         let mut existing = HashMap::new();
-        for (_, tenant, ids) in batches {
+        let mut batches_with_rows: Vec<String> = Vec::new();
+        for (key, tenant, ids) in &batches {
             let mut unique: Vec<String> = Vec::with_capacity(ids.len());
             for id in ids {
-                if !unique.contains(&id) {
-                    unique.push(id);
+                if !unique.contains(id) {
+                    unique.push(id.clone());
                 }
             }
-            for chunk in unique.chunks(max.max(1) as usize) {
-                let queries = vec![Query::equal(document::ID, chunk.to_vec()), Query::limit(max)];
-                let read = authorization.skip(self.silent(self.skip_query_hooks(self.find(
-                    collection,
-                    queries,
-                    PermissionType::Update,
-                ))));
-                let found = if per_tenant { self.with_tenant(tenant.clone(), read).await? } else { read.await? };
-                for document in found {
+            for chunk in unique.chunks(max) {
+                for document in self.read_to_upsert(collection, chunk.to_vec(), tenant, per_tenant).await? {
                     existing.insert(self.upsert_key(&document), document);
+                    if !batches_with_rows.contains(key) {
+                        batches_with_rows.push(key.clone());
+                    }
+                }
+            }
+        }
+
+        // The engine compares ids in its own collation, which can ignore case and accents: a
+        // request for `ABC` then finds the stored `abc`, keyed under the stored spelling. The
+        // request would miss it, be authorized as a create, and overwrite `abc` through the
+        // unique `_uid` conflict. Whether `abc` was also requested exactly does not matter, so
+        // read the missed ids again on their own: any row that comes back is a variant of one of
+        // them, and only then is each missed id looked up alone. A variant is among the rows the
+        // batch already read, so a batch that read none has no variant.
+        for (key, tenant, ids) in &batches {
+            if !batches_with_rows.contains(key) {
+                continue;
+            }
+            let mut missed: Vec<(String, String)> = Vec::new();
+            for id in ids {
+                let upsert_key = if per_tenant { format!("{key}:{id}") } else { id.clone() };
+                if !existing.contains_key(&upsert_key) && !missed.iter().any(|(k, _)| *k == upsert_key) {
+                    missed.push((upsert_key, id.clone()));
+                }
+            }
+            for chunk in missed.chunks(max) {
+                let chunk_ids: Vec<String> = chunk.iter().map(|(_, id)| id.clone()).collect();
+                if self.read_to_upsert(collection, chunk_ids, tenant, per_tenant).await?.is_empty() {
+                    continue;
+                }
+                for (upsert_key, id) in chunk {
+                    let found = self.read_to_upsert(collection, vec![id.clone()], tenant, per_tenant).await?;
+                    if let Some(stored) = found.into_iter().next() {
+                        existing.insert(upsert_key.clone(), stored);
+                    }
                 }
             }
         }
 
         Ok(existing)
+    }
+
+    /// The stored documents with the given ids, read for an upsert without
+    /// authorization, query hooks or events.
+    async fn read_to_upsert(
+        &self,
+        collection: &str,
+        ids: Vec<String>,
+        tenant: &Value,
+        per_tenant: bool,
+    ) -> Result<Vec<Document>> {
+        let queries = vec![Query::equal(document::ID, ids), Query::limit(self.max_query_values())];
+        let authorization = self.authorization();
+        let read = authorization.skip(self.silent(self.skip_query_hooks(self.find(
+            collection,
+            queries,
+            PermissionType::Update,
+        ))));
+        if per_tenant { self.with_tenant(tenant.clone(), read).await } else { read.await }
     }
 
     /// The identity of a document within one upsert batch (`upsertKey()`):

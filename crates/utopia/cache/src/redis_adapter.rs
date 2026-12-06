@@ -380,6 +380,10 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static, K: Codec> Adapter for Re
         versioned::load_versioned(self, &self.envelope, key)
     }
 
+    fn peek_versioned(&self, key: &str) -> impl Future<Output = Result<Option<Snapshot>>> + Send {
+        versioned::peek_versioned(self, &self.envelope, key)
+    }
+
     async fn compare_and_swap(&self, key: &str, data: &Value, hash: &str, version: &str) -> Result<Option<String>> {
         let hash = versioned::cas_field(key, hash);
         if is_reserved(hash) {

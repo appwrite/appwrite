@@ -78,7 +78,26 @@ fn stub(definition: Document, documents: Vec<Document>) -> Arc<StubAdapter> {
         Call::GetDocument { collection: c, id: doc, .. } if c.id() == id => {
             Some(Reply::Document(documents.iter().find(|d| d.id() == doc).cloned().unwrap_or_default()))
         }
-        Call::Find { .. } => Some(Reply::Documents(documents.clone())),
+        Call::Find { queries, .. } => {
+            // As an adapter does, a `$id` equality only finds the documents it names
+            let ids: Option<Vec<String>> =
+                queries.iter().find(|q| q.method() == utopia_query::Method::Equal && q.attribute() == "$id").map(|q| {
+                    q.values()
+                        .values()
+                        .filter_map(|v| match v {
+                            utopia_query::Value::Str(s) => s.as_str().map(str::to_owned),
+                            _ => None,
+                        })
+                        .collect()
+                });
+            Some(Reply::Documents(
+                documents
+                    .iter()
+                    .filter(|d| ids.as_ref().is_none_or(|ids| ids.iter().any(|id| id == d.id())))
+                    .cloned()
+                    .collect(),
+            ))
+        }
         _ => None,
     });
     adapter
@@ -850,6 +869,79 @@ fn upsert_document_returns_the_stored_one_when_nothing_changed() {
             .unwrap();
         assert_eq!(result.id(), "first");
         assert!(adapter.calls_of("upsertDocuments").is_empty(), "nothing changed, nothing written");
+    });
+}
+
+fn titled(id: &str, title: &str, views: i64) -> Document {
+    note(vec![
+        ("$id", string(id)),
+        ("$sequence", Value::Int(1)),
+        ("$collection", string("testCol")),
+        ("$updatedAt", string("2024-01-01 00:00:00.000")),
+        ("$permissions", any_read_update()),
+        ("title", string(title)),
+        ("views", Value::Int(views)),
+    ])
+}
+
+fn titled_database(stored: Vec<Document>) -> (Database, Arc<StubAdapter>) {
+    let definition = collection(
+        "testCol",
+        vec![attribute("title", "string", 128, true, true), attribute("views", "integer", 0, false, true)],
+        all_permissions(),
+    );
+    let adapter = stub(definition, stored);
+    adapter.support_upserts();
+    (uncached(adapter.clone()), adapter)
+}
+
+#[test]
+fn upsert_fills_an_omitted_required_attribute_from_the_stored_document() {
+    block_on(async {
+        let (db, adapter) = titled_database(vec![titled("first", "Stored", 1)]);
+        let result = db
+            .upsert_document("testCol", note(vec![("$id", string("first")), ("views", Value::Int(2))]))
+            .await
+            .unwrap();
+        assert_eq!(result.get("title"), Some(&string("Stored")));
+        let calls = adapter.calls_of("upsertDocuments");
+        let Call::UpsertDocuments { changes, .. } = &calls[0] else { unreachable!() };
+        assert_eq!(changes[0].new.get("title"), Some(&string("Stored")));
+        let keys: Vec<String> = changes[0].new.keys().map(|k| crate::database::filters::key_text(&k)).collect();
+        let position = |key: &str| keys.iter().position(|k| k == key).unwrap();
+        assert!(
+            position("$createdAt") < position("title") && position("title") < position("$permissions"),
+            "the filled attribute sits where PHP sets it, after $createdAt and before $permissions: {keys:?}"
+        );
+    });
+}
+
+#[test]
+fn upsert_still_refuses_a_new_document_without_a_required_attribute() {
+    block_on(async {
+        let (db, adapter) = titled_database(Vec::new());
+        let err = db
+            .upsert_document(
+                "testCol",
+                note(vec![("$id", string("fresh")), ("$permissions", any_read()), ("views", Value::Int(2))]),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (err.kind(), err.message()),
+            (Kind::Structure, "Invalid document structure: Missing required attribute \"title\"")
+        );
+        assert!(adapter.calls_of("upsertDocuments").is_empty());
+    });
+}
+
+#[test]
+fn upsert_skips_an_unchanged_document_that_omits_a_declared_attribute() {
+    block_on(async {
+        let (db, adapter) = titled_database(vec![titled("first", "Stored", 1)]);
+        let documents = vec![note(vec![("$id", string("first")), ("views", Value::Int(1))])];
+        assert_eq!(db.upsert_documents("testCol", documents, 1000, None, None).await.unwrap(), 0);
+        assert!(adapter.calls_of("upsertDocuments").is_empty(), "omitting a declared attribute is not a change");
     });
 }
 

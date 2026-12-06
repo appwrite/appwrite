@@ -3,6 +3,34 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "announcing-tablesdb-joins-and-aggregations",
+    "href": "/blog/post/announcing-tablesdb-joins-and-aggregations",
+    "title": "Announcing joins and aggregations in TablesDB",
+    "description": "TablesDB now joins tables and aggregates rows on the server, with a query builder in every Appwrite SDK and request-body queries for long query lists.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "announcements",
+    "featured": false,
+    "cover": "/images/blog/announcing-tablesdb-joins-and-aggregations/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "tablesdb-performance-benchmarks",
+    "href": "/blog/post/tablesdb-performance-benchmarks",
+    "title": "TablesDB benchmarks: up to 73% faster bulk writes",
+    "description": "We benchmarked the database layer behind TablesDB on PostgreSQL, MariaDB, and MongoDB. Bulk writes are up to 73% faster and nested creates take half the time.",
+    "date": "2026-12-05",
+    "lastUpdated": "2026-12-05",
+    "timeToRead": 8,
+    "author": "jake-barnby",
+    "category": "performance",
+    "featured": false,
+    "cover": "/images/blog/tablesdb-performance-benchmarks/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "introducing-appwrite-reviews",
     "href": "/blog/post/introducing-appwrite-reviews",
     "title": "Introducing Appwrite Reviews: AI code review for every PR",
@@ -12,9 +40,23 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 7,
     "author": "aditya-oberai",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-reviews/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "ai-advances-post-quantum-encryption",
+    "href": "/blog/post/ai-advances-post-quantum-encryption",
+    "title": "What recent AI advances mean for encryption, and how Appwrite is preparing",
+    "description": "AI is making real progress on the math behind encryption, and US agencies have asked the industry to speed up its move to post-quantum cryptography. Connections to Appwrite already use post-quantum key exchange. Here is what changed and what we are doing next.",
+    "date": "2026-12-03",
+    "lastUpdated": "2026-12-03",
+    "timeToRead": 3,
+    "author": "eldad-fux",
+    "category": "security, announcements",
+    "featured": false,
+    "cover": "/images/blog/ai-advances-post-quantum-encryption/cover.avif",
     "hasCover": true
   },
   {
@@ -27,9 +69,24 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 4,
     "author": "chirag-aggarwal",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-beep/cover.avif",
+    "hasCover": true
+  },
+  {
+    "slug": "introducing-appwrite-monitors",
+    "href": "/blog/post/introducing-appwrite-monitors",
+    "title": "Introducing Appwrite Monitors: usage and endpoint alerts",
+    "description": "Appwrite Monitors alert your team when project usage crosses a threshold or an endpoint check fails, with escalations, acknowledgements, and project events.",
+    "date": "2026-12-03",
+    "lastUpdated": "2026-12-03",
+    "timeToRead": 8,
+    "author": "aditya-oberai",
+    "category": "announcements",
+    "featured": true,
+    "draft": false,
+    "cover": "/images/blog/introducing-appwrite-monitors/cover.avif",
     "hasCover": true
   },
   {
@@ -43,7 +100,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "architectures, security",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/how-we-made-account-less-appwrite-cloud-safe-to-run/cover.avif",
     "hasCover": true
   },
@@ -57,8 +114,8 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 6,
     "author": "chirag-aggarwal",
     "category": "announcements, ai",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-zero/cover.avif",
     "hasCover": true
   },
@@ -73,7 +130,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "author": "chirag-aggarwal",
     "category": "tutorials, ai",
     "featured": false,
-    "draft": true,
+    "draft": false,
     "cover": "/images/blog/take-a-claimed-appwrite-zero-project-to-production/cover.avif",
     "hasCover": true
   },
@@ -85,10 +142,10 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "date": "2026-12-01",
     "lastUpdated": "2026-12-01",
     "timeToRead": 6,
-    "author": "aditya-oberai",
+    "author": "shimon-newman",
     "category": "announcements",
-    "featured": false,
-    "draft": true,
+    "featured": true,
+    "draft": false,
     "cover": "/images/blog/introducing-appwrite-videos/cover.avif",
     "hasCover": true
   },
@@ -172,7 +229,7 @@ export const BLOG_POSTS: BlogPostMeta[] = [
     "timeToRead": 8,
     "author": "damodar-lohani",
     "category": "announcements",
-    "featured": false,
+    "featured": true,
     "cover": "/images/blog/introducing-appwrite-analytics/cover.avif",
     "hasCover": true
   },

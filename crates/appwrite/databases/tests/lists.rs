@@ -1,0 +1,293 @@
+//! `GET .../documents` and `GET .../rows` as their callers see them
+//! (`Modules/Databases/Http/Databases/Collections/Documents/XList.php`, which
+//! `TablesDB/Tables/Rows/XList.php` extends).
+
+mod support;
+
+use appwrite_databases::unported::Unported;
+use serde_json::{Value as Json, json};
+use support::{ADA, BOB, Stack, key, remove_databases, stack};
+use utopia_database::Query;
+
+const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
+const NOTES: &str = "/v1/databases/legacy/collections/notes/documents";
+const PEOPLE: &str = "/v1/tablesdb/tables/tables/people/rows";
+
+/// `target` with `queries`, each as the SDKs send it.
+fn with(target: &str, queries: &[Query]) -> String {
+    let queries: Vec<String> = queries.iter().map(|q| q.to_json().unwrap()).collect();
+    with_json(target, &queries.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// `target` with `queries` given as JSON.
+fn with_json(target: &str, queries: &[&str]) -> String {
+    let queries: Vec<String> = queries.iter().map(|q| format!("queries[]={}", urlencode(q))).collect();
+    format!("{target}?{}", queries.join("&"))
+}
+
+/// `Query::cursorAfter($id)` and `Query::cursorBefore($id)`, as the SDKs send them.
+fn cursor(method: &str, id: &str) -> String {
+    format!(r#"{{"method":"{method}","values":["{id}"]}}"#)
+}
+
+fn ids(answer: &support::Answer, group: &str) -> Vec<String> {
+    let items = answer.body[group].as_array().unwrap_or_else(|| panic!("{}", answer.raw));
+    items.iter().map(|item| item["$id"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+async fn keyed(stack: &Stack, target: &str) -> support::Answer {
+    let key = key(&["documents.read"]);
+    stack.get(target, &[("x-appwrite-key", &key)]).await
+}
+
+/// `XList.php:239-242` and `BaseList`: `total`, then the documents as `getDocument` renders them.
+#[utopia_async::test]
+async fn a_list_is_its_total_then_its_documents() {
+    let stack = stack("list").await;
+    let answer = keyed(&stack, BOOKS).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert!(answer.raw.starts_with(r#"{"total":2,"documents":[{"title":"Dune","#), "{}", answer.raw);
+    assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
+    assert_eq!(answer.body["documents"][0]["$collectionId"], "books");
+    assert_eq!(answer.body["documents"][0]["$databaseId"], "legacy");
+    assert!(answer.body["documents"][0]["$sequence"].is_string());
+    assert!(!answer.headers.contains_key("x-debug-operations"));
+
+    let answer = keyed(&stack, &format!("{BOOKS}?total=false")).await;
+    assert_eq!(answer.body["total"], 0);
+    assert_eq!(ids(&answer, "documents"), ["b1", "b2"]);
+    remove_databases("list");
+}
+
+/// `TablesDB/Tables/Rows/XList.php`: `rows` and `$tableId`.
+#[utopia_async::test]
+async fn a_table_lists_rows() {
+    let stack = stack("rows").await;
+    let key = key(&["rows.read"]);
+    let answer = stack.get(PEOPLE, &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["total"], 1);
+    assert_eq!(ids(&answer, "rows"), ["r1"]);
+    assert_eq!(answer.body["rows"][0]["$tableId"], "people");
+    remove_databases("rows");
+}
+
+/// Filters, orders, limits, offsets and selects reach `find()` and `count()` as they are.
+#[utopia_async::test]
+async fn queries_shape_the_list() {
+    let stack = stack("queries").await;
+    let cases: Vec<(Vec<Query>, Vec<&str>, i64)> = vec![
+        (vec![Query::equal("title", ["Emma"])], vec!["b2"], 1),
+        (vec![Query::greater_than("pages", 450)], vec!["b2"], 1),
+        (vec![Query::order_desc("pages", None)], vec!["b2", "b1"], 2),
+        (vec![Query::limit(1)], vec!["b1"], 2),
+        (vec![Query::limit(1), Query::offset(1)], vec!["b2"], 2),
+        (vec![Query::select(["title"]), Query::order_desc("title", None)], vec!["b2", "b1"], 2),
+    ];
+    for (queries, expected, total) in cases {
+        let answer = keyed(&stack, &with(BOOKS, &queries)).await;
+        assert_eq!(answer.status, 200, "{queries:?}: {}", answer.raw);
+        assert_eq!(ids(&answer, "documents"), expected, "{queries:?}");
+        assert_eq!(answer.body["total"], total, "{queries:?}");
+    }
+    let selected = keyed(&stack, &with(BOOKS, &[Query::select(["title"])])).await;
+    assert!(selected.body["documents"][0].get("pages").is_none(), "{}", selected.raw);
+
+    let answer = keyed(&stack, &with(BOOKS, &[Query::equal("nope", ["x"])])).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+    let answer = keyed(&stack, &format!("{BOOKS}?queries[]=nope")).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_query_invalid"), "{}", answer.raw);
+    remove_databases("queries");
+}
+
+/// `XList.php:110-145`: a cursor is resolved to its document, or not found.
+#[utopia_async::test]
+async fn a_cursor_pages_from_its_document() {
+    let stack = stack("cursor").await;
+    let answer = keyed(&stack, &with_json(BOOKS, &[&cursor("cursorAfter", "b1")])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(ids(&answer, "documents"), ["b2"]);
+    let answer = keyed(&stack, &with_json(BOOKS, &[&cursor("cursorBefore", "b2")])).await;
+    assert_eq!(ids(&answer, "documents"), ["b1"]);
+
+    let answer = keyed(&stack, &with_json(BOOKS, &[&cursor("cursorAfter", "nope")])).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_cursor_not_found"), "{}", answer.raw);
+    assert_eq!(answer.body["message"], "Document 'nope' for the 'cursor' value not found.");
+    let key = key(&["rows.read"]);
+    let answer = stack.get(&with_json(PEOPLE, &[&cursor("cursorAfter", "nope")]), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.body["message"], "Row 'nope' for the 'cursor' value not found.");
+    remove_databases("cursor");
+}
+
+/// The collection's permissions without document security, the documents' with it.
+#[utopia_async::test]
+async fn permissions_decide_what_is_listed() {
+    let stack = stack("permissions").await;
+    assert_eq!(ids(&stack.get(NOTES, &[ADA]).await, "documents"), ["n1", "n2"]);
+    let bob = stack.get(NOTES, &[BOB]).await;
+    assert_eq!(ids(&bob, "documents"), ["n2"]);
+    assert_eq!(bob.body["total"], 1);
+    assert_eq!(ids(&stack.get(NOTES, &[]).await, "documents"), ["n2"]);
+    assert_eq!(ids(&stack.get(BOOKS, &[ADA]).await, "documents"), ["b1", "b2"]);
+    let guest = stack.get(BOOKS, &[]).await;
+    assert_eq!((guest.status, guest.kind()), (401, "user_unauthorized"), "{}", guest.raw);
+    remove_databases("permissions");
+}
+
+/// `XList.php:226-230`: the reads are the documents' operations, at least one.
+#[utopia_async::test]
+async fn a_list_is_metered_against_the_database() {
+    let stack = stack("metered").await;
+    keyed(&stack, BOOKS).await;
+    keyed(&stack, &with(BOOKS, &[Query::equal("title", ["none"])])).await;
+    let reads: Vec<i64> =
+        stack.usage().await.into_iter().filter(|m| m.0 == "databases.operations.reads").map(|m| m.1).collect();
+    assert_eq!(reads, [2, 1]);
+    remove_databases("metered");
+}
+
+/// `XList.php:150-162`: an aggregation answers rows of no stored document, without their
+/// location.
+#[utopia_async::test]
+async fn an_aggregation_answers_aggregate_rows() {
+    let stack = stack("aggregate").await;
+    let answer = keyed(&stack, &with(BOOKS, &[Query::sum("pages", "pages")])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    let row = &answer.body["documents"][0];
+    assert!(row.get("$databaseId").is_none() && row.get("$collectionId").is_none(), "{}", answer.raw);
+    assert_eq!(row["pages"], json!(886), "{}", answer.raw);
+    let answer = keyed(&stack, &with(BOOKS, &[Query::distinct(), Query::select(["available"])])).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    assert_eq!(answer.body["documents"].as_array().map(Vec::len), Some(1), "{}", answer.raw);
+    remove_databases("aggregate");
+}
+
+/// Parents are found as `getDocument` finds them.
+#[utopia_async::test]
+async fn parents_are_found_as_php_finds_them() {
+    let stack = stack("parents").await;
+    let answer = stack.get("/v1/databases/legacy/collections/hidden/documents", &[ADA]).await;
+    assert_eq!((answer.status, answer.kind()), (404, "collection_not_found"));
+    let answer = stack.get("/v1/databases/nope/collections/books/documents", &[ADA]).await;
+    assert_eq!((answer.status, answer.kind()), (404, "database_not_found"));
+    let answer = stack.get(&format!("{BOOKS}?ttl=86401"), &[ADA]).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_argument_invalid"), "{}", answer.raw);
+    remove_databases("parents");
+}
+
+/// What this port does not serve yet is refused with its reason.
+#[utopia_async::test]
+async fn unported_lists_are_refused_with_their_reason() {
+    let stack = stack("unported").await;
+    let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
+    for (target, reason) in [
+        (format!("{BOOKS}?transactionId=t1"), "transaction"),
+        (format!("{BOOKS}?ttl=60"), "listCache"),
+        (with(BOOKS, &[join]), "join"),
+        ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
+    ] {
+        let answer = keyed(&stack, &target).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some(reason), "{target}");
+    }
+    remove_databases("unported");
+}
+
+/// `V21::handleList()`: before 1.9.0 each document's `$sequence` is an integer.
+#[utopia_async::test]
+async fn older_formats_read_each_sequence_as_an_integer() {
+    let stack = stack("format").await;
+    let key = key(&["documents.read"]);
+    let answer = stack.get(BOOKS, &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.8.0")]).await;
+    let documents = answer.body["documents"].as_array().unwrap();
+    assert!(documents.iter().all(|d| d["$sequence"].is_i64()), "{}", answer.raw);
+    assert_eq!(answer.body["total"], Json::from(2));
+    remove_databases("format");
+}
+
+fn urlencode(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect()
+}
+
+/// Records what `Hooks::after_query` is given.
+#[derive(Default)]
+struct Recording(std::sync::Mutex<Vec<(String, String, usize)>>);
+
+impl appwrite_core::platform::Hooks for Recording {
+    fn after_query(
+        &self,
+        _context: &appwrite_core::platform::Context,
+        query: &appwrite_core::platform::ListedQuery<'_>,
+    ) {
+        let listed = (query.database.id().to_owned(), query.collection.id().to_owned(), query.queries.len());
+        self.0.lock().unwrap().push(listed);
+    }
+}
+
+/// `XList.php:244-248`: `afterQuery()` sees the database, the collection and the queries.
+#[utopia_async::test]
+async fn an_edition_sees_each_list_after_it_is_read() {
+    let pools = support::pools("after").await;
+    support::seed(&pools).await;
+    let recording = std::sync::Arc::new(Recording::default());
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", recording.clone())
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read"]);
+    let answer = support::get(&platform, &with(BOOKS, &[Query::limit(1)]), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(answer.status, 200, "{}", answer.raw);
+    support::get(&platform, &format!("{BOOKS}/b1"), &[("x-appwrite-key", &key)]).await;
+    assert_eq!(*recording.0.lock().unwrap(), [("legacy".to_owned(), "books".to_owned(), 1)]);
+    remove_databases("after");
+}
+
+/// An edition that keeps database `legacy` elsewhere, as Cloud keeps a dedicated database.
+#[derive(Default)]
+struct Elsewhere;
+
+impl appwrite_core::platform::Hooks for Elsewhere {
+    fn databases_db(
+        &self,
+        context: &mut appwrite_core::platform::Context,
+        database: &utopia_database::Document,
+    ) -> appwrite_core::Result<()> {
+        if database.id() != "legacy" {
+            return Ok(());
+        }
+        Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    }
+}
+
+/// `getDatabasesDB` (`Get.php:107`, `XList.php:117`): an edition may refuse a database before
+/// it is opened, after the queries are parsed, on every read.
+#[utopia_async::test]
+async fn an_edition_may_refuse_a_database_before_it_is_opened() {
+    let pools = support::pools("elsewhere").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let hooks = std::sync::Arc::new(Elsewhere);
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks)
+        .await
+        .module(&appwrite_databases::Databases);
+    let key = key(&["documents.read", "rows.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    for target in [BOOKS.to_owned(), format!("{BOOKS}/b1")] {
+        let answer = support::get(&platform, &target, &keyed).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
+        let reason = answer.headers.get("x-appwrite-unported-reason").map(String::as_str);
+        assert_eq!(reason, Some("dedicatedDatabase"), "{target}");
+        let bad = support::get(&platform, &format!("{target}?queries[]=nope"), &keyed).await;
+        assert_eq!(bad.kind(), "general_query_invalid", "{target}: {}", bad.raw);
+    }
+    let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
+    assert_eq!(rows.status, 200, "{}", rows.raw);
+    remove_databases("elsewhere");
+}

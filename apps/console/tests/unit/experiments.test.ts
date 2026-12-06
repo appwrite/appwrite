@@ -26,18 +26,8 @@ describe('hasQualityLabel', () => {
 })
 
 describe('experiments catalog', () => {
-  test('lists alerts, Videos and Reviews', () => {
-    expect(EXPERIMENTS.map((experiment) => experiment.flag)).toEqual([
-      'alerts',
-      'videos',
-      'reviews',
-    ])
-    expect(EXPERIMENTS[0]?.name).toBe('Monitors and alerts')
-    expect(EXPERIMENTS[1]?.name).toBe('Appwrite Videos')
-    expect(EXPERIMENTS[2]?.name).toBe('Appwrite Reviews')
-    for (const experiment of EXPERIMENTS) {
-      expect(experiment.description.length).toBeGreaterThan(0)
-    }
+  test('lists no previews', () => {
+    expect(EXPERIMENTS).toEqual([])
   })
 
   test('Git installation reuse and alert CTAs are debug-menu flags, not previews', () => {
@@ -91,21 +81,26 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Videos is off in every profile until the experiment turns it on', () => {
-    for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.videos).toBe(false)
-    }
+  test('Appwrite Videos is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(false)
+    expect(
+      EXPERIMENTS.some(
+        (experiment) => (experiment.flag as string) === 'videos',
+      ),
+    ).toBe(false)
   })
 
-  test('Reviews is off in every profile until the experiment turns it on', () => {
-    for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.reviews).toBe(false)
-    }
+  test('Appwrite Reviews is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+    expect(CONSOLE_PROFILES.cloud.features.reviews).toBe(true)
+    expect(getCanonicalProfileFeatures('cloud').reviews).toBe(true)
+    expect(getCanonicalProfileFeatures('self-hosted').reviews).toBe(false)
   })
 
-  test('usage alerts are off in every profile until the experiment turns them on', () => {
+  test('usage alerts are on in every profile', () => {
     for (const profile of Object.values(CONSOLE_PROFILES)) {
-      expect(profile.features.alerts).toBe(false)
+      expect(profile.features.alerts).toBe(true)
     }
   })
 })
@@ -233,6 +228,7 @@ describe('usage alerts flag', () => {
   }
 
   test('a deep link to monitors lands on the overview while the flag is off', () => {
+    setExperimentEnabled('alerts', false)
     const thrown = enter(MonitorsRoute)
     expect(isRedirect(thrown)).toBe(true)
     expect(
@@ -240,8 +236,7 @@ describe('usage alerts flag', () => {
     ).toMatchObject({ to: '/projects/$projectId/overview', params })
   })
 
-  test('the pages open once the experiment turns the flag on', () => {
-    setExperimentEnabled('alerts', true)
+  test('the pages open while the flag is on', () => {
     expect(enter(MonitorsRoute)).toBeNull()
 
     setExperimentEnabled('alerts', false)

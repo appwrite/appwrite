@@ -3,6 +3,7 @@ import { createFileRoute, redirect, useNavigate } from '@tanstack/react-router'
 import { z } from 'zod'
 import { alertsInfiniteQueryOptions } from '@/lib/react-query/hooks'
 import { AlertHistory } from '@/components/pages/projects/$projectId/monitors/alerts/AlertHistory'
+import { AlertsFiredChart } from '@/components/pages/projects/$projectId/monitors/alerts/AlertsFiredChart'
 import { pageTitle } from '@/lib/utils/page-title'
 
 /**
@@ -63,10 +64,13 @@ function AlertsPage() {
   }, [navigate, projectId])
 
   return (
-    <AlertHistory
-      projectId={projectId}
-      openAlertId={search.alert}
-      onOpenAlertConsumed={clearSearch}
-    />
+    <div className="space-y-6">
+      <AlertsFiredChart projectId={projectId} />
+      <AlertHistory
+        projectId={projectId}
+        openAlertId={search.alert}
+        onOpenAlertConsumed={clearSearch}
+      />
+    </div>
   )
 }

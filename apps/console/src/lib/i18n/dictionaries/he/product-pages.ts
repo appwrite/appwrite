@@ -1235,7 +1235,6 @@ export const heProductPagesDictionary: Record<string, string> = {
   Encode: 'קידוד',
   Stream: 'סטרים',
   'Probed metadata': 'מטא-דאטה שזוהתה',
-  'Welcome to the launch': 'ברוכים הבאים להשקה',
   '3 outputs': '3 פלטים',
   'HLS, DASH, and CMAF': 'HLS, DASH ו-CMAF',
   Adaptive: 'אדפטיבי',
@@ -1256,7 +1255,6 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Same sprites, same index': 'אותם ספרייטים, אותו אינדקס',
   'Master manifest URL': 'כתובת המניפסט הראשי',
   Excerpt: 'קטע',
-  'Demo video by McPix22': 'סרטון הדגמה של McPix22',
   'Inspect quality as viewers play': 'בדקו את איכות הניגון',
   'Pop the inspector out beside any video in the Console. Watch a live experience score for that session, then drill into buffer, bitrate, dropped frames, and diagnostics when a stream misses the sub 100 ms first frame.':
     'פתחו את הבודק לצד כל סרטון בקונסולה. עקבו אחרי ציון חוויה חי לסשן הזה, ואז בדקו באפר, קצב סיביות, פריימים שנפלו ואבחון כשסטרים מפספס את הפריים הראשון מתחת ל-100 ms.',
@@ -1281,8 +1279,8 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Flutter · React Native': 'Flutter · React Native',
   'First frame under 100 ms': 'פריים ראשון מתחת ל-100 ms',
   'Press play, see picture in under 100 ms': 'לוחצים Play, רואים תמונה תוך פחות מ-100 ms',
-  'No waiting on the whole file. Streams open from a few kilobytes and one short segment, so picture lands before anyone notices.':
-    'בלי לחכות לכל הקובץ. סטרימים נפתחים מכמה קילובייטים וסגמנט קצר אחד, כך שהתמונה מופיעה לפני שמישהו שם לב.',
+  'No waiting on the whole file. Manifests are built from metadata held in memory, and every segment comes from the nearest of 120+ CDN PoPs, so picture lands before anyone notices.':
+    'בלי לחכות לכל הקובץ. המניפסטים נבנים ממטא-דאטה שנשמרת בזיכרון, וכל סגמנט מגיע מה-PoP הקרוב מתוך יותר מ-120 נקודות CDN, כך שהתמונה מופיעה לפני שמישהו שם לב.',
   'Master manifest': 'מניפסט ראשי',
   'First segment': 'סגמנט ראשון',
   'Under 100 ms': 'מתחת ל-100 ms',
@@ -1293,11 +1291,31 @@ export const heProductPagesDictionary: Record<string, string> = {
   'Still downloading, no picture yet': 'עדיין מוריד, עוד אין תמונה',
   budget: 'תקציב',
   'to spare': 'מרווח',
-  'Manifest to map the stream': 'מניפסט שממפה את הסטרים',
-  'Starting rung, 1080p next': 'שלב פתיחה, ואחריו 1080p',
   'Segment to paint a frame': 'סגמנט עד לפריים',
   'Picture on screen': 'תמונה על המסך',
   'Climbs the ladder': 'מטפס בסולם',
+  'Demo video by McPix22': 'סרטון הדגמה של McPix22',
+  '[Water rushing]': '[מים זורמים]',
+  'Appwrite player': 'נגן Appwrite',
+  'Manifests, from memory': 'מניפסטים, מהזיכרון',
+  'Segments, from the nearest PoP': 'סגמנטים, מה-PoP הקרוב',
+  'Manifest, built from metadata in memory': 'מניפסט שנבנה ממטא-דאטה בזיכרון',
+  'CDN PoPs keep every segment close to viewers':
+    'נקודות CDN שומרות כל סגמנט קרוב לצופים',
+  'Encode on CPU, or on dedicated GPUs': 'קידוד על CPU, או על GPU ייעודיים',
+  'Every plan encodes renditions on CPU in the background. On Enterprise, dedicated GPUs get long and 4K videos ready in a fraction of the time.':
+    'בכל תוכנית, גרסאות הקידוד מקודדות על CPU ברקע. ב-Enterprise, מעבדי GPU ייעודיים מכינים סרטונים ארוכים וסרטוני 4K בחלק קטן מהזמן.',
+  'CPU encoding': 'קידוד על CPU',
+  'Every plan': 'כל תוכנית',
+  'Renditions encode in the background on every plan and report status and progress until each one is ready to stream.':
+    'גרסאות הקידוד מקודדות ברקע בכל תוכנית ומדווחות סטטוס והתקדמות עד שכל אחת מוכנה לסטרימינג.',
+  'Any profile, any output': 'כל פרופיל, כל פלט',
+  'Status and progress on every rendition': 'סטטוס והתקדמות לכל גרסת קידוד',
+  'GPU encoding': 'קידוד על GPU',
+  'Encode on dedicated GPUs to get long and 4K videos ready in a fraction of the time, with no queue behind other uploads.':
+    'קודדו על מעבדי GPU ייעודיים כדי שסרטונים ארוכים וסרטוני 4K יהיו מוכנים בחלק קטן מהזמן, בלי לחכות בתור אחרי העלאות אחרות.',
+  'Dedicated GPUs for your organization': 'מעבדי GPU ייעודיים לארגון שלכם',
+  'Built for long and 4K sources': 'בנוי למקורות ארוכים ו-4K',
   'Built for coding agents':
     'בנוי לסוכני קוד',
   'Connect the Appwrite MCP server and your agent can create a database, install pgvector, branch it to test a migration, and run SQL without leaving the chat. Every change carries the agent\'s reason into your project\'s Activity log, so you can see what it did and why.':
@@ -1531,11 +1549,11 @@ export const heProductPagesDictionary: Record<string, string> = {
   'It posts a verdict with every review: approve, request changes, or comment. The verdict and the grade cap are decided by code from the findings, not by the model, and a pull request from someone without write access is not approved by default. Each review also posts a status check, so your branch rules can require it.':
     'הוא מפרסם החלטה בכל סקירה: אישור, בקשת שינויים או תגובה. ההחלטה ותקרת הציון נקבעות על ידי קוד לפי הממצאים, לא על ידי המודל, ו-Pull request ממי שאין לו הרשאת כתיבה לא מאושר כברירת מחדל. כל סקירה מפרסמת גם בדיקת סטטוס, כך שכללי ה-Branch שלכם יכולים לדרוש אותה.',
   'Can I talk to the reviewer?': 'אפשר לדבר עם הסוקר?',
-  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. Answers use no credits.':
-    'כן. השיבו לכל אחד מהממצאים שלו או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, יכול לסמן ממצא כנפתר או לדחות אותו כשהשיחה מכריעה בעניין, ויכול לשמור למידה לסקירות הבאות. תשובות לא צורכות קרדיטים.',
+  'Yes. Reply to any of its findings or mention the app with a question. It reads the code to answer, can resolve or dismiss a finding when the conversation settles it, and can save a learning for later reviews. An answer costs 1 credit, and resolving or dismissing a finding is free.':
+    'כן. השיבו לכל אחד מהממצאים שלו או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, יכול לסמן ממצא כנפתר או לדחות אותו כשהשיחה מכריעה בעניין, ויכול לשמור למידה לסקירות הבאות. תשובה עולה קרדיט אחד, וסגירה או דחייה של ממצא הן בחינם.',
   'How is Reviews priced?': 'כמה עולה סקירת הקוד?',
-  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, Pro includes 2,000 a month per project, and Scale 20,000. On paid plans, extra credits cost $1 per 100. Answers in conversations, failed reviews, and skipped reviews are free.':
-    'הסקירות משתמשות בקרדיטים מתוכנית Appwrite שלכם, בלי חיוב לפי משתמש. סקירה בסיסית צורכת 10 קרדיטים, סקירה רגילה 50 וסקירת מומחה 500. Free כוללת 100 קרדיטים בחודש לארגון שלכם, Pro כוללת 2,000 בחודש לכל פרויקט, ו-Scale כוללת 20,000. בתוכניות בתשלום, קרדיטים נוספים עולים $1 לכל 100. תשובות בשיחות, סקירות שנכשלו וסקירות שדולגו הן בחינם.',
+  'Reviews use credits from your Appwrite plan, with no per-seat fees. A Basic review uses 10 credits, Normal 50, and Expert 500. Free includes 100 credits a month for your organization, and Pro includes 2,000 a month per project. On paid plans, extra credits cost $1 per 100. An answer costs 1 credit. Failed reviews, skipped reviews, and replies that resolve or dismiss a finding are free.':
+    'הסקירות משתמשות בקרדיטים מתוכנית Appwrite שלכם, בלי חיוב לפי משתמש. סקירה בסיסית צורכת 10 קרדיטים, סקירה רגילה 50 וסקירת מומחה 500. Free כוללת 100 קרדיטים בחודש לארגון שלכם, ו-Pro כוללת 2,000 בחודש לכל פרויקט. בתוכניות בתשלום, קרדיטים נוספים עולים $1 לכל 100. תשובה עולה קרדיט אחד. סקירות שנכשלו, סקירות שדולגו ותגובות שסוגרות או דוחות ממצא הן בחינם.',
   'Does Reviews work with self-hosted Appwrite?':
     'האם סקירת הקוד עובדת עם Appwrite באירוח עצמי?',
   'Self-hosted instances can opt in by running the review service with their own model provider. Reviews there read the code without running commands in a sandbox.':
@@ -1554,10 +1572,10 @@ export const heProductPagesDictionary: Record<string, string> = {
     'כל ממצא מופיע על השורה שהשתנתה, עם רמת החומרה, הקטגוריה והסבר פשוט. כשהתיקון קטן, מקומי וודאי, הוא מגיע כשינוי מוצע, וכל ממצא כולל הנחיה לתיקון עם AI.',
   'Grounded in your code, checked before it posts':
     'מבוסס על הקוד שלכם ונבדק לפני פרסום',
-  'The reviewer reads the whole repository at the pull request’s head, your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
-    'הסוקר קורא את כל המאגר ב-head של ה-Pull request, את קובצי ההנחיות של הצוות שלכם, Issues מקושרים ובדיקות שנכשלו מאפליקציות ה-CI האחרות שלכם. בסקירה רגילה ובסקירת מומחה הוא יכול להריץ פקודות בסביבה מבודדת כדי לאמת חשד לבאג, ומודל שני בודק כל ממצא לפני שמשהו מתפרסם.',
-  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. Answers use no credits.':
-    'השיבו לממצא או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, סוגר את השרשור כשאתם צודקים, ועומד על שלו בבאגים ובבעיות אבטחה עד שהעובדות מראות אחרת. תשובות לא צורכות קרדיטים.',
+  'The reviewer searches the whole repository at the pull request’s head for the code a change touches, and reads your team’s guideline files, linked issues, and failed checks from your other CI apps. On Normal and Expert it can run commands in an isolated sandbox to confirm a suspected bug, and a second model checks every finding before anything is posted.':
+    'הסוקר מחפש בכל המאגר ב-head של ה-Pull request את הקוד שהשינוי נוגע בו, וקורא את קובצי ההנחיות של הצוות שלכם, Issues מקושרים ובדיקות שנכשלו מאפליקציות ה-CI האחרות שלכם. בסקירה רגילה ובסקירת מומחה הוא יכול להריץ פקודות בסביבה מבודדת כדי לאמת חשד לבאג, ומודל שני בודק כל ממצא לפני שמשהו מתפרסם.',
+  'Reply to a finding or mention the app with a question. It reads the code to answer, settles the thread when you are right, and holds its ground on bugs and security issues until the facts say otherwise. An answer costs 1 credit, and settling a finding is free.':
+    'השיבו לממצא או תייגו את האפליקציה עם שאלה. הוא קורא את הקוד כדי לענות, סוגר את השרשור כשאתם צודקים, ועומד על שלו בבאגים ובבעיות אבטחה עד שהעובדות מראות אחרת. תשובה עולה קרדיט אחד, וסגירת ממצא היא בחינם.',
   'It remembers how your team works': 'הוא זוכר איך הצוות שלכם עובד',
   'Ask it to remember a preference in any pull request and it becomes a learning that later reviews and answers in that repository follow. See every learning in the Console, who asked for it, and remove the ones you no longer want.':
     'בקשו ממנו לזכור העדפה בכל Pull request, והיא הופכת ללמידה שהסקירות והתשובות הבאות במאגר הזה פועלות לפיה. ראו בקונסולה כל למידה ומי ביקש אותה, והסירו את אלה שאתם כבר לא צריכים.',
@@ -1587,7 +1605,7 @@ export const heProductPagesDictionary: Record<string, string> = {
     'זה בסדר, התור שולח שוב הודעות שנכשלו.',
   'Confirmed in the mail queue: failed sends retry three times, then land in the dead-letter queue. Dismissing this finding.':
     'אומת בתור הדואר: שליחות שנכשלו נשלחות שוב שלוש פעמים, ואז עוברות ל-dead-letter queue. דוחה את הממצא הזה.',
-  'Answers use no credits': 'תשובות לא צורכות קרדיטים',
+  'Settling a finding is free': 'סגירת ממצא היא בחינם',
   'Reviews use your organization’s review credits.':
     'הסקירות משתמשות בקרדיטי הסקירה של הארגון שלכם.',
   'Suggested change': 'שינוי מוצע',

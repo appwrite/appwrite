@@ -216,6 +216,15 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
+                case 'tokens':
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_expire\" from {$id}: {$th->getMessage()}");
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
                 case 'challenges':
                     try {
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
@@ -255,6 +264,11 @@ class V25 extends Migration
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'algorithm');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"algorithm\" in collection {$id}: {$th->getMessage()}");
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;

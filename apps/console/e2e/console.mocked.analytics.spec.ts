@@ -133,6 +133,46 @@ const MESSAGING_MESSAGE = {
   status: 'sent',
 }
 
+/**
+ * More Messaging pushes than the card lists, each a two-line row. Devices
+ * opened `msg-spring` more often than they reported receiving it. Newest
+ * first (by `sentHoursAgo`) is not the order by opens.
+ */
+const PUSH_MESSAGES = [
+  {
+    id: 'msg-spring',
+    title: 'Spring launch',
+    delivered: 36,
+    received: 3,
+    opened: 4,
+    sentHoursAgo: 72,
+  },
+  {
+    id: 'msg-security',
+    title: 'Security update',
+    delivered: 10,
+    received: 5,
+    opened: 2,
+    sentHoursAgo: 120,
+  },
+  {
+    id: 'msg-digest',
+    title: 'Weekly digest',
+    delivered: 8,
+    received: 4,
+    opened: 2,
+    sentHoursAgo: 24,
+  },
+  {
+    id: 'msg-price',
+    title: 'Price drop',
+    delivered: 10,
+    received: 5,
+    opened: 1,
+    sentHoursAgo: 1,
+  },
+]
+
 /** `user-a` is a project user; `user-b` was sent by a server and has none. */
 const PROJECT_USER = {
   ...ACCOUNT,
@@ -143,6 +183,8 @@ const PROJECT_USER = {
 
 type MockOptions = {
   identifyUsers?: boolean
+  /** More pages than a card shows, so its "Show more" dialog lists them. */
+  manyPages?: boolean
   /** User IDs present in the data (sent by a server with an API key). */
   hasUsers?: boolean
   type?: AnalyticsPropertyType
@@ -150,6 +192,8 @@ type MockOptions = {
   agentProps?: boolean
   /** Install and push events from the mobile tracking SDKs. */
   mobileEvents?: boolean
+  /** Push events break down into `PUSH_MESSAGES`, all sent with Messaging. */
+  pushMessages?: boolean
   /** The project is at its plan's analytics property limit. */
   propertyLimitReached?: boolean
   /** The plan's `analyticsProperties`; the mocked project holds one property. */
@@ -256,6 +300,13 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
       return [
         { ...row(null, 1), date: NOW, events: MOBILE_EVENT_COUNTS[eventName] },
       ]
+    if (options.pushMessages)
+      return PUSH_MESSAGES.map((message) =>
+        row(message.id, message.received, {
+          events:
+            eventName === 'push_received' ? message.received : message.opened,
+        }),
+      )
     // Ranked by visitors, as the API does; opens disagree with that order.
     if (eventName === 'push_received')
       return [
@@ -306,6 +357,10 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
   if (dimension === 'userId') {
     return options.hasUsers ? [row('user-a', 5), row('user-b', 2)] : []
   }
+  if (dimension === 'page' && options.manyPages)
+    return Array.from({ length: 12 }, (_, index) =>
+      row(`/page-${index + 1}`, 40 - index),
+    )
   if (dimension === 'browserVersion')
     return [row('141.0', 70), row('140.0', 20)]
   if (options.type === AnalyticsPropertyType.Mobile) {
@@ -459,7 +514,21 @@ async function mockAppwriteApi(
         .find((query) => query.attribute === '$id')?.values as
         | string[]
         | undefined
-      const messages = ids?.includes('msg-sale') ? [MESSAGING_MESSAGE] : []
+      const messages = options.pushMessages
+        ? PUSH_MESSAGES.filter((message) => ids?.includes(message.id)).map(
+            (message) => ({
+              ...MESSAGING_MESSAGE,
+              $id: message.id,
+              deliveredTotal: message.delivered,
+              deliveredAt: new Date(
+                Date.now() - message.sentHoursAgo * 3_600_000,
+              ).toISOString(),
+              data: { title: message.title, body: '' },
+            }),
+          )
+        : ids?.includes('msg-sale')
+          ? [MESSAGING_MESSAGE]
+          : []
       return json(200, { total: messages.length, messages })
     }
     if (apiPath === '/users') {
@@ -802,6 +871,29 @@ test.describe('analytics property (mocked API)', () => {
     await attachScreenshot(page, 'property-user-filter')
   })
 
+  test('filters from a row in the Show more dialog', async ({ page }) => {
+    const mock = await mockAppwriteApi(page, { manyPages: true })
+    await openProperty(page)
+
+    // The row's menu opens over the dialog, not behind it.
+    await card(page, 'Pages')
+      .getByRole('button', { name: 'Show more' })
+      .click({ timeout: 30_000 })
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('/page-12').click({ button: 'right' })
+    const filter = page.getByRole('menuitem', { name: 'Filter by this value' })
+    await expect(filter).toBeVisible()
+    await attachScreenshot(page, 'show-more-menu')
+    await filter.click()
+
+    await expect(filterChips(page).getByText('/page-12')).toBeVisible()
+    await expect
+      .poll(() =>
+        mock.metrics.some((url) => filtersOn(url, 'page', '/page-12')),
+      )
+      .toBe(true)
+  })
+
   test('uses app terms and leaves bounce rate off a mobile property', async ({
     page,
   }) => {
@@ -921,18 +1013,24 @@ test.describe('analytics property (mocked API)', () => {
     ).toBeVisible()
   })
 
-  test('leads a mobile property with its custom events', async ({ page }) => {
+  test('closes a mobile property with its custom events, as on web', async ({
+    page,
+  }) => {
     await mockAppwriteApi(page, { type: AnalyticsPropertyType.Mobile })
     await openProperty(page)
 
     const events = card(page, 'Custom events')
     const installs = card(page, 'Installs')
+    const screens = card(page, 'Screens')
     await expect(installs).toBeVisible({ timeout: 30_000 })
-    const [eventsBox, installsBox] = await Promise.all([
+    await expect(screens).toBeVisible()
+    const [eventsBox, installsBox, screensBox] = await Promise.all([
       events.boundingBox(),
       installs.boundingBox(),
+      screens.boundingBox(),
     ])
-    expect(eventsBox!.y).toBeLessThan(installsBox!.y)
+    expect(eventsBox!.y).toBeGreaterThan(installsBox!.y)
+    expect(eventsBox!.y).toBeGreaterThan(screensBox!.y)
   })
 
   test('splits installs from push notifications on a mobile property', async ({
@@ -954,20 +1052,103 @@ test.describe('analytics property (mocked API)', () => {
     await expect(push).toContainText('5.0K')
     await expect(push).toContainText('640')
     await expect(push).toContainText('12.8%')
-    // Ranked by opens; Messaging messages read as their title and link to it.
+    // Newest first: Messaging messages read as their title and link to it,
+    // and pushes from other senders, with no send time, follow.
     const sale = push.getByRole('link', { name: /Black Friday sale/ })
     await expect(sale).toHaveAttribute(
       'href',
       `/projects/${PROJECT_ID}/messaging/msg-sale`,
     )
     await expect(sale).toContainText('2.4K delivered')
-    await expect(sale).toContainText('25.0%')
+    // 500 opens of the 2.4K Messaging delivered, not of the 2.0K receipts.
+    await expect(sale).toContainText('20.8%')
     await expect(push.getByText('msg-launch')).toBeVisible()
     await expect(push.getByText(/^(Black Friday sale|msg-launch)$/)).toHaveText(
       ['Black Friday sale', 'msg-launch'],
     )
     await push.scrollIntoViewIfNeeded()
     await attachScreenshot(page, 'property-mobile-installs-push')
+  })
+
+  test('lists push messages newest first, inside the card', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      mobileEvents: true,
+      pushMessages: true,
+    })
+    await openProperty(page)
+
+    const push = card(page, 'Push notifications')
+    const rows = push.locator('a[href*="/messaging/"]')
+    await expect(rows).toHaveCount(3, { timeout: 30_000 })
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Price drop',
+      'Weekly digest',
+      'Spring launch',
+    ])
+    await expect(rows.first()).toContainText('1 hour ago')
+
+    // Four opens on three receipts: the rate is of the 36 Messaging delivered.
+    const spring = rows.nth(2)
+    await expect(spring).toContainText('36 delivered')
+    await expect(spring).toContainText('11.1%')
+    await expect(push).not.toContainText('133')
+
+    // The rows and "Show more" stay inside the card.
+    await push.scrollIntoViewIfNeeded()
+    const showMore = push.getByRole('button', { name: 'Show more' })
+    await expect(showMore).toBeVisible()
+    const cardBox = (await push.boundingBox())!
+    const showMoreBox = (await showMore.boundingBox())!
+    expect(showMoreBox.y + showMoreBox.height).toBeLessThanOrEqual(
+      cardBox.y + cardBox.height,
+    )
+    await attachScreenshot(page, 'property-mobile-push-messages')
+
+    // Most opened first, remembered with the card's other settings.
+    await push.getByRole('radio', { name: 'Most opened' }).click()
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Spring launch',
+      'Security update',
+      'Weekly digest',
+    ])
+  })
+
+  test('expands every push message in a dialog', async ({ page }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      mobileEvents: true,
+      pushMessages: true,
+    })
+    await openProperty(page)
+
+    const push = card(page, 'Push notifications')
+    await push
+      .getByRole('button', { name: 'Show more' })
+      .click({ timeout: 30_000 })
+
+    const dialog = page.getByRole('dialog')
+    const rows = dialog.locator('a[href*="/messaging/"]')
+    await expect(rows.locator('span[title]')).toHaveText([
+      'Price drop',
+      'Weekly digest',
+      'Spring launch',
+      'Security update',
+    ])
+    await expect(dialog).toContainText('4 messages')
+
+    // The card's sort, from inside the dialog.
+    await dialog.getByRole('radio', { name: 'Most opened' }).click()
+    await expect(rows.first()).toContainText('Spring launch')
+    await expect(rows.last()).toContainText('Price drop')
+
+    // Filter by title.
+    await dialog.getByPlaceholder('Filter messages...').fill('digest')
+    await expect(rows.locator('span[title]')).toHaveText(['Weekly digest'])
+    await expect(dialog).toContainText('1 message')
+    await attachScreenshot(page, 'property-mobile-push-dialog')
   })
 
   test('asks for the tracking SDK before the first install', async ({
@@ -1352,7 +1533,7 @@ test.describe('analytics property (mocked API)', () => {
     await expect(toggle).not.toBeChecked({ timeout: 30_000 })
     await expect(siteCard).toContainText('billed as analytics usage')
     await toggle.click()
-    await expect(siteCard).toContainText('script-src https://sdk.appwrite.io')
+    await expect(siteCard).not.toContainText('script-src')
     await update.click()
 
     await expect(
@@ -1363,6 +1544,82 @@ test.describe('analytics property (mocked API)', () => {
     await expect(siteCard).toContainText('Disabled - no tracker is added.')
     expect(mock.siteAnalytics).toHaveLength(1)
     await attachScreenshot(page, 'site-settings-analytics-limit')
+  })
+
+  /** The site Overview's Analytics card (the site has no domain to match). */
+  async function openSiteOverviewCard(page: Page) {
+    await page.goto(`/projects/${PROJECT_ID}/sites/${SITE_ID}`, {
+      waitUntil: 'domcontentloaded',
+    })
+    const card = page.locator('div.rounded-xl').filter({
+      has: page.getByRole('heading', { name: 'Analytics', exact: true }),
+    })
+    await expect(card).toContainText('Not tracking this site yet', {
+      timeout: 30_000,
+    })
+    return card
+  }
+
+  test('enables analytics from the site Overview card', async ({ page }) => {
+    const mock = await mockAppwriteApi(page)
+    const card = await openSiteOverviewCard(page)
+
+    await expect(card).toContainText('billed as analytics usage')
+    await card.getByRole('button', { name: 'Enable analytics' }).click()
+
+    await expect(page.getByText('Analytics enabled')).toBeVisible()
+    expect(mock.siteAnalytics.map((patch) => patch.postDataJSON())).toEqual([
+      { enabled: true },
+    ])
+    // Same call as the Settings switch: no wizard, and the card now shows
+    // the property the switch linked, with the tracker already injected.
+    await expect(page).toHaveURL(
+      new RegExp(`/projects/${PROJECT_ID}/sites/${SITE_ID}$`),
+    )
+    await expect(
+      card.getByRole('link', { name: 'View analytics' }),
+    ).toHaveAttribute(
+      'href',
+      `/projects/${PROJECT_ID}/analytics/${PROPERTY_ID}`,
+    )
+    await expect(card).toContainText('Acme site · Last 24 hours')
+    await expect(
+      card.getByRole('button', { name: 'Install tracking' }),
+    ).toHaveCount(0)
+    await attachScreenshot(page, 'site-overview-analytics-enabled')
+  })
+
+  test('keeps the site Overview card unlinked when enabling fails', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, { propertyLimitReached: true })
+    const card = await openSiteOverviewCard(page)
+    const enable = card.getByRole('button', { name: 'Enable analytics' })
+
+    await enable.click()
+
+    await expect(
+      page.getByText('You have reached the limit for analytics properties'),
+    ).toBeVisible()
+    await expect(enable).toBeEnabled()
+    await expect(card).toContainText('Not tracking this site yet')
+    expect(mock.siteAnalytics).toHaveLength(1)
+  })
+
+  test('blocks Enable analytics on the site Overview card at the plan limit', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, { planPropertyLimit: 1 })
+    const card = await openSiteOverviewCard(page)
+
+    await expect(
+      card.getByRole('button', { name: 'Enable analytics' }),
+    ).toBeDisabled()
+    await expect(card).toContainText(
+      'Your current plan includes up to 1 analytics property per project.',
+    )
+    expect(mock.siteAnalytics).toHaveLength(0)
+    await attachScreenshot(page, 'site-overview-analytics-limit')
   })
 })
 

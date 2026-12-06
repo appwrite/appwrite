@@ -438,6 +438,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         adapter.set_tenant_per_document(s.tenant_per_document);
         adapter.set_authorization(s.authorization.clone());
         adapter.set_locks(s.locks);
+        adapter.set_read_only(s.read_only.clone());
         let mode = *lock(&self.schemaless);
         if let Some(mode) = mode
             && let Some(schemaless) = adapter.schemaless()

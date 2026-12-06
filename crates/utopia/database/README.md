@@ -104,7 +104,7 @@ utopia_async::Runtime::new()?.block_on(async {
 ## How the crate is built
 
 - **`Database`** (`database/`) is PHP's `Database` class split by area, one `impl Database` per file: the schema (settings and scopes, filters, cache keys, collections, attributes, indexes, metadata, transactions), documents (reads with the document cache, creates, updates, upserts, increments, deletes, finds, counts, sums, iteration) and relationships (one-to-one, one-to-many, many-to-one, many-to-many: their attributes, junction collections, population, writes, on-delete rules and relationship queries). A `Database` is a cheap clone: clones share the adapter, cache and settings, as PHP's references to one object do. Scoped settings (`skip_relationships`, `silent`, `with_tenant`, ...) take an async closure and restore the setting when it ends or is dropped.
-- **Adapters** (`adapter/`) implement the `Adapter` trait: the SQL of one engine, its limits and capabilities. `Postgres` speaks the wire protocol itself and renders statements as PHP's PDO does with emulated prepares, so the server sees the same SQL from both runtimes. `Sqlite` (feature `sqlite`) runs SQLite in process (rusqlite, bundled) and reproduces PDO-sqlite's prepares, bindings, fetches and errors; `Memory` (feature `memory`) keeps collections in PHP arrays, with PHP's array semantics, and journals for transactions. `MariaDB` (feature `mariadb`; with `Flavor::MySQL` and feature `mysql`, PHP's `MySQL` subclass) runs its statements over `mysql_async`'s text protocol, rendered as PDO mysql renders them (mysqlnd's quoting, `mysql_real_query` with multi statements, the server status for `inTransaction()`).
+- **Adapters** (`adapter/`) implement the `Adapter` trait: the SQL of one engine, its limits and capabilities. The SQL adapters (`adapter/sql`) run on one connection of the engine's own Rust driver (`adapter/sql/driver`): `Postgres` on `tokio-postgres` (the extended protocol, parameters sent as text for the server to type), `MariaDB` (feature `mariadb`; with `Flavor::MySQL` and feature `mysql`, PHP's `MySQL` subclass) on `mysql_async` (server-side prepared statements; a script without parameters over the text protocol) and `Sqlite` (feature `sqlite`) on `rusqlite` (bundled), each prepared and bound natively. A `driver::Config` says where to connect (`Config::postgres(host, port).user(..).password(..).database(..)`, `Config::from_url("mysql://...")`, `Config::memory()`). The drivers return typed values, which the adapters read as PHP's adapters read PDO's stringified fetches, so their documents are PHP's; driver errors keep the SQLSTATE and the engine's error number, so `processException()` maps them as PHP does. `Memory` (feature `memory`) keeps collections in PHP arrays, with PHP's array semantics, and journals for transactions.
 - **Filters** (`database/filters.rs`) transform attribute values on the way to the adapter and back: the built-in `json`, `datetime` and the spatial, vector and object ones, plus any `Filter` registered globally (`Database::add_filter`) or for one database. Their signatures (the PHP closures' `file:line`) are part of document cache keys, so the keys match PHP's.
 - **The cache** (`database/cache.rs`) keeps documents and query results under PHP's keys, in a `utopia_cache::Cache`. A Redis cache with PHP's Json or igbinary codec shares its entries (per-projection hash fields and generation leases included) with PHP.
 - **Values**: attributes are PHP values (`Value`, `php_std::types::Value` extended with documents, queries and operators), so loose comparisons, key order and number formatting behave as in PHP.
@@ -114,11 +114,11 @@ utopia_async::Runtime::new()?.block_on(async {
 
 ## Status
 
-Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters; the MongoDB adapter is not in this build yet. The MariaDB and MySQL adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@mariadb` and `database@mysql`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
+Every class and method of `utopia-php/database` 10.2.5 is ported, with the Memory, Redis, Pool, Mirror, MongoDB (feature `mongo`) and SQL (PostgreSQL, MariaDB, MySQL, SQLite) adapters. The PostgreSQL, MariaDB, MySQL and MongoDB adapters are compared with PHP's on the library's own e2e suites, recorded as cases in `tests/compat/database/cases` and run against real servers by `bin/compat ci database@postgres`, `database@mariadb`, `database@mysql` and `database@mongo`. Nothing in Appwrite runs this crate yet beyond the classes the PHP extension serves (`Id`, `Role`, `Permission`, `DateTime`, and the `Key`, `Label` and `UID` validators).
 
 ## Contributing
 
-Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/database`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/database). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/database`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/database). Run these commands from a checkout of it. The [contributing guide](https://utopia-rs.dev/contributing) covers each step.
 
 ### Test
 
@@ -146,6 +146,19 @@ bin/compat run database
 bin/compat fuzz database
 bin/compat check database
 ```
+
+### Record the cases
+
+The `Scope-*`, `MariaDB-*`, `MySQL-*`, `Mongo-*`, `Unit-*` and suite (`PostgresTest`, `PoolTest`, …) cases are recorded from the library's own tests, so every one can be recorded again after a `utopia-php/database` update:
+
+```bash
+docker compose build appwrite
+tests/compat/database/services.sh up
+bin/compat-record postgres CaseVariantUpsertTests
+bin/compat-record units Validator/
+```
+
+`bin/compat-record <profile> [<file filter>]` runs one e2e suite in PHP through a recording database ([`tests/compat/database/recorder`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/recorder)), writes a case per test to the files the filter names (all of them without one), records their expectations with `bin/compat record database` and masks the join rows the server leaves tied. The profiles are `postgres`, `shared`, `pool`, `mirror`, `redis`, `shared-redis`, `sqlite`, `sqlite-shared`, `memory`, `mariadb`, `shared-mariadb`, `mysql`, `shared-mysql`, `mongo`, `mongo-shared` and `mongo-schemaless`; `units` records the unit tests instead. Each run reads the library from the dev image's `vendor/` (`COMPAT_IMAGE`, `appwrite-dev` by default), so build it from the `composer.lock` you record against. The tests a case cannot carry are listed with the reason in the recorder (`NOT_PORTED`) or waived in [`tests/compat/database/spec.d`](https://github.com/appwrite/appwrite/tree/main/tests/compat/database/spec.d). `Adapter-MariaDB-*` and `Adapter-MySQL-*` are derived from the PostgreSQL `Adapter-*` cases by `python3 tests/compat/database/recorder/derive.py`; `core-*` cases are written by hand.
 
 ### Benchmark
 

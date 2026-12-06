@@ -1,6 +1,6 @@
 //! Running cases and fuzz inputs against both drivers and comparing them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -11,7 +11,7 @@ use super::compare::{diff, diff_path, mask, normalize, settle, short, sort_keys,
 use super::config::Config;
 use super::generate::{self, Rng};
 use super::process::Driver;
-use super::scrub::Scrubber;
+use super::scrub::{Scrubber, given, settle_given};
 use super::snapshot;
 use super::spec::{self, Mask, Spec};
 use crate::adapter::{Fault, OpResult, Outcome, Session};
@@ -33,6 +33,46 @@ impl Report {
         self.passed += other.passed;
         self.differences.extend(other.differences);
         self.faults.extend(other.faults);
+    }
+}
+
+/// One of `count` CI jobs that split a run's case files between them by
+/// weight (see [`Part::select`]).
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub index: usize,
+    pub count: usize,
+}
+
+impl Part {
+    /// Parses `<index>of<count>`, as in `database@postgres/2of3`.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let invalid = || format!("bad part `{text}`: expected <index>of<count>, as in 2of3");
+        let (index, count) = text.split_once("of").ok_or_else(invalid)?;
+        let (index, count) = (index.parse().map_err(|_| invalid())?, count.parse().map_err(|_| invalid())?);
+        if index == 0 || index > count {
+            return Err(invalid());
+        }
+        Ok(Self { index, count })
+    }
+
+    /// The files of `files` (sorted) this part runs. Heaviest first, each
+    /// goes to the part with the least weight so far; a file weighs its
+    /// seconds in `weights`, or 1 when not listed.
+    pub fn select<'a>(&self, files: &[&'a str], weights: &BTreeMap<String, u64>) -> HashSet<&'a str> {
+        let weight = |file: &str| weights.get(file).copied().unwrap_or(1);
+        let mut ordered = files.to_vec();
+        ordered.sort_by_key(|file| std::cmp::Reverse(weight(file)));
+        let mut loads = vec![0; self.count];
+        let mut selected = HashSet::new();
+        for file in ordered {
+            let lightest = (0..self.count).min_by_key(|&i| loads[i]).unwrap_or(0);
+            loads[lightest] += weight(file);
+            if lightest == self.index - 1 {
+                selected.insert(file);
+            }
+        }
+        selected
     }
 }
 
@@ -109,10 +149,12 @@ fn comparable(result: &Outcome, ns: &str, masks: &[&Mask], scrub: &Scrubber) -> 
 }
 
 /// The first difference between a step's recording and a result, after its
-/// tolerance masks accept floats close to the recorded ones.
-fn off_record(expect: &Value, got: &Value, masks: &[&Mask]) -> Option<String> {
-    if masks.iter().all(|m| m.tolerance.is_none()) {
-        return diff(expect, got);
+/// tolerance masks accept floats close to the recorded ones and the ids its
+/// case passes in (`given`) match the `<uniqid>`s recorded for them.
+fn off_record(expect: &Value, got: &Value, masks: &[&Mask], given: &HashSet<String>) -> Option<String> {
+    let first = diff(expect, got)?;
+    if masks.iter().all(|m| m.tolerance.is_none()) && given.is_empty() {
+        return Some(first);
     }
     let mut expect = expect.clone();
     for m in masks {
@@ -120,6 +162,7 @@ fn off_record(expect: &Value, got: &Value, masks: &[&Mask]) -> Option<String> {
             settle(&mut expect, got, &m.paths, t);
         }
     }
+    settle_given(&mut expect, got, given);
     diff(&expect, got)
 }
 
@@ -277,16 +320,18 @@ impl Engine {
 
     /// Runs every case of `lib` (optionally only those whose label contains `filter`).
     pub fn run_lib(&mut self, lib: &str, filter: Option<&str>, fail_fast: bool) -> Result<Report, String> {
-        self.run_lib_files(lib, filter, None, fail_fast)
+        self.run_lib_files(lib, filter, None, None, fail_fast)
     }
 
     /// [`Engine::run_lib`] over the case files of one CI shard (see
-    /// [`spec::Spec::shards`]) when `shard` is given.
+    /// [`spec::Spec::shards`]) when `shard` is given, and of one [`Part`]
+    /// of them when `part` is.
     pub fn run_lib_files(
         &mut self,
         lib: &str,
         filter: Option<&str>,
         shard: Option<&str>,
+        part: Option<Part>,
         fail_fast: bool,
     ) -> Result<Report, String> {
         self.restart();
@@ -298,10 +343,17 @@ impl Engine {
         {
             return Err(format!("{lib}: no shard `{shard}` (spec.json `shards`)"));
         }
+        let names: Vec<String> =
+            paths.iter().map(|p| p.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+        let files: Vec<&str> =
+            names.iter().map(String::as_str).filter(|n| shard.is_none_or(|s| spec.shard_of(n) == Some(s))).collect();
+        let selected = match part {
+            Some(p) => p.select(&files, &spec.weights),
+            None => files.iter().copied().collect(),
+        };
         let mut report = Report::default();
-        for path in &paths {
-            let file_name = path.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            if shard.is_some_and(|s| spec.shard_of(&file_name) != Some(s)) {
+        for (path, file_name) in paths.iter().zip(&names) {
+            if !selected.contains(file_name.as_str()) {
                 continue;
             }
             let file = &cases::load_file(path)?;
@@ -316,8 +368,10 @@ impl Engine {
                     eprintln!("skip  {name}: {why}");
                     continue;
                 }
+                // A driver that stops answering ends the run: name the case it was on.
                 let mut r =
-                    if case.interop { self.interop_case(lib, &spec, case)? } else { self.diff_case(lib, &spec, case)? };
+                    if case.interop { self.interop_case(lib, &spec, case) } else { self.diff_case(lib, &spec, case) }
+                        .map_err(|e| format!("{name}: {e}"))?;
                 // The PHP library giving way under load (spec `flakes`) is
                 // not a difference: such a case runs once more, unless its
                 // recording expects that very failure.
@@ -329,7 +383,7 @@ impl Engine {
                     if let Some(t) = &mut self.trace {
                         t.steps.clear();
                     }
-                    r = self.diff_case(lib, &spec, case)?;
+                    r = self.diff_case(lib, &spec, case).map_err(|e| format!("{name}: {e}"))?;
                     self.flaked = None;
                 }
                 ran += 1;
@@ -377,6 +431,7 @@ impl Engine {
         let mut report = Report::default();
         let scrub = Scrubber::new(&spec.scrub);
         let kinds = Self::state_kinds(spec, case);
+        let given = given(case.steps.iter().map(|s| &s.args));
         let (ns_p, ns_r) = (self.ns('p'), self.ns('r'));
         self.cleanup(&kinds, &ns_p)?;
         self.cleanup(&kinds, &ns_r)?;
@@ -437,7 +492,7 @@ impl Engine {
             let masks = step_masks(spec, step);
             let (cp, cr) = (comparable(&op, &ns_p, &masks, &scrub), comparable(&or, &ns_r, &masks, &scrub));
             let differs = diff(&cp, &cr);
-            let off = step.expect.as_ref().and_then(|e| off_record(e, &cp, &masks));
+            let off = step.expect.as_ref().and_then(|e| off_record(e, &cp, &masks, &given));
             if let Some(d) = &differs {
                 report.differences.push(format!(
                     "{at}: php and rust differ at {d}\n      php:  {}\n      rust: {}",
@@ -499,6 +554,7 @@ impl Engine {
         let mut report = Report::default();
         let scrub = Scrubber::new(&spec.scrub);
         let kinds = Self::state_kinds(spec, case);
+        let given = given(case.steps.iter().map(|s| &s.args));
         let mut runs: Vec<(Vec<Value>, Vec<Value>)> = Vec::new();
         for (a, b) in [("php", "rust"), ("rust", "php")] {
             let ns = self.ns('x');
@@ -523,7 +579,7 @@ impl Engine {
                         let masks = step_masks(spec, step);
                         let c = comparable(&out, &ns, &masks, &scrub);
                         if let Some(expect) = &step.expect
-                            && let Some(d) = off_record(expect, &c, &masks)
+                            && let Some(d) = off_record(expect, &c, &masks, &given)
                         {
                             report.differences.push(format!(
                                 "{at}: differs from the recorded expectation at {d}\n      expect: {}\n      got:    {}",
@@ -573,7 +629,7 @@ impl Engine {
                 };
                 let (php, rust) = if step.side.as_deref() == Some("a") { (x, y) } else { (y, x) };
                 let differs = diff(php, rust);
-                let off = step.expect.as_ref().and_then(|e| off_record(e, php, &step_masks(spec, step)));
+                let off = step.expect.as_ref().and_then(|e| off_record(e, php, &step_masks(spec, step), &given));
                 self.trace_step(|| {
                     json!({
                         "op": step.op,
@@ -1023,6 +1079,7 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
                 continue;
             }
             let kinds = Engine::state_kinds(&spec, case);
+            let given = given(case.steps.iter().map(|s| &s.args));
             // Replay runs the adapters in this process, not in a driver.
             if (spec.case_needs_services(case, &kinds) && !services)
                 || cases::unmet(&case.requires).is_some()
@@ -1057,7 +1114,7 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
                         let masks = step_masks(&spec, step);
                         let c = comparable(&out, &ns, &masks, &scrub);
                         if let Some(expect) = &step.expect
-                            && let Some(d) = off_record(expect, &c, &masks)
+                            && let Some(d) = off_record(expect, &c, &masks, &given)
                         {
                             report.differences.push(format!(
                                 "{}: step {} `{}` differs from PHP's recorded result at {d}\n      expect: {}\n      rust:   {}",
@@ -1130,5 +1187,21 @@ mod tests {
             &spec,
             &case(vec![step(json!(true)), step(json!({ "$error": { "message": "other" } }))])
         ));
+    }
+
+    #[test]
+    fn parts_split_files_by_weight_and_round_robin_without_weights() {
+        let files = ["a", "b", "c", "d", "e"];
+        let parts = |weights: &BTreeMap<String, u64>| -> Vec<Vec<&str>> {
+            (1..=2)
+                .map(|index| {
+                    let selected = Part { index, count: 2 }.select(&files, weights);
+                    files.iter().copied().filter(|f| selected.contains(f)).collect()
+                })
+                .collect()
+        };
+        assert_eq!(parts(&BTreeMap::new()), [vec!["a", "c", "e"], vec!["b", "d"]]);
+        let weights = BTreeMap::from([("a".to_owned(), 30), ("c".to_owned(), 20), ("e".to_owned(), 10)]);
+        assert_eq!(parts(&weights), [vec!["a", "b"], vec!["c", "d", "e"]]);
     }
 }

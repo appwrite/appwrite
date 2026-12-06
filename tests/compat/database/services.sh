@@ -35,6 +35,7 @@ network="${COMPAT_NETWORK:-appwrite}"
 image="${COMPAT_POSTGRES_IMAGE:-appwrite/postgres:0.1.0}"
 mariadb_image="${COMPAT_MARIADB_IMAGE:-mariadb:10.11}"
 mysql_image="${COMPAT_MYSQL_IMAGE:-mysql:8.0.43}"
+mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.2.5}"
 
 # Starts a MariaDB/MySQL server (container, image, host port, server and
 # client binaries, then any server options of its own) and waits until it
@@ -61,6 +62,51 @@ mysql_up() {
         sleep 1
     done
     echo "$name did not become ready" >&2
+    return 1
+}
+
+# Starts the MongoDB the MongoDB adapter's cases run on (`database-mongo`,
+# compat-database-mongo:27017, localhost:16717): the image of
+# docker-compose.yml's `mongodb` service, as a single-node replica set with
+# authentication, as Appwrite runs it, so transactions work. The Rust driver
+# and the runner dial it directly, since the set advertises its member by its
+# network name. Each case works in its own database (`${ns}`).
+mongo_up() {
+    if ! docker ps --format '{{.Names}}' | grep -qx compat-database-mongo; then
+        # A replica set with authentication needs a keyfile its members share. WiredTiger keeps
+        # a file open per collection and index, and the cases make thousands, so the open-file
+        # limit is docker-compose.yml's.
+        docker run -d --rm --network "$network" --name compat-database-mongo -p 16717:27017 \
+            --tmpfs /data/db:rw --ulimit nofile=262144:262144 \
+            -e MONGO_INITDB_ROOT_USERNAME=root -e MONGO_INITDB_ROOT_PASSWORD=password \
+            --entrypoint bash "$mongo_image" -c '
+                openssl rand -base64 756 > /etc/mongo-keyfile
+                chmod 400 /etc/mongo-keyfile
+                chown mongodb:mongodb /etc/mongo-keyfile
+                exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --keyFile /etc/mongo-keyfile --wiredTigerCacheSizeGB 0.5
+            ' >/dev/null
+    fi
+    for _ in $(seq 1 120); do
+        state=$(docker exec compat-database-mongo mongosh -u root -p password --authenticationDatabase admin --quiet --eval "
+            try {
+                const hello = db.adminCommand({hello: 1});
+                if (hello.isWritablePrimary && hello.setName === 'rs0') {
+                    // Writes acknowledged by the one member, so a write's
+                    // latency is its round trip, not the journal's interval.
+                    db.adminCommand({setDefaultRWConcern: 1, defaultWriteConcern: {w: 1}});
+                    print('ready');
+                    quit(0);
+                }
+            } catch (e) {}
+            try { rs.initiate({_id: 'rs0', members: [{_id: 0, host: 'compat-database-mongo:27017'}]}); } catch (e) {}
+            print('waiting');
+        " 2>/dev/null || true)
+        if [ "$state" = "ready" ]; then
+            return 0
+        fi
+        sleep 1
+    done
+    echo "compat-database-mongo did not become ready" >&2
     return 1
 }
 
@@ -98,6 +144,7 @@ up)
                 >/dev/null
             mysql_up compat-database-mariadb "$mariadb_image" 16306 mariadbd mariadb
             mysql_up compat-database-mysql "$mysql_image" 16307 mysqld mysql --skip-log-bin
+            mongo_up
             exit 0
         fi
         sleep 1
@@ -109,6 +156,7 @@ down)
     docker stop compat-database-postgres compat-database-redis >/dev/null 2>&1 || true
     docker stop compat-database-mariadb >/dev/null 2>&1 || true
     docker stop compat-database-mysql >/dev/null 2>&1 || true
+    docker stop compat-database-mongo >/dev/null 2>&1 || true
     ;;
 *)
     echo "usage: $0 up|down" >&2

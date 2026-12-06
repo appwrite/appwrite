@@ -69,6 +69,23 @@ pub async fn call(op: &str, json: &Json, a: &Args) -> R<Obj> {
                 .map_err(|e| crate::adapter::Fault::new(format!("db.redis: {e}")))?;
             return Ok(Obj::null());
         }
+        "db.mongo" => {
+            let db = cx.db(json)?;
+            let Some(adapter) = db.database.adapter().as_any().downcast_ref::<utopia_database::adapter::mongo::Mongo>()
+            else {
+                return fault("db.mongo: not a MongoDB adapter");
+            };
+            let command = serde_json::from_str::<Json>(&a.string_or("command", "")?)
+                .ok()
+                .and_then(|j| j.as_object().cloned())
+                .filter(|o| !o.is_empty())
+                .and_then(|o| mongodb::bson::Document::try_from(o).ok());
+            let Some(command) = command else {
+                return fault("db.mongo: `command` is a JSON object");
+            };
+            adapter.driver().query(None, command, None).await.map_err(utopia_database::adapter::mongo::from_client)?;
+            return Ok(Obj::null());
+        }
         "db.mirror" => {
             let db = cx.db(json)?;
             let Some(parts) = db.mirror else {
@@ -226,9 +243,7 @@ async fn sql(a: &Args) -> R<Obj> {
     let Some(adapter) = db.sql else {
         return fault("db.sql: this database has no connection of its own");
     };
-    let mut pdo = adapter.pdo().lock().await;
-    let mut statement = pdo.query(&sql).await?;
-    let rows = statement.fetch_all_assoc();
+    let rows = adapter.select(&sql).await?;
     Ok(Obj::Value(Value::Array(rows.into_iter().map(Value::Array).collect())))
 }
 

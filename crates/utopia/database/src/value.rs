@@ -431,6 +431,21 @@ pub fn from_plain(value: php_std::Value) -> Value {
     }
 }
 
+/// [`from_plain`] of a borrowed value: arrays are rebuilt from their
+/// entries, which stay where they are.
+pub fn from_plain_ref(value: &php_std::Value) -> Value {
+    match value {
+        php_std::Value::Null => Value::Null,
+        php_std::Value::Bool(b) => Value::Bool(*b),
+        php_std::Value::Int(i) => Value::Int(*i),
+        php_std::Value::Float(f) => Value::Float(*f),
+        php_std::Value::Str(s) => Value::Str(s.clone()),
+        php_std::Value::Array(a) => Value::Array(a.assign_map(from_plain_ref)),
+        php_std::Value::Object(a) => Value::Object(a.assign_map(from_plain_ref)),
+        php_std::Value::Ext(never) => match *never {},
+    }
+}
+
 /// A database value as a plain PHP value: documents become their
 /// `getArrayCopy()`, queries and operators their `toArray()` (what a codec
 /// such as the cache's writes for them).

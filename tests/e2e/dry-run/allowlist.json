@@ -1,0 +1,7 @@
+[
+    {
+        "route": "POST /v1/users/phpass",
+        "field": "body.hashOptions.random_state",
+        "reason": "phpass seeds its options with the time and the process id of whoever imports the hash"
+    }
+]

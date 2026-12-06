@@ -23,6 +23,7 @@ import { SessionMigrationsProvider } from '@/components/global/providers/Session
 import { OrganizationFailedInvoiceHeaderBanner } from '@/components/global/shared/OrganizationFailedInvoiceHeaderBanner'
 import { OrganizationInvoiceAuthorizeHeaderBanner } from '@/components/global/shared/OrganizationInvoiceAuthorizeHeaderBanner'
 import { OrganizationPlanLimitHeaderBanner } from '@/components/global/shared/OrganizationPlanLimitHeaderBanner'
+import { OrganizationCreditsExpiryHeaderBanner } from '@/components/global/shared/OrganizationCreditsExpiryHeaderBanner'
 import {
   productionProjectQueryOptions,
   projectQueryOptions,
@@ -71,6 +72,7 @@ import {
   setInitialLoaderShellGate,
 } from '@/lib/initial-loader/shell-gates'
 import { ProjectEnvironmentBanner } from '@/components/pages/projects/$projectId/shared/ProjectEnvironmentBanner'
+import { MonitorShortcutsProvider } from '@/components/pages/projects/$projectId/monitors/_components/MonitorShortcuts'
 import {
   getActiveEnvironmentId,
   restoreActiveEnvironment,
@@ -554,6 +556,9 @@ function ProjectLayout() {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [hidePausedCurtain, setHidePausedCurtain] = useState(false)
+  // The resume flips the cached project to active before the curtain's restore
+  // progress ends; this keeps the curtain up until it opens the project.
+  const [restoringPausedProject, setRestoringPausedProject] = useState(false)
   const isZero = useIsZeroAccount()
   const loaderData = Route.useLoaderData() as ProjectLayoutLoaderData
   const routeContext = Route.useRouteContext()
@@ -709,7 +714,7 @@ function ProjectLayout() {
     !budgetLimitReached &&
     !planUsageLimitReached &&
     !projectBlocked &&
-    (isPausedFromProject || isPausedFromLoader) &&
+    (isPausedFromProject || isPausedFromLoader || restoringPausedProject) &&
     !hidePausedCurtain
 
   const budgetCurtainTeamId =
@@ -902,6 +907,7 @@ function ProjectLayout() {
         <PausedProjectCurtain
           projectId={projectForPaused.$id}
           teamId={projectForPaused.teamId}
+          onRestoringChange={setRestoringPausedProject}
           onRestoreSuccess={() => setHidePausedCurtain(true)}
         />
       )}
@@ -937,12 +943,28 @@ function ProjectLayout() {
                   show={showPlanUsageLimitBanner}
                   billingLimits={planUsageBillingLimits}
                 />
+                <OrganizationCreditsExpiryHeaderBanner
+                  organizationId={teamIdForBilling}
+                  suppressed={
+                    skipInvoiceBanners ||
+                    showFailedInvoiceBanner ||
+                    showInvoiceAuthorizeBanner ||
+                    showPlanUsageLimitBanner
+                  }
+                />
               </>
             }
             fixedLayout={isFixedLayoutView}
           >
-            {/* Keep outlet mounted under the curtain (same as paused) so layout stays stable */}
-            <Outlet />
+            {/* Keep the outlet mounted under the billing curtains so the layout stays
+                stable. A paused project refuses every project-scoped request with a
+                403, and a page left mounted under its curtain refetched those
+                errored queries without end, so the page waits for the restore. */}
+            {isPaused ? null : (
+              <MonitorShortcutsProvider projectId={projectId}>
+                <Outlet />
+              </MonitorShortcutsProvider>
+            )}
           </ProjectCliShellLayout>
         </RealtimeProvider>
       </SessionMigrationsProvider>

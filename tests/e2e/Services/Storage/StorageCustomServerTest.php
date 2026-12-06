@@ -243,7 +243,7 @@ final class StorageCustomServerTest extends Scope
         $this->assertSame(1, $stored());
 
         // At 100 percent the entry is on the device, not the filesystem.
-        if ($connection !== '' && System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0') === '100') {
+        if ($connection !== '' && System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100') === '100') {
             $this->assertCount(1, $devices[1]->listFiles($devices[1]->getRoot())->files);
         }
 
@@ -272,7 +272,7 @@ final class StorageCustomServerTest extends Scope
     public function testFilePreviewCacheSplitsKeysByPercent(): void
     {
         [$headers, $filesystem, $device] = $this->getCacheFixture();
-        $percent = (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0');
+        $percent = (int) System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100');
 
         ['path' => $path, 'entries' => $entries] = $this->warmPreviewCache($headers, $filesystem, $device);
         $onDevice = $this->getCacheKeys($device);
@@ -543,7 +543,7 @@ final class StorageCustomServerTest extends Scope
      */
     private function getCacheFixture(): array
     {
-        if (System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '') === '' || System::getEnv('_APP_STORAGE_CACHE_PERCENT', '0') === '0') {
+        if (System::getEnv('_APP_CONNECTIONS_STORAGE_CACHE', '') === '' || System::getEnv('_APP_STORAGE_CACHE_PERCENT', '100') === '0') {
             $this->markTestSkipped('Needs keys routed to a cache device');
         }
 

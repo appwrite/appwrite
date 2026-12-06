@@ -1,0 +1,78 @@
+//! Shadow mode (`appwrite_core::shadow`): every Databases read served by a shadow process
+//! answers as the live one does and writes nothing to the databases, the cache or Redis, nor
+//! attempts a write the guards have to refuse. The same reads live do write (the cache fills,
+//! the usage job is queued), which shows the counting sees writes when there are some.
+
+mod support;
+
+use std::sync::Arc;
+
+use appwrite_core::shadow::Shadow;
+use support::{
+    ADA, Commands, CountingCache, effects, fake_redis, get, key, platform, pools, remove_databases, rows, seed, settle,
+};
+
+const READS: [&str; 8] = [
+    "/v1/databases/legacy/collections/books/documents",
+    "/v1/databases/legacy/collections/notes/documents",
+    "/v1/databases/legacy/collections/books/documents?queries[]=%7B%22method%22%3A%22cursorAfter%22%2C%22values%22%3A%5B%22b1%22%5D%7D",
+    "/v1/tablesdb/tables/tables/people/rows",
+    "/v1/databases/legacy/collections/books/documents/b1",
+    "/v1/databases/legacy/collections/notes/documents/n1",
+    "/v1/databases/legacy/collections/posts/documents/p1?queries[]=%7B%22method%22%3A%22select%22%2C%22values%22%3A%5B%22%2A%22%2C%22author.%2A%22%5D%7D",
+    "/v1/tablesdb/tables/tables/people/rows/r1",
+];
+
+/// Whether the caller reads `target`: the project has TablesDB turned off for users.
+fn reaches(headers: &[(&str, &str)], target: &str) -> bool {
+    headers != [ADA] || !target.starts_with("/v1/tablesdb/")
+}
+
+#[utopia_async::test]
+async fn shadow_database_reads_write_nothing() {
+    let pools = pools("shadow").await;
+    let seeded = seed(&pools).await;
+    let before = rows(&seeded).await;
+    let key = key(&["documents.read"]);
+    let callers: [&[(&str, &str)]; 2] = [&[ADA], &[("x-appwrite-key", &key)]];
+
+    let commands = Commands::default();
+    let cache = Arc::new(CountingCache::default());
+    let shadow = Arc::new(Shadow::default());
+    let shadowed = platform(&pools, cache.clone(), fake_redis(commands.clone()), Some(shadow.clone())).await;
+    let mut shadow_bodies = Vec::new();
+    for headers in callers {
+        for target in READS.iter().filter(|target| reaches(headers, target)) {
+            let answer = get(&shadowed, target, headers).await;
+            assert_eq!(answer.status, 200, "{target}: {}", answer.raw);
+            shadow_bodies.push(answer.raw);
+        }
+    }
+    // A missing document's and a refused read's errors write nothing either.
+    let missing = get(&shadowed, "/v1/databases/legacy/collections/books/documents/nope", &[ADA]).await;
+    assert_eq!(missing.status, 404);
+    let remote = get(&shadowed, "/v1/databases/remote/collections/books/documents/b1", &[ADA]).await;
+    assert_eq!(remote.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
+    settle().await;
+    assert_eq!(rows(&seeded).await, before, "a shadow read changed the databases");
+    assert_eq!(cache.writes(), 0, "a shadow read wrote to the cache");
+    assert_eq!(effects(&commands), Vec::<String>::new(), "a shadow read sent Redis commands");
+    assert_eq!(shadow.blocked_total(), 0, "a shadow read attempted a write the guards had to refuse");
+
+    // Live: the same answers, and the cache and Redis are written.
+    let commands = Commands::default();
+    let cache = Arc::new(CountingCache::default());
+    let live = platform(&pools, cache.clone(), fake_redis(commands.clone()), None).await;
+    let mut shadow_bodies = shadow_bodies.into_iter();
+    for headers in callers {
+        for target in READS.iter().filter(|target| reaches(headers, target)) {
+            let answer = get(&live, target, headers).await;
+            assert_eq!(answer.status, 200, "{target}: {}", answer.raw);
+            assert_eq!(Some(answer.raw), shadow_bodies.next(), "{target}: live and shadow answers differ");
+        }
+    }
+    settle().await;
+    assert!(cache.writes() > 0, "the live reads wrote nothing to the cache: the count would miss a shadow write");
+    assert!(effects(&commands).iter().any(|c| c.starts_with("LPUSH ")), "the live reads queued no usage");
+    remove_databases("shadow");
+}

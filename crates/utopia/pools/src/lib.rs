@@ -7,7 +7,7 @@
 //! connections live in an [`Adapter`]: a [`Stack`] that never waits, or a
 //! [`Channel`] whose callers wait for a connection to come back. A
 //! [`Group`] keeps pools by name. Pools report wait and use times and their
-//! connection counts to a telemetry backend.
+//! connection counts to a telemetry backend, and per unit of work through [`Timings`].
 //!
 //! What a pool does with a resource after failed work, and the upkeep of
 //! idle resources, is up to the resource: implement [`Resource`].
@@ -61,12 +61,14 @@
 mod adapter;
 mod group;
 mod pool;
+mod timings;
 
 use std::future::Future;
 
 pub use adapter::{Adapter, Channel, Stack};
 pub use group::Group;
 pub use pool::{Connection, Liveness, Pool};
+pub use timings::{PoolTimings, Timings};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]

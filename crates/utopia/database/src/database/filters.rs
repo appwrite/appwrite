@@ -15,6 +15,10 @@ use crate::error::{Error, Result};
 use crate::validator::big_int::BigInt;
 use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 
+/// The most [`Filter::independent`] decodes of one document that run at
+/// once, each holding a connection while it reads.
+const INDEPENDENT_DECODES_AT_ONCE: usize = 4;
+
 /// An attribute filter of every database: transforms an attribute's value
 /// on its way to the adapter ([`Filter::encode`]) and back
 /// ([`Filter::decode`]). Attributes name their filters; filters run in that
@@ -42,6 +46,22 @@ pub trait Filter: Send + Sync {
     ///
     /// PHP: `computeCallableSignature($encode).':'.computeCallableSignature($decode)`.
     fn signature(&self) -> String;
+
+    /// Whether decoding only fills its attribute from other documents and
+    /// leaves every stored value as it is. A read skipping only such filters
+    /// may be served a document they decoded.
+    fn populates(&self) -> bool {
+        false
+    }
+
+    /// Whether decoding ignores the value it is given, reads nothing of the
+    /// document but `$id`, `$sequence`, `$tenant` and `$collection` (which
+    /// no other attribute's decode changes), and changes nothing stored. A
+    /// document's decodes by such filters run at the same time, before its
+    /// other attributes are decoded.
+    fn independent(&self) -> bool {
+        false
+    }
 }
 
 /// The global filters (PHP's static `$filters`), by name in registration
@@ -72,9 +92,9 @@ pub(crate) fn register_default_filters() {
     let defaults: [(&str, Arc<dyn Filter>); 7] = [
         ("json", Arc::new(JsonFilter)),
         ("datetime", Arc::new(DatetimeFilter)),
-        ("point", Arc::new(SpatialFilter(ColumnType::Point, 433, 449))),
-        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 471, 487))),
-        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 509, 525))),
+        ("point", Arc::new(SpatialFilter(ColumnType::Point, 438, 454))),
+        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 476, 492))),
+        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 514, 530))),
         ("vector", Arc::new(VectorFilter)),
         ("object", Arc::new(ObjectFilter)),
     ];
@@ -119,9 +139,11 @@ impl Database {
         registry().filters.iter().find(|(n, _, _)| n == name).map(|(_, f, _)| f.clone())
     }
 
-    /// The global filters' signatures by name, in registration order.
-    pub(crate) fn global_filter_signatures() -> Vec<(String, String)> {
-        registry().filters.iter().map(|(n, _, s)| (n.clone(), s.clone())).collect()
+    /// `f` over the global filters' names and signatures, in registration
+    /// order. The registry stays locked for reading while `f` runs.
+    pub(crate) fn with_global_filter_signatures<R>(f: impl FnOnce(&mut dyn Iterator<Item = (&str, &str)>) -> R) -> R {
+        let registry = registry();
+        f(&mut registry.filters.iter().map(|(n, _, s)| (n.as_str(), s.as_str())))
     }
 
     /// `document` ready for the adapter (`encode()`): each attribute's
@@ -300,6 +322,7 @@ impl Database {
         let mut filtering: Option<bool> = None;
         let mut disabled: Option<Vec<String>> = None;
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
+        let mut decoded_ahead = self.decode_independent(&attributes, &document, selections).await;
 
         for attribute in attributes {
             let key = attribute.key.as_str();
@@ -334,7 +357,10 @@ impl Database {
                         let mut node = nodes.get(&k).cloned().unwrap_or(Value::Null);
                         for filter in filters.iter().rev() {
                             if !off.contains(filter) {
-                                node = self.decode_attribute(filter, node, &document, key).await?;
+                                node = match decoded_ahead.iter().position(|(k, _)| *k == key) {
+                                    Some(at) => decoded_ahead.swap_remove(at).1?,
+                                    None => self.decode_attribute(filter, node, &document, key).await?,
+                                };
                             }
                         }
                         nodes.set(k, node);
@@ -368,6 +394,66 @@ impl Database {
             }
         }
         Ok(document)
+    }
+
+    /// The decodes [`Database::decode`] makes with an [`Filter::independent`]
+    /// filter, [`INDEPENDENT_DECODES_AT_ONCE`] at a time: for each attribute it decodes whose
+    /// value is one node and whose only filter in effect is such a filter,
+    /// that decode, by attribute key. None when fewer than two would run, or
+    /// inside a transaction (one connection serves it).
+    async fn decode_independent<'a>(
+        &self,
+        attributes: &[&'a Attribute],
+        document: &Document,
+        selections: &[String],
+    ) -> Vec<(&'a str, Result<Value>)> {
+        if !self.is_filtering() || self.inner.adapter.in_transaction() {
+            return Vec::new();
+        }
+        let off: Vec<String> =
+            self.filter_exclusions().map(|e| e.iter().map(|(n, _)| n.clone()).collect()).unwrap_or_default();
+        let codecs = self.settings().codecs.clone();
+        let independent = |name: &str| {
+            let codec =
+                codecs.as_ref().is_some_and(|c| c.read().unwrap_or_else(|e| e.into_inner()).get(name).is_some());
+            !codec && Database::global_filter(name).is_some_and(|f| f.independent())
+        };
+        let selects_all = selections.is_empty() || selections.iter().any(|s| s == "*");
+        let mut ahead: Vec<(&'a str, &'a str)> = Vec::new();
+        for attribute in attributes {
+            let key = attribute.key.as_str();
+            if key == document::PERMISSIONS
+                || attribute.array
+                || attribute.relationship.is_some()
+                || matches!(document.get(key), Some(Value::Ext(Ext::Operator(_))))
+            {
+                continue;
+            }
+            if !selects_all && !selections.iter().any(|s| s == key) {
+                continue;
+            }
+            let mut active = attribute.filters.iter().filter(|f| !off.contains(f));
+            if let (Some(filter), None) = (active.next(), active.next())
+                && independent(filter)
+            {
+                ahead.push((key, filter.as_str()));
+            }
+        }
+        if ahead.len() < 2 {
+            return Vec::new();
+        }
+        let decodes: Vec<super::BoxFuture<'_, Result<Value>>> = ahead
+            .iter()
+            .map(|&(key, filter)| -> super::BoxFuture<'_, Result<Value>> {
+                let value = document.get(key).cloned().unwrap_or(Value::Null);
+                Box::pin(self.decode_attribute(filter, value, document, key))
+            })
+            .collect();
+        let decoded: Vec<Result<Value>> = futures_util::stream::StreamExt::collect(
+            futures_util::stream::StreamExt::buffered(futures_util::stream::iter(decodes), INDEPENDENT_DECODES_AT_ONCE),
+        )
+        .await;
+        ahead.into_iter().map(|(key, _)| key).zip(decoded).collect()
     }
 
     /// The values a document carries under each join alias, decoded as a
@@ -427,7 +513,7 @@ impl Database {
         if self.inner.adapter.casting().is_some() {
             return Ok(document);
         }
-        for attribute in collection.attributes_with(self.internal_attributes())? {
+        for attribute in collection.attributes()?.iter().chain(self.internal_attributes()) {
             let kind = attribute.kind;
             let typed = matches!(
                 kind,
@@ -442,37 +528,26 @@ impl Database {
                 continue;
             }
             let key = attribute.key.as_str();
+            if !attribute.array && document.get(key).is_some_and(|v| cast_keeps(kind, v)) {
+                continue;
+            }
             let Some(value) = document.get(key).cloned() else { continue };
-            let value = if attribute.array {
-                match value {
-                    Value::Str(s) => json_decode_assoc(s.as_bytes()),
-                    other => other,
-                }
-            } else {
-                Value::Array(Array::from_list(vec![value]))
+            if !attribute.array {
+                let value = cast_node(attribute, value);
+                document.put(key, value);
+                continue;
+            }
+            let mut value = match value {
+                Value::Str(s) => json_decode_assoc(s.as_bytes()),
+                other => other,
             };
-            let mut value = value;
             if let Value::Array(nodes) = &mut value {
                 let keys: Vec<ArrayKey> = nodes.keys().map(|k| k.to_owned()).collect();
                 for k in keys {
                     let node = nodes.get(&k).cloned().unwrap_or(Value::Null);
-                    let node = match kind {
-                        ColumnType::Id => Value::Str(Str::from(to_text(&node))),
-                        ColumnType::Boolean => Value::Bool(node.truthy()),
-                        ColumnType::Integer => Value::Int(crate::value::to_long(&node)),
-                        ColumnType::BigInteger => match &node {
-                            Value::Str(s) if BigInt::fits_php_int(s.as_bytes(), attribute.signed) => {
-                                Value::Int(crate::value::to_long(&node))
-                            }
-                            _ => node,
-                        },
-                        ColumnType::Float | ColumnType::Double => Value::Float(node.to_double()),
-                        _ => node,
-                    };
-                    nodes.set(k, node);
+                    nodes.set(k, cast_node(attribute, node));
                 }
             }
-            let value = if attribute.array { value } else { first(&value) };
             document.put(key, value);
         }
         Ok(document)
@@ -649,6 +724,37 @@ fn first(value: &Value) -> Value {
     }
 }
 
+/// One value of `attribute` as its type reads it (`casting()`'s cast of
+/// each node).
+fn cast_node(attribute: &Attribute, node: Value) -> Value {
+    match attribute.kind {
+        ColumnType::Id => Value::Str(Str::from(to_text(&node))),
+        ColumnType::Boolean => Value::Bool(node.truthy()),
+        ColumnType::Integer => Value::Int(crate::value::to_long(&node)),
+        ColumnType::BigInteger => match &node {
+            Value::Str(s) if BigInt::fits_php_int(s.as_bytes(), attribute.signed) => {
+                Value::Int(crate::value::to_long(&node))
+            }
+            _ => node,
+        },
+        ColumnType::Float | ColumnType::Double => Value::Float(node.to_double()),
+        _ => node,
+    }
+}
+
+/// Whether [`cast_node`] gives `value` back as it is, so casting leaves the
+/// document unchanged.
+fn cast_keeps(kind: ColumnType, value: &Value) -> bool {
+    match (kind, value) {
+        (ColumnType::Boolean, Value::Bool(_))
+        | (ColumnType::Integer, Value::Int(_))
+        | (ColumnType::Float | ColumnType::Double, Value::Float(_)) => true,
+        (ColumnType::BigInteger, value) => !matches!(value, Value::Str(_)),
+        (ColumnType::Id, Value::Str(s)) => std::str::from_utf8(s.as_bytes()).is_ok(),
+        _ => false,
+    }
+}
+
 /// PHP's `empty()` of a string: `""` or `"0"`.
 fn empty_string(s: &[u8]) -> bool {
     s.is_empty() || s == b"0"
@@ -720,7 +826,7 @@ pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 8.1.3.
+/// `decode` of `Database.php` 10.4.0.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -768,7 +874,7 @@ impl Filter for JsonFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(355, 369)
+        default_signature(360, 374)
     }
 }
 
@@ -799,7 +905,7 @@ impl Filter for DatetimeFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(402, 421)
+        default_signature(407, 426)
     }
 }
 
@@ -875,7 +981,7 @@ impl Filter for VectorFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(545, 564)
+        default_signature(550, 569)
     }
 }
 
@@ -902,13 +1008,53 @@ impl Filter for ObjectFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(579, 589)
+        default_signature(584, 594)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A value casting leaves as it is is the value casting gives; every
+    /// other value is cast.
+    #[test]
+    fn casting_skips_only_values_it_would_keep() {
+        let attributes = [
+            Attribute::id("i"),
+            Attribute::boolean("b"),
+            Attribute::integer("n"),
+            Attribute::big_integer("g"),
+            Attribute::float("f"),
+            Attribute::double("d"),
+        ];
+        let values = [
+            Value::Null,
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::Int(7),
+            Value::Int(i64::MIN),
+            Value::Float(1.5),
+            Value::Float(f64::NAN),
+            Value::Float(-0.0),
+            Value::Str(Str::from("12")),
+            Value::Str(Str::from("abc")),
+            Value::Str(Str::copy_from(b"\xff\xfe")),
+            Value::Str(Str::from("99999999999999999999")),
+            Value::Array(Array::from_list(vec![Value::Int(1)])),
+        ];
+        for attribute in &attributes {
+            for value in &values {
+                if cast_keeps(attribute.kind, value) {
+                    let cast = cast_node(attribute, value.clone());
+                    assert_eq!(format!("{cast:?}"), format!("{value:?}"), "{:?} of {value:?}", attribute.kind);
+                }
+            }
+        }
+        assert!(!cast_keeps(ColumnType::Id, &Value::Str(Str::copy_from(b"\xff"))));
+        assert!(!cast_keeps(ColumnType::Integer, &Value::Str(Str::from("1"))));
+        assert!(!cast_keeps(ColumnType::BigInteger, &Value::Str(Str::from("1"))));
+    }
 
     #[test]
     fn finds_empty_objects_like_the_pcre_pattern() {
@@ -928,7 +1074,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 8.1.3 at the path
+    /// `Database.php` of utopia-php/database 10.4.0 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]
@@ -956,9 +1102,9 @@ mod tests {
         let defaults: [&dyn Filter; 7] = [
             &JsonFilter,
             &DatetimeFilter,
-            &SpatialFilter(ColumnType::Point, 433, 449),
-            &SpatialFilter(ColumnType::Linestring, 471, 487),
-            &SpatialFilter(ColumnType::Polygon, 509, 525),
+            &SpatialFilter(ColumnType::Point, 438, 454),
+            &SpatialFilter(ColumnType::Linestring, 476, 492),
+            &SpatialFilter(ColumnType::Polygon, 514, 530),
             &VectorFilter,
             &ObjectFilter,
         ];

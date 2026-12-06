@@ -1,7 +1,7 @@
 [package]
 name = "utopia-php-std"
 description = "PHP engine semantics (the value model, juggling and comparison, string, number, JSON, serialize, igbinary, sorting, filter and URL functions) for crates that must behave exactly like PHP."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -12,44 +12,60 @@ publish.workspace = true
 [lib]
 name = "php_std"
 
+[features]
+# Everything, so the published 0.1.x API stays whole. Crates here turn the
+# default off and name the parts they use (see the workspace Cargo.toml).
+default = ["filter", "hash", "yaml"]
+# preg_*(): builds PCRE2 from C, most of this crate's build time.
+pcre = ["dep:cc"]
+# filter_var(): its email and regexp filters run on PCRE2.
+filter = ["pcre"]
+# crypt(), password_*() and hash().
+hash = ["dep:blake2", "dep:blowfish", "dep:gost94", "dep:md-5", "dep:md2", "dep:ripemd", "dep:sha1", "dep:sha2", "dep:sha3", "dep:whirlpool", "dep:xxhash-rust", "dep:zeroize"]
+# yaml_parse().
+yaml = ["dep:unsafe-libyaml"]
+
 [dependencies]
 bytes.workspace = true
 # crypt(), password_*() and hash(): Blowfish (EksBlowfish), MD5, SHA-1, SHA-2 and SHA-3 (RustCrypto),
 # and BLAKE2b for Argon2 (src/argon2.rs).
-blake2.workspace = true
-blowfish.workspace = true
+blake2 = { workspace = true, optional = true }
+blowfish = { workspace = true, optional = true }
 foldhash.workspace = true
 getrandom.workspace = true
-gost94.workspace = true
+gost94 = { workspace = true, optional = true }
 hashbrown.workspace = true
 indexmap.workspace = true
-md-5.workspace = true
-md2.workspace = true
-ripemd.workspace = true
+md-5 = { workspace = true, optional = true }
+md2 = { workspace = true, optional = true }
+ripemd = { workspace = true, optional = true }
 rustix.workspace = true
 # Shortest round-trip float digits (serialize_precision = -1).
 ryu.workspace = true
+serde.workspace = true
 serde_json.workspace = true
-sha1.workspace = true
-sha2.workspace = true
-sha3.workspace = true
-whirlpool.workspace = true
-xxhash-rust.workspace = true
+sha1 = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+sha3 = { workspace = true, optional = true }
+whirlpool = { workspace = true, optional = true }
+xxhash-rust = { workspace = true, optional = true }
 # yaml_parse(): libyaml 0.2.5 translated to Rust, the parser ext-yaml links, so
 # documents are accepted, refused and split into events exactly as in PHP.
-unsafe-libyaml.workspace = true
+unsafe-libyaml = { workspace = true, optional = true }
 # Wipes Argon2's memory after a hash, as libargon2 does.
-zeroize.workspace = true
+zeroize = { workspace = true, optional = true }
 
 [dev-dependencies]
 # The reference src/argon2.rs is tested against.
 argon2.workspace = true
+# The allocator the server runs with, for examples/igbinary_bench.rs.
+mimalloc.workspace = true
 
 [build-dependencies]
 # PCRE2 10.44 with its JIT, from the sources PHP 8.5 bundles (pcre2/): the
 # preg_* functions run user patterns, which must behave exactly as in PHP, and
 # no Rust engine does (see src/pcre.rs).
-cc.workspace = true
+cc = { workspace = true, optional = true }
 
 [package.metadata.utopia]
 category = "platform"

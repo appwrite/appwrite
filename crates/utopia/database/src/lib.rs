@@ -13,8 +13,7 @@
 //!
 //! The 10.x library is ported in full: the foundation (the
 //! model, the adapter contract, the validators), the adapters (Memory,
-//! Redis, Pool, ReadWritePool and the SQL ones; MongoDB's hooks are here,
-//! its adapter is not yet), and the core: the [`Database`] type with its
+//! Redis, Pool, ReadWritePool, MongoDB and the SQL ones), and the core: the [`Database`] type with its
 //! caches ([`cache`]) and the hooks it implements ([`hook::Permissions`],
 //! [`hook::relationships::Relationships`]), and the mirror ([`mirror::Mirror`]).
 //!
@@ -51,10 +50,11 @@
 //! | `Adapter\{Limits, Profile, CursorBoundary, Timeout}` | [`adapter::Limits`], [`adapter::Profile`], [`adapter::CursorBoundary`], [`adapter::TimeoutState`] |
 //! | `Adapter\Memory` | [`adapter::memory::Memory`] (feature `memory`, default) |
 //! | `Adapter\Redis`, `Adapter\Redis\Write` | [`adapter::redis::Redis`] (feature `redis`) |
+//! | `Adapter\Mongo` | [`adapter::mongo::Mongo`] (feature `mongo`) |
 //! | `Adapter\Pool`, `Adapter\ReadWritePool` | [`adapter::pool::Pool`], [`adapter::pool::ReadWritePool`] (feature `pool`) |
 //! | `Utopia\Database\Hook\Mongo\{Read, Permission, Tenant}` | [`hook::mongo`] |
 //! | `Utopia\Database\Builder\*` | [`builder`] (`utopia-query` builders with the database's flavor and scope) |
-//! | `Adapter\SQL`, `Adapter\{Postgres, MariaDB, MySQL, SQLite}`, `Adapter\SQL\*`, `PDO`, `PDOStatement` | [`adapter::sql`] ([`adapter::sql::Sql`], [`adapter::sql::Engine`], [`adapter::sql::pdo`]) |
+//! | `Adapter\SQL`, `Adapter\{Postgres, MariaDB, MySQL, SQLite}`, `Adapter\SQL\*`, `PDO` | [`adapter::sql`] ([`adapter::sql::Sql`], [`adapter::sql::Engine`], [`adapter::sql::driver`]) |
 //! | `Adapter\Feature\*` | [`adapter::Feature`], [`adapter::Casting`], [`adapter::Connection`], [`adapter::QueryBuilder`], [`adapter::RawQuery`], [`adapter::Relationships`], [`adapter::Schemaless`], [`adapter::Spatial`], [`adapter::Timeouts`], [`adapter::Upserts`] |
 //! | `Utopia\Database\Validator\*` | [`validator`] |
 //! | `Utopia\Database\Database` and its traits | [`Database`] (its constants and `internalAttributesFor()` in [`database`]), [`database::Hook`] (what `addHook()` takes), [`database::Filter`] (`addFilter()`), [`database::Callback`] (`onNext`), [`database::Context`] (an invalidation scope) |

@@ -74,7 +74,7 @@ impl Database {
     /// The collection key, the document key and the hash key of a document's
     /// cache entry (`getCacheKeys()`): the hash key is the document key with
     /// the md5 of the selects (sorted), whether relationships resolve, and
-    /// the active filter signatures.
+    /// the filter signatures [`Database::document_filter_signatures`] gives.
     pub async fn cache_keys(
         &self,
         collection: &str,
@@ -84,15 +84,10 @@ impl Database {
         let (collection_key, document_key) = self.cache_base_keys(collection, document).await?;
         let mut hash_key = String::new();
         if truthy(document).is_some() {
-            let mut sorted: Array = selects.iter().map(|s| Value::Str(Str::from(s.as_str()))).collect();
-            let _ = php_std::sort::sort(&mut sorted, SortFlags::Regular);
             let relationships = collection != METADATA && self.relationship_hook().is_some_and(|h| h.is_enabled());
-            let payload = assoc(vec![
-                ("selects", Value::Array(sorted)),
-                ("relationships", Value::Bool(relationships)),
-                ("filters", self.active_filter_signatures()),
-            ]);
-            hash_key = format!("{document_key}:{}", md5_hex(json(&payload)));
+            let exclude = self.document_excludes_filters();
+            let hash = self.with_signatures(exclude, |built| built.document_hash(selects, relationships));
+            hash_key = format!("{document_key}:{hash}");
         }
         Ok((collection_key, document_key, hash_key))
     }
@@ -182,33 +177,150 @@ impl Database {
         format!("{}::{}::{tenant}::{collection}", adapter.database(), adapter.namespace())
     }
 
+    /// The filter signatures a document's cache field hashes. PHP's
+    /// `getCacheKeys()` memoises the hash per worker on whether any filter is
+    /// active, not on which, and a worker's first document read skips none,
+    /// so PHP's reads skipping sub-queries use the field of every filter.
+    /// A read skipping only filters that populate shares that field; one
+    /// skipping a filter that transforms a stored value keeps its own.
+    pub(crate) fn document_filter_signatures(&self) -> Value {
+        self.filter_signatures(self.document_excludes_filters())
+    }
+
+    /// Whether [`Database::document_filter_signatures`] leaves the excluded
+    /// filters out (the active signatures) rather than keeping every filter.
+    fn document_excludes_filters(&self) -> bool {
+        if self.with_signatures(true, |built| built.from.is_empty()) {
+            return true;
+        }
+        let codecs = self.settings().codecs.clone();
+        let populating = |name: &str| {
+            let codec = codecs
+                .as_ref()
+                .is_some_and(|c| c.read().unwrap_or_else(|e| e.into_inner()).signatures().any(|(n, _)| n == name));
+            !codec && Database::global_filter(name).is_none_or(|f| f.populates())
+        };
+        matches!(self.filter_exclusions(), Some(excluded) if !excluded.iter().all(|(name, _)| populating(name)))
+    }
+
     /// The signatures of the filters in effect, by name, sorted by name
     /// (`getActiveFilterSignatures()`): none while filtering is off; this
     /// database's codecs over the global filters; excluded filters left out.
     pub(crate) fn active_filter_signatures(&self) -> Value {
-        if !self.is_filtering() {
-            return Value::Array(Array::new());
-        }
-        let mut signatures: Vec<(String, String)> = Vec::new();
+        self.filter_signatures(true)
+    }
+
+    fn filter_signatures(&self, exclude: bool) -> Value {
+        self.with_signatures(exclude, |built| built.signatures.clone())
+    }
+
+    /// `f` over the signatures of the filters in effect (excluded filters
+    /// left out when `exclude`), built once per thread for the same names
+    /// and signatures: a filter registered, replaced or excluded later gives
+    /// other names or signatures, so other signatures.
+    fn with_signatures<R>(&self, exclude: bool, f: impl FnOnce(&mut Signatures) -> R) -> R {
+        let filtering = self.is_filtering();
+        let excluded = if exclude && filtering { self.filter_exclusions() } else { None };
         let codecs = self.settings().codecs.clone();
-        if let Some(codecs) = codecs {
-            let codecs = codecs.read().unwrap_or_else(|e| e.into_inner());
-            signatures.extend(codecs.signatures().map(|(n, s)| (n.to_owned(), s.to_owned())));
-        }
-        for (name, signature) in Database::global_filter_signatures() {
-            if !signatures.iter().any(|(n, _)| *n == name) {
-                signatures.push((name, signature));
+        let codecs: Vec<(String, String)> = match codecs.filter(|_| filtering) {
+            Some(codecs) => codecs
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .signatures()
+                .map(|(n, s)| (n.to_owned(), s.to_owned()))
+                .collect(),
+            None => Vec::new(),
+        };
+        Database::with_global_filter_signatures(|globals| {
+            let mut from: Vec<(&str, &str)> = Vec::new();
+            if filtering {
+                from.extend(codecs.iter().map(|(n, s)| (n.as_str(), s.as_str())));
+                for (name, signature) in globals {
+                    if !from.iter().any(|(n, _)| *n == name) {
+                        from.push((name, signature));
+                    }
+                }
+                if let Some(excluded) = &excluded {
+                    from.retain(|(n, _)| !excluded.iter().any(|(e, _)| e == n));
+                }
             }
-        }
-        if let Some(excluded) = self.filter_exclusions() {
-            signatures.retain(|(n, _)| !excluded.iter().any(|(e, _)| e == n));
-        }
-        let mut map: Array = signatures
-            .into_iter()
-            .map(|(n, s)| (ArrayKey::normalize(Str::from(n)), Value::Str(Str::from(s))))
+            BUILT.with_borrow_mut(|built| {
+                let index = match built.iter().position(|b| b.is_from(&from)) {
+                    Some(index) => index,
+                    None => {
+                        if built.len() == BUILT_KEPT {
+                            built.remove(0);
+                        }
+                        built.push(Signatures::new(&from));
+                        built.len() - 1
+                    }
+                };
+                f(&mut built[index])
+            })
+        })
+    }
+}
+
+/// How many sets of filter signatures a thread keeps.
+const BUILT_KEPT: usize = 8;
+
+/// How many document cache hashes a set of filter signatures keeps.
+const HASHES_KEPT: usize = 16;
+
+thread_local! {
+    /// The filter signatures this thread built, oldest first.
+    static BUILT: std::cell::RefCell<Vec<Signatures>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The filter signatures built from the names and signatures of the filters
+/// in effect, and the document cache hashes computed over them.
+struct Signatures {
+    /// The names and signatures, in effect order.
+    from: Vec<(String, String)>,
+    /// Signature by name, sorted by name.
+    signatures: Value,
+    /// The hash of each selection and whether relationships resolve.
+    hashes: Vec<(Vec<String>, bool, String)>,
+}
+
+impl Signatures {
+    fn new(from: &[(&str, &str)]) -> Self {
+        let mut map: Array = from
+            .iter()
+            .map(|(n, s)| (ArrayKey::normalize(Str::from((*n).to_owned())), Value::Str(Str::from((*s).to_owned()))))
             .collect();
         php_std::sort::ksort(&mut map, SortFlags::Regular);
-        Value::Array(map)
+        Signatures {
+            from: from.iter().map(|(n, s)| ((*n).to_owned(), (*s).to_owned())).collect(),
+            signatures: Value::Array(map),
+            hashes: Vec::new(),
+        }
+    }
+
+    fn is_from(&self, from: &[(&str, &str)]) -> bool {
+        self.from.len() == from.len() && self.from.iter().zip(from).all(|((n, s), (m, t))| n == m && s == t)
+    }
+
+    /// The md5 of the selects (sorted), whether relationships resolve, and
+    /// these signatures, as a document's cache hash key ends.
+    fn document_hash(&mut self, selects: &[String], relationships: bool) -> String {
+        if let Some((_, _, hash)) = self.hashes.iter().find(|(s, r, _)| *r == relationships && s.as_slice() == selects)
+        {
+            return hash.clone();
+        }
+        let mut sorted: Array = selects.iter().map(|s| Value::Str(Str::from(s.as_str()))).collect();
+        let _ = php_std::sort::sort(&mut sorted, SortFlags::Regular);
+        let payload = assoc(vec![
+            ("selects", Value::Array(sorted)),
+            ("relationships", Value::Bool(relationships)),
+            ("filters", self.signatures.clone()),
+        ]);
+        let hash = md5_hex(json(&payload));
+        if self.hashes.len() == HASHES_KEPT {
+            self.hashes.remove(0);
+        }
+        self.hashes.push((selects.to_vec(), relationships, hash.clone()));
+        hash
     }
 }
 
@@ -267,7 +379,7 @@ mod tests {
     use crate::query::Query;
     use crate::value::Value;
 
-    /// The keys PHP 8.1.3 computes for the same database (recorded with
+    /// The keys PHP (utopia-php/database 10.4.0) computes for the same database (recorded with
     /// `Adapter\Memory`, which has no connection, as the stub).
     #[test]
     fn cache_keys_match_php() {
@@ -280,13 +392,13 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &selects).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1::collection:users");
             assert_eq!(keys.1, "default-cache-:appwrite:_1::collection:users:u1");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:bc7e0c80e749ec6ec2343e872d592fba");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:28a853e3789f47ab389a25fbabff42bd");
 
             db.authorization().add_role("any");
             db.authorization().add_role("user:x");
             let queries = vec![Query::equal("name", ["a"]), Query::limit(5), Query::order_desc("x", None)];
             let field = db.query_cache_field(None, &queries, "documents", PermissionType::Read).unwrap();
-            assert_eq!(field.as_deref(), Some(":dc57eeff15e81842cbda766cf87e8279:documents"));
+            assert_eq!(field.as_deref(), Some(":97cae9d93cfd44108b339b21dd197eff:documents"));
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-:appwrite:_1::collection:users:query"
@@ -295,7 +407,125 @@ mod tests {
             db.set_tenant(Value::Int(3));
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:67667c8bc0a2866e495c36f5f64abf38");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:1184cf50bcfd03b33764241019430120");
+        });
+    }
+
+    /// A filter whose decode only fills its attribute.
+    struct Populating;
+
+    #[async_trait::async_trait]
+    impl crate::database::filters::Filter for Populating {
+        async fn encode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        async fn decode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+            _: &str,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        fn signature(&self) -> String {
+            "populating:populating".to_owned()
+        }
+        fn populates(&self) -> bool {
+            true
+        }
+    }
+
+    /// A read skipping only filters that populate shares the field of a read
+    /// skipping none, as PHP's memoised hash makes it; one skipping a filter
+    /// that transforms a stored value, or every filter, does not.
+    #[test]
+    fn only_a_read_skipping_populating_filters_shares_the_document_field() {
+        let _filters = super::super::fixtures::global_filters();
+        let name = "populatingSharesTheField";
+        crate::Database::add_filter(name, std::sync::Arc::new(Populating));
+        let _restore = super::super::Finally::new(|| super::super::filters::remove_global_filter(name));
+        block_on(async {
+            let db = uncached(StubAdapter::new());
+            db.set_database("appwrite").set_namespace("_1");
+            let full = db.cache_keys("users", Some("u1"), &[]).await.unwrap().2;
+            let field = |skipped: &'static [&'static str]| {
+                let db = db.clone();
+                async move { db.skip_filters(Some(skipped), db.cache_keys("users", Some("u1"), &[])).await.unwrap().2 }
+            };
+
+            assert_eq!(field(&["populatingSharesTheField"]).await, full);
+            assert_ne!(field(&["json"]).await, full);
+            assert_ne!(field(&["json", "populatingSharesTheField"]).await, full);
+            assert_eq!(field(&["populatingSharesTheField", "neverRegistered"]).await, full);
+            let none = db.skip_filters(None::<&[String]>, db.cache_keys("users", Some("u1"), &[])).await.unwrap().2;
+            assert_ne!(none, full);
+        });
+    }
+
+    /// A filter of a given signature.
+    struct Signed(&'static str);
+
+    #[async_trait::async_trait]
+    impl crate::database::filters::Filter for Signed {
+        async fn encode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        async fn decode(
+            &self,
+            value: Value,
+            _: &crate::document::Document,
+            _: &crate::Database,
+            _: &str,
+        ) -> crate::Result<Value> {
+            Ok(value)
+        }
+        fn signature(&self) -> String {
+            self.0.to_owned()
+        }
+    }
+
+    /// A filter registered, replaced or removed after keys were computed
+    /// changes the keys computed next, as it does when nothing is kept.
+    #[test]
+    fn filters_changed_at_runtime_change_the_keys() {
+        let _filters = super::super::fixtures::global_filters();
+        let name = "registeredAfterBoot";
+        let _restore = super::super::Finally::new(|| super::super::filters::remove_global_filter(name));
+        block_on(async {
+            let db = uncached(StubAdapter::new());
+            db.set_database("appwrite").set_namespace("_1");
+            let key = || async { db.cache_keys("users", Some("u1"), &[]).await.unwrap().2 };
+            let field = || db.query_cache_field(None, &[], "documents", PermissionType::Read).unwrap();
+            let (before, before_field) = (key().await, field());
+            assert_eq!(key().await, before);
+
+            crate::Database::add_filter(name, std::sync::Arc::new(Signed("a:1")));
+            let (added, added_field) = (key().await, field());
+            assert_ne!(added, before);
+            assert_ne!(added_field, before_field);
+
+            crate::Database::add_filter(name, std::sync::Arc::new(Signed("a:2")));
+            let replaced = key().await;
+            assert_ne!(replaced, added);
+            assert_ne!(replaced, before);
+
+            let skipped = db.skip_filters(Some(&[name][..]), key()).await;
+            assert_eq!(skipped, before);
+
+            super::super::filters::remove_global_filter(name);
+            assert_eq!(key().await, before);
+            assert_eq!(field(), before_field);
         });
     }
 }

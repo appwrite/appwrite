@@ -40,10 +40,11 @@ function notification(
   id: string,
   fields: Partial<Models.Notification>,
 ): Models.Notification {
+  const createdAt = fields.$createdAt ?? todayHoursAgo(1)
   return {
     $id: id,
-    $createdAt: todayHoursAgo(1),
-    $updatedAt: todayHoursAgo(1),
+    $createdAt: createdAt,
+    $updatedAt: createdAt,
     type: 'info',
     channel: 'console',
     resourceType: 'users',
@@ -100,7 +101,9 @@ const NOTIFICATIONS = [
   notification('alertresolved0000001', {
     type: 'warning',
     title: 'Executions are back under 1,000 on Production',
-    $createdAt: todayHoursAgo(2),
+    // Fired days ago and resolved today: the resolution updated the notification.
+    $createdAt: daysAgo(5),
+    $updatedAt: todayHoursAgo(2),
     read: true,
     teamId: ORGANIZATION_ID,
     subjectType: 'alerts',
@@ -263,7 +266,18 @@ async function mockApi(
       return json(200, serverPrefs)
     }
     if (apiPath === '/notifications') {
-      return json(200, { total: notifications.length, notifications })
+      const order = [...url.searchParams]
+        .filter(([key]) => key.startsWith('queries'))
+        .map(([, value]) => JSON.parse(value) as Record<string, unknown>)
+        .find((query) => query.method === 'orderDesc')?.attribute as
+        | keyof Models.Notification
+        | undefined
+      const listed = order
+        ? [...notifications].sort((a, b) =>
+            String(b[order]).localeCompare(String(a[order])),
+          )
+        : notifications
+      return json(200, { total: notifications.length, notifications: listed })
     }
     const notificationId = apiPath.match(/^\/notifications\/([^/]+)$/)?.[1]
     if (notificationId && request.method() === 'PATCH') {
@@ -418,6 +432,19 @@ test.describe('Notification center (mocked API)', () => {
     await page.getByRole('menuitemradio', { name: 'Unread' }).click()
     await expect(popover.getByText('Build failed for checkout')).toBeHidden()
     await expect(popover.getByText('Bandwidth is over 80%')).toBeVisible()
+  })
+
+  test('lists an alert under the day it last changed', async ({ page }) => {
+    await mockApi(page)
+    const popover = await openNotifications(page)
+
+    const today = popover
+      .locator('section')
+      .filter({ has: page.getByRole('heading', { name: 'Today' }) })
+    await expect(
+      today.getByText('Executions are back under 1,000 on Production'),
+    ).toBeVisible()
+    await expect(today.getByText('Build failed for checkout')).toBeHidden()
   })
 
   test('marks a read notification unread from its menu', async ({ page }) => {

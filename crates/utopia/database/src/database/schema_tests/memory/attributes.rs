@@ -470,7 +470,7 @@ fn a_driver_error_while_dropping_a_column_is_collected_and_the_remaining_columns
     block_on(async {
         let locked: &'static [&'static str] = &["nick"];
         let (adapter, db) = rolling_back(locked, |key| {
-            Error::new(Kind::Pdo, format!("SQLSTATE[55P03]: lock not available on '{key}'"))
+            Error::new(Kind::Driver, format!("SQLSTATE[55P03]: lock not available on '{key}'"))
         })
         .await;
         let error = db.create_attributes("profiles", strings(&["nick", "title"])).await.unwrap_err();

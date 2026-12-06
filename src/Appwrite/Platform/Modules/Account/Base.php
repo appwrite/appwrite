@@ -19,6 +19,7 @@ use Appwrite\Platform\Action;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
+use Utopia\Auth\Proof;
 use Utopia\Auth\Proofs\Code as ProofsCode;
 use Utopia\Auth\Proofs\Password as ProofsPassword;
 use Utopia\Auth\Proofs\Token as ProofsToken;
@@ -86,7 +87,31 @@ abstract class Base extends Action
     protected const OAUTH_DEFAULT_SUCCESS = '/auth/oauth2/success';
     protected const OAUTH_DEFAULT_FAILURE = '/auth/oauth2/failure';
 
-    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes): void
+    /**
+     * The account behind the token stored under $tokenId, when $secret matches that token. Only that token counts, so
+     * an ID is worth one code and the route's per-ID limit caps guesses per code, as it did per account before.
+     *
+     * @param list<Proof> $proofs
+     * @return array{0: User, 1: Document|false}
+     */
+    protected function verifyFiledToken(string $tokenId, string $secret, ?int $type, array $proofs, Database $dbForProject, Authorization $authorization): array
+    {
+        $token = $authorization->skip(fn () => $dbForProject->getDocument('tokens', $tokenId));
+        // An account is read even for an unknown ID, so a dead ID answers in the time a live one takes
+        /** @var User $owner */
+        $owner = $authorization->skip(fn () => $dbForProject->getDocument('users', $token->getAttribute('userId', $tokenId)));
+
+        foreach ($proofs as $proof) {
+            $verified = $owner->isEmpty() ? false : $owner->tokenVerify($type, $secret, $proof);
+            if ($verified && $verified->getId() === $token->getId()) {
+                return [$owner, $verified];
+            }
+        }
+
+        return [$owner, false];
+    }
+
+    protected function createSession(string $userId, string $secret, Request $request, Response $response, User $user, Database $dbForProject, Document $project, array $platform, Locale $locale, Geo $geo, Event $queueForEvents, Bus $bus, Store $store, ProofsToken $proofForToken, ProofsCode $proofForCode, bool $domainVerification, ?string $cookieDomain, Authorization $authorization, Mqtt $mqtt, Realtime $queueForRealtime, ?Document $authDevice, DeletePublisher $publisherForDeletes, string $tokenId = ''): void
     {
         // Attempt to decode secret as a JWT (used by OAuth2 token flow to carry provider info)
         $oauthProvider = null;
@@ -105,15 +130,20 @@ abstract class Base extends Action
             // Not a JWT — use secret as-is (non-OAuth flows)
         }
 
-        /** @var User $userFromRequest */
-        $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
+        if ($tokenId !== '') {
+            [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($tokenId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+        } else {
+            /** @var User $userFromRequest */
+            $userFromRequest = $authorization->skip(fn () => $dbForProject->getDocument('users', $userId));
 
-        if ($userFromRequest->isEmpty()) {
-            throw new Exception(Exception::USER_INVALID_TOKEN);
+            $verifiedToken = $userFromRequest->isEmpty() ? false : ($userFromRequest->tokenVerify(null, $secret, $proofForToken)
+                ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode));
+
+            // Clients that predate tokenId send the userId a token creation method returned, which is the token's ID
+            if (!$verifiedToken) {
+                [$userFromRequest, $verifiedToken] = $this->verifyFiledToken($userId, $secret, null, [$proofForToken, $proofForCode], $dbForProject, $authorization);
+            }
         }
-
-        $verifiedToken = $userFromRequest->tokenVerify(null, $secret, $proofForToken)
-            ?: $userFromRequest->tokenVerify(null, $secret, $proofForCode);
 
         if (!$verifiedToken) {
             // Could mean invalid/expired JWT, or expired secret
@@ -353,6 +383,19 @@ abstract class Base extends Action
         $response->dynamic($session, Response::MODEL_SESSION);
     }
 
+    /**
+     * An external sign-in that reaches an account only through its email address, rather than through an identity
+     * already linked to it, proves control of that mailbox and nothing more. The session it creates carries the oauth2
+     * factor, which stands in for a second factor, and the identity it links keeps signing in the same way, so an
+     * account that requires a second factor is not adopted like this. Its owner signs in with that factor and connects
+     * the provider from the signed-in session. An edition whose sign-in issues only a first factor, and so still goes
+     * through the MFA challenge, can override this to allow adoption for that provider.
+     */
+    protected function canAdoptByEmail(User $user, string $provider): bool
+    {
+        return $user->getMinimumFactors() < 2;
+    }
+
 
     /**
      * Resolve the ID token to a user: an existing identity wins, then a
@@ -433,6 +476,11 @@ abstract class Base extends Action
                             ->trigger();
                     }
                 }
+                // After the claim: an unverified address has just had its registrant's credentials, MFA included,
+                // revoked, so only an account whose address was already proven is refused here
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
             }
         }
 
@@ -446,6 +494,9 @@ abstract class Base extends Action
                     throw new Exception(Exception::GENERAL_BAD_REQUEST);
                 }
                 $user->setAttributes($dbForProject->getDocument('users', $identityWithMatchingEmail->getAttribute('userId'))->getArrayCopy());
+                if (!$this->canAdoptByEmail($user, $provider)) {
+                    throw new Exception(Exception::USER_MORE_FACTORS_REQUIRED);
+                }
                 $ground = $identityWithMatchingEmail;
             }
         }

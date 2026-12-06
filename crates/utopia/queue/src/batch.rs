@@ -7,7 +7,7 @@ use futures_util::future::join_all;
 use futures_util::{FutureExt, StreamExt};
 use tokio::time::Instant;
 
-use crate::{Delivery, Failure, Result, Worker};
+use crate::{Delivery, Error, Failure, RETRY_WAIT, Result, Worker};
 
 /// What writing a batch did: `Err` fails every message in it, and `Ok` fails the ones it lists,
 /// by the position [`Batch::add`] took them in (Lambda's `batchItemFailures`).
@@ -46,6 +46,23 @@ struct Open<B> {
 }
 
 impl Worker {
+    /// Consumes the queue in batches from `new` until `stop` completes, reporting each broker pull
+    /// error to `on_error` and retrying after a short backoff (exiting immediately if `stop`
+    /// arrives during the backoff or while draining a failed run).
+    ///
+    /// Wraps [`consume_batch`](Worker::consume_batch) for long-lived worker processes; use
+    /// `consume_batch` directly when a pull error should return to the caller.
+    pub async fn run_batch<B: Batch>(
+        &self,
+        batches: Batches,
+        stop: impl Future,
+        on_error: impl FnMut(Error),
+        new: impl Fn() -> B,
+    ) {
+        crate::retry_until(stop, RETRY_WAIT, on_error, async |stop| self.consume_batch(batches, stop, &new).await)
+            .await;
+    }
+
     /// Consumes the queue in batches from `new` until `stop` completes.
     ///
     /// Each message goes into the open batch as it arrives. The batch is written once it holds
@@ -98,7 +115,6 @@ impl Worker {
                         // The batch has what it needs; the parsed payload, many times the
                         // message's size, would otherwise be held until the write.
                         delivery.envelope.payload = serde_json::Value::Null;
-                        delivery.received = std::time::Instant::now();
                         self.metrics.received(delivery.envelope.timestamp, delivery.size);
                         open.deliveries.push(delivery);
                     }
@@ -150,7 +166,8 @@ impl Worker {
                     }
                 }
                 delivery = async { pull.as_mut().expect("guarded").next().await }, if pull.is_some() => match delivery {
-                    Some(Ok(delivery)) => waiting.push_back(delivery),
+                    Some(Ok(Some(delivery))) => waiting.push_back(delivery),
+                    Some(Ok(None)) => {}
                     Some(Err(error)) => {
                         failed = Some(error);
                         pull = None;
@@ -163,7 +180,13 @@ impl Worker {
 
     /// Writes one batch, holding its messages throughout, and settles each by its result. A
     /// settlement that fails leaves the message to come back after the ack wait.
-    async fn write<B: Batch>(&self, batch: B, deliveries: Vec<Delivery>) {
+    async fn write<B: Batch>(&self, batch: B, mut deliveries: Vec<Delivery>) {
+        // A message's processing is the write it waits on, as a PHP job's is its callback: the
+        // linger before it is batching, not work.
+        let started = std::time::Instant::now();
+        for delivery in &mut deliveries {
+            delivery.received = started;
+        }
         let flushed = self.hold(&deliveries.iter().collect::<Vec<_>>(), batch.flush()).await;
         join_all(deliveries.into_iter().enumerate().map(|(index, delivery)| {
             let failure = match &flushed {

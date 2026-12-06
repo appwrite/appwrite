@@ -18,7 +18,7 @@ const APP_CE_CONFIG_DIR = __DIR__ . '/../config';
 // Email
 const APP_EMAIL_TEAM = 'team@localhost.test'; // Default email address
 const APP_EMAIL_SECURITY = ''; // Default security email address
-const APP_EMAIL_LOGO_URL = 'https://cloud.appwrite.io/images/mails/logo.png';
+const APP_EMAIL_LOGO_URL = 'https://cloud.appwrite.io/images/logos/appwrite-icon.png';
 const APP_EMAIL_ACCENT_COLOR = '#fd366e';
 const APP_EMAIL_TERMS_URL = 'https://appwrite.io/terms';
 const APP_EMAIL_PRIVACY_URL = 'https://appwrite.io/privacy';
@@ -49,7 +49,7 @@ const APP_LIMIT_REVIEW_FINDINGS = 1000; // Findings of one pull request the revi
 const APP_LIMIT_REVIEW_AUTHORS = 5000; // Completed reviews, newest first, the author performance of a project is computed from
 const APP_LIMIT_REVIEW_LEARNINGS = 100; // Learnings of a repository a review is given, oldest first
 const APP_LIMIT_REALTIME_CONNECTIONS = 32; // Maximum open realtime connections per project user on one worker
-const APP_LIMIT_REALTIME_MESSAGES = 32; // Maximum messages per minute on one realtime connection
+const APP_LIMIT_REALTIME_MESSAGES = 600; // Maximum messages per minute on one realtime connection
 const APP_LIMIT_REALTIME_GUEST_CONNECTIONS = 128; // Maximum open realtime guest connections per IP, or IPv6 /64, per project on one worker
 const APP_LIMIT_MQTT_KEEP_ALIVE = 1200; // MQTT keep-alive in seconds for a client that disables it, and the longest an MQTT 5.0 client is granted
 
@@ -348,6 +348,9 @@ const RULE_STATUS_CERTIFICATE_GENERATING = 'verifying';
 const RULE_STATUS_CERTIFICATE_GENERATION_FAILED = 'unverified';
 const RULE_STATUS_VERIFIED = 'verified';
 
+// Rule owners
+const RULE_OWNER_APPWRITE = 'Appwrite';
+
 // Message types
 const MESSAGE_SEND_TYPE_INTERNAL = 'internal';
 const MESSAGE_SEND_TYPE_EXTERNAL = 'external';
@@ -427,6 +430,8 @@ const METRIC_TEAMS = 'teams';
 const METRIC_USERS = 'users';
 const METRIC_WEBHOOKS_SENT  = 'webhooks.events.sent';
 const METRIC_WEBHOOKS_FAILED  = 'webhooks.events.failed';
+const METRIC_ALERTS_FIRED = 'alerts.fired';
+const METRIC_ALERTS_RESOLVED = 'alerts.resolved';
 const METRIC_AUTH_METHOD_PHONE  = 'auth.method.phone';
 const METRIC_AUTH_METHOD_PHONE_COUNTRY_CODE  = METRIC_AUTH_METHOD_PHONE . '.{countryCode}';
 const METRIC_MESSAGES = 'messages';
@@ -473,7 +478,7 @@ const METRIC_EMBEDDINGS_MODEL_TEXT_TOTAL_TOKENS = 'embeddings.text.{embeddingMod
 const METRIC_REVIEWS = 'reviews'; // Completed code reviews, the billed unit
 const METRIC_REVIEWS_STRENGTH = 'reviews.{strength}'; // Completed code reviews at one strength, billed at its rate
 const METRIC_REVIEWS_FAILED = 'reviews.failed';
-const METRIC_REVIEWS_CHATS = 'reviews.chats'; // Comments the review service answered
+const METRIC_REVIEWS_CHATS = 'reviews.chats'; // Comments the review service answered without settling a finding, billed at the chat rate
 const METRIC_REVIEWS_TOKENS_INPUT = 'reviews.tokens.input'; // Model tokens behind reviews and chat answers
 const METRIC_REVIEWS_TOKENS_OUTPUT = 'reviews.tokens.output';
 const METRIC_REVIEWS_TOKENS_CACHED_INPUT = 'reviews.tokens.cachedInput';

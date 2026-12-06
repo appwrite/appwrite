@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use serde_json::{Value as Json, json};
 use utopia_database::adapter::memory::Memory as MemoryAdapter;
 use utopia_database::adapter::pool::Pool as PoolAdapter;
-use utopia_database::adapter::sql::pdo::{FetchMode, Options as PdoOptions, Pdo};
+use utopia_database::adapter::sql::driver::{Config, Connection};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::adapter::{Adapter, Feature, Find};
 use utopia_database::capability::Capability;
@@ -162,11 +162,11 @@ pub async fn construct(class: &str, a: &Args) -> R<Option<Obj>> {
         "Adapter\\Postgres" => Engine::Postgres,
         _ => return Ok(None),
     };
-    let pdo = match pdo_of(a, "pdo").await? {
-        Ok(pdo) => pdo,
+    let connection = match connection_of(a, "pdo").await? {
+        Ok(connection) => connection,
         Err(e) => return Err(Fail::Error(e)),
     };
-    let sql = Arc::new(Sql::new(engine, pdo));
+    let sql = Arc::new(Sql::new(engine, connection));
     if matches!(a.raw("pdo"), Some(Json::Object(o)) if o.is_empty()) {
         let mut stubs = super::ctx::lock(&STUBS);
         stubs.retain(|w| w.strong_count() > 0);
@@ -241,12 +241,14 @@ fn is_stub(adapter: &Arc<dyn Adapter>) -> bool {
     super::ctx::lock(&STUBS).iter().any(|w| w.upgrade().is_some_and(|s| std::ptr::eq(&*s, sql)))
 }
 
-/// The PDO a unit test built (`Core::pdoOf`): `{"$pdo": {"dsn", "wrapper"?,
-/// "username"?, "password"?, "options"?}}`. Both `\PDO` and
-/// `Utopia\Database\PDO` are a [`Pdo`] here. A stub object (`{}`, a PHPUnit
-/// stub PHP never runs a statement on) is an in-memory SQLite connection,
-/// as the tests that need a connection-free adapter build one.
-async fn pdo_of(a: &Args, key: &str) -> R<utopia_database::Result<Pdo>> {
+/// The connection for the PDO a unit test built (`Core::pdoOf`):
+/// `{"$pdo": {"dsn", "username"?, "password"?, "options"?}}`, its PHP DSN
+/// (`pgsql:host=..;port=..;dbname=..`, `mysql:host=..;port=..;dbname=..`,
+/// `sqlite:<file>`) read into a connection configuration. A stub object
+/// (`{}`, a PHPUnit stub PHP never runs a statement on) is an in-memory
+/// SQLite connection, as the tests that need a connection-free adapter
+/// build one.
+async fn connection_of(a: &Args, key: &str) -> R<utopia_database::Result<Connection>> {
     let spec = match a.raw(key) {
         Some(Json::Object(o)) => match o.get("$pdo") {
             Some(Json::Object(spec)) => spec.clone(),
@@ -256,42 +258,60 @@ async fn pdo_of(a: &Args, key: &str) -> R<utopia_database::Result<Pdo>> {
         },
         _ => return fault(format!("`{key}` is not a PDO")),
     };
-    let mut dsn = spec.get("dsn").and_then(Json::as_str).unwrap_or("sqlite::memory:").to_owned();
-    // A SQLite file under /tmp lives in this run's directory: PHP's /tmp is
-    // its container's, fresh each run, and a file a previous run left here
-    // would hold its collections.
-    if let Some(rest) = dsn.strip_prefix("sqlite:/tmp/") {
-        let dir = format!("/tmp/compat-fs/{}", a.cx.ns);
-        std::fs::create_dir_all(&dir).map_err(|e| Fail::Fault(crate::adapter::Fault::new(format!("sqlite: {e}"))))?;
-        dsn = format!("sqlite:{dir}/{rest}");
-    }
-    let dsn = dsn.as_str();
+    let dsn = spec.get("dsn").and_then(Json::as_str).unwrap_or("sqlite::memory:");
     let text = |k: &str| spec.get(k).and_then(Json::as_str).map(str::to_owned);
-    // A PDO without attributes fetches native numbers (PDO's default
-    // ATTR_STRINGIFY_FETCHES is off).
-    // A plain `new \PDO(...)` (no `wrapper`) has no `createFunction()`.
-    let wrapper = spec.get("wrapper").and_then(Json::as_bool).unwrap_or(false);
-    let mut options = PdoOptions { stringify_fetches: false, user_functions: wrapper, ..PdoOptions::default() };
-    if let Some(Json::Object(attributes)) = spec.get("options") {
-        // PDO::ATTR_STRINGIFY_FETCHES (17).
-        if let Some(stringify) = attributes.get("17") {
-            options.stringify_fetches =
-                stringify.as_bool().unwrap_or(false) || stringify.as_i64().is_some_and(|v| v != 0);
+    let mut config = if let Some(path) = dsn.strip_prefix("sqlite:") {
+        match path {
+            ":memory:" => Config::memory(),
+            // A SQLite file under /tmp lives in this run's directory: PHP's
+            // /tmp is its container's, fresh each run, and a file a previous
+            // run left here would hold its collections.
+            path => match path.strip_prefix("/tmp/") {
+                Some(rest) => {
+                    let dir = format!("/tmp/compat-fs/{}", a.cx.ns);
+                    std::fs::create_dir_all(&dir)
+                        .map_err(|e| Fail::Fault(crate::adapter::Fault::new(format!("sqlite: {e}"))))?;
+                    Config::sqlite(&format!("{dir}/{rest}"))
+                }
+                None => Config::sqlite(path),
+            },
         }
-        // PDO::ATTR_TIMEOUT (2) and PDO::ATTR_DEFAULT_FETCH_MODE (19); the
-        // others (persistence, error mode, emulation) are how the Rust
-        // handle always behaves.
-        if let Some(seconds) = attributes.get("2").and_then(Json::as_u64) {
-            options.timeout = std::time::Duration::from_secs(seconds);
+    } else {
+        let (driver, pairs) = dsn.split_once(':').unwrap_or((dsn, ""));
+        let mut host = String::from("localhost");
+        let mut port = None;
+        let mut database = None;
+        for pair in pairs.split(';') {
+            match pair.split_once('=').map(|(k, v)| (k.trim(), v.trim())) {
+                Some(("host", v)) => host = v.to_owned(),
+                Some(("port", v)) => port = v.parse::<u16>().ok(),
+                Some(("dbname", v)) => database = Some(v.to_owned()),
+                _ => {}
+            }
         }
-        match attributes.get("19").and_then(Json::as_i64) {
-            Some(2) => options.fetch_mode = FetchMode::Assoc,
-            Some(3) => options.fetch_mode = FetchMode::Num,
-            Some(4) => options.fetch_mode = FetchMode::Both,
-            _ => {}
-        }
+        let mut config = match driver {
+            "pgsql" => Config::postgres(&host, port.unwrap_or(5432)),
+            "mysql" => Config::mysql(&host, port.unwrap_or(3306)),
+            other => return fault(format!("`$pdo`: no driver for `{other}`")),
+        };
+        config.database = database;
+        config
+    };
+    config.user = text("username");
+    config.password = text("password");
+    let options = spec.get("options").and_then(Json::as_object);
+    // PDO::ATTR_TIMEOUT (2).
+    if let Some(seconds) = options.and_then(|o| o.get("2")).and_then(Json::as_u64) {
+        config.timeout = std::time::Duration::from_secs(seconds);
     }
-    Ok(Pdo::connect_with(dsn, text("username").as_deref(), text("password").as_deref(), options).await)
+    // A test's PDO (not a stub) reads values as PDO does by default, keeping
+    // their types, unless it sets PDO::ATTR_STRINGIFY_FETCHES (17); a plain
+    // PDO has no createFunction(), Utopia's PDO (`wrapper`) has.
+    if !spec.is_empty() {
+        config.stringify = options.and_then(|o| o.get("17")).and_then(Json::as_bool).unwrap_or(false);
+        config.functions = spec.get("wrapper").and_then(Json::as_bool).unwrap_or(false);
+    }
+    Ok(Connection::connect(config).await)
 }
 
 /// `Adapter\<class>::<method>(...)`, and `Connection::hasError()` (its
@@ -943,8 +963,6 @@ fn feature(name: &str) -> R<Feature> {
     }
 }
 
-// ----- Fuzz programs -----
-
 /// The fuzz profiles' adapter for `driver`, one per namespace: schema
 /// `${ns}`, namespace `fz`, collection `fz` seeded with 24 documents and an
 /// empty `rt` (`$fuzzAdapter`).
@@ -955,7 +973,7 @@ async fn fuzz_adapter(a: &Args, driver: &str) -> R<utopia_database::Result<Arc<d
     }
     let adapter: Arc<dyn Adapter> = match driver {
         "sqlite" => open::sqlite(&a.cx, "fuzz.sqlite").await?,
-        "mongo" => return fault("the MongoDB adapter is not in this build"),
+        "mongo" => open::mongo(&a.cx, &a.cx.ns).await?,
         other => open::connect(&a.cx, other).await?,
     };
     let objects = matches!(driver, "postgres" | "mongo");

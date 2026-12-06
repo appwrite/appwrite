@@ -1,7 +1,7 @@
 [package]
 name = "utopia-validators"
 description = "The checks of Utopia's request validators: booleans, integers, floats, numbers, ranges, ports, hex colors, text, identifiers, white lists, substrings, DNS labels, hostnames, domains, hosts, IP addresses, URLs, phone numbers, JSON, FCM service accounts, globstar patterns and the validators that compose others."
-version.workspace = true
+version = "0.1.1"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,7 +14,7 @@ publish.workspace = true
 object = ["dep:serde_json", "dep:thiserror"]
 
 [dependencies]
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

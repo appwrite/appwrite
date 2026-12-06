@@ -211,12 +211,13 @@ final class AccountConsoleClientTest extends Scope
         $this->assertStringContainsStringIgnoringCase('Appwrite logo', $lastEmail['html']);
 
         // Verify no alert sent in OTP login
+        $userId = Id::unique();
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'email' => 'otpuser2@appwrite.io'
         ]);
 
@@ -228,8 +229,6 @@ final class AccountConsoleClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
-
-        $userId = $response['body']['userId'];
 
         $lastEmail = $this->getLastEmailByAddress('otpuser2@appwrite.io');
 

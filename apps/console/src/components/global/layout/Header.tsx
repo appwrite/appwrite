@@ -100,10 +100,10 @@ import { SupportPopover } from '@/components/global/shared/SupportPopover'
 import { FeedbackPopover } from '@/components/global/shared/FeedbackPopover'
 import { ExperimentsPopover } from '@/components/global/shared/ExperimentsPopover'
 import { NotificationCenterPopover } from '@/components/global/shared/NotificationCenterPopover'
-import { hasQualityLabel } from '@/lib/experiments'
+import { EXPERIMENTS, hasQualityLabel } from '@/lib/experiments'
 import { useAgentChat } from '@/components/global/providers/AgentChat'
 import { isAgentPagePath } from '@/lib/assistant/agent-paths'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { useOrganizationPlan } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useDebugOverrides } from '@/lib/debug-overrides'
@@ -710,7 +710,9 @@ export function ConsoleHeader({
   })
   const { isScreenshotModeActive } = useScreenshotMode()
   const showExperiments =
-    !isScreenshotModeActive && hasQualityLabel(headerAccount?.labels)
+    !isScreenshotModeActive &&
+    EXPERIMENTS.length > 0 &&
+    hasQualityLabel(headerAccount?.labels)
   const showCenterSearch = centerSearch && !hideSearch && !preLaunch
   const showRightSearch = !hideSearch && !centerSearch && !preLaunch
   const { modKey: searchModKey, isMac } = usePlatform()
@@ -1744,7 +1746,7 @@ export function ConsoleHeader({
                       <Link
                         to="/upgrade"
                         search={{ orgId }}
-                        {...analyticsAttrs('upgrade-clicked')}
+                        {...analyticsAttrs('header-upgrade')}
                       >
                         <ArrowUpCircle className="h-4 w-4" />
                         {headerCopy.actions.upgrade}
@@ -1976,6 +1978,29 @@ export function ConsoleHeader({
                       </div>
                     )}
                   </div>
+
+                  {/* Same rule as the header Upgrade button; this one stays
+                      reachable when the header hides it on narrow screens. */}
+                  {showUpgradeButton && (
+                    <div className="px-2 pb-2 pt-1">
+                      <DropdownMenuItem
+                        asChild
+                        className={cn(
+                          buttonVariants({ variant: 'brandCta' }),
+                          'h-9 w-full text-[13px] font-semibold hover:opacity-90 focus:bg-[var(--brand-cta)] focus:text-[var(--brand-cta-foreground)]',
+                        )}
+                      >
+                        <Link
+                          to="/upgrade"
+                          search={{ orgId }}
+                          {...analyticsAttrs('account-menu-upgrade')}
+                        >
+                          <ArrowUpCircle className="h-4 w-4 text-current" />
+                          <span>{headerCopy.actions.upgrade}</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    </div>
+                  )}
 
                   {preLaunch ? null : (
                     <>

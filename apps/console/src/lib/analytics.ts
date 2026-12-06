@@ -72,6 +72,7 @@ export type AnalyticsEventName =
   | 'Pagination Changed'
   | 'Resource Created'
   | 'Resource Creation Failed'
+  | 'Resource Deleted'
   | 'Search Performed'
   | 'Sort Changed'
   | 'Tab Changed'
@@ -120,6 +121,52 @@ const DEFAULT_SESSION_PROPS: AnalyticsSessionProps = {
 }
 
 let sessionProps: AnalyticsSessionProps = { ...DEFAULT_SESSION_PROPS }
+
+/**
+ * Context of the open page, added to every event it sends, clicks included
+ * (the upgrade page's entry source, mode and experiment variant). An event's
+ * own props win over these.
+ */
+let pageProps: AnalyticsProps = {}
+
+/** Set while a page is open; pass `null` when it closes. */
+export function setAnalyticsPageProps(next: AnalyticsProps | null) {
+  pageProps = next ?? {}
+}
+
+const RECENT_ACTION_KEY = 'analytics:recentAction'
+
+export type RecentAnalyticsAction = { action: string; at: number }
+
+/**
+ * Remember the last tagged control the user clicked, so the page it opens can
+ * say what opened it. Kept in sessionStorage to survive a full page load.
+ */
+export function rememberAnalyticsAction(action: string, at = Date.now()) {
+  if (typeof window === 'undefined') return
+  try {
+    window.sessionStorage.setItem(
+      RECENT_ACTION_KEY,
+      JSON.stringify({ action, at } satisfies RecentAnalyticsAction),
+    )
+  } catch {
+    // Storage can be full or blocked; the source then reads as untagged.
+  }
+}
+
+export function getRecentAnalyticsAction(): RecentAnalyticsAction | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.sessionStorage.getItem(RECENT_ACTION_KEY)
+    if (!raw) return null
+    const value = JSON.parse(raw) as Partial<RecentAnalyticsAction>
+    return typeof value.action === 'string' && typeof value.at === 'number'
+      ? { action: value.action, at: value.at }
+      : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * Custom events must not create Plausible visits before the first pageview.
@@ -298,6 +345,7 @@ export function trackEvent(
       ...(routePath
         ? { route: routePath, area: getAnalyticsArea(routePath) }
         : {}),
+      ...pageProps,
       ...props,
       // Session dimensions win so callers cannot accidentally override them.
       ...getGlobalAnalyticsProps(routePath),

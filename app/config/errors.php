@@ -1241,6 +1241,11 @@ return [
         'description' => 'The resource already belongs to this recipient.',
         'code' => 400,
     ],
+    Exception::TRANSFER_ALREADY_ACCEPTED => [
+        'name' => Exception::TRANSFER_ALREADY_ACCEPTED,
+        'description' => 'This transfer has already been accepted and cannot be used again.',
+        'code' => 409,
+    ],
     Exception::PROJECT_ALREADY_EXISTS => [
         'name' => Exception::PROJECT_ALREADY_EXISTS,
         'description' => 'Project with the requested ID already exists. Try again with a different ID or use ID.unique() to generate a unique ID.',
@@ -1304,6 +1309,11 @@ return [
     Exception::RULE_ALREADY_EXISTS => [
         'name' => Exception::RULE_ALREADY_EXISTS,
         'description' => 'Domain is already used. Please try again with a different domain.',
+        'code' => 409,
+    ],
+    Exception::RULE_CLAIM_REQUIRED => [
+        'name' => Exception::RULE_CLAIM_REQUIRED,
+        'description' => 'Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.',
         'code' => 409,
     ],
     Exception::RULE_VERIFICATION_FAILED => [
@@ -1524,6 +1534,11 @@ return [
     Exception::REALTIME_TOO_MANY_MESSAGES => [
         'name' => Exception::REALTIME_TOO_MANY_MESSAGES,
         'description' => 'Too many messages.',
+        'code' => 1013,
+    ],
+    Exception::REALTIME_TOO_MANY_CONNECTIONS => [
+        'name' => Exception::REALTIME_TOO_MANY_CONNECTIONS,
+        'description' => 'Too many open connections. Close an existing connection and try again.',
         'code' => 1013,
     ],
     Exception::MIGRATION_PROVIDER_ERROR => [

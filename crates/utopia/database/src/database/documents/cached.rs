@@ -18,7 +18,7 @@ use crate::capability::Capability;
 use crate::collection::Collection;
 use crate::document::Document;
 use crate::error::Result;
-use crate::value::{Array, ArrayKey, Str, Value, from_plain, to_plain};
+use crate::value::{Array, ArrayKey, Str, Value, from_plain_ref, to_plain};
 
 /// The marker a cached miss holds (`CACHE_EMPTY_MARKER`).
 pub(crate) const CACHE_EMPTY_MARKER: &str = "$empty";
@@ -76,10 +76,7 @@ pub(crate) fn create_document_cache_token() -> String {
 
 /// A cache array (string keys, plain values) as a database array.
 pub(crate) fn plain_array(array: &php_std::Array) -> Array {
-    match from_plain(php_std::Value::Array(array.clone())) {
-        Value::Array(a) => a,
-        _ => Array::new(),
-    }
+    array.assign_map(from_plain_ref)
 }
 
 /// An associative array of cache values.
@@ -95,6 +92,21 @@ pub(crate) fn text(value: &str) -> php_std::Value {
 /// Whether a cache value is the string `expected`.
 fn is_text(value: Option<&php_std::Value>, expected: &str) -> bool {
     matches!(value, Some(php_std::Value::Str(s)) if s.as_bytes() == expected.as_bytes())
+}
+
+/// What a read under `epoch` may serve from a document slot's `entry` as
+/// loaded for `field` (`loadCachedDocument()` once the entry is read).
+pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch: &str) -> Option<Array> {
+    let Some(php_std::Value::Array(entry)) = entry else {
+        return None;
+    };
+    let Some(php_std::Value::Array(document)) = entry.get_str(VALUE) else {
+        return None;
+    };
+    if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
+        return None;
+    }
+    Some(plain_array(document))
 }
 
 impl Database {
@@ -115,16 +127,8 @@ impl Database {
         field: &str,
         epoch: &str,
     ) -> Result<Option<Array>> {
-        let Some(php_std::Value::Array(entry)) = self.cache().load(document_key, TTL, field).await? else {
-            return Ok(None);
-        };
-        let Some(php_std::Value::Array(document)) = entry.get_str(VALUE) else {
-            return Ok(None);
-        };
-        if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
-            return Ok(None);
-        }
-        Ok(Some(plain_array(document)))
+        let entry = self.cache().load(document_key, TTL, field).await?;
+        Ok(served_document(entry, field, epoch))
     }
 
     /// Caches a document's copy (or the absence marker) under `epoch`
