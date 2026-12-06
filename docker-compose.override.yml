@@ -831,6 +831,11 @@ services:
       - _APP_SMTP_PASSWORD
       # PHP's mock OAuth2 provider, which PHP reaches at localhost.
       - _APP_RUST_MOCK_ENDPOINT=http://appwrite
+      # The PHP API, which serves what Rust declines: a request it has no port of, or a route
+      # switched off (crates/appwrite/core/src/fallback.rs). Unset, the refusal (a 405) is the answer.
+      - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite
+      # Modules and routes Rust declines, comma-separated: `databases,GET /v1/functions/:functionId`.
+      - _APP_RUST_ROUTES_DISABLED
       - _APP_EDITION
       - _APP_LOCALE
       - _APP_REGION
