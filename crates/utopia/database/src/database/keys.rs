@@ -379,7 +379,7 @@ mod tests {
     use crate::query::Query;
     use crate::value::Value;
 
-    /// The keys PHP 8.1.3 computes for the same database (recorded with
+    /// The keys PHP (utopia-php/database 10.4.0) computes for the same database (recorded with
     /// `Adapter\Memory`, which has no connection, as the stub).
     #[test]
     fn cache_keys_match_php() {
@@ -392,13 +392,13 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &selects).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1::collection:users");
             assert_eq!(keys.1, "default-cache-:appwrite:_1::collection:users:u1");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:bc7e0c80e749ec6ec2343e872d592fba");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1::collection:users:u1:28a853e3789f47ab389a25fbabff42bd");
 
             db.authorization().add_role("any");
             db.authorization().add_role("user:x");
             let queries = vec![Query::equal("name", ["a"]), Query::limit(5), Query::order_desc("x", None)];
             let field = db.query_cache_field(None, &queries, "documents", PermissionType::Read).unwrap();
-            assert_eq!(field.as_deref(), Some(":dc57eeff15e81842cbda766cf87e8279:documents"));
+            assert_eq!(field.as_deref(), Some(":97cae9d93cfd44108b339b21dd197eff:documents"));
             assert_eq!(
                 db.query_cache_key("users", None).await.unwrap(),
                 "default-cache-:appwrite:_1::collection:users:query"
@@ -407,7 +407,7 @@ mod tests {
             db.set_tenant(Value::Int(3));
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
-            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:67667c8bc0a2866e495c36f5f64abf38");
+            assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:1184cf50bcfd03b33764241019430120");
         });
     }
 

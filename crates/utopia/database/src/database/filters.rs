@@ -92,9 +92,9 @@ pub(crate) fn register_default_filters() {
     let defaults: [(&str, Arc<dyn Filter>); 7] = [
         ("json", Arc::new(JsonFilter)),
         ("datetime", Arc::new(DatetimeFilter)),
-        ("point", Arc::new(SpatialFilter(ColumnType::Point, 433, 449))),
-        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 471, 487))),
-        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 509, 525))),
+        ("point", Arc::new(SpatialFilter(ColumnType::Point, 438, 454))),
+        ("linestring", Arc::new(SpatialFilter(ColumnType::Linestring, 476, 492))),
+        ("polygon", Arc::new(SpatialFilter(ColumnType::Polygon, 514, 530))),
         ("vector", Arc::new(VectorFilter)),
         ("object", Arc::new(ObjectFilter)),
     ];
@@ -826,7 +826,7 @@ pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 8.1.3.
+/// `decode` of `Database.php` 10.4.0.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -874,7 +874,7 @@ impl Filter for JsonFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(355, 369)
+        default_signature(360, 374)
     }
 }
 
@@ -905,7 +905,7 @@ impl Filter for DatetimeFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(402, 421)
+        default_signature(407, 426)
     }
 }
 
@@ -981,7 +981,7 @@ impl Filter for VectorFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(545, 564)
+        default_signature(550, 569)
     }
 }
 
@@ -1008,7 +1008,7 @@ impl Filter for ObjectFilter {
     }
 
     fn signature(&self) -> String {
-        default_signature(579, 589)
+        default_signature(584, 594)
     }
 }
 
@@ -1074,7 +1074,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 8.1.3 at the path
+    /// `Database.php` of utopia-php/database 10.4.0 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]
@@ -1102,9 +1102,9 @@ mod tests {
         let defaults: [&dyn Filter; 7] = [
             &JsonFilter,
             &DatetimeFilter,
-            &SpatialFilter(ColumnType::Point, 433, 449),
-            &SpatialFilter(ColumnType::Linestring, 471, 487),
-            &SpatialFilter(ColumnType::Polygon, 509, 525),
+            &SpatialFilter(ColumnType::Point, 438, 454),
+            &SpatialFilter(ColumnType::Linestring, 476, 492),
+            &SpatialFilter(ColumnType::Polygon, 514, 530),
             &VectorFilter,
             &ObjectFilter,
         ];

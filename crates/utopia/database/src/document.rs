@@ -254,7 +254,7 @@ impl Document {
         Self::new(pairs.into_iter().map(|(k, v)| (ArrayKey::normalize(k.into()), v)).collect())
     }
 
-    /// A document read from a SQL row: integer keys dropped, a `null` `$id`
+    /// A document read from a SQL row: an all-digit column's integer key kept, a `null` `$id`
     /// read as `""`, `$permissions` kept to their unique strings; nothing
     /// else converted.
     ///
@@ -264,7 +264,6 @@ impl Document {
     /// PHP: `Document::fromRow()` (internal).
     pub fn from_row(row: Array) -> Result<Self> {
         let mut attrs = row;
-        attrs.retain(|k, _| matches!(k, KeyRef::Str(_)));
         let id = ArrayKey::Str(Str::from_static(ID));
         match attrs.get(&id) {
             Some(Value::Null) => {
