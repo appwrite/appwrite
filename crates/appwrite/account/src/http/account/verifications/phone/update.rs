@@ -17,6 +17,7 @@ const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::P
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/verifications/phone",
+    aliases: &["/v1/account/verification/phone"],
     name: "updatePhoneVerification",
     sdk: "updatePhoneVerification",
     scopes: PUBLIC,

@@ -22,6 +22,7 @@ const LIMITS: &[Limit] = &[
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/verifications/phone",
+    aliases: &["/v1/account/verification/phone"],
     name: "createPhoneVerification",
     sdk: "createPhoneVerification",
     scopes: ACCOUNT,
