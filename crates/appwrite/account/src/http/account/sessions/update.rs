@@ -12,7 +12,7 @@ use appwrite_core::response::{SESSION_SENSITIVE, SessionModel};
 use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
-use crate::http::account::sessions::oauth2::{app_id, app_secret, secret_text};
+use crate::http::account::sessions::oauth2::{app_id, app_secret, decrypt_secret, secret_text};
 use crate::oauth2::{self, config};
 use crate::unported::Unported;
 use crate::{ACCOUNT, audit, base};
@@ -62,7 +62,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
     if refreshes {
         let app_id = app_id(context, &provider);
-        let secret = secret_text(&app_secret(context, &provider))?;
+        let secret = secret_text(&decrypt_secret(&app_secret(context, &provider)))?;
         let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, "", Map::new(), &[]) else {
             return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
         };

@@ -164,7 +164,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
     }
     let provider_name = definition.name;
-    let secret = super::secret_text(&app_secret)?;
+    let secret = super::secret_text(&super::decrypt_secret(&app_secret))?;
     let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, &callback, Map::new(), &[]) else {
         return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
     };
