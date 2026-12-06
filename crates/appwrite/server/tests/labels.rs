@@ -366,7 +366,9 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
     let allow_active = php("session.allowActive") == Some(Value::Bool(true));
     pairs.push(("session.allowActive", allow_active.to_string(), labels.session_allow_active.to_string()));
-    pairs.push(("error", action.labels.contains_key("error").to_string(), labels.error_page.to_string()));
+    // `error_page` renders `app/views/general/error.phtml`, the only template Rust has.
+    let page = if labels.error_page { "APP_VIEWS_DIR . '/general/error.phtml'" } else { "" };
+    pairs.push(("error", action.labels.get("error").cloned().unwrap_or_default(), page.to_owned()));
     pairs.push(("origin", (text("origin").as_deref() == Some("*")).to_string(), labels.any_origin.to_string()));
     pairs.push(("cache", (php("cache") == Some(Value::Bool(true))).to_string(), labels.cache.to_string()));
     pairs.push(("cache.resource", text("cache.resource").unwrap_or_default(), labels.cache_resource.to_owned()));
