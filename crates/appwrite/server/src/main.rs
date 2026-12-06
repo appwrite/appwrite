@@ -8,12 +8,13 @@
 //!   appwrite-rust            start the server
 //!   appwrite-rust health     exit 0 when the local server answers (container healthcheck)
 //!   appwrite-rust routes     print the routes served by this binary
+//!   appwrite-rust traefik    print the Traefik matcher of the routes the router sends here
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
 use appwrite_core::config::Config;
-use appwrite_core::platform::{DefaultHooks, Platform, State};
+use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
 use utopia_http::ServerOptions;
 
 #[global_allocator]
@@ -24,34 +25,70 @@ fn main() {
     match command.as_str() {
         "health" => std::process::exit(appwrite_health::probe()),
         "routes" => {
-            for (method, path) in routes() {
+            for (method, path) in routes(MODULES.iter().map(|(module, _)| *module)) {
                 println!("{method} {path}");
             }
         }
+        "traefik" => println!("{}", traefik()),
         _ => serve(),
     }
 }
 
-/// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
-fn routes() -> Vec<(String, &'static str)> {
-    use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 7] = [
-        &appwrite_users::Users,
-        &appwrite_account::Account,
-        &appwrite_teams::Teams,
-        &appwrite_databases::Databases,
-        &appwrite_storage::Storage,
-        &appwrite_functions::Functions,
-        &appwrite_health::Health,
-    ];
+/// Whether the router sends a module's routes to this binary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Routing {
+    Live,
+    /// PHP serves it; only a shadow tee sends it here.
+    Shadow,
+}
+
+/// Every module this binary serves, in registration order.
+const MODULES: [(&dyn Module, Routing); 7] = [
+    (&appwrite_users::Users, Routing::Live),
+    (&appwrite_account::Account, Routing::Live),
+    (&appwrite_teams::Teams, Routing::Live),
+    (&appwrite_databases::Databases, Routing::Shadow),
+    (&appwrite_storage::Storage, Routing::Live),
+    (&appwrite_functions::Functions, Routing::Shadow),
+    (&appwrite_health::Health, Routing::Shadow),
+];
+
+/// The routes of `modules`, each alias of a route as a route of its own (static list, no I/O).
+fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'static str)> {
     modules
-        .iter()
         .flat_map(|module| module.routes())
         .flat_map(|r| {
             let method = r.method.to_string();
             std::iter::once(r.path).chain(r.aliases.iter().copied()).map(move |path| (method.clone(), path))
         })
         .collect()
+}
+
+/// The Traefik matcher of the [`Routing::Live`] routes: a `Method` group per method, each route
+/// a `Path`, or a `PathRegexp` with `[^/]+` for each param. Compose files escape its `$` as `$$`.
+fn traefik() -> String {
+    let live = MODULES.iter().filter(|(_, routing)| *routing == Routing::Live).map(|(module, _)| *module);
+    let routes = routes(live);
+    let mut groups = Vec::new();
+    for method in ["GET", "PATCH", "POST", "PUT", "DELETE"] {
+        let mut matchers: Vec<String> = Vec::new();
+        for (_, path) in routes.iter().filter(|(m, _)| m == method) {
+            let matcher = if path.contains(':') {
+                let segments: Vec<&str> =
+                    path.split('/').map(|segment| if segment.starts_with(':') { "[^/]+" } else { segment }).collect();
+                format!("PathRegexp(`^{}$`)", segments.join("/"))
+            } else {
+                format!("Path(`{path}`)")
+            };
+            if !matchers.contains(&matcher) {
+                matchers.push(matcher);
+            }
+        }
+        if !matchers.is_empty() {
+            groups.push(format!("(Method(`{method}`) && ({}))", matchers.join(" || ")));
+        }
+    }
+    groups.join(" || ")
 }
 
 fn serve() {
@@ -86,14 +123,7 @@ fn serve() {
             }
         };
         let telemetry = state.telemetry.clone();
-        let platform = Platform::new(state)
-            .module(&appwrite_users::Users)
-            .module(&appwrite_account::Account)
-            .module(&appwrite_teams::Teams)
-            .module(&appwrite_databases::Databases)
-            .module(&appwrite_storage::Storage)
-            .module(&appwrite_functions::Functions)
-            .module(&appwrite_health::Health);
+        let platform = MODULES.iter().fold(Platform::new(state), |platform, (module, _)| platform.module(*module));
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
         let max_body = 12 * 1024 * 1024;
@@ -138,7 +168,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use appwrite_core::platform::Module;
+    use super::{MODULES, Routing};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -270,25 +300,45 @@ mod tests {
         routes
     }
 
-    /// Traefik sends this binary every request its rule matches, so the Users, Account, Teams
-    /// and Storage modules must serve exactly the PHP routes under it: one PHP adds there is otherwise a
-    /// 404, and one Rust serves outside it is never reached.
+    /// The compose file's rule is the one `appwrite-rust traefik` prints, so adding a route to a
+    /// live module routes it.
     #[test]
-    fn traefik_sends_rust_exactly_the_routes_its_modules_serve() {
+    fn the_traefik_rule_is_generated_from_the_live_modules() {
+        let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
+        let generated = super::traefik().replace('$', "$$");
+        for router in ["appwrite_rust_http", "appwrite_rust_https"] {
+            let label = format!("traefik.http.routers.{router}.rule=");
+            let rule = compose.lines().find_map(|line| line.split_once(label.as_str()).map(|(_, rule)| rule));
+            let rule = rule.unwrap_or_else(|| panic!("the {router} router"));
+            assert!(
+                rule.contains(&format!(" && ({generated}) && ")),
+                "{router}: replace its matcher with the output of `appwrite-rust traefik`, each `$` doubled"
+            );
+        }
+    }
+
+    /// Traefik sends this binary every request its rule matches, so each live module must serve
+    /// exactly the PHP routes under it: one PHP adds there is otherwise a 404, and one Rust
+    /// serves outside it is never reached. A shadow module has none of its routes under it.
+    #[test]
+    fn traefik_sends_rust_exactly_the_routes_its_live_modules_serve() {
         let rule = traefik_rule();
-        assert!(!rule.paths.is_empty() || !rule.prefixes.is_empty(), "the rule matches no path");
+        assert!(!rule.methods.is_empty(), "the rule matches no path");
         let php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
-        let modules: [&dyn Module; 4] =
-            [&appwrite_users::Users, &appwrite_account::Account, &appwrite_teams::Teams, &appwrite_storage::Storage];
-        let rust: BTreeSet<(String, String)> = modules
-            .iter()
-            .flat_map(|module| module.routes())
-            .flat_map(|route| {
-                let paths = std::iter::once(route.path).chain(route.aliases.iter().copied());
-                paths.map(|path| (route.method.to_string(), path.to_owned())).collect::<Vec<_>>()
-            })
-            .collect();
+        let mut rust = BTreeSet::new();
+        for (module, routing) in MODULES {
+            for (method, path) in super::routes(std::iter::once(module)) {
+                match routing {
+                    Routing::Live => {
+                        rust.insert((method, path.to_owned()));
+                    }
+                    Routing::Shadow => {
+                        assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
+                    }
+                }
+            }
+        }
         assert!(!php.is_empty(), "no PHP route under the rule");
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
     }
@@ -403,7 +453,7 @@ mod tests {
 
     #[test]
     fn the_routes_command_lists_a_route_s_aliases() {
-        let routes = super::routes();
+        let routes = super::routes(MODULES.iter().map(|(module, _)| *module));
         for path in ["/v1/account/jwts", "/v1/account/jwt"] {
             assert!(routes.iter().any(|(method, p)| method == "POST" && *p == path), "POST {path} is not listed");
         }
@@ -411,7 +461,7 @@ mod tests {
 
     #[test]
     fn the_routes_command_lists_every_module_s_routes() {
-        let routes = super::routes();
+        let routes = super::routes(MODULES.iter().map(|(module, _)| *module));
         for path in [
             "/v1/users",
             "/v1/teams",
