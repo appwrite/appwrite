@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     name: "listVariables",
     sdk: "listVariables",
     scopes: READ,
+    usage: "function/{request.functionId}",
     action: action
 );
 

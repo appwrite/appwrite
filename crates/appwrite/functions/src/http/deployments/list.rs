@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     name: "listDeployments",
     sdk: "listDeployments",
     scopes: READ,
+    usage: "function/{request.functionId}",
     action: action
 );
 
