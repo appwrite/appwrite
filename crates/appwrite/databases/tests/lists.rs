@@ -253,15 +253,17 @@ async fn an_edition_sees_each_list_after_it_is_read() {
 struct Elsewhere;
 
 impl appwrite_core::platform::Hooks for Elsewhere {
-    fn databases_db(
-        &self,
-        context: &mut appwrite_core::platform::Context,
-        database: &utopia_database::Document,
-    ) -> appwrite_core::Result<()> {
-        if database.id() != "legacy" {
-            return Ok(());
-        }
-        Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            if database.id() != "legacy" {
+                return Ok(None);
+            }
+            Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+        })
     }
 }
 

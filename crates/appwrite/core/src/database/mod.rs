@@ -162,13 +162,24 @@ impl Databases {
         let connections =
             self.pools.get(name).ok_or_else(|| Error::internal(format!("Unknown database pool: {name}")))?;
         let hostname = self.hostnames.get(name).map_or(name, String::as_str);
-        let adapter = connections.adapter(hostname);
+        let database = self.database_on(connections.adapter(hostname), authorization, project, buffer)?;
+        database.set_database(SCHEMA);
+        Ok(database)
+    }
+
+    /// [`Databases::database`] on `adapter`, without its schema.
+    fn database_on(
+        &self,
+        adapter: Arc<dyn Adapter>,
+        authorization: Arc<Authorization>,
+        project: &str,
+        buffer: Option<Arc<Buffer>>,
+    ) -> Result<Database> {
         let adapter: Arc<dyn Adapter> = match buffer {
             Some(buffer) => Arc::new(Overlay::new(adapter, buffer)),
             None => adapter,
         };
         let database = Database::new(adapter, self.cache.clone());
-        database.set_database(SCHEMA);
         database.set_authorization(authorization);
         database.set_drop_unknown_attributes(true);
         database.set_document_type("users", "Appwrite\\Utopia\\Database\\Documents\\User");
@@ -275,7 +286,8 @@ impl Databases {
     /// relationships hook (`UniqueId`, which `tenant()` also adds, only acts on writes).
     ///
     /// `None` when the database is not on the project's database server (a dedicated
-    /// database, whose connection only PHP's factory makes), and for the console project.
+    /// database, which an edition opens with [`Databases::dedicated`]), and for the console
+    /// project.
     pub fn tenant(&self, dsn: &str, project: &Project, authorization: Arc<Authorization>) -> Result<Option<Database>> {
         if project.is_console() || project.id.is_empty() || project.database.is_empty() {
             return Ok(None);
@@ -295,6 +307,48 @@ impl Databases {
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
         Ok(Some(database))
+    }
+
+    /// `Factory::tenant()` for a dedicated database: the database a database of the project
+    /// keeps its collections in when an edition keeps it on a server of its own, `adapter`
+    /// being a connection to that server the edition opened, in its `schema`. It is configured
+    /// as [`Databases::tenant`] configures one, except that its tables carry no namespace, its
+    /// rows no tenant, and its documents are cached under `cache_name`
+    /// (`setSharedTables(false)->setTenant(null)->setNamespace('')->setCacheName(...)`). In a
+    /// shadow process it refuses writes, and a dry run reads through it, a replay only on
+    /// MariaDB or MySQL (`engine`), as [`Databases::project`] does.
+    pub fn dedicated(
+        &self,
+        adapter: Arc<dyn Adapter>,
+        engine: Engine,
+        schema: &str,
+        cache_name: &str,
+        project: &Project,
+        authorization: Arc<Authorization>,
+    ) -> Result<Database> {
+        let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
+        if let Some(run) = &run
+            && run.mode() == crate::shadow::Mode::Replay
+            && !matches!(engine, Engine::MariaDb | Engine::MySql | Engine::Sqlite)
+        {
+            run.skipped("engine");
+            return Err(Error::with_code(
+                ErrorType::GeneralNotImplemented,
+                "A replay is served for a project on MariaDB or MySQL only.",
+                409,
+            ));
+        }
+        let buffer = run.map(|run| run.buffer());
+        let database = self.database_on(adapter, authorization, &project.id, buffer)?;
+        database.set_database(schema);
+        database.set_shared_tables(false).set_tenant(Value::Null);
+        database.set_namespace("");
+        database.set_cache_name(cache_name);
+        let database = self.hooks(database)?;
+        database.set_drop_unknown_attributes(false);
+        database.set_check_grants(true);
+        database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
+        Ok(database)
     }
 
     /// The path the filters' signatures carry ([`filters::register`]).
@@ -441,6 +495,44 @@ mod tests {
             assert_eq!(
                 db.cache_keys("users", Some("u1"), &[]).await.unwrap().1,
                 "default-cache-database_db_main:appwrite:_7::collection:users:u1"
+            );
+        });
+    }
+
+    /// Cloud's dedicated database (`Factory::tenant()` on a DSN with a user): its tables carry
+    /// no namespace and its rows no tenant, its cache name carries the host and catalog, and
+    /// the adapter reports the DSN's host, so PHP caches a document under
+    /// `dedicated-<host>-<path>-cache-<host>:<schema>:::collection:<table>:<id>`.
+    #[test]
+    fn a_dedicated_database_is_keyed_as_php_keys_it() {
+        filters::tests::serial(async {
+            use utopia_database::adapter::sql::{Engine, Sql};
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases = Databases::new(
+                HashMap::new(),
+                cache,
+                "_console",
+                filters::FILTERS_PHP,
+                Vec::new(),
+                std::time::Duration::ZERO,
+            );
+            let host = "db-0123456789ab.fra.example.net";
+            let config = utopia_database::adapter::sql::driver::Config::memory().hostname(host);
+            let adapter: Arc<dyn Adapter> = Arc::new(Sql::connect(Engine::Sqlite, config).await.unwrap());
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+            let cache_name = format!("dedicated-{host}-default");
+            let db = databases
+                .dedicated(adapter, Engine::MySql, "default", &cache_name, &project, Databases::unchecked())
+                .unwrap();
+            assert_eq!(db.namespace(), "");
+            assert!(!db.shared_tables());
+            assert_eq!(
+                db.cache_keys("database_1_collection_2", Some("d1"), &[]).await.unwrap().1,
+                format!("{cache_name}-cache-{host}:default:::collection:database_1_collection_2:d1")
             );
         });
     }

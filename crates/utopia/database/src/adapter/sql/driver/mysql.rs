@@ -41,6 +41,7 @@ impl Conn {
             .prefer_socket(false)
             .max_allowed_packet(Some(1 << 30))
             .wait_timeout(Some(28800));
+        let opts = if config.tls { tls(opts)? } else { opts };
         let conn = match utopia_async::timeout(config.timeout, Connection::new(opts)).await {
             Ok(Ok(conn)) => conn,
             Ok(Err(e)) => return Err(connection_error(&e)),
@@ -103,6 +104,18 @@ impl Conn {
             let _ = conn.disconnect().await;
         }
     }
+}
+
+/// `opts` over TLS, the server verified against the WebPKI roots for its host name.
+#[cfg(feature = "mariadb-tls")]
+fn tls(opts: OptsBuilder) -> Result<OptsBuilder> {
+    Ok(opts.ssl_opts(Some(mysql_async::SslOpts::default())))
+}
+
+/// Without `mariadb-tls`, a connection that asks for TLS is refused rather than sent in the clear.
+#[cfg(not(feature = "mariadb-tls"))]
+fn tls(_opts: OptsBuilder) -> Result<OptsBuilder> {
+    Err(connect_error("HY000", 2026, "TLS is not built in (utopia-database's mariadb-tls feature)"))
 }
 
 /// Reads every result of a statement: the first one's rows; the failure of
