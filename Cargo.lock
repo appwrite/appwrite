@@ -240,6 +240,7 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
@@ -304,6 +305,7 @@ name = "appwrite-teams"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "async-trait",
  "bytes",
  "http-body-util",
  "serde_json",

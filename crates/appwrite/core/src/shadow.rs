@@ -33,8 +33,9 @@
 //!
 //! * the project database is an [`Overlay`](utopia_database::adapter::overlay::Overlay) over
 //!   the read-only one: writes go to its buffer and later reads see them;
-//! * the cache is the dry run's own, empty at first ([`Scratch`]): what PHP cached is not
-//!   read, and every save and purge is recorded and stays in the dry run;
+//! * the cache is the dry run's own ([`Scratch`]) over the live one: a key the dry run has not
+//!   saved, purged or swapped is read from the live cache, as a live request reads it; every save
+//!   and purge is recorded and stays in the dry run;
 //! * queue jobs and realtime and MQTT publishes are recorded instead of refused;
 //! * the shutdown work that publishes (deletes, events, audits, usage) runs before the
 //!   response is returned and is recorded, with the size the response has once compressed, as
@@ -102,11 +103,32 @@
 //! write made outside the request's future, or through a handle the dry run does not cover (the
 //! platform database), still meets the read-only adapter, [`WriteGuard`] and the refusing
 //! publisher, and is counted.
+//!
+//! # Metrics
+//!
+//! Exported with the request metrics ([`crate::telemetry`], `_APP_TELEMETRY_ENDPOINT_METRICS`),
+//! as counters:
+//!
+//! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
+//! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
+//!   became of them;
+//! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
+//!   ([`crate::unported`]).
+//!
+//! Suggested alerts, in PromQL (the exporter adds `_total`):
+//!
+//! * `sum(increase(shadow_writes_blocked_total[5m])) > 0`: any refusal is a bug;
+//! * `sum by (outcome) (rate(shadow_dry_runs_total{outcome=~"forbidden|live"}[10m])) > 0`: a tee
+//!   without the key, or sending dry runs to a live process;
+//! * `sum(rate(shadow_dry_runs_total{outcome="skewed"}[30m])) / sum(rate(shadow_dry_runs_total[30m])) > 0.5`
+//!   past a rollout: PHP and Rust are on different builds;
+//! * `sum by (reason, http_route) (rate(unported_requests_total{mode="live"}[15m])) > 0`: live
+//!   traffic Rust does not serve.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use async_trait::async_trait;
 use php_std::types::Value as CacheValue;
@@ -118,6 +140,7 @@ use utopia_database::event::Event;
 use utopia_database::hook::{Transform, Write, WriteContext};
 use utopia_database::{Document, Kind};
 use utopia_http::Request;
+use utopia_telemetry::{Counter, Value};
 
 /// What a refusal was about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,7 +163,8 @@ impl Blocked {
     }
 }
 
-/// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind).
+/// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind), exported as
+/// `shadow.writes.blocked` once [`Shadow::set_telemetry`] is given a backend.
 #[derive(Debug, Default)]
 pub struct Shadow {
     /// What a dry run must carry ([`key`]); empty, none is run.
@@ -148,6 +172,7 @@ pub struct Shadow {
     database: AtomicU64,
     cache: AtomicU64,
     publish: AtomicU64,
+    metric: RwLock<Option<Counter>>,
 }
 
 impl Shadow {
@@ -170,6 +195,12 @@ impl Shadow {
                 .is_some_and(|sent| utopia_auth::hash_equals(self.key.as_bytes(), sent.as_bytes()))
     }
 
+    /// Exports the refusals to `telemetry` (`shadow.writes.blocked`).
+    pub fn set_telemetry(&self, telemetry: &dyn Telemetry) {
+        let counter = telemetry.counter("shadow.writes.blocked", Some("{write}"), None);
+        *self.metric.write().unwrap_or_else(|e| e.into_inner()) = Some(counter);
+    }
+
     /// Counts and logs a refused side effect; `what` names it.
     pub fn block(&self, kind: Blocked, what: &str) {
         let counter = match kind {
@@ -178,6 +209,9 @@ impl Shadow {
             Blocked::Publish => &self.publish,
         };
         let total = counter.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(metric) = &*self.metric.read().unwrap_or_else(|e| e.into_inner()) {
+            metric.add(1, &[("kind", Value::from(kind.name()))]);
+        }
         tracing::error!(
             metric = "rust_shadow_write_blocked",
             kind = kind.name(),
@@ -199,6 +233,37 @@ impl Shadow {
     /// The refusals counted so far, of every kind.
     pub fn blocked_total(&self) -> u64 {
         [Blocked::Database, Blocked::Cache, Blocked::Publish].into_iter().map(|k| self.blocked(k)).sum()
+    }
+}
+
+/// What became of a dry run a process was sent (`shadow.dry_runs`'s `outcome`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Run: its status is the action's.
+    Ran,
+    /// A 401: without the process's key.
+    Forbidden,
+    /// A 405: its route did not opt in.
+    Refused,
+    /// A 409: made by another build.
+    Skewed,
+    /// A 400: a replay that does not parse.
+    Invalid,
+    /// A 405: sent to a process that is not in shadow mode.
+    Live,
+}
+
+impl Outcome {
+    /// The `outcome` attribute.
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Ran => "ran",
+            Outcome::Forbidden => "forbidden",
+            Outcome::Refused => "refused",
+            Outcome::Skewed => "skewed",
+            Outcome::Invalid => "invalid",
+            Outcome::Live => "live",
+        }
     }
 }
 
@@ -346,6 +411,7 @@ impl DryRun {
             _ => return Err("The replay's state is not an object".to_owned()),
         };
         let buffer = Buffer::new();
+        let mut started: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for (collection, documents) in &state {
             let documents =
                 documents.as_object().ok_or_else(|| format!("The replay's state: {collection} is not an object"))?;
@@ -366,6 +432,7 @@ impl DryRun {
                     return Err(format!("The replay's state: {collection}/{id} holds another document's $id"));
                 }
                 buffer.seed(collection, id, document);
+                started.entry(collection.to_ascii_lowercase()).or_default().insert(id.to_ascii_lowercase());
             }
         }
         let ids = match wrapped.remove("ids") {
@@ -388,7 +455,14 @@ impl DryRun {
             }
             _ => return Err("The replay's body is not a string, or comes with a bodyBase64".to_owned()),
         };
-        let run = DryRun { mode: Mode::Replay, buffer, ids, wants_effects, ..DryRun::default() };
+        let run = DryRun {
+            mode: Mode::Replay,
+            buffer,
+            ids,
+            wants_effects,
+            cache: Scratch::starting_from(started),
+            ..DryRun::default()
+        };
         Ok((Arc::new(run), content_type, body))
     }
 
@@ -479,7 +553,8 @@ impl DryRun {
 /// The cache of one dry run: empty at first, in memory, gone with the dry run. It keeps the
 /// fields of a key apart and one version per key, replaced by every write and dropped by every
 /// purge, as the Redis adapters do, so the database's versioned document cache works over it
-/// as it does live.
+/// as it does live. It knows the keys the dry run changed ([`Scratch::changed`]): only those
+/// are its own, and [`ReadOnlyCache`] reads every other from the live cache.
 #[derive(Debug)]
 pub struct Scratch {
     /// Which dry run of the process this is: its versions are no other's, so what the process
@@ -487,12 +562,23 @@ pub struct Scratch {
     run: u64,
     keys: Mutex<HashMap<String, Held>>,
     versions: AtomicU64,
+    /// The keys saved, purged or swapped in this dry run; `None` once it flushed them all.
+    changed: Mutex<Option<std::collections::HashSet<String>>>,
+    /// A replay's state: the documents, by collection, it reads as they were before PHP's write,
+    /// in lowercase as the cache folds its keys.
+    started: HashMap<String, std::collections::HashSet<String>>,
 }
 
 impl Default for Scratch {
     fn default() -> Self {
         static RUNS: AtomicU64 = AtomicU64::new(0);
-        Self { run: RUNS.fetch_add(1, Ordering::Relaxed) + 1, keys: Mutex::default(), versions: AtomicU64::new(0) }
+        Self {
+            run: RUNS.fetch_add(1, Ordering::Relaxed) + 1,
+            keys: Mutex::default(),
+            versions: AtomicU64::new(0),
+            changed: Mutex::new(Some(std::collections::HashSet::new())),
+            started: HashMap::new(),
+        }
     }
 }
 
@@ -517,12 +603,40 @@ impl Scratch {
         f(&mut locked(&self.keys))
     }
 
+    /// The cache of a replay that starts from `started`, by collection the ids of its state.
+    fn starting_from(started: HashMap<String, std::collections::HashSet<String>>) -> Self {
+        Self { started, ..Self::default() }
+    }
+
+    /// Whether this dry run saved, purged or swapped `key` (or flushed every key), or `key` is
+    /// a replay's state's (a document of it, or its collection's query cache): then what the
+    /// live cache holds for it is not what the dry run would read.
+    pub fn changed(&self, key: &str) -> bool {
+        locked(&self.changed).as_ref().is_none_or(|changed| changed.contains(key)) || self.started(key)
+    }
+
+    /// Whether `key` is the cache of a document of the replay's state, or of its collection's
+    /// queries: `…:collection:<collection>:<id>` or `…:collection:<collection>:query`.
+    fn started(&self, key: &str) -> bool {
+        let key = key.to_ascii_lowercase();
+        let Some((_, entry)) = key.rsplit_once(":collection:") else { return false };
+        let Some((collection, id)) = entry.split_once(':') else { return false };
+        self.started.get(collection).is_some_and(|ids| id == "query" || ids.contains(id))
+    }
+
+    fn change(&self, key: &str) {
+        if let Some(changed) = locked(&self.changed).as_mut() {
+            changed.insert(key.to_owned());
+        }
+    }
+
     fn version_of(&self, key: &str) -> String {
         let fresh = self.fresh();
         self.with(|keys| keys.entry(key.to_owned()).or_default().version.get_or_insert(fresh).clone())
     }
 
     fn put(&self, key: &str, data: &CacheValue, hash: &str) -> String {
+        self.change(key);
         let version = self.fresh();
         self.with(|keys| {
             let held = keys.entry(key.to_owned()).or_default();
@@ -562,6 +676,7 @@ impl utopia_cache::Adapter for Scratch {
     }
 
     async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        self.change(key);
         Ok(self.with(|keys| {
             if hash.is_empty() {
                 return keys.remove(key).is_some_and(|held| !held.fields.is_empty());
@@ -574,6 +689,7 @@ impl utopia_cache::Adapter for Scratch {
 
     async fn flush(&self) -> utopia_cache::Result<bool> {
         self.with(HashMap::clear);
+        *locked(&self.changed) = None;
         Ok(true)
     }
 
@@ -745,9 +861,10 @@ impl Write for WriteGuard {
 /// `utopia-database` does not use its versioned document cache over it and
 /// reads the database instead.
 ///
-/// In a dry run ([`dry_run`]) the cache under it is not used at all: every call goes to the dry
-/// run's own cache ([`Scratch`]), and the saves and purges are recorded. Its loads, which start
-/// empty and so mostly miss, are counted under the adapter name `dry-run`, apart from the cache's.
+/// In a dry run ([`dry_run`]) every write goes to the dry run's own cache ([`Scratch`]) and is
+/// recorded, and a load is the dry run's own for a key it changed ([`Scratch::changed`]), else
+/// the cache's under it, read as a live request reads it. Its loads are counted under the
+/// adapter name `dry-run`, apart from the cache's.
 const DRY_RUN_CACHE: &str = "dry-run";
 
 pub struct ReadOnlyCache {
@@ -769,8 +886,8 @@ impl ReadOnlyCache {
 impl utopia_cache::Adapter for ReadOnlyCache {
     async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
         match dry_run() {
-            Some(run) => run.cache.load(key, ttl, hash).await,
-            None => self.inner.dyn_load(key, ttl, hash).await,
+            Some(run) if run.cache.changed(key) => run.cache.load(key, ttl, hash).await,
+            _ => self.inner.dyn_load(key, ttl, hash).await,
         }
     }
 
@@ -793,8 +910,8 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
     async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
         match dry_run() {
-            Some(run) => run.cache.list(key).await,
-            None => self.inner.dyn_list(key).await,
+            Some(run) if run.cache.changed(key) => run.cache.list(key).await,
+            _ => self.inner.dyn_list(key).await,
         }
     }
 
@@ -834,8 +951,8 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
     async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<Fields> {
         match dry_run() {
-            Some(run) => run.cache.load_many(key, fields, ttl).await,
-            None => self.inner.dyn_load_many(key, fields, ttl).await,
+            Some(run) if run.cache.changed(key) => run.cache.load_many(key, fields, ttl).await,
+            _ => self.inner.dyn_load_many(key, fields, ttl).await,
         }
     }
 
@@ -862,9 +979,16 @@ impl utopia_cache::Adapter for ReadOnlyCache {
         }
     }
 
+    /// In a dry run the version is the dry run's own, so a swap lands in its cache; the value is
+    /// the live cache's while the dry run has not changed the key and the live cache keeps a
+    /// version for it; a live cache that cannot say is a miss, read from the database.
     async fn load_versioned(&self, key: &str) -> utopia_cache::Result<Snapshot> {
         if let Some(run) = dry_run() {
-            return run.cache.load_versioned(key).await;
+            let mut snapshot = run.cache.load_versioned(key).await?;
+            if !run.cache.changed(key) {
+                snapshot.value = self.inner.dyn_peek_versioned(key).await.ok().flatten().and_then(|live| live.value);
+            }
+            return Ok(snapshot);
         }
         self.inner.dyn_peek_versioned(key).await?.ok_or_else(|| utopia_cache::Error::Unavailable {
             message: "Shadow mode creates no cache versions".to_owned(),
@@ -889,8 +1013,8 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 
     async fn load_bytes(&self, key: &str, hash: &str) -> utopia_cache::Result<Option<Vec<u8>>> {
         match dry_run() {
-            Some(run) => run.cache.load_bytes(key, hash).await,
-            None => self.inner.dyn_load_bytes(key, hash).await,
+            Some(run) if run.cache.changed(key) => run.cache.load_bytes(key, hash).await,
+            _ => self.inner.dyn_load_bytes(key, hash).await,
         }
     }
 
@@ -968,6 +1092,8 @@ mod tests {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
         Cache::from_dyn(backing.clone()).save("k", &CacheValue::from("v"), "", 0).await.unwrap();
         let shadow = Arc::new(Shadow::default());
+        let metrics = utopia_telemetry::MemoryTelemetry::new();
+        shadow.set_telemetry(&metrics);
         let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), shadow.clone())));
 
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
@@ -984,6 +1110,10 @@ mod tests {
         assert_eq!(backing.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
         assert_eq!(backing.load("other", 60, "").await.unwrap(), None);
         assert_eq!(shadow.blocked(Blocked::Cache), 1);
+        let exported = metrics.points(utopia_telemetry::Kind::Counter, "shadow.writes.blocked").unwrap();
+        assert_eq!(exported.len(), 1);
+        assert_eq!(exported[0].value, 1.into());
+        assert_eq!(exported[0].attributes, [("kind".to_owned(), Value::from("cache"))]);
     }
 
     #[test]
@@ -1120,7 +1250,134 @@ mod tests {
     }
 
     #[utopia_async::test]
-    async fn a_dry_run_has_its_own_cache_and_a_task_outside_it_is_refused() {
+    async fn a_replay_reads_its_state_and_never_the_cache_of_it() {
+        use utopia_cache::Adapter;
+        let cache = ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()));
+        let wrapped = serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" }, "U2": null } } });
+        let (run, _, _) = DryRun::replay(wrapped.to_string().as_bytes(), true).unwrap();
+        let key = |entry: &str| format!("default-cache-db:appwrite:_1::collection:{entry}");
+
+        run.scope(async {
+            for entry in ["users:u1", "users:u2", "users:query"] {
+                assert_eq!(cache.load(&key(entry), 60, "h").await.unwrap(), None, "{entry} was read from the cache");
+                assert!(cache.load_versioned(&key(entry)).await.unwrap().value.is_none(), "{entry}");
+            }
+            for entry in ["users:u3", "targets:u1", "users"] {
+                assert_eq!(cache.load(&key(entry), 60, "h").await.unwrap(), Some(CacheValue::from("live")), "{entry}");
+            }
+            let folded = Cache::from_dyn(Arc::new(ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()))));
+            assert_eq!(
+                folded.load(&key("users:U2"), 60, "").await.unwrap(),
+                None,
+                "a state id the cache folded was read live"
+            );
+            assert_eq!(folded.load(&key("users:U3"), 60, "").await.unwrap(), Some(CacheValue::from("live")));
+        })
+        .await;
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_reads_a_versioned_entry_until_it_changes_it() {
+        let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
+        let live = Cache::from_dyn(backing.clone());
+        let version = live.load_versioned("doc").await.unwrap().version;
+        live.compare_and_swap("doc", &CacheValue::from("live"), &version).await.unwrap().unwrap();
+        let cache = Cache::from_dyn(Arc::new(ReadOnlyCache::new(backing.clone(), Arc::new(Shadow::default()))));
+        let run = DryRun::current(true);
+
+        run.scope(async {
+            let read = cache.load_versioned("doc").await.unwrap();
+            assert_eq!(read.value, Some(CacheValue::from("live")));
+            assert_ne!(read.version, version, "the version is the dry run's own");
+            assert_eq!(cache.load_versioned("never").await.unwrap().value, None);
+
+            assert!(cache.purge("doc", "").await.unwrap());
+            let purged = cache.load_versioned("doc").await.unwrap();
+            assert_eq!(purged.value, None, "a purged entry was read from the cache");
+            assert!(cache.compare_and_swap("doc", &CacheValue::from("dry"), &purged.version).await.unwrap().is_some());
+            assert_eq!(cache.load_versioned("doc").await.unwrap().value, Some(CacheValue::from("dry")));
+        })
+        .await;
+        assert_eq!(live.load_versioned("doc").await.unwrap().value, Some(CacheValue::from("live")));
+    }
+
+    /// A live cache that holds `live` under every key and field, in every form it is read in.
+    struct Live;
+
+    impl utopia_cache::Adapter for Live {
+        async fn load(&self, _: &str, _: i64, _: &str) -> utopia_cache::Result<Option<CacheValue>> {
+            Ok(Some(CacheValue::from("live")))
+        }
+
+        async fn save(&self, _: &str, _: &CacheValue, _: &str, _: i64) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn touch(&self, _: &str, _: &str) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn list(&self, _: &str) -> utopia_cache::Result<Vec<String>> {
+            Ok(vec!["live".to_owned()])
+        }
+
+        async fn purge(&self, _: &str, _: &str) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn flush(&self) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn ping(&self) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn size(&self) -> utopia_cache::Result<i64> {
+            Ok(1)
+        }
+
+        fn name(&self, _: Option<&str>) -> &str {
+            "live"
+        }
+
+        async fn load_many(&self, _: &str, _: &[&str], _: i64) -> utopia_cache::Result<Fields> {
+            Ok(Fields::from([("f".to_owned(), CacheValue::from("live"))]))
+        }
+
+        async fn load_bytes(&self, _: &str, _: &str) -> utopia_cache::Result<Option<Vec<u8>>> {
+            Ok(Some(b"live".to_vec()))
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_lists_and_loads_many_and_bytes_live_until_it_changes_the_key() {
+        use utopia_cache::Adapter;
+        let cache = ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()));
+        let run = DryRun::current(true);
+
+        run.scope(async {
+            assert_eq!(cache.list("k").await.unwrap(), ["live"]);
+            assert_eq!(
+                cache.load_many("k", &["f"], 60).await.unwrap(),
+                Fields::from([("f".to_owned(), CacheValue::from("live"))])
+            );
+            assert_eq!(cache.load_bytes("k", "f").await.unwrap(), Some(b"live".to_vec()));
+
+            assert!(cache.purge("k", "").await.unwrap());
+            assert!(cache.list("k").await.unwrap().is_empty(), "a purged key was listed from the cache");
+            assert!(
+                cache.load_many("k", &["f"], 60).await.unwrap().is_empty(),
+                "a purged key was loaded from the cache"
+            );
+            assert_eq!(cache.load_bytes("k", "f").await.unwrap(), None, "a purged key's bytes came from the cache");
+            assert_eq!(cache.list("other").await.unwrap(), ["live"]);
+        })
+        .await;
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_reads_the_cache_it_has_not_changed_and_a_task_outside_it_is_refused() {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
         Cache::from_dyn(backing.clone()).save("k", &CacheValue::from("v"), "", 0).await.unwrap();
         let shadow = Arc::new(Shadow::default());
@@ -1129,9 +1386,11 @@ mod tests {
 
         let spawned = run
             .scope(async {
-                assert_eq!(cache.load("k", 60, "").await.unwrap(), None, "a dry run read PHP's cache");
+                // A key the dry run has not changed is read as a live request reads it.
+                assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")));
                 assert!(cache.supports_versioning());
                 assert!(cache.purge("k", "").await.unwrap());
+                assert_eq!(cache.load("k", 60, "").await.unwrap(), None, "a purged key was read from the cache");
                 assert!(cache.purge("k", "field").await.unwrap());
                 // A save is read back, field by field, and a lease taken before a purge is void.
                 assert!(cache.save("k", &CacheValue::from("w"), "", 0).await.unwrap());
@@ -1167,8 +1426,8 @@ mod tests {
         assert_eq!(cache.load("k", 60, "").await.unwrap(), Some(CacheValue::from("v")), "the entry was purged");
         assert_eq!(cache.load("other", 60, "f").await.unwrap(), None, "a dry run's save reached the cache");
         assert_eq!(run.effects()["cache"], effects["cache"]);
-        // Another dry run starts empty.
+        // Another dry run has changed nothing yet.
         let other = DryRun::current(false);
-        assert_eq!(other.scope(cache.load("k", 60, "")).await.unwrap(), None);
+        assert_eq!(other.scope(cache.load("k", 60, "")).await.unwrap(), Some(CacheValue::from("v")));
     }
 }

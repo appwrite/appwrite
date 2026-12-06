@@ -10,6 +10,10 @@ use utopia_database::value::from_plain;
 
 use crate::{Error, Result};
 
+/// `TOKEN_TYPE_VERIFICATION`.
+pub const TOKEN_TYPE_VERIFICATION: i64 = 2;
+/// `TOKEN_TYPE_RECOVERY`.
+pub const TOKEN_TYPE_RECOVERY: i64 = 3;
 /// `TOKEN_TYPE_MAGIC_URL`.
 pub const TOKEN_TYPE_MAGIC_URL: i64 = 5;
 /// `TOKEN_TYPE_PHONE`.
@@ -20,6 +24,10 @@ pub const TOKEN_TYPE_OAUTH2: i64 = 7;
 pub const TOKEN_TYPE_GENERIC: i64 = 8;
 /// `TOKEN_TYPE_EMAIL` (OTP).
 pub const TOKEN_TYPE_EMAIL: i64 = 9;
+/// `TOKEN_TYPE_VERIFICATION_OTP`.
+pub const TOKEN_TYPE_VERIFICATION_OTP: i64 = 10;
+/// `TOKEN_TYPE_RECOVERY_OTP`.
+pub const TOKEN_TYPE_RECOVERY_OTP: i64 = 11;
 /// `TOKEN_TYPE_PASSKEY`.
 pub const TOKEN_TYPE_PASSKEY: i64 = 12;
 
@@ -27,6 +35,8 @@ pub const TOKEN_TYPE_PASSKEY: i64 = 12;
 pub const TOKEN_EXPIRATION_LOGIN_LONG: i64 = 31_536_000;
 /// `TOKEN_EXPIRATION_CONFIRM`: an hour.
 pub const TOKEN_EXPIRATION_CONFIRM: i64 = 3600;
+/// `TOKEN_EXPIRATION_RECOVERY`: an hour.
+pub const TOKEN_EXPIRATION_RECOVERY: i64 = 3600;
 /// `TOKEN_EXPIRATION_OTP`: 15 minutes.
 pub const TOKEN_EXPIRATION_OTP: i64 = 900;
 /// `TOKEN_LENGTH_MAGIC_URL`.
@@ -65,6 +75,31 @@ pub async fn verify_password(
     utopia_async::spawn_blocking(move || hash.verify(password.as_bytes(), stored.as_bytes()).unwrap_or(false))
         .await
         .map_err(|e| Error::internal(e.to_string()))
+}
+
+/// `!(new PasswordHistory($history, createHash($hash, $hashOptions)))->isValid($password)`: one
+/// of the non-empty `history` hashes verifies `password` under the user's algorithm, on the
+/// blocking pool.
+pub async fn in_history(
+    kind: String,
+    options: serde_json::Value,
+    password: String,
+    history: Vec<String>,
+) -> Result<bool> {
+    let options = match php_std::Value::from_json(&options) {
+        php_std::Value::Array(options) => options,
+        _ => php_std::Array::new(),
+    };
+    let hash =
+        utopia_auth::proofs::Password::create_hash(&kind, &options).map_err(|e| Error::internal(e.to_string()))?;
+    utopia_async::spawn_blocking(move || {
+        history
+            .iter()
+            .filter(|h| !h.is_empty())
+            .any(|h| hash.verify(password.as_bytes(), h.as_bytes()).unwrap_or(false))
+    })
+    .await
+    .map_err(|e| Error::internal(e.to_string()))
 }
 
 /// `password_needs_rehash($hash, PASSWORD_ARGON2ID, $options)` for [`proof`]'s options: true

@@ -29,6 +29,8 @@ pub const TEMPLATE_SESSION_ALERT: &str = "session-alert";
 #[derive(Debug, Clone, Default)]
 pub struct Mail {
     pub recipient: String,
+    /// The recipient's name (`''` when the action names none).
+    pub name: String,
     pub subject: String,
     pub template: &'static str,
     /// The base template's path, as PHP names it for the worker to read.
@@ -47,7 +49,7 @@ impl Mail {
         json!({
             "project": project.message_payload(),
             "recipient": self.recipient,
-            "name": "",
+            "name": self.name,
             "subject": self.subject,
             "template": self.template,
             "bodyTemplate": self.body_template,
