@@ -31,14 +31,18 @@
 
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+#[cfg(any(target_os = "linux", test))]
+use std::time::Instant;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use utopia_async::JoinHandle;
 
 /// The least time between two warnings about failed pushes or a sampler that does not start.
+#[cfg(any(target_os = "linux", test))]
 const WARN_EVERY: Duration = Duration::from_secs(600);
 
 /// How long one push may take.
+#[cfg(target_os = "linux")]
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Shared objects a sample is dropped in when its innermost frame is theirs.
@@ -340,12 +344,14 @@ pub fn start(settings: Option<&Settings>) -> Option<Profiler> {
 }
 
 /// Lets one warning through per [`WARN_EVERY`] and counts the ones held back.
+#[cfg(any(target_os = "linux", test))]
 #[derive(Default)]
 struct Throttle {
     last: Option<Instant>,
     suppressed: u64,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl Throttle {
     /// The number of warnings held back since the last one let through, when this one may be
     /// logged.
