@@ -3,6 +3,7 @@
 //! engine). Tests PHP runs on SQLite only, where the behaviour does not
 //! depend on the engine, run here on Memory too.
 
+mod ahead;
 mod authorize;
 mod bulk;
 mod bulk_more;
