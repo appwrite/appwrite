@@ -1145,6 +1145,78 @@ mod tests {
         assert_eq!(live.load_versioned("doc").await.unwrap().value, Some(CacheValue::from("live")));
     }
 
+    /// A live cache that holds `live` under every key and field, in every form it is read in.
+    struct Live;
+
+    impl utopia_cache::Adapter for Live {
+        async fn load(&self, _: &str, _: i64, _: &str) -> utopia_cache::Result<Option<CacheValue>> {
+            Ok(Some(CacheValue::from("live")))
+        }
+
+        async fn save(&self, _: &str, _: &CacheValue, _: &str, _: i64) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn touch(&self, _: &str, _: &str) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn list(&self, _: &str) -> utopia_cache::Result<Vec<String>> {
+            Ok(vec!["live".to_owned()])
+        }
+
+        async fn purge(&self, _: &str, _: &str) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn flush(&self) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn ping(&self) -> utopia_cache::Result<bool> {
+            Ok(true)
+        }
+
+        async fn size(&self) -> utopia_cache::Result<i64> {
+            Ok(1)
+        }
+
+        fn name(&self, _: Option<&str>) -> &str {
+            "live"
+        }
+
+        async fn load_many(&self, _: &str, _: &[&str], _: i64) -> utopia_cache::Result<Fields> {
+            Ok(Fields::from([("f".to_owned(), CacheValue::from("live"))]))
+        }
+
+        async fn load_bytes(&self, _: &str, _: &str) -> utopia_cache::Result<Option<Vec<u8>>> {
+            Ok(Some(b"live".to_vec()))
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_dry_run_lists_and_loads_many_and_bytes_live_until_it_changes_the_key() {
+        use utopia_cache::Adapter;
+        let cache = ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()));
+        let run = DryRun::current(true);
+
+        run.scope(async {
+            assert_eq!(cache.list("k").await.unwrap(), ["live"]);
+            assert_eq!(cache.load_many("k", &["f"], 60).await.unwrap().len(), 1);
+            assert_eq!(cache.load_bytes("k", "f").await.unwrap(), Some(b"live".to_vec()));
+
+            assert!(cache.purge("k", "").await.unwrap());
+            assert!(cache.list("k").await.unwrap().is_empty(), "a purged key was listed from the cache");
+            assert!(
+                cache.load_many("k", &["f"], 60).await.unwrap().is_empty(),
+                "a purged key was loaded from the cache"
+            );
+            assert_eq!(cache.load_bytes("k", "f").await.unwrap(), None, "a purged key's bytes came from the cache");
+            assert_eq!(cache.list("other").await.unwrap(), ["live"]);
+        })
+        .await;
+    }
+
     #[utopia_async::test]
     async fn a_dry_run_reads_the_cache_it_has_not_changed_and_a_task_outside_it_is_refused() {
         let backing: Arc<dyn DynAdapter> = Arc::new(Memory::new());
