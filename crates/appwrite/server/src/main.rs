@@ -349,12 +349,7 @@ mod tests {
     fn traefik_keeps_the_other_account_routes_on_php() {
         let rule = traefik_rule();
         for (method, path) in [
-            ("PATCH", "/v1/account/email"),
-            ("PATCH", "/v1/account/password"),
-            ("PATCH", "/v1/account/phone"),
             ("PATCH", "/v1/account/sessions/:sessionId"),
-            ("POST", "/v1/account/verifications/email"),
-            ("POST", "/v1/account/recovery"),
             ("POST", "/v1/account/sessions/id-token"),
             ("POST", "/v1/account/tokens/passkey"),
             ("GET", "/v1/account/sessions/oauth2/:provider"),
@@ -377,6 +372,9 @@ mod tests {
         assert!(rule.routes("GET", "/v1/account/sessions/current"));
         assert!(rule.routes("PATCH", "/v1/account/prefs"));
         assert!(rule.routes("PATCH", "/v1/account/status"));
+        assert!(rule.routes("PATCH", "/v1/account/email"));
+        assert!(rule.routes("POST", "/v1/account/recovery/otp"));
+        assert!(rule.routes("PUT", "/v1/account/verifications/phone"));
         assert!(rule.routes("DELETE", "/v1/account"));
         assert!(rule.routes("DELETE", "/v1/account/sessions"));
         assert!(rule.routes("DELETE", "/v1/account/sessions/:sessionId"));

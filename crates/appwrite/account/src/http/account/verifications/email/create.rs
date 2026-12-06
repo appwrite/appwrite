@@ -1,0 +1,78 @@
+//! `POST /v1/account/verifications/email`: `Modules/Account/Http/Account/Verifications/Email/Create.php`.
+
+use serde_json::Value as Json;
+use utopia_database::datetime::Timestamp;
+use utopia_http::Response;
+
+use appwrite_core::auth::proofs;
+use appwrite_core::database::documents;
+use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::template::with_query;
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::http::account::verifications::{issue, respond};
+use crate::links::{LinkMail, Redirect, base_template, link_mail};
+use crate::{ACCOUNT, audit};
+
+const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600)];
+
+pub const ROUTE: Route = route!(
+    POST "/v1/account/verifications/email",
+    name: "createEmailVerification",
+    sdk: "createEmailVerification",
+    scopes: ACCOUNT,
+    event: "users.[userId].verification.[tokenId].create",
+    audit: audit("verification.create", "user/{response.userId}"),
+    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    action: action
+);
+
+/// `POST /v1/account/verifications/email`: a link that proves the account's address, mailed to
+/// it, back to `url` on an allowed host.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    let redirect = Redirect::of(context);
+    let url = context.required_str("url", &redirect)?;
+    if context.state.config.smtp_host.is_empty() {
+        return Err(Error::with_message(ErrorType::GeneralSmtpDisabled, "SMTP Disabled"));
+    }
+    let Some(user) = context.user.clone() else {
+        return Err(Error::new(ErrorType::UserNotFound));
+    };
+    let email = user.email.clone().unwrap_or_default().to_lowercase();
+    if email.is_empty() {
+        return Err(Error::new(ErrorType::UserEmailNotFound));
+    }
+    if user.email_verification == Some(true) {
+        return Err(Error::new(ErrorType::UserEmailAlreadyVerified));
+    }
+
+    let secret = proofs::token(256)?;
+    let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_CONFIRM).format_tz();
+    let token = crate::base::token_document(
+        context,
+        &user.id,
+        documents::internal_id(user.sequence),
+        proofs::TOKEN_TYPE_VERIFICATION,
+        &proofs::token_hash(&secret)?,
+        expire.as_str().into(),
+    );
+    let token = issue(context, &user, &email, token).await?;
+
+    let link = with_query(&url, &[("userId", &user.id), ("secret", &secret), ("expire", &expire)]);
+    let base = base_template(context)?;
+    let mail = link_mail(
+        context,
+        LinkMail {
+            kind: "verification",
+            template: "verification",
+            base: &base,
+            email: user.email.as_deref().unwrap_or(""),
+            name: user.name.as_deref().unwrap_or(""),
+            user: user.name.clone().map(Json::String).unwrap_or(Json::Null),
+            redirect: &link,
+            heading: true,
+        },
+    )?;
+    mail.enqueue(context).await;
+    Ok(respond(context, &token, Some(&secret), "", true))
+}

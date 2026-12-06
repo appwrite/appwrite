@@ -559,6 +559,16 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
         Box::pin(async { Ok(None) })
     }
+
+    /// The hooks added to every platform database (`dbForPlatform`), after CE's, made once at
+    /// boot with the publisher the process queues jobs through. CE adds none.
+    fn platform_hooks(
+        &self,
+        _config: &Config,
+        _publisher: &crate::queue::Publisher,
+    ) -> Vec<utopia_database::database::Hook> {
+        Vec::new()
+    }
 }
 
 /// A list of a database's documents, as [`Hooks::after_query`] sees it.

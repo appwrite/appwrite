@@ -54,7 +54,7 @@ pub type Commands = Arc<Mutex<Vec<String>>>;
 pub type Arguments = Arc<Mutex<Vec<Vec<String>>>>;
 
 /// A Redis that answers every command (`GET` misses, `PUBLISH` reaches no
-/// subscriber, the rest `+OK`) and records them. Returns its port.
+/// subscriber, `LPUSH` and `RPUSH` leave one job, the rest `+OK`) and records them. Returns its port.
 pub fn fake_redis(commands: Commands) -> u16 {
     recording_redis(commands, Arguments::default())
 }
@@ -96,6 +96,7 @@ fn redis_session(stream: TcpStream, commands: Commands, arguments: Arguments) {
         let reply: &[u8] = match name.as_str() {
             "GET" => b"$-1\r\n",
             "PUBLISH" => b":0\r\n",
+            "LPUSH" | "RPUSH" => b":1\r\n",
             _ => b"+OK\r\n",
         };
         commands.lock().unwrap().push(format!("{name} {}", args.get(1).map(String::as_str).unwrap_or("")));

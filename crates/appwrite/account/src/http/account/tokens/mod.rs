@@ -11,7 +11,7 @@ use utopia_database::{Document, Value};
 use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::{Attributes, Token};
+use appwrite_core::database::documents::Token;
 use appwrite_core::database::users::{Metadata, check_email_policy, check_user_limit, identity_email_taken};
 use appwrite_core::mail::{self, Mail};
 use appwrite_core::platform::Context;
@@ -93,8 +93,11 @@ pub(crate) struct TokenMail<'a> {
     pub file: &'static str,
     /// The params the body template takes from the locale, before `securityPhrase`.
     pub params: &'static [&'static str],
-    pub recipient: &'a Document,
+    /// The `user` variable: the recipient's name.
+    pub user: Json,
     pub email: &'a str,
+    /// The recipient's name the mail carries (`''` for the sign-in mails).
+    pub name: &'a str,
     pub phrase: &'a str,
     /// The base template the project names (already validated).
     pub base: &'a str,
@@ -105,6 +108,9 @@ pub(crate) struct TokenMail<'a> {
     /// Whether the mail names its base template and carries the platform's branding
     /// (the OTP mail does, the magic URL mail does not).
     pub branded_base: bool,
+    /// Whether the console's mail names the platform's sender whatever the base template (the
+    /// verification and recovery mails).
+    pub console_sender: bool,
 }
 
 /// The token mail (`Tokens/Email/Create.php:281-408`): the body template with the locale's
@@ -138,7 +144,7 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
         variables.insert(key.to_owned(), value);
     }
     variables.insert("direction".into(), Json::String(context.text("settings.direction", None)));
-    variables.insert("user".into(), input.recipient.json("name").unwrap_or(Json::Null));
+    variables.insert("user".into(), input.user);
     variables.insert("project".into(), mail::project_name(context));
     for (key, value) in input.middle {
         variables.insert(key.to_owned(), value);
@@ -155,12 +161,17 @@ pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail
         mail::branded_variables(platform, &mut variables);
     }
     let custom_mail_options = match input.branded_base {
+        _ if input.console_sender => match context.project.is_console() {
+            true => mail::platform_sender(platform),
+            false => Map::new(),
+        },
         true if branded => mail::platform_sender(platform),
         false if context.project.is_console() => mail::platform_sender(platform),
         _ => Map::new(),
     };
     Ok(Mail {
         recipient: input.email.to_owned(),
+        name: input.name.to_owned(),
         subject,
         template: input.template,
         body_template: if input.branded_base {
