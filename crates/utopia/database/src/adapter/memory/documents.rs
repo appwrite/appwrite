@@ -14,7 +14,7 @@
 
 use super::operators::{self, apply_operators};
 use super::schema::{normalize_index_value, prepend, serialize};
-use super::store::{self, array_merge, k, key_of, key_text, key_value, s};
+use super::store::{self, array_replace, k, key_of, key_text, key_value, s};
 use super::{Ctx, Store, filter};
 use crate::collection::Collection;
 use crate::database::METADATA;
@@ -469,7 +469,7 @@ impl Store {
             return Err(Error::duplicate("Document already exists"));
         }
         let update = Self::document_to_row(ctx, &document)?;
-        let mut row = array_merge(&[&existing, &update]);
+        let mut row = array_replace(&[&existing, &update]);
         let new_signatures = self.row_unique_signatures(ctx, &key, &row);
         let old_signatures = self.row_unique_signatures(ctx, &key, &existing);
         self.check_unique_signatures(&key, &new_signatures, &old_key)?;
@@ -629,7 +629,7 @@ impl Store {
             } else {
                 let mut id = Array::new();
                 id.set(k(document::ID), s(&uid));
-                let merged = Document::from_storage(array_merge(&[
+                let merged = Document::from_storage(array_replace(&[
                     &self.row_to_document(&existing, None, None),
                     &resolved,
                     &id,
