@@ -1,5 +1,10 @@
 @import 'tailwindcss';
 
+/* Tailwind 4.2 added bare `start`/`end` inset utilities. Those words appear in source as
+   plain text (`steps(18,end)`, Monaco's own `.start`/`.end` classes), so without this the
+   build emits global `.start`/`.end` rules nothing here asks for. */
+@source not inline('start end');
+
 @import 'tw-animate-css';
 
 @import './fonts-aeonik-pro.css';
