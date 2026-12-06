@@ -6,7 +6,7 @@
       "name": "template-tanstack-start",
       "dependencies": {
         "@appwrite.io/console": "https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@35067b8f0497535992f152e6a3fc58c6f15ced7f",
-        "@appwrite.io/specs": "github:appwrite/specs#753c42642c9386bf802a59fbc6f7baa54e7b5e3d",
+        "@appwrite.io/specs": "github:appwrite/specs#82d3596b397396a5589c1a094111d8d751a33e58",
         "@dnd-kit/core": "^6.3.1",
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
@@ -152,7 +152,7 @@
   "packages": {
     "@appwrite.io/console": ["@appwrite.io/console@https://pkg.pr.new/appwrite/appwrite/@appwrite.io/console@35067b8f0497535992f152e6a3fc58c6f15ced7f", { "dependencies": { "buffer": "6.0.3", "json-bigint": "1.0.0", "mqtt": "5.16.1" } }, "sha512-u8EF/MkGke889X0z2sWdSQ8gof4Cg5OV3UYrcPYgNq2nK9DUk2PwJHtzKF2jd0wfzPB3H4h+cGFPtZ97/WbbAg=="],
 
-    "@appwrite.io/specs": ["@appwrite.io/specs@github:appwrite/specs#753c426", {}, "appwrite-specs-753c426", "sha512-U1Utz9L6TQIZTuDlKv8MO+NEzsc8ABToBVUOhpwBKvZKkN5UIG/RPja915EMJFI4cbwOZ0vXBewbWrMz8ak4Rg=="],
+    "@appwrite.io/specs": ["@appwrite.io/specs@github:appwrite/specs#82d3596", {}, "appwrite-specs-82d3596", "sha512-ebvhMN3fG+6im6oN1pDfxmZIDsJk5qte4kSBcah4olk7H0dak4rfnggX2zJgtUuvOZr1eRr97lTnU3qEAlMN2A=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
