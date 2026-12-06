@@ -14,8 +14,8 @@ publish = false
 [workspace]
 
 [dependencies]
-base64 = "0.22"
-md-5 = "0.10"
+base64 = "0.23"
+md-5 = "0.11"
 # Queue and messaging metrics: OTLP over HTTP. The blocking client: the SDK's reader is a plain thread.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
