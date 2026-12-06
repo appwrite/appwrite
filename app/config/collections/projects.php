@@ -407,6 +407,11 @@ return [
                 required: true,
                 filters: [Filter::Json],
             ),
+            Attribute::string(
+                key: 'versions',
+                size: Database::MAX_MEDIUMTEXT_BYTES,
+                filters: [Filter::Json],
+            ),
         ],
         'indexes' => [
             Index::key(key: '_key_transaction', attributes: ['transactionInternalId']),

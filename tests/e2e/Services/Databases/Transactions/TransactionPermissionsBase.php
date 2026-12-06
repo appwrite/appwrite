@@ -207,120 +207,135 @@ trait TransactionPermissionsBase
         $this->assertEquals(401, $staged['headers']['status-code']);
     }
 
-    /**
-     * Regression: a commit whose write fails authorization at commit time must leave
-     * the transaction in the terminal `failed` state, never stuck in `committing`.
-     * A staged update is authorized when staged, then the row permission is revoked
-     * before commit, so the commit's write is rejected with 401.
-     */
     public function testCommitAuthorizationFailureResetsStatus(): void
     {
-        $userId = $this->getUser()['$id'];
+        $label = 'transactionEditor';
+        $rowId = Id::unique();
+        $collectionId = $this->createCommitContainer('Commit Authorization Failure', $rowId, [
+            Permission::read(Role::user($this->getUser()['$id'])),
+            Permission::update(Role::label($label)),
+        ]);
 
-        // Document security on, and no collection-level update permission, so update
-        // is only ever granted at the row level.
-        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]), [
+        $this->updateUserLabels([$label]);
+        $transactionId = $this->stageTitleUpdate($collectionId, $rowId);
+        $this->updateUserLabels([]);
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders(), ['commit' => true]);
+        $this->assertSame(401, $commit['headers']['status-code'], 'A commit whose staged write the user may no longer make must be unauthorized: ' . \json_encode($commit['body']));
+        $this->assertSame('user_unauthorized', $commit['body']['type'], 'The commit must fail authorization, not conflict, when the row itself is unchanged');
+
+        $this->assertSame('failed', $this->getTransactionStatus($transactionId), 'An authorization failure at commit must leave the transaction failed, never committing');
+        $this->assertSame('Original Title', $this->readCommitRowTitle($collectionId, $rowId), 'The rejected commit must not write the staged update');
+    }
+
+    public function testCommitConflictsWhenPermissionsChangedAfterStaging(): void
+    {
+        $userId = $this->getUser()['$id'];
+        $rowId = Id::unique();
+        $collectionId = $this->createCommitContainer('Commit Permissions Conflict', $rowId, [
+            Permission::read(Role::user($userId)),
+            Permission::update(Role::user($userId)),
+        ]);
+
+        $transactionId = $this->stageTitleUpdate($collectionId, $rowId);
+
+        $permissions = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), $this->getStagingKeyHeaders(), [
+            'permissions' => [
+                Permission::read(Role::user($userId)),
+                Permission::read(Role::users()),
+                Permission::update(Role::user($userId)),
+            ],
+        ]);
+        $this->assertSame(200, $permissions['headers']['status-code'], 'Changing only the row permissions must succeed: ' . \json_encode($permissions['body']));
+
+        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders(), ['commit' => true]);
+        $this->assertSame(409, $commit['headers']['status-code'], 'A row whose permissions changed after staging must conflict at commit: ' . \json_encode($commit['body']));
+        $this->assertSame('transaction_conflict', $commit['body']['type'], 'The commit must report a transaction conflict');
+
+        $this->assertSame('failed', $this->getTransactionStatus($transactionId), 'A conflicting commit must leave the transaction failed');
+        $this->assertSame('Original Title', $this->readCommitRowTitle($collectionId, $rowId), 'The conflicting commit must not write the staged update');
+    }
+
+    /**
+     * @param array<string> $rowPermissions
+     */
+    private function createCommitContainer(string $name, string $rowId, array $rowPermissions): string
+    {
+        $collection = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($this->getPermissionsDatabase()), $this->getStagingKeyHeaders(), [
             $this->getContainerIdParam() => Id::unique(),
-            'name' => 'Commit Authorization Failure',
+            'name' => $name,
             'permissions' => [
                 Permission::read(Role::users()),
             ],
             $this->getSecurityParam() => true,
         ]);
-        $this->assertEquals(201, $collection['headers']['status-code']);
+        $this->assertSame(201, $collection['headers']['status-code'], 'Creating the commit container must succeed: ' . \json_encode($collection['body']));
         $collectionId = $collection['body']['$id'];
 
         if ($this->getSupportForAttributes()) {
-            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), array_merge([
-                'content-type' => 'application/json',
-                'x-appwrite-project' => $this->getProject()['$id'],
-                'x-appwrite-key' => $this->getProject()['apiKey']
-            ]), [
+            $attribute = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($this->getPermissionsDatabase(), $collectionId, 'string'), $this->getStagingKeyHeaders(), [
                 'key' => 'title',
                 'size' => 255,
                 'required' => true,
             ]);
-            $this->assertEquals(202, $attribute['headers']['status-code']);
+            $this->assertSame(202, $attribute['headers']['status-code'], 'Creating the title attribute must be accepted: ' . \json_encode($attribute['body']));
             $this->waitForAllAttributes($this->getPermissionsDatabase(), $collectionId);
         }
 
-        // API key creates a row the user is allowed to update at the row level.
-        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]), [
-            $this->getRecordIdParam() => Id::unique(),
+        $row = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId), $this->getStagingKeyHeaders(), [
+            $this->getRecordIdParam() => $rowId,
             'data' => ['title' => 'Original Title'],
-            'permissions' => [
-                Permission::read(Role::user($userId)),
-                Permission::update(Role::user($userId)),
-            ],
+            'permissions' => $rowPermissions,
         ]);
-        $this->assertEquals(201, $row['headers']['status-code']);
-        $rowId = $row['body']['$id'];
+        $this->assertSame(201, $row['headers']['status-code'], 'Creating the commit row must succeed: ' . \json_encode($row['body']));
 
-        // User opens a transaction and stages an update they are currently allowed to make.
-        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
-        $this->assertEquals(201, $transaction['headers']['status-code']);
-        $transactionId = $transaction['body']['$id'];
+        return $collectionId;
+    }
 
-        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), [
+    /**
+     * @param array<string> $labels
+     */
+    private function updateUserLabels(array $labels): void
+    {
+        $user = $this->client->call(Client::METHOD_PUT, '/users/' . $this->getUser()['$id'] . '/labels', $this->getStagingKeyHeaders(), [
+            'labels' => $labels,
+        ]);
+        $this->assertSame(200, $user['headers']['status-code'], 'Updating the user labels must succeed: ' . \json_encode($user['body']));
+        $this->assertSame($labels, $user['body']['labels'], 'The user must carry exactly the requested labels');
+    }
+
+    private function stageTitleUpdate(string $collectionId, string $rowId): string
+    {
+        $transactionId = $this->createStagingTransaction();
+
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $this->getStagingUserHeaders(), [
             'operations' => [[
                 'action' => 'update',
                 'databaseId' => $this->getPermissionsDatabase(),
                 $this->getContainerIdParam() => $collectionId,
                 $this->getRecordIdParam() => $rowId,
                 'data' => ['title' => 'Updated Title'],
-            ]]
+            ]],
         ]);
-        $this->assertEquals(201, $staged['headers']['status-code']);
+        $this->assertSame(201, $staged['headers']['status-code'], 'Staging an update the user may make must succeed: ' . \json_encode($staged['body']));
 
-        // Revoke the user's update permission before they commit.
-        $revoke = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]), [
-            'permissions' => [
-                Permission::read(Role::user($userId)),
-            ],
-        ]);
-        $this->assertEquals(200, $revoke['headers']['status-code']);
+        return $transactionId;
+    }
 
-        // Commit now fails the authorization check at write time.
-        $commit = $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()), ['commit' => true]);
-        $this->assertEquals(401, $commit['headers']['status-code']);
+    private function getTransactionStatus(string $transactionId): string
+    {
+        $transaction = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), $this->getStagingUserHeaders());
+        $this->assertSame(200, $transaction['headers']['status-code'], 'Reading the transaction must succeed: ' . \json_encode($transaction['body']));
 
-        // The transaction must be terminal `failed`, never left stuck in `committing`.
-        $status = $this->client->call(Client::METHOD_GET, $this->getTransactionUrl($transactionId), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-        ], $this->getHeaders()));
-        $this->assertEquals(200, $status['headers']['status-code']);
-        $this->assertEquals('failed', $status['body']['status']);
+        return $transaction['body']['status'];
+    }
 
-        // The staged write must have rolled back; the row is unchanged.
-        $read = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), array_merge([
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $this->getProject()['$id'],
-            'x-appwrite-key' => $this->getProject()['apiKey']
-        ]));
-        $this->assertEquals(200, $read['headers']['status-code']);
-        $this->assertEquals('Original Title', $read['body']['title']);
+    private function readCommitRowTitle(string $collectionId, string $rowId): string
+    {
+        $row = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($this->getPermissionsDatabase(), $collectionId, $rowId), $this->getStagingKeyHeaders());
+        $this->assertSame(200, $row['headers']['status-code'], 'Reading the commit row must succeed: ' . \json_encode($row['body']));
+
+        return $row['body']['title'];
     }
 
     /**

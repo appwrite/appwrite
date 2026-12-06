@@ -3,6 +3,7 @@
 namespace Appwrite\Platform\Modules\Databases\Http\Databases\Collections\Documents\Bulk;
 
 use Appwrite\Abuse\Limit;
+use Appwrite\Databases\TransactionState;
 use Appwrite\Event\Event;
 use Appwrite\Event\Publisher\Func as FunctionPublisher;
 use Appwrite\Extend\Exception;
@@ -95,10 +96,11 @@ class Upsert extends Action
             ->inject('eventProcessor')
             ->inject('user')
             ->inject('authorization')
+            ->inject('transactionState')
             ->callback($this->action(...));
     }
 
-    public function action(string $databaseId, string $collectionId, array $documents, ?string $transactionId, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Context $usage, Event $queueForEvents, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, EventProcessor $eventProcessor, User $user, Authorization $authorization): void
+    public function action(string $databaseId, string $collectionId, array $documents, ?string $transactionId, UtopiaResponse $response, Database $dbForProject, callable $getDatabasesDB, Context $usage, Event $queueForEvents, Event $queueForRealtime, FunctionPublisher $publisherForFunctions, Event $queueForWebhooks, array $plan, EventProcessor $eventProcessor, User $user, Authorization $authorization, TransactionState $transactionState): void
     {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
@@ -135,7 +137,6 @@ class Upsert extends Action
             $documents[$key] = new Document($document);
         }
 
-        // Handle transaction staging
         if ($transactionId !== null) {
             $transaction = $dbForProject->getDocument('transactions', $transactionId);
             if (!$transaction->isEmpty() && $this->isTransactionTypeMismatch($transaction)) {
@@ -145,7 +146,6 @@ class Upsert extends Action
                 throw new Exception(Exception::GENERAL_BAD_REQUEST, 'Invalid or non‑pending transaction');
             }
 
-            // Enforce max operations per transaction
             $maxBatch = $plan['databasesTransactionSize'] ?? APP_LIMIT_DATABASE_TRANSACTION;
             $existing = $transaction->getAttribute('operations', 0);
             if (($existing + 1) > $maxBatch) {
@@ -155,7 +155,6 @@ class Upsert extends Action
                 );
             }
 
-            // Stage the operations in transaction logs
             $staged = new Document([
                 '$id' => Id::unique(),
                 'databaseInternalId' => $database->getSequence(),
@@ -165,11 +164,16 @@ class Upsert extends Action
                 'data' => $documents,
             ]);
 
+            $collectionTableId = 'database_' . $database->getSequence() . '_collection_' . $collection->getSequence();
+            $versions = $transactionState->getStoredVersions($database, $transaction, $collectionTableId, TransactionState::idsOf($documents));
+            if ($versions !== []) {
+                $staged->setAttribute('versions', $versions);
+            }
+
             $this->stage($dbForProject, $transactionId, [$staged], $maxBatch);
 
             $queueForEvents->reset();
 
-            // Return successful response without actually upserting documents
             $response->dynamic(new Document([
                 $this->getSDKGroup() => [],
                 'total' => \count($documents),

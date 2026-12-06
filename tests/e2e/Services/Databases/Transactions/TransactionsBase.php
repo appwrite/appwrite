@@ -1116,8 +1116,7 @@ trait TransactionsBase
             'commit' => true
         ]);
 
-        // MongoDB adapter doesn't map write conflicts to ConflictException, so it returns 500 instead of 409
-        $this->assertContains($response2['headers']['status-code'], [409, 500], 'Expected 409 (conflict) or 500 (MongoDB adapter limitation)');
+        $this->assertTransactionConflict($response2, 'The second commit must conflict with the update the first transaction committed after both staged.');
 
         // Verify the document has the value from first transaction
         $doc = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $collectionId, "shared_doc"), array_merge([
@@ -1125,7 +1124,105 @@ trait TransactionsBase
             'x-appwrite-project' => $this->getProject()['$id'],
         ], $this->getHeaders()));
 
-        $this->assertEquals(200, $doc['body']['counter']);
+        $this->assertSame(200, $doc['body']['counter'], "The conflicting commit must not overwrite the first transaction's update.");
+    }
+
+    public function testCommitDoesNotConflictWithARowItsOwnRelationshipChanged(): void
+    {
+        if (!$this->getSupportForRelationships()) {
+            $this->markTestSkipped('Relationships are not supported');
+        }
+
+        [$databaseId, $artistsId] = $this->createConflictContainer('OwnRelationshipDB');
+        $this->createConflictRecord($databaseId, $artistsId, 'artist');
+
+        $albums = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->keyHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Albums',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $albums['headers']['status-code']);
+        $albumsId = $albums['body']['$id'];
+
+        $relationship = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $albumsId) . '/relationship', $this->keyHeaders(), [
+            $this->getRelatedIdParam() => $artistsId,
+            'type' => 'oneToOne',
+            'twoWay' => false,
+            'key' => 'artist',
+        ]);
+        $this->assertSame(202, $relationship['headers']['status-code']);
+        $this->waitForAllAttributes($databaseId, $albumsId);
+
+        $album = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $albumsId, null), $this->keyHeaders(), [
+            $this->getRecordIdParam() => 'album',
+            'data' => ['artist' => 'artist'],
+        ]);
+        $this->assertSame(201, $album['headers']['status-code']);
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $albumsId,
+            'action' => 'update',
+            $this->getRecordIdParam() => 'album',
+            'data' => ['artist' => ['$id' => 'artist', 'status' => 'renamed']],
+        ]);
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $artistsId,
+            'action' => 'update',
+            $this->getRecordIdParam() => 'artist',
+            'data' => ['status' => 'mine'],
+        ]);
+
+        $commit = $this->commitTransaction($transactionId);
+        $this->assertSame(200, $commit['headers']['status-code'], 'A row the commit itself changed through a relationship is not a conflict for a later write to that row.');
+
+        $artist = $this->readRecord($databaseId, $artistsId, 'artist');
+        $this->assertSame(200, $artist['headers']['status-code']);
+        $this->assertSame('mine', $artist['body']['status'], 'The later write must land on top of the change the relationship made.');
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterAnIncrementAndUpdateWereStaged(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('IncrementAndUpdateConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'increment',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => [
+                $this->getSchemaParam() => 'count',
+                'value' => 1,
+            ],
+        ]);
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'update',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => ['status' => 'mine'],
+        ]);
+
+        $this->writeOutsideTransaction($databaseId, $containerId, 'claimed');
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'An update staged after an increment of the same row must still conflict with a write committed after it staged.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $record['headers']['status-code']);
+        $this->assertSame('theirs', $record['body']['status'], 'The conflicting commit must not overwrite the outside write.');
+        $this->assertSame(0, $record['body']['count'], 'The conflicting commit must roll back the staged increment.');
     }
 
     /**
@@ -1233,6 +1330,449 @@ trait TransactionsBase
         ]);
 
         $this->assertEquals(404, $response['headers']['status-code']); // Conflict
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterStaging(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('CommitAfterStagingConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'update',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => ['status' => 'mine'],
+        ]);
+
+        $this->writeOutsideTransaction($databaseId, $containerId, 'claimed');
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'A write committed after staging must conflict even though its stored $updatedAt predates the staging time.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $record['headers']['status-code']);
+        $this->assertSame('theirs', $record['body']['status'], 'The conflicting commit must not overwrite the outside write.');
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterARouteStagedIt(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('RouteStagedConflictDB');
+
+        foreach (['updated', 'deleted'] as $recordId) {
+            $this->createConflictRecord($databaseId, $containerId, $recordId);
+        }
+
+        $updateTransactionId = $this->startTransaction();
+        $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $containerId, 'updated'), $this->clientHeaders(), [
+            'data' => ['status' => 'mine'],
+            'transactionId' => $updateTransactionId,
+        ]);
+        $this->assertSame(200, $update['headers']['status-code'], 'Staging the update through the record route should succeed.');
+
+        $deleteTransactionId = $this->startTransaction();
+        $delete = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $containerId, 'deleted'), $this->clientHeaders(), [
+            'transactionId' => $deleteTransactionId,
+        ]);
+        $this->assertSame(204, $delete['headers']['status-code'], 'Staging the delete through the record route should succeed.');
+
+        $transactionIds = [
+            'updated' => $updateTransactionId,
+            'deleted' => $deleteTransactionId,
+        ];
+
+        foreach (\array_keys($transactionIds) as $recordId) {
+            $this->writeOutsideTransaction($databaseId, $containerId, $recordId);
+        }
+
+        foreach ($transactionIds as $recordId => $transactionId) {
+            $this->assertTransactionConflict(
+                $this->commitTransaction($transactionId),
+                "Committing the transaction that staged '{$recordId}' must conflict with the write committed after it staged.",
+            );
+
+            $record = $this->readRecord($databaseId, $containerId, $recordId);
+            $this->assertSame(200, $record['headers']['status-code'], "'{$recordId}' must survive the conflicting commit.");
+            $this->assertSame('theirs', $record['body']['status'], "The conflicting commit must not overwrite the outside write to '{$recordId}'.");
+            $this->assertSame(0, $record['body']['count'], "The conflicting commit must not change the count of '{$recordId}'.");
+        }
+    }
+
+    public function testCommitAppliesAnIncrementOnTopOfAWriteCommittedAfterStaging(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('IncrementAfterStagingDB');
+        $this->createConflictRecord($databaseId, $containerId, 'incremented');
+
+        $transactionId = $this->startTransaction();
+        $increment = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $containerId, 'incremented') . '/count/increment', $this->clientHeaders(), [
+            'transactionId' => $transactionId,
+            'value' => 1,
+        ]);
+        $this->assertSame(200, $increment['headers']['status-code'], 'Staging the increment through the record route should succeed.');
+
+        $this->writeOutsideTransaction($databaseId, $containerId, 'incremented');
+
+        $commit = $this->commitTransaction($transactionId);
+        $this->assertSame(200, $commit['headers']['status-code'], 'An increment is a commutative delta, so a write committed after it staged must not conflict.');
+
+        $record = $this->readRecord($databaseId, $containerId, 'incremented');
+        $this->assertSame(200, $record['headers']['status-code']);
+        $this->assertSame(1, $record['body']['count'], 'The increment must apply on top of the outside write.');
+        $this->assertSame('theirs', $record['body']['status'], 'The increment must keep the outside write.');
+    }
+
+    public function testCommitConflictsWithAnUpsertOfARowDeletedAfterStaging(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('UpsertDeletedConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'upsert',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => ['status' => 'mine'],
+        ]);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $containerId, 'claimed'), $this->keyHeaders());
+        $this->assertSame(204, $delete['headers']['status-code']);
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'An upsert staged against an existing row must conflict once that row is deleted, not recreate it.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(404, $record['headers']['status-code'], 'The row deleted outside the transaction must stay deleted.');
+    }
+
+    public function testCommitDoesNotConflictWithARowItsOwnBulkUpdateChanged(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('OwnBulkUpdateDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+        $this->createConflictRecord($databaseId, $containerId, 'bystander');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpdate',
+            'data' => [
+                'queries' => [Query::equal('status', ['open'])->toString()],
+                'data' => ['status' => 'bulk'],
+            ],
+        ]);
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'update',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => ['status' => 'mine'],
+        ]);
+
+        $commit = $this->commitTransaction($transactionId);
+        $this->assertSame(200, $commit['headers']['status-code'], "A row changed only by the transaction's own bulk update must not conflict.");
+
+        $claimed = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame('mine', $claimed['body']['status'], 'The later staged update must win over the bulk update.');
+
+        $bystander = $this->readRecord($databaseId, $containerId, 'bystander');
+        $this->assertSame('bulk', $bystander['body']['status'], 'The bulk update must apply to every matching row.');
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterARouteStagedAnUpsert(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('RouteUpsertConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $upsert = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $containerId, 'claimed'), $this->clientHeaders(), [
+            'data' => ['status' => 'mine'],
+            'transactionId' => $transactionId,
+        ]);
+        $this->assertSame(201, $upsert['headers']['status-code'], 'Staging the upsert of an existing row through the record route should succeed.');
+
+        $this->writeOutsideTransaction($databaseId, $containerId, 'claimed');
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'An upsert staged against an existing row must conflict with a write committed after it staged.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $record['headers']['status-code']);
+        $this->assertSame('theirs', $record['body']['status'], 'The conflicting commit must not overwrite the outside write.');
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterStagingADelete(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('StagedDeleteConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'delete',
+            $this->getRecordIdParam() => 'claimed',
+            'data' => [],
+        ]);
+
+        $this->writeOutsideTransaction($databaseId, $containerId, 'claimed');
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'A delete staged through the operations endpoint must conflict with a write committed after it staged.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $record['headers']['status-code'], 'The conflicting commit must not delete the row.');
+        $this->assertSame('theirs', $record['body']['status'], 'The row must keep the outside write.');
+    }
+
+    public function testCommitConflictsWithAWriteCommittedAfterABulkUpsertStaged(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertConflictDB');
+
+        foreach (['operation', 'route'] as $recordId) {
+            $this->createConflictRecord($databaseId, $containerId, $recordId);
+        }
+
+        $operationTransactionId = $this->startTransaction();
+        $this->stageOperation($operationTransactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'operation', 'status' => 'mine', 'count' => 0],
+            ],
+        ]);
+
+        $routeTransactionId = $this->startTransaction();
+        $route = $this->client->call(Client::METHOD_PUT, $this->getRecordUrl($databaseId, $containerId, null), $this->keyHeaders(), [
+            $this->getRecordResource() => [
+                ['$id' => 'route', 'status' => 'mine', 'count' => 0],
+            ],
+            'transactionId' => $routeTransactionId,
+        ]);
+        $this->assertSame(200, $route['headers']['status-code'], 'Staging the bulk upsert through the bulk route should succeed.');
+
+        $transactionIds = [
+            'operation' => $operationTransactionId,
+            'route' => $routeTransactionId,
+        ];
+
+        foreach (\array_keys($transactionIds) as $recordId) {
+            $this->writeOutsideTransaction($databaseId, $containerId, $recordId);
+        }
+
+        foreach ($transactionIds as $recordId => $transactionId) {
+            $this->assertTransactionConflict(
+                $this->commitTransaction($transactionId),
+                "The bulk upsert of '{$recordId}' must conflict with the write committed after it staged.",
+            );
+
+            $record = $this->readRecord($databaseId, $containerId, $recordId);
+            $this->assertSame(200, $record['headers']['status-code']);
+            $this->assertSame('theirs', $record['body']['status'], "The conflicting commit must not overwrite the outside write to '{$recordId}'.");
+        }
+    }
+
+    public function testCommitConflictsWithABulkUpsertOfARowDeletedAfterStaging(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertDeletedConflictDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'claimed', 'status' => 'mine', 'count' => 0],
+            ],
+        ]);
+
+        $delete = $this->client->call(Client::METHOD_DELETE, $this->getRecordUrl($databaseId, $containerId, 'claimed'), $this->keyHeaders());
+        $this->assertSame(204, $delete['headers']['status-code']);
+
+        $this->assertTransactionConflict(
+            $this->commitTransaction($transactionId),
+            'A bulk upsert staged against an existing row must conflict once that row is deleted, not recreate it.',
+        );
+
+        $record = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(404, $record['headers']['status-code'], 'The row deleted outside the transaction must stay deleted.');
+    }
+
+    public function testCommitAppliesABulkUpsertOfANewRowAndAnUnchangedRow(): void
+    {
+        [$databaseId, $containerId] = $this->createConflictContainer('BulkUpsertUnchangedDB');
+        $this->createConflictRecord($databaseId, $containerId, 'claimed');
+
+        $transactionId = $this->startTransaction();
+        $this->stageOperation($transactionId, [
+            'databaseId' => $databaseId,
+            $this->getContainerIdParam() => $containerId,
+            'action' => 'bulkUpsert',
+            'data' => [
+                ['$id' => 'claimed', 'status' => 'mine', 'count' => 0],
+                ['$id' => 'created', 'status' => 'new', 'count' => 0],
+            ],
+        ]);
+
+        $commit = $this->commitTransaction($transactionId);
+        $this->assertSame(200, $commit['headers']['status-code'], 'A bulk upsert of an unchanged row and a row absent at staging must commit.');
+
+        $claimed = $this->readRecord($databaseId, $containerId, 'claimed');
+        $this->assertSame(200, $claimed['headers']['status-code']);
+        $this->assertSame('mine', $claimed['body']['status'], 'The bulk upsert must update the unchanged row.');
+
+        $created = $this->readRecord($databaseId, $containerId, 'created');
+        $this->assertSame(200, $created['headers']['status-code'], 'The bulk upsert must create the row absent at staging.');
+        $this->assertSame('new', $created['body']['status']);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function keyHeaders(): array
+    {
+        return [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function clientHeaders(): array
+    {
+        return \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders());
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function createConflictContainer(string $name): array
+    {
+        $database = $this->client->call(Client::METHOD_POST, $this->getDatabaseUrl(), $this->keyHeaders(), [
+            'databaseId' => Id::unique(),
+            'name' => $name,
+        ]);
+        $this->assertSame(201, $database['headers']['status-code']);
+        $databaseId = $database['body']['$id'];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $this->keyHeaders(), [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Claims',
+            'permissions' => [
+                Permission::read(Role::any()),
+                Permission::create(Role::any()),
+                Permission::update(Role::any()),
+                Permission::delete(Role::any()),
+            ],
+        ]);
+        $this->assertSame(201, $container['headers']['status-code']);
+        $containerId = $container['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $status = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, 'string', null), $this->keyHeaders(), [
+                'key' => 'status',
+                'size' => 64,
+                'required' => false,
+            ]);
+            $this->assertSame(202, $status['headers']['status-code']);
+
+            $count = $this->client->call(Client::METHOD_POST, $this->getSchemaUrl($databaseId, $containerId, 'integer', null), $this->keyHeaders(), [
+                'key' => 'count',
+                'required' => false,
+                'default' => 0,
+            ]);
+            $this->assertSame(202, $count['headers']['status-code']);
+
+            $this->waitForAllAttributes($databaseId, $containerId);
+        }
+
+        return [$databaseId, $containerId];
+    }
+
+    private function createConflictRecord(string $databaseId, string $containerId, string $recordId): void
+    {
+        $record = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId, null), $this->keyHeaders(), [
+            $this->getRecordIdParam() => $recordId,
+            'data' => ['status' => 'open', 'count' => 0],
+        ]);
+        $this->assertSame(201, $record['headers']['status-code']);
+    }
+
+    private function startTransaction(): string
+    {
+        $transaction = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl(), $this->clientHeaders());
+        $this->assertSame(201, $transaction['headers']['status-code']);
+
+        return $transaction['body']['$id'];
+    }
+
+    /**
+     * @param array<string, mixed> $operation
+     */
+    private function stageOperation(string $transactionId, array $operation): void
+    {
+        $staged = $this->client->call(Client::METHOD_POST, $this->getTransactionUrl($transactionId) . '/operations', $this->keyHeaders(), [
+            'operations' => [$operation],
+        ]);
+        $this->assertSame(201, $staged['headers']['status-code'], "Staging the {$operation['action']} operation should succeed.");
+    }
+
+    private function writeOutsideTransaction(string $databaseId, string $containerId, string $recordId): void
+    {
+        $updatedAt = '2020-01-01T00:00:00.000+00:00';
+
+        $write = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $containerId, $recordId), $this->keyHeaders(), [
+            'data' => [
+                'status' => 'theirs',
+                '$updatedAt' => $updatedAt,
+            ],
+        ]);
+        $this->assertSame(200, $write['headers']['status-code']);
+        $this->assertSame($updatedAt, $write['body']['$updatedAt'], 'The outside write must store a $updatedAt older than the staging time, so only a version check at commit can catch it.');
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function commitTransaction(string $transactionId): array
+    {
+        return $this->client->call(Client::METHOD_PATCH, $this->getTransactionUrl($transactionId), $this->keyHeaders(), [
+            'commit' => true,
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function readRecord(string $databaseId, string $containerId, string $recordId): array
+    {
+        return $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId, $recordId), $this->clientHeaders());
+    }
+
+    /**
+     * @param array<string, mixed> $response
+     */
+    private function assertTransactionConflict(array $response, string $message): void
+    {
+        $this->assertSame(409, $response['headers']['status-code'], $message);
+        $this->assertSame(Exception::TRANSACTION_CONFLICT, $response['body']['type'], $message);
     }
 
     /**
