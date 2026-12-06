@@ -330,6 +330,7 @@ impl DryRun {
             _ => return Err("The replay's state is not an object".to_owned()),
         };
         let buffer = Buffer::new();
+        let mut started: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
         for (collection, documents) in &state {
             let documents =
                 documents.as_object().ok_or_else(|| format!("The replay's state: {collection} is not an object"))?;
@@ -350,6 +351,7 @@ impl DryRun {
                     return Err(format!("The replay's state: {collection}/{id} holds another document's $id"));
                 }
                 buffer.seed(collection, id, document);
+                started.entry(collection.clone()).or_default().insert(id.clone());
             }
         }
         let ids = match wrapped.remove("ids") {
@@ -372,7 +374,14 @@ impl DryRun {
             }
             _ => return Err("The replay's body is not a string, or comes with a bodyBase64".to_owned()),
         };
-        let run = DryRun { mode: Mode::Replay, buffer, ids, wants_effects, ..DryRun::default() };
+        let run = DryRun {
+            mode: Mode::Replay,
+            buffer,
+            ids,
+            wants_effects,
+            cache: Scratch::starting_from(started),
+            ..DryRun::default()
+        };
         Ok((Arc::new(run), content_type, body))
     }
 
@@ -474,6 +483,8 @@ pub struct Scratch {
     versions: AtomicU64,
     /// The keys saved, purged or swapped in this dry run; `None` once it flushed them all.
     changed: Mutex<Option<std::collections::HashSet<String>>>,
+    /// A replay's state: the documents, by collection, it reads as they were before PHP's write.
+    started: HashMap<String, std::collections::HashSet<String>>,
 }
 
 impl Default for Scratch {
@@ -484,6 +495,7 @@ impl Default for Scratch {
             keys: Mutex::default(),
             versions: AtomicU64::new(0),
             changed: Mutex::new(Some(std::collections::HashSet::new())),
+            started: HashMap::new(),
         }
     }
 }
@@ -509,10 +521,24 @@ impl Scratch {
         f(&mut locked(&self.keys))
     }
 
-    /// Whether this dry run saved, purged or swapped `key` (or flushed every key): then what the
+    /// The cache of a replay that starts from `started`, by collection the ids of its state.
+    fn starting_from(started: HashMap<String, std::collections::HashSet<String>>) -> Self {
+        Self { started, ..Self::default() }
+    }
+
+    /// Whether this dry run saved, purged or swapped `key` (or flushed every key), or `key` is
+    /// a replay's state's (a document of it, or its collection's query cache): then what the
     /// live cache holds for it is not what the dry run would read.
     pub fn changed(&self, key: &str) -> bool {
-        locked(&self.changed).as_ref().is_none_or(|changed| changed.contains(key))
+        locked(&self.changed).as_ref().is_none_or(|changed| changed.contains(key)) || self.started(key)
+    }
+
+    /// Whether `key` is the cache of a document of the replay's state, or of its collection's
+    /// queries: `…:collection:<collection>:<id>` or `…:collection:<collection>:query`.
+    fn started(&self, key: &str) -> bool {
+        let Some((_, entry)) = key.rsplit_once(":collection:") else { return false };
+        let Some((collection, id)) = entry.split_once(':') else { return false };
+        self.started.get(collection).is_some_and(|ids| id == "query" || ids.contains(id))
     }
 
     fn change(&self, key: &str) {
@@ -1118,6 +1144,26 @@ mod tests {
             DryRun::current(false).scope(async { utopia_cache::Adapter::name(&cache, Some("k")).to_owned() }).await;
         assert_eq!(inside, "dry-run");
         assert_ne!(inside, name);
+    }
+
+    #[utopia_async::test]
+    async fn a_replay_reads_its_state_and_never_the_cache_of_it() {
+        use utopia_cache::Adapter;
+        let cache = ReadOnlyCache::new(Arc::new(Live), Arc::new(Shadow::default()));
+        let wrapped = serde_json::json!({ "state": { "users": { "u1": { "$id": "u1" }, "u2": null } } });
+        let (run, _, _) = DryRun::replay(wrapped.to_string().as_bytes(), true).unwrap();
+        let key = |entry: &str| format!("default-cache-db:appwrite:_1::collection:{entry}");
+
+        run.scope(async {
+            for entry in ["users:u1", "users:u2", "users:query"] {
+                assert_eq!(cache.load(&key(entry), 60, "h").await.unwrap(), None, "{entry} was read from the cache");
+                assert!(cache.load_versioned(&key(entry)).await.unwrap().value.is_none(), "{entry}");
+            }
+            for entry in ["users:u3", "targets:u1", "users"] {
+                assert_eq!(cache.load(&key(entry), 60, "h").await.unwrap(), Some(CacheValue::from("live")), "{entry}");
+            }
+        })
+        .await;
     }
 
     #[utopia_async::test]
