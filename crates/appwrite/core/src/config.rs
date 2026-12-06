@@ -65,12 +65,11 @@ impl RedisDsn {
         format!("redis://{auth}{}:{}/", self.host, self.port)
     }
 
-    /// The first `name=dsn` entry of a connection list such as
-    /// `_APP_CONNECTIONS_CACHE`, as Cloud's `app/init/registers.php` reads
-    /// one (`explode(',', ...)[0]`). An empty user or password is none.
-    fn from_connections(source: &str, list: &str) -> Self {
-        let entry = list.split(',').next().unwrap_or("");
-        let dsn = entry.split_once('=').map_or("", |(_, dsn)| dsn.trim());
+    /// The `entry` of a `name=dsn` connection list such as
+    /// `_APP_CONNECTIONS_CACHE`, the one Cloud's `app/init/registers.php`
+    /// connects to. An empty user or password is none.
+    fn from_connections(source: &str, list: &str, entry: Entry) -> Self {
+        let dsn = entry.dsn(list);
         let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
         match utopia_dsn::Dsn::parse(dsn) {
             Ok(parsed) => RedisDsn {
@@ -105,6 +104,34 @@ impl RedisDsn {
     }
 }
 
+/// The entry of a `name=dsn[,name=dsn]` connection list that Cloud's
+/// `app/init/registers.php` connects to.
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    /// `explode(',', ...)[0]`: the cache, the abuse limits.
+    First,
+    /// A `multiple => false` connection: every entry registers a pool under
+    /// the connection's own name, so the last one with a DSN replaces the
+    /// others (the lock, pubsub and console connections).
+    Last,
+    /// The entry of this name (`publisher_queue`), else the first.
+    Named(&'static str),
+}
+
+impl Entry {
+    /// The DSN of this entry of `list`, trimmed; empty when there is none.
+    fn dsn(self, list: &str) -> &str {
+        let entries = || list.split(',').map(|entry| entry.split_once('=').unwrap_or((entry, "")));
+        let first = || entries().next().map_or("", |(_, dsn)| dsn);
+        let dsn = match self {
+            Entry::First => first(),
+            Entry::Last => entries().rfind(|(_, dsn)| !dsn.is_empty()).map_or("", |(_, dsn)| dsn),
+            Entry::Named(name) => entries().find(|(n, _)| n.trim() == name).map_or_else(first, |(_, dsn)| dsn),
+        };
+        dsn.trim()
+    }
+}
+
 /// The Redis servers of each concern. Each is `_APP_REDIS_*` unless Cloud's
 /// connection variable for it is set (`app/init/registers.php` in Cloud).
 #[derive(Debug, Clone)]
@@ -129,18 +156,18 @@ impl RedisServers {
     /// Each concern's server: `var(name)` for each connection variable,
     /// `fallback` (`_APP_REDIS_*`) for those unset.
     fn new(fallback: RedisDsn, var: impl Fn(&str) -> Option<String>) -> Self {
-        let server = |names: &[&str]| {
+        let server = |names: &[&str], entry: Entry| {
             names
                 .iter()
-                .find_map(|name| var(name).map(|list| RedisDsn::from_connections(name, &list)))
+                .find_map(|name| var(name).map(|list| RedisDsn::from_connections(name, &list, entry)))
                 .unwrap_or_else(|| fallback.clone())
         };
         RedisServers {
-            cache: server(&["_APP_CONNECTIONS_CACHE"]),
-            abuse: server(&["_APP_CONNECTIONS_TIMELIMIT", "_APP_CONNECTIONS_CACHE"]),
-            locks: server(&["_APP_CONNECTIONS_LOCKS"]),
-            pubsub: server(&["_APP_CONNECTIONS_PUBSUB"]),
-            queue: server(&["_APP_CONNECTIONS_QUEUE"]),
+            cache: server(&["_APP_CONNECTIONS_CACHE"], Entry::First),
+            abuse: server(&["_APP_CONNECTIONS_TIMELIMIT", "_APP_CONNECTIONS_CACHE"], Entry::First),
+            locks: server(&["_APP_CONNECTIONS_LOCKS"], Entry::Last),
+            pubsub: server(&["_APP_CONNECTIONS_PUBSUB"], Entry::Last),
+            queue: server(&["_APP_CONNECTIONS_QUEUE"], Entry::Named("queue")),
         }
     }
 }
@@ -346,10 +373,11 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     databases
 }
 
-/// The console database: the first entry of `console` (Cloud's
-/// `_APP_CONNECTIONS_DB_CONSOLE`) when it has one, else `main`.
+/// The console database: the last entry of `console` (Cloud's
+/// `_APP_CONNECTIONS_DB_CONSOLE`, an [`Entry::Last`] connection) when it has
+/// one, else `main`.
 fn console_database(main: DatabaseDsn, console: Option<&str>) -> DatabaseDsn {
-    console.and_then(|c| named_databases(c).into_iter().next()).unwrap_or(main)
+    console.and_then(|c| named_databases(c).pop()).unwrap_or(main)
 }
 
 fn list(value: Option<String>) -> Vec<String> {
@@ -747,5 +775,37 @@ mod tests {
         let all = databases(console, Some("selfhosted_fra1_1=mysql://u:p@mysql-console:3306/appwrite"));
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_fra1_v14x_01", "selfhosted_fra1_1"]);
+    }
+
+    /// Every entry registers PHP's `console` pool under the same name, so the
+    /// last one with a DSN is the one it connects to.
+    #[test]
+    fn the_console_database_is_the_last_entry_of_its_connection() {
+        let console = console_database(
+            main_dsn(),
+            Some(
+                "db_sgp1_01=mysql://u:p@replica-sgp1:3306/appwrite,db_fra1_01=mysql://u:p@primary-fra1:3307/appwrite,empty=",
+            ),
+        );
+        assert_eq!((console.name.as_str(), console.host.as_str(), console.port), ("db_fra1_01", "primary-fra1", 3307));
+    }
+
+    #[test]
+    fn each_concern_picks_the_entry_php_connects_to() {
+        let picked = servers(&[
+            ("_APP_CONNECTIONS_CACHE", "a=redis://cache-1,b=redis://cache-2"),
+            ("_APP_CONNECTIONS_TIMELIMIT", "a=redis://limit-1,b=redis://limit-2"),
+            ("_APP_CONNECTIONS_LOCKS", "a=redis://locks-1,b=redis://locks-2,c="),
+            ("_APP_CONNECTIONS_PUBSUB", "a=redis://pubsub-1,b=redis://pubsub-2"),
+            ("_APP_CONNECTIONS_QUEUE", "redis-queue=redis://queue-1, queue=redis://queue-2,other=redis://queue-3"),
+        ]);
+        assert_eq!(picked.cache.host, "cache-1");
+        assert_eq!(picked.abuse.host, "limit-1");
+        assert_eq!(picked.locks.host, "locks-2");
+        assert_eq!(picked.pubsub.host, "pubsub-2");
+        assert_eq!(picked.queue.host, "queue-2");
+
+        let unnamed = servers(&[("_APP_CONNECTIONS_QUEUE", "a=redis://queue-1,b=redis://queue-2")]);
+        assert_eq!(unnamed.queue.host, "queue-1", "without a `queue` entry, the first");
     }
 }
