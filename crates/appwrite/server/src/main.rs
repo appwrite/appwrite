@@ -123,6 +123,7 @@ fn serve() {
             }
         };
         let telemetry = state.telemetry.clone();
+        let shadow = state.shadow.is_some();
         let platform = MODULES.iter().fold(Platform::new(state), |platform, (module, _)| platform.module(*module));
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
@@ -137,7 +138,10 @@ fn serve() {
             // (a busy machine, preview renders, chunked uploads) holds that many
             // requests. The benchmark client opens up to 1,040 of them at 500
             // req/s, and each rejection was a 503. 4,096 still bounds a flood.
-            max_concurrency: appwrite_core::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
+            max_concurrency: max_concurrency(
+                appwrite_core::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
+                shadow,
+            ),
             max_body_memory: body_memory.max(max_body as i64) as usize,
             ..ServerOptions::default()
         };
@@ -151,6 +155,16 @@ fn serve() {
         }
         tracing::info!("shutdown complete");
     });
+}
+
+/// Requests a shadow process holds before it answers 503. A request keeps running after the API
+/// stops waiting for its copy, so without a cap a burst piles up until the pod runs out of memory.
+const SHADOW_MAX_CONCURRENCY: usize = 256;
+
+/// The server's cap on requests in flight: `configured`, and at most [`SHADOW_MAX_CONCURRENCY`]
+/// in shadow mode.
+fn max_concurrency(configured: usize, shadow: bool) -> usize {
+    if shadow { configured.min(SHADOW_MAX_CONCURRENCY) } else { configured }
 }
 
 async fn shutdown_signal() {
@@ -168,7 +182,7 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use super::{MODULES, Routing};
+    use super::{MODULES, Routing, SHADOW_MAX_CONCURRENCY, max_concurrency};
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -302,6 +316,13 @@ mod tests {
 
     /// The compose file's rule is the one `appwrite-rust traefik` prints, so adding a route to a
     /// live module routes it.
+    #[test]
+    fn a_shadow_process_holds_at_most_the_shadow_cap() {
+        assert_eq!(max_concurrency(4_096, true), SHADOW_MAX_CONCURRENCY);
+        assert_eq!(max_concurrency(64, true), 64);
+        assert_eq!(max_concurrency(4_096, false), 4_096);
+    }
+
     #[test]
     fn the_traefik_rule_is_generated_from_the_live_modules() {
         let compose = std::fs::read_to_string(root().join("docker-compose.override.yml")).unwrap();
