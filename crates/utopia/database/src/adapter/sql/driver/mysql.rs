@@ -19,6 +19,10 @@ const SERVER_STATUS_IN_TRANS: u16 = 0x0001;
 /// `SERVER_STATUS_NO_BACKSLASH_ESCAPES`.
 const SERVER_STATUS_NO_BACKSLASH_ESCAPES: u16 = 0x0200;
 
+/// The size of a row from which a connection is renewed
+/// (`Connection::plan_renewal`).
+const LARGE_ROW: usize = 128 * 1024;
+
 /// One connection.
 pub(crate) struct Conn {
     conn: Option<Connection>,
@@ -26,6 +30,8 @@ pub(crate) struct Conn {
     status: u16,
     /// The id the last statement's insert generated.
     last_insert_id: u64,
+    /// The size of the largest row read, in bytes of its values.
+    largest_row: usize,
 }
 
 impl Conn {
@@ -49,7 +55,7 @@ impl Conn {
         };
         // The status the handshake reported: `NO_BACKSLASH_ESCAPES` before any statement runs.
         let status = conn.last_ok_packet().map_or(0, |ok| ok.status_flags().bits());
-        Ok(Conn { conn: Some(conn), status, last_insert_id: 0 })
+        Ok(Conn { conn: Some(conn), status, last_insert_id: 0, largest_row: 0 })
     }
 
     /// Whether the server reported an open transaction with its last result.
@@ -68,11 +74,16 @@ impl Conn {
         self.last_insert_id
     }
 
+    /// Whether a row of [`LARGE_ROW`] bytes or more was read.
+    pub(crate) fn read_large_row(&self) -> bool {
+        self.largest_row >= LARGE_ROW
+    }
+
     /// One statement, its values written in, as text.
     pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
         let Some(conn) = self.conn.as_mut() else { return Err(gone()) };
         let outcome = match conn.query_iter(sql).await {
-            Ok(result) => read(result).await,
+            Ok(result) => read(result, &mut self.largest_row).await,
             Err(e) => Err(error_of(e)),
         };
         self.settle();
@@ -119,8 +130,9 @@ fn tls(_opts: OptsBuilder) -> Result<OptsBuilder> {
 }
 
 /// Reads every result of a statement: the first one's rows; the failure of
-/// any query fails it.
-async fn read(mut result: QueryResult<'_, '_, TextProtocol>) -> Result<Rows> {
+/// any query fails it. Raises `largest_row` to the size of the largest row
+/// of the first result.
+async fn read(mut result: QueryResult<'_, '_, TextProtocol>, largest_row: &mut usize) -> Result<Rows> {
     let mut first: Option<Rows> = None;
     loop {
         let affected = result.affected_rows();
@@ -131,7 +143,9 @@ async fn read(mut result: QueryResult<'_, '_, TextProtocol>) -> Result<Rows> {
             match result.next().await {
                 Ok(Some(row)) => {
                     if first.is_none() {
-                        rows.push(row.unwrap_raw().into_iter().map(fetch).collect());
+                        let values = row.unwrap_raw();
+                        *largest_row = (*largest_row).max(values.iter().map(size).sum());
+                        rows.push(values.into_iter().map(fetch).collect());
                     }
                 }
                 Ok(None) => break,
@@ -183,6 +197,14 @@ fn connection_error(e: &mysql_async::Error) -> Error {
             connect_error("HY000", 2002, "Connection refused")
         }
         other => connect_error("HY000", 2002, &other.to_string()),
+    }
+}
+
+/// The bytes a fetched value took.
+fn size(value: &Option<mysql_async::Value>) -> usize {
+    match value {
+        Some(mysql_async::Value::Bytes(b)) => b.len(),
+        _ => 0,
     }
 }
 
