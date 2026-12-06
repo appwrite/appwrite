@@ -171,6 +171,24 @@ impl std::fmt::Debug for Database {
     }
 }
 
+/// A handle on a [`Database`] that does not keep it open: what a hook registered on a database
+/// holds of it, since the database holds the hook.
+#[derive(Clone)]
+pub struct WeakDatabase(std::sync::Weak<Inner>);
+
+impl WeakDatabase {
+    /// The database, while any [`Database`] clone of it is still held.
+    pub fn upgrade(&self) -> Option<Database> {
+        self.0.upgrade().map(|inner| Database { inner })
+    }
+}
+
+impl std::fmt::Debug for WeakDatabase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WeakDatabase").finish_non_exhaustive()
+    }
+}
+
 /// What every clone of a [`Database`] shares.
 pub(crate) struct Inner {
     /// `$adapter`.
@@ -303,6 +321,11 @@ pub(crate) struct Settings {
 }
 
 impl Database {
+    /// A handle on this database that does not keep it open ([`WeakDatabase`]).
+    pub fn downgrade(&self) -> WeakDatabase {
+        WeakDatabase(Arc::downgrade(&self.inner))
+    }
+
     /// A database over `adapter`, caching in `cache`.
     ///
     /// Gives the database and the adapter a fresh [`Authorization`], maps the
