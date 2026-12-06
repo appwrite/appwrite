@@ -156,8 +156,15 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         action(&mut context).await
     })
     .catch_unwind()
-    .await
-    .unwrap_or_else(|panic| Err(panicked(panic.as_ref())));
+    .await;
+    let result = match result {
+        Ok(result) => result,
+        Err(panic) => {
+            // A response a hook staged before the panic is not sent: the error hook answers.
+            context.sent = None;
+            Err(panicked(panic.as_ref()))
+        }
+    };
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut context).await;
