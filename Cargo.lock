@@ -167,6 +167,7 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "libc",
+ "lru 0.19.2",
  "md-5 0.10.6",
  "pprof",
  "rustls",
