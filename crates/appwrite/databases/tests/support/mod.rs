@@ -425,6 +425,19 @@ pub async fn platform_with(
     edition: &str,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_configured(pools, cache, redis_port, shadow, edition, hooks, |_| {}).await
+}
+
+/// [`platform_with`], its configuration changed by `configure`.
+pub async fn platform_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -433,6 +446,7 @@ pub async fn platform_with(
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     config.usage_stats = true;
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
