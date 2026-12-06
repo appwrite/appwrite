@@ -239,7 +239,7 @@ struct Queued(appwrite_core::queue::Publisher);
 impl utopia_database::hook::Lifecycle for Queued {
     async fn handle(&self, event: &utopia_database::event::Domain) -> utopia_database::Result<()> {
         if let utopia_database::event::Domain::DocumentPurged { collection, id } = event {
-            self.0.publish("v1-purges", &json!({ "collection": collection, "id": id })).await.ok();
+            self.0.publish("v1-purges", &json!({ "collection": collection, "id": id })).await.unwrap();
         }
         Ok(())
     }
