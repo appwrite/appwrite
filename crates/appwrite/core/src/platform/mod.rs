@@ -106,6 +106,7 @@ pub enum Group {
     Health,
     Presences,
     Projects,
+    Storage,
     Teams,
     Users,
 }
@@ -400,6 +401,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// `MODEL_CLOUD_SESSION`, a session's geo detail, on the console and on projects with the
     /// premium geo add-on; it resolves which in [`Hooks::project`]. None by default.
     fn session_attributes(&self, _context: &Context) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The attributes an edition's `team` model adds after CE's, each rendered as the team
+    /// document holds it or as its default. Cloud's `Team` model adds `ssoRequired`
+    /// (default `false`). None by default.
+    fn team_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
     }
 

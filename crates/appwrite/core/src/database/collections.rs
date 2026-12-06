@@ -58,6 +58,7 @@ pub const BUCKETS: Schema = Schema {
         ("encryption", BOOLEAN, false),
         ("antivirus", BOOLEAN, false),
         ("transformations", BOOLEAN, false),
+        ("stripMetadata", BOOLEAN, false),
     ],
 };
 

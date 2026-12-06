@@ -35,11 +35,12 @@ fn main() {
 /// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 5] = [
+    let modules: [&dyn Module; 6] = [
         &appwrite_users::Users,
         &appwrite_account::Account,
         &appwrite_teams::Teams,
         &appwrite_databases::Databases,
+        &appwrite_storage::Storage,
         &appwrite_health::Health,
     ];
     modules
@@ -89,6 +90,7 @@ fn serve() {
             .module(&appwrite_account::Account)
             .module(&appwrite_teams::Teams)
             .module(&appwrite_databases::Databases)
+            .module(&appwrite_storage::Storage)
             .module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
@@ -266,8 +268,8 @@ mod tests {
         routes
     }
 
-    /// Traefik sends this binary every request its rule matches, so the Users, Account and
-    /// Teams modules must serve exactly the PHP routes under it: one PHP adds there is otherwise a
+    /// Traefik sends this binary every request its rule matches, so the Users, Account, Teams
+    /// and Storage modules must serve exactly the PHP routes under it: one PHP adds there is otherwise a
     /// 404, and one Rust serves outside it is never reached.
     #[test]
     fn traefik_sends_rust_exactly_the_routes_its_modules_serve() {
@@ -275,7 +277,8 @@ mod tests {
         assert!(!rule.paths.is_empty() || !rule.prefixes.is_empty(), "the rule matches no path");
         let php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
-        let modules: [&dyn Module; 3] = [&appwrite_users::Users, &appwrite_account::Account, &appwrite_teams::Teams];
+        let modules: [&dyn Module; 4] =
+            [&appwrite_users::Users, &appwrite_account::Account, &appwrite_teams::Teams, &appwrite_storage::Storage];
         let rust: BTreeSet<(String, String)> = modules
             .iter()
             .flat_map(|module| module.routes())
@@ -360,6 +363,37 @@ mod tests {
         }
     }
 
+    /// The Storage writes and the file contents (download, view, preview, push) stay on PHP,
+    /// and so does the S3 API.
+    #[test]
+    fn traefik_keeps_the_storage_writes_and_contents_on_php() {
+        let rule = traefik_rule();
+        for (method, path) in [
+            ("POST", "/v1/storage/buckets"),
+            ("PUT", "/v1/storage/buckets/:bucketId"),
+            ("DELETE", "/v1/storage/buckets/:bucketId"),
+            ("POST", "/v1/storage/buckets/:bucketId/files"),
+            ("PUT", "/v1/storage/buckets/:bucketId/files/:fileId"),
+            ("DELETE", "/v1/storage/buckets/:bucketId/files/:fileId"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/download"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/view"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/preview"),
+            ("GET", "/v1/storage/buckets/:bucketId/files/:fileId/push"),
+            ("GET", "/v1/s3"),
+            ("GET", "/v1/s3/*"),
+        ] {
+            assert!(!rule.routes(method, path), "{method} {path} would reach Rust");
+        }
+        for path in [
+            "/v1/storage/buckets",
+            "/v1/storage/buckets/:bucketId",
+            "/v1/storage/buckets/:bucketId/files",
+            "/v1/storage/buckets/:bucketId/files/:fileId",
+        ] {
+            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_a_route_s_aliases() {
         let routes = super::routes();
@@ -376,6 +410,7 @@ mod tests {
             "/v1/teams",
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
             "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
+            "/v1/storage/buckets/:bucketId/files/:fileId",
         ] {
             assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }

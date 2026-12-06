@@ -4,8 +4,16 @@
 
 mod support;
 
+use std::sync::Arc;
+
+use appwrite_core::platform::{Context, DefaultHooks, Hooks};
+use appwrite_core::response::ModelAttribute;
 use serde_json::json;
-use support::{ADA, DEE, bearer, get, key, query, remove_databases, serving};
+use support::{
+    ADA, Commands, DEE, bearer, fake_redis, get, key, platform_with, pools, query, remove_databases, seed, serving,
+};
+use utopia_cache::Memory;
+use utopia_database::{Attribute, Value};
 
 /// `Teams/XList.php:38`, `Teams/Get.php:31`, `Preferences/Get.php:33`: each
 /// route needs `teams.read`, which a guest does not hold.
@@ -166,4 +174,56 @@ async fn a_team_and_its_prefs() {
         assert!(answer.body["message"].as_str().unwrap().starts_with("Invalid `teamId` param: "), "{}", answer.body);
     }
     remove_databases("get");
+}
+
+/// Cloud's `Team` model (`ssoRequired`, default `false`), as an edition adds it.
+struct SingleSignOn;
+
+static SSO_REQUIRED: [ModelAttribute; 1] = [ModelAttribute { key: "ssoRequired", default: Json::Bool(false) }];
+
+impl Hooks for SingleSignOn {
+    fn team_attributes(&self, _context: &Context) -> &'static [ModelAttribute] {
+        &SSO_REQUIRED
+    }
+}
+
+/// `Response::output()`: an attribute an edition's `team` model adds follows CE's, as the team
+/// holds it, or its default when the team holds none. CE's model adds none.
+#[utopia_async::test]
+async fn an_edition_s_team_attributes_follow_ce_s() {
+    let pools = pools("edition-attributes").await;
+    let (_, db) = seed(&pools, "{}").await;
+    db.create_attribute("teams", Attribute::boolean("ssoRequired")).await.unwrap();
+    let mut crew = db.get_document("teams", "team1", Vec::new(), false).await.unwrap();
+    crew.put("ssoRequired", Value::Bool(true));
+    db.update_document("teams", "team1", crew).await.unwrap();
+
+    let platform =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, Arc::new(SingleSignOn))
+            .await;
+    let read = key(&["teams.read"]);
+    let with_key = [("x-appwrite-key", read.as_str())];
+
+    let one = get(&platform, "/v1/teams/team1", &with_key).await;
+    assert_eq!(one.status, 200, "{}", one.body);
+    let keys: Vec<&str> = one.body.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs", "ssoRequired"]);
+    assert_eq!(one.body["ssoRequired"], json!(true));
+    // `team2` holds no `ssoRequired`: the model's default.
+    let other = get(&platform, "/v1/teams/team2", &with_key).await;
+    assert_eq!(other.body["ssoRequired"], json!(false));
+
+    let all = get(&platform, "/v1/teams", &with_key).await;
+    assert_eq!(all.status, 200, "{}", all.body);
+    let listed: Vec<(&Json, &Json)> =
+        all.body["teams"].as_array().unwrap().iter().map(|team| (&team["$id"], &team["ssoRequired"])).collect();
+    assert_eq!(listed, [(&json!("team1"), &json!(true)), (&json!("team2"), &json!(false))]);
+
+    let ce =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, Arc::new(DefaultHooks))
+            .await;
+    let one = get(&ce, "/v1/teams/team1", &with_key).await;
+    assert_eq!(one.status, 200, "{}", one.body);
+    assert!(one.body.get("ssoRequired").is_none(), "{}", one.body);
+    remove_databases("edition-attributes");
 }
