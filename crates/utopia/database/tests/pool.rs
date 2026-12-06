@@ -33,7 +33,9 @@ use std::time::Duration;
 
 use probe::Probe;
 use utopia_database::adapter::pool::{Pool, Pooled, ReadWritePool};
-use utopia_database::adapter::{Adapter, Connection, Feature, Find, Schemaless, Timeouts, with_transaction};
+use utopia_database::adapter::{
+    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spatial, Timeouts, with_transaction,
+};
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
 use utopia_database::collection::Collection;
@@ -45,6 +47,7 @@ use utopia_database::state::inherit;
 use utopia_database::value::{Array, ArrayKey, Str, Value};
 use utopia_database::{Document, Kind, Result};
 use utopia_pools::Connection as Lent;
+use utopia_query::schema::ColumnType;
 
 /// A stack of idle connections that a test can take down: while down it
 /// hands out none and every new connection fails (`backing unreachable`).
@@ -765,6 +768,47 @@ async fn test_a_capability_question_on_a_cold_pool_checks_out_once() {
     assert!(!pool.supports(Capability::AlterLock));
     assert_eq!(pool.capabilities(), utopia_database::adapter::memory::Memory::new().capabilities());
     assert_eq!(checkouts(&probe), 1);
+}
+
+/// MariaDB's `ST_AsBinary` of `POINT(x y)` with its SRID prefix.
+fn mariadb_point(x: f64, y: f64) -> Vec<u8> {
+    let mut wkb = 4326u32.to_le_bytes().to_vec();
+    wkb.push(1);
+    wkb.extend(1u32.to_le_bytes());
+    wkb.extend(x.to_le_bytes());
+    wkb.extend(y.to_le_bytes());
+    wkb
+}
+
+/// A page of 1,000 rows with a point column: each value is decoded after the read.
+fn decode_points(pool: &Pool<Backing>) -> Vec<Value> {
+    (0..1000).map(|i| Spatial::decode(pool, &mariadb_point(f64::from(i), -1.5), ColumnType::Point).unwrap()).collect()
+}
+
+#[utopia_async::test]
+async fn test_spatial_values_are_decoded_with_one_checkout_per_pool_not_one_per_value() {
+    let probe = Arc::new(Probe::new("mariadb").spatial(Some(Geometry::MariaDb)));
+    let cached = pool(&probe);
+    let decoded = decode_points(&cached);
+    assert_eq!(checkouts(&probe), 1);
+    assert!(probe.calls().iter().all(|call| *call != "decode"), "{:?}", probe.calls());
+
+    // The values a connection decodes, one checkout each, as before.
+    let connection = Arc::new(Probe::new("mariadb").spatial(None));
+    let per_value = pool(&connection);
+    assert_eq!(decode_points(&per_value), decoded);
+    assert_eq!(checkouts(&connection), 1000 + 1);
+    assert_eq!(decoded[7], Value::Array([Value::Float(7.0), Value::Float(-1.5)].into_iter().collect()));
+}
+
+#[utopia_async::test]
+async fn test_a_warmed_pool_decodes_spatial_values_with_no_checkout() {
+    let probe = Arc::new(Probe::new("mariadb").spatial(Some(Geometry::MariaDb)));
+    let warmed = pool(&probe);
+    warmed.warm().await.unwrap();
+    let before = checkouts(&probe);
+    decode_points(&warmed);
+    assert_eq!(checkouts(&probe), before);
 }
 
 #[utopia_async::test]

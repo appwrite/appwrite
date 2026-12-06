@@ -54,8 +54,8 @@ use utopia_pools::{Connection as Lent, Resource, Stack};
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{
-    Adapter, Casting, Connection, Feature, Features, Find, Limits, QueryBuilder, RawQuery, Relationships, Schemaless,
-    Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
+    Adapter, Casting, Connection, Feature, Features, Find, Geometry, Limits, QueryBuilder, RawQuery, Relationships,
+    Schemaless, Spatial, SqlSchema, State, TimeoutState, Timeouts, TransactionBody, Upserts,
 };
 use crate::attribute::Attribute;
 use crate::capability::{Capabilities, Capability};
@@ -162,6 +162,9 @@ struct Answers {
     defined_attributes: Mutex<Vec<(i8, bool)>>,
     /// The limits per shared-tables mode.
     limits: Mutex<Vec<(bool, Arc<Limits>)>>,
+    /// The form the connections return geometries in, once asked; `Some(None)` when decoding one
+    /// needs a connection.
+    geometry: Mutex<Option<Option<Geometry>>>,
 }
 
 impl Answers {
@@ -452,18 +455,20 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     /// Not in PHP, whose synchronous calls check a connection out.
     pub async fn warm(&self) -> Result<()> {
         let shared_tables = self.shared_tables();
-        let (capabilities, features, limits, other_limits) = self
+        let (capabilities, features, limits, other_limits, geometry) = self
             .delegate("capabilities", false, |a| async move {
                 let features: Vec<(Feature, bool)> = Feature::ALL.iter().map(|f| (*f, a.has_feature(*f))).collect();
+                let geometry = geometry_of(&*a);
                 let limits = a.limits();
                 // The other mode's limits too, so no handle asks a connection for them;
                 // the next checkout puts the connection back in its handle's mode.
                 a.set_shared_tables(!shared_tables);
                 let other_limits = a.limits();
                 a.set_shared_tables(shared_tables);
-                Ok((a.capabilities(), features, limits, other_limits))
+                Ok((a.capabilities(), features, limits, other_limits, geometry))
             })
             .await?;
+        *lock(&self.answers.geometry) = Some(geometry);
         self.answers.keep_limits(shared_tables, limits.clone());
         self.answers.keep_limits(!shared_tables, other_limits);
         *lock(&self.answers.capabilities) = Some(capabilities);
@@ -1366,9 +1371,37 @@ impl<S: utopia_pools::Adapter<Pooled>> Spatial for Pool<S> {
         wkt(value, kind)
     }
 
+    /// Decoded without a connection when the connections name the form their engine returns
+    /// geometries in, so a list of rows with a spatial column checks no connection out per value.
     fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value> {
-        self.delegate_sync("decode", |a| feature(a.spatial(), Feature::Spatial)?.decode(value, kind))
+        match self.known_geometry()? {
+            Some(geometry) => super::geometry::decode_geometry(geometry, value, kind),
+            None => self.delegate_sync("decode", |a| feature(a.spatial(), Feature::Spatial)?.decode(value, kind)),
+        }
     }
+
+    fn geometry(&self) -> Option<Geometry> {
+        self.known_geometry().ok().flatten()
+    }
+}
+
+impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
+    /// The form the connections return geometries in: kept per pool, as every connection of it
+    /// answers alike ([`Pool::warm`] asks it ahead), else asked of one connection. Fails as the
+    /// checkout does when none is free.
+    fn known_geometry(&self) -> Result<Option<Geometry>> {
+        if let Some(known) = *lock(&self.answers.geometry) {
+            return Ok(known);
+        }
+        let answer = self.delegate_sync("decode", |a| Ok(geometry_of(a)))?;
+        *lock(&self.answers.geometry) = Some(answer);
+        Ok(answer)
+    }
+}
+
+/// The form an adapter's engine returns geometries in, when it names one.
+fn geometry_of(adapter: &dyn Adapter) -> Option<Geometry> {
+    adapter.spatial().and_then(|s| s.geometry())
 }
 
 impl<S: utopia_pools::Adapter<Pooled>> Timeouts for Pool<S> {
