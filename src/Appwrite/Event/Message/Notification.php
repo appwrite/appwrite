@@ -21,6 +21,7 @@ final class Notification extends Base
      * @param array<string, string> $headers extra email headers, such as List-Unsubscribe
      * @param array{title?: string, body?: string, tag?: string, critical?: bool, data?: array<string, string>} $push what a push recipient's devices show
      * @param array{id?: string, subject?: string, reply?: bool} $thread the email thread the email belongs to: every email of a thread references `id`, and a reply goes out as "Re: `subject`"
+     * @param string $type the console notification's severity: `info`, `warning` or `error`; empty falls back to a monitor alert's severity, then `info`
      */
     public function __construct(
         public readonly ?Document $project = null,
@@ -45,6 +46,7 @@ final class Notification extends Base
         public readonly array $headers = [],
         public readonly array $push = [],
         public readonly array $thread = [],
+        public readonly string $type = '',
     ) {
     }
 
@@ -86,6 +88,7 @@ final class Notification extends Base
             'headers' => $this->headers,
             'push' => $this->push,
             'thread' => $this->thread,
+            'type' => $this->type,
         ];
     }
 
@@ -113,6 +116,7 @@ final class Notification extends Base
             headers: $data['headers'] ?? [],
             push: $data['push'] ?? [],
             thread: $data['thread'] ?? [],
+            type: $data['type'] ?? '',
         );
     }
 

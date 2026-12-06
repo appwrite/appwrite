@@ -492,22 +492,26 @@ class Notifications extends Action
         }
 
         // A monitor alert's push names the alert, so the bell keeps one notification per alert that it
-        // can open and acknowledge. Its severity is the notification's type, as the bell draws one icon per type.
+        // can open and acknowledge. Unless the message names a type, its severity is the notification's type, as the
+        // bell draws one icon per type. A notification about an organization, such as billing, names it as its team.
         $data = \array_map('strval', $payload['push']['data'] ?? []);
         $alert = ($data['type'] ?? '') === 'alert' ? $data : [];
+        $team = $recipient['parentResourceType'] === RESOURCE_TYPE_TEAMS ? $recipient['parentResourceId'] : null;
+        $teamId = ($alert['organizationId'] ?? '') ?: $team;
 
         $consoleMessage = new ConsoleMessage(
             recipients: [$consoleRecipient],
             title: $title,
             body: $body,
-            type: ($alert['severity'] ?? '') !== '' ? $alert['severity'] : ($payload['type'] ?? 'info'),
+            type: ($payload['type'] ?? '') ?: (($alert['severity'] ?? '') ?: 'info'),
             messageId: $messageId !== '' ? $messageId : null,
             projectId: $project->getId(),
-            projectInternalId: $project->getSequence(),
-            teamId: ($alert['organizationId'] ?? '') !== '' ? $alert['organizationId'] : null,
+            projectInternalId: self::internalId($project),
+            teamId: $teamId,
             subjectType: ($alert['alertId'] ?? '') !== '' ? RESOURCE_TYPE_ALERTS : '',
             subjectId: $alert['alertId'] ?? '',
             status: $alert['status'] ?? '',
+            teamInternalId: $team !== null && $teamId === $team ? $recipient['parentResourceInternalId'] : null,
         );
 
         $adapter = new ConsoleAdapter($dbForPlatform);
@@ -828,7 +832,7 @@ class Notifications extends Action
             '$permissions' => $permissions,
             'messageId' => $messageId,
             'recipientHash' => $recipientHash,
-            'type' => $payload['type'] ?? 'info',
+            'type' => ($payload['type'] ?? '') ?: 'info',
             'channel' => $channel,
             'projectId' => $project->getId(),
             'projectInternalId' => self::internalId($project),

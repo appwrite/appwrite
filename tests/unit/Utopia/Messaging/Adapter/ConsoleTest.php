@@ -57,6 +57,7 @@ final class ConsoleTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::id(key: 'teamInternalId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
         $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
