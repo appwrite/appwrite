@@ -13,7 +13,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use crate::base::user_role;
 use crate::http::account::tokens::phone::create::sms;
-use crate::{ACCOUNT, audit};
+use crate::{ACCOUNT, GROUPS_AUTH, audit};
 
 const LIMITS: &[Limit] = &[
     Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600),
@@ -27,6 +27,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].verification.[tokenId].create",
     audit: audit("verification.create", "user/{response.userId}"),
+    groups: GROUPS_AUTH,
     labels: Labels { abuse: LIMITS, ..Labels::NONE },
     action: action
 );
