@@ -283,10 +283,10 @@ impl Database {
                 }
             }
 
+            ids.extend(decoded.iter().map(|document| document.id().to_owned()));
             let batch = self.decorate_documents(Event::DocumentsCreate, &collection, decoded).await?;
 
             for document in batch {
-                ids.push(document.id().to_owned());
                 if let Some(callback) = on_next.as_deref_mut() {
                     callback.call((document, None)).await?;
                 }

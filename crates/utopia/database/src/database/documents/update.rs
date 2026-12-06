@@ -617,11 +617,11 @@ impl Database {
                 batch = decoded;
             }
 
+            ids.extend(batch.iter().map(|document| document.id().to_owned()));
             let batch = self.decorate_documents(Event::DocumentsUpdate, &collection, batch).await?;
 
             let count = batch.len() as i64;
             for (document, previous) in batch.iter().cloned().zip(old) {
-                ids.push(document.id().to_owned());
                 if let Some(callback) = on_next.as_deref_mut() {
                     callback.call((document, Some(previous))).await?;
                 }
