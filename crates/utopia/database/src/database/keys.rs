@@ -190,10 +190,7 @@ impl Database {
         if self.document_excludes_filters() {
             return true;
         }
-        match (self.filter_signatures(false), self.active_filter_signatures()) {
-            (Value::Array(every), Value::Array(active)) if every.shares(&active) => true,
-            (every, active) => every == active,
-        }
+        self.filter_signatures(false).same_as(&self.active_filter_signatures())
     }
 
     /// Whether a document's cache field hashes the active signatures, leaving

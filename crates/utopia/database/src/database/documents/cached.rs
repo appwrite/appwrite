@@ -82,12 +82,18 @@ pub(crate) fn plain_array(array: &php_std::Array) -> Array {
 /// A definition slot's cached array as a database array: the one converted
 /// the last time the slot held the same array.
 fn definition_array(document_key: &str, cached: &php_std::Array) -> Array {
-    static CONVERTED: LazyLock<Mutex<HashMap<String, (php_std::Array, Array)>>> = LazyLock::new(Default::default);
+    type Converted = HashMap<String, (php_std::Array, Array), foldhash::fast::RandomState>;
+    static CONVERTED: LazyLock<Mutex<Converted>> = LazyLock::new(Default::default);
     let kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner()).get(document_key).cloned();
-    if let Some((source, converted)) = kept
-        && (source.shares(cached) || source == *cached)
-    {
-        return converted;
+    if let Some((source, converted)) = kept {
+        if source.shares(cached) {
+            return converted;
+        }
+        if source.same_as(cached) {
+            let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+            kept.insert(document_key.to_owned(), (cached.clone(), converted.clone()));
+            return converted;
+        }
     }
     let converted = plain_array(cached);
     let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
@@ -165,25 +171,26 @@ impl Database {
         Ok(())
     }
 
-    /// The collection model of a definition's cached copy, the one built the
-    /// last time this copy was read when the copy is the same
-    /// (`createDefinitionInstance()`).
+    /// The document of a definition's cached copy, the one built the last
+    /// time this copy was read when the copy and the metadata's document
+    /// type are the same (`createDefinitionInstance()`).
     pub(crate) fn create_definition_instance(&self, document_key: &str, cached: Array) -> Result<Document> {
-        if self.document_type(METADATA).as_deref() != Some(crate::collection::CLASS) {
-            return self.new_document(METADATA, cached);
-        }
-        static MODELS: LazyLock<Mutex<HashMap<String, (Array, Document)>>> = LazyLock::new(Default::default);
+        type Models = HashMap<String, (Array, Option<String>, Document), foldhash::fast::RandomState>;
+        static MODELS: LazyLock<Mutex<Models>> = LazyLock::new(Default::default);
+        let class = self.document_type(METADATA);
         let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((source, model)) = models.get(document_key)
-            && (source.shares(&cached) || *source == cached)
+        if let Some((source, built, model)) = models.get_mut(document_key)
+            && *built == class
+            && source.same_as(&cached)
         {
+            *source = cached;
             return Ok(model.clone());
         }
         let model = self.new_document(METADATA, cached.clone())?;
         if models.len() >= DEFINITION_MODELS_LIMIT {
             models.clear();
         }
-        models.insert(document_key.to_owned(), (cached, model.clone()));
+        models.insert(document_key.to_owned(), (cached, class, model.clone()));
         Ok(model)
     }
 

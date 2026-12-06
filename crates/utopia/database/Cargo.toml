@@ -42,6 +42,7 @@ async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+foldhash.workspace = true
 getrandom.workspace = true
 hex.workspace = true
 md-5 = { workspace = true, optional = true }

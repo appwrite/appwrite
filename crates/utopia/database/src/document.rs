@@ -304,6 +304,12 @@ impl Document {
         Self { attrs, class: None }
     }
 
+    /// [`PartialEq`], with the arrays both documents share at any depth taken
+    /// as equal without comparing their entries ([`Array::same_as`]).
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.class == other.class && self.attrs.same_as(&other.attrs)
+    }
+
     /// The PHP class of the document (`get_class()`): `Utopia\Database\Document`
     /// unless a custom document type was set.
     pub fn class(&self) -> &str {

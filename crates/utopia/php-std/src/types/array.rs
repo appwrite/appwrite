@@ -697,6 +697,15 @@ impl<X: Extension> Array<X> {
         matches!((&self.repr, &other.repr), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
     }
 
+    /// Whether both have the same entries in the same order ([`PartialEq`]),
+    /// the arrays they share at any depth taken as equal without comparing
+    /// their entries.
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.shares(other)
+            || (self.len() == other.len()
+                && self.iter().zip(other.iter()).all(|((k, a), (l, b))| k == l && a.same_as(b)))
+    }
+
     /// The key `push` would use, as PHP tracks it (`None`: no integer key yet, so `0`).
     pub fn next_index(&self) -> Option<i64> {
         match self.repr.as_deref() {
@@ -1102,6 +1111,35 @@ mod tests {
         assert!(!A::new().shares(&A::new()));
         a.push(Value::Int(2)).unwrap();
         assert!(!a.shares(&b));
+    }
+
+    #[test]
+    fn same_as_is_equality_that_trusts_shared_arrays() {
+        let inner: A = [Value::Int(1), Value::Str("x".into())].into_iter().collect();
+        let mut a = A::new();
+        a.set(ArrayKey::from("k"), Value::Array(inner.clone()));
+        let mut b = a.clone();
+        b.set(ArrayKey::from("n"), Value::Null);
+        a.set(ArrayKey::from("n"), Value::Null);
+        assert!(!a.shares(&b));
+        assert!(a.same_as(&b) && a == b);
+
+        let mut copied = A::new();
+        copied.set(ArrayKey::from("k"), Value::Array([Value::Int(1), Value::Str("x".into())].into_iter().collect()));
+        copied.set(ArrayKey::from("n"), Value::Null);
+        assert!(a.same_as(&copied) && a == copied);
+
+        let mut other = copied.clone();
+        other.set(ArrayKey::from("k"), Value::Array([Value::Int(1)].into_iter().collect()));
+        assert!(!a.same_as(&other) && a != other);
+        let mut renamed = A::new();
+        renamed.set(ArrayKey::from("j"), Value::Array(inner));
+        renamed.set(ArrayKey::from("n"), Value::Null);
+        assert!(!a.same_as(&renamed) && a != renamed);
+        assert!(A::new().same_as(&A::new()));
+
+        let nan: A = [Value::Float(f64::NAN)].into_iter().collect();
+        assert!(nan.same_as(&nan.clone()) && nan != nan.clone());
     }
 
     #[test]

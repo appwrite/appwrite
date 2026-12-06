@@ -5293,6 +5293,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "foldhash",
  "futures-util",
  "getrandom 0.3.4",
  "hex",
