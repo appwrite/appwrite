@@ -217,6 +217,9 @@ impl Database {
         // its skipped filters left out. Those filters only populate, and a
         // definition has no attribute they fill, so a definition is whole.
         let decodes_fully = definition || self.document_filters_active();
+        // A plain read of a document some of whose decodes are independent remembers its
+        // identity, so its next read from the database can start them early.
+        let decodes_ahead = !definition && joins.is_empty() && self.decodes_ahead(collection, &selections);
 
         let mut cached: Option<Array> = None;
         let mut collection_epoch: Option<String> = None;
@@ -269,6 +272,9 @@ impl Database {
                 let document = self.casting(collection, document)?;
                 if !definition && !authorization.is_valid(&read_permissions(Some(&document))?) {
                     return none();
+                }
+                if decodes_ahead {
+                    super::identities::remember(&document_key, &document);
                 }
                 let document = self.decorate_document(Event::DocumentRead, collection, document).await?;
                 self.trigger(Event::DocumentRead, || Domain::DocumentRead {
@@ -323,7 +329,21 @@ impl Database {
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
-        let mut document = if skip_auth { authorization.skip(read()).await? } else { read().await? };
+        let reading = async { if skip_auth { authorization.skip(read()).await } else { read().await } };
+        // The document's independent decodes, for the identity it had when last read, run
+        // while it is read: they only need that identity, which the document read back is
+        // checked to still have before they are used.
+        let identity =
+            if decodes_ahead && !for_update { super::identities::recall(&document_key, collection_id) } else { None };
+        let (document, mut ahead) = match &identity {
+            Some(identity) => {
+                let (document, ahead) =
+                    futures_util::future::join(reading, self.decode_ahead(collection, identity, &selections)).await;
+                (document?, ahead)
+            }
+            None => (reading.await?, None),
+        };
+        let mut document = document;
         if self.is_read_from_replica() {
             fill_epoch = None;
             fill_definition = false;
@@ -382,7 +402,13 @@ impl Database {
         }
 
         document = self.casting(collection, document)?;
-        document = self.decode(collection, document, &selections).await?;
+        if decodes_ahead {
+            if !identity.as_ref().is_some_and(|identity| super::identities::matches(identity, &document)) {
+                ahead = None;
+            }
+            super::identities::remember(&document_key, &document);
+        }
+        document = self.decode_with(collection, document, &selections, ahead).await?;
         if !joins.is_empty() {
             document = self.decode_joins(document, &by_alias).await?;
             for id in &outer_ids {
@@ -620,6 +646,7 @@ mod tests {
 
     #[test]
     fn serves_a_second_read_from_the_cache() {
+        let _filters = crate::database::fixtures::stable_filters();
         block_on(async {
             let adapter = stub(movies(true, false), stored());
             let db = database(adapter.clone());
