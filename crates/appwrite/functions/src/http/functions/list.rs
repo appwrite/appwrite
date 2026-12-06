@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     name: "listFunctions",
     sdk: "list",
     scopes: READ,
+    usage: "",
     action: action
 );
 

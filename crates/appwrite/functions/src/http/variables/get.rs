@@ -14,6 +14,7 @@ pub const ROUTE: Route = route!(
     name: "getVariable",
     sdk: "getVariable",
     scopes: READ,
+    usage: "function/{request.functionId}",
     action: action
 );
 

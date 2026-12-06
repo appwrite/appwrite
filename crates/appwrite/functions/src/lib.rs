@@ -24,14 +24,15 @@ const EXECUTIONS_READ: &[&str] = &["executions.read", "execution.read"];
 /// `resourceType` = `RESOURCE_TYPE_FUNCTIONS`.
 const LABELS: Labels = Labels { resource_type: Some("functions"), ..Labels::NONE };
 
-/// A Functions route: `METHOD "path"`, then its labels by name. No Functions read has an alias,
-/// an event or an audit.
+/// A Functions route: `METHOD "path"`, then its labels by name (`usage`: `usage.resource`, empty
+/// for none). No Functions read has an alias, an event or an audit.
 macro_rules! route {
     (
         $method:ident $path:literal,
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
+        usage: $usage:literal,
         action: $action:path
     ) => {
         $crate::Route {
@@ -45,7 +46,7 @@ macro_rules! route {
             event: None,
             audit: None,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
+            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
             action: appwrite_core::action!($action),
         }
     };
@@ -89,7 +90,7 @@ mod tests {
     }
 
     /// Every route is in the `api` and `functions` groups, acts on a function and names no
-    /// event, audit or other label.
+    /// event, audit, alias, cache or abuse limit.
     #[test]
     fn routes_carry_the_php_labels() {
         for route in Functions.routes() {
