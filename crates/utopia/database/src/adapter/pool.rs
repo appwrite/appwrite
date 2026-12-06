@@ -568,11 +568,9 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         if let Some(pinned) = self.pin() {
             self.sync_borrowed(&*pinned)?;
             let tenant = self.tenant();
-            let started = Instant::now();
+            let _called = Called::new(self.pool.name(), method);
             let call = self.invoke(pinned.clone(), f);
-            let result = pinned.state().tenant().with(tenant, call).await;
-            utopia_pools::Timings::called(self.pool.name(), method, started.elapsed());
-            return result;
+            return pinned.state().tenant().with(tenant, call).await;
         }
         self.checkout(method, &self.pool, f).await
     }
@@ -589,12 +587,12 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         let checkout = Checkout(Some(connection.clone()));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
-        let started = Instant::now();
+        let called = Called::new(pool.name(), method);
         let result = match self.sync_borrowed(&*adapter) {
             Ok(()) => self.invoke(adapter.clone(), f).await,
             Err(e) => Err(e),
         };
-        utopia_pools::Timings::called(pool.name(), method, started.elapsed());
+        drop(called);
         self.release_borrowed(&*adapter);
         pool.release(&connection, result.is_err()).await;
         checkout.done();
@@ -715,6 +713,26 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 }
 
 /// A call delegated to the connection: `$this->delegate(__FUNCTION__, func_get_args())`.
+/// Counts a delegated call in the request's timings when it ends: finished, failed, or dropped
+/// with the request while it still ran.
+struct Called<'a> {
+    pool: &'a str,
+    method: &'static str,
+    started: Instant,
+}
+
+impl<'a> Called<'a> {
+    fn new(pool: &'a str, method: &'static str) -> Self {
+        Called { pool, method, started: Instant::now() }
+    }
+}
+
+impl Drop for Called<'_> {
+    fn drop(&mut self) {
+        utopia_pools::Timings::called(self.pool, self.method, self.started.elapsed());
+    }
+}
+
 macro_rules! delegate {
     ($self:ident, $method:literal, |$a:ident| $body:expr) => {
         $self.delegate($method, false, move |$a: Arc<dyn Adapter>| async move { $body }).await

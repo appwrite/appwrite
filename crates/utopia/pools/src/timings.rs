@@ -249,6 +249,27 @@ mod tests {
         );
     }
 
+    /// A call still running when its unit of work is dropped is counted by whatever ends it on drop.
+    #[utopia_async::test]
+    async fn a_call_dropped_with_its_scope_is_still_counted() {
+        struct Running;
+        impl Drop for Running {
+            fn drop(&mut self) {
+                Timings::called("project", "find", Duration::from_millis(5));
+            }
+        }
+        let timings = Arc::new(Timings::default());
+        let scoped = timings.clone().scope(async {
+            let _running = Running;
+            std::future::pending::<()>().await;
+        });
+        let _ = utopia_async::timeout(Duration::from_millis(10), scoped).await;
+        assert_eq!(
+            timings.calls(),
+            [CallTimings::new("project", "find", 1, Duration::from_millis(5), Duration::from_millis(5))]
+        );
+    }
+
     #[utopia_async::test]
     async fn a_pop_the_pool_cannot_serve_counts_its_wait_and_no_connection() {
         let pool = Pool::new(Channel::new(), "db", 1, || async { Ok::<_, std::io::Error>(()) }, 0.05).unwrap();
