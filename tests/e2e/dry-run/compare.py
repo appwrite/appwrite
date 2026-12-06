@@ -350,8 +350,9 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        # Writes sent at the same time all start from one state, and which of them wins is the race's:
-        # a dry run of one answers as the write that won it, so it is compared with the closest of them.
+        # Identical writes sent at the same time (one batch) all start from one state, and which of them
+        # wins is the race's: a dry run of one answers as the write that won it, so it is compared with
+        # the closest of them.
         siblings = [other for other in batches.get(record.get('batch'), []) if other['method'] == record['method']
                     and route_of(other['method'], other['path'], arguments.prefix) == matched]
         found = min((compared(write, dry) for write in [record] + siblings), key=len)
