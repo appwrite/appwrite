@@ -355,7 +355,8 @@ async fn php_serves_what_rust_declines() {
         ("x-appwrite-key", key.as_str()),
         ("cookie", "a_session_p1=one"),
         ("x-forwarded-for", "203.0.113.9"),
-        ("connection", "keep-alive"),
+        ("connection", "keep-alive, x-hop"),
+        ("x-hop", "this connection's"),
     ];
     let target = format!("{BOOKS}?total=false");
     let body = json!({"sent": "as is"});
@@ -380,6 +381,7 @@ async fn php_serves_what_rust_declines() {
     }
     assert!(request.ends_with(r#"{"sent":"as is"}"#), "{request}");
     assert!(!request.contains("keep-alive"), "{request}");
+    assert!(!request.contains("x-hop"), "{request}");
 
     let served = support::get(&live, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
     assert_eq!(served.status, 200, "{}", served.raw);

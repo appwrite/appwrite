@@ -82,6 +82,7 @@ fn disabled(state: &super::State, route: &Route) -> Response {
     let mut response =
         refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
     response.set(unported::HEADER, reason.name());
+    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
     response
 }
 

@@ -65,9 +65,13 @@ impl Fallback {
 
     /// PHP's answer to `request`, which this process `declined`, started at `start`; `declined`
     /// itself when PHP cannot be reached.
-    pub async fn forward(&self, request: &Request, declined: Response, start: Instant) -> Response {
+    pub async fn forward(&self, request: &Request, mut declined: Response, start: Instant) -> Response {
         match self.send(request, start).await {
-            Ok(response) => response,
+            Ok(mut response) => {
+                // The route and project the metrics name stay this process's.
+                *response.extensions_mut() = std::mem::take(declined.extensions_mut());
+                response
+            }
             Err(error) => {
                 let reason = declined.header_line(HEADER).unwrap_or_default();
                 tracing::error!(error, reason, path = request.uri(), "fallback to PHP failed");
@@ -82,8 +86,11 @@ impl Fallback {
             None => format!("{}{}", self.endpoint, request.uri()),
         };
         let mut forwarded = http::Request::builder().method(request.method()).uri(target);
+        // The headers `Connection` names are of this connection too.
+        let connection = request.header_line("connection").unwrap_or_default().to_ascii_lowercase();
+        let named: Vec<&str> = connection.split(',').map(str::trim).collect();
         for (name, values) in request.headers().iter() {
-            if HOP.contains(&name) || name == "x-forwarded-for" {
+            if HOP.contains(&name) || named.contains(&name) || name == "x-forwarded-for" {
                 continue;
             }
             for value in values {
@@ -111,6 +118,8 @@ impl Fallback {
                 response.add_header(name.as_str(), String::from_utf8_lossy(value.as_bytes()));
             }
         }
+        // Sent here, so the metrics count its size.
+        response.flush();
         Ok(response)
     }
 }

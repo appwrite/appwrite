@@ -698,10 +698,10 @@ impl Platform {
         &self.routes.paths
     }
 
-    /// The platform with its layers, outermost first: PHP serving what it declines (never in
-    /// shadow mode, [`crate::fallback`]), shadow mode's 405 for
+    /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent), metrics,
+    /// hooks (scheduled with the size sent), metrics, PHP serving what it declines (never in
+    /// shadow mode, [`crate::fallback`]),
     /// compression (never in shadow mode) and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
@@ -718,11 +718,11 @@ impl Platform {
             _ => None,
         };
         ServiceBuilder::new()
-            .layer(layers::FallbackLayer::new(fallback))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)
