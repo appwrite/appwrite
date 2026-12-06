@@ -339,6 +339,15 @@ impl Context {
     /// The `queries` parameter validated by `schema`'s `Queries` validator,
     /// then parsed (`Query::parseQueries`).
     pub fn queries(&self, schema: &Schema) -> Result<Vec<Query>> {
+        self.queries_validated(&schema.validator())
+    }
+
+    /// The `queries` parameter validated by `validator` (a `Queries` validator), then parsed
+    /// (`Query::parseQueries`).
+    pub fn queries_validated(
+        &self,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param("queries") else {
             return Ok(Vec::new());
         };
@@ -346,7 +355,6 @@ impl Context {
             return Ok(Vec::new());
         }
         let value = utopia_database::Value::from_json(value);
-        let validator = schema.validator();
         if !validator.is_valid(&value) {
             return Err(Error::invalid_param("queries", &validator.description()));
         }

@@ -473,6 +473,13 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// The attributes an edition's `function` model adds after CE's, each rendered as the
+    /// function document holds it or as its default. Cloud's `Func` model adds `emailEnabled`
+    /// (default `false`). None by default.
+    fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {

@@ -54,6 +54,9 @@ pub struct State {
     pub http: HttpInstruments,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
+    /// The executions of functions and sites (`executionStore`), in the ClickHouse of
+    /// `config.executions_dsn`.
+    pub executions: crate::executions::Store,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -181,6 +184,7 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
         let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
@@ -214,6 +218,7 @@ impl State {
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
             profiler: None,
+            executions,
         })
     }
 

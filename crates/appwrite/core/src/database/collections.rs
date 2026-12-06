@@ -5,11 +5,13 @@
 use std::sync::Arc;
 
 use utopia_database::validator::queries::base::Queries;
+use utopia_database::validator::query::base::QueryValidator;
 use utopia_database::validator::query::cursor::Cursor;
 use utopia_database::validator::query::filter::{Filter, FilterOptions};
 use utopia_database::validator::query::limit::Limit;
 use utopia_database::validator::query::offset::Offset;
 use utopia_database::validator::query::order::Order;
+use utopia_database::validator::query::select::Select;
 use utopia_database::{Attribute, Document, Value};
 use utopia_query::schema::ColumnType;
 
@@ -25,6 +27,7 @@ const STRING: ColumnType = ColumnType::String;
 const BOOLEAN: ColumnType = ColumnType::Boolean;
 const DATETIME: ColumnType = ColumnType::Datetime;
 const INTEGER: ColumnType = ColumnType::Integer;
+const FLOAT: ColumnType = ColumnType::Float;
 
 /// `Queries\Users`.
 pub const USERS: Schema = Schema {
@@ -111,6 +114,107 @@ pub const IDENTITIES: Schema = Schema {
 /// `Queries\Passkeys` (the `authenticators` collection).
 pub const PASSKEYS: Schema = Schema { attributes: &[("name", STRING, false), ("accessedAt", DATETIME, false)] };
 
+/// `Queries\Functions` (`scheduleNext` and `schedulePrevious` are allowed, but not attributes of
+/// `functions`).
+pub const FUNCTIONS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("enabled", BOOLEAN, false),
+        ("installationId", STRING, false),
+        ("runtime", STRING, false),
+        ("deploymentId", STRING, false),
+        ("schedule", STRING, false),
+        ("timeout", INTEGER, false),
+        ("entrypoint", STRING, false),
+        ("commands", STRING, false),
+    ],
+};
+
+/// `Queries\Deployments`, which also takes `select` queries ([`DEPLOYMENTS_SELECTABLE`]).
+pub const DEPLOYMENTS: Schema = Schema {
+    attributes: &[
+        ("type", STRING, false),
+        ("sourceSize", INTEGER, false),
+        ("activate", BOOLEAN, false),
+        ("buildDuration", INTEGER, false),
+        ("buildSize", INTEGER, false),
+        ("totalSize", INTEGER, false),
+        ("status", STRING, false),
+    ],
+};
+
+/// What a `select` of `Queries\Deployments` may name: every attribute of `deployments`, in the
+/// order the collection config declares them.
+pub const DEPLOYMENTS_SELECTABLE: &[&str] = &[
+    "resourceInternalId",
+    "resourceId",
+    "resourceType",
+    "entrypoint",
+    "buildCommands",
+    "startCommand",
+    "buildOutput",
+    "sourcePath",
+    "type",
+    "installationId",
+    "installationInternalId",
+    "providerRepositoryId",
+    "repositoryId",
+    "repositoryInternalId",
+    "providerRepositoryName",
+    "providerRepositoryOwner",
+    "providerRepositoryUrl",
+    "providerCommitHash",
+    "providerCommitAuthorUrl",
+    "providerCommitAuthor",
+    "providerCommitMessage",
+    "providerCommitUrl",
+    "providerBranch",
+    "providerBranchUrl",
+    "providerRootDirectory",
+    "providerCommentId",
+    "sourceSize",
+    "sourceMetadata",
+    "sourceChunksTotal",
+    "sourceChunksUploaded",
+    "activate",
+    "screenshotLight",
+    "screenshotDark",
+    "buildStartedAt",
+    "buildEndedAt",
+    "buildDuration",
+    "buildSize",
+    "totalSize",
+    "status",
+    "buildPath",
+    "buildLogs",
+    "adapter",
+    "fallbackFile",
+];
+
+/// `Queries\Variables`.
+pub const VARIABLES: Schema = Schema {
+    attributes: &[
+        ("resourceType", STRING, false),
+        ("resourceId", STRING, false),
+        ("key", STRING, false),
+        ("secret", BOOLEAN, false),
+    ],
+};
+
+/// `Queries\Executions`, which names its attributes' types itself: executions are not a
+/// collection of the project's database.
+pub const EXECUTIONS: Schema = Schema {
+    attributes: &[
+        ("trigger", STRING, false),
+        ("status", STRING, false),
+        ("responseStatusCode", INTEGER, false),
+        ("duration", FLOAT, false),
+        ("requestMethod", STRING, false),
+        ("requestPath", STRING, false),
+        ("deploymentId", STRING, false),
+    ],
+};
+
 /// The internal attributes `Queries\Base` adds.
 const INTERNAL: [(&str, ColumnType); 4] =
     [("$id", STRING), ("$createdAt", DATETIME), ("$updatedAt", DATETIME), ("$sequence", INTEGER)];
@@ -130,6 +234,21 @@ fn attribute(key: &str, kind: ColumnType, array: bool) -> Attribute {
 impl Schema {
     /// `new Queries\Base($collection, $allowedAttributes)`.
     pub fn validator(&self) -> Queries {
+        Queries::new(self.validators(), 0)
+    }
+
+    /// The validator of a `Queries\Base` whose `isSelectQueryAllowed()`: `select` queries may
+    /// name any of `selectable` (the collection's attributes), the internal ones and `$tenant`.
+    pub fn validator_selecting(&self, selectable: &[&str]) -> Queries {
+        let mut validators = self.validators();
+        let mut attributes: Vec<Attribute> = selectable.iter().map(|key| attribute(key, STRING, false)).collect();
+        attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
+        attributes.push(attribute("$tenant", STRING, false));
+        validators.push(Arc::new(Select::new(&attributes, true, false)));
+        Queries::new(validators, 0)
+    }
+
+    fn validators(&self) -> Vec<Arc<dyn QueryValidator>> {
         let mut attributes: Vec<Attribute> =
             self.attributes.iter().map(|(key, kind, array)| attribute(key, *kind, *array)).collect();
         attributes.extend(INTERNAL.iter().map(|(key, kind)| attribute(key, *kind, false)));
@@ -138,16 +257,13 @@ impl Schema {
             INTEGER.as_str(),
             FilterOptions { max_values_count: QUERY_MAX_VALUES, ..FilterOptions::default() },
         );
-        Queries::new(
-            vec![
-                Arc::new(Limit::default()),
-                Arc::new(Offset::default()),
-                Arc::new(Cursor::default()),
-                Arc::new(filter),
-                Arc::new(Order::new(&attributes, true, true)),
-            ],
-            0,
-        )
+        vec![
+            Arc::new(Limit::default()),
+            Arc::new(Offset::default()),
+            Arc::new(Cursor::default()),
+            Arc::new(filter),
+            Arc::new(Order::new(&attributes, true, true)),
+        ]
     }
 }
 
@@ -205,6 +321,21 @@ pub fn project_global_collections() -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+
+    /// `DEPLOYMENTS_SELECTABLE` is every attribute of the `deployments` collection, in the order
+    /// `app/config/collections/projects.php` declares them.
+    #[test]
+    fn deployments_selectable_is_the_collection_s_attributes() {
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../app/config/collections/projects.php");
+        let source = std::fs::read_to_string(path).unwrap();
+        let (_, rest) = source.split_once("'$id' => Id::custom('deployments'),").unwrap();
+        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
+        let keys: Vec<&str> =
+            attributes.split("(key: '").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+        assert_eq!(keys, DEPLOYMENTS_SELECTABLE);
+    }
+
     use super::*;
 
     /// The top-level keys of a collections config file.

@@ -179,6 +179,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-clickhouse",
  "utopia-client",
  "utopia-database",
  "utopia-domains",
@@ -222,6 +223,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-functions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-health"
 version = "0.1.0"
 dependencies = [
@@ -246,6 +266,7 @@ dependencies = [
  "appwrite-account",
  "appwrite-core",
  "appwrite-databases",
+ "appwrite-functions",
  "appwrite-health",
  "appwrite-storage",
  "appwrite-teams",

@@ -27,6 +27,7 @@ publish = true
 appwrite-account = { path = "crates/appwrite/account" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
+appwrite-functions = { path = "crates/appwrite/functions" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-storage = { path = "crates/appwrite/storage" }
@@ -39,6 +40,7 @@ utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.1.0" }
 utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.0", default-features = false }
+utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
 utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
