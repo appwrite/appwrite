@@ -333,3 +333,37 @@ async fn a_request_whose_client_leaves_still_runs_to_its_end() {
     let _ = stop.send(());
     server.await.unwrap().unwrap();
 }
+
+/// Panics on every request.
+#[derive(Clone)]
+struct Panics;
+
+impl Service<Request> for Panics {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        Box::pin(async { panic!("the handler failed") })
+    }
+}
+
+#[utopia_async::test(threads = 2)]
+async fn a_handler_that_panics_is_a_500() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let server = utopia_async::spawn(serve_listener(listener, Panics, ServerOptions::default(), async {
+        let _ = stopped.await;
+    }));
+
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 500 Internal Server Error\r\n"), "{answer}");
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
