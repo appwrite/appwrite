@@ -7,10 +7,11 @@
 //! that value, and a live router can send what Rust refuses to PHP.
 //!
 //! The log line has the reason, the project's ID, the matched route's pattern and whether the
-//! process is `shadow` or `live`.
+//! process is `shadow` or `live`; the counter `unported.requests` has the same but the project.
 
 use crate::platform::Context;
 use crate::{Error, ErrorType};
+use utopia_telemetry::Value;
 
 /// The response header that names the reason.
 pub const HEADER: &str = "x-appwrite-unported-reason";
@@ -29,7 +30,7 @@ pub fn mode(context: &Context) -> &'static str {
     if context.state.is_shadow() { "shadow" } else { "live" }
 }
 
-/// The refusal of the request for `reason`: names the reason in the response and logs it.
+/// The refusal of the request for `reason`: names the reason in the response, logs and counts it.
 pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
     context.response_headers.push((HEADER, reason.name().to_owned()));
     tracing::info!(
@@ -38,6 +39,14 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
         route = context.route.path,
         mode = mode(context),
         "refused as not implemented"
+    );
+    context.state.unported.add(
+        1,
+        &[
+            ("reason", Value::from(reason.name())),
+            ("http.route", Value::from(context.route.path)),
+            ("mode", Value::from(mode(context))),
+        ],
     );
     Error::with_message(ErrorType::GeneralNotImplemented, reason.message())
 }

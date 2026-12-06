@@ -102,11 +102,32 @@
 //! write made outside the request's future, or through a handle the dry run does not cover (the
 //! platform database), still meets the read-only adapter, [`WriteGuard`] and the refusing
 //! publisher, and is counted.
+//!
+//! # Metrics
+//!
+//! Exported with the request metrics ([`crate::telemetry`], `_APP_TELEMETRY_ENDPOINT_METRICS`),
+//! as counters:
+//!
+//! * `shadow.writes.blocked` {`kind`: `database`, `cache` or `publish`}: the refusals above;
+//! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
+//!   became of them;
+//! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
+//!   ([`crate::unported`]).
+//!
+//! Suggested alerts, in PromQL (the exporter adds `_total`):
+//!
+//! * `sum(increase(shadow_writes_blocked_total[5m])) > 0`: any refusal is a bug;
+//! * `sum by (outcome) (rate(shadow_dry_runs_total{outcome=~"forbidden|live"}[10m])) > 0`: a tee
+//!   without the key, or sending dry runs to a live process;
+//! * `sum(rate(shadow_dry_runs_total{outcome="skewed"}[30m])) / sum(rate(shadow_dry_runs_total[30m])) > 0.5`
+//!   past a rollout: PHP and Rust are on different builds;
+//! * `sum by (reason, http_route) (rate(unported_requests_total{mode="live"}[15m])) > 0`: live
+//!   traffic Rust does not serve.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use async_trait::async_trait;
 use php_std::types::Value as CacheValue;
@@ -118,6 +139,7 @@ use utopia_database::event::Event;
 use utopia_database::hook::{Transform, Write, WriteContext};
 use utopia_database::{Document, Kind};
 use utopia_http::Request;
+use utopia_telemetry::{Counter, Value};
 
 /// What a refusal was about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,7 +162,8 @@ impl Blocked {
     }
 }
 
-/// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind).
+/// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind), exported as
+/// `shadow.writes.blocked` once [`Shadow::set_telemetry`] is given a backend.
 #[derive(Debug, Default)]
 pub struct Shadow {
     /// What a dry run must carry ([`key`]); empty, none is run.
@@ -148,6 +171,7 @@ pub struct Shadow {
     database: AtomicU64,
     cache: AtomicU64,
     publish: AtomicU64,
+    metric: RwLock<Option<Counter>>,
 }
 
 impl Shadow {
@@ -170,6 +194,12 @@ impl Shadow {
                 .is_some_and(|sent| utopia_auth::hash_equals(self.key.as_bytes(), sent.as_bytes()))
     }
 
+    /// Exports the refusals to `telemetry` (`shadow.writes.blocked`).
+    pub fn set_telemetry(&self, telemetry: &dyn Telemetry) {
+        let counter = telemetry.counter("shadow.writes.blocked", Some("{write}"), None);
+        *self.metric.write().unwrap_or_else(|e| e.into_inner()) = Some(counter);
+    }
+
     /// Counts and logs a refused side effect; `what` names it.
     pub fn block(&self, kind: Blocked, what: &str) {
         let counter = match kind {
@@ -178,6 +208,9 @@ impl Shadow {
             Blocked::Publish => &self.publish,
         };
         let total = counter.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Some(metric) = &*self.metric.read().unwrap_or_else(|e| e.into_inner()) {
+            metric.add(1, &[("kind", Value::from(kind.name()))]);
+        }
         tracing::error!(
             metric = "rust_shadow_write_blocked",
             kind = kind.name(),
@@ -199,6 +232,37 @@ impl Shadow {
     /// The refusals counted so far, of every kind.
     pub fn blocked_total(&self) -> u64 {
         [Blocked::Database, Blocked::Cache, Blocked::Publish].into_iter().map(|k| self.blocked(k)).sum()
+    }
+}
+
+/// What became of a dry run a process was sent (`shadow.dry_runs`'s `outcome`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// Run: its status is the action's.
+    Ran,
+    /// A 401: without the process's key.
+    Forbidden,
+    /// A 405: its route did not opt in.
+    Refused,
+    /// A 409: made by another build.
+    Skewed,
+    /// A 400: a replay that does not parse.
+    Invalid,
+    /// A 405: sent to a process that is not in shadow mode.
+    Live,
+}
+
+impl Outcome {
+    /// The `outcome` attribute.
+    pub fn name(self) -> &'static str {
+        match self {
+            Outcome::Ran => "ran",
+            Outcome::Forbidden => "forbidden",
+            Outcome::Refused => "refused",
+            Outcome::Skewed => "skewed",
+            Outcome::Invalid => "invalid",
+            Outcome::Live => "live",
+        }
     }
 }
 
