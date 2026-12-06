@@ -274,7 +274,6 @@ async fn a_console_session_reads_the_console_account() {
 async fn a_route_php_keeps_is_not_served() {
     let platform = serving("methods", "{}").await;
     for (method, target) in [
-        ("POST", "/v1/account"),
         ("PUT", "/v1/account/prefs"),
         ("PATCH", "/v1/account/email"),
         ("PATCH", "/v1/account/sessions/current"),

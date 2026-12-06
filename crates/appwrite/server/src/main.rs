@@ -299,11 +299,14 @@ mod tests {
     fn traefik_keeps_the_other_account_routes_on_php() {
         let rule = traefik_rule();
         for (method, path) in [
-            ("POST", "/v1/account"),
             ("PATCH", "/v1/account/email"),
             ("PATCH", "/v1/account/password"),
+            ("PATCH", "/v1/account/phone"),
             ("PATCH", "/v1/account/sessions/:sessionId"),
-            ("POST", "/v1/account/sessions/email"),
+            ("POST", "/v1/account/verifications/email"),
+            ("POST", "/v1/account/recovery"),
+            ("POST", "/v1/account/sessions/id-token"),
+            ("POST", "/v1/account/tokens/passkey"),
             ("GET", "/v1/account/sessions/oauth2/:provider"),
             ("GET", "/v1/account/sessions/oauth2/:provider/redirect"),
             ("GET", "/v1/account/sessions/oauth2/callback/:provider/:projectId"),
@@ -332,6 +335,10 @@ mod tests {
         assert!(rule.routes("DELETE", "/v1/account/targets/:targetId/push"));
         assert!(rule.routes("DELETE", "/v1/account/passkeys/:passkeyId"));
         assert!(rule.routes("POST", "/v1/account/jwt"));
+        assert!(rule.routes("POST", "/v1/account"));
+        assert!(rule.routes("POST", "/v1/account/sessions"));
+        assert!(rule.routes("POST", "/v1/account/sessions/email"));
+        assert!(rule.routes("PUT", "/v1/account/sessions/phone"));
         assert!(rule.routes("POST", "/v1/users"));
     }
     /// The Teams writes stay on PHP, and so do the routes of other services under `/v1/teams`

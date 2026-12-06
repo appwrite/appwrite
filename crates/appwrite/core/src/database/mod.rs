@@ -14,6 +14,7 @@ pub mod filters;
 pub mod memberships;
 pub mod project;
 pub mod targets;
+pub mod users;
 
 use std::collections::HashMap;
 use std::sync::Arc;

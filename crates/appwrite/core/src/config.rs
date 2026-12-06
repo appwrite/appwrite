@@ -522,6 +522,13 @@ impl Config {
         out
     }
 
+    /// Where the image installs server-ce, as [`Config::filters_path`] places it: the root of
+    /// the paths PHP's actions name with `__DIR__` for the PHP workers to read (the mail
+    /// templates under `APP_CE_CONFIG_DIR`).
+    pub fn php_root(&self) -> &str {
+        self.filters_path.strip_suffix("/app/init/database/filters.php").unwrap_or("/usr/src/code")
+    }
+
     /// Path of a bundled asset (relative to the repository root).
     pub fn asset(&self, relative: &str) -> PathBuf {
         self.assets.join(relative)

@@ -1,8 +1,10 @@
 //! Authentication: API keys, sessions, JWTs, roles and scopes.
 
 pub mod cookies;
+pub mod device;
 pub mod jwt;
 pub mod otp_token;
+pub mod proofs;
 pub mod roles;
 
 use serde_json::Value;

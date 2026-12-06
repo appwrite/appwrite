@@ -66,6 +66,9 @@ pub struct EventState {
     /// published after the created users' events, as PHP's listeners send
     /// those before the action's own publishers.
     pub queued: Vec<(String, Value)>,
+    /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
+    /// route whose `audits.resource` label has none to render.
+    pub audit_resource: Option<String>,
 }
 
 /// Request context.

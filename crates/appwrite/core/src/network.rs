@@ -43,28 +43,15 @@ pub fn url_scheme(url: &str) -> Option<String> {
     }
 }
 
-/// `Platform::getHostnames`.
+/// `Platform::getHostnames`: each web platform's hostname. Native platforms' app IDs are left
+/// out: read as a DNS name, an app ID is a domain anyone may register. Native clients send theirs
+/// on their own scheme, which [`platform_schemes`] allows.
 pub fn platform_hostnames(platforms: &[Platform]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in platforms {
         let kind = p.kind.to_lowercase();
         let value = match kind.as_str() {
             "flutter-web" | "unity" | "web" => p.hostname.to_lowercase(),
-            "flutter-android"
-            | "react-native-android"
-            | "android"
-            | "flutter-windows"
-            | "windows"
-            | "flutter-linux"
-            | "linux"
-            | "flutter-ios"
-            | "flutter-macos"
-            | "apple-ios"
-            | "apple-macos"
-            | "apple-watchos"
-            | "apple-tvos"
-            | "react-native-ios"
-            | "apple" => p.key.to_lowercase(),
             _ => continue,
         };
         if !value.is_empty() && !out.contains(&value) {
@@ -390,6 +377,24 @@ pub fn client_ip(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_web_platforms_name_hostnames() {
+        let platform = |kind: &str, hostname: &str, key: &str| Platform {
+            kind: kind.into(),
+            hostname: hostname.into(),
+            key: key.into(),
+            fingerprints: Vec::new(),
+        };
+        let platforms = [
+            platform("web", "App.Example.com", ""),
+            platform("android", "", "com.acme.app"),
+            platform("apple-ios", "", "com.acme.ios"),
+            platform("flutter-web", "flutter.example.com", ""),
+        ];
+        assert_eq!(platform_hostnames(&platforms), ["app.example.com", "flutter.example.com"]);
+        assert!(platform_schemes(&platforms).contains(&"appwrite-android".to_owned()));
+    }
 
     #[test]
     fn hosts_and_origin() {

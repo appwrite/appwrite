@@ -40,4 +40,14 @@ pub const ROUTES: &[Route] = &[
     account::targets::push::create::ROUTE,
     account::targets::push::update::ROUTE,
     account::targets::push::delete::ROUTE,
+    // Sign-up and sign-in
+    account::create::ROUTE,
+    account::sessions::anonymous::create::ROUTE,
+    account::sessions::email::create::ROUTE,
+    account::sessions::token::create::ROUTE,
+    account::sessions::magic_url::update::ROUTE,
+    account::sessions::phone::update::ROUTE,
+    account::tokens::email::create::ROUTE,
+    account::tokens::magic_url::create::ROUTE,
+    account::tokens::phone::create::ROUTE,
 ];

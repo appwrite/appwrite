@@ -317,6 +317,11 @@ pub struct Device {
     pub active_session_id: Option<String>,
     pub secret: Option<String>,
     pub sessions: Vec<Session>,
+    /// The device cookie's value to issue (`AuthDevice::ATTRIBUTE_COOKIE`): what the request
+    /// carried, or the one a new session minted. Never stored.
+    pub cookie: String,
+    /// The document as stored.
+    pub document: Document,
 }
 
 impl From<&Document> for Device {
@@ -329,6 +334,8 @@ impl From<&Document> for Device {
             active_session_id: d.string("activeSessionId"),
             secret: d.string("secret"),
             sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            cookie: String::new(),
+            document: d.clone(),
         }
     }
 }

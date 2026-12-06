@@ -234,7 +234,7 @@ impl Project {
             auth_whitelist_ips: split("_APP_CONSOLE_WHITELIST_IPS"),
             smtp: Value::Array(Vec::new()),
             templates: Value::Array(Vec::new()),
-            smtp_base_template: None,
+            smtp_base_template: Some(crate::mail::BRANDED.to_owned()),
             document: Document::default(),
         }
     }

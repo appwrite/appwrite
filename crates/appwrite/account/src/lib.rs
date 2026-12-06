@@ -1,15 +1,18 @@
 //! The Account service (`src/Appwrite/Platform/Modules/Account`).
 //!
-//! The routes a signed-in user reads their own account with, and the writes
-//! that need no message, no new session and no OAuth provider: among them
-//! the ones that end sessions or the account, which delete the session cookies. Every route
+//! The routes a signed-in user reads their own account with, the writes on
+//! it (among them the ones that end sessions or the account, which delete the
+//! session cookies), and the sign-up and sign-in routes that need no OAuth2
+//! provider: the account, anonymous, email and password and token sessions,
+//! and the email, magic URL and phone tokens. Every route
 //! keeps the PHP contract: path, parameters and validators (in declaration
 //! order), groups, scopes, labels, events, audits, status codes and response
 //! models. The user, the session and the impersonated user are the
 //! request's own (`appwrite_core::platform::Context`), resolved by the `api`
 //! group's hooks; nothing here loads them again.
 //!
-//! The routes that sign in, send a message or set a session cookie stay on PHP.
+//! OAuth2, session extensions (which refresh an OAuth2 provider's tokens),
+//! verifications, recovery, MFA challenges and passkey sign-ins stay on PHP.
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -22,7 +25,10 @@ const GROUPS_MFA: &[Group] = &[Group::Api, Group::Account, Group::Mfa];
 const GROUPS_MFA_PROTECTED: &[Group] = &[Group::Api, Group::Account, Group::MfaProtected];
 const GROUPS_RECENT_SESSION: &[Group] = &[Group::Api, Group::Account, Group::RecentSession];
 const GROUPS_AUTH: &[Group] = &[Group::Api, Group::Account, Group::Auth];
+const GROUPS_AUTH_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth, Group::Session];
+const GROUPS_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Session];
 const ACCOUNT: &[&str] = &["account"];
+const SESSIONS_WRITE: &[&str] = &["sessions.write"];
 const TARGETS_WRITE: &[&str] = &["targets.write"];
 
 /// `APP_LIMIT_WRITE_RATE_DEFAULT * 2` JWTs per user in
@@ -79,6 +85,7 @@ macro_rules! route {
     (@labels $labels:expr) => { $labels };
 }
 
+mod base;
 mod http;
 
 impl Module for Account {
@@ -129,6 +136,15 @@ mod tests {
             ("POST", "/v1/account/targets/push", "createPushTarget"),
             ("PUT", "/v1/account/targets/:targetId/push", "updatePushTarget"),
             ("DELETE", "/v1/account/targets/:targetId/push", "deletePushTarget"),
+            ("POST", "/v1/account", "create"),
+            ("POST", "/v1/account/sessions/anonymous", "createAnonymousSession"),
+            ("POST", "/v1/account/sessions/email", "createEmailPasswordSession"),
+            ("POST", "/v1/account/sessions/token", "createSession"),
+            ("PUT", "/v1/account/sessions/magic-url", "updateMagicURLSession"),
+            ("PUT", "/v1/account/sessions/phone", "updatePhoneSession"),
+            ("POST", "/v1/account/tokens/email", "createEmailToken"),
+            ("POST", "/v1/account/tokens/magic-url", "createMagicURLToken"),
+            ("POST", "/v1/account/tokens/phone", "createPhoneToken"),
         ];
         assert_eq!(routes, expected);
     }
