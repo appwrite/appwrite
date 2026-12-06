@@ -76,6 +76,11 @@ pub trait Lifecycle: Send + Sync {
     /// time), each with the documents as the adapter wrote them, before
     /// relationships are populated and before they are decoded or decorated.
     /// A batch write hands it one event per batch.
+    ///
+    /// The write commits with what the hook wrote only on an adapter that runs it in a
+    /// transaction. On one that runs none (a standalone MongoDB server), the hook is still
+    /// handed the event before the write returns and its error still reaches the caller, but
+    /// the write it was handed stays written, and the hooks after the commit are not handed it.
     fn transactional(&self) -> bool {
         false
     }
