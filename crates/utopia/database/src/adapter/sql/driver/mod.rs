@@ -114,6 +114,10 @@ pub struct Config {
     /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
     /// `PDO` have and a plain `PDO` does not). `true` by default.
     pub functions: bool,
+    /// MariaDB/MySQL: whether the connection is encrypted with TLS, the server's certificate
+    /// verified against the WebPKI roots for `host` (feature `mariadb-tls`; without it such a
+    /// connection is refused). `false` by default.
+    pub tls: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -128,6 +132,7 @@ impl std::fmt::Debug for Config {
             .field("hostname", &self.hostname)
             .field("stringify", &self.stringify)
             .field("functions", &self.functions)
+            .field("tls", &self.tls)
             .finish_non_exhaustive()
     }
 }
@@ -145,6 +150,7 @@ impl Config {
             hostname: None,
             stringify: true,
             functions: true,
+            tls: false,
         }
     }
 
@@ -200,6 +206,13 @@ impl Config {
     /// else the host (`''` for SQLite).
     pub fn reported_host(&self) -> &str {
         self.hostname.as_deref().unwrap_or(&self.host)
+    }
+
+    /// Whether a MariaDB/MySQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
+    #[must_use]
+    pub fn tls(mut self, tls: bool) -> Self {
+        self.tls = tls;
+        self
     }
 
     /// The connect (and SQLite busy) timeout.

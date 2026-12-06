@@ -524,10 +524,17 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
-    /// Runs before a database of the project is opened for its collections (`getDatabasesDB`),
-    /// with its `databases` document: an edition refuses a database it keeps elsewhere.
-    fn databases_db(&self, _context: &mut Context, _database: &utopia_database::Document) -> Result<()> {
-        Ok(())
+    /// Opens a database of the project for its collections (`getDatabasesDB`), with its
+    /// `databases` document, where the edition keeps it on a server of its own: `Some` with the
+    /// database the edition opened ([`crate::database::Databases::dedicated`]), `None` to open
+    /// it as server-ce does ([`crate::database::Databases::tenant`]). An edition refuses a
+    /// database it cannot open.
+    fn databases_db<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        _database: &'a utopia_database::Document,
+    ) -> BoxFuture<'a, Result<Option<Database>>> {
+        Box::pin(async { Ok(None) })
     }
 
     /// Runs after a list of a database's documents was read, before the response is sent
