@@ -1800,4 +1800,21 @@ export const jaMarketingDictionary: Record<string, string> = {
   'AI channel': 'AI チャネル',
   'AI crawler': 'AI クローラー',
   'Signed in · Auth': 'サインイン済み · Auth',
+  // Rust homepage hero (/home3) and its benchmark.
+  'Appwrite now runs on Rust': 'Appwrite が Rust で動くようになりました',
+  'The fastest backend on the planet\npowered by Rust': 'Rust で動く\n地球上で最速のバックエンド',
+  'Every Appwrite service is now written in Rust, so the same API answers faster on less hardware.':
+    'Appwrite のすべてのサービスが Rust で書き直されました。同じ API が、より少ないハードウェアで、より速く応答します。',
+  'Benchmark scenario': 'ベンチマークのシナリオ',
+  'Read a row': '行の読み取り',
+  'Write a row': '行の書き込み',
+  'List rows': '行の一覧取得',
+  'Serve a file': 'ファイルの配信',
+  'req/s': 'req/s',
+  'requests per second': '1秒あたりのリクエスト数',
+  'p99 {latency} ms': 'p99 {latency} ms',
+  '{multiplier} more requests in the same second': '同じ 1 秒で {multiplier} のリクエストを処理',
+  'Requests served in one second': '1 秒間に処理したリクエスト数',
+  'How we measured': '測定方法',
+  'Sample figures, not a measurement': 'サンプルの数値であり、実測値ではありません',
 }
