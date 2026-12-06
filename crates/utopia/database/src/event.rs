@@ -224,20 +224,28 @@ pub enum Domain {
     DocumentAggregated { collection: String, rows: Vec<Array> },
     /// `Event\Document\Created`.
     DocumentCreated { collection: String, document: Document },
-    /// `Event\Document\BatchCreated`.
-    DocumentBatchCreated { collection: String, count: i64 },
+    /// `Event\Document\BatchCreated`. Rust only: `ids`, the documents created, in order.
+    DocumentBatchCreated { collection: String, count: i64, ids: Vec<String> },
     /// `Event\Document\Updated`.
     DocumentUpdated { collection: String, document: Document },
-    /// `Event\Document\BatchUpdated`.
-    DocumentBatchUpdated { collection: String, count: i64 },
+    /// `Event\Document\BatchUpdated`. Rust only: `ids`, the documents updated, in order.
+    DocumentBatchUpdated { collection: String, count: i64, ids: Vec<String> },
     /// `Event\Document\Upserted`.
     DocumentUpserted { collection: String, document: Document, created: bool },
-    /// `Event\Document\BatchUpserted` (`count` is `created + updated`).
-    DocumentBatchUpserted { collection: String, created: i64, updated: i64, count: i64 },
+    /// `Event\Document\BatchUpserted` (`count` is `created + updated`). Rust only:
+    /// `created_ids` and `updated_ids`, the documents it created and those it updated, in order.
+    DocumentBatchUpserted {
+        collection: String,
+        created: i64,
+        updated: i64,
+        count: i64,
+        created_ids: Vec<String>,
+        updated_ids: Vec<String>,
+    },
     /// `Event\Document\Deleted`.
     DocumentDeleted { collection: String, document: Document },
-    /// `Event\Document\BatchDeleted`.
-    DocumentBatchDeleted { collection: String, count: i64 },
+    /// `Event\Document\BatchDeleted`. Rust only: `ids`, the documents deleted, in order.
+    DocumentBatchDeleted { collection: String, count: i64, ids: Vec<String> },
     /// `Event\Document\Increased`.
     DocumentIncreased { collection: String, document: Document, attribute: String },
     /// `Event\Document\Decreased`.
@@ -253,7 +261,25 @@ pub enum Domain {
 impl Domain {
     /// `Event\Document\BatchUpserted`, its count the sum of the others.
     pub fn document_batch_upserted(collection: impl Into<String>, created: i64, updated: i64) -> Domain {
-        Domain::DocumentBatchUpserted { collection: collection.into(), created, updated, count: created + updated }
+        Domain::document_batch_upserted_ids(collection, created, updated, Vec::new(), Vec::new())
+    }
+
+    /// `Event\Document\BatchUpserted` naming the documents it created and updated.
+    pub fn document_batch_upserted_ids(
+        collection: impl Into<String>,
+        created: i64,
+        updated: i64,
+        created_ids: Vec<String>,
+        updated_ids: Vec<String>,
+    ) -> Domain {
+        Domain::DocumentBatchUpserted {
+            collection: collection.into(),
+            created,
+            updated,
+            count: created + updated,
+            created_ids,
+            updated_ids,
+        }
     }
 
     /// The event (`$event->event`).

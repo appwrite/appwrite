@@ -506,6 +506,7 @@ impl Database {
         let original_limit = limit;
         let mut last = cursor.filter(|c| !c.is_empty());
         let mut modified = 0;
+        let mut ids: Vec<String> = Vec::new();
 
         let mut current_permissions = updates.permissions()?;
         current_permissions.sort();
@@ -616,6 +617,7 @@ impl Database {
                 batch = decoded;
             }
 
+            ids.extend(batch.iter().map(|document| document.id().to_owned()));
             let batch = self.decorate_documents(Event::DocumentsUpdate, &collection, batch).await?;
 
             let count = batch.len() as i64;
@@ -635,7 +637,7 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsUpdate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchUpdated { collection: collection.id().to_owned(), count: modified };
+            let event = Domain::DocumentBatchUpdated { collection: collection.id().to_owned(), count: modified, ids };
             self.dispatch(&event, &listeners).await?;
         }
 
