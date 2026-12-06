@@ -475,6 +475,9 @@ pub struct Team {
     /// The primary member (`userId`, `userInternalId`), set by editions that
     /// keep one.
     pub user_internal_id: Option<String>,
+    /// The document as stored, for the attributes an edition's model renders
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub document: Document,
 }
 
 impl From<&Document> for Team {
@@ -488,6 +491,7 @@ impl From<&Document> for Team {
             total: d.get("total").map(utopia_database::value::to_long).unwrap_or(0),
             prefs: d.json("prefs"),
             user_internal_id: d.string("userInternalId"),
+            document: d.clone(),
         }
     }
 }
