@@ -17,18 +17,20 @@
 //! the transaction.
 //!
 //! What every connection of a pool answers alike is asked once per pool
-//! and kept for every handle over it while the pool lives: the capabilities, each feature, and
-//! [`Capability::DefinedAttributes`] per schema mode this handle set (a
-//! connection with a schema mode of its own is asked every time while the
-//! handle leaves the mode unset). The limits are kept per handle and
-//! shared-tables mode. Timeouts are this handle's own state: setting one
+//! and kept for every handle over it while the pool lives: the capabilities, each feature,
+//! the limits per shared-tables mode, and [`Capability::DefinedAttributes`] per schema mode
+//! this handle set (a connection with a schema mode of its own is asked every time while the
+//! handle leaves the mode unset). Timeouts are this handle's own state: setting one
 //! opens no connection; each checkout is put in them.
 //!
 //! The synchronous methods of the contract (capabilities, limits, casting,
-//! builders) check a connection out too: on a multi-threaded runtime they
-//! wait for it in place; elsewhere they take one only when it is available
-//! at once. [`Pool::warm`] answers the questions kept per pool ahead of the
-//! first synchronous call.
+//! builders) check a connection out too, and take one that is free at once.
+//! When none is, on a multi-threaded runtime one call at a time waits for it
+//! in place ([`IN_PLACE_WAITS`]); the others fail. Each wait in place holds a
+//! thread of the runtime, so letting every call wait lets a burst that has
+//! every connection out take every thread, and the tasks holding the
+//! connections never run again to hand them back. [`Pool::warm`] answers the
+//! questions kept per pool ahead of the first synchronous call.
 //!
 //! A [`ReadWritePool`] (`Pool::read_write`) sends reads to its read pool
 //! and every other call to its write pool, and keeps reads on the write
@@ -41,7 +43,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -158,6 +160,21 @@ struct Answers {
     capabilities: Mutex<Option<Capabilities>>,
     features: Mutex<Vec<(Feature, bool)>>,
     defined_attributes: Mutex<Vec<(i8, bool)>>,
+    /// The limits per shared-tables mode.
+    limits: Mutex<Vec<(bool, Arc<Limits>)>>,
+}
+
+impl Answers {
+    fn limits(&self, shared_tables: bool) -> Option<Arc<Limits>> {
+        lock(&self.limits).iter().find(|(mode, _)| *mode == shared_tables).map(|(_, limits)| limits.clone())
+    }
+
+    fn keep_limits(&self, shared_tables: bool, limits: Arc<Limits>) {
+        let mut known = lock(&self.limits);
+        if !known.iter().any(|(mode, _)| *mode == shared_tables) {
+            known.push((shared_tables, limits));
+        }
+    }
 }
 
 /// The answers of each live pool (PHP's `WeakMap` keyed by the pool).
@@ -233,14 +250,49 @@ fn feature<T: ?Sized>(methods: Option<&T>, feature: Feature) -> Result<&T> {
     methods.ok_or_else(|| Error::database(unsupported_feature_message(feature)))
 }
 
-/// Runs `future` to its end without awaiting: in place on a multi-threaded
-/// runtime, else only when it is ready at once.
+/// How many synchronous calls of the process may wait in place at once for
+/// a connection. A wait holds a runtime thread, and a runtime has few to
+/// spare (its workers and its blocking pool): one at a time always leaves
+/// threads to run the tasks that hand connections back.
+pub const IN_PLACE_WAITS: usize = 1;
+
+/// The synchronous calls waiting in place for a connection now.
+static WAITING_IN_PLACE: AtomicUsize = AtomicUsize::new(0);
+
+/// A wait in place, counted in [`WAITING_IN_PLACE`] while it lasts.
+struct InPlace;
+
+impl InPlace {
+    fn enter() -> Option<InPlace> {
+        WAITING_IN_PLACE
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |waiting| {
+                (waiting < IN_PLACE_WAITS).then_some(waiting + 1)
+            })
+            .ok()
+            .map(|_| InPlace)
+    }
+}
+
+impl Drop for InPlace {
+    fn drop(&mut self) {
+        WAITING_IN_PLACE.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Runs `future` to its end without awaiting: when it is ready at once, or
+/// else in place on a multi-threaded runtime while no other call waits in
+/// place ([`IN_PLACE_WAITS`]). `None` when it could not.
 fn block<F: Future>(future: F) -> Option<F::Output> {
+    let mut future = std::pin::pin!(future);
+    if let Some(output) = future.as_mut().now_or_never() {
+        return Some(output);
+    }
     match utopia_async::Handle::current() {
         Some(handle) if handle.flavor() == utopia_async::Flavor::MultiThread => {
+            let _waiting = InPlace::enter()?;
             Some(utopia_async::block_in_place(|| handle.block_on(future)))
         }
-        _ => future.now_or_never(),
+        _ => None,
     }
 }
 
@@ -399,12 +451,21 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
     ///
     /// Not in PHP, whose synchronous calls check a connection out.
     pub async fn warm(&self) -> Result<()> {
-        let (capabilities, features, limits) = self
+        let shared_tables = self.shared_tables();
+        let (capabilities, features, limits, other_limits) = self
             .delegate("capabilities", false, |a| async move {
                 let features: Vec<(Feature, bool)> = Feature::ALL.iter().map(|f| (*f, a.has_feature(*f))).collect();
-                Ok((a.capabilities(), features, a.limits()))
+                let limits = a.limits();
+                // The other mode's limits too, so no handle asks a connection for them;
+                // the next checkout puts the connection back in its handle's mode.
+                a.set_shared_tables(!shared_tables);
+                let other_limits = a.limits();
+                a.set_shared_tables(shared_tables);
+                Ok((a.capabilities(), features, limits, other_limits))
             })
             .await?;
+        self.answers.keep_limits(shared_tables, limits.clone());
+        self.answers.keep_limits(!shared_tables, other_limits);
         *lock(&self.answers.capabilities) = Some(capabilities);
         {
             let mut known = lock(&self.answers.features);
@@ -776,8 +837,14 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
         if let Some(limits) = self.state.lock().limits.clone() {
             return limits;
         }
+        let shared_tables = self.shared_tables();
+        if let Some(limits) = self.answers.limits(shared_tables) {
+            self.state.lock().limits = Some(limits.clone());
+            return limits;
+        }
         match self.delegate_sync("limits", |a| Ok(a.limits())) {
             Ok(limits) => {
+                self.answers.keep_limits(shared_tables, limits.clone());
                 self.state.lock().limits = Some(limits.clone());
                 limits
             }

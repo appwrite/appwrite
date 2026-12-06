@@ -1166,3 +1166,135 @@ async fn test_the_read_replica_receives_the_write_hooks_and_clears_a_stale_timeo
     assert_eq!(hook_ptrs(&read.write_hooks()), hook_ptrs(&[hook]));
     assert!(read.recorded_timeouts().is_empty());
 }
+
+// A pool emptied by a burst must not freeze the runtime
+
+type Channel = utopia_pools::Pool<Pooled, utopia_pools::Channel<Pooled>>;
+
+/// A pool of one `probe` connection whose checkouts wait up to 10 s for a
+/// free connection, as the API's database pools do.
+fn waiting_pool(probe: &Arc<Probe>) -> Channel {
+    let probe = probe.clone();
+    utopia_pools::Pool::new(
+        utopia_pools::Channel::new(),
+        "waiting",
+        1,
+        move || {
+            let probe = probe.clone();
+            async move { Ok::<_, utopia_database::Error>(Pooled(probe as Arc<dyn Adapter>)) }
+        },
+        10.0,
+    )
+    .unwrap()
+}
+
+/// Runs `test` on a runtime of one worker and one blocking thread, and fails
+/// when it has not ended after 10 s: a runtime whose every thread waits for a
+/// connection runs nothing, its timers included, so it never ends.
+fn without_freezing<F: std::future::Future<Output = ()> + Send + 'static>(test: impl FnOnce() -> F + Send + 'static) {
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = utopia_async::Builder::multi_thread().threads(1).blocking_threads(1).build().unwrap();
+        runtime.block_on(test());
+        let _ = done.send(());
+    });
+    ended.recv_timeout(Duration::from_secs(10)).expect("the runtime froze: every thread waits for a connection");
+}
+
+/// Holds the pool's only connection in a transaction until `release` fires;
+/// `entered` fires once it holds it.
+fn hold(
+    connections: &Channel,
+    entered: utopia_async::sync::oneshot::Sender<()>,
+    release: utopia_async::sync::oneshot::Receiver<()>,
+) -> utopia_async::JoinHandle<()> {
+    let pool = Arc::new(Pool::new(connections.clone()));
+    utopia_async::spawn(async move {
+        let mut entered = Some(entered);
+        let mut release = Some(release);
+        with_transaction(&*pool, || {
+            let (entered, release) = (entered.take(), release.take());
+            async move {
+                if let Some(entered) = entered {
+                    let _ = entered.send(());
+                }
+                if let Some(release) = release {
+                    let _ = release.await;
+                }
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+    })
+}
+
+/// Each request builds a handle over the shared pool and its database asks
+/// the handle's limits (`Database::profile()`). Asking a connection for
+/// them parked a thread per request until one came back: once a burst had
+/// every connection out, the requests waiting took every thread, and the
+/// tasks holding the connections never ran again to hand them back (the
+/// tor1 freeze of 2026-12-06). The limits are the pool's, answered once.
+#[test]
+fn test_a_new_handle_answers_its_limits_while_every_connection_is_out() {
+    without_freezing(|| async {
+        let probe = Arc::new(Probe::new("memory"));
+        let connections = waiting_pool(&probe);
+        Pool::new(connections.clone()).warm().await.unwrap();
+        let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+        let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+        let holder = hold(&connections, entered_tx, release_rx);
+        entered_rx.await.unwrap();
+
+        let checked_out = checkouts(&probe);
+        let requests: Vec<_> = (0..4)
+            .map(|_| {
+                let connections = connections.clone();
+                utopia_async::spawn(async move {
+                    let shared = Pool::new(connections.clone());
+                    shared.set_shared_tables(true);
+                    (Pool::new(connections).limits().index_length, shared.limits().index_length)
+                })
+            })
+            .collect();
+        for request in requests {
+            assert_eq!(request.await.unwrap(), (1024, 1024));
+        }
+        assert_eq!(checkouts(&probe), checked_out, "the limits were asked of a connection");
+        release_tx.send(()).unwrap();
+        holder.await.unwrap();
+    });
+}
+
+/// A synchronous call that does need a connection while every one is out
+/// waits for one in place on one thread at most: the others take one only
+/// when it is free at once, so the runtime keeps a thread to run the task
+/// that hands the connection back.
+#[test]
+fn test_synchronous_calls_waiting_for_a_connection_leave_the_runtime_running() {
+    without_freezing(|| async {
+        let probe = Arc::new(Probe::new("memory"));
+        let connections = waiting_pool(&probe);
+        let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+        let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+        let holder = hold(&connections, entered_tx, release_rx);
+        entered_rx.await.unwrap();
+
+        let calls: Vec<_> = (0..4)
+            .map(|_| {
+                let connections = connections.clone();
+                utopia_async::spawn(async move {
+                    let failure = utopia_database::Error::new(Kind::Database, "deadlock");
+                    Pool::new(connections).is_retryable(&failure)
+                })
+            })
+            .collect();
+        utopia_async::sleep(Duration::from_millis(100)).await;
+        release_tx.send(()).unwrap();
+        holder.await.unwrap();
+        for call in calls {
+            call.await.unwrap();
+        }
+        assert_eq!(connections.count(), 1, "a connection was not handed back");
+    });
+}
