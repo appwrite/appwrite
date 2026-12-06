@@ -105,7 +105,7 @@ final class ListCacheRustCustomServerTest extends Scope
                 Query::offset(1)->toString(),
             ],
             'select' => [Query::select(['title', 'ratio', '$id'])->toString()],
-            'cursor' => [Query::orderAsc('title')->toString(), Query::cursorAfter('d1')->toString(), Query::limit(2)->toString()],
+            'cursor' => [Query::orderAsc('title')->toString(), '{"method":"cursorAfter","values":["d1"]}', Query::limit(2)->toString()],
             'strings and datetimes' => [
                 Query::or([Query::startsWith('title', '50%_'), Query::endsWith('title', '/x')])->toString(),
                 Query::greaterThan('when', '2020-01-01T00:00:00.000+00:00')->toString(),
