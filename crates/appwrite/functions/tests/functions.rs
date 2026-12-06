@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use appwrite_core::platform::{Context, DefaultHooks, Hooks};
 use appwrite_core::response::ModelAttribute;
+use appwrite_core::shadow::Shadow;
 use support::{ADA, Commands, fake_redis, get, key, platform_with, pools, query, remove_databases, seed, serving};
 use utopia_telemetry::{Kind, MemoryTelemetry, NoTelemetry, Value};
 
@@ -145,21 +146,35 @@ async fn older_formats_get_older_functions() {
     assert_eq!(answer.body["functions"][0]["specification"], "s-1vcpu-512mb");
     assert!(answer.body["functions"][0].get("scopes").is_some(), "V18 does not filter a list");
 
-    for target in ["/v1/functions/fn1", "/v1/functions"] {
-        let answer = get(&platform, target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.3.0")]).await;
-        assert_eq!(answer.refusal(), (405, "general_not_implemented"), "{target}");
-        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("scheduleRuns"));
+    // Refused in either mode, and counted under it.
+    let shadow_metrics = Arc::new(MemoryTelemetry::new());
+    let shadowed = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        Some(Arc::new(Shadow::default())),
+        Arc::new(DefaultHooks),
+        shadow_metrics.clone(),
+    )
+    .await;
+    for (platform, metrics, mode) in [(&platform, &metrics, "live"), (&shadowed, &shadow_metrics, "shadow")] {
+        for target in ["/v1/functions/fn1", "/v1/functions"] {
+            let answer =
+                get(platform, target, &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.3.0")]).await;
+            assert_eq!(answer.refusal(), (405, "general_not_implemented"), "{target}");
+            assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("scheduleRuns"));
+        }
+        let counted = metrics.points(Kind::Counter, "unported.requests").unwrap();
+        let attributes: Vec<_> = counted.iter().map(|point| point.attributes.clone()).collect();
+        let attributes_of = |route: &str| {
+            vec![
+                ("reason".to_owned(), Value::from("scheduleRuns")),
+                ("http.route".to_owned(), Value::from(route.to_owned())),
+                ("mode".to_owned(), Value::from(mode)),
+            ]
+        };
+        assert_eq!(attributes, [attributes_of("/v1/functions/:functionId"), attributes_of("/v1/functions")]);
     }
-    let counted = metrics.points(Kind::Counter, "unported.requests").unwrap();
-    let attributes: Vec<_> = counted.iter().map(|point| point.attributes.clone()).collect();
-    let attributes_of = |route: &str| {
-        vec![
-            ("reason".to_owned(), Value::from("scheduleRuns")),
-            ("http.route".to_owned(), Value::from(route.to_owned())),
-            ("mode".to_owned(), Value::from("live")),
-        ]
-    };
-    assert_eq!(attributes, [attributes_of("/v1/functions/:functionId"), attributes_of("/v1/functions")]);
     remove_databases("formats");
 }
 
