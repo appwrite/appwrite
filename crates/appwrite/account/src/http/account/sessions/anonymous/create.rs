@@ -24,6 +24,7 @@ pub const ROUTE: Route = route!(
     audit: audit("session.create", "user/{response.userId}"),
     groups: GROUPS_AUTH_SESSION,
     labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Anonymous), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

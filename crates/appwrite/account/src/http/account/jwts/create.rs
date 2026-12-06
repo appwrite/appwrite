@@ -26,6 +26,7 @@ pub const ROUTE: Route = route!(
         impersonation: Some(Impersonation::Allow),
         ..Labels::NONE
     },
+    dry_run: true,
     action: action
 );
 

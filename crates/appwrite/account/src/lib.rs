@@ -44,7 +44,8 @@ const fn audit(event: &'static str, resource: &'static str) -> Option<Audit> {
 
 /// An Account route: `METHOD "path"`, then its labels by name. A route in
 /// the `api` and `account` groups alone, with no alias, event, audit or
-/// label, leaves them out.
+/// label, leaves them out. `dry_run: true` lets a shadow process run the
+/// route's write as a dry run (`appwrite_core::shadow`).
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -56,6 +57,7 @@ macro_rules! route {
         $(audit: $audit:expr,)?
         $(groups: $groups:expr,)?
         $(labels: $labels:expr,)?
+        $(dry_run: $dry_run:literal,)?
         action: $action:path
     ) => {
         $crate::Route {
@@ -69,7 +71,7 @@ macro_rules! route {
             event: route!(@event $($event)?),
             audit: route!(@audit $($audit)?),
             groups: route!(@groups $($groups)?),
-            labels: route!(@labels $($labels)?),
+            labels: route!(@labels [$($labels)?] [$($dry_run)?]),
             action: appwrite_core::action!($action),
         }
     };
@@ -81,8 +83,10 @@ macro_rules! route {
     (@audit $audit:expr) => { $audit };
     (@groups) => { $crate::GROUPS };
     (@groups $groups:expr) => { $groups };
-    (@labels) => { $crate::Labels::NONE };
-    (@labels $labels:expr) => { $labels };
+    (@labels [] []) => { $crate::Labels::NONE };
+    (@labels [$labels:expr] []) => { $labels };
+    (@labels [] [$dry_run:literal]) => { $crate::Labels { dry_run: $dry_run, ..$crate::Labels::NONE } };
+    (@labels [$labels:expr] [$dry_run:literal]) => { $crate::Labels { dry_run: $dry_run, ..$labels } };
 }
 
 mod base;
@@ -101,6 +105,14 @@ impl Module for Account {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_write_is_labelled_for_dry_runs_and_no_read_is() {
+        for route in Account.routes() {
+            let write = route.method.as_str() != "GET";
+            assert_eq!(route.labels.dry_run, write, "{} {}", route.method.as_str(), route.path);
+        }
+    }
 
     #[test]
     fn routes_keep_their_order() {
