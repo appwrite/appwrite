@@ -112,7 +112,13 @@ class Pairs(unittest.TestCase):
         won['batch'] = lost['batch'] = 'b1'
         code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
         self.assertEqual(code, 0, output)
+        # A winner whose own dry run differs explains nothing.
+        won['dryRun']['body'] = {'name': 'Bob'}
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 1, output)
+        self.assertIn('status: write=401 dry run=200', output)
         # Without a sibling that won with the dry run's answer, the difference is the pair's own.
+        won['dryRun']['body'] = {'name': 'Ada'}
         won['batch'] = 'b2'
         code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
         self.assertEqual(code, 1, output)
