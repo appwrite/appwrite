@@ -633,14 +633,14 @@ impl Platform {
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
     /// hooks (scheduled with the size sent), metrics,
-    /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
+    /// compression (never in shadow mode) and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
     ) -> impl Service<Request, Response = Response, Error = Infallible, Future: Send + 'static> + Clone + Send + 'static
     {
         let state = self.state.clone();
         let compression = Compression {
-            enabled: state.config.compression,
+            enabled: state.config.compression && !state.is_shadow(),
             min_size: state.config.compression_min_size,
             supported: Vec::new(),
         };
