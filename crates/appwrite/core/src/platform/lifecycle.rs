@@ -8,8 +8,11 @@
 //! compression, scheduling the shutdown hooks) is a layer around it
 //! ([`super::layers`]).
 
+use std::any::Any;
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use futures_util::FutureExt;
 use http::Method;
 use utopia_http::{Request, Response};
 
@@ -123,11 +126,12 @@ pub(super) async fn finish_dry_run(mut response: Response) -> Response {
     enveloped
 }
 
-/// Runs `route` for `request`: init hooks, action, error handling.
+/// Runs `route` for `request`: init hooks, action, error handling. A hook or action that panics
+/// fails the request as any server error does, so the error hook answers and reports it.
 async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params: Vec<(String, String)>) -> Response {
     let state = platform.state.clone();
     let mut context = Context::new(state.clone(), request, route, params);
-    let result = async {
+    let result = AssertUnwindSafe(async {
         // Every init hook is bound to a group (`api`, `web`, ...): a route
         // outside them (the OAuth2 callbacks) runs its action alone.
         if context.route.has_group(Group::Api) {
@@ -146,8 +150,10 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         }
         let action = context.route.action;
         action(&mut context).await
-    }
-    .await;
+    })
+    .catch_unwind()
+    .await
+    .unwrap_or_else(|panic| Err(panicked(panic.as_ref())));
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut context).await;
@@ -160,6 +166,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
     let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);
     response
+}
+
+/// The server error of a panic, with its message.
+fn panicked(panic: &(dyn Any + Send)) -> crate::Error {
+    let message =
+        panic.downcast_ref::<&str>().map(|m| (*m).to_owned()).or_else(|| panic.downcast_ref::<String>().cloned());
+    crate::Error::internal(message.unwrap_or_else(|| "The request handler panicked.".to_owned()))
 }
 
 /// Init hooks of the `api` group (`general.php` I1–I4 and `shared/api.php`

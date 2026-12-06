@@ -165,7 +165,8 @@ where
         Ok(response) => response,
         Err(e) if e.is_panic() => {
             let panic = e.into_panic();
-            let message = panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+            let message =
+                panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
             tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
             failed()
         }

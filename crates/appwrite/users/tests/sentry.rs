@@ -63,7 +63,8 @@ impl Captured {
 }
 
 /// Fails a request that asks for it with a server error, once CE authenticated it; asked for
-/// `body`, with an error whose message quotes the request's body.
+/// `body`, with an error whose message quotes the request's body; asked for `panic`, by
+/// panicking.
 struct Failing;
 
 impl Hooks for Failing {
@@ -71,6 +72,7 @@ impl Hooks for Failing {
         Box::pin(async move {
             match context.request.header_or_empty("x-test-fail") {
                 "" => Ok(()),
+                "panic" => panic!("the hook panicked"),
                 "body" => {
                     Err(Error::internal(format!("failed on {}", String::from_utf8_lossy(context.request.body()))))
                 }
@@ -369,6 +371,13 @@ async fn server_errors_are_reported_to_sentry() {
     for secret in [KEY, COOKIE, "a_session", QUERY_SECRET, "secret=", BODY_SECRET, "password"] {
         assert!(!envelope.contains(secret), "{secret} in {envelope}");
     }
+
+    // A panic is a server error: answered with a 500 and sent as one.
+    assert_eq!(get(&api, "/v1/users", &[("x-appwrite-key", KEY), ("x-test-fail", "panic")]).await, 500);
+    let (_, envelope) = received.recv_timeout(Duration::from_secs(5)).expect("the panic's event never arrived");
+    let exception = &parse(&envelope)["exception"]["values"][0];
+    assert_eq!(exception["type"], "general_unknown");
+    assert_eq!(exception["value"], "the hook panicked");
 
     // Shadow mode reports too, tagged.
     let shadow = platform(&pools, Some(Arc::new(Shadow::default()))).await;
