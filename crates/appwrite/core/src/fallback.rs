@@ -1,6 +1,8 @@
-//! The PHP API serves what this process declines (`_APP_RUST_FALLBACK_ENDPOINT`): a route switched
-//! off ([`crate::unported::Disabled`]) or a request it has no port of ([`crate::unported`]), both
-//! answered with the [`HEADER`]. With an endpoint set (the PHP API, `http://appwrite` in the
+//! The PHP API serves the reads this process declines (`_APP_RUST_FALLBACK_ENDPOINT`): a route
+//! switched off ([`crate::unported::Disabled`]) or a request it has no port of
+//! ([`crate::unported`]), both answered with the [`HEADER`]. Only a `GET` or `HEAD` is sent on
+//! ([`Fallback::forwards`]): a declined write may already have run Rust's `api` hooks, or more,
+//! and PHP would run them again, so its refusal is the answer. With an endpoint set (the PHP API, `http://appwrite` in the
 //! stack), [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's
 //! response, so a router sends Rust the routes it serves and needs no retry of its own.
 //!
@@ -56,6 +58,11 @@ impl Fallback {
     pub fn new(endpoint: &str) -> Self {
         let client = Client::new().with_timeout(TIMEOUT).with_trace_propagation(false);
         Self { client, endpoint: endpoint.trim_end_matches('/').to_owned() }
+    }
+
+    /// Whether PHP is sent `request` once this process declines it: only a read.
+    pub fn forwards(request: &Request) -> bool {
+        matches!(request.method(), "GET" | "HEAD")
     }
 
     /// Whether this process declined `response`'s request.
