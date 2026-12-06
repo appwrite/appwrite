@@ -13,8 +13,8 @@ use Tests\E2E\Scopes\SideServer;
 use Tests\E2E\Traits\DatabasesUrlHelpers;
 use Utopia\Database\Id;
 use Utopia\Database\Permission;
-use Utopia\Database\Role;
 use Utopia\Database\Query;
+use Utopia\Database\Role;
 use Utopia\System\System;
 
 /**
