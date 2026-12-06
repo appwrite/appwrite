@@ -106,6 +106,7 @@ pub enum Group {
     Health,
     Presences,
     Projects,
+    Storage,
     Teams,
     Users,
 }
