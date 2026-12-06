@@ -107,6 +107,7 @@ async fn a_challenge_is_completed_by_an_emailed_code_or_a_recovery_code() {
     let id = answer.body["$id"].as_str().unwrap().to_owned();
     let events: Vec<String> = stack.events().await.into_iter().map(|(name, _)| name).collect();
     assert_eq!(events, [format!("users.u1.challenges.{id}.create")]);
+    assert_eq!(stack.audits().await, [("challenge.create".to_owned(), "user/u1".to_owned(), "u1".to_owned())]);
     let mails = stack.queued("v1-mails").await;
     assert_eq!(mails.len(), 1, "{mails:?}");
     assert_eq!((&mails[0]["template"], &mails[0]["recipient"]), (&json!("mfa-challenge"), &json!("ada@example.com")));

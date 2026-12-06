@@ -6,12 +6,14 @@ use utopia_validators::object::{Text, WhiteList};
 
 use appwrite_core::auth::totp;
 use appwrite_core::database::documents;
-use appwrite_core::platform::{Context, Route};
+use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::mfa::TOTP;
 use crate::http::account::updated;
 use crate::{ACCOUNT, audit};
+
+const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600).everyone()];
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/mfa/authenticators/:type",
@@ -20,6 +22,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].update.mfa",
     audit: audit("user.update", "user/{response.$id}"),
+    labels: Labels { abuse: LIMITS, ..Labels::NONE },
     action: action
 );
 
