@@ -62,7 +62,8 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let expire = Timestamp::now().add_seconds(proofs::TOKEN_EXPIRATION_OTP);
     let token =
         base::new_token(context, &recipient, proofs::TOKEN_TYPE_PHONE, &proofs::token_hash(&secret)?, expire.into());
-    let sms = if send { Some(sms(context, token.id(), &secret, &phone)?) } else { None };
+    let project = php_std::value::to_string(&appwrite_core::mail::project_name(context)).unwrap_or_default();
+    let sms = if send { Some(sms(context, &project, token.id(), &secret, &phone)?) } else { None };
 
     // Stored under the lock a phone update takes, so a code is never issued for a number that
     // just changed. The SMS is queued once the token is committed.
@@ -138,12 +139,11 @@ async fn register(context: &mut Context, user_id: &str, phone: &str) -> Result<D
 }
 
 /// The SMS of the code (`Tokens/Phone/Create.php:186-218`): the locale's verification text with
-/// the project and the code, its tags stripped, in the SMS base template.
-fn sms(context: &Context, id: &str, secret: &str, phone: &str) -> Result<Json> {
+/// `project` and the code, its tags stripped, in the SMS base template.
+pub(crate) fn sms(context: &Context, project: &str, id: &str, secret: &str, phone: &str) -> Result<Json> {
     let base = appwrite_core::mail::template_file(context, "sms-base.tpl")?;
-    let project = php_std::value::to_string(&appwrite_core::mail::project_name(context)).unwrap_or_default();
     let content = Template::from_string(context.text("sms.verification.body", None))?
-        .param("{{project}}", &project, true)
+        .param("{{project}}", project, true)
         .param("{{secret}}", secret, true);
     let content = strip_tags(&content.render());
     let message = base.param("{{token}}", &content, true).render();

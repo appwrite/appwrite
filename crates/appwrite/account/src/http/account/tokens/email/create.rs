@@ -7,7 +7,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::otp_token::OtpToken;
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::Token;
+use appwrite_core::database::documents::{Attributes, Token};
 use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
 use appwrite_core::validators::CustomId;
 use appwrite_core::{Error, ErrorType, Result};
@@ -66,13 +66,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             template: appwrite_core::mail::TEMPLATE_OTP,
             file: "email-otp.tpl",
             params: &["hello", "description", "clientInfo", "thanks", "signature"],
-            recipient: &recipient,
+            user: recipient.json("name").unwrap_or(Json::Null),
             email: &email,
+            name: "",
             phrase: &phrase,
             base: &base,
             leading: vec![("heading", Json::String(context.text("emails.otpSession.heading", None)))],
             middle: vec![("otp", Json::String(secret.clone()))],
             branded_base: true,
+            console_sender: false,
         },
     )?;
     if deliverable {
