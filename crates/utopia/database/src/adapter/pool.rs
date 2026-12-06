@@ -541,25 +541,25 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         R: Send,
     {
         let Some(replica) = &self.replica else {
-            return self.borrow_and_invoke(f).await;
+            return self.borrow_and_invoke(method, f).await;
         };
         if Self::is_write(method, decides_write) {
             replica.record(method, false);
-            let result = self.borrow_and_invoke(f).await;
+            let result = self.borrow_and_invoke(method, f).await;
             replica.stick();
             return result;
         }
         if self.pin().is_some() || replica.is_sticky() || WRITE_POOL_METADATA_METHODS.contains(&method) {
             replica.record(method, false);
-            return self.borrow_and_invoke(f).await;
+            return self.borrow_and_invoke(method, f).await;
         }
         replica.record(method, true);
-        self.checkout(&replica.read, f).await
+        self.checkout(method, &replica.read, f).await
     }
 
     /// `Pool::borrowAndInvoke()`: the pinned connection under the caller's
     /// tenant, else one of the write pool.
-    async fn borrow_and_invoke<R, F, Fut>(&self, f: F) -> Result<R>
+    async fn borrow_and_invoke<R, F, Fut>(&self, method: &'static str, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
@@ -568,15 +568,16 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         if let Some(pinned) = self.pin() {
             self.sync_borrowed(&*pinned)?;
             let tenant = self.tenant();
+            let _called = Called::new(self.pool.name(), method);
             let call = self.invoke(pinned.clone(), f);
             return pinned.state().tenant().with(tenant, call).await;
         }
-        self.checkout(&self.pool, f).await
+        self.checkout(method, &self.pool, f).await
     }
 
     /// Runs `f` on a connection of `pool`, handed back after
     /// (`$pool->use()`).
-    async fn checkout<R, F, Fut>(&self, pool: &utopia_pools::Pool<Pooled, S>, f: F) -> Result<R>
+    async fn checkout<R, F, Fut>(&self, method: &'static str, pool: &utopia_pools::Pool<Pooled, S>, f: F) -> Result<R>
     where
         F: FnOnce(Arc<dyn Adapter>) -> Fut + Send,
         Fut: Future<Output = Result<R>> + Send,
@@ -586,10 +587,12 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         let checkout = Checkout(Some(connection.clone()));
         let adapter = connection.resource().0.clone();
         *lock(&self.last) = Some(adapter.clone());
+        let called = Called::new(pool.name(), method);
         let result = match self.sync_borrowed(&*adapter) {
             Ok(()) => self.invoke(adapter.clone(), f).await,
             Err(e) => Err(e),
         };
+        drop(called);
         self.release_borrowed(&*adapter);
         pool.release(&connection, result.is_err()).await;
         checkout.done();
@@ -710,6 +713,26 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
 }
 
 /// A call delegated to the connection: `$this->delegate(__FUNCTION__, func_get_args())`.
+/// Counts a delegated call in the request's timings when it ends: finished, failed, or dropped
+/// with the request while it still ran.
+struct Called<'a> {
+    pool: &'a str,
+    method: &'static str,
+    started: Instant,
+}
+
+impl<'a> Called<'a> {
+    fn new(pool: &'a str, method: &'static str) -> Self {
+        Called { pool, method, started: Instant::now() }
+    }
+}
+
+impl Drop for Called<'_> {
+    fn drop(&mut self) {
+        utopia_pools::Timings::called(self.pool, self.method, self.started.elapsed());
+    }
+}
+
 macro_rules! delegate {
     ($self:ident, $method:literal, |$a:ident| $body:expr) => {
         $self.delegate($method, false, move |$a: Arc<dyn Adapter>| async move { $body }).await

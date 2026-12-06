@@ -24,13 +24,59 @@ utopia_async::task_local! {
     static CURRENT: Arc<Timings>;
 }
 
-/// Connections taken, time waited for them and time held, in all and for each pool.
+/// Connections taken, time waited for them and time held, in all and for each pool, and the
+/// time each kind of call took on them.
 #[derive(Debug, Default)]
 pub struct Timings {
     pops: AtomicU64,
     wait: AtomicU64,
     held: AtomicU64,
     pools: Mutex<Vec<PoolTimings>>,
+    calls: Mutex<Vec<CallTimings>>,
+}
+
+/// The calls of one kind (`event`, such as `find`) made on the connections of one pool: how
+/// many, their total time and the longest. A call's time is its own, without the wait for its
+/// connection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallTimings {
+    pool: Arc<str>,
+    event: &'static str,
+    calls: u64,
+    took: Duration,
+    longest: Duration,
+}
+
+impl CallTimings {
+    /// `calls` calls named `event` on the pool named `pool`, `took` in all, the longest `longest`.
+    pub fn new(pool: &str, event: &'static str, calls: u64, took: Duration, longest: Duration) -> Self {
+        Self { pool: pool.into(), event, calls, took, longest }
+    }
+
+    /// The pool's name.
+    pub fn pool(&self) -> &str {
+        &self.pool
+    }
+
+    /// The kind of call.
+    pub fn event(&self) -> &'static str {
+        self.event
+    }
+
+    /// How many calls.
+    pub fn calls(&self) -> u64 {
+        self.calls
+    }
+
+    /// Their total time.
+    pub fn took(&self) -> Duration {
+        self.took
+    }
+
+    /// The longest call's time.
+    pub fn longest(&self) -> Duration {
+        self.longest
+    }
 }
 
 /// The share of one pool in a [`Timings`].
@@ -96,6 +142,27 @@ impl Timings {
         self.pools.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Each kind of call on each pool, in the order they were first made.
+    pub fn calls(&self) -> Vec<CallTimings> {
+        self.calls.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Counts a call named `event` that took `took` on a connection of the pool named `pool`,
+    /// when timings are current. The event names the kind of call, never what it was given.
+    pub fn called(pool: &str, event: &'static str, took: Duration) {
+        let _ = CURRENT.try_with(|t| {
+            let mut calls = t.calls.lock().unwrap_or_else(|e| e.into_inner());
+            match calls.iter_mut().find(|c| c.event == event && &*c.pool == pool) {
+                Some(call) => {
+                    call.calls += 1;
+                    call.took += took;
+                    call.longest = call.longest.max(took);
+                }
+                None => calls.push(CallTimings::new(pool, event, 1, took, took)),
+            }
+        });
+    }
+
     pub(crate) fn popped(pool: &Arc<str>, waited: Duration, took: bool) {
         let _ = CURRENT.try_with(|t| {
             if took {
@@ -156,6 +223,51 @@ mod tests {
         pool.with(async |_: &()| Ok::<_, crate::Error>(())).await.unwrap();
         assert_eq!(timings.pops(), 2);
         assert!(timings.held() >= Duration::from_millis(40), "{:?}", timings.held());
+    }
+
+    #[utopia_async::test]
+    async fn calls_are_counted_by_pool_and_kind_within_their_scope_only() {
+        let ms = Duration::from_millis;
+        let timings = Arc::new(Timings::default());
+        timings
+            .clone()
+            .scope(async {
+                Timings::called("project", "find", ms(30));
+                Timings::called("console", "getDocument", ms(2));
+                Timings::called("project", "find", ms(50));
+                Timings::called("project", "count", ms(7));
+            })
+            .await;
+        Timings::called("project", "find", ms(900));
+        assert_eq!(
+            timings.calls(),
+            [
+                CallTimings::new("project", "find", 2, ms(80), ms(50)),
+                CallTimings::new("console", "getDocument", 1, ms(2), ms(2)),
+                CallTimings::new("project", "count", 1, ms(7), ms(7)),
+            ]
+        );
+    }
+
+    /// A call still running when its unit of work is dropped is counted by whatever ends it on drop.
+    #[utopia_async::test]
+    async fn a_call_dropped_with_its_scope_is_still_counted() {
+        struct Running;
+        impl Drop for Running {
+            fn drop(&mut self) {
+                Timings::called("project", "find", Duration::from_millis(5));
+            }
+        }
+        let timings = Arc::new(Timings::default());
+        let scoped = timings.clone().scope(async {
+            let _running = Running;
+            std::future::pending::<()>().await;
+        });
+        let _ = utopia_async::timeout(Duration::from_millis(10), scoped).await;
+        assert_eq!(
+            timings.calls(),
+            [CallTimings::new("project", "find", 1, Duration::from_millis(5), Duration::from_millis(5))]
+        );
     }
 
     #[utopia_async::test]

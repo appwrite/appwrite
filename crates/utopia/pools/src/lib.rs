@@ -68,7 +68,7 @@ use std::future::Future;
 pub use adapter::{Adapter, Channel, Stack};
 pub use group::Group;
 pub use pool::{Connection, Liveness, Pool};
-pub use timings::{PoolTimings, Timings};
+pub use timings::{CallTimings, PoolTimings, Timings};
 
 /// The getting started guide (`guide.md`), compiled and run with the doctests.
 #[cfg(doctest)]
