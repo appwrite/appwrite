@@ -22,12 +22,6 @@ const DIFFERENCES: &[(&str, &str, &str)] = &[
     ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
     ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
-    // The legacy `/v1/account/verification` and `/v1/account/verification/phone` aliases stay on
-    // PHP: the Traefik rule sends only the new paths to Rust.
-    ("POST", "/v1/account/verifications/email", "httpAlias"),
-    ("PUT", "/v1/account/verifications/email", "httpAlias"),
-    ("POST", "/v1/account/verifications/phone", "httpAlias"),
-    ("PUT", "/v1/account/verifications/phone", "httpAlias"),
 ];
 
 fn root() -> PathBuf {
