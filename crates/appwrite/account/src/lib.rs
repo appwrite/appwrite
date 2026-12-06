@@ -2,17 +2,18 @@
 //!
 //! The routes a signed-in user reads their own account with, the writes on
 //! it (among them the ones that end sessions or the account, which delete the
-//! session cookies), and the sign-up and sign-in routes that need no OAuth2
-//! provider: the account, anonymous, email and password and token sessions,
-//! and the email, magic URL and phone tokens. Every route
+//! session cookies), and the sign-up and sign-in routes: the account,
+//! anonymous, email and password, token and OAuth2 sessions, and the email,
+//! magic URL, phone and OAuth2 tokens. Every route
 //! keeps the PHP contract: path, parameters and validators (in declaration
 //! order), groups, scopes, labels, events, audits, status codes and response
 //! models. The user, the session and the impersonated user are the
 //! request's own (`appwrite_core::platform::Context`), resolved by the `api`
 //! group's hooks; nothing here loads them again.
 //!
-//! OAuth2, session extensions (which refresh an OAuth2 provider's tokens),
-//! verifications, recovery, MFA challenges and passkey sign-ins stay on PHP.
+//! OAuth2 sign-ins and session extensions are served for the providers
+//! [`oauth2`] has ported (the others are refused, so PHP serves them). ID token
+//! sign-ins, MFA challenges and passkey sign-ins stay on PHP.
 
 use appwrite_core::platform::{Audit, Group, Labels, Limit, Module, Part, Route};
 use utopia_http::Method;
@@ -93,7 +94,13 @@ macro_rules! route {
 mod base;
 mod changes;
 mod http;
+mod identities;
 mod links;
+pub mod mock;
+#[doc(hidden)]
+pub mod oauth2;
+pub mod unported;
+mod url;
 
 impl Module for Account {
     fn name(&self) -> &'static str {
@@ -133,6 +140,7 @@ mod tests {
             ("GET", "/v1/account/sessions/:sessionId", "getSession"),
             ("DELETE", "/v1/account/sessions", "deleteSessions"),
             ("DELETE", "/v1/account/sessions/:sessionId", "deleteSession"),
+            ("PATCH", "/v1/account/sessions/:sessionId", "updateSession"),
             ("POST", "/v1/account/jwts", "createJWT"),
             ("GET", "/v1/account/identities", "listIdentities"),
             ("DELETE", "/v1/account/identities/:identityId", "deleteIdentity"),
@@ -164,6 +172,11 @@ mod tests {
             ("POST", "/v1/account/tokens/email", "createEmailToken"),
             ("POST", "/v1/account/tokens/magic-url", "createMagicURLToken"),
             ("POST", "/v1/account/tokens/phone", "createPhoneToken"),
+            ("GET", "/v1/account/sessions/oauth2/:provider", "createOAuth2Session"),
+            ("GET", "/v1/account/tokens/oauth2/:provider", "createOAuth2Token"),
+            ("GET", "/v1/account/sessions/oauth2/callback/:provider/:projectId", "getOAuth2Callback"),
+            ("POST", "/v1/account/sessions/oauth2/callback/:provider/:projectId", "createOAuth2Callback"),
+            ("GET", "/v1/account/sessions/oauth2/:provider/redirect", "getOAuth2Redirect"),
             ("PATCH", "/v1/account/email", "updateEmail"),
             ("PATCH", "/v1/account/password", "updatePassword"),
             ("PATCH", "/v1/account/phone", "updatePhone"),

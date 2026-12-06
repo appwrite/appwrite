@@ -3,6 +3,7 @@
 
 pub mod email;
 pub mod magic_url;
+pub mod oauth2;
 pub mod phone;
 
 use serde_json::{Map, Value as Json};

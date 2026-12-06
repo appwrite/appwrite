@@ -106,6 +106,9 @@ pub enum Group {
     Messaging,
     Account,
     Health,
+    /// `mock`: the routes the e2e suites stand in for third parties with, served in development
+    /// only.
+    Mock,
     Presences,
     Projects,
     Storage,

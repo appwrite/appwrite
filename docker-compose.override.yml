@@ -761,7 +761,7 @@ services:
     networks:
       - appwrite
     ports:
-      - 9530:8080
+      - 9530:80
     volumes:
       # The response cache's files, shared with the PHP API.
       - appwrite-cache:/storage/cache:rw
@@ -783,7 +783,7 @@ services:
       - traefik.enable=true
       - traefik.constraint-label-stack=appwrite
       - traefik.docker.network=appwrite
-      - traefik.http.services.appwrite_rust.loadbalancer.server.port=8080
+      - traefik.http.services.appwrite_rust.loadbalancer.server.port=80
       # The routes of the server's live modules (`MODULES` in crates/appwrite/server/src/main.rs), as
       # `appwrite-rust traefik` prints them with each `$` doubled: a test fails when they differ.
       # Marks what Rust served, so CI can tell the routing works (the API itself matches PHP header for header).
@@ -827,8 +827,9 @@ services:
       - _APP_SMTP_SECURE
       - _APP_SMTP_USERNAME
       - _APP_SMTP_PASSWORD
-      # PHP's mock OAuth2 provider, which PHP reaches at localhost.
-      - _APP_RUST_MOCK_ENDPOINT=http://appwrite
+      # Port 80, so the mock OAuth2 providers reach this process's own mock routes at
+      # http://localhost, as PHP's reach its own.
+      - _APP_RUST_PORT=80
       # The PHP API, which serves what Rust declines: a request it has no port of, or a route
       # switched off (crates/appwrite/core/src/fallback.rs). Unset, the refusal (a 405) is the answer.
       - _APP_RUST_FALLBACK_ENDPOINT=http://appwrite

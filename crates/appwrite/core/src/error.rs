@@ -37,6 +37,7 @@ macro_rules! error_types {
 error_types! {
     GeneralUnknown => ("general_unknown", 500, "An unknown error has occurred. Please check the logs for more information."),
     GeneralServerError => ("general_server_error", 500, "An internal server error occurred."),
+    GeneralMock => ("general_mock", 400, "General errors thrown by the mock controller used for testing."),
     GeneralAccessForbidden => ("general_access_forbidden", 401, "Access to this API is forbidden."),
     GeneralUnknownOrigin => ("general_unknown_origin", 403, "The request originated from an unknown origin. If you trust this domain, please list it as a trusted platform in the Appwrite console."),
     GeneralApiDisabled => ("general_api_disabled", 403, "The requested API is disabled. You can enable the API from the Appwrite console."),
@@ -143,6 +144,8 @@ error_types! {
     UserOauth2StateInvalid => ("user_oauth2_state_invalid", 401, "The OAuth2 sign-in was not started from this browser, or it took too long to complete. Please start the sign-in again."),
     UserOauth2ProviderError => ("user_oauth2_provider_error", 424, "OAuth2 provider returned some error."),
     UserOauth2ProviderFailure => ("user_oauth2_provider_failure", 424, "%s couldn't complete sign-in (%s). Please try again."),
+    UserOauth2BadRequest => ("user_oauth2_bad_request", 400, "OAuth2 provider rejected the bad request."),
+    UserOauth2Unauthorized => ("user_oauth2_unauthorized", 401, "OAuth2 provider rejected the unauthorized request."),
     UserJwtCreationDenied => ("user_jwt_creation_denied", 403, "A JWT cannot be created from a request authorized with a JWT. Authenticate with a session cookie or session header instead."),
     ProjectProviderDisabled => ("project_provider_disabled", 412, "The chosen OAuth provider is disabled. You can enable the OAuth provider using the Appwrite console."),
     ProjectProviderUnsupported => ("project_provider_unsupported", 400, "The chosen OAuth provider is unsupported. Please check the <a href=\"/docs/client/account?sdk=web-default#accountCreateOAuth2Session\">Create OAuth2 Session docs</a> for the complete list of supported OAuth providers."),

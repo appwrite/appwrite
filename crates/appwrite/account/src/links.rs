@@ -29,6 +29,11 @@ impl Redirect {
             error: Mutex::new("Invalid URI.".to_owned()),
         }
     }
+
+    /// `setAllowedHostnames([...getAllowedHostnames(), $host])`.
+    pub(crate) fn allow(&mut self, host: &str) {
+        self.hosts.push(host.to_owned());
+    }
 }
 
 impl Validator for Redirect {

@@ -40,10 +40,13 @@ enum Routing {
     Live,
     /// PHP serves it; only a shadow tee sends it here.
     Shadow,
+    /// Served in development only (`_APP_ENV=development`), to this process's own requests:
+    /// the router never sends it here.
+    Development,
 }
 
 /// Every module this binary serves, in registration order.
-const MODULES: [(&dyn Module, Routing); 8] = [
+const MODULES: [(&dyn Module, Routing); 9] = [
     (&appwrite_users::Users, Routing::Live),
     (&appwrite_account::Account, Routing::Live),
     (&appwrite_teams::Teams, Routing::Live),
@@ -52,6 +55,7 @@ const MODULES: [(&dyn Module, Routing); 8] = [
     (&appwrite_functions::Functions, Routing::Shadow),
     (&appwrite_messaging::Messaging, Routing::Live),
     (&appwrite_health::Health, Routing::Shadow),
+    (&appwrite_account::mock::Mock, Routing::Development),
 ];
 
 /// The routes of `modules`, each alias of a route as a route of its own (static list, no I/O).
@@ -137,6 +141,7 @@ fn serve() {
     runtime.block_on(async move {
         let config = Config::from_env();
         let port = config.port;
+        let development = config.development;
         let state = match State::new(config, Arc::new(DefaultHooks)).await {
             Ok(s) => Arc::new(s),
             Err(e) => {
@@ -146,7 +151,10 @@ fn serve() {
         };
         let telemetry = state.telemetry.clone();
         let shadow = state.shadow.is_some();
-        let platform = MODULES.iter().fold(Platform::new(state), |platform, (module, _)| platform.module(*module));
+        let platform = MODULES
+            .iter()
+            .filter(|(_, routing)| development || *routing != Routing::Development)
+            .fold(Platform::new(state), |platform, (module, _)| platform.module(*module));
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
         let max_body = 12 * 1024 * 1024;
@@ -376,7 +384,7 @@ mod tests {
                     Routing::Live => {
                         rust.insert((method, path.to_owned()));
                     }
-                    Routing::Shadow => {
+                    Routing::Shadow | Routing::Development => {
                         assert!(!rule.routes(&method, path), "{method} {path} of {} reaches Rust", module.name());
                     }
                 }
@@ -386,19 +394,14 @@ mod tests {
         assert_eq!(php, rust, "the PHP routes Traefik sends to Rust (left) and the routes Rust serves (right)");
     }
 
-    /// Everything else under `/v1/account` stays on PHP: the routes that sign in, send a
-    /// message or set a session cookie, OAuth2 and logs.
+    /// Everything else under `/v1/account` stays on PHP: ID token and passkey sign-ins, logs,
+    /// the device list, passkey and MFA enrolment. The mock OAuth2 provider stays there too.
     #[test]
     fn traefik_keeps_the_other_account_routes_on_php() {
         let rule = traefik_rule();
         for (method, path) in [
-            ("PATCH", "/v1/account/sessions/:sessionId"),
             ("POST", "/v1/account/sessions/id-token"),
             ("POST", "/v1/account/tokens/passkey"),
-            ("GET", "/v1/account/sessions/oauth2/:provider"),
-            ("GET", "/v1/account/sessions/oauth2/:provider/redirect"),
-            ("GET", "/v1/account/sessions/oauth2/callback/:provider/:projectId"),
-            ("GET", "/v1/account/tokens/oauth2/:provider"),
             ("GET", "/v1/account/logs"),
             ("GET", "/v1/account/devices"),
             ("DELETE", "/v1/account/devices/:deviceId"),
@@ -429,6 +432,14 @@ mod tests {
         assert!(rule.routes("POST", "/v1/account/sessions"));
         assert!(rule.routes("POST", "/v1/account/sessions/email"));
         assert!(rule.routes("PUT", "/v1/account/sessions/phone"));
+        assert!(rule.routes("PATCH", "/v1/account/sessions/:sessionId"));
+        assert!(rule.routes("GET", "/v1/account/sessions/oauth2/:provider"));
+        assert!(rule.routes("GET", "/v1/account/sessions/oauth2/:provider/redirect"));
+        assert!(rule.routes("GET", "/v1/account/sessions/oauth2/callback/:provider/:projectId"));
+        assert!(rule.routes("POST", "/v1/account/sessions/oauth2/callback/:provider/:projectId"));
+        assert!(rule.routes("GET", "/v1/account/tokens/oauth2/:provider"));
+        assert!(!rule.routes("GET", "/v1/mock/tests/general/oauth2/token"));
+        assert!(!rule.routes("GET", "/v1/mock/tests/general/oauth2"));
         assert!(rule.routes("POST", "/v1/users"));
     }
     /// The Teams writes stay on PHP, and so do the routes of other services under `/v1/teams`

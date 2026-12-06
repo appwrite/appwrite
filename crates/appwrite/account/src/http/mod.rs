@@ -17,6 +17,7 @@ pub const ROUTES: &[Route] = &[
     account::sessions::get::ROUTE,
     account::sessions::bulk::delete::ROUTE,
     account::sessions::delete::ROUTE,
+    account::sessions::update::ROUTE,
     account::jwts::create::ROUTE,
     // Identities and memberships
     account::identities::list::ROUTE,
@@ -54,6 +55,12 @@ pub const ROUTES: &[Route] = &[
     account::tokens::email::create::ROUTE,
     account::tokens::magic_url::create::ROUTE,
     account::tokens::phone::create::ROUTE,
+    // OAuth2
+    account::sessions::oauth2::get::ROUTE,
+    account::tokens::oauth2::get::ROUTE,
+    account::sessions::oauth2::callback::get::ROUTE,
+    account::sessions::oauth2::callback::create::ROUTE,
+    account::sessions::oauth2::redirect::ROUTE,
     account::email::update::ROUTE,
     account::password::update::ROUTE,
     account::phone::update::ROUTE,
