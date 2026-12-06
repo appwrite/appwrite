@@ -29,6 +29,7 @@ const GROUPS_AUTH_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Auth,
 const GROUPS_SESSION: &[Group] = &[Group::Api, Group::Account, Group::Session];
 const ACCOUNT: &[&str] = &["account"];
 const SESSIONS_WRITE: &[&str] = &["sessions.write"];
+const PUBLIC: &[&str] = &["public"];
 const TARGETS_WRITE: &[&str] = &["targets.write"];
 
 /// `APP_LIMIT_WRITE_RATE_DEFAULT * 2` JWTs per user in
@@ -86,7 +87,9 @@ macro_rules! route {
 }
 
 mod base;
+mod changes;
 mod http;
+mod links;
 
 impl Module for Account {
     fn name(&self) -> &'static str {
@@ -145,6 +148,19 @@ mod tests {
             ("POST", "/v1/account/tokens/email", "createEmailToken"),
             ("POST", "/v1/account/tokens/magic-url", "createMagicURLToken"),
             ("POST", "/v1/account/tokens/phone", "createPhoneToken"),
+            ("PATCH", "/v1/account/email", "updateEmail"),
+            ("PATCH", "/v1/account/password", "updatePassword"),
+            ("PATCH", "/v1/account/phone", "updatePhone"),
+            ("POST", "/v1/account/verifications/email", "createEmailVerification"),
+            ("PUT", "/v1/account/verifications/email", "updateEmailVerification"),
+            ("POST", "/v1/account/verifications/email/otp", "createEmailVerificationOTP"),
+            ("PUT", "/v1/account/verifications/email/otp", "updateEmailVerificationOTP"),
+            ("POST", "/v1/account/verifications/phone", "createPhoneVerification"),
+            ("PUT", "/v1/account/verifications/phone", "updatePhoneVerification"),
+            ("POST", "/v1/account/recovery", "createRecovery"),
+            ("PUT", "/v1/account/recovery", "updateRecovery"),
+            ("POST", "/v1/account/recovery/otp", "createRecoveryOTP"),
+            ("PUT", "/v1/account/recovery/otp", "updateRecoveryOTP"),
         ];
         assert_eq!(routes, expected);
     }
