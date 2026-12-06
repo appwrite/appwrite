@@ -6,7 +6,7 @@ use utopia_http::Response;
 
 use appwrite_core::auth::proofs;
 use appwrite_core::database::documents::{self, Attributes, Token};
-use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
 use appwrite_core::response::TokenModel;
 use appwrite_core::validators::calling_code;
 use appwrite_core::{Error, ErrorType, Result};
@@ -28,7 +28,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].verification.[tokenId].create",
     audit: audit("verification.create", "user/{response.userId}"),
     groups: GROUPS_AUTH,
-    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    labels: Labels { abuse: LIMITS, authentication: Some(Authentication::Phone), ..Labels::NONE },
     action: action
 );
 
