@@ -19,6 +19,7 @@ mod state;
 
 pub mod pwned;
 
+use std::collections::HashSet;
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
@@ -38,6 +39,7 @@ use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::User;
+use crate::fallback::Fallback;
 use crate::queue::Broker;
 
 /// Boxed future returned by actions.
@@ -631,12 +633,37 @@ struct Routes {
     router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
+    /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
+    disabled: HashSet<(Method, &'static str)>,
+}
+
+impl Routes {
+    fn disabled(&self, route: &Route) -> bool {
+        self.disabled.contains(&(route.method.clone(), route.path))
+    }
+}
+
+/// Whether `entries` (`_APP_RUST_ROUTES_DISABLED`) switch off `route` of `module`: by the module's
+/// name, or by `METHOD path` with the route's path or one of its aliases.
+fn switched_off(entries: &[String], module: &str, route: &Route) -> bool {
+    entries.iter().any(|entry| {
+        entry.eq_ignore_ascii_case(module)
+            || entry.split_once(' ').is_some_and(|(method, path)| {
+                let path = path.trim();
+                method.eq_ignore_ascii_case(route.method.as_str())
+                    && (path == route.path || route.aliases.contains(&path))
+            })
+    })
 }
 
 impl Platform {
     pub fn new(state: Arc<State>) -> Self {
-        let routes =
-            Routes { router: Router::new(), wildcard: Arc::new(hooks::wildcard::wildcard_route()), paths: Vec::new() };
+        let routes = Routes {
+            router: Router::new(),
+            wildcard: Arc::new(hooks::wildcard::wildcard_route()),
+            paths: Vec::new(),
+            disabled: HashSet::new(),
+        };
         Self { state, routes: Arc::new(routes) }
     }
 
@@ -648,6 +675,10 @@ impl Platform {
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
+            if switched_off(&self.state.config.routes_disabled, module.name(), &route) {
+                tracing::info!(method = %route.method, path = route.path, "route switched off");
+                routes.disabled.insert((route.method.clone(), route.path));
+            }
             let route = Arc::new(route);
             for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
                 routes.paths.push((route.method.clone(), path));
@@ -667,7 +698,8 @@ impl Platform {
         &self.routes.paths
     }
 
-    /// The platform with its layers, outermost first: shadow mode's 405 for
+    /// The platform with its layers, outermost first: PHP serving what it declines (never in
+    /// shadow mode, [`crate::fallback`]), shadow mode's 405 for
     /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
     /// hooks (scheduled with the size sent), metrics,
     /// compression (never in shadow mode) and `X-Debug-Speed`, and errors' `no-cache` headers.
@@ -681,7 +713,12 @@ impl Platform {
             min_size: state.config.compression_min_size,
             supported: Vec::new(),
         };
+        let fallback = match &state.config.fallback {
+            Some(endpoint) if !state.is_shadow() => Some(Arc::new(Fallback::new(endpoint))),
+            _ => None,
+        };
         ServiceBuilder::new()
+            .layer(layers::FallbackLayer::new(fallback))
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)

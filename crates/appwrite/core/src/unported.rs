@@ -4,12 +4,13 @@
 //!
 //! Each service names its reasons from a closed list of its own ([`Reason`]): the header's value
 //! is one of them, never anything of the request. A shadow tee counts its `unported` results by
-//! that value, and a live router can send what Rust refuses to PHP.
+//! that value, and a live process with a fallback ([`crate::fallback`]) has PHP serve what Rust
+//! refuses.
 //!
 //! The log line has the reason, the project's ID, the matched route's pattern and whether the
 //! process is `shadow` or `live`.
 
-use crate::platform::Context;
+use crate::platform::{Context, State};
 use crate::{Error, ErrorType};
 
 /// The response header that names the reason.
@@ -24,9 +25,23 @@ pub trait Reason: Copy {
     fn message(self) -> &'static str;
 }
 
+/// A route switched off with `_APP_RUST_ROUTES_DISABLED`, refused before anything of it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Disabled;
+
+impl Reason for Disabled {
+    fn name(self) -> &'static str {
+        "disabled"
+    }
+
+    fn message(self) -> &'static str {
+        "This route is switched off here."
+    }
+}
+
 /// `shadow` or `live`: the process's mode, as the logs name it.
-pub fn mode(context: &Context) -> &'static str {
-    if context.state.is_shadow() { "shadow" } else { "live" }
+pub fn mode(state: &State) -> &'static str {
+    if state.is_shadow() { "shadow" } else { "live" }
 }
 
 /// The refusal of the request for `reason`: names the reason in the response and logs it.
@@ -36,7 +51,7 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
         reason = reason.name(),
         project = context.project.id.as_str(),
         route = context.route.path,
-        mode = mode(context),
+        mode = mode(&context.state),
         "refused as not implemented"
     );
     Error::with_message(ErrorType::GeneralNotImplemented, reason.message())
