@@ -4239,7 +4239,8 @@ final class AccountCustomClientTest extends Scope
             $response = $this->client->call(Client::METHOD_GET, '/project/policies/session-limit', [
                 'content-type' => 'application/json',
                 'x-appwrite-project' => $projectId,
-                'x-appwrite-key' => $this->getProject()['apiKey'],
+                'x-appwrite-mode' => 'admin',
+                'cookie' => 'a_session_console=' . $this->getRoot()['session'],
             ]);
             $this->assertEquals(200, $response['headers']['status-code']);
             $this->assertEquals(100, $response['body']['total']);
