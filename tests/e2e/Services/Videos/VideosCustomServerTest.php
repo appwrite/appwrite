@@ -637,17 +637,25 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
-     * Ready renditions are nested on the video for get, list, and update.
+     * Renditions of every status are nested on the video for get, list, and update.
      */
     public function testVideoIncludesReadyRenditions(): void
     {
         $videoId = $this->createVideo();
-        $renditionId = $this->createReadyRendition($videoId, 'hls');
+        $pendingId = $this->createRendition($videoId, 'dash');
+        $readyId = $this->createReadyRendition($videoId, 'hls');
 
         $get = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
         $this->assertEquals(200, $get['headers']['status-code']);
-        $this->assertContains($renditionId, \array_column($get['body']['renditions'] ?? [], '$id'));
-        $this->assertSame('ready', $get['body']['renditions'][0]['status'] ?? null);
+        $getIds = \array_column($get['body']['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $getIds);
+        $this->assertContains($pendingId, $getIds);
+        $byId = \array_column($get['body']['renditions'] ?? [], null, '$id');
+        $this->assertSame('ready', $byId[$readyId]['status'] ?? null);
+        $this->assertContains(
+            $byId[$pendingId]['status'] ?? null,
+            ['pending', 'started', 'ended', 'ready', 'error', 'aborted'],
+        );
 
         $list = $this->client->call(Client::METHOD_GET, '/videos', $this->headers(), [
             'queries' => [Query::equal('$id', [$videoId])->toString()],
@@ -655,13 +663,17 @@ final class VideosCustomServerTest extends Scope
         $this->assertEquals(200, $list['headers']['status-code']);
         $listed = $list['body']['videos'][0] ?? [];
         $this->assertSame($videoId, $listed['$id'] ?? null);
-        $this->assertContains($renditionId, \array_column($listed['renditions'] ?? [], '$id'));
+        $listedIds = \array_column($listed['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $listedIds);
+        $this->assertContains($pendingId, $listedIds);
 
         $update = $this->client->call(Client::METHOD_PATCH, '/videos/' . $videoId, $this->headers(), [
             'name' => 'with-renditions-' . Id::unique(),
         ]);
         $this->assertEquals(200, $update['headers']['status-code']);
-        $this->assertContains($renditionId, \array_column($update['body']['renditions'] ?? [], '$id'));
+        $updateIds = \array_column($update['body']['renditions'] ?? [], '$id');
+        $this->assertContains($readyId, $updateIds);
+        $this->assertContains($pendingId, $updateIds);
     }
 
     public function testGetVideoNotFound(): void

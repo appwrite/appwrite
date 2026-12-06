@@ -827,6 +827,8 @@ class Videos extends Action
 
             $rendition = $dbForProject->getDocument('videosRenditions', $rendition->getId());
             $claimed = true;
+            // The video carries its renditions, so its cached copy is now stale.
+            $dbForProject->purgeCachedDocument('videos', $videoId);
             // The queued message carries the video as it was when the rendition
             // was created; its read permissions may have been narrowed since.
             $video = $dbForProject->getDocument('videos', $videoId);

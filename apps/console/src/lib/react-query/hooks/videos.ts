@@ -45,6 +45,19 @@ export function isVideoMetadataReady(
   return (video.width ?? 0) > 0 && (video.height ?? 0) > 0
 }
 
+/**
+ * Nested renditions from GET /videos/:id (every status). The Console SDK type
+ * lags the API until the next preview or release; cast until then.
+ */
+export function videoRenditions(
+  video: Models.Video | null | undefined,
+): Models.VideoRendition[] {
+  const list = (
+    video as (Models.Video & { renditions?: Models.VideoRendition[] }) | null
+  )?.renditions
+  return Array.isArray(list) ? list : []
+}
+
 /** Rendition statuses that mean the worker is still processing. */
 export const VIDEO_RENDITION_ACTIVE_STATUSES = [
   'pending',
@@ -464,12 +477,8 @@ export async function fetchUserPlayback(
     .setProject(projectId)
     .setCredentials('omit')
   if (jwt) client.setJWT(jwt)
-  const videos = new Videos(client)
-  const [video, list] = await Promise.all([
-    videos.get({ videoId }),
-    videos.listRenditions({ videoId }),
-  ])
-  return { video, renditions: list.renditions }
+  const video = await new Videos(client).get({ videoId })
+  return { video, renditions: videoRenditions(video) }
 }
 
 /** The player's read as the app user a JWT names (`?jwt=`). */

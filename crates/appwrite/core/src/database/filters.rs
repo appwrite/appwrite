@@ -272,7 +272,7 @@ enum SubQuery {
     ProjectVariables,
     /// `subQueryTopicTargets`.
     TopicTargets,
-    /// `subQueryRenditions`: a video's ready renditions, every output.
+    /// `subQueryRenditions`: a video's renditions of every status, every output.
     Renditions,
     /// `subQueryCaptions`: a video's captions.
     Captions,
@@ -495,8 +495,10 @@ impl Filter for Sub {
                 let queries = vec![
                     Query::equal("videoInternalId", [sequence(document)]),
                     Query::equal("output", VIDEO_OUTPUTS),
-                    Query::equal("status", ["ready"]),
-                    Query::order_asc("", None),
+                    // Lowest resolution first so a player can open on the cheapest rung.
+                    Query::order_asc("height", None),
+                    Query::order_asc("width", None),
+                    Query::order_asc("videoBitRate", None),
                     Query::limit(LIMIT_SUBQUERY),
                 ];
                 database

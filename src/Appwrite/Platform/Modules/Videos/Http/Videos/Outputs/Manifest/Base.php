@@ -38,7 +38,7 @@ abstract class Base extends VideosAction
      * Taken from the video's `renditions` list when it carries one. The list is
      * read with no default: null means the column is not on this project yet,
      * and the query runs instead. An empty array means the video has no ready
-     * rendition.
+     * rendition. The list holds every status, so only the ready ones are kept.
      *
      * @return array<Document>
      */
@@ -64,10 +64,11 @@ abstract class Base extends VideosAction
                 APP_VIDEOS_SUBQUERIES,
             ));
         } else {
-            // The list holds every output; a manifest serves one.
+            // The list holds every status and output; a manifest serves ready of one.
             $renditions = \array_values(\array_filter(
                 $renditions,
-                fn (Document $rendition) => $rendition->getAttribute('output') === $output
+                fn (Document $rendition) => $rendition->getAttribute('status') === self::STATUS_READY
+                    && $rendition->getAttribute('output') === $output
             ));
             // Cache order can lag create order; keep the ladder lowest-first.
             \usort($renditions, self::compareRenditionSize(...));
