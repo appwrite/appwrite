@@ -242,13 +242,22 @@ impl Limit {
     }
 
     /// `Limit::key($values)`: `part:value` for each part, comma-separated; a
-    /// part the request does not carry is empty.
+    /// part the request does not carry is empty. A part naming several
+    /// params (`param.tokenId|userId`) is kept per the first of them the
+    /// request carries, so a value counts once under either name
+    /// (`Limit::value()`).
     pub fn key(&self, values: &[(String, String)]) -> String {
+        let find = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         self.by
             .iter()
             .map(|part| {
-                let part = part.to_string();
-                let value = values.iter().find(|(k, _)| *k == part).map(|(_, v)| v.as_str()).unwrap_or("");
+                let value = match part {
+                    Part::Param(names) => names
+                        .split('|')
+                        .find_map(|name| find(&format!("param.{name}")).filter(|v| !v.is_empty()))
+                        .unwrap_or(""),
+                    _ => find(&part.to_string()).unwrap_or(""),
+                };
                 format!("{part}:{value}")
             })
             .collect::<Vec<_>>()

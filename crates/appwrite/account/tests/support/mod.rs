@@ -333,8 +333,23 @@ async fn user_collections(db: &Database) {
         Attribute::string("mfaRecoveryCodes", 256).array(true),
         Attribute::string("labels", 64).array(true),
         Attribute::datetime("accessedAt"),
+        Attribute::string("password", 512),
+        Attribute::string("hash", 64),
+        filtered("hashOptions", "json"),
+        Attribute::string("passwordHistory", 512).array(true),
+        Attribute::datetime("passwordUpdate"),
+        Attribute::boolean("passwordPwned"),
+        Attribute::datetime("registration"),
+        Attribute::boolean("reset"),
+        Attribute::string("search", 16384),
+        Attribute::string("emailCanonical", 320),
+        Attribute::boolean("emailIsCanonical"),
+        Attribute::boolean("emailIsCorporate"),
+        Attribute::boolean("emailIsDisposable"),
+        Attribute::boolean("emailIsFree"),
         filtered("prefs", "json"),
         filtered("sessions", "subQuerySessions"),
+        filtered("tokens", "subQueryTokens"),
         filtered("authenticators", "subQueryAuthenticators"),
         filtered("memberships", "subQueryMemberships"),
         filtered("targets", "subQueryTargets"),
@@ -345,12 +360,50 @@ async fn user_collections(db: &Database) {
         Attribute::string("deviceId", 64),
         Attribute::string("deviceInternalId", 64),
         Attribute::string("provider", 64),
+        Attribute::string("providerUid", 2048),
         Attribute::string("providerAccessToken", 256),
+        Attribute::datetime("providerAccessTokenExpiry"),
+        Attribute::string("providerRefreshToken", 256),
         Attribute::string("secret", 512),
+        Attribute::string("userAgent", 16384),
+        Attribute::string("ip", 45),
         Attribute::string("countryCode", 8),
+        Attribute::string("continentCode", 8),
+        Attribute::float("latitude"),
+        Attribute::float("longitude"),
+        Attribute::string("timeZone", 64),
+        Attribute::string("weatherCode", 64),
+        Attribute::string("postalCode", 64),
+        Attribute::string("autonomousSystemNumber", 64),
+        Attribute::string("autonomousSystemOrganization", 256),
+        Attribute::string("connectionType", 64),
+        Attribute::string("connectionUsageType", 64),
+        Attribute::string("connectionOrganization", 256),
+        Attribute::string("isp", 256),
+        Attribute::string("osCode", 256),
+        Attribute::string("osName", 256),
+        Attribute::string("osVersion", 256),
+        Attribute::string("clientType", 256),
+        Attribute::string("clientCode", 256),
+        Attribute::string("clientName", 256),
+        Attribute::string("clientVersion", 256),
+        Attribute::string("clientEngine", 256),
+        Attribute::string("clientEngineVersion", 256),
+        Attribute::string("deviceName", 256),
+        Attribute::string("deviceBrand", 256),
+        Attribute::string("deviceModel", 256),
         Attribute::string("factors", 64).array(true),
         Attribute::datetime("expire"),
         Attribute::datetime("mfaUpdatedAt"),
+    ];
+    let tokens = vec![
+        Attribute::string("userId", 64),
+        Attribute::string("userInternalId", 64),
+        Attribute::integer("type"),
+        Attribute::string("secret", 512),
+        Attribute::datetime("expire"),
+        Attribute::string("userAgent", 16384),
+        Attribute::string("ip", 45),
     ];
     let authenticators = vec![
         Attribute::string("userInternalId", 64),
@@ -370,8 +423,11 @@ async fn user_collections(db: &Database) {
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("provider", 64),
+        Attribute::string("providerUid", 2048),
         Attribute::string("providerEmail", 320),
         Attribute::string("providerAccessToken", 256),
+        Attribute::datetime("providerAccessTokenExpiry"),
+        Attribute::string("providerRefreshToken", 256),
     ];
     let devices = vec![
         Attribute::string("secret", 512),
@@ -413,6 +469,8 @@ async fn user_collections(db: &Database) {
     for (id, attributes) in [
         ("users", users),
         ("sessions", sessions),
+        ("tokens", tokens),
+        ("challenges", vec![Attribute::string("userId", 64), Attribute::string("userInternalId", 64)]),
         ("authenticators", authenticators),
         ("memberships", memberships),
         ("identities", identities),
@@ -651,6 +709,19 @@ pub async fn platform_with(
     edition: &str,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_configured(pools, cache, redis_port, shadow, edition, hooks, |_| {}).await
+}
+
+/// [`platform_with`], its configuration changed by `configure` first.
+pub async fn platform_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -658,6 +729,7 @@ pub async fn platform_with(
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
@@ -753,12 +825,20 @@ pub struct Stack {
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
+    stack_configured(test, auths, |_| {}).await
+}
+
+/// [`stack`], its configuration changed by `configure` first.
+pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&mut Config)) -> Stack {
     let pools = pools(test).await;
     let (console, db) = seed(&pools, auths).await;
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform_of(&pools, cache.clone(), redis, None, "cloud").await;
+    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
+        .await
+        .module(&appwrite_account::Account);
     Stack { platform, console, db, cache, sent }
 }
 
@@ -813,6 +893,16 @@ impl Stack {
         payloads
             .map(|delete| (delete["type"].as_str().unwrap_or_default().to_owned(), delete["document"].clone()))
             .collect()
+    }
+
+    /// The messages queued on `queue` (`v1-mails`, `v1-messaging`) since the last call: each
+    /// one's payload.
+    pub async fn queued(&self, queue: &str) -> Vec<Json> {
+        settle().await;
+        let key = format!("utopia-queue.queue.{queue}");
+        let queued = messages(&self.sent, "LPUSH", &key);
+        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|k| *k != key));
+        queued.iter().map(|message| message["payload"].clone()).collect()
     }
 
     /// Whether the cached document of user `id` was purged since the last call.

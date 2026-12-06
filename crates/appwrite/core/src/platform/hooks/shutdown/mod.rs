@@ -66,6 +66,8 @@ pub(in crate::platform) struct Job {
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
     audit_user_id: String,
+    /// The audit's resource the action set, `None` to render the route's.
+    audit_resource: Option<String>,
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
@@ -206,6 +208,7 @@ pub(in crate::platform) fn prepare(
         impersonator,
         audit_request,
         audit_user_id,
+        audit_resource: context.events.audit_resource,
         hostname: context.hostname.clone(),
         has_user: context.user.is_some(),
         privileged,

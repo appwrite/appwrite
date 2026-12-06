@@ -1,0 +1,186 @@
+//! The tokens a sign-in is completed with: what their routes share, the
+//! account a new address registers and the mail a token is sent in.
+
+pub mod email;
+pub mod magic_url;
+pub mod phone;
+
+use serde_json::{Map, Value as Json};
+use utopia_database::datetime::Timestamp;
+use utopia_database::{Document, Value};
+use utopia_http::Response;
+
+use appwrite_core::auth::proofs;
+use appwrite_core::database::documents::{Attributes, Token};
+use appwrite_core::database::users::{Metadata, check_email_policy, check_user_limit, identity_email_taken};
+use appwrite_core::mail::{self, Mail};
+use appwrite_core::platform::Context;
+use appwrite_core::response::TokenModel;
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::base::{self, new_user, store_target, store_user};
+
+/// Which route registers an account for a new address: they differ in what the new account
+/// holds and in how an address another account's identity has is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Recipient {
+    /// `tokens/email`: a generic bad request, and an email target.
+    Otp,
+    /// `tokens/magic-url`: `user_email_already_exists`, and no target.
+    MagicUrl,
+}
+
+/// The account `email` belongs to (`findOne('users', [equal('email', [$email])])`), else a new
+/// one with `user_id`, once the project's user limit, the identities and the email policies
+/// allow it.
+pub(crate) async fn register(context: &mut Context, user_id: &str, email: &str, kind: Recipient) -> Result<Document> {
+    if let Some(found) = base::user_by(context, "email", email).await? {
+        return Ok(found);
+    }
+    check_user_limit(context, false).await?;
+    let db = context.db()?;
+    if identity_email_taken(&db, email, None).await? {
+        return Err(match kind {
+            // A generic bad request, so existing accounts are not exposed.
+            Recipient::Otp => Error::new(ErrorType::GeneralBadRequest),
+            Recipient::MagicUrl => Error::new(ErrorType::UserEmailAlreadyExists),
+        });
+    }
+    let Some(meta) = Metadata::parse(email) else {
+        return Err(Error::new(ErrorType::GeneralInvalidEmail));
+    };
+    check_email_policy(context, &meta)?;
+
+    let proof = proofs::proof();
+    let now = Value::from(Timestamp::now());
+    let mut user = new_user(user_id);
+    user.put("email", Value::from(email));
+    user.put("emailVerification", Value::Bool(false));
+    user.put("status", Value::Bool(true));
+    user.put("password", Value::Null);
+    user.put("hash", Value::from(proof.name()));
+    user.put("hashOptions", proofs::hash_options(proof.as_ref()));
+    user.put("passwordUpdate", Value::Null);
+    user.put("registration", now.clone());
+    user.put("reset", Value::Bool(false));
+    if kind == Recipient::MagicUrl {
+        user.put("mfa", Value::Bool(false));
+    }
+    user.put("prefs", Value::Object(Default::default()));
+    user.put("sessions", Value::Null);
+    user.put("tokens", Value::Null);
+    user.put("memberships", Value::Null);
+    if kind == Recipient::MagicUrl {
+        user.put("authenticators", Value::Null);
+    }
+    user.put("search", Value::from(format!("{user_id} {email}").as_str()));
+    user.put("accessedAt", now);
+    meta.apply(&mut user);
+    let created = store_user(context, user).await?;
+    if kind == Recipient::Otp {
+        store_target(context, &created, "email", email).await?;
+        db.purge_cached_document("users", created.id()).await?;
+    }
+    Ok(created)
+}
+
+/// The parts of a token mail that differ between the OTP and the magic URL mails.
+pub(crate) struct TokenMail<'a> {
+    /// The locale's key: `otpSession` or `magicSession`.
+    pub kind: &'static str,
+    pub template: &'static str,
+    /// The body template file.
+    pub file: &'static str,
+    /// The params the body template takes from the locale, before `securityPhrase`.
+    pub params: &'static [&'static str],
+    pub recipient: &'a Document,
+    pub email: &'a str,
+    pub phrase: &'a str,
+    /// The base template the project names (already validated).
+    pub base: &'a str,
+    /// The variables before `direction`.
+    pub leading: Vec<(&'static str, Json)>,
+    /// The variables between `project` and `agentDevice`.
+    pub middle: Vec<(&'static str, Json)>,
+    /// Whether the mail names its base template and carries the platform's branding
+    /// (the OTP mail does, the magic URL mail does not).
+    pub branded_base: bool,
+}
+
+/// The token mail (`Tokens/Email/Create.php:281-408`): the body template with the locale's
+/// texts, or the project's custom template when it has custom SMTP, with the device the
+/// request came from.
+pub(crate) fn token_mail(context: &Context, input: TokenMail<'_>) -> Result<Mail> {
+    let kind = input.kind;
+    let text = |key: &str| context.text(&format!("emails.{kind}.{key}"), None);
+    let subject = text("subject");
+    let preview = text("preview");
+    let custom = mail::custom_template(context, &format!("email.{kind}"));
+    let mut template = mail::template_file(context, input.file)?;
+    for key in input.params {
+        template = template.param(&format!("{{{{{key}}}}}"), &text(key), true);
+    }
+    let phrase_text = if input.phrase.is_empty() { String::new() } else { text("securityPhrase") };
+    let mut body = template.param("{{securityPhrase}}", &phrase_text, true).render();
+    let (smtp, replaced) = mail::token_smtp(context, &custom, &subject);
+    let subject = match replaced {
+        Some((custom_body, custom_subject)) => {
+            body = custom_body;
+            custom_subject
+        }
+        None => subject,
+    };
+
+    let user_agent = context.user_agent("UNKNOWN");
+    let detected = appwrite_core::detector::detect(&user_agent);
+    let mut variables = Map::new();
+    for (key, value) in input.leading {
+        variables.insert(key.to_owned(), value);
+    }
+    variables.insert("direction".into(), Json::String(context.text("settings.direction", None)));
+    variables.insert("user".into(), input.recipient.json("name").unwrap_or(Json::Null));
+    variables.insert("project".into(), mail::project_name(context));
+    for (key, value) in input.middle {
+        variables.insert(key.to_owned(), value);
+    }
+    let device = detected.device_brand.clone().unwrap_or_else(|| "UNKNOWN".to_owned());
+    variables.insert("agentDevice".into(), Json::String(device));
+    variables.insert("agentClient".into(), Json::String(detected.client_name.clone()));
+    variables.insert("agentOs".into(), Json::String(detected.os_name.clone()));
+    variables.insert("phrase".into(), Json::String(input.phrase.to_owned()));
+    variables.insert("team".into(), Json::String(String::new()));
+    let platform = &context.state.config.platform;
+    let branded = input.branded_base && input.base == mail::BRANDED;
+    if branded {
+        mail::branded_variables(platform, &mut variables);
+    }
+    let custom_mail_options = match input.branded_base {
+        true if branded => mail::platform_sender(platform),
+        false if context.project.is_console() => mail::platform_sender(platform),
+        _ => Map::new(),
+    };
+    Ok(Mail {
+        recipient: input.email.to_owned(),
+        subject,
+        template: input.template,
+        body_template: if input.branded_base {
+            mail::config_template_path(context, &format!("{}.tpl", input.base))
+        } else {
+            String::new()
+        },
+        body,
+        preview,
+        smtp,
+        variables,
+        custom_mail_options,
+        headers: Map::new(),
+    })
+}
+
+/// The token a token route answers with (`201`): its secret only for an API key with
+/// `users.write` (the model hides it from everyone else but privileged users), with the
+/// security phrase when one was asked for.
+pub(crate) fn respond(context: &Context, token: &Token, secret: &str, phrase: &str) -> Response {
+    let secret = if base::hides_token_secret(context) { "" } else { secret };
+    context.created(&TokenModel { token, secret: Some(secret), phrase, reveal: false, render: context.render() })
+}

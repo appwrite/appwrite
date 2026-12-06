@@ -3,56 +3,25 @@
 use async_trait::async_trait;
 use bytes::Bytes;
 use utopia_auth::Hash;
-use utopia_auth::hashes::{Argon2, Sha};
 use utopia_database::Permission;
 use utopia_database::Role;
 use utopia_database::database::Callback;
 use utopia_database::datetime::Timestamp;
-use utopia_database::value::{from_plain, list};
+use utopia_database::value::list;
 use utopia_database::{Database, Document, Kind, Query, Value};
-use utopia_emails::Address;
 
 pub use appwrite_core::database::cursor::{cursor_id, resolve_cursor, set_cursor};
-use appwrite_core::database::documents::{self, Attributes, Target, User, text};
+use appwrite_core::database::documents::{self, Attributes, User, text};
 use appwrite_core::database::filters;
 use appwrite_core::platform::Context;
 use appwrite_core::response::UserModel;
 use appwrite_core::{Error, ErrorType, Result};
 
-/// The proof Appwrite uses for plaintext passwords (`proofForPassword`).
-pub fn proof() -> Box<dyn Hash> {
-    let mut argon2 = Argon2::new();
-    argon2.set_memory_cost(7168).set_time_cost(5).set_threads(1);
-    Box::new(argon2)
-}
-
-/// Hashes a plaintext password on the blocking pool.
-pub async fn hash_password(password: String) -> Result<String> {
-    let hashed = utopia_async::spawn_blocking(move || proof().hash(password.as_bytes()))
-        .await
-        .map_err(|e| Error::internal(e.to_string()))?
-        .map_err(|e| Error::internal(e.to_string()))?;
-    String::from_utf8(hashed).map_err(|e| Error::internal(e.to_string()))
-}
-
-/// `proofForToken->hash($secret)`: SHA-256 hex of a session or token secret.
-pub fn token_hash(secret: &str) -> Result<String> {
-    let hashed = Sha::new().hash(secret.as_bytes()).map_err(|e| Error::internal(e.to_string()))?;
-    String::from_utf8(hashed).map_err(|e| Error::internal(e.to_string()))
-}
-
-/// The session store a client keeps (`Store` with `id` and `secret`), encoded.
-pub fn session_store(id: &str, secret: &str) -> Result<String> {
-    use php_std::Value;
-    let mut store = utopia_auth::Store::new();
-    store.set_property(b"id", Value::from(id)).set_property(b"secret", Value::from(secret));
-    store.encode().map_err(|e| Error::internal(e.to_string()))
-}
-
-/// `$hash->getOptions()`, the `hashOptions` attribute.
-pub fn hash_options(hash: &dyn Hash) -> Value {
-    from_plain(php_std::Value::Array(hash.options().as_array().clone()))
-}
+pub use appwrite_core::auth::proofs::{hash_options, hash_password, proof, session_store, token_hash};
+pub use appwrite_core::database::users::{
+    Metadata, check_email_policy, create_target, identity_email_taken, new_target, owner_permissions,
+    target_by_identifier,
+};
 
 /// `ID::unique()` for `unique()`, else the id given.
 pub fn id_or_unique(id: String) -> String {
@@ -166,127 +135,6 @@ fn sub_query_attribute(filter: &str) -> String {
     let name = filter.strip_prefix("subQuery").unwrap_or(filter);
     let mut chars = name.chars();
     chars.next().map(|first| first.to_ascii_lowercase().to_string() + chars.as_str()).unwrap_or_default()
-}
-
-/// Email metadata stored on users (`emailCanonical`, `emailIs*`).
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Metadata {
-    pub canonical: Option<String>,
-    pub is_canonical: Option<bool>,
-    pub is_corporate: Option<bool>,
-    pub is_disposable: Option<bool>,
-    pub is_free: Option<bool>,
-}
-
-impl Metadata {
-    /// Computes the metadata the way `Users\Base::createUser` does: all
-    /// `None` when the address cannot be parsed or has no canonical form.
-    pub fn of(email: Option<&str>) -> Self {
-        let Ok(parsed) = Address::new(email.unwrap_or("")) else {
-            return Self::default();
-        };
-        let Ok(canonical) = parsed.canonical().map(|canonical| canonical.address()) else {
-            return Self::default();
-        };
-        Self {
-            is_canonical: Some(parsed.get() == canonical.as_slice()),
-            canonical: Some(String::from_utf8_lossy(&canonical).into_owned()),
-            is_corporate: Some(parsed.is_corporate()),
-            is_disposable: Some(parsed.is_disposable()),
-            is_free: Some(parsed.is_free()),
-        }
-    }
-
-    /// Sets the `emailCanonical` and `emailIs*` attributes.
-    pub fn apply(&self, document: &mut Document) {
-        let flag = |b: Option<bool>| b.map(Value::Bool).unwrap_or(Value::Null);
-        document.put("emailCanonical", text(self.canonical.as_deref()));
-        document.put("emailIsCanonical", flag(self.is_canonical));
-        document.put("emailIsCorporate", flag(self.is_corporate));
-        document.put("emailIsDisposable", flag(self.is_disposable));
-        document.put("emailIsFree", flag(self.is_free));
-    }
-}
-
-/// Email policy gates (`disposable`, `canonical`, `free`, `corporate`).
-pub fn check_email_policy(context: &Context, meta: &Metadata) -> Result<()> {
-    let project = &context.project;
-    if context.plan_allows("supportsDisposableEmailValidation")
-        && project.auth_bool("disposableEmails", false)
-        && meta.is_disposable == Some(true)
-    {
-        return Err(Error::new(ErrorType::UserEmailDisposable));
-    }
-    if context.plan_allows("supportsCanonicalEmailValidation")
-        && project.auth_bool("canonicalEmails", false)
-        && !meta.is_canonical.unwrap_or(true)
-    {
-        return Err(Error::new(ErrorType::UserEmailNotCanonical));
-    }
-    if context.plan_allows("supportsFreeEmailValidation")
-        && project.auth_bool("freeEmails", false)
-        && meta.is_free == Some(true)
-    {
-        return Err(Error::new(ErrorType::UserEmailFree));
-    }
-    if context.plan_allows("supportsCorporateEmailValidation")
-        && project.auth_bool("corporateEmails", false)
-        && !meta.is_corporate.unwrap_or(true)
-    {
-        return Err(Error::new(ErrorType::UserEmailNotCorporate));
-    }
-    Ok(())
-}
-
-/// `read`, `update` and `delete` for the user (`Role::user($userId)`).
-pub fn owner_permissions(user_id: &str) -> Value {
-    let role = Role::user(user_id, "");
-    list(
-        [Permission::read(&role), Permission::update(&role), Permission::delete(&role)]
-            .map(|p| Value::from(p.as_str())),
-    )
-}
-
-/// The target document `createUser` and the email/phone updates create.
-pub fn new_target(user: &User, provider_type: &str, identifier: &str) -> Document {
-    let mut target = Document::default();
-    target.put("$permissions", owner_permissions(&user.id));
-    target.put("userId", user.id.as_str().into());
-    target.put("userInternalId", documents::internal_id(user.sequence));
-    target.put("providerType", provider_type.into());
-    target.put("identifier", identifier.into());
-    target
-}
-
-/// Creates a messaging target; on a duplicate identifier returns the
-/// existing target (PHP appends it without raising).
-pub async fn create_target(
-    db: &Database,
-    user: &User,
-    provider_type: &str,
-    identifier: &str,
-) -> Result<Option<Target>> {
-    match db.create_document("targets", new_target(user, provider_type, identifier)).await {
-        Ok(target) => Ok(Some(Target::from(&target))),
-        Err(e) if e.is_a(Kind::Duplicate) => target_by_identifier(db, identifier).await,
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// `findOne('targets', [equal('identifier', [$identifier])])`.
-pub async fn target_by_identifier(db: &Database, identifier: &str) -> Result<Option<Target>> {
-    let target = db.find_one("targets", vec![Query::equal("identifier", [identifier])]).await?;
-    Ok(if target.is_empty() { None } else { Some(Target::from(&target)) })
-}
-
-/// Whether an identity has `providerEmail = $email` (of another user than
-/// `exclude_user_sequence`, when given).
-pub async fn identity_email_taken(db: &Database, email: &str, exclude_user_sequence: Option<i64>) -> Result<bool> {
-    let mut queries = vec![Query::equal("providerEmail", [email])];
-    if let Some(sequence) = exclude_user_sequence {
-        queries.push(Query::not_equal("userInternalId", sequence.to_string()));
-    }
-    Ok(!db.find_one("identities", queries).await?.is_empty())
 }
 
 /// Input of [`create_user`].

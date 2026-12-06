@@ -1,5 +1,6 @@
 //! The account and its preferences.
 
+pub mod create;
 pub mod delete;
 pub mod devices;
 pub mod get;
@@ -13,6 +14,7 @@ pub mod prefs;
 pub mod sessions;
 pub mod status;
 pub mod targets;
+pub mod tokens;
 
 use utopia_database::Document;
 use utopia_http::Response;

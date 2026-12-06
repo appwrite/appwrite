@@ -13,8 +13,10 @@ appwrite-core.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-emails = { workspace = true, features = ["service"] }
 utopia-http.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+tracing.workspace = true
 
 [dev-dependencies]
 appwrite-users.workspace = true

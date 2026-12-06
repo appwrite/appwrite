@@ -37,6 +37,7 @@ pub mod executions;
 pub mod geo;
 pub mod locale;
 pub mod locking;
+pub mod mail;
 pub mod network;
 pub mod platform;
 pub mod profiling;

@@ -34,7 +34,7 @@ const READS: [&str; 11] = [
     "/v1/account/devices/current",
 ];
 
-const WRITES: [(&str, &str); 18] = [
+const WRITES: [(&str, &str); 30] = [
     ("PATCH", "/v1/account/name"),
     ("PATCH", "/v1/account/prefs"),
     ("POST", "/v1/account/jwts"),
@@ -53,6 +53,18 @@ const WRITES: [(&str, &str); 18] = [
     ("POST", "/v1/account/targets/push"),
     ("PUT", "/v1/account/targets/t1/push"),
     ("DELETE", "/v1/account/targets/t1/push"),
+    ("POST", "/v1/account"),
+    ("POST", "/v1/account/sessions/anonymous"),
+    ("POST", "/v1/account/sessions/email"),
+    ("POST", "/v1/account/sessions"),
+    ("POST", "/v1/account/sessions/token"),
+    ("PUT", "/v1/account/sessions/magic-url"),
+    ("PUT", "/v1/account/sessions/phone"),
+    ("POST", "/v1/account/tokens/email"),
+    ("POST", "/v1/account/tokens/magic-url"),
+    ("POST", "/v1/account/sessions/magic-url"),
+    ("POST", "/v1/account/tokens/phone"),
+    ("POST", "/v1/account/sessions/phone"),
 ];
 
 #[utopia_async::test]
