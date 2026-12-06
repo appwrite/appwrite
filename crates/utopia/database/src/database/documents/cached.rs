@@ -9,9 +9,9 @@
 //! `Trait\Documents`. The entries are PHP's
 //! arrays, byte for byte once the cache's codec writes them.
 
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
+use super::super::memo::Memo;
 use super::super::{Database, METADATA, TTL};
 use crate::cache::{Epoch, Mutation};
 use crate::capability::Capability;
@@ -82,8 +82,8 @@ pub(crate) fn plain_array(array: &php_std::Array) -> Array {
 /// A definition slot's cached array as a database array: the one converted
 /// the last time the slot held the same array.
 fn definition_array(document_key: &str, cached: &php_std::Array) -> Array {
-    type Converted = HashMap<String, (php_std::Array, Array), foldhash::fast::RandomState>;
-    static CONVERTED: LazyLock<Mutex<Converted>> = LazyLock::new(Default::default);
+    static CONVERTED: LazyLock<Mutex<Memo<(php_std::Array, Array)>>> =
+        LazyLock::new(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
     let kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner()).get(document_key).cloned();
     if let Some((source, converted)) = kept {
         if source.shares(cached) {
@@ -97,9 +97,6 @@ fn definition_array(document_key: &str, cached: &php_std::Array) -> Array {
     }
     let converted = plain_array(cached);
     let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
-    if kept.len() >= DEFINITION_MODELS_LIMIT {
-        kept.clear();
-    }
     kept.insert(document_key.to_owned(), (cached.clone(), converted.clone()));
     converted
 }
@@ -175,11 +172,11 @@ impl Database {
     /// time this copy was read when the copy and the metadata's document
     /// type are the same (`createDefinitionInstance()`).
     pub(crate) fn create_definition_instance(&self, document_key: &str, cached: Array) -> Result<Document> {
-        type Models = HashMap<String, (Array, Option<String>, Document), foldhash::fast::RandomState>;
-        static MODELS: LazyLock<Mutex<Models>> = LazyLock::new(Default::default);
+        type Models = Memo<(Array, Option<String>, Document)>;
+        static MODELS: LazyLock<Mutex<Models>> = LazyLock::new(|| Mutex::new(Memo::new(DEFINITION_MODELS_LIMIT)));
         let class = self.document_type(METADATA);
         let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((source, built, model)) = models.get_mut(document_key)
+        if let Some((source, built, model)) = models.get(document_key)
             && *built == class
             && source.same_as(&cached)
         {
@@ -187,9 +184,6 @@ impl Database {
             return Ok(model.clone());
         }
         let model = self.new_document(METADATA, cached.clone())?;
-        if models.len() >= DEFINITION_MODELS_LIMIT {
-            models.clear();
-        }
         models.insert(document_key.to_owned(), (cached, class, model.clone()));
         Ok(model)
     }

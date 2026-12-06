@@ -2,11 +2,11 @@
 //!
 //! PHP: `Trait\Collections`.
 
-use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use utopia_query::schema::{ColumnType, IndexType};
 
+use super::memo::Memo;
 use super::{Database, MAX_ARRAY_INDEX_LENGTH, METADATA};
 use crate::attribute::Attribute;
 use crate::capability::Capability;
@@ -432,8 +432,8 @@ impl Database {
     /// collection: the collection built the last time the same definition
     /// was read, with the attribute and index models it has read.
     fn stored_collection(&self, stored: Document) -> Result<Collection> {
-        type Kept = HashMap<String, (Array, Collection), foldhash::fast::RandomState>;
-        static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Default::default);
+        static KEPT: LazyLock<Mutex<Memo<(Array, Collection)>>> =
+            LazyLock::new(|| Mutex::new(Memo::new(STORED_COLLECTIONS_LIMIT)));
         let adapter = &self.inner.adapter;
         let key = format!(
             "{}:{}:{}:{}",
@@ -454,11 +454,7 @@ impl Database {
             }
         }
         let collection = Collection::from_array(stored.clone())?;
-        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-        if kept.len() >= STORED_COLLECTIONS_LIMIT {
-            kept.clear();
-        }
-        kept.insert(key, (stored, collection.clone()));
+        KEPT.lock().unwrap_or_else(|e| e.into_inner()).insert(key, (stored, collection.clone()));
         Ok(collection)
     }
 

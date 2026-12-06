@@ -91,7 +91,28 @@ fn traefik() -> String {
     groups.join(" || ")
 }
 
+/// mysql_async's shared packet buffers (`MYSQL_ASYNC_BUFFER_POOL_CAP` and
+/// `MYSQL_ASYNC_BUFFER_SIZE_CAP`, read once when the first connection opens):
+/// how many it keeps for reuse, and the size each is shrunk to when handed back.
+const MYSQL_BUFFER_POOL: [(&str, &str); 2] =
+    [("MYSQL_ASYNC_BUFFER_POOL_CAP", "16"), ("MYSQL_ASYNC_BUFFER_SIZE_CAP", "65536")];
+
+/// Sets [`MYSQL_BUFFER_POOL`], unless the environment sets them.
+///
+/// # Safety
+///
+/// No other thread may be running.
+unsafe fn cap_mysql_buffers() {
+    for (name, value) in MYSQL_BUFFER_POOL {
+        if std::env::var_os(name).is_none() {
+            unsafe { std::env::set_var(name, value) };
+        }
+    }
+}
+
 fn serve() {
+    // SAFETY: the process has one thread until the runtime is built below.
+    unsafe { cap_mysql_buffers() };
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
         .with_target(false)

@@ -51,6 +51,7 @@ mod filters;
 mod hooks;
 mod indexes;
 mod keys;
+mod memo;
 mod queries;
 mod raw;
 mod relationships;

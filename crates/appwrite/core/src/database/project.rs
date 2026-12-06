@@ -7,10 +7,11 @@
 //! PHP shares. A small in-process map keyed by the cached document's
 //! generation skips reading and decoding that entry while nothing changed.
 
-use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use lru::LruCache;
 use php_std::json::Flags;
 use php_std::value as php;
 use serde_json::{Map, Value};
@@ -462,15 +463,17 @@ const L1_MAX_ENTRIES: usize = 10_000;
 /// In-process entry: generation seen, load time, project.
 type L1Entry = (String, Instant, Arc<Project>);
 
-/// Project lookups through the document cache, with an in-process map.
+/// Project lookups through the document cache, with an in-process map
+/// ordered by load time.
 pub struct ProjectStore {
-    l1: Mutex<HashMap<String, L1Entry>>,
+    l1: Mutex<LruCache<String, L1Entry>>,
     console: Arc<Project>,
 }
 
 impl ProjectStore {
     pub fn new(region: &str) -> Self {
-        Self { l1: Mutex::new(HashMap::new()), console: Arc::new(Project::console(region)) }
+        let capacity = NonZeroUsize::new(L1_MAX_ENTRIES).unwrap_or(NonZeroUsize::MIN);
+        Self { l1: Mutex::new(LruCache::new(capacity)), console: Arc::new(Project::console(region)) }
     }
 
     pub fn console(&self) -> Arc<Project> {
@@ -511,31 +514,73 @@ impl ProjectStore {
     }
 
     fn l1_get(&self, id: &str, generation: &str) -> Option<Arc<Project>> {
-        let l1 = self.l1.lock().ok()?;
-        let (generation_seen, at, project) = l1.get(id)?;
-        if generation_seen == generation && at.elapsed() < L1_MAX_AGE { Some(project.clone()) } else { None }
+        let mut l1 = self.l1.lock().ok()?;
+        expire(&mut l1, Instant::now());
+        let (generation_seen, _, project) = l1.peek(id)?;
+        (generation_seen == generation).then(|| project.clone())
     }
 
     fn l1_put(&self, id: &str, generation: &str, project: Arc<Project>) {
         if let Ok(mut l1) = self.l1.lock() {
-            if l1.len() >= L1_MAX_ENTRIES {
-                l1.clear();
-            }
-            l1.insert(id.to_owned(), (generation.to_owned(), Instant::now(), project));
+            let now = Instant::now();
+            expire(&mut l1, now);
+            l1.put(id.to_owned(), (generation.to_owned(), now, project));
         }
     }
 
     /// Drops the in-process entry (after Rust writes the project).
     pub fn forget(&self, id: &str) {
         if let Ok(mut l1) = self.l1.lock() {
-            l1.remove(id);
+            l1.pop(id);
         }
+    }
+
+    /// The number of in-process entries.
+    #[cfg(test)]
+    fn l1_len(&self) -> usize {
+        self.l1.lock().map(|l1| l1.len()).unwrap_or_default()
+    }
+}
+
+/// Drops the entries loaded [`L1_MAX_AGE`] or longer before `now`: the oldest
+/// ones, as entries are kept in load order.
+fn expire(l1: &mut LruCache<String, L1Entry>, now: Instant) {
+    while let Some((_, (_, at, _))) = l1.peek_lru()
+        && now.saturating_duration_since(*at) >= L1_MAX_AGE
+    {
+        l1.pop_lru();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_l1_drops_entries_past_their_max_age() {
+        let store = ProjectStore::new("default");
+        let project = Arc::new(Project::empty());
+        let loaded = Instant::now() - L1_MAX_AGE;
+        store.l1.lock().unwrap().put("old".to_owned(), ("g".to_owned(), loaded, project.clone()));
+        store.l1_put("new", "g", project);
+        assert_eq!(store.l1_len(), 1);
+        assert!(store.l1_get("old", "g").is_none());
+        assert!(store.l1_get("new", "g").is_some());
+        assert!(store.l1_get("new", "other generation").is_none());
+    }
+
+    #[test]
+    fn a_full_l1_drops_the_entry_loaded_first() {
+        let store = ProjectStore::new("default");
+        let project = Arc::new(Project::empty());
+        for i in 0..=L1_MAX_ENTRIES {
+            store.l1_put(&format!("p{i}"), "g", project.clone());
+        }
+        assert_eq!(store.l1_len(), L1_MAX_ENTRIES);
+        assert!(store.l1_get("p0", "g").is_none());
+        assert!(store.l1_get("p1", "g").is_some());
+        assert!(store.l1_get(&format!("p{L1_MAX_ENTRIES}"), "g").is_some());
+    }
 
     #[test]
     fn reads_a_project_document() {
