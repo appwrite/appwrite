@@ -1221,9 +1221,9 @@ async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_
     assert_eq!(envelope["status"], 200, "{envelope}");
     let published = envelope["effects"]["pubsub"].as_array().unwrap();
     assert!(
-        published.iter().any(|p| p["channel"] == "mqtt"
-            && p["message"]["action"] == "revoke"
-            && p["message"]["userId"] == "u2"),
+        published
+            .iter()
+            .any(|p| p["channel"] == "mqtt" && p["message"]["action"] == "revoke" && p["message"]["userId"] == "u2"),
         "{published:?}"
     );
     assert!(!effects(&rig.shadow_redis).iter().any(|c| c.starts_with("PUBLISH")), "the dry run published");
