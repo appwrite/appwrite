@@ -1071,6 +1071,8 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
     let scrub = Scrubber::new(&spec.scrub);
     // `COMPAT_CASE` keeps only the cases whose label contains it.
     let only = std::env::var("COMPAT_CASE").ok().filter(|f| !f.is_empty());
+    // `COMPAT_PART=<index>of<count>` keeps every count-th case, so processes replay in parallel.
+    let part = std::env::var("COMPAT_PART").ok().filter(|p| !p.is_empty()).map(|p| Part::parse(&p)).transpose()?;
     let mut counter = 0;
     for path in cases::paths(&spec::lib_dir(&cfg.root, lib).join("cases")) {
         let file = &cases::load_file(&path)?;
@@ -1088,6 +1090,9 @@ pub async fn replay(cfg: &Config, lib: &str) -> Result<Report, String> {
                 continue;
             }
             counter += 1;
+            if part.is_some_and(|p| (counter - 1) % p.count != p.index - 1) {
+                continue;
+            }
             // The width of `Engine::ns()`'s: a recorded result that depends on
             // the namespace's length (a message size, a cut-off server message)
             // replays unchanged.
