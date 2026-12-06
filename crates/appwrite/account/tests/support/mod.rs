@@ -411,6 +411,7 @@ async fn user_collections(db: &Database) {
         Attribute::string("name", 128),
         Attribute::boolean("verified"),
         Attribute::datetime("accessedAt"),
+        filtered("data", "json"),
     ];
     let memberships = vec![
         Attribute::string("userId", 64),
@@ -476,6 +477,9 @@ async fn user_collections(db: &Database) {
                 Attribute::string("userId", 64),
                 Attribute::string("userInternalId", 64),
                 Attribute::string("type", 32),
+                Attribute::string("token", 512),
+                Attribute::string("code", 64),
+                Attribute::datetime("expire"),
             ],
         ),
         ("authenticators", authenticators),
