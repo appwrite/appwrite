@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     name: "getDocument",
     sdk: "getDocument",
     scopes: DOCUMENTS_READ,
+    usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
     action: action
 );
 

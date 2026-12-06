@@ -12,6 +12,7 @@ pub const ROUTE: Route = route!(
     GET "/v1/storage/buckets/:bucketId",
     name: "getBucket",
     scopes: BUCKETS_READ,
+    usage: "bucket/{request.bucketId}",
     action: action
 );
 

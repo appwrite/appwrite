@@ -18,6 +18,7 @@ pub const ROUTE: Route = route!(
     GET "/v1/storage/buckets/:bucketId/files",
     name: "listFiles",
     scopes: FILES_READ,
+    usage: "bucket/{request.bucketId}",
     action: action
 );
 

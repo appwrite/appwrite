@@ -16,6 +16,7 @@ pub const ROUTE: Route = route!(
     name: "listRows",
     sdk: "listRows",
     scopes: ROWS_READ,
+    usage: "database/{request.databaseId}/table/{request.tableId}",
     action: action
 );
 

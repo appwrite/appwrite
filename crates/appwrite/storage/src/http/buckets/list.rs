@@ -15,6 +15,7 @@ pub const ROUTE: Route = route!(
     GET "/v1/storage/buckets",
     name: "listBuckets",
     scopes: BUCKETS_READ,
+    usage: "",
     action: action
 );
 

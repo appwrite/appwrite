@@ -21,7 +21,8 @@ const ROWS_READ: &[&str] = &["rows.read", "documents.read"];
 /// `resourceType` = `RESOURCE_TYPE_DATABASES`.
 const LABELS: Labels = Labels { resource_type: Some("databases"), ..Labels::NONE };
 
-/// A Databases route: `METHOD "path"`, its SDK namespace, then its labels by name.
+/// A Databases route: `METHOD "path"`, its SDK namespace, then its labels by name (`usage`:
+/// `usage.resource`).
 macro_rules! route {
     (
         $method:ident $path:literal,
@@ -29,6 +30,7 @@ macro_rules! route {
         name: $name:literal,
         sdk: $sdk:literal,
         scopes: $scopes:expr,
+        usage: $usage:literal,
         action: $action:path
     ) => {
         $crate::Route {
@@ -42,7 +44,7 @@ macro_rules! route {
             event: None,
             audit: None,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
+            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
             action: appwrite_core::action!($action),
         }
     };
