@@ -124,6 +124,10 @@ ALIASES = {
     ('POST', '/v1/account/jwt'): '/v1/account/jwts',
     ('POST', '/v1/account/sessions/magic-url'): '/v1/account/tokens/magic-url',
     ('POST', '/v1/account/sessions/phone'): '/v1/account/tokens/phone',
+    ('POST', '/v1/account/verification'): '/v1/account/verifications/email',
+    ('PUT', '/v1/account/verification'): '/v1/account/verifications/email',
+    ('POST', '/v1/account/verification/phone'): '/v1/account/verifications/phone',
+    ('PUT', '/v1/account/verification/phone'): '/v1/account/verifications/phone',
 }
 
 ID = re.compile(r'^[a-f0-9]{20}$')
@@ -252,6 +256,15 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
+def compared(write, dry):
+    """The differences between a write's answer and a dry run's, as `(field, what)`."""
+    found = []
+    if write.get('status') != dry.get('status'):
+        found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
+    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
+    return found
+
+
 def shown(value):
     """A value of a difference, for the report: redacted whatever key it was under."""
     text = json.dumps(value, ensure_ascii=False)
@@ -305,6 +318,11 @@ def pairs(arguments):
     def report(route, record, lines):
         reports[route].append((f"{record.get('test') or '(no test)'}: {record['method']} {record['path']}", lines))
 
+    batches = collections.defaultdict(list)
+    for record in records:
+        if record.get('batch'):
+            batches[record['batch']].append(record)
+
     for record in records:
         dry = record['dryRun']
         matched = route_of(record['method'], record['path'], arguments.prefix)
@@ -332,10 +350,11 @@ def pairs(arguments):
                 continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        found = []
-        if record.get('status') != dry.get('status'):
-            found.append(('status', f"write={record.get('status')} dry run={dry.get('status')}"))
-        found.extend(differences(Scrub().value(record.get('body')), Scrub().value(dry.get('body')), 'body.'))
+        # Writes sent at the same time all start from one state, and which of them wins is the race's:
+        # a dry run of one answers as the write that won it, so it is compared with the closest of them.
+        siblings = [other for other in batches.get(record.get('batch'), []) if other['method'] == record['method']
+                    and route_of(other['method'], other['path'], arguments.prefix) == matched]
+        found = min((compared(write, dry) for write in [record] + siblings), key=len)
         unexplained = [(field, what) for field, what in found if not allowlist.allows(route, field=field)]
         if unexplained:
             row['differ'] += 1
