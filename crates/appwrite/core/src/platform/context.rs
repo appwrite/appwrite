@@ -23,6 +23,9 @@ use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
 
+/// `Presences\State::COLLECTION_ID`.
+const PRESENCES: &str = "presenceLogs";
+
 /// `default` or `admin` (`X-Appwrite-Mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -466,7 +469,7 @@ impl Context {
         };
         db.authorization()
             .skip(db.delete_documents(
-                "presences",
+                PRESENCES,
                 vec![utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])],
                 utopia_database::database::BATCH_SIZE,
                 Some(&mut collect),
@@ -474,7 +477,7 @@ impl Context {
             .await?;
         if !deleted.is_empty() {
             // `purgeListCache()`: the collection's cache key.
-            let (key, _, _) = db.cache_keys("presences", None, &[]).await?;
+            let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await?;
             db.cache().purge(&key, "").await.map_err(|e| crate::Error::internal(e.to_string()))?;
         }
         Ok(deleted)
@@ -690,6 +693,15 @@ mod tests {
     use bytes::Bytes;
 
     use super::*;
+
+    /// A user's presences are deleted from the collection PHP keeps them in.
+    #[test]
+    fn presences_are_php_s_collection() {
+        let php =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/Appwrite/Presences/State.php"))
+                .unwrap();
+        assert!(php.contains(&format!("public const COLLECTION_ID = '{PRESENCES}';")));
+    }
 
     fn request(headers: &[(&str, &str)], remote: &str) -> Request {
         Request::new("GET", "/v1/health/version", headers.iter().copied(), Bytes::new()).with_remote(remote, None)
