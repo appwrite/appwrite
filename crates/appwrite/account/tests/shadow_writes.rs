@@ -28,7 +28,7 @@ const DRY_RUN: [(&str, &str); 3] =
     [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-key", SHADOW_KEY), ("x-appwrite-shadow-effects", "1")];
 
 /// The times a run takes as now, and what each run generates for itself, at any depth of an answer.
-const GENERATED: [&str; 11] = [
+const GENERATED: [&str; 12] = [
     "$createdAt",
     "$updatedAt",
     "accessedAt",
@@ -40,12 +40,23 @@ const GENERATED: [&str; 11] = [
     "jwt",
     "recoveryCodes",
     "phrase",
+    "uri",
 ];
 
 /// SMTP and an SMS provider, so the token routes send.
 fn senders(config: &mut Config) {
     config.smtp_host = "maildev".to_owned();
     config.sms_provider = "sms://user:secret@mock".to_owned();
+}
+
+/// The TOTP authenticator's current code, never in the last seconds of its step, so the dry run
+/// and the write check it within the same step.
+fn totp_code(secret: &str) -> String {
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    while now() % 30 > 24 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    appwrite_core::auth::totp::at(secret, now()).unwrap()
 }
 
 /// `json` with each value under a key of [`GENERATED`] replaced by its shape (what it is and how
@@ -283,6 +294,14 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     rig.write("PATCH", route, route, &[ADA], None, 200).await;
     let route = "/v1/account/mfa/authenticators/:type";
     rig.write("DELETE", route, "/v1/account/mfa/authenticators/totp", &[ADA], None, 204).await;
+    let enrolled = rig.write("POST", route, "/v1/account/mfa/authenticators/totp", &[ADA], Some(json!({})), 200).await;
+    let otp = totp_code(enrolled.body["secret"].as_str().unwrap());
+    rig.write("PUT", route, "/v1/account/mfa/authenticators/totp", &[ADA], Some(json!({"otp": otp})), 200).await;
+    let route = "/v1/account/mfa/challenges";
+    let challenge = rig.write("POST", route, route, &[ADA], Some(json!({"factor": "email"})), 201).await;
+    let otp = rig.queued("v1-mails")["variables"]["otp"].as_str().unwrap().to_owned();
+    let completed = json!({"challengeId": challenge.body["$id"], "otp": otp});
+    rig.write("PUT", route, route, &[ADA], Some(completed), 200).await;
     let route = "/v1/account/passkeys/:passkeyId";
     rig.write("PATCH", route, "/v1/account/passkeys/k1", &[ADA], Some(json!({"name": "Laptop"})), 200).await;
     rig.write("DELETE", route, "/v1/account/passkeys/k2", &[ADA], None, 204).await;

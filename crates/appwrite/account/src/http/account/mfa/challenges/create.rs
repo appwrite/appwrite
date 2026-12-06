@@ -25,6 +25,7 @@ const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::U
 
 pub const ROUTE: Route = route!(
     POST "/v1/account/mfa/challenges",
+    aliases: &["/v1/account/mfa/challenge"],
     name: "createMFAChallenge",
     sdk: "createMfaChallenge",
     scopes: ACCOUNT,
@@ -32,6 +33,7 @@ pub const ROUTE: Route = route!(
     audit: audit("challenge.create", "user/{response.userId}"),
     groups: GROUPS_MFA,
     labels: Labels { abuse: LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 

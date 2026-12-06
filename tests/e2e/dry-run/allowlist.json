@@ -12,7 +12,7 @@
     {
         "route": "*",
         "condition": "unmatched",
-        "reason": "writes under the dry-run paths that Rust has no route for (OAuth2, MFA challenges, session updates, passkey sign-ins) stay on PHP alone: there is nothing to dry-run"
+        "reason": "writes under the dry-run paths that Rust has no route for (OAuth2, session updates, passkey sign-ins) stay on PHP alone: there is nothing to dry-run"
     },
     {
         "route": "*",

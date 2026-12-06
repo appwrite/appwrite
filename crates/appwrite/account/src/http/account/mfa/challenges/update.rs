@@ -26,6 +26,7 @@ fn lost() -> utopia_database::Error {
 
 pub const ROUTE: Route = route!(
     PUT "/v1/account/mfa/challenges",
+    aliases: &["/v1/account/mfa/challenge"],
     name: "updateMFAChallenge",
     sdk: "updateMfaChallenge",
     scopes: ACCOUNT,
@@ -33,6 +34,7 @@ pub const ROUTE: Route = route!(
     audit: audit("challenges.update", "user/{response.userId}"),
     groups: GROUPS_MFA,
     labels: Labels { abuse: LIMITS, impersonation: Some(Impersonation::Allow), ..Labels::NONE },
+    dry_run: true,
     action: action
 );
 
