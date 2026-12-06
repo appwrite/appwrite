@@ -247,6 +247,7 @@ dependencies = [
  "appwrite-core",
  "appwrite-databases",
  "appwrite-health",
+ "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
  "mimalloc",
@@ -254,6 +255,25 @@ dependencies = [
  "tracing-subscriber",
  "utopia-async",
  "utopia-http",
+]
+
+[[package]]
+name = "appwrite-storage"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-validators",
 ]
 
 [[package]]

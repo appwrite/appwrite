@@ -1223,6 +1223,8 @@ jobs:
         engine: [postgresql, mariadb, mysql]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
+      _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1253,17 +1255,18 @@ jobs:
         run: docker compose up -d --quiet-pull --no-build --wait
 
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
-      # the account and teams routes it serves must carry it and a PHP route must not. Traefik
-      # picks the router up a few seconds after the container starts, so each path gets up to 30s
-      # to switch.
-      - name: Verify /v1/users and its account and teams routes are served by Rust
+      # the account, teams and storage routes it serves must carry it and a PHP route must not.
+      # Traefik picks the router up a few seconds after the container starts, so each path gets up
+      # to 30s to switch.
+      - name: Verify /v1/users and its account, teams and storage routes are served by Rust
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
-          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships; do
+          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1281,7 +1284,8 @@ jobs:
             echo "::error::/v1/health/version should be served by PHP"
             exit 1
           fi
-          for route in "POST /v1/account" "POST /v1/teams" "PUT /v1/teams/unknown/prefs"; do
+          for route in "POST /v1/account" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
+            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ -n "$served" ]; then
@@ -1324,6 +1328,17 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Teams \
             --exclude-group abuseEnabled
+
+      - name: Run the Storage suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Storage \
+            --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
+            --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
+            --exclude-group responseCacheOutage
 
       # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
       # matching) passes all the same, so count what Traefik sent to the Rust API: the suites
