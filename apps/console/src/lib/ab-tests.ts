@@ -52,8 +52,8 @@ export const UPGRADE_ENTRY_TEST: AbTest = {
     },
     { id: 'both', description: 'Header Upgrade button and usage column.' },
   ],
-  startsAt: '2026-12-07T00:00:00Z',
-  endsAt: '2026-12-21T00:00:00Z',
+  startsAt: '2026-12-06T14:00:00Z',
+  endsAt: '2026-12-20T14:00:00Z',
   report: 'upgrade-entry-experiment-report',
 }
 

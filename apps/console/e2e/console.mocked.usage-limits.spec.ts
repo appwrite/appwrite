@@ -304,7 +304,7 @@ test('after the experiment, a Free organization keeps the header button alone', 
   const usage = await openProjects(page, {
     plan: FREE_PLAN,
     accountId: ACCOUNTS.column,
-    now: new Date('2026-12-21T00:00:00Z'),
+    now: new Date('2026-12-20T14:00:00Z'),
   })
 
   await expect(headerUpgrade(page)).toHaveCount(1)
