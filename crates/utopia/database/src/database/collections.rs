@@ -2,6 +2,9 @@
 //!
 //! PHP: `Trait\Collections`.
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
 use utopia_query::schema::{ColumnType, IndexType};
 
 use super::{Database, MAX_ARRAY_INDEX_LENGTH, METADATA};
@@ -18,6 +21,9 @@ use crate::role::Role;
 use crate::validator::index_definition::IndexDefinition;
 use crate::validator::permissions::Permissions;
 use crate::value::{Array, KeyRef, Str, Value};
+
+/// Collections [`Database::stored_collection`] keeps at most.
+const STORED_COLLECTIONS_LIMIT: usize = 256;
 
 /// The keys of a collection definition `createCollection()` sets itself
 /// rather than carrying over as metadata (`COLLECTION_RESERVED_KEYS`).
@@ -270,7 +276,7 @@ impl Database {
         {
             return Ok(None);
         }
-        let mut definition = self.to_collection(stored)?;
+        let mut definition = self.stored_collection(stored)?;
         definition.set_cache_epoch(epoch);
         self.trigger(Event::CollectionRead, || Domain::CollectionRead {
             collection: definition.id().to_owned(),
@@ -420,6 +426,35 @@ impl Database {
     /// A metadata document as a [`Collection`] (`toCollection()`).
     pub(crate) fn to_collection(&self, definition: Document) -> Result<Collection> {
         Collection::from_array(definition.into_array())
+    }
+
+    /// [`Database::to_collection`] of a definition read from the metadata
+    /// collection: the collection built the last time the same definition
+    /// was read, with the attribute and index models it has read.
+    fn stored_collection(&self, stored: Document) -> Result<Collection> {
+        static KEPT: LazyLock<Mutex<HashMap<String, (Array, Collection)>>> = LazyLock::new(Default::default);
+        let adapter = &self.inner.adapter;
+        let key = format!(
+            "{}:{}:{}:{}",
+            adapter.database(),
+            adapter.namespace(),
+            super::keys::json(&adapter.tenant()),
+            stored.id()
+        );
+        let kept = KEPT.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let stored = stored.into_array();
+        if let Some((source, collection)) = kept
+            && (source.shares(&stored) || source == stored)
+        {
+            return Ok(collection);
+        }
+        let collection = Collection::from_array(stored.clone())?;
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if kept.len() >= STORED_COLLECTIONS_LIMIT {
+            kept.clear();
+        }
+        kept.insert(key, (stored, collection.clone()));
+        Ok(collection)
     }
 
     /// The index fitted to the attributes it indexes

@@ -691,6 +691,12 @@ impl<X: Extension> Array<X> {
         self.len() == 0
     }
 
+    /// Whether both share their elements: one is a clone of the other and
+    /// neither has changed since. New empty arrays share nothing.
+    pub fn shares(&self, other: &Self) -> bool {
+        matches!((&self.repr, &other.repr), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
+    }
+
     /// The key `push` would use, as PHP tracks it (`None`: no integer key yet, so `0`).
     pub fn next_index(&self) -> Option<i64> {
         match self.repr.as_deref() {
@@ -1085,6 +1091,17 @@ mod tests {
         for s in ["", "-", "-0", "07", "+1", " 1", "1 ", "1.0", "1e3", "0x1"] {
             assert_eq!(numeric_key(s.as_bytes()), None, "{s}");
         }
+    }
+
+    #[test]
+    fn a_clone_shares_until_either_changes() {
+        let mut a: A = [Value::Int(1)].into_iter().collect();
+        let b = a.clone();
+        assert!(a.shares(&b));
+        assert!(!a.shares(&[Value::Int(1)].into_iter().collect()));
+        assert!(!A::new().shares(&A::new()));
+        a.push(Value::Int(2)).unwrap();
+        assert!(!a.shares(&b));
     }
 
     #[test]

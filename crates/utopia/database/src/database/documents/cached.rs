@@ -79,6 +79,25 @@ pub(crate) fn plain_array(array: &php_std::Array) -> Array {
     array.assign_map(from_plain_ref)
 }
 
+/// A definition slot's cached array as a database array: the one converted
+/// the last time the slot held the same array.
+fn definition_array(document_key: &str, cached: &php_std::Array) -> Array {
+    static CONVERTED: LazyLock<Mutex<HashMap<String, (php_std::Array, Array)>>> = LazyLock::new(Default::default);
+    let kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner()).get(document_key).cloned();
+    if let Some((source, converted)) = kept
+        && (source.shares(cached) || source == *cached)
+    {
+        return converted;
+    }
+    let converted = plain_array(cached);
+    let mut kept = CONVERTED.lock().unwrap_or_else(|e| e.into_inner());
+    if kept.len() >= DEFINITION_MODELS_LIMIT {
+        kept.clear();
+    }
+    kept.insert(document_key.to_owned(), (cached.clone(), converted.clone()));
+    converted
+}
+
 /// An associative array of cache values.
 pub(crate) fn assoc(pairs: Vec<(&str, php_std::Value)>) -> php_std::Value {
     php_std::Value::Array(pairs.into_iter().map(|(k, v)| (ArrayKey::Str(Str::from(k)), v)).collect())
@@ -156,7 +175,7 @@ impl Database {
         static MODELS: LazyLock<Mutex<HashMap<String, (Array, Document)>>> = LazyLock::new(Default::default);
         let mut models = MODELS.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((source, model)) = models.get(document_key)
-            && *source == cached
+            && (source.shares(&cached) || *source == cached)
         {
             return Ok(model.clone());
         }
@@ -185,7 +204,7 @@ impl Database {
         if !is_text(entry.get_str(FIELD), field) {
             return Ok(None);
         }
-        let document = plain_array(document);
+        let document = definition_array(document_key, document);
         if document.get_str(CACHE_EMPTY_MARKER).is_some_and(|v| !matches!(v, Value::Null)) {
             return Ok(Some(CachedDefinition { document, collection_epoch: None }));
         }
