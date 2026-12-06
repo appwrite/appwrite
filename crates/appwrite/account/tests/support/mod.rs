@@ -470,7 +470,14 @@ async fn user_collections(db: &Database) {
         ("users", users),
         ("sessions", sessions),
         ("tokens", tokens),
-        ("challenges", vec![Attribute::string("userId", 64), Attribute::string("userInternalId", 64)]),
+        (
+            "challenges",
+            vec![
+                Attribute::string("userId", 64),
+                Attribute::string("userInternalId", 64),
+                Attribute::string("type", 32),
+            ],
+        ),
         ("authenticators", authenticators),
         ("memberships", memberships),
         ("identities", identities),

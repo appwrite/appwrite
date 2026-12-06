@@ -157,6 +157,12 @@ pub(crate) async fn respond(context: &mut Context, issued: Issued, device: Optio
 /// sub-query) that `secret` proves and that has not expired. Every token proof of the sign-in
 /// routes is a SHA-256 hash, so the token and code proofs check alike.
 pub(crate) fn token_verify(owner: &Document, secret: &str) -> Option<Document> {
+    token_verify_of(owner, None, secret)
+}
+
+/// `$user->tokenVerify($type, $secret, $proof)`: [`token_verify`] among the tokens of `kind`
+/// when one is given.
+pub(crate) fn token_verify_of(owner: &Document, kind: Option<i64>, secret: &str) -> Option<Document> {
     let now = Timestamp::now();
     owner
         .nested("tokens")
@@ -166,6 +172,7 @@ pub(crate) fn token_verify(owner: &Document, secret: &str) -> Option<Document> {
             set("secret")
                 && set("expire")
                 && set("type")
+                && kind.is_none_or(|kind| token_type(token) == Some(kind))
                 && token.string("secret").is_some_and(|hash| auth::token_verify(secret, &hash))
                 && token.datetime("expire").is_some_and(|expire| expire >= now)
         })
@@ -175,17 +182,18 @@ pub(crate) fn token_verify(owner: &Document, secret: &str) -> Option<Document> {
 /// `verifyFiledToken($tokenId, $secret, ...)`: the account behind the token stored under
 /// `token_id`, and that token when `secret` proves it. An account is read even for an unknown
 /// ID, so a dead ID answers in the time a live one takes.
-async fn verify_filed_token(
+pub(crate) async fn verify_filed_token(
     context: &mut Context,
     token_id: &str,
     secret: &str,
+    kind: Option<i64>,
 ) -> Result<(Document, Option<Document>)> {
     let db = context.db()?;
     let unchecked = db.authorization();
     let token = unchecked.skip(db.get_document("tokens", token_id, Vec::new(), false)).await?;
     let owner_id = if token.is_empty() { token_id.to_owned() } else { token.string_or_empty("userId") };
     let owner = unchecked.skip(db.get_document("users", &owner_id, Vec::new(), false)).await?;
-    let verified = if owner.is_empty() { None } else { token_verify(&owner, secret) };
+    let verified = if owner.is_empty() { None } else { token_verify_of(&owner, kind, secret) };
     Ok(match verified {
         Some(verified) if verified.id() == token.id() => (owner, Some(verified)),
         _ => (owner, None),
@@ -226,14 +234,14 @@ pub(crate) async fn create_session(
     let secret = secret.as_str();
 
     let (owner, token) = if !token_id.is_empty() {
-        verify_filed_token(context, token_id, secret).await?
+        verify_filed_token(context, token_id, secret, None).await?
     } else {
         let db = context.db()?;
         let owner = db.authorization().skip(db.get_document("users", user_id, Vec::new(), false)).await?;
         match if owner.is_empty() { None } else { token_verify(&owner, secret) } {
             Some(token) => (owner, Some(token)),
             // Clients that predate tokenId send the userId a token creation returned: its ID.
-            None => verify_filed_token(context, user_id, secret).await?,
+            None => verify_filed_token(context, user_id, secret, None).await?,
         }
     };
     let Some(token) = token else {
@@ -444,6 +452,7 @@ async fn send_session_alert(context: &mut Context, user: &User, session: &Sessio
     }
     let mail = Mail {
         recipient: email,
+        name: String::new(),
         subject,
         template: mail::TEMPLATE_SESSION_ALERT,
         body_template: format!(
@@ -579,16 +588,30 @@ pub(crate) async fn store_email_token(
 
 /// A token document of `kind` for the account `recipient`, its secret's hash `hash`.
 pub(crate) fn new_token(context: &Context, recipient: &Document, kind: i64, hash: &str, expire: Value) -> Document {
+    let internal = documents::internal_id(recipient.sequence_i64());
+    token_document(context, recipient.id(), internal, kind, hash, expire)
+}
+
+/// A token of `kind` for the account `user_id` (internal ID `internal`), its secret's `hash`
+/// stored, owned by the account.
+pub(crate) fn token_document(
+    context: &Context,
+    user_id: &str,
+    internal: Value,
+    kind: i64,
+    hash: &str,
+    expire: Value,
+) -> Document {
     let mut token = Document::default();
     token.put("$id", Value::from(appwrite_core::database::unique_id().as_str()));
-    token.put("userId", Value::from(recipient.id()));
-    token.put("userInternalId", documents::internal_id(recipient.sequence_i64()));
+    token.put("userId", Value::from(user_id));
+    token.put("userInternalId", internal);
     token.put("type", Value::Int(kind));
     token.put("secret", Value::from(hash));
     token.put("expire", expire);
     token.put("userAgent", Value::from(context.user_agent("UNKNOWN").as_str()));
     token.put("ip", Value::from(context.client_ip().as_str()));
-    token.put("$permissions", owner_permissions(recipient.id()));
+    token.put("$permissions", owner_permissions(user_id));
     token
 }
 

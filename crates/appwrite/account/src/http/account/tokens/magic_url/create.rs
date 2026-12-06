@@ -1,21 +1,19 @@
 //! `POST /v1/account/tokens/magic-url`: `Modules/Account/Http/Account/Tokens/MagicURL/Create.php`.
 
-use std::sync::Mutex;
-
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
 use utopia_emails::EmailValidator;
 use utopia_http::Response;
-use utopia_validators::object::Validator;
 
 use appwrite_core::auth::proofs;
-use appwrite_core::database::documents::Token;
+use appwrite_core::database::documents::{Attributes, Token};
 use appwrite_core::platform::{Authentication, Context, Labels, Limit, Part, Route};
 use appwrite_core::template::with_query;
 use appwrite_core::validators::CustomId;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::tokens::{Recipient, TokenMail, register, respond, token_mail};
+use crate::links::Redirect;
 use crate::{GROUPS_AUTH, SESSIONS_WRITE, audit};
 
 const LIMITS: &[Limit] = &[
@@ -76,13 +74,15 @@ pub async fn action(context: &mut Context) -> Result<Response> {
             template: appwrite_core::mail::TEMPLATE_MAGIC_URL,
             file: "email-magic-url.tpl",
             params: &["hello", "optionButton", "buttonText", "optionUrl", "clientInfo", "thanks", "signature"],
-            recipient: &recipient,
+            user: recipient.json("name").unwrap_or(Json::Null),
             email: &email,
+            name: "",
             phrase: &phrase,
             base: "",
             leading: Vec::new(),
             middle: vec![("redirect", Json::String(url))],
             branded_base: false,
+            console_sender: false,
         },
     )?;
     if deliverable {
@@ -97,45 +97,6 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         token.user_id = user_id;
     }
     Ok(respond(context, &token, &secret, &phrase))
-}
-
-/// The `redirectValidator` resource as a param validator: its description is the reason the
-/// last URL was refused.
-struct Redirect {
-    hosts: Vec<String>,
-    schemes: Vec<String>,
-    force_https: bool,
-    error: Mutex<String>,
-}
-
-impl Redirect {
-    fn of(context: &Context) -> Self {
-        Self {
-            hosts: context.allowed_hostnames(),
-            schemes: context.allowed_schemes(),
-            force_https: context.state.config.force_https,
-            error: Mutex::new("Invalid URI.".to_owned()),
-        }
-    }
-}
-
-impl Validator for Redirect {
-    fn description(&self) -> String {
-        self.error.lock().map(|e| e.clone()).unwrap_or_default()
-    }
-
-    fn is_valid(&self, value: &Json) -> bool {
-        let Json::String(url) = value else { return false };
-        match appwrite_core::network::validate_redirect(url, &self.hosts, &self.schemes, self.force_https) {
-            Ok(()) => true,
-            Err(error) => {
-                if let Ok(mut last) = self.error.lock() {
-                    *last = error;
-                }
-                false
-            }
-        }
-    }
 }
 
 /// The console's magic URL page: `consoleUrl`, with the request's port when the console URL is

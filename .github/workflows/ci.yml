@@ -1283,7 +1283,7 @@ jobs:
             echo "::error::/v1/health/version should be served by PHP"
             exit 1
           fi
-          for route in "PATCH /v1/account/email" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
+          for route in "PATCH /v1/account/sessions/current" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
             "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
@@ -1293,7 +1293,8 @@ jobs:
             fi
           done
           for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
-            "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email"; do
+            "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
