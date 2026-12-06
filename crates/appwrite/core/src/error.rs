@@ -167,6 +167,9 @@ error_types! {
     DeploymentNotFound => ("deployment_not_found", 404, "Deployment with the requested ID could not be found."),
     ExecutionNotFound => ("execution_not_found", 404, "Execution with the requested ID could not be found."),
     VariableNotFound => ("variable_not_found", 404, "Variable with the requested ID could not be found."),
+    TopicNotFound => ("topic_not_found", 404, "Topic with the request ID could not be found."),
+    SubscriberNotFound => ("subscriber_not_found", 404, "Subscriber with the request ID could not be found."),
+    MessageNotFound => ("message_not_found", 404, "Message with the requested ID could not be found."),
     TokenResourceTypeInvalid => ("token_resource_type_invalid", 400, "The resource type for the token is invalid."),
 }
 
