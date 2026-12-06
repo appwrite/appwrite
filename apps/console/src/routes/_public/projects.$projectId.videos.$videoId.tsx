@@ -3,7 +3,6 @@ import { Layout } from '@/components/pages/projects/$projectId/videos/Layout'
 import {
   projectQueryOptions,
   videoQueryOptions,
-  videoRenditionsQueryOptions,
   videoCaptionsQueryOptions,
   videoTimelineQueryOptions,
 } from '@/lib/react-query/hooks'
@@ -24,13 +23,11 @@ export const Route = createFileRoute(
     const { queryClient } = context
 
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
-    // Submenu counts (renditions, captions, timeline) load with the video.
+    // Rendition badge counts come from nested video.renditions on get video.
+    // Captions and timeline still load separately for the submenu.
     const [video] = await Promise.all([
       queryClient
         .ensureQueryData(videoQueryOptions(projectId, videoId))
-        .catch(() => null),
-      queryClient
-        .ensureQueryData(videoRenditionsQueryOptions(projectId, videoId))
         .catch(() => null),
       queryClient
         .ensureQueryData(videoCaptionsQueryOptions(projectId, videoId))
