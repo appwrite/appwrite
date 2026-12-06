@@ -8,6 +8,7 @@ use std::sync::Arc;
 use appwrite_core::platform::{Context, DefaultHooks, Hooks};
 use appwrite_core::response::ModelAttribute;
 use support::{ADA, Commands, fake_redis, get, key, platform_with, pools, query, remove_databases, seed, serving};
+use utopia_telemetry::{Kind, MemoryTelemetry, NoTelemetry, Value};
 
 /// `Response\Model\Func`'s rules, in order.
 const FUNCTION_KEYS: [&str; 37] = [
@@ -121,10 +122,14 @@ async fn functions_list_filter_and_page() {
     remove_databases("list");
 }
 
-/// `V21`, `V19` and `V18` for older formats; `V16`'s schedule runs are refused.
+/// `V21`, `V19` and `V18` for older formats; `V16`'s schedule runs are refused, and counted.
 #[utopia_async::test]
 async fn older_formats_get_older_functions() {
-    let (platform, _) = serving("formats", None).await;
+    let pools = pools("formats").await;
+    seed(&pools).await;
+    let metrics = Arc::new(MemoryTelemetry::new());
+    let redis = fake_redis(Commands::default());
+    let platform = platform_with(&pools, None, redis, None, Arc::new(DefaultHooks), metrics.clone()).await;
     let key = key(&["functions.read"]);
     let answer =
         get(&platform, "/v1/functions/fn1", &[("x-appwrite-key", &key), ("x-appwrite-response-format", "1.5.0")]).await;
@@ -145,6 +150,16 @@ async fn older_formats_get_older_functions() {
         assert_eq!(answer.refusal(), (405, "general_not_implemented"), "{target}");
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("scheduleRuns"));
     }
+    let counted = metrics.points(Kind::Counter, "unported.requests").unwrap();
+    let attributes: Vec<_> = counted.iter().map(|point| point.attributes.clone()).collect();
+    let attributes_of = |route: &str| {
+        vec![
+            ("reason".to_owned(), Value::from("scheduleRuns")),
+            ("http.route".to_owned(), Value::from(route.to_owned())),
+            ("mode".to_owned(), Value::from("live")),
+        ]
+    };
+    assert_eq!(attributes, [attributes_of("/v1/functions/:functionId"), attributes_of("/v1/functions")]);
     remove_databases("formats");
 }
 
@@ -164,14 +179,24 @@ impl Hooks for Cloud {
 async fn an_edition_adds_its_attributes() {
     let pools = pools("edition").await;
     seed(&pools).await;
-    let platform = platform_with(&pools, None, fake_redis(Commands::default()), None, Arc::new(Cloud)).await;
+    let platform =
+        platform_with(&pools, None, fake_redis(Commands::default()), None, Arc::new(Cloud), Arc::new(NoTelemetry))
+            .await;
     let key = key(&["functions.read"]);
     let answer = get(&platform, "/v1/functions/fn1", &[("x-appwrite-key", &key)]).await;
     assert_eq!(answer.keys().last().map(String::as_str), Some("emailEnabled"));
     assert_eq!(answer.body["emailEnabled"], false);
     let answer = get(&platform, "/v1/functions", &[("x-appwrite-key", &key)]).await;
     assert_eq!(answer.body["functions"][1]["emailEnabled"], false);
-    let ce = platform_with(&pools, None, fake_redis(Commands::default()), None, Arc::new(DefaultHooks)).await;
+    let ce = platform_with(
+        &pools,
+        None,
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(DefaultHooks),
+        Arc::new(NoTelemetry),
+    )
+    .await;
     assert!(get(&ce, "/v1/functions/fn1", &[("x-appwrite-key", &key)]).await.body.get("emailEnabled").is_none());
     remove_databases("edition");
 }
