@@ -6,7 +6,7 @@ mod support;
 
 use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
-use support::{ADA, BOB, Stack, key, remove_databases, stack};
+use support::{ADA, BOB, Hashes, Stack, key, remove_databases, stack, stack_with_cache};
 use utopia_database::Query;
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -175,6 +175,74 @@ async fn parents_are_found_as_php_finds_them() {
     remove_databases("parents");
 }
 
+/// `XList.php`'s list cache: a `ttl` read is cached under the collection's key, by the caller's
+/// roles and the queries, and the same read is then served from it until the version changes.
+#[utopia_async::test]
+async fn a_ttl_serves_the_list_from_the_cache() {
+    let cache = std::sync::Arc::new(Hashes::default());
+    let stack = stack_with_cache("cached", cache.clone()).await;
+    let cached = |answer: &support::Answer| answer.headers.get("x-appwrite-cache").cloned();
+    let target = format!("{BOOKS}?ttl=60");
+
+    let miss = keyed(&stack, &target).await;
+    assert_eq!(miss.status, 200, "{}", miss.raw);
+    assert_eq!(cached(&miss).as_deref(), Some("miss"));
+    let key = cache.keys().into_iter().find(|k| k.contains(":collection:books") && !k.ends_with(":version")).unwrap();
+    assert!(key.starts_with("default-cache:") && key.contains(":database:"), "{key}");
+    // `documents`, `operations`, then `total`, each under the version (none was taken yet).
+    let fields = cache.fields(&key);
+    assert_eq!(fields.len(), 3, "{fields:?}");
+    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents"), "{fields:?}");
+    assert!(fields[1].ends_with(":operations") && fields[2].ends_with(":total"), "{fields:?}");
+    assert_eq!(cache.value(&key, &fields[2]), Some(php_std::Value::from("2")));
+    assert_eq!(
+        cache.value(&key, &fields[1]),
+        Some(php_std::Value::Array([php_std::Value::Int(1), php_std::Value::Int(1)].into_iter().collect()))
+    );
+
+    let hit = keyed(&stack, &target).await;
+    assert_eq!(cached(&hit).as_deref(), Some("hit"));
+    assert_eq!(hit.raw, miss.raw);
+    assert_eq!(cache.fields(&key), fields);
+
+    // Another caller's roles, other queries: each their own fields.
+    let other = stack.get(&target, &[ADA]).await;
+    assert_eq!(cached(&other).as_deref(), Some("miss"), "{}", other.raw);
+    let filtered = format!("{}&ttl=60", with(BOOKS, &[Query::equal("title", ["Emma"])]));
+    assert_eq!(cached(&keyed(&stack, &filtered).await).as_deref(), Some("miss"));
+    assert_eq!(cached(&keyed(&stack, &filtered).await).as_deref(), Some("hit"));
+
+    // No total: the cached documents, nothing counted.
+    let untotalled = keyed(&stack, &format!("{target}&total=false")).await;
+    assert_eq!((cached(&untotalled).as_deref(), untotalled.body["total"].as_i64()), (Some("hit"), Some(0)));
+
+    // An empty list is not cached: its total is.
+    let none = format!("{}&ttl=60", with(BOOKS, &[Query::equal("title", ["nothing"])]));
+    let fields = cache.fields(&key).len();
+    assert_eq!(cached(&keyed(&stack, &none).await).as_deref(), Some("miss"));
+    assert_eq!(cached(&keyed(&stack, &none).await).as_deref(), Some("miss"));
+    assert_eq!(cache.fields(&key).len(), fields + 1);
+
+    // A purge changes the version: nothing cached before it is read again.
+    let list_cache = appwrite_databases::list_cache::ListCache::new(
+        std::sync::Arc::new(utopia_cache::Cache::from_dyn(cache.clone())),
+        key.clone(),
+    );
+    list_cache.purge().await.unwrap();
+    assert!(cache.fields(&key).is_empty());
+    let version = list_cache.version().await.unwrap();
+    assert_eq!(version.len(), 32);
+    let again = keyed(&stack, &target).await;
+    assert_eq!(cached(&again).as_deref(), Some("miss"));
+    assert_eq!(again.raw, miss.raw);
+    assert!(cache.fields(&key).iter().all(|f| f.starts_with(&format!("{version}:"))));
+    assert_eq!(cached(&keyed(&stack, &target).await).as_deref(), Some("hit"));
+
+    // Without a ttl, nothing is cached and nothing said.
+    assert_eq!(cached(&keyed(&stack, BOOKS).await), None);
+    remove_databases("cached");
+}
+
 /// What this port does not serve yet is refused with its reason.
 #[utopia_async::test]
 async fn unported_lists_are_refused_with_their_reason() {
@@ -182,7 +250,6 @@ async fn unported_lists_are_refused_with_their_reason() {
     let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
     for (target, reason) in [
         (format!("{BOOKS}?transactionId=t1"), "transaction"),
-        (format!("{BOOKS}?ttl=60"), "listCache"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
     ] {

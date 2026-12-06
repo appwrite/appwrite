@@ -13,13 +13,10 @@ pub enum Unported {
     DedicatedDatabase,
     /// A join query, which PHP's `Joins` hook points at the joined collection's table.
     Join,
-    /// A `ttl`: the list cache (`ListCache`), shared with PHP through Redis.
-    ListCache,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 4] =
-    [Unported::Transaction, Unported::DedicatedDatabase, Unported::Join, Unported::ListCache];
+pub const ALL: [Unported; 3] = [Unported::Transaction, Unported::DedicatedDatabase, Unported::Join];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
@@ -27,7 +24,6 @@ impl Reason for Unported {
             Unported::Transaction => "transaction",
             Unported::DedicatedDatabase => "dedicatedDatabase",
             Unported::Join => "join",
-            Unported::ListCache => "listCache",
         }
     }
 
@@ -36,7 +32,6 @@ impl Reason for Unported {
             Unported::Transaction => "Reading within a transaction is not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
-            Unported::ListCache => "Cached lists are not served here yet.",
         }
     }
 }
@@ -48,6 +43,6 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["transaction", "dedicatedDatabase", "join", "listCache"]);
+        assert_eq!(names, ["transaction", "dedicatedDatabase", "join"]);
     }
 }

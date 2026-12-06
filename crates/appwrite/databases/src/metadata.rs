@@ -141,7 +141,12 @@ impl Metadata {
     /// one each, and one more for each related document, or empty list of them, nested in it
     /// (what `decorate()` records for each).
     pub(crate) fn reads<'a>(&self, table: &str, documents: impl IntoIterator<Item = &'a Document>) -> i64 {
-        documents.into_iter().map(|document| 1 + self.count(table, document, 0)).sum()
+        self.counts(table, documents).into_iter().sum()
+    }
+
+    /// The operations each document is metered for, in order (`Operations::counts()`).
+    pub(crate) fn counts<'a>(&self, table: &str, documents: impl IntoIterator<Item = &'a Document>) -> Vec<i64> {
+        documents.into_iter().map(|document| 1 + self.count(table, document, 0)).collect()
     }
 
     /// The operations `decorateRelationships()` counts for the related documents of `document`,

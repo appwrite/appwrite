@@ -920,12 +920,122 @@ pub struct Stack {
 }
 
 pub async fn stack(test: &str) -> Stack {
+    stack_with_cache(test, Arc::new(Memory::new())).await
+}
+
+/// [`stack`] over `cache`.
+pub async fn stack_with_cache(test: &str, cache: Arc<dyn DynAdapter>) -> Stack {
     let pools = pools(test).await;
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let platform = platform(&pools, cache, redis, None).await;
     Stack { platform, seeded, sent }
+}
+
+/// A cache of hashes, as Redis keeps them: each key a hash of fields (the key itself when no
+/// field is named), written one or several at a time.
+#[derive(Default)]
+pub struct Hashes {
+    keys: Mutex<HashMap<String, Hash>>,
+}
+
+/// A hash's fields: when each was written, and its value.
+type Hash = indexmap::IndexMap<String, (i64, CacheValue)>;
+
+impl Hashes {
+    /// The fields of `key`, in the order they were first written.
+    pub fn fields(&self, key: &str) -> Vec<String> {
+        self.keys.lock().unwrap().get(key).map(|fields| fields.keys().cloned().collect()).unwrap_or_default()
+    }
+
+    /// Every key.
+    pub fn keys(&self) -> Vec<String> {
+        self.keys.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// A field's value.
+    pub fn value(&self, key: &str, field: &str) -> Option<CacheValue> {
+        self.keys.lock().unwrap().get(key).and_then(|fields| fields.get(field)).map(|(_, value)| value.clone())
+    }
+
+    fn field<'a>(key: &'a str, hash: &'a str) -> &'a str {
+        if hash.is_empty() || hash == "0" { key } else { hash }
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    }
+}
+
+impl Adapter for Hashes {
+    async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
+        let keys = self.keys.lock().unwrap();
+        let entry = keys.get(key).and_then(|fields| fields.get(Self::field(key, hash)));
+        Ok(entry.filter(|(time, _)| time + ttl > Self::now()).map(|(_, value)| value.clone()))
+    }
+
+    async fn save(&self, key: &str, data: &CacheValue, hash: &str, _ttl: i64) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        keys.entry(key.to_owned()).or_default().insert(Self::field(key, hash).to_owned(), (Self::now(), data.clone()));
+        Ok(true)
+    }
+
+    async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        let entry = keys.get_mut(key).and_then(|fields| fields.get_mut(Self::field(key, hash)));
+        Ok(entry.map(|(time, _)| *time = Self::now()).is_some())
+    }
+
+    async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
+        Ok(self.fields(key))
+    }
+
+    async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        if hash.is_empty() {
+            return Ok(keys.remove(key).is_some());
+        }
+        Ok(keys.get_mut(key).and_then(|fields| fields.shift_remove(hash)).is_some())
+    }
+
+    async fn flush(&self) -> utopia_cache::Result<bool> {
+        self.keys.lock().unwrap().clear();
+        Ok(true)
+    }
+
+    async fn ping(&self) -> utopia_cache::Result<bool> {
+        Ok(true)
+    }
+
+    async fn size(&self) -> utopia_cache::Result<i64> {
+        Ok(self.keys.lock().unwrap().len() as i64)
+    }
+
+    fn name(&self, _key: Option<&str>) -> &str {
+        "hashes"
+    }
+
+    fn batchable(&self) -> bool {
+        true
+    }
+
+    async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<utopia_cache::Fields> {
+        let mut loaded = utopia_cache::Fields::new();
+        for field in fields {
+            if let Some(value) = self.load(key, ttl, field).await? {
+                loaded.insert((*field).to_owned(), value);
+            }
+        }
+        Ok(loaded)
+    }
+
+    async fn save_many(&self, key: &str, data: &utopia_cache::Fields, ttl: i64) -> utopia_cache::Result<bool> {
+        for (field, value) in data {
+            self.save(key, value, field, ttl).await?;
+        }
+        Ok(true)
+    }
 }
 
 /// A platform serving the Databases module over `pools`, `cache` and a Redis at `redis_port`,
