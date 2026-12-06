@@ -30,6 +30,7 @@ appwrite-databases = { path = "crates/appwrite/databases" }
 appwrite-functions = { path = "crates/appwrite/functions" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
+appwrite-messaging = { path = "crates/appwrite/messaging" }
 appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }

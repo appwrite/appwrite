@@ -1204,7 +1204,7 @@ jobs:
           cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
           cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
 
-  # The Users and Account E2E suites through Traefik, which sends /v1/users and the account
+  # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
   # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
   # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
   # default (PostgreSQL).
@@ -1254,10 +1254,10 @@ jobs:
         run: docker compose up -d --quiet-pull --no-build --wait
 
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
-      # the account, teams and storage routes it serves must carry it and a PHP route must not.
+      # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
       # Traefik picks the router up a few seconds after the container starts, so each path gets up
       # to 30s to switch.
-      - name: Verify /v1/users and its account, teams and storage routes are served by Rust
+      - name: Verify /v1/users and its account, teams, storage and messaging routes are served by Rust
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
@@ -1265,7 +1265,8 @@ jobs:
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
           for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
-            /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown; do
+            /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
+            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1284,7 +1285,8 @@ jobs:
             exit 1
           fi
           for route in "PATCH /v1/account/sessions/current" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
-            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view"; do
+            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view" \
+            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ -n "$served" ]; then
@@ -1351,6 +1353,15 @@ jobs:
             -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
             -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust:8080/v1 \
             appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+
+      - name: Run the Messaging suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Messaging \
+            --exclude-group abuseEnabled
 
       # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
       # matching) passes all the same, so count what Traefik sent to the Rust API: the suites

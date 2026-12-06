@@ -18,6 +18,7 @@ appwrite-core.workspace = true
 appwrite-databases.workspace = true
 appwrite-functions.workspace = true
 appwrite-health.workspace = true
+appwrite-messaging.workspace = true
 appwrite-storage.workspace = true
 appwrite-teams.workspace = true
 appwrite-users.workspace = true

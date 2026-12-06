@@ -215,6 +215,50 @@ pub const EXECUTIONS: Schema = Schema {
     ],
 };
 
+/// `Queries\Providers`.
+pub const PROVIDERS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("provider", STRING, false),
+        ("type", STRING, false),
+        ("enabled", BOOLEAN, false),
+    ],
+};
+
+/// `Queries\Topics`.
+pub const TOPICS: Schema = Schema {
+    attributes: &[
+        ("name", STRING, false),
+        ("description", STRING, false),
+        ("emailTotal", INTEGER, false),
+        ("smsTotal", INTEGER, false),
+        ("pushTotal", INTEGER, false),
+    ],
+};
+
+/// `Queries\Subscribers`.
+pub const SUBSCRIBERS: Schema = Schema {
+    attributes: &[
+        ("targetId", STRING, false),
+        ("userId", STRING, false),
+        ("topicId", STRING, false),
+        ("providerType", STRING, false),
+    ],
+};
+
+/// `Queries\Messages` (`description` is allowed, but not an attribute of `messages`).
+pub const MESSAGES: Schema = Schema {
+    attributes: &[
+        ("providerType", STRING, false),
+        ("status", STRING, false),
+        ("users", STRING, true),
+        ("targets", STRING, true),
+        ("scheduledAt", DATETIME, false),
+        ("deliveredAt", DATETIME, false),
+        ("deliveredTotal", INTEGER, false),
+    ],
+};
+
 /// The internal attributes `Queries\Base` adds.
 const INTERNAL: [(&str, ColumnType); 4] =
     [("$id", STRING), ("$createdAt", DATETIME), ("$updatedAt", DATETIME), ("$sequence", INTEGER)];
@@ -360,6 +404,55 @@ mod tests {
         };
         let config: Vec<String> = projects.into_iter().chain(common).filter(|k| k != "files").collect();
         assert_eq!(PROJECT_COLLECTIONS, config);
+    }
+
+    /// The attributes of `Queries\<class>`: those of `collection` in `common.php` that its
+    /// `ALLOWED_ATTRIBUTES` names, in the collection's order, as `(key, type, array)`.
+    fn php_schema(class: &str, collection: &str) -> Vec<(String, String, bool)> {
+        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../..");
+        let validator =
+            std::fs::read_to_string(format!("{root}/src/Appwrite/Utopia/Database/Validator/Queries/{class}.php"))
+                .unwrap();
+        let (_, allowed) = validator.split_once("ALLOWED_ATTRIBUTES = [").unwrap();
+        let allowed: Vec<&str> = allowed
+            .split_once("];")
+            .unwrap()
+            .0
+            .split(',')
+            .map(|name| name.trim().trim_matches('\''))
+            .filter(|name| !name.is_empty())
+            .collect();
+        let config = std::fs::read_to_string(format!("{root}/app/config/collections/common.php")).unwrap();
+        let (_, rest) = config.split_once(&format!("'$id' => Id::custom('{collection}'),")).unwrap();
+        let (attributes, _) = rest.split_once("'indexes' =>").unwrap();
+        attributes
+            .split("Attribute::")
+            .skip(1)
+            .filter_map(|rest| {
+                let (kind, rest) = rest.split_once("(key: '")?;
+                let (key, rest) = rest.split_once('\'')?;
+                let line = rest.split_once('\n').map_or(rest, |(line, _)| line);
+                allowed.contains(&key).then(|| (key.to_owned(), kind.to_owned(), line.contains("array: true")))
+            })
+            .collect()
+    }
+
+    /// The Messaging schemas are `Queries\Providers`, `Topics`, `Subscribers` and `Messages`.
+    #[test]
+    fn messaging_schemas_are_php_s() {
+        for (schema, class, collection) in [
+            (&PROVIDERS, "Providers", "providers"),
+            (&TOPICS, "Topics", "topics"),
+            (&SUBSCRIBERS, "Subscribers", "subscribers"),
+            (&MESSAGES, "Messages", "messages"),
+        ] {
+            let rust: Vec<(String, String, bool)> = schema
+                .attributes
+                .iter()
+                .map(|(key, kind, array)| ((*key).to_owned(), kind.as_str().to_owned(), *array))
+                .collect();
+            assert_eq!(rust, php_schema(class, collection), "{class}");
+        }
     }
 
     fn check(schema: &Schema, queries: &[&str]) -> Result<(), String> {

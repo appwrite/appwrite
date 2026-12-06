@@ -266,6 +266,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-messaging"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "futures-util",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
@@ -274,6 +293,7 @@ dependencies = [
  "appwrite-databases",
  "appwrite-functions",
  "appwrite-health",
+ "appwrite-messaging",
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",

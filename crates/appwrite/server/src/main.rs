@@ -43,13 +43,14 @@ enum Routing {
 }
 
 /// Every module this binary serves, in registration order.
-const MODULES: [(&dyn Module, Routing); 7] = [
+const MODULES: [(&dyn Module, Routing); 8] = [
     (&appwrite_users::Users, Routing::Live),
     (&appwrite_account::Account, Routing::Live),
     (&appwrite_teams::Teams, Routing::Live),
     (&appwrite_databases::Databases, Routing::Shadow),
     (&appwrite_storage::Storage, Routing::Live),
     (&appwrite_functions::Functions, Routing::Shadow),
+    (&appwrite_messaging::Messaging, Routing::Live),
     (&appwrite_health::Health, Routing::Shadow),
 ];
 
@@ -493,6 +494,40 @@ mod tests {
         }
     }
 
+    /// The Messaging writes stay on PHP: they create, schedule and send messages.
+    #[test]
+    fn traefik_keeps_the_messaging_writes_on_php() {
+        let rule = traefik_rule();
+        for (method, path) in [
+            ("POST", "/v1/messaging/providers/mailgun"),
+            ("PATCH", "/v1/messaging/providers/mailgun/:providerId"),
+            ("DELETE", "/v1/messaging/providers/:providerId"),
+            ("POST", "/v1/messaging/topics"),
+            ("PATCH", "/v1/messaging/topics/:topicId"),
+            ("DELETE", "/v1/messaging/topics/:topicId"),
+            ("POST", "/v1/messaging/topics/:topicId/subscribers"),
+            ("DELETE", "/v1/messaging/topics/:topicId/subscribers/:subscriberId"),
+            ("POST", "/v1/messaging/messages/email"),
+            ("PATCH", "/v1/messaging/messages/push/:messageId"),
+            ("DELETE", "/v1/messaging/messages/:messageId"),
+        ] {
+            assert!(!rule.routes(method, path), "{method} {path} would reach Rust");
+        }
+        for path in [
+            "/v1/messaging/providers",
+            "/v1/messaging/providers/:providerId",
+            "/v1/messaging/topics",
+            "/v1/messaging/topics/:topicId",
+            "/v1/messaging/topics/:topicId/subscribers",
+            "/v1/messaging/topics/:topicId/subscribers/:subscriberId",
+            "/v1/messaging/messages",
+            "/v1/messaging/messages/:messageId",
+            "/v1/messaging/messages/:messageId/targets",
+        ] {
+            assert!(rule.routes("GET", path), "GET {path} stays on PHP");
+        }
+    }
+
     #[test]
     fn the_routes_command_lists_a_route_s_aliases() {
         let routes = super::routes(MODULES.iter().map(|(module, _)| *module));
@@ -511,6 +546,7 @@ mod tests {
             "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/functions/:functionId/executions",
+            "/v1/messaging/topics/:topicId/subscribers",
         ] {
             assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }
