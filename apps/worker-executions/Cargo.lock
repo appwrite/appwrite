@@ -1835,6 +1835,7 @@ dependencies = [
 name = "utopia-database"
 version = "0.1.0"
 dependencies = [
+ "foldhash",
  "getrandom 0.3.4",
  "hex",
  "utopia-php-std",

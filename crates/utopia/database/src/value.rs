@@ -174,6 +174,13 @@ impl php_std::Extension for Ext {
             .collect(),
         }
     }
+
+    fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Ext::Document(a), Ext::Document(b)) => a.same_as(b),
+            (a, b) => a == b,
+        }
+    }
 }
 
 impl From<Document> for Value {
