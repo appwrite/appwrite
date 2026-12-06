@@ -38,7 +38,7 @@ final class ListCacheRustCustomServerTest extends Scope
     use SchemaPolling;
 
     /** The field the Redis adapter versions a hash's writes with, not one of the list cache's. */
-    private const string REDIS_VERSION_FIELD = '__version';
+    private const string REDIS_VERSION_FIELD = '__utopia_version__';
 
     private Client $rust;
     private \Redis $redis;
