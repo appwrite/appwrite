@@ -112,12 +112,12 @@ impl Database {
         tracked: Option<&mut Vec<Document>>,
     ) -> Result<i64> {
         let given = !documents.is_empty();
-        let (created, updated) =
+        let (created, updated, created_ids, updated_ids) =
             self.upsert(collection, documents, self::batch_size(batch_size)?, on_next, increase, tracked).await?;
 
         let listeners = if given { self.listens(Event::DocumentsUpsert) } else { Vec::new() };
         if !listeners.is_empty() {
-            let event = Domain::document_batch_upserted(collection, created, updated);
+            let event = Domain::document_batch_upserted_ids(collection, created, updated, created_ids, updated_ids);
             self.dispatch(&event, &listeners).await?;
         }
 
@@ -134,7 +134,7 @@ impl Database {
         on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
         increase: Option<&str>,
         mut tracked: Option<&mut Vec<Document>>,
-    ) -> Result<(i64, i64)> {
+    ) -> Result<(i64, i64, Vec<String>, Vec<String>)> {
         let mut on_next = on_next;
         let adapter = self.inner.adapter.clone();
         if adapter.upserts().is_none() {
@@ -149,7 +149,7 @@ impl Database {
         }
 
         if documents.is_empty() {
-            return Ok((0, 0));
+            return Ok((0, 0, Vec::new(), Vec::new()));
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
@@ -158,6 +158,8 @@ impl Database {
         let time = crate::datetime::now();
         let mut created = 0;
         let mut updated = 0;
+        let mut created_ids: Vec<String> = Vec::new();
+        let mut updated_ids: Vec<String> = Vec::new();
         let mut operator_ids: Vec<String> = Vec::new();
         let mut seen_ids: Vec<String> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
@@ -422,11 +424,13 @@ impl Database {
             }
             track(&batch);
 
-            for change in chunk {
+            for (document, change) in batch.iter().zip(chunk) {
                 if change.old.is_empty() {
                     created += 1;
+                    created_ids.push(document.id().to_owned());
                 } else {
                     updated += 1;
+                    updated_ids.push(document.id().to_owned());
                 }
             }
 
@@ -467,7 +471,7 @@ impl Database {
             }
         }
 
-        Ok((created, updated))
+        Ok((created, updated, created_ids, updated_ids))
     }
 
     /// The stored documents an upsert batch is compared against, by

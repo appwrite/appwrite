@@ -506,6 +506,7 @@ impl Database {
         let original_limit = limit;
         let mut last = cursor.filter(|c| !c.is_empty());
         let mut modified = 0;
+        let mut ids: Vec<String> = Vec::new();
 
         let mut current_permissions = updates.permissions()?;
         current_permissions.sort();
@@ -620,6 +621,7 @@ impl Database {
 
             let count = batch.len() as i64;
             for (document, previous) in batch.iter().cloned().zip(old) {
+                ids.push(document.id().to_owned());
                 if let Some(callback) = on_next.as_deref_mut() {
                     callback.call((document, Some(previous))).await?;
                 }
@@ -635,7 +637,7 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsUpdate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchUpdated { collection: collection.id().to_owned(), count: modified };
+            let event = Domain::DocumentBatchUpdated { collection: collection.id().to_owned(), count: modified, ids };
             self.dispatch(&event, &listeners).await?;
         }
 

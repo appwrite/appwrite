@@ -160,6 +160,7 @@ impl Database {
 
         let time = crate::datetime::now();
         let mut modified = 0;
+        let mut ids: Vec<String> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
 
         let mut documents = documents;
@@ -285,6 +286,7 @@ impl Database {
             let batch = self.decorate_documents(Event::DocumentsCreate, &collection, decoded).await?;
 
             for document in batch {
+                ids.push(document.id().to_owned());
                 if let Some(callback) = on_next.as_deref_mut() {
                     callback.call((document, None)).await?;
                 }
@@ -294,7 +296,7 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsCreate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified };
+            let event = Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified, ids };
             self.dispatch(&event, &listeners).await?;
         }
 

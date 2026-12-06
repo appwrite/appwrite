@@ -441,9 +441,13 @@ fn event(class: &str, a: &Args) -> R<Option<Domain>> {
                 .collect::<R<_>>()?,
         },
         "Event\\Document\\Created" => Domain::DocumentCreated { collection: c()?, document: a.document("document")? },
-        "Event\\Document\\BatchCreated" => Domain::DocumentBatchCreated { collection: c()?, count: a.int("count")? },
+        "Event\\Document\\BatchCreated" => {
+            Domain::DocumentBatchCreated { collection: c()?, count: a.int("count")?, ids: Vec::new() }
+        }
         "Event\\Document\\Updated" => Domain::DocumentUpdated { collection: c()?, document: a.document("document")? },
-        "Event\\Document\\BatchUpdated" => Domain::DocumentBatchUpdated { collection: c()?, count: a.int("count")? },
+        "Event\\Document\\BatchUpdated" => {
+            Domain::DocumentBatchUpdated { collection: c()?, count: a.int("count")?, ids: Vec::new() }
+        }
         "Event\\Document\\Upserted" => Domain::DocumentUpserted {
             collection: c()?,
             document: a.document("document")?,
@@ -451,7 +455,9 @@ fn event(class: &str, a: &Args) -> R<Option<Domain>> {
         },
         "Event\\Document\\BatchUpserted" => Domain::document_batch_upserted(c()?, a.int("created")?, a.int("updated")?),
         "Event\\Document\\Deleted" => Domain::DocumentDeleted { collection: c()?, document: a.document("document")? },
-        "Event\\Document\\BatchDeleted" => Domain::DocumentBatchDeleted { collection: c()?, count: a.int("count")? },
+        "Event\\Document\\BatchDeleted" => {
+            Domain::DocumentBatchDeleted { collection: c()?, count: a.int("count")?, ids: Vec::new() }
+        }
         "Event\\Document\\Increased" => Domain::DocumentIncreased {
             collection: c()?,
             document: a.document("document")?,
