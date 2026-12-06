@@ -370,13 +370,19 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
     pairs.push(("auth.type", text("auth.type").unwrap_or_default(), authentication));
     let impersonation = labels.impersonation.map(|kind| php_case(&format!("{kind:?}"), "-")).unwrap_or_default();
     pairs.push(("impersonation", text("impersonation").unwrap_or_default(), impersonation));
-    let allow_active = php("session.allowActive") == Some(Value::Bool(true));
-    pairs.push(("session.allowActive", allow_active.to_string(), labels.session_allow_active.to_string()));
+    // A flag PHP leaves out is `false`; any value but a literal bool is a mismatch.
+    let flag = |name: &str| match php(name) {
+        None => "false".to_owned(),
+        Some(Value::Bool(value)) => value.to_string(),
+        Some(other) => format!("{other:?}"),
+    };
+    pairs.push(("session.allowActive", flag("session.allowActive"), labels.session_allow_active.to_string()));
     // `error_page` renders `app/views/general/error.phtml`, the only template Rust has.
     let page = if labels.error_page { "APP_VIEWS_DIR . '/general/error.phtml'" } else { "" };
     pairs.push(("error", action.labels.get("error").cloned().unwrap_or_default(), page.to_owned()));
-    pairs.push(("origin", (text("origin").as_deref() == Some("*")).to_string(), labels.any_origin.to_string()));
-    pairs.push(("cache", (php("cache") == Some(Value::Bool(true))).to_string(), labels.cache.to_string()));
+    let origin = if labels.any_origin { "*" } else { "" };
+    pairs.push(("origin", text("origin").unwrap_or_default(), origin.to_owned()));
+    pairs.push(("cache", flag("cache"), labels.cache.to_string()));
     pairs.push(("cache.resource", text("cache.resource").unwrap_or_default(), labels.cache_resource.to_owned()));
     pairs.push((
         "cache.resourceType",
