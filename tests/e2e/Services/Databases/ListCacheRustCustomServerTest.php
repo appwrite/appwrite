@@ -130,6 +130,8 @@ final class ListCacheRustCustomServerTest extends Scope
 
         // A permission write purges the collection: its version changes, so what was cached
         // before is read by neither runtime.
+        // The rows read above left the same fields (same roles and queries) behind.
+        $this->redis->del($this->keyOf($secured) ?? 'none');
         $target = $this->target($databaseId, $secured, [], '');
         $this->assertSame('miss', $this->read($this->client, $target, $key)['headers']['x-appwrite-cache'] ?? null);
         $this->assertSame('hit', $this->read($this->rust, $target, $key)['headers']['x-appwrite-cache'] ?? null);
