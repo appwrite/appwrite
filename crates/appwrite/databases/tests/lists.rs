@@ -294,6 +294,119 @@ async fn an_edition_may_refuse_a_database_before_it_is_opened() {
     remove_databases("elsewhere");
 }
 
+/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
+/// Returns its endpoint.
+fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
+                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+            let _ = (&stream).write_all(answer.as_bytes());
+        }
+    });
+    endpoint
+}
+
+/// `_APP_RUST_FALLBACK_ENDPOINT`: what Rust declines, refused by its action or switched off with
+/// `_APP_RUST_ROUTES_DISABLED`, PHP answers, sent the request as it arrived.
+#[utopia_async::test]
+async fn php_serves_what_rust_declines() {
+    let pools = support::pools("fallback").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let php = fake_php(sent.clone());
+    let platform = |fallback: Option<String>, disabled: &[&str]| {
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
+        let pools = pools.clone();
+        async move {
+            let configure = |config: &mut appwrite_core::config::Config| {
+                config.fallback = fallback;
+                config.routes_disabled = disabled;
+            };
+            let hooks = std::sync::Arc::new(Elsewhere);
+            support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases)
+        }
+    };
+    let key = key(&["documents.read", "rows.read"]);
+    let headers = [
+        ("x-appwrite-key", key.as_str()),
+        ("cookie", "a_session_p1=one"),
+        ("x-forwarded-for", "203.0.113.9"),
+        ("connection", "keep-alive, x-hop"),
+        ("x-hop", "this connection's"),
+    ];
+    let target = format!("{BOOKS}?total=false");
+    let body = json!({"sent": "as is"});
+
+    // Test for SUCCESS
+    let live = platform(Some(php.clone()), &[]).await;
+    let answer = support::send_json(&live, "GET", &target, &headers, Some(&body)).await;
+    assert_eq!((answer.status, answer.raw.as_str()), (200, r#"{"php":true}"#));
+    assert_eq!(answer.headers.get("set-cookie").map(String::as_str), Some("a=1, b=2"));
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+    assert!(!answer.headers["x-debug-speed"].contains(','), "one X-Debug-Speed, this process's");
+    let request = sent.lock().unwrap().pop().unwrap();
+    assert!(request.starts_with(&format!("GET {target} HTTP/1.1\r\n")), "{request}");
+    for line in [
+        "host: localhost",
+        "x-appwrite-project: p1",
+        &format!("x-appwrite-key: {key}"),
+        "cookie: a_session_p1=one",
+        "x-forwarded-for: 203.0.113.9",
+    ] {
+        assert!(request.contains(&format!("{line}\r\n")), "{line} not in {request}");
+    }
+    assert!(request.ends_with(r#"{"sent":"as is"}"#), "{request}");
+    assert!(!request.contains("keep-alive"), "{request}");
+    assert!(!request.contains("x-hop"), "{request}");
+
+    let served = support::get(&live, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!(served.status, 200, "{}", served.raw);
+    assert_eq!(served.body["$id"], "r1", "a read Rust serves stays on Rust");
+
+    let route = "GET /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId";
+    let switched = platform(Some(php.clone()), &[route]).await;
+    let answer = support::get(&switched, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!(answer.raw, r#"{"php":true}"#);
+    assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
+
+    // Test for FAILURE
+    for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
+        let declining = platform(fallback, &[disabled]).await;
+        let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
+    }
+    let refused = platform(None, &[]).await;
+    let answer = support::get(&refused, BOOKS, &headers[..1]).await;
+    assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
+    assert!(sent.lock().unwrap().is_empty(), "PHP got a request it was not sent");
+    remove_databases("fallback");
+}
+
 /// An edition that keeps database `legacy` on a server of its own, which `adapter` reaches, and
 /// opens it there, as Cloud opens a dedicated database.
 struct Supplied {

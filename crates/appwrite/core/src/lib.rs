@@ -13,6 +13,7 @@
 //! | [`detector`]  | `Appwrite\Detector` (session OS, client, device)           |
 //! | [`event`]     | `Appwrite\Event` publishers                               |
 //! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
+//! | [`fallback`]  | (Rust only) PHP serves what Rust declines, `_APP_RUST_FALLBACK_ENDPOINT` |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
@@ -34,6 +35,7 @@ pub mod detector;
 pub mod error;
 pub mod event;
 pub mod executions;
+pub mod fallback;
 pub mod geo;
 pub mod locale;
 pub mod locking;
