@@ -293,3 +293,110 @@ async fn an_edition_may_refuse_a_database_before_it_is_opened() {
     assert_eq!(rows.status, 200, "{}", rows.raw);
     remove_databases("elsewhere");
 }
+
+/// An edition that keeps database `legacy` on a server of its own, which `adapter` reaches, and
+/// opens it there, as Cloud opens a dedicated database.
+struct Supplied {
+    adapter: std::sync::Arc<dyn utopia_database::Adapter>,
+}
+
+impl Supplied {
+    fn open(&self, context: &appwrite_core::platform::Context) -> appwrite_core::Result<utopia_database::Database> {
+        context.state.databases.dedicated(
+            self.adapter.clone(),
+            utopia_database::adapter::sql::Engine::Sqlite,
+            "appwrite",
+            "edition",
+            &context.project,
+            context.authorization.clone(),
+        )
+    }
+}
+
+impl appwrite_core::platform::Hooks for Supplied {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            if database.id() != "legacy" {
+                return Ok(None);
+            }
+            self.open(context).map(Some)
+        })
+    }
+}
+
+/// `getDatabasesDB` on the database the edition opened: a document get and list of `legacy`
+/// read the edition's server, which holds a `b1` of its own, and not the project's; another
+/// database is still opened as server-ce opens it.
+#[utopia_async::test]
+async fn an_edition_may_open_a_database_on_a_server_of_its_own() {
+    use utopia_database::adapter::sql::{Engine, Sql, driver::Config};
+    let pools = support::pools("supplied").await;
+    let seeded = support::seed(&pools).await;
+    let adapter: std::sync::Arc<dyn utopia_database::Adapter> =
+        std::sync::Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap());
+    let hooks = std::sync::Arc::new(Supplied { adapter: adapter.clone() });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks)
+        .await
+        .module(&appwrite_databases::Databases);
+
+    let mut project = appwrite_core::database::Project::empty();
+    project.id = "p1".to_owned();
+    project.sequence = seeded.project.clone();
+    project.database = "database_db_main".to_owned();
+    let cache = std::sync::Arc::new(utopia_cache::Cache::from_dyn(std::sync::Arc::new(utopia_cache::Memory::new())));
+    let databases = appwrite_core::database::Databases::new(
+        Default::default(),
+        cache,
+        "_console",
+        appwrite_core::database::filters::FILTERS_PHP,
+        Vec::new(),
+        std::time::Duration::ZERO,
+    );
+    let own = databases
+        .dedicated(
+            adapter,
+            Engine::Sqlite,
+            "appwrite",
+            "edition",
+            &project,
+            appwrite_core::database::Databases::unchecked(),
+        )
+        .unwrap();
+    own.create(None).await.unwrap();
+    let table = utopia_database::Collection::create(
+        &seeded.books,
+        &seeded.books,
+        vec![utopia_database::Attribute::string("title", 128)],
+        Vec::new(),
+        Some(vec!["read(\"any\")".to_owned()]),
+        false,
+        Default::default(),
+    )
+    .unwrap();
+    own.create_collection(table).await.unwrap();
+    let mut b1 = utopia_database::Document::default();
+    b1.put("$id", utopia_database::Value::from("b1"));
+    b1.put("title", utopia_database::Value::from("On the edition's server"));
+    own.create_document(&seeded.books, b1).await.unwrap();
+
+    let key = key(&["documents.read", "rows.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let list = support::get(&platform, BOOKS, &keyed).await;
+    assert_eq!(list.status, 200, "{}", list.raw);
+    assert_eq!(ids(&list, "documents"), ["b1"]);
+    assert_eq!(list.body["documents"][0]["title"], "On the edition's server");
+    let one = support::get(&platform, &format!("{BOOKS}/b1"), &keyed).await;
+    assert_eq!(one.status, 200, "{}", one.raw);
+    assert_eq!(one.body["title"], "On the edition's server");
+    assert_eq!(support::get(&platform, &format!("{BOOKS}/b2"), &keyed).await.status, 404);
+
+    let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
+    assert_eq!(rows.status, 200, "{}", rows.raw);
+    remove_databases("supplied");
+}
