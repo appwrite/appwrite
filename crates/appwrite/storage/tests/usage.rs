@@ -24,6 +24,22 @@ impl Hooks for ResourcePaths {
     }
 }
 
+/// The usage message the request queued: polled until the shutdown job's background task
+/// publishes it, failing after 10 seconds. Each request queues exactly one.
+async fn published(sent: &Arguments) -> Json {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let mut queued = messages(sent, "LPUSH", "utopia-queue.queue.v1-stats-usage");
+        if !queued.is_empty() {
+            assert_eq!(queued.len(), 1, "a request queued more than one usage message: {queued:?}");
+            sent.lock().unwrap().clear();
+            return queued.remove(0);
+        }
+        assert!(std::time::Instant::now() < deadline, "no usage message was queued within 10 seconds");
+        utopia_async::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 const NETWORK: [&str; 3] = ["network.requests", "network.inbound", "network.outbound"];
 
 /// `(resourceType, resourceId, resourceInternalId, resourcePath)` of each metric each read of
@@ -44,12 +60,9 @@ async fn resources(test: &str, hooks: Arc<dyn Hooks>, reads: &[&str]) -> Vec<Vec
         };
         let answer = get(&platform, target, &[caller]).await;
         assert_eq!(answer.status, 200, "{target}: {}", answer.body);
-        utopia_async::sleep(std::time::Duration::from_millis(300)).await;
-        let queued = messages(&sent, "LPUSH", "utopia-queue.queue.v1-stats-usage");
-        sent.lock().unwrap().clear();
+        let message = published(&sent).await;
         let text = |value: &Json| value.as_str().unwrap_or_default().to_owned();
-        let metrics: Vec<Json> =
-            queued.iter().flat_map(|m| m["payload"]["metrics"].as_array().cloned().unwrap_or_default()).collect();
+        let metrics: Vec<Json> = message["payload"]["metrics"].as_array().cloned().unwrap_or_default();
         let keys: Vec<String> = metrics.iter().map(|m| text(&m["key"])).collect();
         assert_eq!(keys, NETWORK, "{target}");
         out.push(

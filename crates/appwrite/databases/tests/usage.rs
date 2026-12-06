@@ -35,15 +35,31 @@ async fn stack(test: &str, hooks: Arc<dyn Hooks>) -> Stack {
     Stack { platform, seeded, sent }
 }
 
+/// The usage message the request queued: polled until the shutdown job's background task
+/// publishes it, failing after 10 seconds. Each request queues exactly one.
+async fn published(sent: &Arguments) -> Json {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let mut queued = messages(sent, "LPUSH", "utopia-queue.queue.v1-stats-usage");
+        if !queued.is_empty() {
+            assert_eq!(queued.len(), 1, "a request queued more than one usage message: {queued:?}");
+            sent.lock().unwrap().clear();
+            return queued.remove(0);
+        }
+        assert!(std::time::Instant::now() < deadline, "no usage message was queued within 10 seconds");
+        utopia_async::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
 /// `(key, resourceType, resourceId, resourceInternalId, resourcePath)` of each metric queued.
 async fn metrics(stack: &Stack) -> Vec<[String; 5]> {
-    utopia_async::sleep(std::time::Duration::from_millis(300)).await;
-    let queued = messages(&stack.sent, "LPUSH", "utopia-queue.queue.v1-stats-usage");
-    stack.sent.lock().unwrap().clear();
+    let message = published(&stack.sent).await;
     let text = |value: &Json| value.as_str().unwrap_or_default().to_owned();
-    queued
-        .iter()
-        .flat_map(|message| message["payload"]["metrics"].as_array().cloned().unwrap_or_default())
+    message["payload"]["metrics"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
         .map(|m| {
             [
                 text(&m["key"]),
