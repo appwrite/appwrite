@@ -4,8 +4,10 @@
 //! ported route fails here until the Rust route matches, or until the
 //! difference is listed in [`DIFFERENCES`] with the reason.
 //!
-//! `usage.metric`, `usage.params` and `audits.userId` are not compared:
-//! nothing in this repository or in Cloud reads them (`getLabel()`).
+//! Not compared: `usage.metric`, `usage.params` and `audits.userId`, which
+//! nothing in this repository or in Cloud reads (`getLabel()`); `docs`, which
+//! only spec generation reads; and `cache.params` and `cache.negotiate`, which
+//! no ported route sets.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -13,7 +15,14 @@ use std::path::{Path, PathBuf};
 use appwrite_core::platform::{Limit, Module, Route};
 
 /// Labels that differ on purpose: `(method, path, label)`, each with why.
-const DIFFERENCES: &[(&str, &str, &str)] = &[];
+const DIFFERENCES: &[(&str, &str, &str)] = &[
+    // `$this->getSDKNamespace()` picks `databases` or `tablesDB` at runtime; `appwrite-databases`'
+    // spec test checks the namespace against the action's directory.
+    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents", "sdk.namespace"),
+    ("GET", "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId", "sdk.namespace"),
+    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows", "sdk.namespace"),
+    ("GET", "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId", "sdk.namespace"),
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -91,7 +100,7 @@ fn expression(source: &str) -> usize {
         }
         index += 1;
     }
-    index
+    index.min(bytes.len())
 }
 
 /// The comma-separated expressions of `source` up to its closing bracket, and that bracket's
@@ -120,8 +129,12 @@ fn constants() -> BTreeMap<String, String> {
         .filter_map(|line| line.trim().strip_prefix("const "))
         .filter_map(|line| line.split_once('='))
         .map(|(name, value)| {
-            let value = &value[..expression(value)];
-            (name.trim().to_owned(), value.trim().trim_end_matches(';').trim().to_owned())
+            let value = value.trim();
+            let value = match value.strip_prefix('\'').and_then(|rest| rest.split_once('\'')) {
+                Some((text, _)) => format!("'{text}'"),
+                None => value.split_once(';').map_or(value, |(value, _)| value).trim().to_owned(),
+            };
+            (name.trim().to_owned(), value)
         })
         .collect()
 }
@@ -135,10 +148,10 @@ fn returned(source: &str, method: &str) -> Option<String> {
 
 fn evaluate(source: &str, action: &str, constants: &BTreeMap<String, String>) -> Value {
     let source = source.trim();
-    if let Some(text) = source.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\'')) {
-        if !text.contains('\'') {
-            return Value::Text(text.replace("\\\\", "\\"));
-        }
+    if let Some(text) = source.strip_prefix('\'').and_then(|rest| rest.strip_suffix('\''))
+        && !text.contains('\'')
+    {
+        return Value::Text(text.replace("\\\\", "\\"));
     }
     if let Some(list) = source.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')) {
         return Value::List(arguments(list).0.into_iter().map(|item| evaluate(item, action, constants)).collect());
@@ -154,18 +167,17 @@ fn evaluate(source: &str, action: &str, constants: &BTreeMap<String, String>) ->
     if let Some(value) = constants.get(source) {
         return evaluate(value, action, constants);
     }
-    if let Some((left, right)) = source.split_once(" * ") {
-        if let (Value::Number(left), Value::Number(right)) =
+    if let Some((left, right)) = source.split_once(" * ")
+        && let (Value::Number(left), Value::Number(right)) =
             (evaluate(left, action, constants), evaluate(right, action, constants))
-        {
-            return Value::Number(left * right);
-        }
+    {
+        return Value::Number(left * right);
     }
     for prefix in ["self::", "static::", "$this->"] {
-        if let Some(method) = source.strip_prefix(prefix).and_then(|rest| rest.strip_suffix("()")) {
-            if let Some(value) = returned(action, method) {
-                return Value::Text(value);
-            }
+        if let Some(method) = source.strip_prefix(prefix).and_then(|rest| rest.strip_suffix("()"))
+            && let Some(value) = returned(action, method)
+        {
+            return Value::Text(value);
         }
     }
     if let Some((callee, rest)) = source.split_once('(') {
@@ -216,8 +228,10 @@ fn actions(directory: &Path, found: &mut Vec<Action>) {
             .map(|(method, _)| method.to_owned())
             .unwrap_or_default();
         let mut labels = BTreeMap::new();
-        for rest in source.split("->label('").skip(1) {
-            let Some((name, rest)) = rest.split_once("',") else { continue };
+        for rest in source.split("->label(").skip(1) {
+            let Some((name, rest)) = rest.trim_start().strip_prefix('\'').and_then(|rest| rest.split_once("',")) else {
+                continue;
+            };
             labels.insert(name.to_owned(), rest[..expression(rest)].trim().to_owned());
         }
         if let Some((_, rest)) = source.split_once("->groups(") {
@@ -313,30 +327,32 @@ fn compare(route: &Route, action: &Action, constants: &BTreeMap<String, String>)
             (named("namespace"), named("name"))
         })
         .collect();
-    let rust_method = (route.namespace.to_owned(), route.sdk_method.to_owned());
-    let sdk = if methods.contains(&rust_method) || methods.is_empty() {
-        format!("{rust_method:?}")
-    } else {
-        format!("{methods:?}")
-    };
-    pairs.push(("sdk", sdk, format!("{rust_method:?}")));
-    let mut groups = text("groups").unwrap_or_default();
-    if groups.is_empty() {
-        groups = String::new();
-    }
+    let declared =
+        methods.iter().find(|(_, name)| name == route.sdk_method).or(methods.first()).cloned().unwrap_or_default();
+    pairs.push(("sdk.namespace", declared.0, route.namespace.to_owned()));
+    pairs.push(("sdk.name", declared.1, route.sdk_method.to_owned()));
+    let groups = text("groups").unwrap_or_default();
     let rust_groups: Vec<String> = route.groups.iter().map(|group| php_case(&format!("{group:?}"), "")).collect();
     pairs.push(("groups", groups, rust_groups.join(",")));
     pairs.push(("scope", text("scope").unwrap_or_default(), route.scopes.join(",")));
     pairs.push(("event", text("event").unwrap_or_default(), route.event.unwrap_or_default().to_owned()));
     let audit = route.audit.as_ref();
-    pairs.push(("audits.event", text("audits.event").unwrap_or_default(), audit.map(|a| a.event).unwrap_or_default().to_owned()));
+    pairs.push((
+        "audits.event",
+        text("audits.event").unwrap_or_default(),
+        audit.map(|audit| audit.event).unwrap_or_default().to_owned(),
+    ));
     pairs.push((
         "audits.resource",
         text("audits.resource").unwrap_or_default(),
-        audit.map(|a| a.resource).unwrap_or_default().to_owned(),
+        audit.map(|audit| audit.resource).unwrap_or_default().to_owned(),
     ));
     let labels = &route.labels;
-    pairs.push(("resourceType", text("resourceType").unwrap_or_default(), labels.resource_type.unwrap_or_default().to_owned()));
+    pairs.push((
+        "resourceType",
+        text("resourceType").unwrap_or_default(),
+        labels.resource_type.unwrap_or_default().to_owned(),
+    ));
     pairs.push(("usage.resource", text("usage.resource").unwrap_or_default(), labels.usage_resource.to_owned()));
     let abuse = match php("abuse") {
         Some(Value::List(limits)) => limits.iter().map(limit).collect(),
@@ -393,7 +409,9 @@ fn every_rust_route_keeps_its_php_labels() {
         .collect();
     let unexpected: Vec<&String> = report
         .iter()
-        .filter(|line| !allowed.iter().any(|(method, path, label)| line.starts_with(&format!("{method} {path} {label}:"))))
+        .filter(|line| {
+            !allowed.iter().any(|(method, path, label)| line.starts_with(&format!("{method} {path} {label}:")))
+        })
         .collect();
     let stale: Vec<_> = allowed.difference(&found).collect();
     assert!(unexpected.is_empty() && stale.is_empty(), "differences:\n{unexpected:#?}\nstale allowances:\n{stale:#?}");
