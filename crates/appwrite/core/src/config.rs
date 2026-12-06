@@ -288,6 +288,24 @@ pub struct Config {
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
+    /// The ClickHouse the executions are kept in (`executionStore`, `app/init/resources.php`):
+    /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
+    /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
+    pub executions_dsn: String,
+}
+
+/// `executionStore`'s DSN, from the variables PHP reads for it.
+fn executions_dsn() -> String {
+    let password = env_or("_APP_USAGE_PASS", "");
+    let default = if password.is_empty() {
+        String::new()
+    } else {
+        format!("http://appwrite:{}@clickhouse:8123/appwrite", php_std::encoding::rawurlencode(password.as_bytes()))
+    };
+    env("_APP_CONNECTIONS_DB_EXECUTIONS")
+        .or_else(|| env("_APP_CONNECTIONS_DB_USAGE"))
+        .filter(|dsn| !dsn.is_empty())
+        .unwrap_or(default)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
@@ -458,6 +476,7 @@ impl Config {
                     env_or(name, "").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect::<Vec<_>>()
                 })
                 .collect(),
+            executions_dsn: executions_dsn(),
             domain,
             console_domain,
         }

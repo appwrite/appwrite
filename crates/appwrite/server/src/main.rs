@@ -35,12 +35,13 @@ fn main() {
 /// Routes served by this binary, each alias of a route as a route of its own (static list, no I/O).
 fn routes() -> Vec<(String, &'static str)> {
     use appwrite_core::platform::Module;
-    let modules: [&dyn Module; 6] = [
+    let modules: [&dyn Module; 7] = [
         &appwrite_users::Users,
         &appwrite_account::Account,
         &appwrite_teams::Teams,
         &appwrite_databases::Databases,
         &appwrite_storage::Storage,
+        &appwrite_functions::Functions,
         &appwrite_health::Health,
     ];
     modules
@@ -91,6 +92,7 @@ fn serve() {
             .module(&appwrite_teams::Teams)
             .module(&appwrite_databases::Databases)
             .module(&appwrite_storage::Storage)
+            .module(&appwrite_functions::Functions)
             .module(&appwrite_health::Health);
         let addr = SocketAddr::from(([0, 0, 0, 0], port));
         // `app/http.php` sets Swoole's package_max_length to 12MB. A larger body is 413.
@@ -411,6 +413,7 @@ mod tests {
             "/v1/databases/:databaseId/collections/:collectionId/documents/:documentId",
             "/v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId",
             "/v1/storage/buckets/:bucketId/files/:fileId",
+            "/v1/functions/:functionId/executions",
         ] {
             assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }

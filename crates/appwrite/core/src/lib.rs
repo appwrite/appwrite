@@ -12,6 +12,7 @@
 //! | [`database`]  | `Appwrite\Database`, collection documents and schemas     |
 //! | [`detector`]  | `Appwrite\Detector` (session OS, client, device)           |
 //! | [`event`]     | `Appwrite\Event` publishers                               |
+//! | [`executions`] | `Appwrite\Execution\Store` (executions in ClickHouse)   |
 //! | [`locale`]    | translations (`app/init.php` `Locale` setup, request locale) |
 //! | [`network`]   | `Appwrite\Network` (CORS, origin, IP)                     |
 //! | [`response`]  | `Appwrite\Utopia\Response` and models                     |
@@ -32,6 +33,7 @@ pub mod database;
 pub mod detector;
 pub mod error;
 pub mod event;
+pub mod executions;
 pub mod geo;
 pub mod locale;
 pub mod locking;
