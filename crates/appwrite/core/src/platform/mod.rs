@@ -176,6 +176,10 @@ pub struct Labels {
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `usage.resource`: the resource the route's usage counts against, as a path template
+    /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
+    /// edition's [`Hooks::usage_resource_path`] says so.
+    pub usage_resource: &'static str,
 }
 
 impl Labels {
@@ -194,6 +198,7 @@ impl Labels {
         cache_negotiate: &[],
         dry_run: false,
         resource_type: None,
+        usage_resource: "",
     };
 }
 
@@ -502,6 +507,15 @@ pub trait Hooks: Send + Sync + 'static {
     /// `{project, metrics, reduce}` as CE builds it, for `project`, and `query` is the request's
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
+
+    /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
+    /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
+    /// the route's params and the response, is each metric's `resourcePath`, and the metrics
+    /// keep the resource the action last set (none, or the database a document read names)
+    /// instead of the project's. CE's PHP never reads the label.
+    fn usage_resource_path(&self) -> bool {
+        false
+    }
 
     /// Runs before a database of the project is opened for its collections (`getDatabasesDB`),
     /// with its `databases` document: an edition refuses a database it keeps elsewhere.

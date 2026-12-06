@@ -1,6 +1,6 @@
 //! Each route the module serves against the PHP action that serves it today
 //! (`src/Appwrite/Platform/Modules/Storage/Http`): method and path, name,
-//! scopes, groups, the `resourceType` label and the params in declaration
+//! scopes, groups, the `resourceType` and `usage.resource` labels and the params in declaration
 //! order; and the attributes the lists' `queries` take
 //! (`Queries\Buckets`, `Queries\Files`).
 
@@ -21,6 +21,7 @@ struct Action {
     scopes: Vec<String>,
     groups: Vec<String>,
     resource_type: Option<String>,
+    usage_resource: String,
     params: Vec<String>,
 }
 
@@ -75,6 +76,7 @@ fn actions(directory: &Path, found: &mut Vec<(String, Action)>) {
             scopes: label(&source, "scope"),
             groups,
             resource_type: label(&source, "resourceType").into_iter().next(),
+            usage_resource: label(&source, "usage.resource").into_iter().next().unwrap_or_default(),
             params: quoted(&source, "->param('"),
         };
         found.push((http_path, action));
@@ -106,6 +108,7 @@ fn every_route_is_its_php_action() {
         assert_eq!(action.groups, groups, "{at}");
         assert_eq!(action.resource_type.as_deref(), Some("RESOURCE_TYPE_BUCKETS"), "{at}");
         assert_eq!(route.labels.resource_type, Some("buckets"), "{at}");
+        assert_eq!(action.usage_resource, route.labels.usage_resource, "{at}");
         let params: &[&str] = match route.name {
             "getBucket" => &["bucketId"],
             "listBuckets" => &["queries", "search", "total"],

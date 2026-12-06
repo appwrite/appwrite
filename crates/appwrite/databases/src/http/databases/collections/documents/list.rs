@@ -31,6 +31,7 @@ pub const ROUTE: Route = route!(
     name: "listDocuments",
     sdk: "listDocuments",
     scopes: DOCUMENTS_READ,
+    usage: "database/{request.databaseId}/collection/{request.collectionId}/documents",
     action: action
 );
 

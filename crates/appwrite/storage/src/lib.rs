@@ -23,13 +23,15 @@ const FILES_READ: &[&str] = &["files.read"];
 /// `resourceType` = `RESOURCE_TYPE_BUCKETS`.
 const LABELS: Labels = Labels { resource_type: Some("buckets"), ..Labels::NONE };
 
-/// A Storage route: `METHOD "path"`, then its labels by name. No Storage
-/// read has an alias, an event, an audit or an abuse limit.
+/// A Storage route: `METHOD "path"`, then its labels by name (`usage`:
+/// `usage.resource`, empty for none). No Storage read has an alias, an
+/// event, an audit or an abuse limit.
 macro_rules! route {
     (
         $method:ident $path:literal,
         name: $name:literal,
         scopes: $scopes:expr,
+        usage: $usage:literal,
         action: $action:path
     ) => {
         $crate::Route {
@@ -43,7 +45,7 @@ macro_rules! route {
             event: None,
             audit: None,
             groups: $crate::GROUPS,
-            labels: $crate::LABELS,
+            labels: $crate::Labels { usage_resource: $usage, ..$crate::LABELS },
             action: appwrite_core::action!($action),
         }
     };
