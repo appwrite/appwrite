@@ -69,10 +69,12 @@ pub trait Filter: Send + Sync {
 struct Registry {
     filters: Vec<(String, Arc<dyn Filter>, String)>,
     defaults: bool,
+    /// Changes with every change to the filters (see [`crate::filter::Registry`]).
+    version: u64,
 }
 
 static REGISTRY: LazyLock<RwLock<Registry>> =
-    LazyLock::new(|| RwLock::new(Registry { filters: Vec::new(), defaults: false }));
+    LazyLock::new(|| RwLock::new(Registry { filters: Vec::new(), defaults: false, version: 0 }));
 
 fn registry() -> std::sync::RwLockReadGuard<'static, Registry> {
     REGISTRY.read().unwrap_or_else(|e| e.into_inner())
@@ -107,7 +109,9 @@ pub(crate) fn register_default_filters() {
 /// `FilterRegistry::restore()` does).
 #[cfg(test)]
 pub(crate) fn remove_global_filter(name: &str) {
-    REGISTRY.write().unwrap_or_else(|e| e.into_inner()).filters.retain(|(n, _, _)| n != name);
+    let mut r = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
+    r.filters.retain(|(n, _, _)| n != name);
+    r.version = crate::filter::next_version();
 }
 
 impl Database {
@@ -119,6 +123,7 @@ impl Database {
         let mut r = REGISTRY.write().unwrap_or_else(|e| e.into_inner());
         r.filters.clear();
         r.defaults = false;
+        r.version = crate::filter::next_version();
     }
 
     /// Registers `filter` as `name` for every database, replacing one of the
@@ -132,6 +137,7 @@ impl Database {
             Some(entry) => *entry = (name.to_owned(), filter, signature),
             None => r.filters.push((name.to_owned(), filter, signature)),
         }
+        r.version = crate::filter::next_version();
     }
 
     /// The global filter registered as `name` (`self::$filters[$name]`).
@@ -139,11 +145,14 @@ impl Database {
         registry().filters.iter().find(|(n, _, _)| n == name).map(|(_, f, _)| f.clone())
     }
 
-    /// `f` over the global filters' names and signatures, in registration
-    /// order. The registry stays locked for reading while `f` runs.
-    pub(crate) fn with_global_filter_signatures<R>(f: impl FnOnce(&mut dyn Iterator<Item = (&str, &str)>) -> R) -> R {
+    /// `f` over the global filters' version and their names and signatures,
+    /// in registration order. The registry stays locked for reading while `f`
+    /// runs.
+    pub(crate) fn with_global_filter_signatures<R>(
+        f: impl FnOnce(u64, &mut dyn Iterator<Item = (&str, &str)>) -> R,
+    ) -> R {
         let registry = registry();
-        f(&mut registry.filters.iter().map(|(n, _, s)| (n.as_str(), s.as_str())))
+        f(registry.version, &mut registry.filters.iter().map(|(n, _, s)| (n.as_str(), s.as_str())))
     }
 
     /// `document` ready for the adapter (`encode()`): each attribute's

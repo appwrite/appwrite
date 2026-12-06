@@ -216,7 +216,7 @@ impl Database {
         // none, so it may serve that document but must not fill it with one
         // its skipped filters left out. Those filters only populate, and a
         // definition has no attribute they fill, so a definition is whole.
-        let decodes_fully = definition || self.document_filter_signatures() == self.active_filter_signatures();
+        let decodes_fully = definition || self.document_filters_active();
 
         let mut cached: Option<Array> = None;
         let mut collection_epoch: Option<String> = None;
