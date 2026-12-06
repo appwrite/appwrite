@@ -25,8 +25,11 @@
 //! # Dry runs of writes
 //!
 //! A write a shadow process is sent is still a 405, unless its route opted in
-//! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. Then
-//! the action runs as a dry run ([`DryRun`]) and nothing is written:
+//! ([`crate::platform::Labels::dry_run`]) and the request is marked `X-Appwrite-Shadow: 1`. The
+//! request must also carry the process's key (`_APP_RUST_SHADOW_KEY`) in [`KEY_HEADER`], since a
+//! dry run's effects hold the documents it wrote, password hashes included: without it, or when
+//! the process has no key, it is a 401 and nothing runs. Then the action runs as a dry run
+//! ([`DryRun`]) and nothing is written:
 //!
 //! * the project database is an [`Overlay`](utopia_database::adapter::overlay::Overlay) over
 //!   the read-only one: writes go to its buffer and later reads see them;
@@ -137,18 +140,34 @@ impl Blocked {
     }
 }
 
-/// Shadow mode's refusal counters (`rust_shadow_write_blocked`, by kind).
+/// Shadow mode's key and refusal counters (`rust_shadow_write_blocked`, by kind).
 #[derive(Debug, Default)]
 pub struct Shadow {
+    /// `_APP_RUST_SHADOW_KEY`: what a dry run must carry; empty, none is run.
+    key: String,
     database: AtomicU64,
     cache: AtomicU64,
     publish: AtomicU64,
 }
 
 impl Shadow {
-    /// `Some` when `_APP_RUST_SHADOW` is `enabled`.
+    /// `Some` when `_APP_RUST_SHADOW` is `enabled`, with `_APP_RUST_SHADOW_KEY`.
     pub fn from_env() -> Option<Arc<Shadow>> {
-        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled").then(|| Arc::new(Shadow::default()))
+        (utopia_system::env_or("_APP_RUST_SHADOW", "disabled") == "enabled")
+            .then(|| Arc::new(Shadow::new(utopia_system::env_or("_APP_RUST_SHADOW_KEY", ""))))
+    }
+
+    /// Shadow mode that runs the dry runs carrying `key` ([`KEY_HEADER`]); none when it is empty.
+    pub fn new(key: impl Into<String>) -> Self {
+        Shadow { key: key.into(), ..Shadow::default() }
+    }
+
+    /// Whether `request` carries this process's key: never when it has none.
+    pub fn admits(&self, request: &Request) -> bool {
+        !self.key.is_empty()
+            && request
+                .header(KEY_HEADER)
+                .is_some_and(|sent| utopia_auth::hash_equals(self.key.as_bytes(), sent.as_bytes()))
     }
 
     /// Counts and logs a refused side effect; `what` names it.
@@ -190,6 +209,8 @@ pub fn serves(method: &str) -> bool {
 
 /// Marks a write sent to the shadow process to be run as a dry run.
 pub const HEADER: &str = "x-appwrite-shadow";
+/// The process's key (`_APP_RUST_SHADOW_KEY`), which a dry run must carry ([`Shadow::admits`]).
+pub const KEY_HEADER: &str = "x-appwrite-shadow-key";
 /// `1`: answer with `{"mode", "status", "body", "effects"}` instead of the response alone.
 pub const EFFECTS_HEADER: &str = "x-appwrite-shadow-effects";
 /// The content type of a replayed write: the write wrapped with the state it started from
@@ -279,7 +300,11 @@ impl DryRun {
     pub fn of(request: &mut Request) -> Result<Arc<DryRun>, String> {
         let wants_effects = request.header(EFFECTS_HEADER) == Some("1");
         // The request the route sees, and whose size the usage counts, is the write alone.
-        request.remove_header(HEADER).remove_header(EFFECTS_HEADER).remove_header(VERSION_HEADER);
+        request
+            .remove_header(HEADER)
+            .remove_header(KEY_HEADER)
+            .remove_header(EFFECTS_HEADER)
+            .remove_header(VERSION_HEADER);
         if !is_replay(request) {
             return Ok(Self::current(wants_effects));
         }
@@ -942,6 +967,21 @@ mod tests {
             assert!(!may_dry_run(&request(method, &[(EFFECTS_HEADER, "1")])), "{method}");
         }
         assert!(!may_dry_run(&request("OPTIONS", &[(HEADER, "1")])));
+    }
+
+    #[test]
+    fn a_dry_run_carries_the_key_of_a_process_that_has_one() {
+        let request = |headers: &[(&str, &str)]| {
+            Request::new("PATCH", "/v1/users/u1/name", headers.iter().copied(), bytes::Bytes::new())
+        };
+        let keyed = Shadow::new("secret");
+        assert!(keyed.admits(&request(&[(KEY_HEADER, "secret")])));
+        for sent in [&[][..], &[(KEY_HEADER, "")], &[(KEY_HEADER, "other")], &[(KEY_HEADER, "secret ")]] {
+            assert!(!keyed.admits(&request(sent)), "{sent:?}");
+        }
+        for sent in [&[][..], &[(KEY_HEADER, "")], &[(KEY_HEADER, "secret")]] {
+            assert!(!Shadow::default().admits(&request(sent)), "{sent:?}");
+        }
     }
 
     fn wrapped(json: &serde_json::Value) -> Request {

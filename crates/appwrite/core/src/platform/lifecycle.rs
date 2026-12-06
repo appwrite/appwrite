@@ -41,6 +41,10 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
     if state.is_shadow() && !crate::shadow::serves(request.method()) {
         // The shadow layer let the write through as a possible dry run: its route must have
         // opted in. A replay is unwrapped here, after the route was matched on the path.
+        if !state.shadow.as_ref().is_some_and(|shadow| shadow.admits(&request)) {
+            let reason = "A dry run needs the shadow key.";
+            return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralAccessForbidden, reason));
+        }
         if !route.labels.dry_run {
             return layers::shadow_refusal(&state);
         }

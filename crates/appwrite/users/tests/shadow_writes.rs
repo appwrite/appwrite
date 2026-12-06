@@ -576,9 +576,15 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The headers of a replay.
-const REPLAY: [(&str, &str); 2] =
-    [("x-appwrite-shadow", "1"), ("content-type", "application/vnd.appwrite.shadow+json")];
+/// The shadow process's key (`_APP_RUST_SHADOW_KEY`).
+const SHADOW_KEY: &str = "shadow-key";
+
+/// The headers of a replay: the mark, the content type and the key.
+const REPLAY: [(&str, &str); 3] = [
+    ("x-appwrite-shadow", "1"),
+    ("content-type", "application/vnd.appwrite.shadow+json"),
+    ("x-appwrite-shadow-key", SHADOW_KEY),
+];
 
 /// Jobs a broker was given, by queue.
 #[derive(Default)]
@@ -630,7 +636,7 @@ impl Rig {
         let live_jobs = Arc::new(Recording::default());
         let live_redis = Commands::default();
         let live = platform(&pools, cache.clone(), fake_redis(live_redis.clone()), None, live_jobs.clone()).await;
-        let shadow = Arc::new(Shadow::default());
+        let shadow = Arc::new(Shadow::new(SHADOW_KEY));
         let shadow_jobs = Arc::new(Recording::default());
         let shadow_redis = Commands::default();
         let port = fake_redis(shadow_redis.clone());
@@ -674,7 +680,7 @@ impl Rig {
     /// The replay of a write PHP made from `state`, asking for the effects: the envelope.
     async fn replay(&self, method: &str, target: &str, body: &str, state: &Json, ids: &[&str]) -> Json {
         let wrapped = replay_body(body, state, ids);
-        let headers = [REPLAY[0], REPLAY[1], ("x-appwrite-shadow-effects", "1")];
+        let headers = [REPLAY[0], REPLAY[1], REPLAY[2], ("x-appwrite-shadow-effects", "1")];
         let (status, answer) = send(&self.shadowed, method, target, &wrapped, &headers).await;
         settle().await;
         assert_eq!(status, 200, "{method} {target}: {answer}");
@@ -685,7 +691,7 @@ impl Rig {
 
     /// The dry run of a write from the current state, asking for the effects: the envelope.
     async fn dry_run(&self, method: &str, target: &str, body: &str) -> Json {
-        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-effects", "1")];
+        let headers = [REPLAY[0], REPLAY[2], ("x-appwrite-shadow-effects", "1")];
         let (status, answer) = send(&self.shadowed, method, target, body, &headers).await;
         settle().await;
         assert_eq!(status, 200, "{method} {target}: {answer}");
@@ -987,9 +993,21 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         assert!(body.contains("general_not_implemented"), "{body}");
     }
     // A route that did not opt in (here one that does not exist): a 405 in either mode.
-    for (body, headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+    for (body, headers) in [(name, vec![REPLAY[0], REPLAY[2]]), (wrapped.as_str(), REPLAY.to_vec())] {
         let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/nothing", body, &headers).await;
         assert_eq!(status, 405, "{headers:?}: {body}");
+    }
+    // A dry run without the shadow key, or with another: a 401, and nothing runs.
+    let other = ("x-appwrite-shadow-key", "other");
+    for (body, headers) in [
+        (name, vec![REPLAY[0]]),
+        (name, vec![REPLAY[0], other]),
+        (wrapped.as_str(), vec![REPLAY[0], REPLAY[1]]),
+        (wrapped.as_str(), vec![REPLAY[0], REPLAY[1], other]),
+    ] {
+        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
+        assert_eq!(status, 401, "{headers:?}: {body}");
+        assert!(body.contains("general_access_forbidden"), "{body}");
     }
     // A replay that does not parse: a 400, and nothing runs.
     for bad in ["not json", "[]", r#"{"body":"{}"}"#, r#"{"state":{"users":{"u1":1}}}"#] {
@@ -1000,7 +1018,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let ours = ("x-appwrite-shadow-version", BUILD);
     let theirs = ("x-appwrite-shadow-version", "1.53.249");
     assert_ne!(BUILD, appwrite_core::VERSION);
-    for (body, mut headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+    for (body, mut headers) in [(name, vec![REPLAY[0], REPLAY[2]]), (wrapped.as_str(), REPLAY.to_vec())] {
         headers.push(theirs);
         let (status, answer) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
         assert_eq!(status, 409, "{headers:?}: {answer}");
@@ -1017,7 +1035,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let live_state =
         async || (rig.rows().await, rig.cache.writes(), rig.live_jobs.jobs().len(), effects(&rig.live_redis));
     let live_before = live_state().await;
-    for headers in [REPLAY.to_vec(), vec![REPLAY[1]], vec![REPLAY[0], REPLAY[1], ours]] {
+    for headers in [REPLAY.to_vec(), vec![REPLAY[1]], vec![REPLAY[0], REPLAY[1], REPLAY[2], ours]] {
         for target in ["/v1/users/u1/name", "/v1/users/u1"] {
             for method in ["PATCH", "DELETE"] {
                 let (status, answer) = send(&rig.live, method, target, &wrapped, &headers).await;
@@ -1101,7 +1119,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     // Without the effects header the answer is the response alone.
     let untouched = rig.stores().await;
     let (status, plain) =
-        send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Cy"}"#, &[("x-appwrite-shadow", "1")]).await;
+        send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Cy"}"#, &[REPLAY[0], REPLAY[2]]).await;
     assert_eq!(status, 200, "{plain}");
     assert_eq!(parsed(&plain)["name"], "Cy");
 
