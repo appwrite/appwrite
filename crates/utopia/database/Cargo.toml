@@ -45,6 +45,7 @@ futures-util = { workspace = true, optional = true }
 foldhash.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+lru.workspace = true
 md-5 = { workspace = true, optional = true }
 mysql_async = { workspace = true, optional = true }
 php-std = { workspace = true, features = ["filter", "hash"] }
