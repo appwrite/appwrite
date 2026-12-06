@@ -12,6 +12,7 @@ use support::{
     ClickHouse, Commands, all_rows, execution, fake_redis, get, key, platform_with, pools, remove_databases, rows,
     seed, send, total,
 };
+use utopia_telemetry::NoTelemetry;
 
 const READS: [&str; 8] = [
     "/v1/functions/fn1",
@@ -55,6 +56,7 @@ async fn shadow_functions_reads_write_nothing() {
         fake_redis(commands.clone()),
         Some(shadow.clone()),
         Arc::new(DefaultHooks),
+        Arc::new(NoTelemetry),
     )
     .await;
     let mut shadow_bodies = Vec::new();
@@ -72,8 +74,15 @@ async fn shadow_functions_reads_write_nothing() {
     assert_eq!(all_rows(&seeded.platform, &seeded.project).await, before, "a shadow read changed the databases");
     assert_eq!(shadow.blocked_total(), 0, "a shadow read attempted a write the guards had to refuse");
 
-    let live =
-        platform_with(&pools, Some(&clickhouse), fake_redis(Commands::default()), None, Arc::new(DefaultHooks)).await;
+    let live = platform_with(
+        &pools,
+        Some(&clickhouse),
+        fake_redis(Commands::default()),
+        None,
+        Arc::new(DefaultHooks),
+        Arc::new(NoTelemetry),
+    )
+    .await;
     for (target, shadow_body) in READS.iter().zip(&shadow_bodies) {
         let answer = get(&live, target, &headers).await;
         assert_eq!(answer.status, 200, "{target}: {}", answer.body);

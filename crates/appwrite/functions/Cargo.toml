@@ -25,3 +25,4 @@ utopia-async.workspace = true
 utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true
+utopia-telemetry.workspace = true
