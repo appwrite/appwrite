@@ -78,6 +78,13 @@ impl Database {
                         let stored = document.id().to_owned();
                         let result =
                             authorization.skip(self.inner.adapter.delete_document(collection, &stored)).await?;
+                        if result {
+                            self.join(Event::DocumentDelete, || Domain::DocumentDeleted {
+                                collection: collection.id().to_owned(),
+                                document: document.clone(),
+                            })
+                            .await?;
+                        }
 
                         self.purge_cached_document_internal(collection.id(), Some(id)).await?;
                         if stored != id {
@@ -248,7 +255,19 @@ impl Database {
 
             let target = batch_target(&collection, &batch);
             let deleted = self
-                .with_mutation(Event::DocumentsDelete, &target, || self.delete_batch(&collection, &batch, &parsed))
+                .with_mutation(Event::DocumentsDelete, &target, || {
+                    let (collection, batch, parsed) = (&collection, &batch, &parsed);
+                    async move {
+                        let deleted = self.delete_batch(collection, batch, parsed).await?;
+                        self.join(Event::DocumentsDelete, || Domain::DocumentBatchDeleted {
+                            collection: collection.id().to_owned(),
+                            count: deleted.len() as i64,
+                            ids: deleted.iter().map(|document| document.id().to_owned()).collect(),
+                        })
+                        .await?;
+                        Ok(deleted)
+                    }
+                })
                 .await;
             let deleted = match deleted {
                 Ok(deleted) => deleted,

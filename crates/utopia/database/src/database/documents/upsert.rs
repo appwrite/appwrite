@@ -51,7 +51,9 @@ impl Database {
                 result = Some((upserted, previous.is_none()));
                 Ok(())
             };
-            let upserted = self.upsert(collection, vec![document], 1, Some(&mut record), None, slots.as_mut()).await;
+            let upserted = self
+                .upsert(collection, vec![document], 1, Some(&mut record), None, slots.as_mut(), Event::DocumentUpsert)
+                .await;
             if let (Some(tracked), Some(slot)) = (tracked, slots.and_then(|s| s.into_iter().next())) {
                 *tracked = slot;
             }
@@ -112,8 +114,17 @@ impl Database {
         tracked: Option<&mut Vec<Document>>,
     ) -> Result<i64> {
         let given = !documents.is_empty();
-        let (created, updated, created_ids, updated_ids) =
-            self.upsert(collection, documents, self::batch_size(batch_size)?, on_next, increase, tracked).await?;
+        let (created, updated, created_ids, updated_ids) = self
+            .upsert(
+                collection,
+                documents,
+                self::batch_size(batch_size)?,
+                on_next,
+                increase,
+                tracked,
+                Event::DocumentsUpsert,
+            )
+            .await?;
 
         let listeners = if given { self.listens(Event::DocumentsUpsert) } else { Vec::new() };
         if !listeners.is_empty() {
@@ -126,6 +137,7 @@ impl Database {
 
     /// The upsert both entry points share (`upsert()`): how many documents
     /// were created and how many updated.
+    #[allow(clippy::too_many_arguments)]
     async fn upsert(
         &self,
         collection: &str,
@@ -134,6 +146,7 @@ impl Database {
         on_next: Option<&mut dyn Callback<(Document, Option<Document>)>>,
         increase: Option<&str>,
         mut tracked: Option<&mut Vec<Document>>,
+        kind: Event,
     ) -> Result<(i64, i64, Vec<String>, Vec<String>)> {
         let mut on_next = on_next;
         let adapter = self.inner.adapter.clone();
@@ -394,7 +407,11 @@ impl Database {
                         let Some(upserts) = self.inner.adapter.upserts() else {
                             return Err(Error::database("Adapter does not support upserts"));
                         };
+                        let created: Vec<bool> = chunk.iter().map(|change| change.old.is_empty()).collect();
                         let batch = authorization.skip(upserts.upsert_documents(collection, chunk, increase)).await?;
+                        if !batch.is_empty() {
+                            self.join(kind, || upserted(collection.id(), &batch, &created, kind)).await?;
+                        }
 
                         for document in &batch {
                             self.with_document_tenant(
@@ -581,4 +598,35 @@ impl Database {
             document.id().to_owned()
         }
     }
+}
+
+/// The event an upsert of `kind` hands the hooks in its transaction: for one
+/// document, whether it was created; for a batch, which were created and
+/// which updated. `created` is, for each document written, whether none was
+/// stored under its id.
+fn upserted(collection: &str, batch: &[Document], created: &[bool], kind: Event) -> Domain {
+    if kind == Event::DocumentUpsert
+        && let [document] = batch
+    {
+        return Domain::DocumentUpserted {
+            collection: collection.to_owned(),
+            document: document.clone(),
+            created: created.first().copied().unwrap_or(false),
+        };
+    }
+    let (mut created_ids, mut updated_ids) = (Vec::new(), Vec::new());
+    for (document, created) in batch.iter().zip(created) {
+        if *created {
+            created_ids.push(document.id().to_owned());
+        } else {
+            updated_ids.push(document.id().to_owned());
+        }
+    }
+    Domain::document_batch_upserted_ids(
+        collection,
+        created_ids.len() as i64,
+        updated_ids.len() as i64,
+        created_ids,
+        updated_ids,
+    )
 }
