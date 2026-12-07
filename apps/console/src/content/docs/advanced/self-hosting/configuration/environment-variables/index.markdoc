@@ -86,13 +86,13 @@ Appwrite uses a Redis server for managing cache, queues and scheduled tasks. The
 | `_APP_MQTT_MAX_PACKET_SIZE` | Maximum size in bytes of a single MQTT packet the broker accepts. Default value is: `64000`. |
 
 # Database {% #database %}
-Appwrite supports MariaDB and MongoDB as database backends. The database is selected during [installation](/docs/advanced/self-hosting/installation). See [Databases](/docs/advanced/self-hosting/configuration/databases) for more details.
+Appwrite supports PostgreSQL (the default), MariaDB and MongoDB as database backends. The database is selected during [installation](/docs/advanced/self-hosting/installation). See [Databases](/docs/advanced/self-hosting/configuration/databases) for more details.
 
 | Name                   | Description                                                                                      |
 |------------------------|--------------------------------------------------------------------------------------------------|
-| `_APP_DB_ADAPTER`      | Database adapter type. Default value is: `mongodb`. Possible values: `mongodb`, `mariadb`.       |
-| `_APP_DB_HOST`         | Database server host name address. Default value is: `mongodb` (or `mariadb` for MariaDB).       |
-| `_APP_DB_PORT`         | Database server TCP port. Default value is: `27017` (or `3306` for MariaDB).                     |
+| `_APP_DB_ADAPTER`      | Database adapter type. Default value is: `postgresql`. Possible values: `postgresql`, `mariadb`, `mongodb`. |
+| `_APP_DB_HOST`         | Database server host name address. Default value is: `postgresql` (`mariadb` for MariaDB, `mongodb` for MongoDB). |
+| `_APP_DB_PORT`         | Database server TCP port. Default value is: `5432` (`3306` for MariaDB, `27017` for MongoDB).    |
 | `_APP_DB_SCHEMA`       | Database name. Default value is: `appwrite`.                                                     |
 | `_APP_DB_USER`         | Database server user name. Default value is: `user`.                                             |
 | `_APP_DB_PASS`         | Database server user password. Default value is: `password`.                                     |
