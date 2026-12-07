@@ -336,10 +336,10 @@ class Install extends Action
             // The config is read when the installer starts, so files found now were written by an earlier attempt of this install.
             $shouldGenerateSecrets = !$config->isUpgrade();
             if ($shouldGenerateSecrets && !$installer->hasExistingConfig()) {
-                $volume = $installer->findDatabaseVolume($payloadInput['_APP_DB_ADAPTER']);
-                if ($volume !== null) {
+                $conflict = $installer->findDatabaseVolumeConflict($payloadInput['_APP_DB_ADAPTER']);
+                if ($conflict !== null) {
                     $state->updateGlobalLock($installId, Server::STATUS_ERROR);
-                    $this->sendBadRequest($response, $swooleResponse, $wantsStream, $installer->databaseVolumeMessage($volume));
+                    $this->sendBadRequest($response, $swooleResponse, $wantsStream, $conflict);
                     return;
                 }
             }
