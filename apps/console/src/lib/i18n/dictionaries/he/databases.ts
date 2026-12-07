@@ -1680,6 +1680,7 @@ export const heDatabasesDictionary: Record<string, string> = {
     'כדי ליצור מסד נתונים, השתמשו באשף היצירה בלחיצה על "יצירת מסד נתונים".',
   'Available': 'זמין',
   'Deleting': 'נמחק',
+  'Delete now': 'מחק עכשיו',
   'Stuck': 'תקוע',
   'Failed': 'נכשל',
   'Ready': 'מוכן',
