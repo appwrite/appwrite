@@ -4,7 +4,7 @@ A scheduler runs one loop. It has two lifecycles. The loop's: `run` takes the le
 
 ```flow
 Build | `Scheduler::new` with a source, a store, a clock and `Options`, then `on_error` and `with_telemetry`
-Run | `run` marks the loop running and takes the handler
+Run | `run` takes the handler and the future that stops it
 > Every `tick`, until stopped
 Elect | the claim is loaded from the store. While another instance holds a live claim, this one sleeps a tick and tries again
 Sync | once `sync` has passed, `reconcile` reads the source: the change feed, or a full snapshot every `snapshot`
@@ -16,14 +16,15 @@ Pause | a sleep to the next multiple of `tick` on the clock, so ticks stay on wh
 Release | the claim is freed, keeping the watermark, so a standby takes over at once instead of waiting out the lease
 ```
 
-`stop`, or `stop` on a `Stop` handle from `stopper`, ends the loop from anywhere: a handler, a signal, another task. The tick in progress still delivers and commits first. However the loop ends, by a stop or an error, the claim is released.
+The loop ends when the future given to `run` as its stop signal completes: a shutdown signal, a cancellation token, a `Notify` a handler triggers. The tick in progress still delivers and commits first. However the loop ends, by a stop or an error, the claim is released.
 
 The example runs the loop on a `TestClock`, which moves forward when the scheduler sleeps instead of blocking. It starts at 03:00:30, so the first occurrence is 03:01:00. The tick that covers it runs at 03:01:01, because a window does not include its end:
 
 ```
 use std::sync::Arc;
 use std::time::Duration;
-use php_std::datetime::{DateTime, Timestamp, TzInfo};
+use time::macros::datetime;
+use tokio::sync::Notify;
 use utopia_schedule::{BoxError, Clock, Cron, Entry, MemoryStore, Options, Row, Scheduler, Source, Store, TestClock};
 
 /// Functions that run every minute, by id.
@@ -42,30 +43,29 @@ impl Source for Functions {
     }
 }
 
-fn at(moment: &str) -> DateTime {
-    DateTime::parse(moment.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap()
-}
-
-# utopia_async::Builder::current_thread().build()?.block_on(async {
-let clock = Arc::new(TestClock::new(&at("2026-08-18 03:00:30")));
+# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup", "backup"]), store.clone(), clock.clone(), Options::default())?;
 
-let stop = scheduler.stopper();
+let stop = Notify::new();
 let mut handed = Vec::new();
 scheduler
-    .run(|due| {
-        handed.push(due.iter().map(|occurrence| occurrence.key()).collect::<Vec<_>>());
-        stop.stop();
-        async { Ok::<_, BoxError>(()) }
-    })
+    .run(
+        async |due| {
+            handed.push(due.iter().map(|occurrence| occurrence.key()).collect::<Vec<_>>());
+            stop.notify_one();
+            Ok(())
+        },
+        stop.notified(),
+    )
     .await?;
 
 assert_eq!(handed, [["backup@1787022060.000000", "cleanup@1787022060.000000"]]);
-assert_eq!(clock.now().format(b"H:i:s"), b"03:01:01");
+assert_eq!(clock.now(), datetime!(2026-08-18 03:01:01 UTC));
 let claim = store.load().await?.unwrap();
 assert_eq!(claim.token, "");
-assert_eq!(claim.covered_until, Some(1787022061.0));
+assert_eq!(claim.covered_until, Some(datetime!(2026-08-18 03:01:01 UTC)));
 # Ok::<(), utopia_schedule::Error>(())
 # })?;
 # Ok::<(), Box<dyn std::error::Error>>(())
@@ -93,7 +93,8 @@ In the example, the scheduler is down for an hour. The window after it does not 
 ```
 # use std::sync::Arc;
 # use std::time::Duration;
-# use php_std::datetime::{DateTime, Timestamp, TzInfo};
+# use time::macros::datetime;
+# use tokio::sync::Notify;
 # use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
@@ -106,13 +107,10 @@ In the example, the scheduler is down for an hour. The window after it does not 
 #         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
 #     }
 # }
-# fn at(moment: &str) -> DateTime {
-#     DateTime::parse(moment.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap()
-# }
 use utopia_schedule::{MemoryStore, Options, Scheduler, TestClock};
 
-# utopia_async::Builder::current_thread().build()?.block_on(async {
-let clock = Arc::new(TestClock::new(&at("2026-08-18 03:00:30")));
+# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup"]), MemoryStore::new(), clock.clone(), Options::default())?;
 scheduler.reconcile(false).await?;
 
@@ -122,9 +120,9 @@ scheduler.commit().await?;
 
 clock.advance(Duration::from_secs(3600));
 let minutes = |due: &[utopia_schedule::Occurrence<String>]| {
-    due.iter().map(|occurrence| String::from_utf8(occurrence.due.format(b"H:i")).unwrap()).collect::<Vec<_>>()
+    due.iter().map(|occurrence| (occurrence.due.hour(), occurrence.due.minute())).collect::<Vec<_>>()
 };
-assert_eq!(minutes(&scheduler.tick().await?), ["03:56", "03:57", "03:58", "03:59", "04:00"]);
+assert_eq!(minutes(&scheduler.tick().await?), [(3, 56), (3, 57), (3, 58), (3, 59), (4, 0)]);
 
 // Not committed yet: the same window again.
 assert_eq!(scheduler.tick().await?.len(), 5);
@@ -152,7 +150,8 @@ In the example, two replicas share a store. Replica `a` leads, then stops renewi
 ```
 # use std::sync::Arc;
 # use std::time::Duration;
-# use php_std::datetime::{DateTime, Timestamp, TzInfo};
+# use time::macros::datetime;
+# use tokio::sync::Notify;
 # use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
@@ -165,13 +164,10 @@ In the example, two replicas share a store. Replica `a` leads, then stops renewi
 #         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
 #     }
 # }
-# fn at(moment: &str) -> DateTime {
-#     DateTime::parse(moment.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap()
-# }
 use utopia_schedule::{MemoryStore, Options, Scheduler, Store, TestClock};
 
-# utopia_async::Builder::current_thread().build()?.block_on(async {
-let clock = Arc::new(TestClock::new(&at("2026-08-18 03:00:30")));
+# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let options = |token: &str| Options { token: Some(token.into()), ..Options::default() };
 let mut a = Scheduler::new(Functions(vec!["cleanup"]), store.clone(), clock.clone(), options("a"))?;
@@ -217,7 +213,8 @@ In the example, the queue behind the handler is down for the first hand-over. `r
 ```
 # use std::sync::Arc;
 # use std::time::Duration;
-# use php_std::datetime::{DateTime, Timestamp, TzInfo};
+# use time::macros::datetime;
+# use tokio::sync::Notify;
 # use utopia_schedule::{BoxError, Cron, Entry, Row, Source};
 # struct Functions(Vec<&'static str>);
 # impl Source for Functions {
@@ -230,29 +227,29 @@ In the example, the queue behind the handler is down for the first hand-over. `r
 #         Ok(Entry::new(Cron::new("* * * * *")?, format!("run {}", row.id)))
 #     }
 # }
-# fn at(moment: &str) -> DateTime {
-#     DateTime::parse(moment.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap()
-# }
 use utopia_schedule::{Error, MemoryStore, Options, Scheduler, Store, TestClock};
 
-# utopia_async::Builder::current_thread().build()?.block_on(async {
-let clock = Arc::new(TestClock::new(&at("2026-08-18 03:00:30")));
+# tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let store = Arc::new(MemoryStore::new());
 let mut scheduler = Scheduler::new(Functions(vec!["cleanup"]), store.clone(), clock.clone(), Options::default())?;
 
-let error = scheduler.run(|_| async { Err::<(), BoxError>("queue unavailable".into()) }).await.unwrap_err();
+let error = scheduler.run(async |_| Err("queue unavailable".into()), std::future::pending()).await.unwrap_err();
 assert!(matches!(error, Error::Handler(_)));
 assert_eq!(error.to_string(), "queue unavailable");
-assert_eq!(store.load().await?.unwrap().covered_until, Some(1787022060.0));
+assert_eq!(store.load().await?.unwrap().covered_until, Some(datetime!(2026-08-18 03:01 UTC)));
 
-let stop = scheduler.stopper();
+let stop = Notify::new();
 let mut handed = Vec::new();
 scheduler
-    .run(|due| {
-        handed.extend(due.iter().map(|occurrence| occurrence.key()));
-        stop.stop();
-        async { Ok::<_, BoxError>(()) }
-    })
+    .run(
+        async |due| {
+            handed.extend(due.iter().map(|occurrence| occurrence.key()));
+            stop.notify_one();
+            Ok(())
+        },
+        stop.notified(),
+    )
     .await?;
 assert_eq!(handed, ["cleanup@1787022060.000000"]);
 # Ok::<(), Error>(())

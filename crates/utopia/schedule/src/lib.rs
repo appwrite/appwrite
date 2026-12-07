@@ -12,40 +12,12 @@
 //! resumes where its predecessor stopped. Time comes from a [`Clock`]: the
 //! wall clock, or a [`TestClock`] that stands still until advanced.
 //!
-//! Moments are [`php_std::datetime::DateTime`] values, PHP's own date
-//! arithmetic, so occurrences fall on exactly the same instants (daylight
-//! saving transitions included) in both runtimes.
+//! Moments are [`time::OffsetDateTime`]s and spans [`std::time::Duration`]s; the loop runs on
+//! tokio. The scheduler keeps moments to the microsecond.
 //!
-//! PHP: ports `utopia-php/schedule`.
-//!
-//! | PHP | Rust |
-//! |---|---|
-//! | `Utopia\Schedule\Scheduler` | [`Scheduler`] ([`Options`] for the named cadence arguments, as [`Duration`](std::time::Duration)s; [`Scheduler::with_telemetry`], [`Scheduler::on_error`]) |
-//! | `Scheduler::reconcile()`, `tick()`, `commit()`, `run()`, `stop()` | [`Scheduler::reconcile`], [`Scheduler::tick`], [`Scheduler::commit`], [`Scheduler::run`], [`Scheduler::stop`] / [`Stop`] |
-//! | `Scheduler::isCurrent()`, `count()` | [`Scheduler::is_current`], [`Scheduler::count`] |
-//! | `Utopia\Schedule\Trigger` | [`Trigger`] |
-//! | `Utopia\Schedule\Trigger\Cron` | [`Cron`] (also `"*/5 * * * *".parse()`) |
-//! | `Utopia\Schedule\Trigger\Interval` | [`Interval`] ([`Interval::anchored_at`]) |
-//! | `Utopia\Schedule\Trigger\At` (`At::in()`) | [`At`] ([`At::after`], [`At::from_now`], [`At::catch_up`]) |
-//! | `Utopia\Schedule\Trigger\Shifted` | [`Shifted`] |
-//! | `Utopia\Schedule\Source` | [`Source`] |
-//! | `Utopia\Schedule\Changes` | [`Source::since`] (`Ok(None)`: no change feed) |
-//! | `Utopia\Schedule\Source\Row` | [`Row`] |
-//! | `Utopia\Schedule\Source\Entry` | [`Entry`] |
-//! | `Utopia\Schedule\Occurrence` | [`Occurrence`] |
-//! | `Utopia\Schedule\Claim` | [`Claim`] |
-//! | `Utopia\Schedule\Store` | [`Store`] |
-//! | `Utopia\Schedule\Store\Memory` | [`MemoryStore`] |
-//! | `Utopia\Schedule\Store\Redis` | [`RedisStore`] |
-//! | `Utopia\Schedule\Clock` | [`Clock`] |
-//! | `Utopia\Schedule\Clock\System` | [`SystemClock`] |
-//! | `Utopia\Schedule\Clock\Test` | [`TestClock`] ([`TestClock::advance`], [`TestClock::rewind`]) |
-//! | `\InvalidArgumentException`, `\RedisException` | [`Error::InvalidArgument`], [`Error::Redis`] |
-//! | a source's or handler's own exception | [`Error::Source`], [`Error::Handler`] ([`BoxError`]) |
-//!
-//! PHP's `Scheduler::run()` handler receives each hand-over and stops the
-//! loop through the scheduler it captured; in Rust the handler returns a
-//! future and stops the loop through a [`Stop`] handle.
+//! The design is `utopia-php/schedule`'s, and the two share what leaves the process: the claim
+//! record a [`RedisStore`] keeps and the identity [`Occurrence::key`] derives, so schedulers of
+//! both kinds can stand by for one another during a migration. The API is Rust's own.
 
 #![warn(missing_docs)]
 
@@ -61,7 +33,7 @@ mod trigger;
 pub use clock::{Clock, SystemClock, TestClock};
 pub use error::{BoxError, Error};
 pub use occurrence::Occurrence;
-pub use scheduler::{Options, Scheduler, Stop};
+pub use scheduler::{Options, Scheduler};
 pub use source::{Entry, Row, Source};
 pub use store::{Claim, MemoryStore, RedisStore, Store};
 pub use trigger::{At, Cron, Interval, Shifted, Trigger};

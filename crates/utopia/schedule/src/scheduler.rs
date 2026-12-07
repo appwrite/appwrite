@@ -2,26 +2,25 @@
 //! over tiled windows, hand them over, and commit coverage to a [`Store`].
 
 use std::borrow::Cow;
-use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
-use indexmap::IndexMap;
-use php_std::datetime::DateTime;
+use time::OffsetDateTime;
 use utopia_telemetry::{Counter, Gauge, Histogram, NoTelemetry, Telemetry, Value};
 
 use crate::clock::{Clock, SystemClock};
-use crate::moment::{from_seconds, later, seconds, span};
+use crate::moment::{earlier, later, truncated};
 use crate::occurrence::Occurrence;
 use crate::source::{Row, Source};
 use crate::store::{Claim, MemoryStore, Store};
 use crate::trigger::Trigger;
 use crate::{BoxError, Error};
 
-/// The cadences and identity of a [`Scheduler`]. Every field has PHP's
-/// default ([`Options::default`]), so name the ones that differ:
+/// The cadences and identity of a [`Scheduler`]. Every field has a default
+/// ([`Options::default`]), so name the ones that differ:
 ///
 /// ```
 /// use std::time::Duration;
@@ -31,48 +30,34 @@ use crate::{BoxError, Error};
 /// let options = Options { sync: Duration::from_secs(30), lead: Duration::from_secs(1), ..Options::default() };
 /// assert_eq!(options.tick, Duration::from_secs(1));
 /// ```
-///
-/// PHP: the named arguments of `new Scheduler(...)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     /// The time between ticks in [`Scheduler::run`], anchored to the wall
     /// clock. At least a second, the default.
-    ///
-    /// PHP: `tickSeconds`.
     pub tick: Duration,
     /// The time between reads of the source. At least a second; defaults to
     /// 10 seconds.
-    ///
-    /// PHP: `syncSeconds`.
     pub sync: Duration,
     /// How far past "now" a tick may reach. Zero (the default) hands
     /// occurrences over once due; raising it selects them early, and
     /// [`Scheduler::run`] holds each until its exact moment.
-    ///
-    /// PHP: `leadSeconds`.
     pub lead: Duration,
     /// The time between full snapshot syncs when the source has a change
     /// feed; defaults to 30 sync cadences, and zero disables periodic
     /// relisting.
-    ///
-    /// PHP: `snapshotSeconds`.
     pub snapshot: Option<Duration>,
     /// The ceiling on how far behind the watermark a window may start, which
     /// bounds the catch-up burst after downtime; defaults to 5 minutes.
-    ///
-    /// PHP: `recoverSeconds`.
     pub recover: Option<Duration>,
     /// How long a leadership claim lives before it must be renewed; defaults
     /// to three ticks of delivery (tick plus lead) and must outlive two.
-    ///
-    /// PHP: `leaseSeconds`.
     pub lease: Option<Duration>,
     /// This instance's identity in the claim; random by default.
     pub token: Option<String>,
 }
 
 impl Default for Options {
-    /// PHP's defaults: a tick a second, a sync every 10 seconds, no lead.
+    /// A tick a second, a sync every 10 seconds, no lead.
     fn default() -> Self {
         Self {
             tick: Duration::from_secs(1),
@@ -86,41 +71,12 @@ impl Default for Options {
     }
 }
 
-/// Makes a running [`Scheduler::run`] return after the current tick, from
-/// anywhere (a handler, a signal, another task).
-///
-/// PHP: `$scheduler->stop()`, which a handler calls through its closure.
-#[derive(Debug, Clone)]
-pub struct Stop(Arc<AtomicBool>);
-
-impl Stop {
-    fn new() -> Self {
-        Self(Arc::new(AtomicBool::new(false)))
-    }
-
-    fn requested(&self) -> bool {
-        self.0.load(AtomicOrdering::Relaxed)
-    }
-
-    fn reset(&self) {
-        self.0.store(false, AtomicOrdering::Relaxed);
-    }
-}
-
-impl Stop {
-    /// Stops the loop once the current tick has been delivered and
-    /// committed.
-    pub fn stop(&self) {
-        self.0.store(true, AtomicOrdering::Relaxed);
-    }
-}
-
 /// A loaded schedule.
 struct Registered<P> {
     trigger: Arc<dyn Trigger>,
     payload: P,
     version: String,
-    cover_from: Option<DateTime>,
+    cover_from: Option<OffsetDateTime>,
 }
 
 /// The four golden signals.
@@ -156,14 +112,13 @@ impl Metrics {
     }
 }
 
+/// A span of time that is never negative.
+fn span(duration: time::Duration) -> Duration {
+    Duration::try_from(duration).unwrap_or_default()
+}
+
 /// What reconciliation failures go to instead of failing the sync.
 type OnError<D> = Box<dyn Fn(&Error, Option<&Row<D>>) + Send + Sync>;
-
-/// PHP's `<=>` on two ids (numeric ids compare as numbers).
-fn compare_ids(a: &str, b: &str) -> Ordering {
-    let a: php_std::Value = php_std::Value::from(a);
-    a.cmp_php(&php_std::Value::from(b))
-}
 
 /// A running loop with two duties: reconcile schedules into memory from a
 /// source of truth, and dispatch their occurrences at the right time.
@@ -200,7 +155,7 @@ fn compare_ids(a: &str, b: &str) -> Ordering {
 /// use std::sync::Arc;
 /// use std::time::Duration;
 ///
-/// use php_std::datetime::{DateTime, Timestamp, TzInfo};
+/// use time::macros::datetime;
 /// use utopia_schedule::{BoxError, Cron, Entry, MemoryStore, Options, Row, Scheduler, Source, TestClock};
 ///
 /// /// Every row is a minutely cron.
@@ -219,9 +174,8 @@ fn compare_ids(a: &str, b: &str) -> Ordering {
 ///     }
 /// }
 ///
-/// # utopia_async::Builder::current_thread().build()?.block_on(async {
-/// let start = DateTime::parse(b"2026-08-18 03:00:30", None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap();
-/// let clock = Arc::new(TestClock::new(&start));
+/// # tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
+/// let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 /// let mut scheduler = Scheduler::new(Minutely(vec!["fn"]), MemoryStore::new(), clock.clone(), Options::default())?;
 ///
 /// scheduler.reconcile(false).await?;
@@ -236,34 +190,6 @@ fn compare_ids(a: &str, b: &str) -> Ordering {
 /// # })?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-///
-/// ```php
-/// use Utopia\Schedule\Clock\Test;
-/// use Utopia\Schedule\Scheduler;
-/// use Utopia\Schedule\Source;
-/// use Utopia\Schedule\Source\Entry;
-/// use Utopia\Schedule\Source\Row;
-/// use Utopia\Schedule\Trigger\Cron;
-///
-/// $source = new class implements Source {
-///     public function snapshot(): iterable { return [new Row('fn', 'v1')]; }
-///     public function make(Row $row): Entry { return new Entry(new Cron('* * * * *')); }
-/// };
-///
-/// $clock = new Test(new DateTimeImmutable('2026-08-18 03:00:30'));
-/// $scheduler = new Scheduler(source: $source, clock: $clock);
-///
-/// $scheduler->reconcile();
-/// $scheduler->tick();
-/// $scheduler->commit();
-///
-/// $clock->advance(90.0);
-/// $due = $scheduler->tick();
-/// echo $due[0]->key(), "\n"; // fn@1787022060.000000
-/// $scheduler->commit();
-/// ```
-///
-/// PHP: `Utopia\Schedule\Scheduler`.
 pub struct Scheduler<S: Source, St: Store = MemoryStore, C: Clock = SystemClock> {
     source: S,
     store: St,
@@ -275,20 +201,20 @@ pub struct Scheduler<S: Source, St: Store = MemoryStore, C: Clock = SystemClock>
     recover: Duration,
     lease: Duration,
     token: String,
-    entries: IndexMap<String, Registered<S::Payload>>,
+    entries: HashMap<String, Registered<S::Payload>>,
     /// Delivered one-shots, id => version, kept so the next snapshot does
     /// not re-add a row whose completion the source has not recorded yet.
-    tombstones: IndexMap<String, String>,
-    pending_covered_until: Option<DateTime>,
+    tombstones: HashMap<String, String>,
+    pending_covered_until: Option<OffsetDateTime>,
     /// The source read that fed the pending tick.
-    pending_synced_until: Option<DateTime>,
+    pending_synced_until: Option<OffsetDateTime>,
     pending_one_shots: Vec<(String, String)>,
     pending_covered: Vec<(String, String)>,
-    stop: Stop,
     /// Cursor for incremental syncs; `None` forces the next sync to be full.
-    last_sync_at: Option<DateTime>,
-    next_sync_at: f64,
-    next_snapshot_at: f64,
+    last_sync_at: Option<OffsetDateTime>,
+    /// When the next sync, and the next full one, are due; `None` is at once.
+    next_sync_at: Option<OffsetDateTime>,
+    next_snapshot_at: Option<OffsetDateTime>,
     metrics: Metrics,
     on_error: Option<OnError<S::Data>>,
 }
@@ -298,10 +224,8 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// `store` (share a [`RedisStore`](crate::RedisStore) between replicas to
     /// elect one dispatcher) and reading time from `clock`.
     ///
-    /// Fails with [`Error::InvalidArgument`] on a tick or sync cadence under
+    /// Fails with [`Error::Options`] on a tick or sync cadence under
     /// a second, or a lease shorter than two ticks of delivery.
-    ///
-    /// PHP: `new Scheduler($source, $store, ..., clock: $clock)`.
     pub fn new(source: S, store: St, clock: C, options: Options) -> Result<Self, Error> {
         let Options { tick, sync, lead, snapshot, recover, lease, token } = options;
         let snapshot = snapshot.unwrap_or(sync.saturating_mul(30));
@@ -311,15 +235,13 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         let lease = lease.unwrap_or(delivery.saturating_mul(3));
 
         if tick < Duration::from_secs(1) {
-            return Err(Error::InvalidArgument("Tick interval must be at least 1 second".into()));
+            return Err(Error::Options("Tick interval must be at least 1 second"));
         }
         if sync < Duration::from_secs(1) {
-            return Err(Error::InvalidArgument("Sync cadence must be at least 1 second".into()));
+            return Err(Error::Options("Sync cadence must be at least 1 second"));
         }
         if lease < delivery.saturating_mul(2) {
-            return Err(Error::InvalidArgument(
-                "A leadership claim must outlive at least two ticks, delivery included".into(),
-            ));
+            return Err(Error::Options("A leadership claim must outlive at least two ticks, delivery included"));
         }
 
         let token = token.unwrap_or_else(|| {
@@ -339,16 +261,15 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             recover,
             lease,
             token,
-            entries: IndexMap::new(),
-            tombstones: IndexMap::new(),
+            entries: HashMap::new(),
+            tombstones: HashMap::new(),
             pending_covered_until: None,
             pending_synced_until: None,
             pending_one_shots: Vec::new(),
             pending_covered: Vec::new(),
-            stop: Stop::new(),
             last_sync_at: None,
-            next_sync_at: 0.0,
-            next_snapshot_at: 0.0,
+            next_sync_at: None,
+            next_snapshot_at: None,
             metrics: Metrics::new(&NoTelemetry),
             on_error: None,
         })
@@ -360,8 +281,6 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// `schedule.entries` (traffic), `schedule.error.total` by `stage`
     /// (errors) and `schedule.lag` (saturation: seconds the window start
     /// trails "now"), plus `schedule.reconcile.duration`.
-    ///
-    /// PHP: the `telemetry` argument.
     pub fn with_telemetry(mut self, telemetry: &dyn Telemetry) -> Self {
         self.metrics = Metrics::new(telemetry);
         self
@@ -372,8 +291,6 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// on the last good view; without one those failures are returned. The
     /// handler receives the row `make` rejected, or `None` for a failure no
     /// single row owns.
-    ///
-    /// PHP: the `onError` argument.
     pub fn on_error(mut self, handler: impl Fn(&Error, Option<&Row<S::Data>>) + Send + Sync + 'static) -> Self {
         self.on_error = Some(Box::new(handler));
         self
@@ -399,20 +316,6 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         &self.clock
     }
 
-    /// A handle that stops [`Scheduler::run`] from anywhere.
-    pub fn stopper(&self) -> Stop {
-        self.stop.clone()
-    }
-
-    /// Makes [`Scheduler::run`] return after the current tick finishes
-    /// delivering and committing. The claim is released so a standby takes
-    /// over immediately instead of waiting out the lease.
-    ///
-    /// PHP: `stop()`.
-    pub fn stop(&self) {
-        self.stop.stop();
-    }
-
     /// Synchronizes memory with the source: one full snapshot diff (`full`,
     /// the first sync, or a source without a change feed), or one
     /// incremental pass over [`Source::since`].
@@ -421,16 +324,14 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// never looks like a mass removal. A row [`Source::make`] rejects is
     /// skipped (reported through [`Scheduler::on_error`]) and its previous
     /// entry, if any, stays.
-    ///
-    /// PHP: `reconcile()`.
     pub async fn reconcile(&mut self, full: bool) -> Result<(), Error> {
         let started = Instant::now();
-        let sync_start = self.clock.now();
-        let since = self.last_sync_at.clone();
+        let sync_start = self.now();
+        let since = self.last_sync_at;
 
         // A change feed cannot report a hard delete, so only a full snapshot
         // converges removals; incremental syncs fill the gaps between them.
-        let changes = match &since {
+        let changes = match since {
             Some(moment) if !full => self.source.since(moment).await.map_err(Error::Source)?,
             _ => None,
         };
@@ -440,22 +341,25 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             None => self.source.snapshot().await.map_err(Error::Source)?,
         };
 
-        let mut rows: IndexMap<String, Row<S::Data>> = IndexMap::with_capacity(feed.len());
-        for row in feed {
-            rows.insert(row.id.clone(), row);
-        }
+        // A row listed twice counts once, as it was listed last.
+        let last: HashMap<&str, usize> = feed.iter().enumerate().map(|(at, row)| (row.id.as_str(), at)).collect();
 
-        for (id, row) in &rows {
+        for (at, row) in feed.iter().enumerate() {
+            let id = &row.id;
+            if last[id.as_str()] != at {
+                continue;
+            }
+
             if !row.active {
-                self.entries.shift_remove(id);
-                self.tombstones.shift_remove(id);
+                self.entries.remove(id);
+                self.tombstones.remove(id);
                 continue;
             }
 
             if self.tombstones.get(id).is_some_and(|version| *version == row.version) {
                 continue; // a delivered one-shot whose row the source still lists
             }
-            self.tombstones.shift_remove(id);
+            self.tombstones.remove(id);
 
             let existing = self.entries.get(id).map(|entry| entry.version == row.version);
             if existing == Some(true) {
@@ -470,7 +374,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
                 }
             };
 
-            let cover_from = self.cover_from(row.active_from.as_ref(), since.as_ref(), existing.is_some()).await?;
+            let cover_from = self.cover_from(row.active_from, since, existing.is_some()).await?;
             self.entries.insert(
                 id.clone(),
                 Registered { trigger: entry.trigger, payload: entry.payload, version: row.version.clone(), cover_from },
@@ -478,8 +382,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         }
 
         if full {
-            self.entries.retain(|id, _| rows.contains_key(id));
-            self.tombstones.retain(|id, _| rows.contains_key(id));
+            let listed: HashSet<&str> = last.into_keys().collect();
+            self.entries.retain(|id, _| listed.contains(id.as_str()));
+            self.tombstones.retain(|id, _| listed.contains(id.as_str()));
         }
 
         self.last_sync_at = Some(sync_start);
@@ -494,38 +399,34 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// the watermark like everything else.
     async fn cover_from(
         &self,
-        active_from: Option<&DateTime>,
-        since: Option<&DateTime>,
+        active_from: Option<OffsetDateTime>,
+        since: Option<OffsetDateTime>,
         replaced: bool,
-    ) -> Result<Option<DateTime>, Error> {
-        let Some(active_from) = active_from else {
+    ) -> Result<Option<OffsetDateTime>, Error> {
+        let Some(active_from) = active_from.map(truncated) else {
             return Ok(None);
         };
         if replaced {
-            return Ok(Some(active_from.clone()));
+            return Ok(Some(active_from));
         }
         let seen = match since {
-            Some(since) => Some(since.clone()),
-            None => self.store.load().await?.and_then(|claim| claim.synced_until).and_then(from_seconds),
+            Some(since) => Some(since),
+            None => self.store.load().await?.and_then(|claim| claim.synced_until),
         };
         Ok(match seen {
-            Some(seen) if *active_from <= seen => None,
-            _ => Some(active_from.clone()),
+            Some(seen) if active_from <= seen => None,
+            _ => Some(active_from),
         })
     }
 
     /// Whether the definition `occurrence` was selected against is still the
     /// one memory holds: `false` once the source disables, deletes or
     /// rewrites it. [`Scheduler::run`] applies this before every hand-over.
-    ///
-    /// PHP: `isCurrent()`.
     pub fn is_current(&self, occurrence: &Occurrence<S::Payload>) -> bool {
         self.entries.get(&occurrence.id).is_some_and(|entry| entry.version == occurrence.version)
     }
 
     /// How many schedules are loaded (the `schedule.entries` gauge).
-    ///
-    /// PHP: `count()`.
     pub fn count(&self) -> usize {
         self.entries.len()
     }
@@ -538,8 +439,6 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// time; an entry with pending coverage of its own is covered from there
     /// instead, once. The result stays pending until [`Scheduler::commit`];
     /// ticking again without committing selects the same occurrences.
-    ///
-    /// PHP: `tick()`.
     pub async fn tick(&mut self) -> Result<Vec<Occurrence<S::Payload>>, Error> {
         let started = Instant::now();
 
@@ -548,21 +447,20 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             return Ok(Vec::new());
         };
 
-        let now = self.clock.now();
-        let end = later(&now, self.lead.as_secs_f64());
-        let floor = later(&now, -self.recover.as_secs_f64());
-        let start = claim.covered_until.and_then(from_seconds).unwrap_or_else(|| now.clone());
-        let start = if start < floor { floor.clone() } else { start };
+        let now = self.now();
+        let end = later(now, self.lead);
+        let floor = earlier(now, self.recover);
+        let start = claim.covered_until.unwrap_or(now).max(floor);
 
         self.metrics.entries.record(self.entries.len() as i64, &[]);
-        self.metrics.lag.record((seconds(&now) - seconds(&start)).max(0.0), &[]);
+        self.metrics.lag.record((now - start).as_seconds_f64().max(0.0), &[]);
 
         if start >= end {
             // Nothing to cover, but committing `start` still initializes the
             // watermark on first run, and never rewinds it when the clock has
             // stepped backwards past the committed edge.
             self.pending_covered_until = Some(start);
-            self.pending_synced_until = self.last_sync_at.clone();
+            self.pending_synced_until = self.last_sync_at;
             self.pending_one_shots.clear();
             self.pending_covered.clear();
             return Ok(Vec::new());
@@ -573,13 +471,12 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         let mut covered = Vec::new();
 
         for (id, entry) in &self.entries {
-            let entry_start = entry.cover_from.as_ref().unwrap_or(&start);
-            let entry_start = if *entry_start < floor { &floor } else { entry_start };
-            if *entry_start >= end {
+            let entry_start = entry.cover_from.unwrap_or(start).max(floor);
+            if entry_start >= end {
                 continue;
             }
 
-            let dues = entry.trigger.occurrences_between(entry_start, &end);
+            let dues = entry.trigger.occurrences_between(entry_start, end);
             let delivered = !dues.is_empty();
             occurrences.extend(dues.into_iter().map(|due| Occurrence {
                 id: id.clone(),
@@ -596,10 +493,10 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
         }
 
-        occurrences.sort_by(|a, b| a.due.cmp_time(&b.due).then_with(|| compare_ids(&a.id, &b.id)));
+        occurrences.sort_by(|a, b| a.due.cmp(&b.due).then_with(|| a.id.cmp(&b.id)));
 
         self.pending_covered_until = Some(end);
-        self.pending_synced_until = self.last_sync_at.clone();
+        self.pending_synced_until = self.last_sync_at;
         self.pending_one_shots = one_shots;
         self.pending_covered = covered;
         self.metrics.tick_duration.record(started.elapsed().as_secs_f64(), &[]);
@@ -609,19 +506,19 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
     /// Reconciles if the source's cadence says it is time.
     async fn sync_if_due(&mut self) -> Result<(), Error> {
-        let now = seconds(&self.clock.now());
-        if now < self.next_sync_at {
+        let now = self.now();
+        if self.next_sync_at.is_some_and(|due| now < due) {
             return Ok(());
         }
 
-        let full = !self.snapshot.is_zero() && now >= self.next_snapshot_at;
+        let full = !self.snapshot.is_zero() && self.next_snapshot_at.is_none_or(|due| now >= due);
         if let Err(error) = self.reconcile(full).await {
             self.report(error, "reconcile", None)?;
         }
 
-        self.next_sync_at = now + self.sync.as_secs_f64();
+        self.next_sync_at = Some(later(now, self.sync));
         if full {
-            self.next_snapshot_at = now + self.snapshot.as_secs_f64();
+            self.next_snapshot_at = Some(later(now, self.snapshot));
         }
         Ok(())
     }
@@ -629,17 +526,17 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// Waits for a delivery moment, still reconciling on the way: sleeping
     /// straight through would leave a cancellation during the wait
     /// unobservable.
-    async fn wait(&mut self, until: f64) -> Result<(), Error> {
+    async fn wait(&mut self, until: OffsetDateTime) -> Result<(), Error> {
         loop {
-            let now = seconds(&self.clock.now());
+            let now = self.now();
             if now >= until {
                 return Ok(());
             }
 
             self.sync_if_due().await?;
 
-            let to_sync = (self.next_sync_at - now).max(0.001);
-            self.clock.sleep(span(to_sync.min(until - now))).await;
+            let to_sync = self.next_sync_at.map_or(Duration::ZERO, |due| span(due - now));
+            self.clock.sleep(to_sync.max(Duration::from_millis(1)).min(span(until - now))).await;
         }
     }
 
@@ -647,23 +544,22 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// sharing a moment together, those already past due immediately and in
     /// order. Waiting is against an absolute target, so a slow handler
     /// cannot push the ones behind it late.
-    async fn deliver<H, F>(&mut self, occurrences: Vec<Occurrence<S::Payload>>, handler: &mut H) -> Result<(), Error>
-    where
-        H: FnMut(Vec<Occurrence<S::Payload>>) -> F,
-        F: Future<Output = Result<(), BoxError>>,
-    {
+    async fn deliver(
+        &mut self,
+        occurrences: Vec<Occurrence<S::Payload>>,
+        handler: &mut impl AsyncFnMut(Vec<Occurrence<S::Payload>>) -> Result<(), BoxError>,
+    ) -> Result<(), Error> {
         // A tick's occurrences arrive oldest first, so those sharing a moment are neighbours.
         let mut occurrences = occurrences.into_iter().peekable();
         while let Some(first) = occurrences.next() {
-            let due = first.due.clone();
+            let due = first.due;
             let mut batch = vec![first];
-            while let Some(next) = occurrences.next_if(|next| next.due.cmp_time(&due).is_eq()) {
+            while let Some(next) = occurrences.next_if(|next| next.due == due) {
                 batch.push(next);
             }
 
-            let at = seconds(&due);
-            if at > seconds(&self.clock.now()) {
-                self.wait(at).await?;
+            if due > self.now() {
+                self.wait(due).await?;
 
                 // Only a waited batch can have outlived the tick's election.
                 if self.elect().await?.is_none() {
@@ -677,7 +573,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             }
 
             // Lateness is measured at hand-over, not after the handler.
-            let handed_over = seconds(&self.clock.now());
+            let delay = (self.now() - due).as_seconds_f64().max(0.0);
             let count = batch.len();
 
             if let Err(error) = handler(batch).await {
@@ -687,7 +583,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
             self.metrics.dispatch_total.add(count as i64, &[]);
             for _ in 0..count {
-                self.metrics.dispatch_delay.record((handed_over - at).max(0.0), &[]);
+                self.metrics.dispatch_delay.record(delay, &[]);
             }
         }
         Ok(())
@@ -702,21 +598,19 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// was in flight, nothing is written and the pending tick is dropped
     /// (counted as `schedule.error.total{stage="lease"}`). Returns whether
     /// the watermark advanced.
-    ///
-    /// PHP: `commit()`.
     pub async fn commit(&mut self) -> Result<bool, Error> {
-        let Some(covered_until) = self.pending_covered_until.clone() else {
+        let Some(covered_until) = self.pending_covered_until else {
             return Ok(false);
         };
 
-        let expires_at = seconds(&self.clock.now()) + self.lease.as_secs_f64();
+        let expires_at = later(self.now(), self.lease);
         // The read that fed *this* tick, not the newest one; a tick that has
         // not reconciled at all keeps what a predecessor recorded.
-        let synced_until = match &self.pending_synced_until {
-            Some(synced) => Some(seconds(synced)),
+        let synced_until = match self.pending_synced_until {
+            Some(synced) => Some(synced),
             None => self.store.load().await?.and_then(|claim| claim.synced_until),
         };
-        let next = Claim::new(self.token.clone(), expires_at, Some(seconds(&covered_until)), synced_until);
+        let next = Claim { token: self.token.clone(), expires_at, covered_until: Some(covered_until), synced_until };
 
         if !self.store.swap(Some(&self.token), &next).await? {
             // Deposed mid-tick: the new leader re-covers this window.
@@ -735,7 +629,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
 
         for (id, version) in std::mem::take(&mut self.pending_one_shots) {
             if self.entries.get(&id).is_some_and(|entry| entry.version == version) {
-                self.entries.shift_remove(&id);
+                self.entries.remove(&id);
             }
             self.tombstones.insert(id, version);
         }
@@ -744,44 +638,48 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         Ok(true)
     }
 
-    /// The loop: elect, reconcile on the source's cadence, then tick,
-    /// dispatch and commit on a wall-anchored cadence, until stopped
-    /// ([`Scheduler::stop`], [`Stop::stop`]). Followers idle and poll for the
-    /// claim.
+    /// The loop: elect, reconcile on the source's cadence, then tick, dispatch and commit on a
+    /// wall-anchored cadence, until `stop` completes. Followers idle and poll for the claim.
     ///
-    /// `handler` is called once per due moment in a tick: everything sharing
-    /// a moment arrives together, oldest first, and a moment still ahead is
-    /// held until it arrives. It must return only once its work has settled,
-    /// because the window is committed after the last hand-over returns. An
-    /// error means "do not commit": the loop returns it
-    /// ([`Error::Handler`]) and the whole tick is delivered again on the
-    /// next run. The claim is released however the loop ends.
+    /// `handler` is called once per due moment in a tick: everything sharing a moment arrives
+    /// together, oldest first, and a moment still ahead is held until it arrives. It must return
+    /// only once its work has settled, because the window is committed after the last hand-over
+    /// returns. An error means "do not commit": the loop returns it ([`Error::Handler`]) and the
+    /// whole tick is delivered again on the next run. To run the loop on a spawned task, give it
+    /// a handler that owns what it captures (`async move |due| …`).
     ///
-    /// A stop requested before the loop starts is honoured: it returns
-    /// without ticking, so a shutdown signal that races start-up is not
-    /// lost (PHP's `run()` forgets it). Dropping the future instead of
-    /// stopping it leaves the claim to expire with its lease.
-    ///
-    /// PHP: `run()`.
-    pub async fn run<H, F>(&mut self, mut handler: H) -> Result<(), Error>
-    where
-        H: FnMut(Vec<Occurrence<S::Payload>>) -> F,
-        F: Future<Output = Result<(), BoxError>>,
-    {
-        let result = self.run_loop(&mut handler).await;
+    /// `stop` is the shutdown signal (`tokio::signal::ctrl_c()`, a cancellation token, a
+    /// `Notify`; [`std::future::pending`] for none). It is honoured between ticks, never in the
+    /// middle of one: a tick in flight is delivered and committed first. One that has already
+    /// completed returns without ticking. The claim is released however the loop ends, so a
+    /// standby takes over at once; dropping the future instead leaves the claim to expire with
+    /// its lease.
+    pub async fn run(
+        &mut self,
+        mut handler: impl AsyncFnMut(Vec<Occurrence<S::Payload>>) -> Result<(), BoxError>,
+        stop: impl Future<Output = ()>,
+    ) -> Result<(), Error> {
+        let result = self.run_loop(&mut handler, pin!(stop)).await;
         let released = self.release().await;
-        self.stop.reset();
         released.and(result)
     }
 
-    async fn run_loop<H, F>(&mut self, handler: &mut H) -> Result<(), Error>
-    where
-        H: FnMut(Vec<Occurrence<S::Payload>>) -> F,
-        F: Future<Output = Result<(), BoxError>>,
-    {
-        while !self.stop.requested() {
+    async fn run_loop(
+        &mut self,
+        handler: &mut impl AsyncFnMut(Vec<Occurrence<S::Payload>>) -> Result<(), BoxError>,
+        mut stop: Pin<&mut impl Future<Output = ()>>,
+    ) -> Result<(), Error> {
+        let mut pause = Duration::ZERO;
+        loop {
+            // Stopping wins over a pause that has also run out.
+            tokio::select! {
+                biased;
+                () = &mut stop => return Ok(()),
+                () = self.clock.sleep(pause) => {}
+            }
+
             if self.elect().await?.is_none() {
-                self.clock.sleep(self.tick).await;
+                pause = self.tick;
                 continue;
             }
 
@@ -791,19 +689,14 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             self.deliver(occurrences, handler).await?;
             self.commit().await?;
 
-            if self.stop.requested() {
-                break;
+            // Pause to the next tick boundary of the wall clock, not for a tick from here.
+            let tick = self.tick.as_nanos() as i128;
+            let mut ahead = tick - self.now().unix_timestamp_nanos().rem_euclid(tick);
+            if ahead < 1_000_000 {
+                ahead += tick;
             }
-
-            // Sleep to the next tick boundary of the wall clock, not for a tick from here.
-            let tick = self.tick.as_secs_f64();
-            let mut pause = tick - seconds(&self.clock.now()) % tick;
-            if pause < 0.001 {
-                pause += tick;
-            }
-            self.clock.sleep(span(pause)).await;
+            pause = Duration::from_nanos(u64::try_from(ahead).unwrap_or(u64::MAX));
         }
-        Ok(())
     }
 
     /// Confirms or takes leadership: the current claim when this instance
@@ -811,18 +704,18 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// still live.
     async fn elect(&mut self) -> Result<Option<Claim>, Error> {
         let claim = self.store.load().await?;
-        let now = seconds(&self.clock.now());
-        let lease = self.lease.as_secs_f64();
+        let now = self.now();
+        let expires_at = later(now, self.lease);
 
         let (expected, covered_until, synced_until) = match claim {
             Some(claim) if claim.token == self.token => {
                 // Renew before the tick, not only at commit, so the lease
                 // covers the dispatch ahead; half a lease of slack keeps this
                 // to one extra write per lease.
-                if claim.expires_at - now >= lease / 2.0 {
+                if claim.expires_at - now >= self.lease / 2 {
                     return Ok(Some(claim));
                 }
-                let renewed = Claim::new(self.token.clone(), now + lease, claim.covered_until, claim.synced_until);
+                let renewed = Claim { expires_at, ..claim };
                 if self.store.swap(Some(&self.token), &renewed).await? {
                     return Ok(Some(renewed));
                 }
@@ -840,7 +733,7 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
             None => (None, None, None),
         };
 
-        let next = Claim::new(self.token.clone(), now + lease, covered_until, synced_until);
+        let next = Claim { token: self.token.clone(), expires_at, covered_until, synced_until };
         if !self.store.swap(expected.as_deref(), &next).await? {
             return Ok(None); // lost the takeover race
         }
@@ -859,10 +752,15 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
         if claim.token != self.token {
             return Ok(());
         }
-        let released = Claim::new("", 0.0, claim.covered_until, claim.synced_until);
+        let released = Claim { token: String::new(), expires_at: OffsetDateTime::UNIX_EPOCH, ..claim };
         self.store.swap(Some(&self.token), &released).await?;
         self.clear_pending();
         Ok(())
+    }
+
+    /// The clock's moment, at the precision a store keeps.
+    fn now(&self) -> OffsetDateTime {
+        truncated(self.clock.now())
     }
 
     fn clear_pending(&mut self) {

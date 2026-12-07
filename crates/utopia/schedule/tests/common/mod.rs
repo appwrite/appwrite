@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use php_std::datetime::{DateTime, TzInfo};
+use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
+use tokio::sync::Notify;
 use utopia_schedule::{
     BoxError, Cron, Entry, Interval, MemoryStore, Occurrence, Options, Row, Scheduler, Source, TestClock, Trigger,
 };
@@ -18,14 +19,27 @@ pub type Spec = Option<Arc<dyn Trigger>>;
 /// A scheduler over the test source, store and clock.
 pub type Loop = Scheduler<Arc<Table>, Arc<MemoryStore>, Arc<TestClock>>;
 
-/// A moment in UTC.
-pub fn at(moment: &str) -> DateTime {
-    DateTime::new(moment.as_bytes(), None, &TzInfo::utc()).unwrap()
+/// The moment `YYYY-MM-DD HH:MM:SS[.fraction]` names, in UTC.
+pub fn at(moment: &str) -> OffsetDateTime {
+    let (date, time) = moment.split_once(' ').unwrap();
+    let (time, fraction) = time.split_once('.').unwrap_or((time, ""));
+    let date: Vec<i32> = date.split('-').map(|part| part.parse().unwrap()).collect();
+    let time: Vec<u8> = time.split(':').map(|part| part.parse().unwrap()).collect();
+    let nanos: u32 = format!("{fraction:0<9}").parse().unwrap();
+
+    let date = Date::from_calendar_date(date[0], Month::try_from(date[1] as u8).unwrap(), date[2] as u8).unwrap();
+    let time = Time::from_hms_nano(time[0], time[1], time[2], nanos).unwrap();
+    PrimitiveDateTime::new(date, time).assume_utc()
 }
 
 /// A clock standing at `moment`.
 pub fn clock(moment: &str) -> Arc<TestClock> {
-    Arc::new(TestClock::new(&at(moment)))
+    Arc::new(TestClock::new(at(moment)))
+}
+
+/// What stops a running loop: `notify_one()` it, and hand the loop its `notified()`.
+pub fn stopper() -> Arc<Notify> {
+    Arc::new(Notify::new())
 }
 
 pub const fn secs(seconds: u64) -> Duration {
@@ -117,12 +131,12 @@ impl Source for Table {
         Ok(Entry::shared(trigger, row.id.clone()))
     }
 
-    async fn since(&self, _: &DateTime) -> Result<Option<Vec<Row<Spec>>>, BoxError> {
+    async fn since(&self, _: OffsetDateTime) -> Result<Option<Vec<Row<Spec>>>, BoxError> {
         Ok(self.changes.lock().unwrap().clone())
     }
 }
 
-/// The cadences the PHP suite's helper runs on: a lease that comfortably outlives delivery.
+/// The cadences most tests run on: a lease that comfortably outlives delivery.
 pub fn options(tick: u64, lead: u64) -> Options {
     Options { tick: secs(tick), lead: secs(lead), lease: Some(secs(((tick + lead) * 4).max(60))), ..Options::default() }
 }
@@ -153,18 +167,24 @@ pub async fn step(scheduler: &mut Loop) -> Vec<Occurrence<String>> {
     due
 }
 
-pub fn time(moment: &DateTime) -> String {
-    String::from_utf8(moment.format(b"H:i:s")).unwrap()
+/// `HH:MM:SS` of a moment, in its own offset.
+pub fn time(moment: OffsetDateTime) -> String {
+    format!("{:02}:{:02}:{:02}", moment.hour(), moment.minute(), moment.second())
+}
+
+/// `YYYY-MM-DD` of a moment, in its own offset.
+pub fn date(moment: OffsetDateTime) -> String {
+    format!("{}-{:02}-{:02}", moment.year(), u8::from(moment.month()), moment.day())
 }
 
 /// When each occurrence is due.
 pub fn dues(occurrences: &[Occurrence<String>]) -> Vec<String> {
-    occurrences.iter().map(|occurrence| time(&occurrence.due)).collect()
+    occurrences.iter().map(|occurrence| time(occurrence.due)).collect()
 }
 
 /// `id@H:i:s` of each occurrence.
 pub fn runs(occurrences: &[Occurrence<String>]) -> Vec<String> {
-    occurrences.iter().map(|occurrence| format!("{}@{}", occurrence.id, time(&occurrence.due))).collect()
+    occurrences.iter().map(|occurrence| format!("{}@{}", occurrence.id, time(occurrence.due))).collect()
 }
 
 pub fn ids(occurrences: &[Occurrence<String>]) -> Vec<&str> {

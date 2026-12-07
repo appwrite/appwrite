@@ -1,64 +1,81 @@
-//! Moments as Unix seconds with microsecond precision, the unit claims and
-//! clocks work in, converted exactly as PHP converts them.
+//! Moments at the precision the scheduler keeps them: whole microseconds, written as Unix
+//! seconds with six decimals wherever one leaves the process (a claim in Redis, an occurrence's
+//! key).
 
 use std::time::Duration;
 
-use php_std::datetime::{DateTime, Timestamp, TzInfo};
-use php_std::format::{Arg, sprintf, str_to_float};
+use time::OffsetDateTime;
 
-/// `(float) $moment->format('U.u')`: the decimal text, correctly rounded.
-pub(crate) fn seconds(moment: &DateTime) -> f64 {
-    str_to_float(text(moment).as_bytes())
+const NANOS_PER_MICRO: i128 = 1_000;
+const NANOS_PER_SECOND: i128 = 1_000_000_000;
+
+/// The moment `nanos` after the Unix epoch, or the epoch itself beyond any date.
+fn from_nanos(nanos: i128) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp_nanos(nanos).unwrap_or(OffsetDateTime::UNIX_EPOCH)
 }
 
-/// `$moment->format('U.u')`: the timestamp and the microseconds (`-5.500000`
-/// for half a second past -5, as PHP prints it).
-pub(crate) fn text(moment: &DateTime) -> String {
-    format!("{}.{:06}", moment.timestamp(), moment.microsecond())
+/// `moment`, in UTC, without what is finer than a microsecond. Windows tile on the watermark a
+/// store hands back, so a moment must survive being written and read again exactly.
+pub(crate) fn truncated(moment: OffsetDateTime) -> OffsetDateTime {
+    let nanos = moment.unix_timestamp_nanos();
+    from_nanos(nanos - nanos.rem_euclid(NANOS_PER_MICRO))
 }
 
-/// `sprintf('%.6F', $seconds)`.
-pub(crate) fn fixed(seconds: f64) -> Vec<u8> {
-    sprintf(b"%.6F", &[Arg::Float(seconds)]).unwrap_or_default()
+/// `moment` plus `by`, stopping at the last moment there is.
+pub(crate) fn later(moment: OffsetDateTime, by: Duration) -> OffsetDateTime {
+    moment.saturating_add(time::Duration::try_from(by).unwrap_or(time::Duration::MAX))
 }
 
-/// `DateTimeImmutable::createFromFormat('U.u', sprintf('%.6F', $seconds))`:
-/// `None` where PHP gets `false`.
-pub(crate) fn from_seconds(seconds: f64) -> Option<DateTime> {
-    let text = fixed(seconds);
-    DateTime::from_format(b"U.u", &text, None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).ok()?.ok()
+/// `moment` minus `by`, stopping at the first moment there is.
+pub(crate) fn earlier(moment: OffsetDateTime, by: Duration) -> OffsetDateTime {
+    moment.saturating_sub(time::Duration::try_from(by).unwrap_or(time::Duration::MAX))
 }
 
-/// `"{$seconds} seconds"`: the moment moved by whole seconds, in its own timezone.
-pub(crate) fn by_seconds(moment: &DateTime, seconds: i64) -> DateTime {
-    moment.modified(format!("{seconds} seconds").as_bytes()).unwrap_or_else(|_| moment.clone())
+/// `seconds.micros`, as in `1787022060.000000`.
+pub(crate) fn text(moment: OffsetDateTime) -> String {
+    let micros = moment.unix_timestamp_nanos().div_euclid(NANOS_PER_MICRO);
+    format!("{}.{:06}", micros.div_euclid(1_000_000), micros.rem_euclid(1_000_000))
 }
 
-/// The moment `seconds` later (earlier when negative), in its own timezone:
-/// whole seconds as PHP's `modify()` moves it, a fraction through the
-/// timestamp.
-pub(crate) fn later(moment: &DateTime, seconds: f64) -> DateTime {
-    if seconds == 0.0 {
-        return moment.clone();
+/// The moment [`text`] wrote: seconds, optionally followed by a decimal fraction (read to the
+/// microsecond).
+pub(crate) fn parse(text: &str) -> Option<OffsetDateTime> {
+    let (seconds, fraction) = text.split_once('.').unwrap_or((text, ""));
+    if !fraction.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
     }
-    if seconds.fract() == 0.0 && seconds.abs() < i64::MAX as f64 {
-        return by_seconds(moment, seconds as i64);
-    }
-    let Some(mut moved) = from_seconds(self::seconds(moment) + seconds) else {
-        return moment.clone();
-    };
-    if let Some(zone) = moment.timezone() {
-        moved.set_timezone(&zone);
-    }
-    moved
+    let seconds: i64 = seconds.parse().ok()?;
+    let micros: i128 = format!("{fraction:0<6}")[..6].parse().ok()?;
+    OffsetDateTime::from_unix_timestamp_nanos(i128::from(seconds) * NANOS_PER_SECOND + micros * NANOS_PER_MICRO).ok()
 }
 
-/// A span of seconds to wait, nothing when it is not positive (or not a number).
-pub(crate) fn span(seconds: f64) -> Duration {
-    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::ZERO)
-}
+#[cfg(test)]
+mod tests {
+    use time::macros::datetime;
 
-/// The current wall-clock moment, in UTC.
-pub(crate) fn now() -> DateTime {
-    DateTime::new(b"now", None, &TzInfo::utc()).unwrap_or_else(|_| unreachable!("now always parses"))
+    use super::*;
+
+    #[test]
+    fn a_moment_is_written_to_the_microsecond_and_read_back() {
+        let moment = datetime!(2026-08-18 03:01:00.000_001_999 UTC);
+        assert_eq!(text(moment), "1787022060.000001");
+        assert_eq!(parse(&text(moment)), Some(truncated(moment)));
+        assert_eq!(truncated(moment), datetime!(2026-08-18 03:01:00.000_001 UTC));
+    }
+
+    #[test]
+    fn a_moment_before_the_epoch_keeps_its_place() {
+        let moment = datetime!(1969-12-31 23:59:59.5 UTC);
+        assert_eq!(text(moment), "-1.500000");
+        assert_eq!(parse("-1.500000"), Some(moment));
+    }
+
+    #[test]
+    fn text_that_is_not_a_moment_is_refused() {
+        assert_eq!(parse("100"), Some(datetime!(1970-01-01 00:01:40 UTC)));
+        assert_eq!(parse("100.5"), Some(datetime!(1970-01-01 00:01:40.5 UTC)));
+        for text in ["", "abc", "1.2.3", "1.-5", "1e9"] {
+            assert_eq!(parse(text), None, "{text:?}");
+        }
+    }
 }

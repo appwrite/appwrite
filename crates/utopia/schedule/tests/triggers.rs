@@ -1,29 +1,28 @@
 //! The triggers' occurrence math: `Cron`, `Interval`, `At` and `Shifted` over explicit windows.
-//!
-//! The cases of `packages/schedule/tests/ScheduleTest.php`.
+
+mod common;
 
 use std::time::Duration;
 
-use php_std::datetime::{DateTime, TimeZone, TzInfo};
+use common::{at, date, time};
+use time::OffsetDateTime;
+use time::macros::offset;
 use utopia_schedule::{At, Cron, Error, Interval, Shifted, Trigger};
-
-/// A moment in UTC.
-fn at(moment: &str) -> DateTime {
-    DateTime::new(moment.as_bytes(), None, &TzInfo::utc()).unwrap()
-}
-
-/// A wall-clock moment in New York.
-fn new_york(moment: &str) -> DateTime {
-    DateTime::new(moment.as_bytes(), Some(&TimeZone::new("America/New_York").unwrap()), &TzInfo::utc()).unwrap()
-}
 
 /// A trigger's occurrences in `[start, end)`, formatted.
 fn between(trigger: &impl Trigger, start: &str, end: &str, format: &str) -> Vec<String> {
-    formatted(&trigger.occurrences_between(&at(start), &at(end)), format)
+    formatted(&trigger.occurrences_between(at(start), at(end)), format)
 }
 
-fn formatted(occurrences: &[DateTime], format: &str) -> Vec<String> {
-    occurrences.iter().map(|due| String::from_utf8(due.format(format.as_bytes())).unwrap()).collect()
+fn formatted(occurrences: &[OffsetDateTime], format: &str) -> Vec<String> {
+    let show = |due: &OffsetDateTime| match format {
+        "H:i:s" => time(*due),
+        "H:i" => time(*due)[..5].to_owned(),
+        "Y-m-d" => date(*due),
+        "Y-m-d H:i:s" => format!("{} {}", date(*due), time(*due)),
+        _ => panic!("no such format: {format}"),
+    };
+    occurrences.iter().map(show).collect()
 }
 
 fn cron(expression: &str) -> Cron {
@@ -127,7 +126,10 @@ fn a_cron_reads_the_quartz_day_extensions() {
 #[test]
 fn a_question_mark_reads_as_any_day() {
     let (start, end) = ("2026-01-01 00:00:00", "2026-01-08 00:00:00");
-    assert_eq!(between(&cron("0 0 ? * *"), start, end, "c"), between(&cron("0 0 * * *"), start, end, "c"));
+    assert_eq!(
+        between(&cron("0 0 ? * *"), start, end, "Y-m-d H:i:s"),
+        between(&cron("0 0 * * *"), start, end, "Y-m-d H:i:s")
+    );
 }
 
 #[test]
@@ -159,7 +161,7 @@ fn a_cron_rejects_malformed_and_impossible_expressions() {
     ];
     for (expression, message) in cases {
         match Cron::new(expression) {
-            Err(Error::InvalidArgument(found)) => assert_eq!(found, message, "{expression:?}"),
+            Err(Error::Cron(found)) => assert_eq!(found, message, "{expression:?}"),
             other => panic!("{expression:?} must be rejected, got {other:?}"),
         }
     }
@@ -180,29 +182,33 @@ fn windows_tile_at_every_sub_second_split_phase() {
     let (before, after) = (at("2026-08-17 15:59:00"), at("2026-08-17 16:01:00"));
     let boundary = at("2026-08-17 16:00:00");
     for step in 0..=54 {
-        let split = before.modified(format!("+59 seconds +{} milliseconds", step * 37).as_bytes()).unwrap();
-        let mut selected = cron.occurrences_between(&before, &split);
-        selected.extend(cron.occurrences_between(&split, &after));
+        let split = before + Duration::from_secs(59) + Duration::from_millis(step * 37);
+        let mut selected = cron.occurrences_between(before, split);
+        selected.extend(cron.occurrences_between(split, after));
         let count = selected.iter().filter(|due| **due == boundary).count();
         assert_eq!(count, 1, "a split {} ms past 15:59:59 must select 16:00:00 exactly once", step * 37);
     }
 }
 
 #[test]
-fn a_cron_skips_a_local_time_that_does_not_exist() {
-    // New York springs forward on 2026-03-08: 02:30 does not exist that day. The run is
-    // skipped, not doubled.
-    let due =
-        cron("30 2 * * *").occurrences_between(&new_york("2026-03-07 12:00:00"), &new_york("2026-03-09 12:00:00"));
-    assert_eq!(formatted(&due, "Y-m-d H:i:s T"), ["2026-03-09 02:30:00 EDT"]);
+fn a_cron_reads_its_expression_at_a_fixed_offset() {
+    // 09:30 on the wall clock five hours behind UTC is 14:30 UTC, and the day follows that wall
+    // clock too: Monday there starts at 05:00 UTC.
+    let cron = cron("30 9 * * mon").at_offset(offset!(-5));
+    let due = cron.occurrences_between(at("2026-08-16 00:00:00"), at("2026-08-24 00:00:00"));
+    assert_eq!(formatted(&due, "Y-m-d H:i:s"), ["2026-08-17 09:30:00"]);
+    assert_eq!(due, [at("2026-08-17 14:30:00")]);
+
+    let midnight = self::cron("0 0 * * mon").at_offset(offset!(+5:30));
+    let due = midnight.occurrences_between(at("2026-08-16 00:00:00"), at("2026-08-17 00:00:00"));
+    assert_eq!(due, [at("2026-08-16 18:30:00")]);
 }
 
 #[test]
-fn a_cron_fires_once_on_a_repeated_local_time() {
-    // New York falls back on 2026-11-01: 01:30 happens twice. The schedule fires on the first.
-    let due =
-        cron("30 1 * * *").occurrences_between(&new_york("2026-10-31 12:00:00"), &new_york("2026-11-01 12:00:00"));
-    assert_eq!(formatted(&due, "Y-m-d H:i:s T"), ["2026-11-01 01:30:00 EDT"]);
+fn a_cron_shows_and_keeps_its_expression() {
+    let cron = cron("  */15 * * * *  ");
+    assert_eq!(cron.expression(), "*/15 * * * *");
+    assert_eq!(cron.to_string(), "*/15 * * * *");
 }
 
 #[test]
@@ -213,7 +219,7 @@ fn interval_occurrences_sit_on_the_epoch_grid() {
 
 #[test]
 fn an_interval_anchor_sets_the_phase() {
-    let interval = Interval::new(Duration::from_secs(900)).unwrap().anchored_at(&at("2026-08-17 16:07:30"));
+    let interval = Interval::new(Duration::from_secs(900)).unwrap().anchored_at(at("2026-08-17 16:07:30"));
     assert_eq!(between(&interval, "2026-08-17 16:08:00", "2026-08-17 16:40:00", "H:i:s"), ["16:22:30", "16:37:30"]);
 }
 
@@ -226,7 +232,7 @@ fn an_interval_occurrence_on_the_window_start_belongs_to_the_window() {
 #[test]
 fn an_interval_rejects_a_sub_second_cadence() {
     for every in [Duration::ZERO, Duration::from_millis(999)] {
-        assert!(matches!(Interval::new(every), Err(Error::InvalidArgument(_))), "{every:?}");
+        assert!(matches!(Interval::new(every), Err(Error::Interval)), "{every:?}");
     }
 }
 
@@ -248,20 +254,22 @@ fn an_at_catching_up_is_due_at_the_start_of_the_window_that_missed_it() {
 
 #[test]
 fn a_delay_is_anchored_to_when_it_was_scheduled() {
-    let delayed = At::after(30, &at("2026-08-17 16:00:00"));
-    assert_eq!(between(&delayed, "2026-08-17 16:00:29", "2026-08-17 16:00:31", "H:i:s"), ["16:00:30"]);
+    let before = OffsetDateTime::now_utc();
+    let delayed = At::after(Duration::from_secs(30));
+    let after = OffsetDateTime::now_utc();
+    assert!((before + Duration::from_secs(30)..=after + Duration::from_secs(30)).contains(&delayed.time()));
 }
 
 #[test]
 fn shifted_moves_every_occurrence() {
-    let shifted = Shifted::new(cron("*/15 * * * *"), 40);
+    let shifted = Shifted::later(cron("*/15 * * * *"), Duration::from_secs(40));
     assert_eq!(between(&shifted, "2026-08-18 03:00:00", "2026-08-18 03:16:00", "H:i:s"), ["03:00:40", "03:15:40"]);
 }
 
 #[test]
 fn shifted_occurrences_still_tile_across_consecutive_windows() {
     // Boundaries that fall between the true minute and the shifted one.
-    let shifted = Shifted::new(cron("* * * * *"), 30);
+    let shifted = Shifted::later(cron("* * * * *"), Duration::from_secs(30));
     let edges = ["03:00:15", "03:01:15", "03:02:15", "03:03:15"];
     let seen: Vec<String> = edges
         .windows(2)
@@ -272,21 +280,21 @@ fn shifted_occurrences_still_tile_across_consecutive_windows() {
 
 #[test]
 fn shifted_keeps_the_kind_of_schedule_it_wraps() {
-    assert!(Shifted::new(cron("* * * * *"), 5).recurring());
-    assert!(!Shifted::new(At::new(at("2026-08-18 03:00:00")), 5).recurring());
+    assert!(Shifted::later(cron("* * * * *"), Duration::from_secs(5)).recurring());
+    assert!(!Shifted::later(At::new(at("2026-08-18 03:00:00")), Duration::from_secs(5)).recurring());
 }
 
 #[test]
 fn shifted_by_nothing_changes_nothing() {
     let (start, end) = ("2026-08-18 03:00:00", "2026-08-18 03:02:00");
     assert_eq!(
-        between(&Shifted::new(cron("* * * * *"), 0), start, end, "H:i:s"),
+        between(&Shifted::later(cron("* * * * *"), Duration::from_secs(0)), start, end, "H:i:s"),
         between(&cron("* * * * *"), start, end, "H:i:s")
     );
 }
 
 #[test]
 fn shifted_accepts_a_negative_shift() {
-    let shifted = Shifted::new(cron("0 * * * *"), -10);
+    let shifted = Shifted::earlier(cron("0 * * * *"), Duration::from_secs(10));
     assert_eq!(between(&shifted, "2026-08-18 02:59:00", "2026-08-18 03:00:00", "H:i:s"), ["02:59:50"]);
 }

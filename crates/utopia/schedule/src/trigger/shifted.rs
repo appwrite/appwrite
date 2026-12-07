@@ -1,88 +1,64 @@
-use php_std::datetime::{DateTime, Modifier};
+use std::time::Duration;
+
+use time::OffsetDateTime;
 
 use super::Trigger;
 
-/// `modify("{$seconds} seconds")`, parsed once.
-fn by(seconds: i64) -> Modifier {
-    Modifier::parse(format!("{seconds} seconds").as_bytes())
-        .unwrap_or_else(|_| unreachable!("a number of seconds always parses"))
-}
-
-/// Another trigger, every occurrence moved by a fixed number of seconds.
+/// Another trigger, every occurrence moved by a fixed span of time.
 ///
-/// A fleet of schedules sharing an expression shares its due second, so
-/// `* * * * *` across three thousand rows is three thousand dispatches at
-/// `:00` and nothing for the rest of the minute. Give each row an offset
-/// derived from its id and the burst spreads across the minute while every
-/// row keeps its slot across deploys.
+/// A fleet of schedules sharing an expression shares its due second, so `* * * * *` across
+/// three thousand rows is three thousand dispatches at `:00` and nothing for the rest of the
+/// minute. Give each row an offset derived from its id and the burst spreads across the minute
+/// while every row keeps its slot across deploys.
 ///
-/// The shift belongs to the schedule rather than to delivery, so an
-/// occurrence's `due` *is* the moment it runs: the window that covers it
-/// covers the shifted time and the watermark commits the shifted time. The
-/// window is shifted back and the results forward, so occurrences still land
-/// in exactly one window.
+/// The shift belongs to the schedule rather than to delivery, so an occurrence's `due` *is* the
+/// moment it runs: the window that covers it covers the shifted time and the watermark commits
+/// the shifted time. The window is shifted back and the results forward, so occurrences still
+/// land in exactly one window.
 ///
 /// ```
-/// use php_std::datetime::{DateTime, Timestamp, TzInfo};
+/// use std::time::Duration;
+///
+/// use time::macros::datetime;
 /// use utopia_schedule::{Cron, Shifted, Trigger};
 ///
-/// let at = |s: &str| DateTime::parse(s.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap();
-/// let spread = Shifted::new(Cron::new("*/15 * * * *")?, 40);
+/// let spread = Shifted::later(Cron::new("*/15 * * * *")?, Duration::from_secs(40));
 ///
-/// let due = spread.occurrences_between(&at("2026-08-18 03:00:00"), &at("2026-08-18 03:16:00"));
-/// let due: Vec<_> = due.iter().map(|d| String::from_utf8(d.format(b"H:i:s")).unwrap()).collect();
-/// assert_eq!(due, ["03:00:40", "03:15:40"]);
+/// let due = spread.occurrences_between(datetime!(2026-08-18 03:00:00 UTC), datetime!(2026-08-18 03:16:00 UTC));
+/// assert_eq!(due, [datetime!(2026-08-18 03:00:40 UTC), datetime!(2026-08-18 03:15:40 UTC)]);
 /// # Ok::<(), utopia_schedule::Error>(())
 /// ```
-///
-/// ```php
-/// use Utopia\Schedule\Trigger\Cron;
-/// use Utopia\Schedule\Trigger\Shifted;
-///
-/// $spread = new Shifted(new Cron('*/15 * * * *'), 40);
-///
-/// $due = $spread->occurrencesBetween(new DateTimeImmutable('2026-08-18 03:00:00'), new DateTimeImmutable('2026-08-18 03:16:00'));
-/// echo implode(', ', array_map(fn ($d) => $d->format('H:i:s'), $due)), "\n"; // 03:00:40, 03:15:40
-/// ```
-///
-/// PHP: `Utopia\Schedule\Trigger\Shifted`.
 #[derive(Debug, Clone)]
 pub struct Shifted<T> {
     trigger: T,
-    seconds: i64,
-    forward: Modifier,
-    back: Modifier,
+    by: time::Duration,
 }
 
 impl<T: Trigger> Shifted<T> {
-    /// `trigger`, moved by `seconds` (negative moves earlier).
-    ///
-    /// PHP: `new Shifted($trigger, $seconds)`.
-    pub fn new(trigger: T, seconds: i64) -> Self {
-        Self { trigger, seconds, forward: by(seconds), back: by(seconds.saturating_neg()) }
+    /// `trigger`, every occurrence `by` later.
+    pub fn later(trigger: T, by: Duration) -> Self {
+        Self { trigger, by: time::Duration::try_from(by).unwrap_or(time::Duration::MAX) }
+    }
+
+    /// `trigger`, every occurrence `by` earlier.
+    pub fn earlier(trigger: T, by: Duration) -> Self {
+        Self { trigger, by: -time::Duration::try_from(by).unwrap_or(time::Duration::MAX) }
     }
 
     /// The wrapped trigger.
     pub fn inner(&self) -> &T {
         &self.trigger
     }
-
-    /// The shift, in seconds.
-    pub fn seconds(&self) -> i64 {
-        self.seconds
-    }
 }
 
 impl<T: Trigger> Trigger for Shifted<T> {
-    /// The wrapped trigger's occurrences in the window shifted back, each
-    /// moved forward.
-    fn occurrences_between(&self, start: &DateTime, end: &DateTime) -> Vec<DateTime> {
-        if self.seconds == 0 {
-            return self.trigger.occurrences_between(start, end);
-        }
-        let (start, end) = (start.modified_by(&self.back), end.modified_by(&self.back));
-        let occurrences = self.trigger.occurrences_between(&start, &end);
-        occurrences.iter().map(|due| due.modified_by(&self.forward)).collect()
+    /// The wrapped trigger's occurrences in the window shifted back, each moved forward.
+    fn occurrences_between(&self, start: OffsetDateTime, end: OffsetDateTime) -> Vec<OffsetDateTime> {
+        let (Some(start), Some(end)) = (start.checked_sub(self.by), end.checked_sub(self.by)) else {
+            return Vec::new();
+        };
+        let occurrences = self.trigger.occurrences_between(start, end);
+        occurrences.into_iter().filter_map(|due| due.checked_add(self.by)).collect()
     }
 
     /// Whether the wrapped trigger recurs.

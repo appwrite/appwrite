@@ -10,14 +10,15 @@ publish.workspace = true
 
 [dependencies]
 getrandom.workspace = true
-indexmap.workspace = true
-php-std.workspace = true
 redis.workspace = true
 thiserror.workspace = true
-utopia-async.workspace = true
+time.workspace = true
+tokio = { workspace = true, features = ["macros"] }
 utopia-telemetry.workspace = true
 
+[dev-dependencies]
+time = { workspace = true, features = ["macros"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync"] }
 
 [package.metadata.utopia]
 category = "servers"
-php-sync = "78f3a0f878502688c48f500c84d68eb187b27d13"

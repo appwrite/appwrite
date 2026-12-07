@@ -6,8 +6,6 @@
 //! docker run -d --rm -p 6379:6379 redis:7-alpine
 //! REDIS_URL=redis://127.0.0.1:6379 cargo test -p utopia-schedule --test redis -- --ignored
 //! ```
-//!
-//! The cases of `packages/schedule/tests/E2E/RedisStoreTest.php`.
 
 mod common;
 
@@ -17,6 +15,7 @@ use std::sync::Arc;
 use common::*;
 use redis::AsyncCommands;
 use redis::aio::MultiplexedConnection;
+use time::OffsetDateTime;
 use utopia_schedule::{Claim, Options, RedisStore, Scheduler, Store};
 
 /// A connection, and a store on a key no earlier run left a claim in.
@@ -30,34 +29,49 @@ async fn fresh(name: &str) -> (MultiplexedConnection, RedisStore<MultiplexedConn
 
 const WATERMARK: f64 = 1_787_022_060.0;
 
-#[utopia_async::test]
+/// The moment `seconds` after the Unix epoch, to the microsecond.
+fn moment(seconds: f64) -> OffsetDateTime {
+    OffsetDateTime::from_unix_timestamp_nanos((seconds * 1e6).round() as i128 * 1_000).unwrap()
+}
+
+/// A claim, its moments in Unix seconds.
+fn claim(token: &str, expires_at: f64, covered_until: Option<f64>, synced_until: Option<f64>) -> Claim {
+    Claim {
+        token: token.into(),
+        expires_at: moment(expires_at),
+        covered_until: covered_until.map(moment),
+        synced_until: synced_until.map(moment),
+    }
+}
+
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn an_empty_store_holds_no_claim() {
     let (_, store) = fresh("empty").await;
     assert_eq!(store.load().await.unwrap(), None);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn the_first_claim_takes_the_key_and_no_later_one_can() {
     let (_, store) = fresh("first").await;
 
-    assert!(store.swap(None, &Claim::new("leader", 100.5, None, None)).await.unwrap());
-    assert!(!store.swap(None, &Claim::new("standby", 200.0, None, None)).await.unwrap());
+    assert!(store.swap(None, &claim("leader", 100.5, None, None)).await.unwrap());
+    assert!(!store.swap(None, &claim("standby", 200.0, None, None)).await.unwrap());
 
-    assert_eq!(store.load().await.unwrap(), Some(Claim::new("leader", 100.5, None, None)));
+    assert_eq!(store.load().await.unwrap(), Some(claim("leader", 100.5, None, None)));
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
-async fn every_field_of_the_claim_round_trips_as_php_writes_it() {
+async fn every_field_of_the_claim_round_trips_in_the_shared_record() {
     let (mut redis, store) = fresh("fields").await;
-    let claim = Claim::new("leader", 1_787_022_090.25, Some(WATERMARK + 0.000_001), Some(WATERMARK - 30.5));
+    let stored = claim("leader", 1_787_022_090.25, Some(WATERMARK + 0.000_001), Some(WATERMARK - 30.5));
 
-    assert!(store.swap(None, &claim).await.unwrap());
-    assert_eq!(store.load().await.unwrap(), Some(claim));
+    assert!(store.swap(None, &stored).await.unwrap());
+    assert_eq!(store.load().await.unwrap(), Some(stored));
 
-    // The record `Utopia\Schedule\Store\Redis` reads and writes: fixed six-decimal moments.
+    // The record `utopia-php/schedule` reads and writes: fixed six-decimal moments.
     let record: HashMap<String, String> = redis.hgetall(store.key()).await.unwrap();
     assert_eq!(record["token"], "leader");
     assert_eq!(record["expiresAt"], "1787022090.250000");
@@ -65,66 +79,76 @@ async fn every_field_of_the_claim_round_trips_as_php_writes_it() {
     assert_eq!(record["syncedUntil"], "1787022029.500000");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_claim_php_wrote_before_it_recorded_syncs_still_loads() {
     let (mut redis, store) = fresh("legacy").await;
     let fields = [("token", "php"), ("expiresAt", "100.500000"), ("coveredUntil", "")];
     let _: () = redis.hset_multiple(store.key(), &fields).await.unwrap();
 
-    assert_eq!(store.load().await.unwrap(), Some(Claim::new("php", 100.5, None, None)));
-    assert!(store.swap(Some("php"), &Claim::new("rust", 200.0, Some(WATERMARK), None)).await.unwrap());
+    assert_eq!(store.load().await.unwrap(), Some(claim("php", 100.5, None, None)));
+    assert!(store.swap(Some("php"), &claim("rust", 200.0, Some(WATERMARK), None)).await.unwrap());
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_stale_token_cannot_overwrite_its_successor() {
     let (_, store) = fresh("stale").await;
-    store.swap(None, &Claim::new("leader", 100.0, Some(WATERMARK), None)).await.unwrap();
-    assert!(store.swap(Some("leader"), &Claim::new("standby", 200.0, Some(WATERMARK + 60.0), None)).await.unwrap());
+    store.swap(None, &claim("leader", 100.0, Some(WATERMARK), None)).await.unwrap();
+    assert!(store.swap(Some("leader"), &claim("standby", 200.0, Some(WATERMARK + 60.0), None)).await.unwrap());
 
     // The deposed leader's late commit would rewind coverage.
-    assert!(!store.swap(Some("leader"), &Claim::new("leader", 300.0, Some(WATERMARK), None)).await.unwrap());
+    assert!(!store.swap(Some("leader"), &claim("leader", 300.0, Some(WATERMARK), None)).await.unwrap());
 
-    let claim = store.load().await.unwrap().unwrap();
-    assert_eq!((claim.token.as_str(), claim.covered_until), ("standby", Some(WATERMARK + 60.0)));
+    let held = store.load().await.unwrap().unwrap();
+    assert_eq!((held.token.as_str(), held.covered_until), ("standby", Some(moment(WATERMARK + 60.0))));
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_released_claim_keeps_its_watermark_and_can_be_taken() {
     let (_, store) = fresh("released").await;
-    store.swap(None, &Claim::new("leader", 100.0, Some(WATERMARK), None)).await.unwrap();
-    assert!(store.swap(Some("leader"), &Claim::new("", 0.0, Some(WATERMARK), None)).await.unwrap());
+    store.swap(None, &claim("leader", 100.0, Some(WATERMARK), None)).await.unwrap();
+    assert!(store.swap(Some("leader"), &claim("", 0.0, Some(WATERMARK), None)).await.unwrap());
 
-    assert_eq!(store.load().await.unwrap(), Some(Claim::new("", 0.0, Some(WATERMARK), None)));
+    assert_eq!(store.load().await.unwrap(), Some(claim("", 0.0, Some(WATERMARK), None)));
     // An empty token is a released claim, not a missing one.
-    assert!(!store.swap(None, &Claim::new("next", 200.0, None, None)).await.unwrap());
-    assert!(store.swap(Some(""), &Claim::new("next", 200.0, Some(WATERMARK), None)).await.unwrap());
+    assert!(!store.swap(None, &claim("next", 200.0, None, None)).await.unwrap());
+    assert!(store.swap(Some(""), &claim("next", 200.0, Some(WATERMARK), None)).await.unwrap());
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn the_key_never_expires() {
     // A TTL would delete the watermark along with the lease.
     let (mut redis, store) = fresh("ttl").await;
-    store.swap(None, &Claim::new("leader", 1.0, Some(WATERMARK), None)).await.unwrap();
+    store.swap(None, &claim("leader", 1.0, Some(WATERMARK), None)).await.unwrap();
 
     let ttl: i64 = redis.ttl(store.key()).await.unwrap();
     assert_eq!(ttl, -1);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn a_key_of_another_type_is_an_error_not_an_empty_store() {
     let (mut redis, store) = fresh("wrongtype").await;
     let _: () = redis.set(store.key(), "not a hash").await.unwrap();
 
     assert!(store.load().await.is_err());
-    assert!(store.swap(None, &Claim::new("leader", 100.0, None, None)).await.is_err());
+    assert!(store.swap(None, &claim("leader", 100.0, None, None)).await.is_err());
 }
 
-#[utopia_async::test(threads = 4)]
+#[tokio::test]
+#[ignore = "needs a Redis server at REDIS_URL"]
+async fn a_field_that_is_not_a_moment_is_an_error() {
+    let (mut redis, store) = fresh("garbled").await;
+    let _: () = redis.hset_multiple(store.key(), &[("token", "leader"), ("expiresAt", "soon")]).await.unwrap();
+
+    let failed = store.load().await.unwrap_err();
+    assert_eq!(failed.to_string(), "Claim field `expiresAt` holds \"soon\", which is not a moment");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn only_one_of_many_contenders_takes_a_fresh_claim() {
     let (_, store) = fresh("contend").await;
@@ -133,7 +157,7 @@ async fn only_one_of_many_contenders_takes_a_fresh_claim() {
     let contenders: Vec<_> = (0..32)
         .map(|i| {
             let store = store.clone();
-            utopia_async::spawn(async move { store.swap(None, &Claim::new(format!("c{i}"), 100.0, None, None)).await })
+            tokio::spawn(async move { store.swap(None, &claim(&format!("c{i}"), 100.0, None, None)).await })
         })
         .collect();
     let mut winners = 0;
@@ -144,7 +168,7 @@ async fn only_one_of_many_contenders_takes_a_fresh_claim() {
     assert_eq!(winners, 1);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 #[ignore = "needs a Redis server at REDIS_URL"]
 async fn two_schedulers_sharing_redis_elect_one_leader() {
     let (_, store) = fresh("elect").await;

@@ -1,6 +1,4 @@
 //! Reconciliation: converging memory to the source, and covering what was discovered late.
-//!
-//! The cases of `packages/schedule/tests/ReconcileTest.php`.
 
 mod common;
 
@@ -21,7 +19,7 @@ fn minutely(id: &str, version: &str, moment: &str) -> Row<Spec> {
     row(id, version, cron("* * * * *")).active_from(at(moment))
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_full_snapshot_diff_adds_updates_and_removes() {
     let clock = clock("2026-08-18 03:00:30");
     let table = Table::new(vec![row("a", "v1", cron("* * * * *")), row("b", "v1", every(60))]);
@@ -46,7 +44,7 @@ async fn a_full_snapshot_diff_adds_updates_and_removes() {
     assert_eq!(due[0].version, "v2");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_change_feed_converges_removals_only_through_a_relist_or_a_soft_delete() {
     let clock = clock("2026-08-18 03:00:30");
     let table = Table::new(vec![row("a", "v1", every(60)), row("b", "v1", every(60))]);
@@ -71,7 +69,7 @@ async fn a_change_feed_converges_removals_only_through_a_relist_or_a_soft_delete
     assert!(scheduler.tick().await.unwrap().is_empty());
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_delivered_one_shot_is_tombstoned_until_the_source_forgets_it() {
     let clock = clock("2026-08-18 03:00:00");
     let table = Table::new(vec![once("v1", "2026-08-18 03:00:30")]);
@@ -102,7 +100,7 @@ async fn a_delivered_one_shot_is_tombstoned_until_the_source_forgets_it() {
     assert_eq!(scheduler.tick().await.unwrap().len(), 1);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_one_shot_replaced_between_tick_and_commit_survives() {
     let clock = clock("2026-08-18 03:00:00");
     let table = Table::new(vec![once("v1", "2026-08-18 03:00:30")]);
@@ -121,7 +119,7 @@ async fn a_one_shot_replaced_between_tick_and_commit_survives() {
     assert_eq!(dues(&step(&mut scheduler).await), ["03:01:30"], "the stale commit did not delete the replacement");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn an_activation_moment_stops_backfill_under_an_old_watermark() {
     let clock = clock("2026-08-18 03:00:00");
     let table = Table::new(Vec::new());
@@ -135,7 +133,7 @@ async fn an_activation_moment_stops_backfill_under_an_old_watermark() {
     assert_eq!(dues(&scheduler.tick().await.unwrap()), ["03:01:00"], "nothing from before the schedule changed");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_failed_listing_discards_the_whole_batch() {
     let clock = clock("2026-08-18 03:00:30");
     let table = Table::new(vec![row("a", "v1", every(60)), row("b", "v1", every(60))]);
@@ -150,7 +148,7 @@ async fn a_failed_listing_discards_the_whole_batch() {
     assert_eq!(ids(&scheduler.tick().await.unwrap()), ["a", "b"], "a failed listing must not look like a mass removal");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_row_that_fails_to_make_is_skipped_and_reported() {
     let clock = clock("2026-08-18 03:00:30");
     let telemetry = MemoryTelemetry::new();
@@ -175,7 +173,7 @@ async fn a_row_that_fails_to_make_is_skipped_and_reported() {
     assert_eq!(errors[0].attributes[0].1.as_str(), Some("make"));
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_row_that_fails_to_make_fails_the_sync_without_a_handler_and_keeps_its_entry() {
     let clock = clock("2026-08-18 03:00:30");
     let table = Table::new(vec![row("a", "v1", every(60))]);
@@ -191,7 +189,7 @@ async fn a_row_that_fails_to_make_fails_the_sync_without_a_handler_and_keeps_its
     assert_eq!(due[0].version, "v1", "the last good definition stays");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_one_shot_due_sooner_than_the_sync_lag_fires_late() {
     // A row created with a near-immediate due time is discovered by a sync that runs after the
     // watermark already passed the due time. Coverage from the row's activation moment
@@ -215,7 +213,7 @@ async fn a_one_shot_due_sooner_than_the_sync_lag_fires_late() {
     assert!(scheduler.tick().await.unwrap().is_empty());
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_row_discovered_between_syncs_is_covered_from_when_it_took_effect() {
     let clock = clock("2026-08-18 03:05:10");
     let table = Table::new(Vec::new());
@@ -240,7 +238,7 @@ fn handover() -> Options {
     Options { tick: secs(60), lease: Some(secs(120)), ..Options::default() }
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_sync_after_a_tick_does_not_claim_that_tick_saw_it() {
     // A driver that reconciles between tick() and commit() must not have the commit claim the
     // window was selected from that newer read. The replacement below appeared after the
@@ -273,7 +271,7 @@ async fn a_sync_after_a_tick_does_not_claim_that_tick_saw_it() {
     assert!(due.contains(&"03:06:00".to_owned()), "the replacement is owed the runs chosen before it existed: {due:?}");
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_successor_does_not_replay_what_its_predecessor_already_ran() {
     // Coverage runs past the last read of the source: the predecessor read at 03:05:00 and
     // committed coverage to 03:07:00 for a schedule it already held. A successor must not run
@@ -295,7 +293,7 @@ async fn a_successor_does_not_replay_what_its_predecessor_already_ran() {
     assert_eq!(runs(&successor.tick().await.unwrap()), ["known@03:07:00", "known@03:08:00", "known@03:09:00"]);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_successor_covers_what_its_predecessor_never_saw() {
     // The window a single watermark cannot describe: a predecessor committed coverage up to
     // 03:07:00, but last read the source at 03:05:00, so a schedule created at 03:05:30 was
@@ -321,7 +319,7 @@ async fn a_successor_covers_what_its_predecessor_never_saw() {
     );
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_cold_start_does_not_replay_history_for_every_schedule() {
     // Reaching back to each row's own activation moment on the first sync would re-run
     // everything edited within the recovery ceiling, for the whole fleet, on every restart.
@@ -341,7 +339,7 @@ async fn a_cold_start_does_not_replay_history_for_every_schedule() {
     assert_eq!(runs(&replacement.tick().await.unwrap()), ["a@03:06:00", "b@03:06:00"]);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_replacement_is_covered_from_its_own_change_time_across_a_commit() {
     // A recurring row replaced between tick() and commit() keeps its own coverage, so the next
     // tick covers the replacement from its change time even though the watermark has passed
@@ -374,7 +372,7 @@ async fn a_replacement_is_covered_from_its_own_change_time_across_a_commit() {
     assert_eq!(dues(&scheduler.tick().await.unwrap()), ["03:08:00"]);
 }
 
-#[utopia_async::test]
+#[tokio::test]
 async fn a_thousand_schedules_deliver_exactly_once_under_tick_jitter() {
     let clock = clock("2026-08-18 03:00:00");
     let names: Vec<String> = (0..1000).map(|i| format!("fn-{i}")).collect();

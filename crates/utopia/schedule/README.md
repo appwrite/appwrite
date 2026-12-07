@@ -16,33 +16,31 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-schedule = { git = "https://github.com/utopia-rs/schedule" }
 ```
 
-A scheduler runs work at the moments its schedules name, and must never silently skip one. This library describes those moments with triggers (a cron expression, a fixed interval, a one-shot moment) and runs a loop that reads the schedules from your source of truth, selects what is due over windows that tile without gaps, and records how far it got so a restart or a standby replica carries on where it stopped. The scheduler is async, so the examples run it with `utopia_async::run`; tests drive it with a clock that stands still until advanced.
+A scheduler runs work at the moments its schedules name, and must never silently skip one. This library describes those moments with triggers (a cron expression, a fixed interval, a one-shot moment) and runs a loop that reads the schedules from your source of truth, selects what is due over windows that tile without gaps, and records how far it got so a restart or a standby replica carries on where it stopped. The scheduler is async and runs on tokio; moments are `time::OffsetDateTime`s. Tests drive it with a clock that stands still until advanced.
 
 ## List the occurrences of a cron expression
 
 A trigger answers which moments fall inside a half-open window `[start, end)`. Cron expressions take the five classic fields, names, steps, macros and the Quartz day extensions (`L`, `W`, `#`).
 
 ```rust
-use php_std::datetime::{DateTime, Timestamp, TzInfo};
+use time::macros::datetime;
 use utopia_schedule::{Cron, Trigger};
 
-let at = |s: &str| DateTime::parse(s.as_bytes(), None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap();
-let third_friday = Cron::new("0 9 ? * FRI#3")?;
+let third_friday: Cron = "0 9 ? * FRI#3".parse()?;
 
-let due = third_friday.occurrences_between(&at("2026-01-01 00:00:00"), &at("2026-04-01 00:00:00"));
-let due: Vec<_> = due.iter().map(|d| String::from_utf8(d.format(b"Y-m-d H:i")).unwrap()).collect();
-assert_eq!(due, ["2026-01-16 09:00", "2026-02-20 09:00", "2026-03-20 09:00"]);
+let due = third_friday.occurrences_between(datetime!(2026-01-01 00:00 UTC), datetime!(2026-04-01 00:00 UTC));
+assert_eq!(due, [datetime!(2026-01-16 09:00 UTC), datetime!(2026-02-20 09:00 UTC), datetime!(2026-03-20 09:00 UTC)]);
 ```
 
 ## Reject an expression that can never run
 
-Invalid and impossible expressions fail when they are built, with the message PHP gives, instead of quietly never firing.
+Invalid and impossible expressions fail when they are built, instead of quietly never firing.
 
 ```rust
 use utopia_schedule::{Cron, Error};
 
 let error = Cron::new("0 0 31 2 *").unwrap_err();
-assert!(matches!(error, Error::InvalidArgument(_)));
+assert!(matches!(error, Error::Cron(_)));
 assert_eq!(error.to_string(), "Cron expression \"0 0 31 2 *\" never matches a date");
 ```
 
@@ -54,7 +52,7 @@ A `Source` lists rows (usually database rows, with a version that changes on eve
 use std::sync::Arc;
 use std::time::Duration;
 
-use php_std::datetime::{DateTime, Timestamp, TzInfo};
+use time::macros::datetime;
 use utopia_schedule::{BoxError, Entry, Interval, MemoryStore, Options, Row, Scheduler, Source, TestClock};
 
 /// Functions to run every minute, by id.
@@ -73,8 +71,7 @@ impl Source for Functions {
     }
 }
 
-let start = DateTime::parse(b"2026-08-18 03:00:30", None, &TzInfo::utc(), Timestamp { sec: 0, usec: 0 }).unwrap();
-let clock = Arc::new(TestClock::new(&start));
+let clock = Arc::new(TestClock::new(datetime!(2026-08-18 03:00:30 UTC)));
 let mut scheduler = Scheduler::new(Functions, MemoryStore::new(), clock.clone(), Options::default())?;
 
 scheduler.reconcile(false).await?;
@@ -89,20 +86,47 @@ assert_eq!(due[0].key(), "cleanup@1787022060.000000");
 scheduler.commit().await?;
 ```
 
-## Share the claim between replicas
+## Run the loop
 
-Give every replica the same `Store` and only one of them dispatches: the claim carries a lease and the committed watermark, and a standby takes over, from that watermark, once the lease runs out. `MemoryStore` shares it within a process; `RedisStore` shares it across hosts.
+`run` does all of that on a cadence: it reads the source, ticks, hands each due moment to the handler and commits, until the future it was given as its stop signal completes. An error from the handler leaves the window uncommitted, so it is handed over again.
 
 ```rust
+let mut scheduler = Scheduler::new(Functions, MemoryStore::new(), SystemClock, Options::default())?;
+
+scheduler
+    .run(
+        async |due| {
+            for occurrence in due {
+                // The key makes a second delivery of the same run a duplicate downstream.
+                enqueue(occurrence.key(), occurrence.payload).await?;
+            }
+            Ok(())
+        },
+        shutdown, // tokio::signal::ctrl_c(), a cancellation token, ...
+    )
+    .await?;
+```
+
+## Share the claim between replicas
+
+Give every replica the same `Store` and only one of them dispatches: the claim carries a lease and the committed watermark, and a standby takes over, from that watermark, once the lease runs out. `MemoryStore` shares it within a process; `RedisStore` shares it across hosts, in the record `utopia-php/schedule` keeps, so schedulers of both kinds can stand by for one another.
+
+```rust
+use time::macros::datetime;
 use utopia_schedule::{Claim, MemoryStore, Store};
 
 let store = MemoryStore::new();
-assert!(store.swap(None, &Claim::new("leader", 100.0, Some(1787022060.0), None)).await?);
+let watermark = datetime!(2026-08-18 03:01 UTC);
+let claim = |token: &str, covered_until| Claim {
+    covered_until: Some(covered_until),
+    ..Claim::new(token, datetime!(2026-08-18 03:05 UTC))
+};
+assert!(store.swap(None, &claim("leader", watermark)).await?);
 
 // A deposed leader's late write no longer matches the stored token.
-assert!(store.swap(Some("leader"), &Claim::new("standby", 200.0, Some(1787022120.0), None)).await?);
-assert!(!store.swap(Some("leader"), &Claim::new("leader", 300.0, Some(1787022000.0), None)).await?);
-assert_eq!(store.load().await?.unwrap().covered_until, Some(1787022120.0));
+assert!(store.swap(Some("leader"), &claim("standby", datetime!(2026-08-18 03:02 UTC))).await?);
+assert!(!store.swap(Some("leader"), &claim("leader", watermark)).await?);
+assert_eq!(store.load().await?.unwrap().covered_until, Some(datetime!(2026-08-18 03:02 UTC)));
 ```
 
 ## Contributing
@@ -116,32 +140,6 @@ cargo test -p utopia-schedule
 cargo clippy -p utopia-schedule --all-targets -- -D warnings
 cargo fmt --all --check
 ```
-
-### Compare with PHP
-
-Replay the results PHP recorded for every case against Rust, without PHP:
-
-```bash
-COMPAT_SERVICES=1 COMPAT_LIB=schedule cargo test -p compat
-```
-
-Without `COMPAT_SERVICES=1` the cases that need a service are skipped.
-
-Run every case on both runtimes, fuzz both with generated inputs, then run the whole conversion check. These need the dev stack (`docker compose up -d`):
-
-```bash
-bin/compat run schedule
-bin/compat fuzz schedule
-bin/compat check schedule
-```
-
-### Benchmark
-
-```bash
-bin/compat bench schedule
-```
-
-This times every benchmark on PHP and on a release build of Rust, both in containers on the dev stack. It fails if Rust is slower. Add `--write` to record the run in [`tests/compat/schedule/bench.json`](https://github.com/appwrite/appwrite/blob/main/tests/compat/schedule/bench.json). Run it on a quiet machine, one library at a time.
 
 ## License
 
