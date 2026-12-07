@@ -12,7 +12,7 @@ use crate::cache::Target;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
-use crate::event::{Domain, Event};
+use crate::event::{Domain, Event, Written};
 use crate::hook::relationships::Preparation;
 use crate::permission::PermissionType;
 use crate::validator::authorization::Input;
@@ -166,6 +166,7 @@ impl Database {
         let time = crate::datetime::now();
         let mut modified = 0;
         let mut ids: Vec<String> = Vec::new();
+        let mut written: Vec<Written> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
 
         let mut documents = documents;
@@ -245,6 +246,7 @@ impl Database {
                         collection: collection.id().to_owned(),
                         count: batch.len() as i64,
                         ids: batch.iter().map(|document| document.id().to_owned()).collect(),
+                        written: batch.iter().map(|document| Written::of(document, true)).collect(),
                     })
                     .await?;
                     for document in &chunk {
@@ -295,6 +297,7 @@ impl Database {
             }
 
             ids.extend(decoded.iter().map(|document| document.id().to_owned()));
+            written.extend(decoded.iter().map(|document| Written::of(document, true)));
             let batch = self.decorate_documents(Event::DocumentsCreate, &collection, decoded).await?;
 
             for document in batch {
@@ -307,7 +310,8 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsCreate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified, ids };
+            let event =
+                Domain::DocumentBatchCreated { collection: collection.id().to_owned(), count: modified, ids, written };
             self.dispatch(&event, &listeners).await?;
         }
 

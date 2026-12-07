@@ -60,6 +60,7 @@ fn test_each_typed_event_names_its_case() {
             count: 3,
             created_ids: Vec::new(),
             updated_ids: Vec::new(),
+            written: Vec::new(),
         }
     );
     assert_eq!(batch.event(), Event::DocumentsUpsert);

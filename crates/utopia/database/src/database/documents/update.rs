@@ -10,7 +10,7 @@ use crate::attribute::Attribute;
 use crate::collection::Collection;
 use crate::document::{self, Document};
 use crate::error::{Error, Kind, Result};
-use crate::event::{Domain, Event};
+use crate::event::{Domain, Event, Written};
 use crate::operator::Operator;
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -512,6 +512,7 @@ impl Database {
         let mut last = cursor.filter(|c| !c.is_empty());
         let mut modified = 0;
         let mut ids: Vec<String> = Vec::new();
+        let mut changed: Vec<Written> = Vec::new();
 
         let mut current_permissions = updates.permissions()?;
         current_permissions.sort();
@@ -593,6 +594,7 @@ impl Database {
                             collection: collection.id().to_owned(),
                             count: written.len() as i64,
                             ids: written.iter().map(|document| document.id().to_owned()).collect(),
+                            written: written.iter().map(|document| Written::of(document, false)).collect(),
                         })
                         .await?;
 
@@ -629,6 +631,7 @@ impl Database {
             }
 
             ids.extend(batch.iter().map(|document| document.id().to_owned()));
+            changed.extend(batch.iter().map(|document| Written::of(document, false)));
             let batch = self.decorate_documents(Event::DocumentsUpdate, &collection, batch).await?;
 
             let count = batch.len() as i64;
@@ -648,7 +651,12 @@ impl Database {
 
         let listeners = self.listens(Event::DocumentsUpdate);
         if !listeners.is_empty() {
-            let event = Domain::DocumentBatchUpdated { collection: collection.id().to_owned(), count: modified, ids };
+            let event = Domain::DocumentBatchUpdated {
+                collection: collection.id().to_owned(),
+                count: modified,
+                ids,
+                written: changed,
+            };
             self.dispatch(&event, &listeners).await?;
         }
 
