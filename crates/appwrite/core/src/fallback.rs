@@ -1,6 +1,7 @@
 //! The PHP API serves the reads this process declines (`_APP_RUST_FALLBACK_ENDPOINT`): a route
-//! switched off ([`crate::unported::Disabled`]) or a request it has no port of
-//! ([`crate::unported`]), both answered with the [`HEADER`]. Only a `GET` or `HEAD` is sent on
+//! switched off ([`crate::unported::Disabled`]), a request it has no port of
+//! ([`crate::unported`]) or a path it has no route for ([`crate::unported::NotFound`]), all
+//! answered with the [`HEADER`]. Only a `GET` or `HEAD` is sent on
 //! ([`Fallback::forwards`]): a declined write may already have run Rust's `api` hooks, or more,
 //! and PHP would run them again, so its refusal is the answer. With an endpoint set (the PHP API, `http://appwrite` in the
 //! stack), [`Fallback::forward`] sends PHP the request as it arrived and answers with PHP's

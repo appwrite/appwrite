@@ -474,6 +474,61 @@ async fn php_serves_what_rust_declines() {
     remove_databases("fallback");
 }
 
+/// A path PHP serves that Rust has no route for, under a prefix Rust serves: with a fallback,
+/// PHP answers a `GET` or `HEAD` of it; a write, and any request without a fallback, gets the
+/// 404 it always did.
+#[utopia_async::test]
+async fn php_serves_a_read_rust_has_no_route_for() {
+    let pools = support::pools("unrouted").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let php = fake_php(sent.clone());
+    let platform = |fallback: Option<String>| {
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let pools = pools.clone();
+        async move {
+            let configure = |config: &mut appwrite_core::config::Config| config.fallback = fallback;
+            let hooks = std::sync::Arc::new(Elsewhere);
+            support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases)
+        }
+    };
+    let key = key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let unrouted = "/v1/tablesdb/tables/tables/people/rows/r1/logs";
+
+    // Test for SUCCESS
+    let live = platform(Some(php.clone())).await;
+    for method in ["GET", "HEAD"] {
+        let answer = support::send(&live, method, unrouted, &headers).await;
+        assert_eq!(answer.status, 200, "{method}: {}", answer.raw);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method}");
+        let request = sent.lock().unwrap().pop().unwrap();
+        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")), "{request}");
+    }
+    assert_eq!(support::get(&live, unrouted, &headers).await.raw, r#"{"php":true}"#);
+    sent.lock().unwrap().clear();
+
+    // Test for FAILURE
+    let before = platform(None).await;
+    let unchanged = support::get(&before, unrouted, &headers).await;
+    assert_eq!((unchanged.status, unchanged.kind()), (404, "general_route_not_found"), "{}", unchanged.raw);
+    assert!(!unchanged.headers.contains_key("x-appwrite-unported-reason"), "{:?}", unchanged.headers);
+
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;
+        assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()), "{method}");
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
+    }
+    let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
+    let answer = support::get(&unreachable, unrouted, &headers).await;
+    assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
+    assert!(sent.lock().unwrap().is_empty(), "PHP was sent a write or a request without a fallback");
+    remove_databases("unrouted");
+}
+
 /// An edition that keeps database `legacy` on a server of its own, which `adapter` reaches, and
 /// opens it there, as Cloud opens a dedicated database.
 struct Supplied {
