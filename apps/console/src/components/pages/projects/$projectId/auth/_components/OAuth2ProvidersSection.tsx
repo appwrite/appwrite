@@ -62,6 +62,7 @@ import {
   canUpdateProjectOAuth2Provider,
   getOAuth2FieldType,
   parseOAuth2List,
+  toggleOAuth2Choice,
   toOAuth2FieldValue,
   type OAuth2CatalogField,
   type OAuth2UpdateValues,
@@ -409,12 +410,16 @@ function OAuth2ParameterField({
     const selected = parseOAuth2List(formFields[param.$id] ?? '')
     const toggle = (value: string, checked: boolean) =>
       setFormFields((prev) => {
-        const current = parseOAuth2List(prev[param.$id] ?? '')
-        const next = checked
-          ? choices.filter((c) => c === value || current.includes(c))
-          : current.filter((c) => c !== value)
+        const next = toggleOAuth2Choice(
+          choices,
+          parseOAuth2List(prev[param.$id] ?? ''),
+          value,
+          checked,
+          field.max,
+        )
         return { ...prev, [param.$id]: next.join(', ') }
       })
+    const max = field.max ?? 0
     return (
       <div className="space-y-2">
         <Label className="text-[12px] font-medium">
@@ -435,7 +440,12 @@ function OAuth2ParameterField({
               <Checkbox
                 checked={selected.includes(value)}
                 onCheckedChange={(checked) => toggle(value, checked === true)}
-                disabled={fieldsDisabled}
+                disabled={
+                  fieldsDisabled ||
+                  (max > 1 &&
+                    selected.length >= max &&
+                    !selected.includes(value))
+                }
               />
               <code>{value}</code>
             </label>
