@@ -641,7 +641,9 @@ impl Response {
 
         self.size += self.headers_size() + body.len();
 
-        if self.stream.is_none() && !self.wire.ended && self.wire.body.is_empty()
+        if self.stream.is_none()
+            && !self.wire.ended
+            && self.wire.body.is_empty()
             && let Cow::Owned(body) = body
         {
             // What writing it in chunks and ending leaves on the wire, without the copy.

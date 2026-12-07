@@ -313,7 +313,8 @@ mod tests {
         ]);
         let plain = document(&[("$id", Value::from("d2")), ("$sequence", Value::from("8"))]);
         let unstored = document(&[("$id", Value::from("")), ("count", Value::Int(4))]);
-        let invalid = document(&[("$id", Value::from("d3")), ("bad", Value::Str(php_std::Str::from(&b"\xff\xfe"[..])))]);
+        let invalid =
+            document(&[("$id", Value::from("d3")), ("bad", Value::Str(php_std::Str::from(&b"\xff\xfe"[..])))]);
         let infinite = document(&[("$id", Value::from("d4")), ("n", Value::Float(f64::INFINITY))]);
         // 512 levels encode; one more does not. The list and its wrapper are two of them, the
         // document a third.
