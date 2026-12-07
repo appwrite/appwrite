@@ -1273,6 +1273,21 @@ async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_
     rig.done();
 }
 
+#[utopia_async::test]
+async fn a_key_s_audit_names_the_user_agent_it_forwards() {
+    let rig = Rig::new("audit-user-agent").await;
+    let agents = [("user-agent", "server-sdk"), ("x-forwarded-user-agent", "Mozilla/5.0")];
+
+    let before = rig.live_jobs.jobs().len();
+    let (status, body) = send(&rig.live, "PUT", "/v1/users/u1/labels", r#"{"labels":["vip"]}"#, &agents).await;
+    settle().await;
+    assert_eq!(status, 200, "{body}");
+    let jobs = rig.live_jobs.jobs().split_off(before);
+    let audit = &jobs.iter().find(|(queue, _)| queue == "v1-audits").unwrap().1;
+    assert_eq!(audit["userAgent"], "Mozilla/5.0");
+    rig.done();
+}
+
 /// One write route, the request the tests make to it, and the keys under which a dry run and
 /// the write each hold a value of their own (a generated id, a salted hash, a secret): those
 /// are compared by shape, as are the times each took as now.
