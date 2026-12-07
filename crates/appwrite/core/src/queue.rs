@@ -30,6 +30,12 @@ pub const DEFAULT_NAMESPACE: &str = "utopia-queue";
 /// the envelope around it. `Err` is the reason the job was not published.
 pub trait Broker: Send + Sync + 'static {
     fn publish<'a>(&'a self, queue: &'a str, payload: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>>;
+
+    /// [`Broker::publish`] of a payload the broker may keep: a broker that holds jobs (Cloud's
+    /// usage batch) takes it without copying it. The default publishes it by reference.
+    fn publish_owned<'a>(&'a self, queue: &'a str, payload: serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async move { self.publish(queue, &payload).await })
+    }
 }
 
 /// Publishes jobs through a [`Broker`], or refuses them.
@@ -83,7 +89,7 @@ impl Publisher {
             return Err("Cannot create queue with empty name.".to_owned());
         }
         let broker = self.broker.as_ref().map_err(Clone::clone)?;
-        broker.publish(queue, &payload).await
+        broker.publish_owned(queue, payload).await
     }
 
     /// Refuses the job of a shadow process outside a dry run.
@@ -225,6 +231,31 @@ mod tests {
         let live = Publisher::with_broker(broker.clone());
         run.scope(live.publish("v1-audits", &serde_json::json!({}))).await.unwrap();
         assert_eq!(broker.0.lock().unwrap().len(), 1);
+    }
+
+    /// A broker that keeps jobs: it takes each payload as the publisher built it.
+    #[derive(Default)]
+    struct Keeping(std::sync::Mutex<Vec<serde_json::Value>>);
+
+    impl Broker for Keeping {
+        fn publish<'a>(&'a self, _: &'a str, _: &'a serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+            unreachable!("a broker that keeps jobs is handed them owned")
+        }
+
+        fn publish_owned<'a>(&'a self, _: &'a str, payload: serde_json::Value) -> BoxFuture<'a, Result<(), String>> {
+            self.0.lock().unwrap().push(payload);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_broker_that_keeps_jobs_is_handed_the_payload() {
+        let broker = Arc::new(Keeping::default());
+        let publisher = Publisher::with_broker(broker.clone());
+        let payload = serde_json::json!({ "project": { "$id": "p1" }, "metrics": [{ "key": "network.requests" }] });
+        publisher.publish_value("v1-stats-usage", payload.clone()).await.unwrap();
+        publisher.publish("v1-stats-usage", &payload).await.unwrap();
+        assert_eq!(*broker.0.lock().unwrap(), vec![payload.clone(), payload]);
     }
 
     #[utopia_async::test]
