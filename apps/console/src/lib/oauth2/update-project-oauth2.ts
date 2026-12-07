@@ -190,6 +190,30 @@ export function toOAuth2FieldValue(
 }
 
 /**
+ * The value the form submits for one field. Clearing a stored list sends []
+ * to restore the provider default; Google has no default to restore and
+ * rejects an empty list, so it keeps the stored value.
+ */
+export function toOAuth2SubmitValue(
+  providerId: string,
+  field: OAuth2CatalogField,
+  raw: string,
+  stored: string,
+): string | number | boolean | string[] | undefined {
+  const type = getOAuth2FieldType(field)
+  const value = toOAuth2FieldValue(type, raw)
+  if (
+    value === undefined &&
+    type === 'array' &&
+    stored !== '' &&
+    providerId !== 'google'
+  ) {
+    return []
+  }
+  return value
+}
+
+/**
  * Drop empty strings so omitted credentials are left unchanged on the server.
  * Switches always travel, and so do lists: an empty list is how a stored list
  * gets cleared.
