@@ -393,7 +393,7 @@ final class StoreTest extends TestCase
         ));
         $this->assertStringContainsString('ReplacingMergeTree(version)', $requests);
         $this->assertStringContainsString('ORDER BY (projectId, resourceType, resourceInternalId, id)', $requests);
-        $this->assertStringContainsString('MODIFY TTL expiresAt DELETE', $requests);
+        $this->assertStringContainsString('MODIFY TTL if(expiresAt', $requests);
     }
 
     public function testHealthChecksExecutionSchema(): void

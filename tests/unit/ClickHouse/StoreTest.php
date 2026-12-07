@@ -27,7 +27,35 @@ final class StoreTest extends TestCase
         $this->assertStringNotContainsString('PARTITION BY', $create);
         $alter = (string) $client->requests[2]->getBody();
         $this->assertStringContainsString("ADD COLUMN IF NOT EXISTS method LowCardinality(String) AFTER readRoles,\nADD COLUMN IF NOT EXISTS tags Array(String) AFTER method,\nADD COLUMN IF NOT EXISTS cached UInt8 AFTER tags,\nADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)", $alter);
-        $this->assertStringContainsString('MODIFY TTL expiresAt DELETE', (string) $client->requests[3]->getBody());
+        $this->assertStringContainsString("MODIFY TTL if(expiresAt = toDateTime64('2299-12-31 23:59:59', 6), parseDateTime64BestEffort(createdAt) + toIntervalSecond(1209600 * (1 + deleted)), expiresAt) DELETE", (string) $client->requests[3]->getBody());
+    }
+
+    public function testZeroRetentionRemovesTheTtlATableStillHas(): void
+    {
+        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 1]])]);
+
+        $this->store($client, retention: 0)->setup();
+
+        $this->assertStringContainsString("DEFAULT toDateTime64('2299-12-31 23:59:59', 6) AFTER document", (string) $client->requests[2]->getBody());
+        $this->assertStringContainsString("engine_full LIKE '% TTL %'", (string) $client->requests[3]->getBody());
+        $this->assertStringContainsString('ALTER TABLE `appwrite`.`requests` REMOVE TTL', (string) $client->requests[4]->getBody());
+
+        $client = new CapturingClient([new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 0]])]);
+        $this->store($client, retention: 0)->setup();
+        $this->assertCount(4, $client->requests);
+    }
+
+    public function testZeroRetentionWritesRowsThatNeverExpire(): void
+    {
+        $client = new CapturingClient([new Response(200), $this->jsonResponse([['id' => 'request']])]);
+        $store = $this->store($client, retention: 0);
+
+        $store->upsertMany('project', [$this->request()]);
+        $store->deleteProject('project');
+
+        $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('2299-12-31 23:59:59', $row['expiresAt']);
+        $this->assertStringContainsString("SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, toDateTime64('2299-12-31 23:59:59', 6), 1,", (string) $client->requests[2]->getBody());
     }
 
     public function testWritesBypassTheAsyncInsertBufferByDefault(): void
@@ -160,11 +188,12 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('WHERE source.projectId = {projectId:String} AND source.id > {after:String}', $insert);
     }
 
-    private function store(CapturingClient $client): RequestStore
+    private function store(CapturingClient $client, int $retention = 1_209_600): RequestStore
     {
         return new RequestStore(
             dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
             client: $client,
+            retention: $retention,
         );
     }
 

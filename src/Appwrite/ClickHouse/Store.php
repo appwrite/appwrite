@@ -42,6 +42,9 @@ abstract class Store
     /** Documents one tombstone insert resolves and writes. */
     private const int DELETE_BATCH = 1_000;
 
+    /** The expiry of a row written without a retention, the latest DateTime64 holds. */
+    private const string NEVER = '2299-12-31 23:59:59';
+
     private const array HEAD = [
         'projectId' => 'String',
         'id' => 'String',
@@ -89,7 +92,7 @@ abstract class Store
 
     /**
      * @param int $retention Seconds a snapshot is kept from its creation, and
-     *                       a tombstone from its deletion.
+     *                       a tombstone from its deletion. 0 keeps them forever.
      */
     public function __construct(
         private readonly string $dsn,
@@ -188,19 +191,24 @@ abstract class Store
         // A table created before a column joined the schema gets it, and
         // expiresAt a default for the rows it already holds.
         $retention = \max(0, $this->retention);
+        $never = self::NEVER;
+        $default = $retention > 0 ? "parseDateTime64BestEffort(createdAt) + INTERVAL {$retention} SECOND" : "toDateTime64('{$never}', 6)";
         $additions = [];
         $previous = \array_key_last(self::HEAD);
         foreach ($this->schema() as $column => $type) {
             $additions[] = "ADD COLUMN IF NOT EXISTS {$column} {$type} AFTER {$previous}";
             $previous = $column;
         }
-        $additions[] = "ADD COLUMN IF NOT EXISTS expiresAt DateTime64(6) DEFAULT parseDateTime64BestEffort(createdAt) + INTERVAL {$retention} SECOND AFTER document";
+        $additions[] = "ADD COLUMN IF NOT EXISTS expiresAt DateTime64(6) DEFAULT {$default} AFTER document";
         $this->query("ALTER TABLE {$table}\n" . \implode(",\n", $additions));
         if ($retention > 0) {
+            // Rows written without a retention expire as if written with this one, tombstones a retention later so they outlive what they hide.
             $this->query(<<<SQL
                 ALTER TABLE {$table}
-                MODIFY TTL expiresAt DELETE
+                MODIFY TTL if(expiresAt = toDateTime64('{$never}', 6), parseDateTime64BestEffort(createdAt) + toIntervalSecond({$retention} * (1 + deleted)), expiresAt) DELETE
                 SQL);
+        } elseif ($this->hasTtl()) {
+            $this->query("ALTER TABLE {$table} REMOVE TTL");
         }
 
         $this->ready = true;
@@ -429,7 +437,7 @@ abstract class Store
             fn (string $column) => !\in_array($column, ['expiresAt', 'deleted', 'version'], true)
         ));
         $deleteVersionBase = $this->versionBase(self::VERSION_DELETE_RANK);
-        $retention = \max(0, $this->retention);
+        $expiresAt = $this->retention > 0 ? "now64(6) + INTERVAL {$this->retention} SECOND" : "toDateTime64('" . self::NEVER . "', 6)";
         $batch = self::DELETE_BATCH;
 
         $boundaries = $this->rows($this->query(
@@ -446,7 +454,7 @@ abstract class Store
             $latest = $this->latestSql("{$range} AND source.id IN (" . $this->liveSql($range) . ')');
             $this->query(<<<SQL
                 INSERT INTO {$this->table()} ({$columns}, expiresAt, deleted, version)
-                SELECT {$columns}, now64(6) + INTERVAL {$retention} SECOND, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
+                SELECT {$columns}, {$expiresAt}, 1, toUInt64({$deleteVersionBase}) + toUInt64(toUnixTimestamp64Micro(now64(6)))
                 FROM ({$latest})
                 WHERE deleted = 0
                 SQL, $params);
@@ -935,12 +943,16 @@ abstract class Store
 
     private function expiresAt(string $createdAt, bool $deleted, int $retention): string
     {
+        if ($retention <= 0) {
+            return self::NEVER;
+        }
+
         try {
             $date = new \DateTime($deleted ? 'now' : $createdAt);
         } catch (\Throwable) {
             $date = new \DateTime();
         }
-        $date->modify('+' . \max(0, $retention) . ' seconds');
+        $date->modify('+' . $retention . ' seconds');
 
         return DateTime::format($date);
     }
@@ -1014,6 +1026,19 @@ abstract class Store
         $this->secure = \strtolower((string) $dsn->getParam('secure', '')) === 'true';
 
         $this->identifier($this->database);
+    }
+
+    private function hasTtl(): bool
+    {
+        $rows = $this->rows($this->query(
+            "SELECT count() AS tables FROM system.tables WHERE database = {database:String} AND name = {table:String} AND engine_full LIKE '% TTL %' FORMAT JSON",
+            [
+                'database' => $this->database(),
+                'table' => $this->name(),
+            ]
+        ));
+
+        return (int) ($rows[0]['tables'] ?? 0) === 1;
     }
 
     private function database(): string
