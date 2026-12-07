@@ -11815,9 +11815,9 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(401, $response['headers']['status-code']);
 
-        // userId is tokenId's old name, so an account's ID redeems under either
-        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'tokenId' => $userId,
+        // Older SDKs send userId, which the request filter renames to tokenId; an account's ID still redeems
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', \array_merge($headers, ['x-appwrite-response-format' => '2.7.2']), [
+            'userId' => $userId,
             'secret' => $codes[0],
             'password' => 'newer-password-otp',
         ]);
