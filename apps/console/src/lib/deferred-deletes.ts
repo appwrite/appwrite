@@ -1,15 +1,15 @@
 /**
- * Deletes that wait a few seconds so they can be undone.
+ * Deletes that wait while an undo is offered; whatever offers it (the undo
+ * toast) commits or undoes them.
  *
  * While one waits, leaving the page asks first. A page that closes anyway
  * sends it with `keepalive`, so the browser finishes the request after the
  * page is gone and nothing the user deleted comes back.
  */
 
-export const UNDO_WINDOW_MS = 6_000
+export const UNDO_WINDOW_MS = 10_000
 
 type DeferredDelete = {
-  timer: ReturnType<typeof setTimeout>
   run: () => void
   sendOnUnload: () => void
 }
@@ -22,9 +22,7 @@ export function deferDelete(
   run: () => void,
   sendOnUnload: () => void,
 ): void {
-  undoDelete(key)
-  const timer = setTimeout(() => commitDelete(key), UNDO_WINDOW_MS)
-  pending.set(key, { timer, run, sendOnUnload })
+  pending.set(key, { run, sendOnUnload })
   syncListeners()
 }
 
@@ -32,7 +30,6 @@ export function deferDelete(
 export function undoDelete(key: string): boolean {
   const deferred = pending.get(key)
   if (!deferred) return false
-  clearTimeout(deferred.timer)
   pending.delete(key)
   syncListeners()
   return true
@@ -41,7 +38,6 @@ export function undoDelete(key: string): boolean {
 export function commitDelete(key: string): void {
   const deferred = pending.get(key)
   if (!deferred) return
-  clearTimeout(deferred.timer)
   pending.delete(key)
   syncListeners()
   deferred.run()
@@ -54,7 +50,6 @@ function onBeforeUnload(event: BeforeUnloadEvent) {
 
 function onPageHide() {
   for (const deferred of pending.values()) {
-    clearTimeout(deferred.timer)
     deferred.sendOnUnload()
   }
   pending.clear()
