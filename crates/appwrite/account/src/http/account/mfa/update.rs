@@ -65,7 +65,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
 
     context.mqtt_revoke(&user.id).await;
-    Ok(account::updated(context, &user))
+    account::updated(context, &user).await
 }
 
 /// PHP's truth of a stored address: set, and neither empty nor `"0"`.
