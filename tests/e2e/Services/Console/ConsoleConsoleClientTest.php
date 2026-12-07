@@ -106,6 +106,7 @@ final class ConsoleConsoleClientTest extends Scope
                 $this->assertIsString($parameter['hint']);
                 $this->assertContains($parameter['type'], ['string', 'integer', 'boolean', 'array']);
                 $this->assertIsArray($parameter['values']);
+                $this->assertIsInt($parameter['max']);
             }
         }
 
@@ -115,6 +116,8 @@ final class ConsoleConsoleClientTest extends Scope
         }
         $this->assertEquals('array', $parameters['microsoft']['prompt']['type']);
         $this->assertEquals(['none', 'login', 'consent', 'select_account'], $parameters['microsoft']['prompt']['values']);
+        $this->assertEquals(1, $parameters['microsoft']['prompt']['max']);
+        $this->assertEquals(3, $parameters['google']['prompt']['max']);
         $this->assertEquals('integer', $parameters['oidc']['maxAge']['type']);
         $this->assertEquals('array', $parameters['google']['nativeClientIds']['type']);
         $this->assertEquals([], $parameters['google']['nativeClientIds']['values']);
