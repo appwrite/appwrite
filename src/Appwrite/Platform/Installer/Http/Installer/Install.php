@@ -125,7 +125,7 @@ class Install extends Action
             $opensslKey = '';
         }
 
-        // Upgrades keep the installed passwords: the services apply them only when their volumes are created.
+        // Upgrades keep the installed passwords: the databases apply them only when their volumes are created, and the DSNs carry ClickHouse's.
         if ($config->isUpgrade()) {
             $databasePassword = '';
             $clickhousePassword = '';
