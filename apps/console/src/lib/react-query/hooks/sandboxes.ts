@@ -217,8 +217,11 @@ export function useDeleteSandbox(projectId: string | null | undefined) {
       queryClient.removeQueries({
         queryKey: ['sandbox', 'project', projectId, sandboxId],
       })
+      // The list is unmounted while a detail page deletes, and it opts out of refetch on mount:
+      // refetch inactive pages too, or returning to the list shows the deleted sandbox.
       await queryClient.refetchQueries({
         queryKey: ['sandboxes', 'project', projectId],
+        type: 'all',
       })
     },
   })

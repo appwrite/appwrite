@@ -80,6 +80,17 @@ export function View() {
       setDisplayedPage(requestedPage)
     }
   }, [isFetching, requestedPage, displayedPage])
+  // Deleting the last sandbox on a later page empties it: step back to the last page that has rows.
+  useEffect(() => {
+    if (
+      sandboxes.length === 0 &&
+      total > 0 &&
+      displayedPage > 1 &&
+      requestedPage === displayedPage
+    ) {
+      setRequestedPage(Math.max(1, Math.ceil(total / pageSize)))
+    }
+  }, [sandboxes.length, total, displayedPage, requestedPage, pageSize])
 
   const [createOpen, setCreateOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<Sandbox | null>(null)
