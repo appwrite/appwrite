@@ -4,7 +4,7 @@
 //! | Engine | Driver | Statements |
 //! |---|---|---|
 //! | PostgreSQL (feature `postgres`) | `tokio-postgres` | extended protocol, parameters sent as text for the server to type |
-//! | MariaDB, MySQL (feature `mariadb`) | `mysql_async` | server-side prepared statements (binary protocol); text protocol without parameters |
+//! | MariaDB, MySQL (feature `mariadb`) | `mysql_async` | text protocol, values written in as literals (as `pdo_mysql`'s emulated prepares) |
 //! | SQLite (feature `sqlite`) | `rusqlite` | prepared and bound natively |
 //!
 //! [`Connection::query`] runs one statement and returns its [`Rows`] with
@@ -25,6 +25,10 @@
 //! loses the connection outside a transaction reconnects (replaying the
 //! [`Connection::configure`]d session) and runs again; inside one it
 //! reconnects and refuses every statement until the caller rolls back.
+//!
+//! A MariaDB/MySQL connection that read a large row is renewed: a new
+//! connection opens in the background, replaying the session, and the next
+//! statement outside a transaction runs on it while the old one closes.
 //!
 //! # Examples
 //!
@@ -49,7 +53,9 @@ mod postgres;
 mod sqlite;
 mod sqlstate;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use futures_util::FutureExt;
 
 use crate::error::{Error, Kind, Result};
 use crate::value::Value;
@@ -105,6 +111,19 @@ pub struct Config {
     /// keys of the documents it reads) when the server is reached at another
     /// address than its name (`host`): a container alias, a proxy.
     pub hostname: Option<String>,
+    /// SQLite: whether fetched integers and reals read as strings
+    /// (`PDO::ATTR_STRINGIFY_FETCHES`, which the adapters' connections set).
+    /// Without it a value keeps its storage class, as a plain `PDO` reads it.
+    /// `true` by default.
+    pub stringify: bool,
+    /// SQLite: whether the adapter can register its `REGEXP` function on the
+    /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
+    /// `PDO` have and a plain `PDO` does not). `true` by default.
+    pub functions: bool,
+    /// MariaDB/MySQL: whether the connection is encrypted with TLS, the server's certificate
+    /// verified against the WebPKI roots for `host` (feature `mariadb-tls`; without it such a
+    /// connection is refused). `false` by default.
+    pub tls: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -117,6 +136,9 @@ impl std::fmt::Debug for Config {
             .field("database", &self.database)
             .field("timeout", &self.timeout)
             .field("hostname", &self.hostname)
+            .field("stringify", &self.stringify)
+            .field("functions", &self.functions)
+            .field("tls", &self.tls)
             .finish_non_exhaustive()
     }
 }
@@ -132,6 +154,9 @@ impl Config {
             database: None,
             timeout: Duration::from_secs(3),
             hostname: None,
+            stringify: true,
+            functions: true,
+            tls: false,
         }
     }
 
@@ -187,6 +212,13 @@ impl Config {
     /// else the host (`''` for SQLite).
     pub fn reported_host(&self) -> &str {
         self.hostname.as_deref().unwrap_or(&self.host)
+    }
+
+    /// Whether a MariaDB/MySQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
+    #[must_use]
+    pub fn tls(mut self, tls: bool) -> Self {
+        self.tls = tls;
+        self
     }
 
     /// The connect (and SQLite busy) timeout.
@@ -310,6 +342,9 @@ pub struct Rows {
     /// MariaDB/MySQL: the id an `AUTO_INCREMENT` insert generated (0 for
     /// none).
     pub last_insert_id: u64,
+    /// The values keep their types instead of reading as strings (SQLite
+    /// without [`Config::stringify`](Config#structfield.stringify)).
+    pub native: bool,
 }
 
 /// The message a statement is refused with after a lost transaction.
@@ -389,16 +424,52 @@ impl Link {
         }
     }
 
-    async fn query(&mut self, driver: Driver, sql: &str, values: Vec<Value>) -> Result<Rows> {
+    /// Whether the connection read a row large enough to renew it
+    /// (MariaDB/MySQL).
+    fn read_large_row(&self) -> bool {
+        match self {
+            #[cfg(feature = "mariadb")]
+            Link::Mysql(c) => c.read_large_row(),
+            _ => false,
+        }
+    }
+
+    /// Whether a backslash is plain text in a quoted literal
+    /// (`standard_conforming_strings` on PostgreSQL, `NO_BACKSLASH_ESCAPES`
+    /// on MariaDB/MySQL; always on SQLite).
+    fn standard_strings(&self) -> bool {
+        match self {
+            #[cfg(feature = "postgres")]
+            Link::Postgres(c) => c.standard_strings(),
+            #[cfg(feature = "mariadb")]
+            Link::Mysql(c) => c.no_backslash_escapes(),
+            _ => true,
+        }
+    }
+
+    /// Runs a statement as [`placeholders::bind`] wrote it: UTF-8 but on
+    /// MariaDB/MySQL, whose literals carry a value's bytes as they are.
+    async fn query(&mut self, driver: Driver, sql: &[u8], values: Vec<Value>) -> Result<Rows> {
         let _ = (sql, &values);
         match self {
             #[cfg(feature = "postgres")]
-            Link::Postgres(c) => c.query(sql, values).await,
+            Link::Postgres(c) => c.query(utf8(sql)?).await,
             #[cfg(feature = "mariadb")]
-            Link::Mysql(c) => c.query(sql, values).await,
+            Link::Mysql(c) => c.query(sql).await,
             #[cfg(feature = "sqlite")]
-            Link::Sqlite(c) => c.query(sql, values),
+            Link::Sqlite(c) => c.query(utf8(sql)?, values),
             Link::Closed => Err(closed(driver)),
+        }
+    }
+
+    /// SQLite: compiles a statement without running it, failing as running
+    /// it would. The other engines' statements are only sent when they run.
+    fn compile(&self, sql: &str) -> Result<()> {
+        let _ = sql;
+        match self {
+            #[cfg(feature = "sqlite")]
+            Link::Sqlite(c) => c.compile(sql),
+            _ => Ok(()),
         }
     }
 
@@ -428,6 +499,13 @@ impl Link {
     }
 }
 
+/// A statement [`placeholders::bind`] wrote for PostgreSQL or SQLite, which
+/// is UTF-8: its SQL is, and so are the literals it writes in.
+#[cfg_attr(not(any(feature = "postgres", feature = "sqlite")), allow(dead_code))]
+fn utf8(sql: &[u8]) -> Result<&str> {
+    std::str::from_utf8(sql).map_err(|_| invalid_parameter("statement is not UTF-8"))
+}
+
 /// A transaction control statement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Control {
@@ -448,6 +526,20 @@ pub struct Connection {
     /// SQLite: whether `REGEXP` is registered (and is again on reconnect).
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     regexp: bool,
+    /// A connection opening to take over from this one after it read a
+    /// large row ([`Connection::renew`]).
+    renewal: Option<Renewal>,
+    /// The earliest the connection is renewed again.
+    renewable_at: Instant,
+}
+
+/// How often a connection is renewed at most.
+const RENEWAL_INTERVAL: Duration = Duration::from_secs(60);
+
+/// A connection opening in the background, with the session it replays.
+struct Renewal {
+    session: Vec<(String, String)>,
+    link: utopia_async::JoinHandle<Result<Link>>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -466,7 +558,15 @@ impl Connection {
     /// cannot open the file.
     pub async fn connect(config: Config) -> Result<Connection> {
         let link = Link::open(&config).await?;
-        Ok(Connection { config, link, session: Vec::new(), lost: None, regexp: false })
+        Ok(Connection {
+            config,
+            link,
+            session: Vec::new(),
+            lost: None,
+            regexp: false,
+            renewal: None,
+            renewable_at: Instant::now(),
+        })
     }
 
     /// The driver.
@@ -487,16 +587,26 @@ impl Connection {
 
     /// Runs one statement with its bound values and returns its rows.
     ///
-    /// The statement is prepared by the engine with the values bound
-    /// natively; MariaDB/MySQL run a statement without values over the text
-    /// protocol (so it may hold several queries; the first one's rows are
-    /// returned and a later one's failure fails the call).
+    /// SQLite prepares the statement with the values bound natively;
+    /// PostgreSQL and MariaDB/MySQL get them written in as literals, as
+    /// `pdo_pgsql` and `pdo_mysql` do (on PostgreSQL a value that is not
+    /// UTF-8 leaves the statement unrun and returns no rows, as `pdo_pgsql`
+    /// does). MariaDB/MySQL run it over the text protocol, so it may hold
+    /// several queries: the first one's rows are returned and a later one's
+    /// failure fails the call.
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
+        self.renew();
+        let rows = self.run(sql, params).await;
+        self.plan_renewal();
+        rows
+    }
+
+    async fn run(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
-        let (text, values) = placeholders::bind(sql, self.config.driver.dialect(), params)?;
         let driver = self.config.driver;
-        let result = self.link.query(driver, &text, values.clone()).await;
-        match result {
+        let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+        let Some((text, values)) = bound else { return Ok(Rows::default()) };
+        match self.link.query(driver, &text, values).await {
             Err(e) if crate::connection::is_lost(&e) => {
                 let in_transaction = self.link.in_transaction();
                 self.recover(&e).await?;
@@ -504,15 +614,32 @@ impl Connection {
                     self.lost = Some(e.clone());
                     return Err(e);
                 }
+                let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
+                let Some((text, values)) = bound else { return Ok(Rows::default()) };
                 self.link.query(driver, &text, values).await
             }
             other => other,
         }
     }
 
+    /// SQLite: compiles `sql` without running it, failing as running it
+    /// would (`pdo_sqlite` prepares natively, so a statement that does not
+    /// compile fails before its values are bound). Nothing on the other
+    /// engines, whose emulated prepares send nothing until they run.
+    pub fn compile(&self, sql: &str) -> Result<()> {
+        self.link.compile(sql)
+    }
+
     /// Runs statements without parameters (several separated by `;`) and
     /// returns the rows the last one changed.
     pub async fn batch(&mut self, sql: &str) -> Result<u64> {
+        self.renew();
+        let changed = self.run_batch(sql).await;
+        self.plan_renewal();
+        changed
+    }
+
+    async fn run_batch(&mut self, sql: &str) -> Result<u64> {
         self.guard(sql)?;
         let driver = self.config.driver;
         match self.link.batch(driver, sql).await {
@@ -551,6 +678,7 @@ impl Connection {
         if op == Control::Rollback && self.lost.take().is_some() {
             return Ok(());
         }
+        self.renew();
         let (sql, active) = match op {
             Control::Begin => ("BEGIN", true),
             Control::Commit => ("COMMIT", false),
@@ -637,6 +765,45 @@ impl Connection {
         Ok(())
     }
 
+    /// After a statement, once the connection read a large row: opens a
+    /// connection in the background, which replays the session, for
+    /// [`Connection::renew`] to switch to. At most once per
+    /// [`RENEWAL_INTERVAL`].
+    fn plan_renewal(&mut self) {
+        if self.renewal.is_some() || !self.link.read_large_row() || Instant::now() < self.renewable_at {
+            return;
+        }
+        let (config, session) = (self.config.clone(), self.session.clone());
+        let replayed = session.clone();
+        let link = utopia_async::spawn(async move {
+            let mut link = Link::open(&config).await?;
+            for (_, statement) in &replayed {
+                if let Err(e) = link.batch(config.driver, statement).await {
+                    link.close().await;
+                    return Err(e);
+                }
+            }
+            Ok(link)
+        });
+        self.renewal = Some(Renewal { session, link });
+        self.renewable_at = Instant::now() + RENEWAL_INTERVAL;
+    }
+
+    /// Before a statement: switches to the connection
+    /// [`Connection::plan_renewal`] opened once it is open, outside a
+    /// transaction and with the session unchanged, and closes the old one
+    /// in the background. A renewal that failed is dropped.
+    fn renew(&mut self) {
+        let ready = self.renewal.as_ref().is_some_and(|renewal| renewal.link.is_finished());
+        if !ready || self.in_transaction() {
+            return;
+        }
+        let Some(renewal) = self.renewal.take() else { return };
+        let Some(Ok(Ok(link))) = renewal.link.now_or_never() else { return };
+        let old = if renewal.session == self.session { std::mem::replace(&mut self.link, link) } else { link };
+        utopia_async::spawn(old.close());
+    }
+
     /// Reconnects after `e` lost the connection, logging it.
     async fn recover(&mut self, e: &Error) -> Result<()> {
         tracing::warn!("[Database] {}", e.message());
@@ -654,11 +821,12 @@ impl Connection {
     /// and the `u` modifier; a `null` operand, a pattern longer than 512
     /// bytes or one that fails never matches; one that does not compile
     /// fails the statement as an invalid query), again on every reconnect.
-    /// Returns whether it was registered (`false` on other engines).
+    /// Returns whether it was registered (`false` on other engines, and
+    /// without [`Config::functions`](Config#structfield.functions)).
     pub fn register_regexp(&mut self) -> bool {
         match &self.link {
             #[cfg(feature = "sqlite")]
-            Link::Sqlite(c) => {
+            Link::Sqlite(c) if self.config.functions => {
                 self.regexp = c.register_regexp();
                 self.regexp
             }

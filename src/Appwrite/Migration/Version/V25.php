@@ -216,6 +216,15 @@ class V25 extends Migration
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
 
+                case 'tokens':
+                    try {
+                        $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create index \"_key_expire\" from {$id}: {$th->getMessage()}");
+                    }
+                    $this->dbForProject->purgeCachedCollection($id);
+                    break;
+
                 case 'challenges':
                     try {
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_expire');
@@ -255,6 +264,11 @@ class V25 extends Migration
                         $this->createIndexFromCollection($this->dbForProject, $id, '_key_accessedAt');
                     } catch (Throwable $th) {
                         Console::warning("Failed to create index \"_key_accessedAt\" from {$id}: {$th->getMessage()}");
+                    }
+                    try {
+                        $this->createAttributeFromCollection($this->dbForProject, $id, 'algorithm');
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to create attribute \"algorithm\" in collection {$id}: {$th->getMessage()}");
                     }
                     $this->dbForProject->purgeCachedCollection($id);
                     break;
@@ -499,7 +513,7 @@ class V25 extends Migration
                         Console::warning('Failed to create attributes "' . \implode(', ', $attributes) . "\" in collection {$id}: {$th->getMessage()}");
                     }
 
-                    // Added in 2.8.0 for account switching: the device a session belongs to.
+                    // Added in 3.0.0 for account switching: the device a session belongs to.
                     $deviceAttributes = ['deviceInternalId', 'deviceId'];
                     try {
                         $this->createAttributesFromCollection($this->dbForProject, $id, $deviceAttributes);
@@ -517,7 +531,7 @@ class V25 extends Migration
                     break;
 
                 case 'devices':
-                    // Added in 2.8.0 for account switching.
+                    // Added in 3.0.0 for account switching.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();

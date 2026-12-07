@@ -111,7 +111,7 @@ where
                 let options = options.clone();
                 let in_flight = in_flight.clone();
                 let buffered = buffered.clone();
-                async move { Ok::<_, Infallible>(dispatch(app, req, remote, &options, &in_flight, &buffered).await) }
+                async move { Ok::<_, Infallible>(detached(app, req, remote, options, in_flight, buffered).await) }
             });
             let conn = http1::Builder::new()
                 .keep_alive(keep_alive)
@@ -141,6 +141,48 @@ where
         utopia_async::sleep(Duration::from_millis(20)).await;
     }
     Ok(())
+}
+
+/// [`dispatch`] as its own task: a client that leaves drops only the wait, so the request runs to
+/// its end, as a Swoole worker finishes a request whose client left. The task holds the
+/// request's place in `in_flight`, so it still counts towards `max_concurrency` and the graceful
+/// shutdown still waits for it. A handler that panics is answered with a 500 ([`failed`]).
+async fn detached<A>(
+    app: A,
+    req: hyper::Request<Incoming>,
+    remote: SocketAddr,
+    options: Arc<ServerOptions>,
+    in_flight: Arc<AtomicUsize>,
+    buffered: Arc<AtomicUsize>,
+) -> http::Response<Body>
+where
+    A: Service<Request, Error = Infallible> + Send + 'static,
+    A::Response: Into<http::Response<Body>>,
+    A::Future: Send + 'static,
+{
+    let task = utopia_async::spawn(async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await });
+    match task.await {
+        Ok(response) => response,
+        Err(e) if e.is_panic() => {
+            let panic = e.into_panic();
+            let message =
+                panic.downcast_ref::<&str>().copied().or_else(|| panic.downcast_ref::<String>().map(String::as_str));
+            tracing::error!(message = message.unwrap_or("unknown"), "request handler panicked");
+            failed()
+        }
+        Err(_) => closed(),
+    }
+}
+
+/// The 500 of a request whose handler panicked: the connection closes, as the handler's state
+/// is not to be trusted.
+fn failed() -> http::Response<Body> {
+    let mut r = Response::new();
+    r.set_status(http::StatusCode::INTERNAL_SERVER_ERROR);
+    r.add_header("connection", "close");
+    r.force_status();
+    r.flush();
+    r.into_http()
 }
 
 async fn dispatch<A>(

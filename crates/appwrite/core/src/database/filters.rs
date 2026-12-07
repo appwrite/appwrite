@@ -11,9 +11,11 @@
 //! `min` and `max`; decode sets them from `formatOptions`); a [`Filter`]
 //! receives the document by shared reference, so here they pass the value
 //! through. Only the `attributes` collection of user databases uses them,
-//! which no Rust service reads.
+//! which Rust reads through `subQueryAttributes` alone: that filter sets
+//! what their decodes would have ([`decode_format_options`]), so a
+//! collection Rust caches is the one PHP would.
 
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use php_std::json::{self, Flags};
@@ -60,33 +62,33 @@ pub fn names(filters: &[&str]) -> Vec<String> {
     filters.iter().map(|f| (*f).to_owned()).collect()
 }
 
-/// Where PHP's closures live in CE's PHP image.
+/// Where PHP's closures live in CE's PHP image: the default of
+/// [`crate::config::Config::filters_path`].
 pub const FILTERS_PHP: &str = "/usr/src/code/app/init/database/filters.php";
 
-/// `_APP_RUST_FILTERS_PATH`, else [`FILTERS_PHP`]: the path PHP's
-/// `ReflectionFunction::getFileName()` gives this file's closures, read once.
-/// An image that installs server-ce elsewhere sets it: Cloud's PHP loads it
-/// from `/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php`.
-pub fn filters_php() -> &'static str {
-    static PATH: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| utopia_system::env_or("_APP_RUST_FILTERS_PATH", FILTERS_PHP).into_owned());
-    &PATH
-}
-
-/// `"<encode>:<decode>"` of two closures of `filters.php`.
-fn signature(encode: u32, decode: u32) -> String {
-    let path = filters_php();
+/// `"<encode>:<decode>"` of two closures of the `filters.php` at `path`.
+fn signature(path: &str, encode: u32, decode: u32) -> String {
     format!("{path}:{encode}:{path}:{decode}")
 }
 
-/// Registers every filter of `app/init/database/filters.php` (once).
-pub fn register() {
-    static REGISTERED: Once = Once::new();
-    REGISTERED.call_once(|| {
-        for (name, filter) in all() {
-            Database::add_filter(name, filter);
-        }
-    });
+/// The path the registered filters' signatures carry.
+static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Registers every filter of `app/init/database/filters.php`, with the
+/// signatures PHP gives them when it loads that file from `path` (what
+/// `ReflectionFunction::getFileName()` returns: [`FILTERS_PHP`] in CE's
+/// image). The registry is the process's (PHP's static `$filters`): a call
+/// with the path already registered does nothing, one with another path
+/// replaces the filters in place.
+pub fn register(path: &str) {
+    let mut registered = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    if registered.as_deref() == Some(path) {
+        return;
+    }
+    for (name, filter) in all(path) {
+        Database::add_filter(name, filter);
+    }
+    *registered = Some(path.to_owned());
 }
 
 /// The value sub-query filter `name` gives `document` when it is read (its
@@ -94,25 +96,26 @@ pub fn register() {
 /// For a document read with the filter skipped, to run it once where a
 /// write would run it on both its locked read and its result.
 pub async fn sub_query(database: &Database, name: &str, document: &Document) -> Result<Value> {
-    static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> = std::sync::LazyLock::new(all);
+    static FILTERS: std::sync::LazyLock<Vec<(&'static str, Arc<dyn Filter>)>> =
+        std::sync::LazyLock::new(|| all(FILTERS_PHP));
     match FILTERS.iter().find(|(n, _)| *n == name) {
         Some((_, filter)) => filter.decode(Value::Null, document, database, "").await,
         None => Err(utopia_database::Error::not_found(format!("Filter: {name} not found"))),
     }
 }
 
-/// The filters, in PHP's registration order.
-fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
+/// The filters, in PHP's registration order, with their signatures under `path`.
+fn all(path: &str) -> Vec<(&'static str, Arc<dyn Filter>)> {
     let sub = |name: &'static str, kind: SubQuery, encode: u32, decode: u32| -> (&'static str, Arc<dyn Filter>) {
-        (name, Arc::new(Sub { kind, signature: signature(encode, decode) }))
+        (name, Arc::new(Sub { kind, signature: signature(path, encode, decode) }))
     };
     let search = |name: &'static str, kind: Search, encode: u32, decode: u32| -> (&'static str, Arc<dyn Filter>) {
-        (name, Arc::new(Searchable { kind, signature: signature(encode, decode) }))
+        (name, Arc::new(Searchable { kind, signature: signature(path, encode, decode) }))
     };
     vec![
-        ("casting", Arc::new(Casting)),
-        ("enum", Arc::new(Passthrough(signature(28, 35)))),
-        ("range", Arc::new(Passthrough(signature(50, 60)))),
+        ("casting", Arc::new(Casting(signature(path, 14, 17)))),
+        ("enum", Arc::new(Passthrough(signature(path, 28, 35)))),
+        ("range", Arc::new(Passthrough(signature(path, 50, 60)))),
         sub("subQueryAttributes", SubQuery::Attributes, 77, 80),
         sub("subQueryIndexes", SubQuery::Indexes, 115, 118),
         sub("subQueryPlatforms", SubQuery::Platforms, 130, 133),
@@ -127,7 +130,7 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
         sub("subQueryAuthenticators", SubQuery::ByUser("authenticators", true), 260, 263),
         sub("subQueryMemberships", SubQuery::ByUser("memberships", false), 275, 278),
         sub("subQueryVariables", SubQuery::Variables, 289, 292),
-        ("encrypt", Arc::new(Encrypt)),
+        ("encrypt", Arc::new(Encrypt(signature(path, 312, 329)))),
         sub("subQueryProjectVariables", SubQuery::ProjectVariables, 342, 345),
         search("userSearch", Search::User, 356, 372),
         sub("subQueryTargets", SubQuery::ByUser("targets", false), 379, 382),
@@ -150,8 +153,8 @@ fn all() -> Vec<(&'static str, Arc<dyn Filter>)> {
     ]
 }
 
-/// `casting`: values stored as `{"value": ...}`.
-struct Casting;
+/// `casting`: values stored as `{"value": ...}`; its signature.
+struct Casting(String);
 
 #[async_trait]
 impl Filter for Casting {
@@ -182,7 +185,7 @@ impl Filter for Casting {
     }
 
     fn signature(&self) -> String {
-        signature(14, 17)
+        self.0.clone()
     }
 }
 
@@ -210,8 +213,9 @@ impl Filter for Passthrough {
     }
 }
 
-/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>` ([`crypto`]).
-struct Encrypt;
+/// `encrypt`: AES-128-GCM with the current `_APP_OPENSSL_KEY_V<version>`
+/// ([`crypto`]); its signature.
+struct Encrypt(String);
 
 #[async_trait]
 impl Filter for Encrypt {
@@ -239,7 +243,7 @@ impl Filter for Encrypt {
     }
 
     fn signature(&self) -> String {
-        signature(312, 329)
+        self.0.clone()
     }
 }
 
@@ -297,6 +301,52 @@ fn field(document: &Document, key: &str) -> QValue {
     document.get(key).map(to_query).unwrap_or(QValue::Null)
 }
 
+/// What the `enum` and `range` decodes set on an attribute read from the
+/// `attributes` collection: `elements` when its `formatOptions` has them, and
+/// `min` and `max` when it has either (the one it lacks as `null`). PHP's
+/// `isset()` reads a `null` option as missing.
+fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
+    let options = match attribute.get("formatOptions") {
+        Some(Value::Array(options) | Value::Object(options)) => options.clone(),
+        Some(Value::Str(text)) => {
+            match json::decode_ext(text.as_bytes(), Some(true), json::DEFAULT_DEPTH, Flags::NONE) {
+                Ok(Value::Array(options)) => options,
+                _ => return Vec::new(),
+            }
+        }
+        _ => return Vec::new(),
+    };
+    let set = |name: &str| options.get_str(name).filter(|v| !matches!(v, Value::Null)).cloned();
+    let mut decoded = Vec::new();
+    if let Some(elements) = set("elements") {
+        decoded.push(("elements", elements));
+    }
+    let (min, max) = (set("min"), set("max"));
+    if min.is_some() || max.is_some() {
+        decoded.push(("min", min.unwrap_or(Value::Null)));
+        decoded.push(("max", max.unwrap_or(Value::Null)));
+    }
+    decoded
+}
+
+/// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
+fn decode_format_options(attribute: &mut Document) {
+    for (name, value) in format_options(attribute) {
+        attribute.put(name, value);
+    }
+}
+
+/// Whether a collection read through `subQueryAttributes` has an attribute
+/// without what the `enum` and `range` decodes set: one Rust cached before
+/// `subQueryAttributes` set them, which PHP's enum attribute model refuses.
+pub fn lacks_format_options(collection: &Document) -> bool {
+    collection
+        .documents("attributes")
+        .unwrap_or_default()
+        .iter()
+        .any(|attribute| format_options(attribute).iter().any(|(name, _)| !attribute.has(name)))
+}
+
 /// `$database->getAuthorization()->skip(fn () => $database->find(...))`.
 async fn find_skipping(database: &Database, collection: &str, queries: Vec<Query>) -> Result<Vec<Document>> {
     let authorization = database.authorization();
@@ -320,6 +370,14 @@ impl Filter for Sub {
         Ok(Value::Null)
     }
 
+    fn populates(&self) -> bool {
+        true
+    }
+
+    fn independent(&self) -> bool {
+        !matches!(self.kind, SubQuery::Attributes | SubQuery::Indexes | SubQuery::ReportInsights)
+    }
+
     async fn decode(&self, _value: Value, document: &Document, database: &Database, _attribute: &str) -> Result<Value> {
         let found = match self.kind {
             SubQuery::Empty => return Ok(Value::Array(Array::new())),
@@ -339,6 +397,7 @@ impl Filter for Sub {
                 )
                 .await?;
                 for attribute in &mut attributes {
+                    decode_format_options(attribute);
                     let kind = attribute.get("type").map(to_text).unwrap_or_default();
                     match kind.as_str() {
                         "relationship" => {
@@ -613,7 +672,7 @@ impl Filter for Searchable {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The signatures against `app/init/database/filters.php`: each
@@ -641,30 +700,54 @@ mod tests {
                 if lines.len() == 2
                     && let Some(n) = name.take()
                 {
-                    php.push((n, signature(lines[0], lines[1])));
+                    php.push((n, signature(FILTERS_PHP, lines[0], lines[1])));
                 }
             }
         }
-        let ours: Vec<(String, String)> = all().into_iter().map(|(n, f)| (n.to_owned(), f.signature())).collect();
+        let ours: Vec<(String, String)> =
+            all(FILTERS_PHP).into_iter().map(|(n, f)| (n.to_owned(), f.signature())).collect();
         assert_eq!(ours, php);
     }
 
-    /// A document's cache key with every filter registered, as CE's PHP
-    /// (utopia-php/database 10.3.9) computes it in its image: recorded from
-    /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
-    /// from `/usr/src/code/app/init/database/filters.php`. A changed
-    /// signature changes the key. Cloud's path is `tests/filters_path.rs`.
-    #[utopia_async::test]
-    async fn cache_keys_match_php() {
-        if filters_php() != FILTERS_PHP {
-            return;
-        }
-        register();
+    /// Where Cloud's image installs server-ce's `filters.php`.
+    const VENDOR: &str = "/usr/src/code/vendor/appwrite/server-ce/app/init/database/filters.php";
+
+    /// Runs `test` to its end on its own runtime, serialized with every
+    /// other test that registers the filters or reads the keys their
+    /// signatures change: the registry is the process's, and
+    /// [`cache_keys_match_php`] registers them under another path.
+    pub(crate) fn serial<F: std::future::Future>(test: F) -> F::Output {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let _registry = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        utopia_async::Builder::current_thread().build().unwrap().block_on(test)
+    }
+
+    /// The document cache key of `users`/`u1` on a database named
+    /// `appwrite` under namespace `_1`, with the filters registered under
+    /// `path`.
+    async fn cache_key(path: &str) -> String {
+        register(path);
         let db = test_database();
         db.set_database("appwrite");
         db.set_namespace("_1");
-        let (_, _, key) = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
-        assert_eq!(key, "default-cache-:appwrite:_1::collection:users:u1:d054b9e27abe35cb96a482a515106fa7");
+        db.cache_keys("users", Some("u1"), &[]).await.unwrap().2
+    }
+
+    /// A document's cache key with every filter registered, as PHP
+    /// (utopia-php/database 10.4.0) computes it: recorded from
+    /// `Database::getCacheKeys('users', 'u1')` with these filters loaded
+    /// from CE's path ([`FILTERS_PHP`]) and from Cloud's ([`VENDOR`]). A
+    /// changed signature changes the key; registering another path replaces
+    /// the signatures.
+    #[test]
+    fn cache_keys_match_php() {
+        serial(async {
+            let ce = "default-cache-:appwrite:_1::collection:users:u1:2c1d696dcfac0af84157b09a8f94d85b";
+            let vendor = "default-cache-:appwrite:_1::collection:users:u1:cf7b6c3503526b182c3fc2ab42415570";
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+            assert_eq!(cache_key(VENDOR).await, vendor);
+            assert_eq!(cache_key(FILTERS_PHP).await, ce);
+        });
     }
 
     #[utopia_async::test]
@@ -679,6 +762,114 @@ mod tests {
         let db = test_database();
         let value = filter.encode(Value::Null, &user, &db).await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
+    }
+
+    /// A collection read through `subQueryAttributes` carries what PHP's
+    /// `enum` and `range` decodes set on each attribute (`elements`, `min`
+    /// and `max` from `formatOptions`), as read and as cached: PHP serves
+    /// the cached collection without decoding it again, and its enum
+    /// attribute model refuses one without `elements`.
+    #[test]
+    fn collection_attributes_carry_their_format_options() {
+        serial(async {
+            register(FILTERS_PHP);
+            let db = test_database();
+            db.set_authorization(crate::database::Databases::unchecked());
+            db.set_database("appwrite").set_namespace("_1");
+            db.create(None).await.unwrap();
+            let filtered = |key: &str, filters: &[&str]| {
+                let mut attribute = utopia_database::Attribute::string(key, 16384);
+                attribute.filters.extend(filters.iter().map(|f| (*f).to_owned()));
+                attribute
+            };
+            let collection = |id: &str, attributes| {
+                utopia_database::Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
+            };
+            db.create_collection(collection(
+                "attributes",
+                vec![
+                    utopia_database::Attribute::string("databaseInternalId", 255),
+                    utopia_database::Attribute::string("collectionInternalId", 255),
+                    utopia_database::Attribute::string("key", 255),
+                    utopia_database::Attribute::string("type", 256),
+                    utopia_database::Attribute::string("format", 64),
+                    filtered("formatOptions", &["json", "range", "enum"]),
+                ],
+            ))
+            .await
+            .unwrap();
+            db.create_collection(collection(
+                "database_1",
+                vec![
+                    utopia_database::Attribute::string("databaseInternalId", 255),
+                    filtered("attributes", &["subQueryAttributes"]),
+                ],
+            ))
+            .await
+            .unwrap();
+            let mut clinics = Document::default();
+            clinics.put("$id", Value::from("clinics"));
+            clinics.put("databaseInternalId", Value::from("1"));
+            let clinics = db.create_document("database_1", clinics).await.unwrap();
+            let sequence = clinics.sequence().map(to_text).unwrap_or_default();
+            let options = |json: &str| {
+                utopia_database::value::from_plain(
+                    json::decode(json.as_bytes(), Some(true), json::DEFAULT_DEPTH, Flags::NONE).unwrap(),
+                )
+            };
+            for (key, kind, format, format_options) in [
+                ("status", "string", "enum", options(r#"{"elements":["open","closed"]}"#)),
+                ("beds", "integer", "intRange", options(r#"{"min":1,"max":500}"#)),
+                ("rating", "double", "floatRange", options(r#"{"min":0.5}"#)),
+                ("name", "string", "", Value::Array(Array::new())),
+            ] {
+                let mut attribute = Document::default();
+                attribute.put("$id", Value::from(format!("1_{sequence}_{key}").as_str()));
+                attribute.put("databaseInternalId", Value::from("1"));
+                attribute.put("collectionInternalId", Value::from(sequence.as_str()));
+                attribute.put("key", Value::from(key));
+                attribute.put("type", Value::from(kind));
+                attribute.put("format", Value::from(format));
+                attribute.put("formatOptions", format_options);
+                db.create_document("attributes", attribute).await.unwrap();
+            }
+
+            for read in ["database", "cache"] {
+                let collection = db.get_document("database_1", "clinics", Vec::new(), false).await.unwrap();
+                let attributes = collection.documents("attributes").unwrap_or_default();
+                let attribute = |key: &str| {
+                    attributes.iter().find(|a| a.get("key").map(to_text).as_deref() == Some(key)).cloned().unwrap()
+                };
+                let field = |key: &str, name: &str| attribute(key).get(name).cloned();
+                assert_eq!(
+                    field("status", "elements"),
+                    Some(list([Value::from("open"), Value::from("closed")])),
+                    "{read}"
+                );
+                assert_eq!(field("beds", "min").map(|v| to_text(&v)).as_deref(), Some("1"), "{read}");
+                assert_eq!(field("beds", "max").map(|v| to_text(&v)).as_deref(), Some("500"), "{read}");
+                assert_eq!(field("rating", "min").map(|v| to_text(&v)).as_deref(), Some("0.5"), "{read}");
+                assert!(attribute("rating").has("max") && field("rating", "max").is_none(), "{read}");
+                for name in ["elements", "min", "max"] {
+                    assert!(!attribute("name").has(name), "{read}: {name}");
+                }
+                assert!(!lacks_format_options(&collection), "{read}");
+            }
+
+            // A collection cached without them (as Rust did before) is told apart.
+            let mut stale = db.get_document("database_1", "clinics", Vec::new(), false).await.unwrap();
+            let attributes: Vec<Value> = stale
+                .documents("attributes")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut attribute| {
+                    attribute.remove("elements");
+                    Value::from(attribute)
+                })
+                .collect();
+            stale.put("attributes", list(attributes));
+            assert!(lacks_format_options(&stale));
+        });
     }
 
     fn test_database() -> Database {

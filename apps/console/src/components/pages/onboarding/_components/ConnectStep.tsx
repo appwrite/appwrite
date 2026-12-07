@@ -41,14 +41,14 @@ function PathCard({
       className={cn(
         'flex w-full cursor-pointer items-start gap-3 rounded-xl border px-4 py-3.5 text-start transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
         selected
-          ? 'border-[color-mix(in_oklch,var(--brand-cta)_55%,transparent)] bg-[color-mix(in_oklch,var(--brand-cta)_6%,transparent)]'
+          ? 'border-foreground/35 bg-muted/60'
           : 'border-border hover:bg-muted/40',
       )}
     >
       <Icon
         className={cn(
           'mt-0.5 h-[18px] w-[18px] shrink-0',
-          selected ? 'text-[var(--brand-cta)]' : 'text-muted-foreground',
+          selected ? 'text-foreground' : 'text-muted-foreground',
         )}
       />
       <span className="min-w-0 flex-1">

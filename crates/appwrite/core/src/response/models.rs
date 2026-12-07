@@ -1,9 +1,13 @@
 use serde::Serialize;
 use serde::ser::{SerializeMap, Serializer};
 use serde_json::{Map, Value};
+use utopia_database::datetime::Timestamp;
 
 use super::{Render, dt};
-use crate::database::documents::{Authenticator, Challenge, Identity, Membership, Session, Target, Team, Token, User};
+use crate::database::Project;
+use crate::database::documents::{
+    Attributes, Authenticator, Challenge, Device, Identity, Membership, Session, Target, Team, Token, User,
+};
 
 fn s(v: &Option<String>) -> &str {
     v.as_deref().unwrap_or("")
@@ -83,6 +87,9 @@ pub struct AccountModel<'a> {
     /// `impersonatorUserId`: the impersonator, when the response is the
     /// impersonated user (`Response::dynamic`); `null` otherwise.
     pub impersonator_user_id: Option<&'a str>,
+    /// The attributes the edition's model renders after CE's
+    /// ([`crate::platform::Hooks::account_model`]).
+    pub extension: &'a [(&'static str, Value)],
 }
 
 impl Serialize for AccountModel<'_> {
@@ -117,6 +124,9 @@ impl Serialize for AccountModel<'_> {
         if !r.before(1, 9, 0) {
             m.serialize_entry("impersonator", &u.impersonator)?;
             m.serialize_entry("impersonatorUserId", &self.impersonator_user_id)?;
+        }
+        for (key, value) in self.extension {
+            m.serialize_entry(key, value)?;
         }
         m.end()
     }
@@ -191,6 +201,11 @@ pub struct SessionModel<'a> {
     /// Overrides the stored secret (the encoded store on creation).
     pub secret: Option<&'a str>,
     pub render: Render,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::session_attributes`]), each as the session
+    /// document holds it: `null` when it holds none, as PHP's `output()`
+    /// renders a rule that is not required.
+    pub attributes: &'a [&'static str],
 }
 
 impl Serialize for SessionModel<'_> {
@@ -232,6 +247,9 @@ impl Serialize for SessionModel<'_> {
             m.serialize_entry("secret", secret)?;
         }
         m.serialize_entry("mfaUpdatedAt", &dt(&x.mfa_updated_at))?;
+        for key in self.attributes {
+            m.serialize_entry(key, &x.document.json(key).unwrap_or(Value::Null))?;
+        }
         m.end()
     }
 }
@@ -247,6 +265,28 @@ impl Serialize for SessionListModel<'_> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
         m.serialize_entry("sessions", &self.sessions)?;
+        m.end()
+    }
+}
+
+/// `device` model: an account switching device and the sessions it holds.
+pub struct DeviceModel<'a> {
+    pub device: &'a Device,
+    pub sessions: Vec<SessionModel<'a>>,
+    pub render: Render,
+}
+
+impl Serialize for DeviceModel<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let d = self.device;
+        let mut m = serializer.serialize_map(Some(7))?;
+        m.serialize_entry("$id", &d.id)?;
+        m.serialize_entry("$createdAt", &dt(&d.created_at))?;
+        m.serialize_entry("$updatedAt", &dt(&d.updated_at))?;
+        m.serialize_entry("expire", &dt(&d.expire))?;
+        m.serialize_entry("activeSessionId", s(&d.active_session_id))?;
+        m.serialize_entry("sessions", &self.sessions)?;
+        m.serialize_entry("secret", if self.render.sensitive { s(&d.secret) } else { "" })?;
         m.end()
     }
 }
@@ -309,9 +349,9 @@ impl Serialize for MfaChallengeModel<'_> {
 /// `passkeyChallenge`: a registration or sign-in ceremony's options.
 pub struct PasskeyChallengeModel<'a> {
     pub id: &'a str,
-    pub created_at: &'a Option<crate::datetime::DateTime>,
+    pub created_at: &'a Option<Timestamp>,
     pub passkey_id: &'a str,
-    pub expire: &'a Option<crate::datetime::DateTime>,
+    pub expire: &'a Option<Timestamp>,
     pub public_key: &'a Value,
 }
 
@@ -381,7 +421,7 @@ pub struct MembershipModel<'a> {
     pub user_phone: &'a str,
     pub team_name: &'a str,
     pub mfa: bool,
-    pub user_accessed_at: Option<crate::datetime::DateTime>,
+    pub user_accessed_at: Option<Timestamp>,
     pub render: Render,
 }
 
@@ -437,21 +477,50 @@ impl Serialize for MembershipModel<'_> {
     }
 }
 
+/// The attributes an edition's model renders after CE's for one document, in order, each with
+/// its rendered value ([`crate::platform::Hooks::team_model`],
+/// [`crate::platform::Hooks::account_model`]).
+pub type Extension = Vec<(&'static str, Value)>;
+
+/// An attribute an edition's model adds after CE's, rendered as the document holds it or as
+/// `default` when it holds none or `null`: PHP's `output()` for a required rule with a default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelAttribute {
+    pub key: &'static str,
+    pub default: Value,
+}
+
 /// `team` model.
 pub struct TeamModel<'a> {
     pub team: &'a Team,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub attributes: &'a [ModelAttribute],
+    /// What the edition's model renders after CE's for this team, in place of `attributes`
+    /// ([`crate::platform::Hooks::team_model`]).
+    pub extension: Option<&'a [(&'static str, Value)]>,
 }
 
 impl Serialize for TeamModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let t = self.team;
-        let mut m = serializer.serialize_map(Some(6))?;
+        let mut m = serializer.serialize_map(None)?;
         m.serialize_entry("$id", &t.id)?;
         m.serialize_entry("$createdAt", &dt(&t.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&t.updated_at))?;
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
         m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        if let Some(extension) = self.extension {
+            for (key, value) in extension {
+                m.serialize_entry(key, value)?;
+            }
+            return m.end();
+        }
+        for attribute in self.attributes {
+            let value = t.document.json(attribute.key).unwrap_or_else(|| attribute.default.clone());
+            m.serialize_entry(attribute.key, &value)?;
+        }
         m.end()
     }
 }
@@ -460,13 +529,25 @@ impl Serialize for TeamModel<'_> {
 pub struct TeamListModel<'a> {
     pub total: i64,
     pub teams: &'a [Team],
+    pub attributes: &'a [ModelAttribute],
+    /// Each team's [`TeamModel::extension`], in the teams' order; none when empty.
+    pub extensions: &'a [Option<Extension>],
 }
 
 impl Serialize for TeamListModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
-        let items: Vec<TeamModel<'_>> = self.teams.iter().map(|t| TeamModel { team: t }).collect();
+        let items: Vec<TeamModel<'_>> = self
+            .teams
+            .iter()
+            .enumerate()
+            .map(|(i, t)| TeamModel {
+                team: t,
+                attributes: self.attributes,
+                extension: self.extensions.get(i).and_then(Option::as_deref),
+            })
+            .collect();
         m.serialize_entry("teams", &items)?;
         m.end()
     }
@@ -496,6 +577,25 @@ pub struct MfaFactorsModel {
     #[serde(rename = "recoveryCode")]
     pub recovery_code: bool,
     pub custom: Value,
+}
+
+impl MfaFactorsModel {
+    /// The factors `user` can use in `project` (`MFA/Factors/XList.php`, of
+    /// the account and of a user): a factor the project's `auths.mfaFactors`
+    /// leaves on, and the user has set up.
+    pub fn of(project: &Project, user: &User) -> Self {
+        let factors = project.auth("mfaFactors").cloned().unwrap_or(Value::Null);
+        let flag = |k: &str, d: bool| factors.get(k).map(php_std::value::truthy).unwrap_or(d);
+        let totp = user.authenticators.iter().find(|a| a.kind.as_deref() == Some("totp"));
+        let truthy_str = |s: &Option<String>| s.as_deref().map(|v| !v.is_empty() && v != "0").unwrap_or(false);
+        Self {
+            totp: flag("totp", true) && totp.map(|t| t.verified == Some(true)).unwrap_or(false),
+            phone: flag("phone", true) && truthy_str(&user.phone) && user.phone_verification == Some(true),
+            email: flag("email", true) && truthy_str(&user.email) && user.email_verification == Some(true),
+            recovery_code: !user.mfa_recovery_codes.is_empty(),
+            custom: factors.get("custom").cloned().unwrap_or(Value::Bool(false)),
+        }
+    }
 }
 
 /// `mfaRecoveryCodes`.
@@ -585,5 +685,51 @@ impl Serialize for ErrorModel<'_> {
             m.serialize_entry("trace", &Vec::<Value>::new())?;
         }
         m.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use utopia_database::{Document, Value as DbValue};
+
+    use super::*;
+
+    fn rendered(session: &Session, attributes: &[&'static str]) -> Map<String, Value> {
+        let model = SessionModel {
+            session,
+            user_name: "",
+            country_name: "",
+            current: false,
+            secret: None,
+            render: Render::default(),
+            attributes,
+        };
+        match serde_json::to_value(&model).unwrap() {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    #[test]
+    fn a_session_renders_an_edition_s_attributes_after_ce_s_as_stored() {
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("s1"));
+        document.put("isp", DbValue::from("Example ISP"));
+        document.put("latitude", DbValue::Float(27.7172));
+        document.put("timeZone", DbValue::Null);
+        let session = Session::from(&document);
+
+        let ce = rendered(&session, &[]);
+        assert_eq!(ce.keys().next_back().map(String::as_str), Some("mfaUpdatedAt"));
+        assert!(!ce.contains_key("isp"));
+
+        let edition = rendered(&session, &["city", "timeZone", "latitude", "isp"]);
+        let keys: Vec<&str> = edition.keys().map(String::as_str).collect();
+        assert_eq!(&keys[..ce.len()], ce.keys().map(String::as_str).collect::<Vec<_>>().as_slice());
+        assert_eq!(&keys[ce.len()..], ["city", "timeZone", "latitude", "isp"]);
+        assert_eq!(edition["city"], Value::Null);
+        assert_eq!(edition["timeZone"], Value::Null);
+        assert_eq!(edition["latitude"], serde_json::json!(27.7172));
+        assert_eq!(edition["isp"], serde_json::json!("Example ISP"));
     }
 }

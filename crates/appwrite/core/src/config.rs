@@ -14,6 +14,12 @@ pub fn env_int(name: &str, default: i64) -> i64 {
     env(name).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
 }
 
+/// PHP's connection budget for one instance (`app/init/registers.php`): its workers split it, the
+/// Rust API's one pool takes it whole.
+pub fn instance_connections(max: i64, clients: i64) -> usize {
+    (max / clients.max(1)).max(1) as usize
+}
+
 /// Number of CPUs available to the process (sizes the Rust runtime's
 /// worker and connection pools).
 pub fn cpus() -> usize {
@@ -59,12 +65,11 @@ impl RedisDsn {
         format!("redis://{auth}{}:{}/", self.host, self.port)
     }
 
-    /// The first `name=dsn` entry of a connection list such as
-    /// `_APP_CONNECTIONS_CACHE`, as Cloud's `app/init/registers.php` reads
-    /// one (`explode(',', ...)[0]`). An empty user or password is none.
-    fn from_connections(source: &str, list: &str) -> Self {
-        let entry = list.split(',').next().unwrap_or("");
-        let dsn = entry.split_once('=').map_or("", |(_, dsn)| dsn.trim());
+    /// The `entry` of a `name=dsn` connection list such as
+    /// `_APP_CONNECTIONS_CACHE`, the one Cloud's `app/init/registers.php`
+    /// connects to. An empty user or password is none.
+    fn from_connections(source: &str, list: &str, entry: Entry) -> Self {
+        let dsn = entry.dsn(list);
         let text = |b: Option<&[u8]>| b.filter(|b| !b.is_empty()).map(|b| String::from_utf8_lossy(b).into_owned());
         match utopia_dsn::Dsn::parse(dsn) {
             Ok(parsed) => RedisDsn {
@@ -99,6 +104,34 @@ impl RedisDsn {
     }
 }
 
+/// The entry of a `name=dsn[,name=dsn]` connection list that Cloud's
+/// `app/init/registers.php` connects to.
+#[derive(Debug, Clone, Copy)]
+enum Entry {
+    /// `explode(',', ...)[0]`: the cache, the abuse limits.
+    First,
+    /// A `multiple => false` connection: every entry registers a pool under
+    /// the connection's own name, so the last one with a DSN replaces the
+    /// others (the lock, pubsub and console connections).
+    Last,
+    /// The entry of this name (`publisher_queue`), else the first.
+    Named(&'static str),
+}
+
+impl Entry {
+    /// The DSN of this entry of `list`, trimmed; empty when there is none.
+    fn dsn(self, list: &str) -> &str {
+        let entries = || list.split(',').map(|entry| entry.split_once('=').unwrap_or((entry, "")));
+        let first = || entries().next().map_or("", |(_, dsn)| dsn);
+        let dsn = match self {
+            Entry::First => first(),
+            Entry::Last => entries().rfind(|(_, dsn)| !dsn.is_empty()).map_or("", |(_, dsn)| dsn),
+            Entry::Named(name) => entries().find(|(n, _)| n.trim() == name).map_or_else(first, |(_, dsn)| dsn),
+        };
+        dsn.trim()
+    }
+}
+
 /// The Redis servers of each concern. Each is `_APP_REDIS_*` unless Cloud's
 /// connection variable for it is set (`app/init/registers.php` in Cloud).
 #[derive(Debug, Clone)]
@@ -123,18 +156,18 @@ impl RedisServers {
     /// Each concern's server: `var(name)` for each connection variable,
     /// `fallback` (`_APP_REDIS_*`) for those unset.
     fn new(fallback: RedisDsn, var: impl Fn(&str) -> Option<String>) -> Self {
-        let server = |names: &[&str]| {
+        let server = |names: &[&str], entry: Entry| {
             names
                 .iter()
-                .find_map(|name| var(name).map(|list| RedisDsn::from_connections(name, &list)))
+                .find_map(|name| var(name).map(|list| RedisDsn::from_connections(name, &list, entry)))
                 .unwrap_or_else(|| fallback.clone())
         };
         RedisServers {
-            cache: server(&["_APP_CONNECTIONS_CACHE"]),
-            abuse: server(&["_APP_CONNECTIONS_TIMELIMIT", "_APP_CONNECTIONS_CACHE"]),
-            locks: server(&["_APP_CONNECTIONS_LOCKS"]),
-            pubsub: server(&["_APP_CONNECTIONS_PUBSUB"]),
-            queue: server(&["_APP_CONNECTIONS_QUEUE"]),
+            cache: server(&["_APP_CONNECTIONS_CACHE"], Entry::First),
+            abuse: server(&["_APP_CONNECTIONS_TIMELIMIT", "_APP_CONNECTIONS_CACHE"], Entry::First),
+            locks: server(&["_APP_CONNECTIONS_LOCKS"], Entry::Last),
+            pubsub: server(&["_APP_CONNECTIONS_PUBSUB"], Entry::Last),
+            queue: server(&["_APP_CONNECTIONS_QUEUE"], Entry::Named("queue")),
         }
     }
 }
@@ -170,6 +203,9 @@ fn openssl_keys() -> Vec<String> {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub development: bool,
+    /// The build's version: `_APP_VERSION`, which a Cloud image sets to its release tag, or
+    /// [`crate::VERSION`] when it is not set.
+    pub version: String,
     pub edition: String,
     pub locale: String,
     pub region: String,
@@ -203,6 +239,18 @@ pub struct Config {
     /// `_APP_CACHE_NAMESPACE`: prefixed to every cache key, as
     /// `$cache->withNamespace()` does (empty; Cloud's is `v2:`).
     pub cache_namespace: String,
+    /// Whether a database's cache keys carry the host of its connections
+    /// instead of its pool's name. CE's factory names each pooled adapter
+    /// after its pool; Cloud's does not, so its keys carry the DSN's host.
+    pub connection_hostnames: bool,
+    /// Where the image installs server-ce's `app/init/database/filters.php`:
+    /// the path PHP's filter signatures carry, and so the document cache
+    /// keys (`database::filters::register`). A property of the image, not
+    /// read from the environment: [`filters::FILTERS_PHP`] in CE's; a binary
+    /// built for another layout sets its own.
+    ///
+    /// [`filters::FILTERS_PHP`]: crate::database::filters::FILTERS_PHP
+    pub filters_path: String,
     pub usage_stats: bool,
     pub abuse: bool,
     pub pwned_dsn: String,
@@ -215,6 +263,22 @@ pub struct Config {
     pub db_pool_size: usize,
     pub redis_connections: usize,
     pub statement_timeout: Duration,
+    /// `_APP_TELEMETRY_ENDPOINT_METRICS`.
+    pub telemetry_endpoint: Option<String>,
+    /// `_APP_TELEMETRY_SERVICE_NAME`.
+    pub telemetry_service: String,
+    /// `_APP_RUST_SLOW_REQUEST_MS`; zero disables the log.
+    pub slow_request: Duration,
+    /// `_APP_RUST_FALLBACK_ENDPOINT`: the PHP API that serves what this process declines
+    /// ([`crate::fallback`]); `None` answers the refusal.
+    pub fallback: Option<String>,
+    /// `_APP_RUST_ROUTES_DISABLED`: modules (`databases`) and routes
+    /// (`GET /v1/functions/:functionId`) declined as not implemented
+    /// ([`crate::unported::Disabled`]), comma-separated.
+    pub routes_disabled: Vec<String>,
+    /// `_APP_RUST_PROFILING_URL` and the other `_APP_RUST_PROFILING_*` ([`crate::profiling`]):
+    /// CPU profiles pushed to Pyroscope; `None`, the default, samples nothing.
+    pub profiling: Option<crate::profiling::Settings>,
     pub queue_functions: String,
     pub queue_webhooks: String,
     pub queue_deletes: String,
@@ -258,6 +322,24 @@ pub struct Config {
     /// The domains Appwrite owns (`_APP_DOMAIN_FUNCTIONS_FALLBACK`,
     /// `_APP_DOMAIN_FUNCTIONS`, `_APP_DOMAIN_SITES`, each a list).
     pub appwrite_domains: Vec<String>,
+    /// The ClickHouse the executions are kept in (`executionStore`, `app/init/resources.php`):
+    /// `_APP_CONNECTIONS_DB_EXECUTIONS`, else `_APP_CONNECTIONS_DB_USAGE`, else the bundled
+    /// ClickHouse when `_APP_USAGE_PASS` is set; empty when there is none.
+    pub executions_dsn: String,
+}
+
+/// `executionStore`'s DSN, from the variables PHP reads for it.
+fn executions_dsn() -> String {
+    let password = env_or("_APP_USAGE_PASS", "");
+    let default = if password.is_empty() {
+        String::new()
+    } else {
+        format!("http://appwrite:{}@clickhouse:8123/appwrite", php_std::encoding::rawurlencode(password.as_bytes()))
+    };
+    env("_APP_CONNECTIONS_DB_EXECUTIONS")
+        .or_else(|| env("_APP_CONNECTIONS_DB_USAGE"))
+        .filter(|dsn| !dsn.is_empty())
+        .unwrap_or(default)
 }
 
 /// The port a database server of `scheme` listens on unless told otherwise.
@@ -298,10 +380,11 @@ fn databases(main: DatabaseDsn, connections: Option<&str>) -> Vec<DatabaseDsn> {
     databases
 }
 
-/// The console database: the first entry of `console` (Cloud's
-/// `_APP_CONNECTIONS_DB_CONSOLE`) when it has one, else `main`.
+/// The console database: the last entry of `console` (Cloud's
+/// `_APP_CONNECTIONS_DB_CONSOLE`, an [`Entry::Last`] connection) when it has
+/// one, else `main`.
 fn console_database(main: DatabaseDsn, console: Option<&str>) -> DatabaseDsn {
-    console.and_then(|c| named_databases(c).into_iter().next()).unwrap_or(main)
+    console.and_then(|c| named_databases(c).pop()).unwrap_or(main)
 }
 
 fn list(value: Option<String>) -> Vec<String> {
@@ -337,6 +420,7 @@ impl Config {
         let cpus = cpus();
         Self {
             development: env_or("_APP_ENV", "production") == "development",
+            version: env("_APP_VERSION").filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_owned()),
             edition: env_or("_APP_EDITION", "self-hosted").into_owned(),
             locale: env_or("_APP_LOCALE", "en").into_owned(),
             region: env_or("_APP_REGION", "default").into_owned(),
@@ -374,6 +458,8 @@ impl Config {
             ),
             platform_namespace: env_or("_APP_DATABASE_PLATFORM_NAMESPACE", "_console").into_owned(),
             cache_namespace: env_or("_APP_CACHE_NAMESPACE", "").into_owned(),
+            connection_hostnames: false,
+            filters_path: crate::database::filters::FILTERS_PHP.to_owned(),
             usage_stats: env_or("_APP_USAGE_STATS", "enabled") != "disabled",
             abuse: env_or("_APP_OPTIONS_ABUSE", "enabled") != "disabled",
             pwned_dsn: env_or("_APP_PWNED_PASSWORDS_DSN", "none://localhost").into_owned(),
@@ -382,9 +468,16 @@ impl Config {
             assets: PathBuf::from(env_or("_APP_RUST_ASSETS", "/usr/src/code").as_ref()),
             storage_cache: PathBuf::from(env_or("_APP_RUST_STORAGE_CACHE", "/storage/cache").as_ref()),
             port: env_int("_APP_RUST_PORT", 8080) as u16,
-            db_pool_size: env_int("_APP_RUST_DB_POOL", (cpus * 8).max(16) as i64) as usize,
+            db_pool_size: instance_connections(env_int("_APP_CONNECTIONS_MAX", 151), env_int("_APP_POOL_CLIENTS", 15))
+                .max(env_int("_APP_WORKER_MAX_COROUTINES", 1).max(1) as usize),
             redis_connections: env_int("_APP_RUST_REDIS_CONNECTIONS", cpus.clamp(1, 8) as i64) as usize,
             statement_timeout: Duration::from_millis(env_int("_APP_RUST_DB_TIMEOUT_MS", 15000) as u64),
+            telemetry_endpoint: env("_APP_TELEMETRY_ENDPOINT_METRICS"),
+            telemetry_service: env_or("_APP_TELEMETRY_SERVICE_NAME", "appwrite-rust").into_owned(),
+            slow_request: Duration::from_millis(env_int("_APP_RUST_SLOW_REQUEST_MS", 1000).max(0) as u64),
+            fallback: env("_APP_RUST_FALLBACK_ENDPOINT"),
+            routes_disabled: list(env("_APP_RUST_ROUTES_DISABLED")),
+            profiling: crate::profiling::Settings::from_env(),
             queue_functions: env_or("_APP_FUNCTIONS_QUEUE_NAME", "v1-functions").into_owned(),
             queue_webhooks: env_or("_APP_WEBHOOK_QUEUE_NAME", "v1-webhooks").into_owned(),
             queue_deletes: env_or("_APP_DELETE_QUEUE_NAME", "v1-deletes").into_owned(),
@@ -420,6 +513,7 @@ impl Config {
                     env_or(name, "").split(',').filter(|d| !d.is_empty()).map(str::to_owned).collect::<Vec<_>>()
                 })
                 .collect(),
+            executions_dsn: executions_dsn(),
             domain,
             console_domain,
         }
@@ -435,6 +529,13 @@ impl Config {
             }
         }
         out
+    }
+
+    /// Where the image installs server-ce, as [`Config::filters_path`] places it: the root of
+    /// the paths PHP's actions name with `__DIR__` for the PHP workers to read (the mail
+    /// templates under `APP_CE_CONFIG_DIR`).
+    pub fn php_root(&self) -> &str {
+        self.filters_path.strip_suffix("/app/init/database/filters.php").unwrap_or("/usr/src/code")
     }
 
     /// Path of a bundled asset (relative to the repository root).
@@ -690,5 +791,37 @@ mod tests {
         let all = databases(console, Some("selfhosted_fra1_1=mysql://u:p@mysql-console:3306/appwrite"));
         let names: Vec<&str> = all.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["db_fra1_v14x_01", "selfhosted_fra1_1"]);
+    }
+
+    /// Every entry registers PHP's `console` pool under the same name, so the
+    /// last one with a DSN is the one it connects to.
+    #[test]
+    fn the_console_database_is_the_last_entry_of_its_connection() {
+        let console = console_database(
+            main_dsn(),
+            Some(
+                "db_sgp1_01=mysql://u:p@replica-sgp1:3306/appwrite,db_fra1_01=mysql://u:p@primary-fra1:3307/appwrite,empty=",
+            ),
+        );
+        assert_eq!((console.name.as_str(), console.host.as_str(), console.port), ("db_fra1_01", "primary-fra1", 3307));
+    }
+
+    #[test]
+    fn each_concern_picks_the_entry_php_connects_to() {
+        let picked = servers(&[
+            ("_APP_CONNECTIONS_CACHE", "a=redis://cache-1,b=redis://cache-2"),
+            ("_APP_CONNECTIONS_TIMELIMIT", "a=redis://limit-1,b=redis://limit-2"),
+            ("_APP_CONNECTIONS_LOCKS", "a=redis://locks-1,b=redis://locks-2,c="),
+            ("_APP_CONNECTIONS_PUBSUB", "a=redis://pubsub-1,b=redis://pubsub-2"),
+            ("_APP_CONNECTIONS_QUEUE", "redis-queue=redis://queue-1, queue=redis://queue-2,other=redis://queue-3"),
+        ]);
+        assert_eq!(picked.cache.host, "cache-1");
+        assert_eq!(picked.abuse.host, "limit-1");
+        assert_eq!(picked.locks.host, "locks-2");
+        assert_eq!(picked.pubsub.host, "pubsub-2");
+        assert_eq!(picked.queue.host, "queue-2");
+
+        let unnamed = servers(&[("_APP_CONNECTIONS_QUEUE", "a=redis://queue-1,b=redis://queue-2")]);
+        assert_eq!(unnamed.queue.host, "queue-1", "without a `queue` entry, the first");
     }
 }

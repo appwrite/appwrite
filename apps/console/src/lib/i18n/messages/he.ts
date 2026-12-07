@@ -18,8 +18,7 @@ export const heCatalog: EnCatalog = {
         solutionAgencies: 'סוכנויות',
         solutionAgenciesDescription: 'אותו stack בכל פרויקט לקוח.',
         solutionInnovationTeams: 'צוותי חדשנות',
-        solutionInnovationTeamsDescription:
-          'פיילוט ב-Cloud, ו-Enterprise אם הוא נשאר.',
+        solutionInnovationTeamsDescription: 'פיילוט ב-Cloud, ו-Enterprise אם הוא נשאר.',
         solutionEnterpriseDescription: 'מגבלות, תמיכה ופריסה בהתאמה.',
         enterprise: 'אנטרפרייז',
         customers: 'לקוחות',
@@ -251,7 +250,6 @@ export const heCatalog: EnCatalog = {
         functions: 'פונקציות',
         messaging: 'הודעות',
         videos: 'סרטונים',
-        sandboxes: 'Sandboxes',
         reviews: 'סקירת קוד',
         sites: 'אתרים',
         distribution: 'הפצה',
@@ -305,7 +303,7 @@ export const heCatalog: EnCatalog = {
       seoDescription:
         'Appwrite היא פלטפורמת פיתוח בקוד פתוח עם אימות, מסדי נתונים, אחסון, פונקציות, הודעות ואתרים. הענן בקוד פתוח לסוכנים ולמפתחים.', // pragma: allowlist secret
       announcementNew: 'Init 5',
-      announcementText: 'הכירו את Appwrite Zero',
+      announcementText: 'צירופים וצבירות ב-TablesDB',
       heroTitleLineOne: 'הענן בקוד פתוח',
       heroTitleLineTwo: 'לסוכנים ולמפתחים',
       heroDescriptionLineOne:
@@ -319,12 +317,7 @@ export const heCatalog: EnCatalog = {
         'תצוגת הקונסול של Appwrite עם גרפי שימוש, אפליקציות ומפתחות API', // pragma: allowlist secret
       startProject: 'התחילו פרויקט',
       viewDocs: 'צפו בדוקומנטציה',
-      mcpIncluded: 'MCP כלול',
       toolsHeading: 'מותאם לפריימוורקים, לשפות ולסוכני ה-AI שאתם אוהבים',
-      productsHeadingLineOne: 'כל השירותים שאתם צריכים',
-      productsHeadingLineTwo: 'בפלטפורמה אחת',
-      productsDescription:
-        'לבנות עם מוצרים מודולריים שמרגישים אחידים, מהאב-טיפוס הראשון ועד לקנה מידה מלא בפרודקשן.',
       securityHeading: 'אבטחה מובנית בכל שכבות הארכיטקטורה',
       securityDescription:
         'עם גישה שמתחילה מאבטחה, Appwrite עוזרת לשמור על המוצר ועל המשתמשים בטוחים כברירת מחדל, ומקלה על עמידה במדיניות מחמירה.', // pragma: allowlist secret
@@ -379,8 +372,34 @@ export const heCatalog: EnCatalog = {
           'שליחת אימייל, SMS והתראות Push דרך שירות הודעות אחוד.',
         firewallDescription:
           'הגנה על אפליקציות עם כללי תעבורה, בקרות ניצול לרעה ואבטחת קצה לכל פרויקט.',
-        realtimeDescription: 'הרשמה ותגובה לאירועים ברחבי הפרויקט בזמן אמת.',
-        firewallNewLabel: 'חדש',
+        realtimeDescription:
+          'הרשמה ותגובה לאירועים ברחבי הפרויקט בזמן אמת.',
+      },
+      productBoard: {
+        headingLineOne: 'כל השאר',
+        headingLineTwo: 'הוא תת-קבוצה',
+        description:
+          'מהטבלה הראשונה ועד ההתראה של שלוש לפנות בוקר, כל מוצר בנוי לתוך פלטפורמה אחת. קונסול אחד, חשבון אחד, ובלי לחבר חלקים.',
+        newLabel: 'חדש',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          'מעלים פעם אחת ומשדרים HLS, DASH ו-CMAF אדפטיביים עם כתוביות, דרך נגן שמטמיעים בכל מקום.',
+        domainsDescription:
+          'חיפוש, רכישה והעברה של דומיינים ביותר מ-160 סיומות, עם Appwrite DNS ותעודות שמונפקות בשבילכם.',
+        analyticsDescription:
+          'אנליטיקה בלי עוגיות שמובנית ב-Sites וב-Auth. עוקבים אחרי כל משתמש מחובר לפי שם, עמוד אחרי עמוד ואירוע אחרי אירוע, עם בוטים וסוכני AI מסומנים.',
+        monitorsDescription:
+          'התראות על ספי שימוש ועל נקודות קצה שנכשלות. מקבלים אותן בטלפון עם Beep, במייל או ב-webhook.',
+        reviewsDescription:
+          'סקירת קוד מבוססת AI על כל pull request מ-GitHub, GitLab, Gitea ו-Bitbucket, ליד הפריסות שלכם.',
+      },
+      agentZero: {
+        question: 'אתם סוכן AI?',
+        action: 'התחילו עם Zero, בלי התחברות',
       },
     },
     products: {
@@ -427,8 +446,7 @@ export const heCatalog: EnCatalog = {
         items: {
           ...enCatalog.website.products.navigation.items,
           authTagline: 'אימייל, OAuth, SMS, אימות דו-שלבי, צוותים וסשנים.',
-          databasesTagline:
-            'PostgreSQL מנוהל, TablesDB, DocumentsDB, VectorsDB, MySQL.',
+          databasesTagline: 'PostgreSQL מנוהל, TablesDB, DocumentsDB, VectorsDB, MySQL.',
           postgresTagline: 'PostgreSQL מנוהל עם pooling, רפליקות ו-PITR.',
           storageTagline: 'העלאה, עיבוד והגשה של קבצים דרך CDN.',
           functionsTagline: 'APIs, משימות Cron ומטפלי אירועים בקנה מידה רחב.',
@@ -473,14 +491,16 @@ export const heCatalog: EnCatalog = {
         mcpDescription:
           'חיבור סוכני AI לפרויקט, ל-APIs ולדוקומנטציה של Appwrite דרך שרת MCP מרוחק אחד.', // pragma: allowlist secret
         terraformTitle: 'Terraform',
-        terraformDescription: 'ניהול תשתיות Appwrite כקוד עם הספק הרשמי.', // pragma: allowlist secret
+        terraformDescription:
+          'ניהול תשתיות Appwrite כקוד עם הספק הרשמי.', // pragma: allowlist secret
         agentSkillsTitle: 'Agent Skills',
         agentSkillsDescription:
           'ספקו לסוכני AI ידע מדויק ל-SDK על שירותי Appwrite וה-APIs.', // pragma: allowlist secret
         sdksTitle: 'SDKs',
         sdksDescriptionPrefix:
           'SDKs לצד לקוח וצד שרת לפלטפורמות שהצוות שלכם כבר משתמש בהן.',
-        sdksDescriptionSuffix: 'SDKs רשמיים זמינים בסביבות Client ו-Server.',
+        sdksDescriptionSuffix:
+          'SDKs רשמיים זמינים בסביבות Client ו-Server.',
         cliTitle: 'CLI',
         cliDescription:
           'פריסה של משאבים, ניהול פרויקטים ויצירת SDKs מוקלדים ישירות מהטרמינל.',

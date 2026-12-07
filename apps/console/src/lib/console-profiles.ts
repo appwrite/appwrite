@@ -47,7 +47,7 @@ export type ConsoleProfileFeatures = {
   orgApiKeys: boolean
   /** In-app AI agent (chat panel, header button, /agent routes, and Agent docs) */
   agent: boolean
-  /** Console notifications center (header bell and inbox popover) */
+  /** Console notifications center (header bell and inbox popover). On for Cloud and self-hosted. */
   notifications: boolean
   /** Account browser alerts and build-completion desktop notifications */
   browserAlerts: boolean
@@ -70,11 +70,11 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
   /**
-   * An experiment, off by default; the quality team turns it on from the
-   * header Previews menu. Review product (AI code review of pull requests) via
-   * the `reviews` service, and its docs. Even when on, the product shows only
-   * where the server reports `_APP_REVIEWS_ENABLED`, since self-hosted
-   * instances run the review service only when they opt in.
+   * Review product (AI code review of pull requests) via the `reviews`
+   * service, its marketing page and comparison pages. On for Cloud; off on
+   * self-hosted. Even when on, the product shows only where the server reports
+   * `_APP_REVIEWS_ENABLED`, since self-hosted instances run the review service
+   * only when they opt in.
    */
   reviews: boolean
   /**
@@ -92,7 +92,12 @@ export type ConsoleProfileFeatures = {
    * API for it.
    */
   sso: boolean
-  /** An experiment, off by default; the quality team turns it on from the header Previews menu. Usage monitors and the alerts they raise: the Usage sidebar's Monitors and Alerts pages, their quick actions, budget monitors in billing, and the alert events in the webhook event picker. */
+  /**
+   * Usage monitors and the alerts they raise: the Usage sidebar's Monitors
+   * and Alerts pages, their quick actions, budget monitors in billing, the
+   * alert events in the webhook event picker, and the Monitors and Beep docs.
+   * Generally available on Cloud and self-hosted.
+   */
   alerts: boolean
   /** Multi-region support (region picker/labels in project UX). */
   multiRegion: boolean
@@ -134,8 +139,8 @@ export type ConsoleProfileFeatures = {
   zero: boolean
   /**
    * Appwrite Beep marketing page (`/products/beep`), the Beep mobile app's
-   * Products menu and footer links. Off until launch: the page returns 404
-   * while this is off. Enable from Debug → Feature flags; at launch, default it on.
+   * Products menu and footer links. On for Cloud; off on self-hosted, where
+   * the page returns 404.
    */
   beep: boolean
 }
@@ -222,7 +227,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: true,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: true,
       databasePitrRestore: false,
@@ -231,10 +236,10 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: false,
+      reviews: true,
       sandboxes: false,
       sso: true,
-      alerts: false,
+      alerts: true,
       multiRegion: true,
       edgeNetwork: true,
       userVerification: true,
@@ -246,7 +251,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       // Off until launch; enable from Debug → Feature flags.
       runtimeLogs: false,
       zero: true,
-      beep: false,
+      beep: true,
     },
   },
   'self-hosted': {
@@ -271,7 +276,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       compliance: false,
       orgApiKeys: false,
       agent: false,
-      notifications: false,
+      notifications: true,
       browserAlerts: false,
       databaseBackups: false,
       databasePitrRestore: false,
@@ -283,7 +288,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       reviews: false,
       sandboxes: false,
       sso: false,
-      alerts: false,
+      alerts: true,
       multiRegion: false,
       edgeNetwork: false,
       userVerification: false,

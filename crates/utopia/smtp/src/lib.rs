@@ -20,12 +20,14 @@
 mod address;
 mod client;
 mod error;
+mod host;
 pub mod mime;
 mod reply;
 
 pub use crate::address::{Address, Envelope};
 pub use crate::client::{Authenticator, Client, Encryption, SendResult, Target, Timeouts, Tls};
 pub use crate::error::{Error, Result};
+pub use crate::host::{HostValidator, Lookup, PublicHostname, RecursiveLookup, parse_servers};
 pub use crate::mime::{Attachment, Message, MessageBuilder};
 pub use crate::reply::{Capabilities, Outcome, Reply};
 

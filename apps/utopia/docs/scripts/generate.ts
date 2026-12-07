@@ -6,7 +6,7 @@
  * - each crate's API reference: the rustdoc JSON docs.rs built for its published version;
  * - guides: `guide.md` next to each crate's `Cargo.toml`;
  * - where each library is in the move from PHP: the utopia PHP extension (crates/extension), whose
- *   `stable("<library>")` and `enabled("<library>")` gates say what Rust serves, and
+ *   `Library` descriptors say what Rust serves (always, or `switchable: true` when switched on), and
  *   `tests/libraries.expected`, the PHP classes it registers;
  * - what is still PHP: `packages/<library>/src` and the `utopia-php/*` packages in `composer.lock`;
  * - which parts of Appwrite use which library: the `use Utopia\...` imports under `app/` and `src/`.
@@ -589,10 +589,17 @@ for (const entry of read('Cargo.lock').split('[[package]]').slice(1)) {
 
 const taxonomy = JSON.parse(readFileSync(join(app, 'content/categories.json'), 'utf8')) as { categories: Omit<Category, 'libraries'>[]; libraries: Record<string, string> }
 
-// What the extension serves. `stable`: always; `enabled`: when switched on, the PHP classes still exist.
-const extension = read('crates/extension/src/lib.rs')
+// What the extension serves: each binding module's `Library`. Stable: always; `switchable: true`: when
+// switched on, the PHP classes still exist.
 const gates = new Map<string, Status>()
-for (const [, gate, name] of extension.matchAll(/\bif (stable|enabled)\("([\w-]+)"\)/g)) gates.set(name, gate === 'stable' ? 'rust' : 'switchable')
+for (const file of files('crates/extension/src', '.rs')) {
+  for (const [, fields] of read(file).matchAll(/\bconst LIBRARY: Library =\s*Library \{([\s\S]*?)\.\.Library::NONE/g)) {
+    const name = fields.match(/\bname: "([\w-]+)"/)?.[1]
+    if (!name) throw new Error(`${file}: a Library without a name`)
+    gates.set(name, /\bswitchable: true\b/.test(fields) ? 'switchable' : 'rust')
+  }
+}
+if (!gates.size) throw new Error('crates/extension/src: no Library found')
 
 // The PHP packages: this repository's, and the Utopia ones Composer installs.
 interface Composer {

@@ -13,8 +13,15 @@ name = "appwrite-rust"
 path = "src/main.rs"
 
 [dependencies]
+appwrite-account.workspace = true
 appwrite-core.workspace = true
+appwrite-databases.workspace = true
+appwrite-functions.workspace = true
+appwrite-sites.workspace = true
 appwrite-health.workspace = true
+appwrite-messaging.workspace = true
+appwrite-storage.workspace = true
+appwrite-teams.workspace = true
 appwrite-users.workspace = true
 mimalloc.workspace = true
 utopia-async.workspace = true

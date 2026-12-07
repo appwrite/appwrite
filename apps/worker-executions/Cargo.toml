@@ -14,14 +14,10 @@ publish = false
 [workspace]
 
 [dependencies]
-# Queue metrics, exported as analytics' are: OTLP over HTTP. The blocking client: the SDK's reader
-# is a plain thread.
+# Queue metrics, exported as analytics' are: OTLP/HTTP protobuf over utopia-client.
 opentelemetry = { version = "0.33", default-features = false, features = ["metrics"] }
-opentelemetry-otlp = { version = "0.33", default-features = false, features = ["http-proto", "metrics", "reqwest-blocking-client"] }
 opentelemetry_sdk = { version = "0.33", default-features = false, features = ["metrics"] }
-php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std" }
-# ring, the provider async-nats already uses: aws-lc, reqwest's default (via opentelemetry-otlp), needs cmake to build.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+php-std = { package = "utopia-php-std", path = "../../crates/utopia/php-std", default-features = false }
 # preserve_order: the payload is re-decoded through php-std, and the stored document keeps the
 # key order PHP's json_decode gives it.
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
@@ -29,10 +25,11 @@ tokio = { version = "1", features = ["rt"] }
 utopia-clickhouse = { path = "../../crates/utopia/clickhouse" }
 utopia-config = { path = "../../crates/utopia/config" }
 utopia-database = { path = "../../crates/utopia/database", default-features = false }
+utopia-dsn = { path = "../../crates/utopia/dsn" }
 utopia-query = { path = "../../crates/utopia/query" }
 utopia-queue = { path = "../../crates/utopia/queue", features = ["signal"] }
-# Without its Sentry transport: the worker writes its spans to stdout.
-utopia-span = { path = "../../crates/utopia/span", default-features = false }
+utopia-span = { path = "../../crates/utopia/span" }
+utopia-telemetry = { path = "../../crates/utopia/telemetry", features = ["otlp"] }
 utopia-validators = { path = "../../crates/utopia/validators" }
 
 [dev-dependencies]

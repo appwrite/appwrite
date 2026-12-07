@@ -1,7 +1,8 @@
 //! The failure limits' release (PHP: `app/controllers/shared/api.php`, the
 //! `api` group's shutdown hook reading `abuse`; hooks.json `abuse-reset`).
 
-use crate::datetime;
+use utopia_database::datetime::Timestamp;
+
 use crate::platform::hooks::init::abuse::release_limit;
 use crate::platform::{Labels, State};
 
@@ -13,7 +14,7 @@ pub(super) async fn abuse_reset(state: &State, labels: Labels, trusted: bool, va
     if !state.config.abuse {
         return;
     }
-    let now = datetime::unix(&datetime::now());
+    let now = Timestamp::now().unix();
     for limit in labels.abuse.iter().filter(|limit| limit.failures && limit.counts(trusted)) {
         release_limit(state.abuse.as_ref(), limit, values, now).await;
     }

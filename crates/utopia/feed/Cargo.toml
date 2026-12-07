@@ -1,0 +1,31 @@
+[package]
+name = "utopia-feed"
+description = "CloudEvents v1.0 pull-based event feeds (http-feeds.org) over Redis Streams, memory, and HTTP, wire-compatible with utopia-php/feed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["redis", "http"]
+# Redis Streams store and Redis cursor (redis-rs).
+redis = ["dep:redis"]
+# Remote HTTP feed reader (http-feeds.org) over utopia-client.
+http = ["dep:utopia-client"]
+
+[dependencies]
+async-trait.workspace = true
+php-std.workspace = true
+redis = { workspace = true, optional = true }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
+utopia-client = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+
+[package.metadata.utopia]
+category = "transport"

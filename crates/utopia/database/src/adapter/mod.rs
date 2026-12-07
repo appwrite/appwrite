@@ -56,6 +56,8 @@
 //! PHP: `Utopia\Database\Adapter`, `Adapter\Limits`, `Adapter\Profile`,
 //! `Adapter\CursorBoundary`, `Adapter\Timeout`, `Adapter\Feature\*`.
 
+#[cfg(feature = "mongo")]
+pub mod mongo;
 #[cfg(any(feature = "postgres", feature = "mariadb", feature = "sqlite"))]
 pub mod sql;
 
@@ -87,8 +89,11 @@ use crate::state::Scoped;
 use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
+pub mod geometry;
 #[cfg(feature = "memory")]
 pub mod memory;
+#[cfg(feature = "overlay")]
+pub mod overlay;
 #[cfg(feature = "pool")]
 pub mod pool;
 #[cfg(feature = "redis")]
@@ -1539,6 +1544,22 @@ pub trait Spatial: Send + Sync {
 
     /// A stored geometry decoded into coordinates (`decode()`).
     fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value>;
+
+    /// The form the engine returns stored geometries in, when [`Spatial::decode`] needs nothing
+    /// else: a pool then decodes them with [`geometry::decode_geometry`] and checks no connection out
+    /// for each value.
+    fn geometry(&self) -> Option<Geometry> {
+        None
+    }
+}
+
+/// The form an engine returns a stored geometry in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Geometry {
+    /// Postgres: hex EWKB or WKT.
+    Postgres,
+    /// MariaDB, MySQL and SQLite: SRID-prefixed WKB or WKT.
+    MariaDb,
 }
 
 /// An adapter that bounds how long its statements may run.
@@ -1578,6 +1599,7 @@ pub trait Upserts: Send + Sync {
 /// `$matched === 1` of a `preg_match()`, refusing a pattern that does not
 /// compile (`$matched === false && preg_last_error() ===
 /// PREG_INTERNAL_ERROR`) as an invalid query.
+#[cfg(any(feature = "memory", feature = "redis", feature = "sqlite"))]
 pub(crate) fn regex_matched(
     matched: std::result::Result<php_std::pcre::Preg<php_std::pcre::Value>, php_std::pcre::ArgumentError>,
 ) -> Result<bool> {
@@ -1597,6 +1619,7 @@ pub(crate) fn regex_matched(
 /// integers summed exactly (`BigInt::add()`), the other numbers as doubles;
 /// a double when any summed value is not an integer, and an integer sum past
 /// a 64-bit integer refused (`Limit`, 8.3.4).
+#[cfg(any(feature = "memory", feature = "redis"))]
 pub(crate) fn sum_values<'a>(values: impl Iterator<Item = &'a crate::value::Value>) -> Result<crate::value::Value> {
     use crate::validator::big_int::{BigInt, Integer, Operand};
     use crate::value::Value;
@@ -1633,7 +1656,7 @@ pub(crate) fn sum_values<'a>(values: impl Iterator<Item = &'a crate::value::Valu
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "memory", feature = "redis")))]
 mod tests {
     use super::sum_values;
     use crate::error::Kind;

@@ -174,6 +174,13 @@ impl php_std::Extension for Ext {
             .collect(),
         }
     }
+
+    fn same_as(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Ext::Document(a), Ext::Document(b)) => a.same_as(b),
+            (a, b) => a == b,
+        }
+    }
 }
 
 impl From<Document> for Value {
@@ -428,6 +435,21 @@ pub fn from_plain(value: php_std::Value) -> Value {
         php_std::Value::Array(a) => Value::Array(a.into_iter().map(|(k, v)| (k, from_plain(v))).collect()),
         php_std::Value::Object(a) => Value::Object(a.into_iter().map(|(k, v)| (k, from_plain(v))).collect()),
         php_std::Value::Ext(never) => match never {},
+    }
+}
+
+/// [`from_plain`] of a borrowed value: arrays are rebuilt from their
+/// entries, which stay where they are.
+pub fn from_plain_ref(value: &php_std::Value) -> Value {
+    match value {
+        php_std::Value::Null => Value::Null,
+        php_std::Value::Bool(b) => Value::Bool(*b),
+        php_std::Value::Int(i) => Value::Int(*i),
+        php_std::Value::Float(f) => Value::Float(*f),
+        php_std::Value::Str(s) => Value::Str(s.clone()),
+        php_std::Value::Array(a) => Value::Array(a.assign_map(from_plain_ref)),
+        php_std::Value::Object(a) => Value::Object(a.assign_map(from_plain_ref)),
+        php_std::Value::Ext(never) => match *never {},
     }
 }
 

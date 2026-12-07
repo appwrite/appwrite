@@ -3,11 +3,13 @@
 //! Payloads are kept as pre-encoded JSON (`RawValue`) so the response body
 //! is reused verbatim instead of being re-serialised for every queue.
 
+use php_std::json::Flags;
 use serde::Serialize;
 use serde_json::value::RawValue;
 use serde_json::{Value, json};
+use utopia_database::datetime::Timestamp;
 
-use crate::datetime;
+use crate::platform::Group;
 
 /// `Event::generateEvents($pattern, $params)`.
 pub fn generate_events(pattern: &str, params: &[(String, String)]) -> Result<Vec<String>, String> {
@@ -175,7 +177,7 @@ pub struct RealtimeTarget {
 
 /// `Realtime::CONSOLE_ALLOWLIST`: the route groups whose events reach
 /// realtime in the console project too.
-pub const CONSOLE_ALLOWLIST: [&str; 4] = ["presences", "teams", "account", "users"];
+pub const CONSOLE_ALLOWLIST: [Group; 4] = [Group::Presences, Group::Teams, Group::Account, Group::Users];
 
 /// `Realtime::SUPPORTED_ACTIONS`.
 const ACTIONS: [&str; 4] = ["create", "update", "upsert", "delete"];
@@ -314,7 +316,7 @@ impl<'a> FunctionMessage<'a> {
     }
 }
 
-/// `Func::fromEvent`'s `body`: queue decoders turn nested JSON objects into
+/// `Func::fromEvent`'s and `Webhook::preparePayload()`'s `body`: queue decoders turn nested JSON objects into
 /// associative arrays, so the payload's JSON (`json_encode($payload)`) is
 /// kept only when that conversion changes its shape, else `''`.
 fn preserved_body(payload: &RawValue) -> String {
@@ -366,6 +368,25 @@ pub struct WebhookMessage<'a> {
     pub events: &'a [String],
     #[serde(rename = "eventId")]
     pub event_id: String,
+    /// `Webhook::preparePayload()`'s `body`: the payload's JSON, sent only
+    /// when a queue decoder would change its shape.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub body: String,
+}
+
+impl<'a> WebhookMessage<'a> {
+    pub fn new(project: &'a Value, user: &'a Value, payload: &'a RawValue, events: &'a [String]) -> Self {
+        Self {
+            project,
+            user,
+            user_id: None,
+            payload,
+            context: [],
+            events,
+            event_id: crate::database::unique_id(),
+            body: preserved_body(payload),
+        }
+    }
 }
 
 /// Realtime publish message.
@@ -398,9 +419,9 @@ pub fn realtime_message(
         roles: &target.roles,
         permissions_changed: target.permissions_changed,
         user_id,
-        data: Data { events, channels: &target.channels, timestamp: datetime::format_tz(&datetime::now()), payload },
+        data: Data { events, channels: &target.channels, timestamp: Timestamp::now().format_tz(), payload },
     };
-    crate::json::to_vec(&message)
+    php_std::json::to_vec(&message, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec())
 }
 
 /// Deletes queue message (`Message\Delete::toArray`).
@@ -485,6 +506,18 @@ mod tests {
         assert_eq!(body(r#"{"m":{"0":"x","1":"y"}}"#), r#"{"m":{"0":"x","1":"y"}}"#);
         assert_eq!(body(r#"{"m":{"1":"x"}}"#), "");
         assert_eq!(body(r#"{"name":"é😀","p":{}}"#), r#"{"name":"\u00e9\ud83d\ude00","p":{}}"#);
+    }
+
+    #[test]
+    fn a_webhook_carries_its_body_only_when_decoding_changes_the_shape() {
+        let (project, user, events) = (json!({}), json!([]), Vec::new());
+        let message = |payload: &str| {
+            let payload = RawValue::from_string(payload.to_owned()).unwrap();
+            serde_json::to_value(WebhookMessage::new(&project, &user, &payload, &events)).unwrap()
+        };
+        assert_eq!(message(r#"{"$id":"u","prefs":{}}"#)["body"], r#"{"$id":"u","prefs":{}}"#);
+        assert!(message(r#"{"$id":"u","prefs":{"a":1}}"#).get("body").is_none());
+        assert!(message("[]").get("body").is_none());
     }
 
     #[test]

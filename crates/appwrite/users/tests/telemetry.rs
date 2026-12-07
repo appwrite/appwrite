@@ -1,0 +1,342 @@
+//! The API's metrics and slow-request log (`appwrite_core::telemetry`) end to end: a Users read
+//! records `http.server.request.duration` under its route and status and the size it sent,
+//! leaves no request active, and, past the slow-request threshold, is logged
+//! once with its route, project, status and the pool time it spent, in all and for each pool.
+//! A request no route matches is recorded without a route.
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use appwrite_core::config::Config;
+use appwrite_core::database::{Connections, Databases, filters};
+use appwrite_core::platform::{Backends, DefaultHooks, Platform, State};
+use bytes::Bytes;
+use tower::Service;
+use utopia_cache::Memory;
+use utopia_database::adapter::pool::{Pool, Pooled};
+use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::{Attribute, Collection, Document, Value};
+use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
+
+const KEY: &str = "standard_0123456789abcdef";
+
+/// A Redis that answers every command (`GET` misses, the rest `+OK`). Returns its port.
+fn fake_redis() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || redis_session(stream));
+        }
+    });
+    port
+}
+
+fn redis_session(stream: TcpStream) {
+    let mut writer = stream.try_clone().unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let Some(Ok(count)) = line.trim_end().strip_prefix('*').map(str::parse::<usize>) else { return };
+        let mut name = String::new();
+        for i in 0..count {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            let length: usize = line.trim_end().trim_start_matches('$').parse().unwrap();
+            let mut arg = vec![0; length + 2];
+            reader.read_exact(&mut arg).unwrap();
+            if i == 0 {
+                name = String::from_utf8_lossy(&arg[..length]).to_uppercase();
+            }
+        }
+        let reply: &[u8] = if name == "GET" { b"$-1\r\n" } else { b"+OK\r\n" };
+        if writer.write_all(reply).is_err() {
+            return;
+        }
+    }
+}
+
+fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("appwrite-telemetry-{}-{test}-{name}.sqlite", std::process::id()))
+}
+
+fn remove_databases(test: &str) {
+    for name in ["console", "database_db_main"] {
+        let _ = std::fs::remove_file(database_file(test, name));
+    }
+}
+
+/// The platform database (`console`), with project `active` and a key of it that reads users,
+/// and the project's database (`database_db_main`), on pools recording into `telemetry`.
+async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connections> {
+    let mut pools = HashMap::new();
+    for name in ["console", "database_db_main"] {
+        let path = database_file(test, name);
+        let _ = std::fs::remove_file(&path);
+        let path = path.to_string_lossy().into_owned();
+        let pool = utopia_pools::Pool::with_telemetry(
+            utopia_pools::Channel::new(),
+            name,
+            1,
+            move || {
+                let path = path.clone();
+                async move {
+                    let config = utopia_database::adapter::sql::driver::Config::sqlite(&path);
+                    Ok::<_, utopia_database::Error>(Pooled::new(Sql::connect(Engine::Sqlite, config).await?))
+                }
+            },
+            1.0,
+            telemetry,
+        )
+        .unwrap();
+        Pool::new(pool.clone()).warm().await.unwrap();
+        pools.insert(name.to_owned(), Connections { pool });
+    }
+
+    let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(Memory::new())));
+    let databases = Databases::new(pools.clone(), cache, "_console", filters::FILTERS_PHP, Vec::new(), Duration::ZERO);
+    let platform = databases.platform(Databases::unchecked()).unwrap();
+    platform.create(None).await.unwrap();
+    let collection =
+        |id: &str, attributes| Collection::create(id, id, attributes, vec![], None, false, Default::default()).unwrap();
+    let mut keys = Attribute::string("keys", 16384);
+    keys.filters.push("subQueryKeys".to_owned());
+    let attributes = vec![
+        Attribute::string("name", 128),
+        Attribute::string("database", 256),
+        Attribute::string("region", 128),
+        keys,
+    ];
+    platform.create_collection(collection("projects", attributes)).await.unwrap();
+    let attributes = vec![
+        Attribute::string("resourceType", 64),
+        Attribute::string("resourceInternalId", 64),
+        Attribute::string("name", 128),
+        Attribute::string("secret", 512),
+        Attribute::string("scopes", 128).array(true),
+        Attribute::datetime("expire"),
+        Attribute::datetime("accessedAt"),
+        Attribute::string("sdks", 128).array(true),
+    ];
+    platform.create_collection(collection("keys", attributes)).await.unwrap();
+    let mut project = Document::default();
+    project.put("$id", Value::from("active"));
+    project.put("name", Value::from("active"));
+    project.put("database", Value::from("database_db_main"));
+    project.put("region", Value::from("default"));
+    let project = platform.create_document("projects", project).await.unwrap();
+    let mut key = Document::default();
+    key.put("$id", Value::from("active-key"));
+    key.put("resourceType", Value::from("projects"));
+    key.put("resourceInternalId", project.sequence().cloned().unwrap_or_default());
+    key.put("name", Value::from("Server"));
+    key.put("secret", Value::from(KEY));
+    key.put("scopes", utopia_database::value::list([Value::from("users.read")]));
+    key.put("sdks", utopia_database::value::list(Vec::<Value>::new()));
+    platform.create_document("keys", key).await.unwrap();
+    pools
+}
+
+/// The Users service over `pools`, recording into `telemetry`, logging every request slower
+/// than `slow`, its configuration changed by `configure`.
+async fn platform(
+    pools: &HashMap<String, Connections>,
+    telemetry: Arc<dyn Telemetry>,
+    slow: Duration,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
+    let mut config = Config::from_env();
+    config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
+    config.statement_timeout = Duration::ZERO;
+    config.slow_request = slow;
+    configure(&mut config);
+    let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
+    let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
+    let backends = Backends {
+        cache: Arc::new(Memory::new()),
+        abuse: Some(redis.clone()),
+        locks: redis.clone(),
+        pubsub: Some(redis.clone()),
+        queue: Some(redis),
+        pools: pools.clone(),
+    };
+    let state =
+        State::with_backends(config, Arc::new(DefaultHooks), None, backends).await.unwrap().with_telemetry(telemetry);
+    Platform::new(Arc::new(state)).module(&appwrite_users::Users)
+}
+
+/// `GET path` in project `active` with its key: the status.
+async fn get(platform: &Platform, path: &str) -> u16 {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "localhost"), ("x-appwrite-project", "active"), ("x-appwrite-key", KEY)];
+    let request = utopia_http::Request::new("GET", path, headers, Bytes::new());
+    service.call(request).await.unwrap().into_http().status().as_u16()
+}
+
+/// The `(name, value)` attributes of each `http.server.request.duration` point.
+fn durations(telemetry: &MemoryTelemetry) -> Vec<Vec<(String, String)>> {
+    telemetry
+        .points(Kind::Histogram, "http.server.request.duration")
+        .unwrap_or_default()
+        .into_iter()
+        .map(|point| point.attributes.into_iter().map(|(k, v)| (k, format!("{v:?}"))).collect())
+        .collect()
+}
+
+fn active(telemetry: &MemoryTelemetry) -> f64 {
+    telemetry
+        .values(Kind::UpDownCounter, "http.server.active_requests")
+        .unwrap_or_default()
+        .into_iter()
+        .map(|n| n.as_f64())
+        .sum()
+}
+
+/// What `tracing` writes while a test runs.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buffer);
+        Ok(buffer.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    fn lines(&self) -> Vec<String> {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).lines().map(str::to_owned).collect()
+    }
+}
+
+#[utopia_async::test]
+async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("slow", &*telemetry).await;
+    // Every request is slow past a nanosecond.
+    let platform = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |_| {}).await;
+
+    let status = get(&platform, "/v1/users").await;
+
+    let recorded = durations(&telemetry);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let attribute = |name: &str| recorded[0].iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    assert!(attribute("http.route").unwrap().contains("\"/v1/users\""), "{recorded:?}");
+    assert!(attribute("http.request.method").unwrap().contains("\"GET\""), "{recorded:?}");
+    assert_eq!(attribute("http.response.status_code").unwrap(), format!("Int({status})"));
+    assert_eq!(active(&telemetry), 0.0);
+    let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
+    assert!(sizes.iter().all(|n| n.as_f64() > 0.0), "{sizes:?}");
+
+    let slow: Vec<String> = captured.lines().into_iter().filter(|l| l.contains("slow request")).collect();
+    assert_eq!(slow.len(), 1, "{:?}", captured.lines());
+    let line = &slow[0];
+    assert!(line.contains("WARN"), "{line}");
+    for field in ["method=\"GET\"", "route=\"/v1/users\"", "project=\"active\"", &format!("status={status}")] {
+        assert!(line.contains(field), "{field} is not in {line}");
+    }
+    let connections = line.split("connections=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    assert!(connections.parse::<u64>().unwrap() > 0, "{line}");
+    let by_pool = line.split("pools=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    assert!(by_pool.starts_with("console{connections:"), "{line}");
+    let taken = by_pool.split("{connections:").skip(1).map(|rest| rest.split(',').next().unwrap());
+    assert_eq!(taken.map(|n| n.parse::<u64>().unwrap()).sum::<u64>().to_string(), connections, "{line}");
+    // Each kind of call by pool, named and timed: nothing they were given.
+    let calls = line.split("calls=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    let events: Vec<&str> = calls.split("},").map(|call| call.split('@').next().unwrap()).collect();
+    assert!(events.contains(&"getDocument") && events.contains(&"find"), "{line}");
+    assert!(
+        calls.split("},").all(|call| call.contains("{calls:") && call.contains(",ms:") && call.contains(",max_ms:")),
+        "{line}"
+    );
+    assert!(!line.contains(KEY), "{line}");
+
+    remove_databases("slow");
+}
+
+#[utopia_async::test]
+async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
+    let _logging = tracing::subscriber::set_default(subscriber);
+
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("unmatched", &*telemetry).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |_| {}).await;
+
+    let status = get(&platform, "/v1/nothing-here").await;
+
+    assert_eq!(status, 404);
+    let recorded = durations(&telemetry);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    assert!(recorded[0].iter().all(|(k, _)| k != "http.route"), "{recorded:?}");
+    assert_eq!(active(&telemetry), 0.0);
+    assert!(captured.lines().iter().all(|l| !l.contains("slow request")), "{:?}", captured.lines());
+
+    remove_databases("unmatched");
+}
+
+/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint.
+fn fake_php() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
+                connection: close\r\n\r\n{\"php\":true}";
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    endpoint
+}
+
+/// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
+/// status and size, under the route Rust matched.
+#[utopia_async::test]
+async fn a_fallback_is_recorded_as_php_answered_it() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("fallback", &*telemetry).await;
+    let php = fake_php();
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.fallback = Some(php);
+        config.routes_disabled = vec!["users".to_owned()];
+    })
+    .await;
+
+    let status = get(&platform, "/v1/users").await;
+
+    assert_eq!(status, 200);
+    let recorded = durations(&telemetry);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let attribute = |name: &str| recorded[0].iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    assert!(attribute("http.route").unwrap().contains("\"/v1/users\""), "{recorded:?}");
+    assert_eq!(attribute("http.response.status_code").unwrap(), "Int(200)");
+    let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
+    assert!(sizes.iter().all(|n| n.as_f64() >= 12.0), "{sizes:?}");
+    assert_eq!(active(&telemetry), 0.0);
+
+    remove_databases("fallback");
+}

@@ -29,14 +29,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opentelemetry::KeyValue;
-use opentelemetry_otlp::{MetricExporter, WithExportConfig};
 use opentelemetry_sdk::Resource;
 use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use utopia_clickhouse::{Client as ClickHouse, Error as ClickHouseError};
 use utopia_config::{Config as _, Environment, Errors, File, Yaml};
+use utopia_dsn::Dsn;
 use utopia_query::builder::Format;
 use utopia_queue::{Batch, Batches, Delivery, Flushed, Worker};
-use utopia_span::{Failure, Span, Stdout};
+use utopia_span::exporter::SentryField;
+use utopia_span::{Exporter, Failure, Sentry, Span, Stdout};
+use utopia_telemetry::OtlpExporter;
 
 use crate::config::Config;
 use crate::snapshot::Versions;
@@ -55,6 +57,8 @@ const MOST_ROWS: usize = 2_500;
 const MOST_BYTES: usize = 16 << 20;
 /// The span of an insert, as `app/worker.php` names the PHP worker's.
 const ACTION: &str = "worker.executions";
+/// How long exit waits for in-flight Sentry envelopes to finish sending.
+const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
     let config = match load() {
@@ -65,15 +69,13 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    Span::set_exporters(vec![Arc::new(Stdout::new().sampler(sample))]);
+    Span::set_exporters(exporters(&config));
     let start = span(&config, "process.start");
-    // reqwest is built without a provider of its own, for ClickHouse and the metrics exporter.
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    // Outside the runtime: the exporter's blocking HTTP client runs its own.
     let meters = match meters(&config) {
         Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(error));
+            Span::flush(SENTRY_FLUSH);
             return ExitCode::FAILURE;
         }
     };
@@ -81,6 +83,7 @@ fn main() -> ExitCode {
         Ok(runtime) => runtime,
         Err(error) => {
             start.finish_with(None, Some(Failure::from_error(&error)));
+            Span::flush(SENTRY_FLUSH);
             return ExitCode::FAILURE;
         }
     };
@@ -110,6 +113,7 @@ fn main() -> ExitCode {
     if let Some(meters) = meters {
         let _ = meters.shutdown();
     }
+    Span::flush(SENTRY_FLUSH);
     code
 }
 
@@ -130,11 +134,7 @@ fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
     let Some(endpoint) = config.metrics.clone() else {
         return Ok(None);
     };
-    let exporter = MetricExporter::builder()
-        .with_http()
-        .with_endpoint(endpoint)
-        .build()
-        .map_err(|error| Failure::from_error(&error))?;
+    let exporter = OtlpExporter::new(&endpoint).map_err(|error| Failure::from_error(&error))?;
     let mut resource = Resource::builder_empty()
         .with_service_name("executions")
         .with_attribute(KeyValue::new("service.namespace", config.edition.clone()));
@@ -166,6 +166,52 @@ fn sample(span: &Span) -> bool {
         return true;
     }
     span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
+}
+
+/// Stdout plus Sentry when `_APP_LOGGING_CONFIG` holds a valid `sentry://PROJECT_ID:KEY@HOST/` DSN,
+/// matching `app/init/span.php`.
+fn exporters(config: &Config) -> Vec<Arc<dyn Exporter>> {
+    let mut exporters: Vec<Arc<dyn Exporter>> = vec![Arc::new(Stdout::new().sampler(sample))];
+    if let Some(sentry) = sentry(config) {
+        exporters.push(Arc::new(sentry));
+    }
+    exporters
+}
+
+fn sentry(config: &Config) -> Option<Sentry> {
+    let raw = config.logging.as_ref()?.expose();
+    match parse_sentry_dsn(raw).and_then(|dsn| Sentry::new(&dsn).map_err(|error| error.to_string())) {
+        Ok(mut sentry) => {
+            let environment = if config.environment == "production" { "production" } else { "staging" };
+            sentry = sentry.environment(environment).release(config.version.clone()).classifier(|key| match key {
+                "region" | "project.id" | "project.region" => SentryField::Tag,
+                _ => SentryField::Context,
+            });
+            if let Some(server) = config.service_identifier.as_ref().or(config.hostname.as_ref()) {
+                sentry = sentry.server_name(server.clone());
+            }
+            Some(sentry)
+        }
+        Err(error) => {
+            eprintln!("Invalid _APP_LOGGING_CONFIG, error reporting is disabled: {error}");
+            None
+        }
+    }
+}
+
+fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
+    let dsn = Dsn::parse(raw).map_err(|error| error.to_string())?;
+    if dsn.scheme() != "sentry" {
+        return Err("Only the sentry:// scheme is supported".to_string());
+    }
+    let project = String::from_utf8_lossy(dsn.user().unwrap_or_default());
+    let key = String::from_utf8_lossy(dsn.password().unwrap_or_default());
+    let host = dsn.host();
+    if project.is_empty() || key.is_empty() || host.is_empty() {
+        return Err("Invalid Sentry DSN: must include project ID, key, and host".to_string());
+    }
+    let port = dsn.port().map_or_else(String::new, |port| format!(":{port}"));
+    Ok(format!("https://{key}@{host}{port}/{project}"))
 }
 
 async fn connect(config: &Config) -> Result<(ClickHouse, Worker), Failure> {
@@ -609,5 +655,50 @@ mod tests {
         assert_eq!(failed, vec![(1, utopia_queue::Failure::Permanent)]);
         let bodies: Vec<Vec<Value>> = inserts.lock().unwrap().iter().map(|(_, body)| ids(body)).collect();
         assert_eq!(bodies, [vec!["e1", "e2"], vec!["e1"], vec!["e2"]]);
+    }
+
+    #[test]
+    fn sentry_exporter_converts_appwrite_dsn_and_tags_errors() {
+        let dsn = "http://appwrite:secret@clickhouse:8123/appwrite";
+        let config = Config::load(&[&Environment::from_iter([
+            ("_APP_CONNECTIONS_DB_EXECUTIONS", dsn),
+            ("_APP_LOGGING_CONFIG", "sentry://42:pub_key@o0.ingest.sentry.io/"),
+            ("_APP_ENV", "production"),
+            ("_APP_VERSION", "1.53.219"),
+            ("_APP_REGION", "fra"),
+            ("HOSTNAME", "worker-executions-abc"),
+        ])])
+        .unwrap();
+
+        let sentry = sentry(&config).expect("valid sentry:// DSN enables Sentry");
+        let failed = span(&config, ACTION);
+        failed.set("project.id", "p1");
+        failed.finish_with(None, Some(Failure::new("ClickHouse", "HTTP 500: overloaded")));
+
+        let request = sentry.request(&failed).expect("error span builds a Sentry envelope");
+        assert_eq!(request.url, "https://o0.ingest.sentry.io/api/42/envelope/");
+        assert!(request.headers.iter().any(|(k, v)| *k == "X-Sentry-Auth" && v.contains("sentry_key=pub_key")));
+        let body = String::from_utf8(request.body).unwrap();
+        let event: Value = serde_json::from_str(body.lines().nth(2).unwrap()).unwrap();
+        assert_eq!(event["environment"], "production");
+        assert_eq!(event["release"], "1.53.219");
+        assert_eq!(event["server_name"], "worker-executions-abc");
+        assert_eq!(event["transaction"], ACTION);
+        assert_eq!(event["tags"]["region"], "fra");
+        assert_eq!(event["tags"]["project.id"], "p1");
+        assert_eq!(event["contexts"]["custom"]["queue.name"], "v1-executions");
+    }
+
+    #[test]
+    fn invalid_logging_config_disables_sentry_instead_of_failing() {
+        let dsn = "http://appwrite:secret@clickhouse:8123/appwrite";
+        for bad in ["https://key@sentry.io/42", "sentry://onlyhost", "sentry://42@sentry.io/"] {
+            let config = Config::load(&[&Environment::from_iter([
+                ("_APP_CONNECTIONS_DB_EXECUTIONS", dsn),
+                ("_APP_LOGGING_CONFIG", bad),
+            ])])
+            .unwrap();
+            assert!(sentry(&config).is_none(), "{bad}");
+        }
     }
 }
