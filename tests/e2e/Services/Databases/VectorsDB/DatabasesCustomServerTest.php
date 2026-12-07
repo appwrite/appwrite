@@ -297,6 +297,18 @@ final class DatabasesCustomServerTest extends Scope
         $this->assertSame(200, $keep['headers']['status-code']);
         $this->assertFalse($keep['body']['enabled']);
 
+        // Omitting the flag, as a rename does, keeps it too
+        $rename = $this->client->call(Client::METHOD_PUT, '/vectorsdb/' . $databaseId . '/collections/' . $collectionId, [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey']
+        ], [
+            'name' => 'Updated',
+        ]);
+        $this->assertSame(200, $rename['headers']['status-code']);
+        $this->assertFalse($rename['body']['enabled']);
+        $this->assertSame($keep['body']['documentSecurity'], $rename['body']['documentSecurity']);
+
         // Re-enable collection
         $enable = $this->client->call(Client::METHOD_PUT, '/vectorsdb/' . $databaseId . '/collections/' . $collectionId, [
             'content-type' => 'application/json',
