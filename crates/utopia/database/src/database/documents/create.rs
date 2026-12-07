@@ -331,7 +331,8 @@ impl Database {
     /// Writes documents [`Database::prepare_create`] prepared, one at a time
     /// in order, each the way [`Database::create_document`] writes it,
     /// under one invalidation scope (`createPrepared()`, internal). A hook that runs in the
-    /// write's transaction is handed each, as PHP's Cloud database captures them here.
+    /// write's transaction is handed each, in a transaction, as PHP's Cloud database captures
+    /// them here.
     pub async fn create_prepared(&self, documents: Vec<(Collection, Document)>) -> Result<()> {
         self.with_invalidation_scope(async {
             let mut collections: Vec<(String, Vec<Target>)> = Vec::new();
@@ -347,22 +348,32 @@ impl Database {
                 self.block_mutation(Event::DocumentCreate, created).await?;
             }
 
-            for (collection, document) in documents {
-                let document = self.inner.adapter.create_document(&collection, document).await?;
-                self.join(Event::DocumentCreate, || Domain::DocumentCreated {
-                    collection: collection.id().to_owned(),
-                    document: document.clone(),
-                })
-                .await?;
-                self.with_document_tenant(
-                    &document,
-                    self.purge_cached_document_internal(collection.id(), Some(document.id())),
-                )
-                .await?;
+            // A hook in the write's transaction gets one even when the parents' has not begun.
+            if self.joins(Event::DocumentCreate).is_empty() {
+                self.write_created(&documents).await
+            } else {
+                self.with_transaction(|| self.write_created(&documents)).await
             }
-            Ok(())
         })
         .await
+    }
+
+    /// Writes prepared documents in order, handing each to the hooks in the write's transaction.
+    async fn write_created(&self, documents: &[(Collection, Document)]) -> Result<()> {
+        for (collection, document) in documents {
+            let document = self.inner.adapter.create_document(collection, document.clone()).await?;
+            self.join(Event::DocumentCreate, || Domain::DocumentCreated {
+                collection: collection.id().to_owned(),
+                document: document.clone(),
+            })
+            .await?;
+            self.with_document_tenant(
+                &document,
+                self.purge_cached_document_internal(collection.id(), Some(document.id())),
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     /// Checks, without writing, that the caller may create `document`, and
