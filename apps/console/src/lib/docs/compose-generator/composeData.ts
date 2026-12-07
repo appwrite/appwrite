@@ -2633,7 +2633,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     profiles:
       - reviews
     container_name: appwrite-reviews
-    image: ghcr.io/appwrite/hansi:0.6.11
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
