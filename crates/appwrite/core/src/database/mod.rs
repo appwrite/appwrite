@@ -386,11 +386,11 @@ impl Databases {
     }
 }
 
-/// A shadow process's statement timeout in milliseconds: `configured` (none when 0), at most
-/// `cap`.
+/// A shadow process's statement timeout in milliseconds: `configured`, at most `cap`. None
+/// (0) stays none: an engine without statement timeouts (SQLite) is configured without one.
 fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
     let cap = i64::try_from(cap.as_millis()).unwrap_or(i64::MAX).max(1);
-    if configured > 0 { configured.min(cap) } else { cap }
+    if configured > 0 { configured.min(cap) } else { 0 }
 }
 
 #[cfg(test)]
@@ -462,7 +462,7 @@ mod tests {
         let cap = std::time::Duration::from_millis(2_500);
         assert_eq!(shadow_timeout(15_000, cap), 2_500);
         assert_eq!(shadow_timeout(1_000, cap), 1_000);
-        assert_eq!(shadow_timeout(0, cap), 2_500, "no configured timeout is still capped");
+        assert_eq!(shadow_timeout(0, cap), 0, "an engine without timeouts gets none");
     }
 
     /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
