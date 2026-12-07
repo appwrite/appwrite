@@ -59,6 +59,7 @@ import {
 } from '@/components/ui/collapsible'
 import {
   canUpdateProjectOAuth2Provider,
+  parseOAuth2Prompt,
   type OAuth2UpdateValues,
 } from '@/lib/oauth2/update-project-oauth2'
 import {
@@ -783,18 +784,6 @@ function readStringField(
   return typeof v === 'string' ? v : ''
 }
 
-/**
- * Prompt is a list on the server. Accept the catalog's JSON example as well as
- * plain comma- or space-separated values.
- */
-function parsePromptField(raw: string): string[] {
-  return [...raw]
-    .filter((char) => !'[]"\''.includes(char))
-    .join('')
-    .replaceAll(',', ' ')
-    .split(' ')
-    .filter((value) => value !== '')
-}
 
 function readBooleanField(
   model: Record<string, unknown> | undefined,
@@ -1122,7 +1111,7 @@ export function OAuth2ProvidersSection({
       }
       const raw = (formFields[p.$id] ?? '').trim()
       if (p.$id === 'prompt') {
-        values[p.$id] = parsePromptField(raw)
+        values[p.$id] = parseOAuth2Prompt(raw)
       } else if (raw) {
         values[p.$id] = raw
       } else if (wasEnabled && isOAuth2SecretParameter(p.$id)) {
