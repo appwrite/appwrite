@@ -239,16 +239,23 @@ mod tests {
     use super::{MODULES, Routing, SHADOW_MAX_CONCURRENCY, max_concurrency};
 
     /// The option numbers name the options meant: mimalloc 3's defaults for them are 1,000 ms
-    /// and 10,000 allocations.
+    /// and 10,000 allocations (unless the environment sets them).
     #[test]
     fn allocator_options_are_the_ones_meant() {
         // SAFETY: mimalloc is this test binary's global allocator too.
         unsafe {
-            assert_eq!(mi_option_get(MI_OPTION_PURGE_DELAY), 1_000);
-            assert_eq!(mi_option_get(MI_OPTION_GENERIC_COLLECT), 10_000);
-            mi_option_set(MI_OPTION_PURGE_DELAY, 0);
-            assert_eq!(mi_option_get(MI_OPTION_PURGE_DELAY), 0);
-            mi_option_set(MI_OPTION_PURGE_DELAY, 1_000);
+            for (name, option, default) in [
+                ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 1_000),
+                ("MIMALLOC_GENERIC_COLLECT", MI_OPTION_GENERIC_COLLECT, 10_000),
+            ] {
+                if std::env::var_os(name).is_none() {
+                    assert_eq!(mi_option_get(option), default, "{name}");
+                }
+            }
+            let purge_delay = mi_option_get(MI_OPTION_PURGE_DELAY);
+            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay + 1);
+            assert_eq!(mi_option_get(MI_OPTION_PURGE_DELAY), purge_delay + 1);
+            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay);
         }
     }
 
