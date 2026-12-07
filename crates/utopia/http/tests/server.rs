@@ -334,6 +334,36 @@ async fn a_request_whose_client_leaves_still_runs_to_its_end() {
     server.await.unwrap().unwrap();
 }
 
+/// With `cancel_on_disconnect` (a shadow process), the request stops once its client leaves: its
+/// future is dropped, so whatever it was waiting on (a database query) is dropped with it.
+#[utopia_async::test(threads = 2)]
+async fn a_request_whose_client_leaves_stops_with_cancel_on_disconnect() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
+    let options = ServerOptions { cancel_on_disconnect: true, ..ServerOptions::default() };
+    let server = utopia_async::spawn(serve_listener(listener, Finishes(done.clone()), options, async {
+        let _ = stopped.await;
+    }));
+
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+    utopia_async::sleep(Duration::from_millis(20)).await;
+    drop(stream);
+
+    utopia_async::sleep(Duration::from_millis(300)).await;
+    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "the request ran on after its client left");
+
+    // A client that stays gets its answer.
+    let answer = request(port, "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").await;
+    assert!(answer.starts_with("HTTP/1.1 200 OK\r\n"), "{answer}");
+    assert!(done.load(std::sync::atomic::Ordering::SeqCst));
+
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+}
+
 /// Panics on every request.
 #[derive(Clone)]
 struct Panics;

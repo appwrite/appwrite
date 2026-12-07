@@ -88,6 +88,7 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
+        let shadow = Shadow::from_env();
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -108,7 +109,7 @@ impl State {
                 None => {
                     // The first database is the console's.
                     let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
-                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
+                    let c = connect(dsn, &name, engine, config.db_pool_size, shadow.is_some(), &*telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -132,8 +133,7 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state =
-            Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         Ok(state)
     }
@@ -405,7 +405,8 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
-/// database. Waits up to 30 seconds for the server, answers ahead what every
+/// database. A shadow process's connections kill a statement its cancelled request dropped
+/// ([`DriverConfig::kill_on_cancel`]). Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
 async fn connect(
@@ -413,9 +414,10 @@ async fn connect(
     name: &str,
     engine: Engine,
     size: usize,
+    shadow: bool,
     telemetry: &dyn Telemetry,
 ) -> Result<Connections, BootError> {
-    let config = driver_config(dsn, engine);
+    let config = driver_config(dsn, engine).kill_on_cancel(shadow);
     let database = dsn.database.clone();
     let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),

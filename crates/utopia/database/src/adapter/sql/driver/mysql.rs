@@ -32,6 +32,9 @@ pub(crate) struct Conn {
     last_insert_id: u64,
     /// The size of the largest row read, in bytes of its values.
     largest_row: usize,
+    /// Where a cancelled statement is killed from ([`Config::kill_on_cancel`]), on a
+    /// server reached directly; `None` when nothing is killed.
+    kill: Option<std::sync::Arc<Config>>,
 }
 
 impl Conn {
@@ -55,7 +58,21 @@ impl Conn {
         };
         // The status the handshake reported: `NO_BACKSLASH_ESCAPES` before any statement runs.
         let status = conn.last_ok_packet().map_or(0, |ok| ok.status_flags().bits());
-        Ok(Conn { conn: Some(conn), status, last_insert_id: 0, largest_row: 0 })
+        let mut conn = Conn { conn: Some(conn), status, last_insert_id: 0, largest_row: 0, kill: None };
+        if config.kill_on_cancel && !conn.proxied().await? {
+            conn.kill = Some(std::sync::Arc::new(config.clone().kill_on_cancel(false)));
+        }
+        Ok(conn)
+    }
+
+    /// Whether the connection is a ProxySQL session: ProxySQL answers
+    /// `select @@version_comment limit 1` itself, with `(ProxySQL)`. Its connection ids are its
+    /// own sessions', which a `KILL` through another of its pods would mistake for another
+    /// client's.
+    async fn proxied(&mut self) -> Result<bool> {
+        let rows = self.query(b"select @@version_comment limit 1").await?;
+        let comment = rows.rows.first().and_then(|row| row.first()).and_then(crate::value::as_str);
+        Ok(comment.is_some_and(|comment| comment.contains("ProxySQL")))
     }
 
     /// Whether the server reported an open transaction with its last result.
@@ -82,10 +99,14 @@ impl Conn {
     /// One statement, its values written in, as text.
     pub(crate) async fn query(&mut self, sql: &[u8]) -> Result<Rows> {
         let Some(conn) = self.conn.as_mut() else { return Err(gone()) };
+        let cancelled = self.kill.as_ref().map(|config| Cancelled { config: Some(config.clone()), id: conn.id() });
         let outcome = match conn.query_iter(sql).await {
             Ok(result) => read(result, &mut self.largest_row).await,
             Err(e) => Err(error_of(e)),
         };
+        if let Some(mut cancelled) = cancelled {
+            cancelled.config = None;
+        }
         self.settle();
         let rows = outcome?;
         self.last_insert_id = rows.last_insert_id;
@@ -115,6 +136,38 @@ impl Conn {
             let _ = conn.disconnect().await;
         }
     }
+}
+
+/// A statement running on connection `id`: killed from another connection (`config`) when it
+/// is dropped before it ends. The connection it ran on is left disconnected
+/// (`mysql_async` marks it so while a statement runs), and is discarded.
+struct Cancelled {
+    config: Option<std::sync::Arc<Config>>,
+    id: u32,
+}
+
+impl Drop for Cancelled {
+    fn drop(&mut self) {
+        let Some(config) = self.config.take() else { return };
+        let id = self.id;
+        if utopia_async::Handle::current().is_none() {
+            return;
+        }
+        utopia_async::spawn(async move {
+            match kill(&config, id).await {
+                Ok(()) => tracing::debug!(id, "killed a cancelled statement"),
+                Err(e) => tracing::warn!(id, error = %e.message(), "could not kill a cancelled statement"),
+            }
+        });
+    }
+}
+
+/// `KILL QUERY id` from a connection of its own.
+async fn kill(config: &Config, id: u32) -> Result<()> {
+    let mut conn = Conn::connect(config).await?;
+    let killed = conn.batch(&format!("KILL QUERY {id}")).await;
+    conn.close().await;
+    killed.map(|_| ())
 }
 
 /// `opts` over TLS, the server verified against the WebPKI roots for its host name.

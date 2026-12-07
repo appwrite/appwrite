@@ -148,8 +148,11 @@ impl Databases {
     }
 
     /// The databases of a shadow process: each refuses every write
-    /// ([`WriteGuard`]).
+    /// ([`WriteGuard`]), and no statement runs past [`crate::shadow::statement_timeout`].
     pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        if shadow.is_some() {
+            self.timeout = shadow_timeout(self.timeout, crate::shadow::statement_timeout());
+        }
         self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
         self
     }
@@ -383,6 +386,13 @@ impl Databases {
     }
 }
 
+/// A shadow process's statement timeout in milliseconds: `configured` (none when 0), at most
+/// `cap`.
+fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
+    let cap = i64::try_from(cap.as_millis()).unwrap_or(i64::MAX).max(1);
+    if configured > 0 { configured.min(cap) } else { cap }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,6 +433,36 @@ mod tests {
             Vec::new(),
             std::time::Duration::from_secs(15),
         )
+    }
+
+    /// A shadow process's statements stop half a second after the API stops waiting for the
+    /// copy (`_APP_RUST_SHADOW_TIMEOUT`, 2 seconds unless set): its databases' timeout is
+    /// capped there. A live process keeps `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn a_shadow_process_caps_each_statement_past_the_apis_wait() {
+        use crate::shadow::Shadow;
+        use utopia_database::event::Event;
+        filters::tests::serial(async {
+            let timeout = |databases: &Databases| {
+                let database = databases.platform(Databases::unchecked()).unwrap();
+                database.adapter().timeouts().unwrap().timeout(Event::All)
+            };
+            let live = databases().await.with_shadow(None);
+            assert_eq!(timeout(&live), 15_000);
+            let shadow = databases().await.with_shadow(Some(Arc::new(Shadow::default())));
+            let cap = (crate::shadow::statement_timeout()).as_millis() as i64;
+            assert_eq!(timeout(&shadow), cap);
+            assert!(cap < 15_000);
+        });
+    }
+
+    #[test]
+    fn a_shadow_timeout_is_the_configured_one_at_most_the_cap() {
+        let cap = std::time::Duration::from_millis(2_500);
+        assert_eq!(shadow_timeout(15_000, cap), 2_500);
+        assert_eq!(shadow_timeout(1_000, cap), 1_000);
+        assert_eq!(shadow_timeout(0, cap), 2_500, "no configured timeout is still capped");
     }
 
     /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
