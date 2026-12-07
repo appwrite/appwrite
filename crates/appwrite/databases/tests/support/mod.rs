@@ -785,10 +785,12 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     user_collections(&db).await;
     database_collections(&db).await;
 
-    let fields = [("name", Value::from("Ada")), ("email", Value::from("ada@example.com")), ("phone", Value::from("+15550100"))];
+    let fields =
+        [("name", Value::from("Ada")), ("email", Value::from("ada@example.com")), ("phone", Value::from("+15550100"))];
     let ada = user(&db, "u1", &fields).await;
     let bob = user(&db, "u2", &[("name", Value::from("Bob")), ("email", Value::from("bob@example.com"))]).await;
-    let fields = [("name", Value::from("Eve")), ("email", Value::from("eve@example.com")), ("impersonator", Value::Bool(true))];
+    let fields =
+        [("name", Value::from("Eve")), ("email", Value::from("eve@example.com")), ("impersonator", Value::Bool(true))];
     let eve = user(&db, "u3", &fields).await;
     db.create_document("sessions", session("s1", "u1", &ada, &[])).await.unwrap();
     db.create_document("sessions", session("s2", "u2", &bob, &[])).await.unwrap();
