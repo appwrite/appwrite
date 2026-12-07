@@ -36,7 +36,7 @@ final class Release
         '_APP_CONNECTIONS_QUEUE', // Cloud's queue connection list (NATS); self-hosted uses _APP_REDIS_*
         '_APP_CONNECTIONS_QUEUE_MAILS', // Cloud's mails queue DSN; self-hosted uses _APP_REDIS_*
         '_APP_CONNECTIONS_QUEUE_EXECUTIONS', // Cloud's executions queue DSN; self-hosted uses _APP_REDIS_*
-        '_APP_MAILS_QUEUE_NAME', // queue name the API and the mails worker must agree on; not a setting
+        '_APP_MAILS_QUEUE_NAME', // queue name shared by the API and mails worker; both must agree
         '_APP_RUST_ASSETS', // the code path inside the image
         '_APP_MAILS_TEMPLATES_DIR', // extra templates for Cloud's mails worker; self-hosted ships its templates in the image
     ];
