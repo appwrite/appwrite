@@ -11815,8 +11815,9 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(401, $response['headers']['status-code']);
 
+        // userId is tokenId's old name, so an account's ID redeems under either
         $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $codes[0],
             'password' => 'newer-password-otp',
         ]);

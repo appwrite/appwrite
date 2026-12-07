@@ -118,19 +118,8 @@ class Update extends Base
             throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Pass exactly one of tokenId and userId.');
         }
 
-        if ($tokenId !== '') {
-            [$profile, $verifiedToken] = $this->verifyFiledToken($tokenId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
-        } else {
-            /** @var User $profile */
-            $profile = $dbForProject->getDocument('users', $userId);
-
-            $verifiedToken = $profile->isEmpty() ? false : $profile->tokenVerify(TOKEN_TYPE_RECOVERY_OTP, $secret, $proofForCode);
-
-            // Clients that predate tokenId send the userId createRecoveryOTP returned, which is the token's ID
-            if (!$verifiedToken) {
-                [$profile, $verifiedToken] = $this->verifyFiledToken($userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
-            }
-        }
+        // userId is tokenId's old name
+        [$profile, $verifiedToken] = $this->verifyToken($tokenId ?: $userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {
