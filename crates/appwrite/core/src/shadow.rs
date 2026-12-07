@@ -113,7 +113,9 @@
 //! * `shadow.dry_runs` {`outcome` ([`Outcome`]), `http.route`}: the dry runs sent, by what
 //!   became of them;
 //! * `unported.requests` {`reason`, `http.route`, `mode`}: requests refused as not ported yet
-//!   ([`crate::unported`]).
+//!   ([`crate::unported`]), switched-off routes included;
+//! * `fallback.requests` {`outcome`, `http.route`}: the ones a live process sent PHP
+//!   ([`crate::fallback`]).
 //!
 //! Suggested alerts, in PromQL (the exporter adds `_total`):
 //!
@@ -123,7 +125,9 @@
 //! * `sum(rate(shadow_dry_runs_total{outcome="skewed"}[30m])) / sum(rate(shadow_dry_runs_total[30m])) > 0.5`
 //!   past a rollout: PHP and Rust are on different builds;
 //! * `sum by (reason, http_route) (rate(unported_requests_total{mode="live"}[15m])) > 0`: live
-//!   traffic Rust does not serve.
+//!   traffic Rust does not serve;
+//! * `sum by (outcome) (rate(fallback_requests_total{outcome=~"failed|looped"}[5m])) > 0`: PHP
+//!   does not serve what Rust declines.
 
 use std::collections::HashMap;
 use std::future::Future;

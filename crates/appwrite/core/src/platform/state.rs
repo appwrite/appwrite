@@ -56,6 +56,8 @@ pub struct State {
     pub dry_runs: Counter,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
+    /// `fallback.requests` ([`crate::fallback`]).
+    pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
@@ -145,6 +147,7 @@ impl State {
         self.http = HttpInstruments::new(&*telemetry);
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
+        self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
@@ -230,6 +233,7 @@ impl State {
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
             unported: unported(&NoTelemetry),
+            fallback: fallback(&NoTelemetry),
             profiler: None,
             executions,
         })
@@ -281,6 +285,10 @@ fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
 
 fn unported(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("unported.requests", Some("{request}"), None)
+}
+
+fn fallback(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("fallback.requests", Some("{request}"), None)
 }
 
 /// The cache adapter shared with PHP over `connection`. Entries PHP shares

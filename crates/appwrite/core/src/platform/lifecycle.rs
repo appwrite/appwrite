@@ -88,6 +88,7 @@ fn disabled(state: &super::State, route: &Route) -> Response {
         mode = unported::mode(state),
         "refused as not implemented"
     );
+    unported::count(state, reason, route.path);
     let mut response =
         refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
     response.set(unported::HEADER, reason.name());
@@ -199,6 +200,13 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             Err(panicked(panic.as_ref()))
         }
     };
+    // PHP serves a declined request in this one's place and counts it against the same limits;
+    // one from a fallback (or claiming to be) is not sent on, so it stays counted here.
+    let declined = context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
+    let sent_on = state.config.fallback.is_some() && !context.request.has_header(crate::fallback::MARKER);
+    if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
+        abuse::give_back(&context).await;
+    }
     // The error hook still resolves the project (its name titles the error page).
     if result.is_err() && !context.route.has_group(Group::Api) {
         resources::project::resolve_alone(&mut context).await;
