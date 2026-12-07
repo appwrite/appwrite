@@ -19,7 +19,7 @@ export function isVideosDocsHref(href: string): boolean {
   )
 }
 
-/** Videos docs follow the `videos` flag: on for Cloud, off on self-hosted. */
+/** Videos docs follow the `videos` flag: on for Cloud and self-hosted. */
 export function isVideosDocsEnabled(): boolean {
   return getActiveProfileFeatures().videos
 }

@@ -61,7 +61,7 @@ export type ConsoleProfileFeatures = {
   nativeDbsMongo: boolean
   /**
    * Videos product (transcoding, renditions, subtitles, HLS/DASH playback)
-   * via the `videos` SDK service. Generally available on Cloud; off on
+   * via the `videos` SDK service. Generally available on Cloud and
    * self-hosted.
    */
   videos: boolean
@@ -264,7 +264,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       databasePitrRestore: false,
       databaseSpecifications: false,
       nativeDbsMongo: false,
-      videos: false,
+      videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
       sso: false,
