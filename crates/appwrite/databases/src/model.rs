@@ -124,20 +124,51 @@ pub(crate) fn document(context: &Context, api: Api, document: Document) -> Respo
 /// [`document`] renders it, through the client's format filters (`V21::handleList()`).
 pub(crate) fn list(context: &Context, api: Api, total: i64, documents: Vec<Document>, kind: Kind) -> Response {
     let cast = context.render().before(1, 9, 0);
-    let items = documents.into_iter().map(|document| {
+    let body = list_body(api, total, documents, kind, cast).unwrap_or_else(|| b"{}".to_vec());
+    Response::json_bytes(StatusCode::OK, Bytes::from(body))
+}
+
+/// The JSON of [`list`], written one document at a time: each is converted and encoded on its
+/// own and dropped before the next, and the body is allocated once at its final size. The
+/// bytes are those of encoding the whole list as one array; `None` where that fails.
+fn list_body(api: Api, total: i64, documents: Vec<Document>, kind: Kind, cast: bool) -> Option<Vec<u8>> {
+    let mut items = Vec::with_capacity(documents.len());
+    let mut scratch = Vec::new();
+    for document in documents {
         let mut content = content(api, document, kind);
         if cast {
             cast_sequence(&mut content);
         }
-        php_std::Value::Array(content)
-    });
-    let mut list = php_std::Array::new();
-    list.set(php_std::types::ArrayKey::from("total"), php_std::Value::Int(total));
-    list.set(
-        php_std::types::ArrayKey::from(api.sdk_group()),
-        php_std::Value::Array(php_std::Array::from_list(items.collect())),
-    );
-    json(&list)
+        scratch.clear();
+        // Each document is two levels down: in the list, in the `{"total", <group>}` object.
+        php_std::json::encode_into(
+            &mut scratch,
+            &php_std::Value::Array(content),
+            Flags::UNESCAPED_UNICODE,
+            php_std::json::DEFAULT_DEPTH,
+            2,
+        )
+        .ok()?;
+        items.push(scratch.as_slice().to_vec());
+    }
+    let mut head = b"{".to_vec();
+    php_std::json::push_string(&mut head, b"total");
+    head.push(b':');
+    php_std::json::push_int(&mut head, total);
+    head.push(b',');
+    php_std::json::push_string(&mut head, api.sdk_group().as_bytes());
+    head.extend_from_slice(b":[");
+    let size = head.len() + items.iter().map(|item| item.len() + 1).sum::<usize>() + 2;
+    let mut body = Vec::with_capacity(size);
+    body.extend_from_slice(&head);
+    for (i, item) in items.into_iter().enumerate() {
+        if i > 0 {
+            body.push(b',');
+        }
+        body.extend_from_slice(&item);
+    }
+    body.extend_from_slice(b"]}");
+    Some(body)
 }
 
 /// `json()`: `json_encode($content, JSON_UNESCAPED_UNICODE)`, `{}` for an empty array.
@@ -146,8 +177,11 @@ pub(crate) fn json(content: &php_std::Array) -> Response {
         "{}".to_owned()
     } else {
         let value: php_std::Value = php_std::Value::Array(content.clone());
-        php_std::json::encode(&value, Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
-            .unwrap_or_else(|_| "{}".to_owned())
+        let mut body = php_std::json::encode(&value, Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .unwrap_or_else(|_| "{}".to_owned());
+        // The body is held until the client has read it: not the encoder's spare capacity too.
+        body.shrink_to_fit();
+        body
     };
     Response::json_bytes(StatusCode::OK, Bytes::from(body))
 }
@@ -231,6 +265,85 @@ mod tests {
         let Some(Value::Array(many)) = doc.get("many") else { panic!() };
         let Some(Value::Ext(Ext::Document(first))) = many.values().next() else { panic!() };
         assert_eq!(first.get("$createdAt"), Some(&Value::from("")));
+    }
+
+    /// The list as it was encoded before [`list_body`]: one array, encoded whole.
+    fn whole(api: Api, total: i64, documents: Vec<Document>, kind: Kind, cast: bool) -> Vec<u8> {
+        let items = documents.into_iter().map(|document| {
+            let mut content = content(api, document, kind);
+            if cast {
+                cast_sequence(&mut content);
+            }
+            php_std::Value::Array(content)
+        });
+        let mut list = php_std::Array::new();
+        list.set(php_std::types::ArrayKey::from("total"), php_std::Value::Int(total));
+        list.set(
+            php_std::types::ArrayKey::from(api.sdk_group()),
+            php_std::Value::Array(php_std::Array::from_list(items.collect())),
+        );
+        php_std::json::encode(&php_std::Value::Array(list), Flags::UNESCAPED_UNICODE, php_std::json::DEFAULT_DEPTH)
+            .map(String::into_bytes)
+            .unwrap_or_else(|_| b"{}".to_vec())
+    }
+
+    fn nested(levels: usize) -> Value {
+        let mut value = Value::from("x");
+        for _ in 0..levels {
+            value = utopia_database::value::list([value]);
+        }
+        value
+    }
+
+    #[test]
+    fn a_list_is_written_as_the_whole_list_encodes() {
+        let related = document(&[("$id", Value::from("r")), ("$sequence", Value::Int(2)), ("n", Value::Float(0.1))]);
+        let rich = document(&[
+            ("$id", Value::from("d1")),
+            ("$sequence", Value::Int(7)),
+            ("$createdAt", Value::from("2026-01-01T00:00:00.000+00:00")),
+            ("title", Value::from("héllo \"wörld\" / \u{2028} <tag>")),
+            ("score", Value::Float(1.5e-7)),
+            ("big", Value::Float(1e20)),
+            ("none", Value::Null),
+            ("flag", Value::Bool(false)),
+            ("tags", utopia_database::value::list([Value::from("a"), Value::Int(3)])),
+            ("empty", utopia_database::value::list([])),
+            ("one", Value::Ext(Ext::Document(Box::new(related)))),
+        ]);
+        let plain = document(&[("$id", Value::from("d2")), ("$sequence", Value::from("8"))]);
+        let unstored = document(&[("$id", Value::from("")), ("count", Value::Int(4))]);
+        let invalid =
+            document(&[("$id", Value::from("d3")), ("bad", Value::Str(php_std::Str::from(&b"\xff\xfe"[..])))]);
+        let infinite = document(&[("$id", Value::from("d4")), ("n", Value::Float(f64::INFINITY))]);
+        // 512 levels encode; one more does not. The list and its wrapper are two of them, the
+        // document a third.
+        let deep_ok = document(&[("$id", Value::from("d5")), ("v", nested(509))]);
+        let deep_bad = document(&[("$id", Value::from("d6")), ("v", nested(510))]);
+
+        let cases: Vec<(Vec<Document>, Kind)> = vec![
+            (vec![], Kind::Document),
+            (vec![rich.clone(), plain.clone()], Kind::Document),
+            (vec![unstored.clone(), plain.clone()], Kind::Document),
+            (vec![rich.clone(), unstored], Kind::Aggregate),
+            (vec![plain.clone(), invalid], Kind::Document),
+            (vec![infinite, plain.clone()], Kind::Document),
+            (vec![deep_ok.clone()], Kind::Document),
+            (vec![plain, deep_bad.clone()], Kind::Document),
+        ];
+        for (documents, kind) in cases {
+            for api in [Api::Collections, Api::Tables] {
+                for cast in [false, true] {
+                    let expected = whole(api, 42, documents.clone(), kind, cast);
+                    let written = list_body(api, 42, documents.clone(), kind, cast).unwrap_or_else(|| b"{}".to_vec());
+                    assert_eq!(String::from_utf8_lossy(&written), String::from_utf8_lossy(&expected));
+                }
+            }
+        }
+        assert_ne!(whole(Api::Tables, 1, vec![deep_ok], Kind::Document, false), b"{}");
+        assert_eq!(whole(Api::Tables, 1, vec![deep_bad], Kind::Document, false), b"{}");
+        let expected = whole(Api::Collections, 0, vec![], Kind::Document, false);
+        assert_eq!(expected, br#"{"total":0,"documents":[]}"#);
     }
 
     #[test]

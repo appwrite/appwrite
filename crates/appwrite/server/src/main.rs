@@ -111,9 +111,37 @@ unsafe fn cap_mysql_buffers() {
     }
 }
 
+/// mimalloc 3's `mi_option_purge_delay` and `mi_option_generic_collect`.
+const MI_OPTION_PURGE_DELAY: std::ffi::c_int = 15;
+const MI_OPTION_GENERIC_COLLECT: std::ffi::c_int = 34;
+
+/// What mimalloc is set to at startup, unless the environment sets the option: freed memory
+/// goes back to the OS at once rather than after 1 s, and each thread collects its free pages
+/// every 1,000 allocations rather than every 10,000. A process that answers in bursts otherwise
+/// holds memory it no longer uses.
+const ALLOCATOR_OPTIONS: [(&str, std::ffi::c_int, std::ffi::c_long); 2] = [
+    ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 0),
+    ("MIMALLOC_GENERIC_COLLECT", MI_OPTION_GENERIC_COLLECT, 1_000),
+];
+
+unsafe extern "C" {
+    fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
+}
+
+/// Sets [`ALLOCATOR_OPTIONS`].
+fn tune_allocator() {
+    for (name, option, value) in ALLOCATOR_OPTIONS {
+        if std::env::var_os(name).is_none() {
+            // SAFETY: mimalloc is the global allocator, and its options may be set at any time.
+            unsafe { mi_option_set(option, value) };
+        }
+    }
+}
+
 fn serve() {
     // SAFETY: the process has one thread until the runtime is built below.
     unsafe { cap_mysql_buffers() };
+    tune_allocator();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_env("_APP_RUST_LOG").unwrap_or_else(|_| "info".into()))
         .with_target(false)
@@ -204,7 +232,33 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
+    use super::{MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, mi_option_set};
+
+    unsafe extern "C" {
+        fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
+    }
     use super::{MODULES, Routing, SHADOW_MAX_CONCURRENCY, max_concurrency};
+
+    /// The option numbers name the options meant: mimalloc 3's defaults for them are 1,000 ms
+    /// and 10,000 allocations (unless the environment sets them).
+    #[test]
+    fn allocator_options_are_the_ones_meant() {
+        // SAFETY: mimalloc is this test binary's global allocator too.
+        unsafe {
+            for (name, option, default) in [
+                ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 1_000),
+                ("MIMALLOC_GENERIC_COLLECT", MI_OPTION_GENERIC_COLLECT, 10_000),
+            ] {
+                if std::env::var_os(name).is_none() {
+                    assert_eq!(mi_option_get(option), default, "{name}");
+                }
+            }
+            let purge_delay = mi_option_get(MI_OPTION_PURGE_DELAY);
+            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay + 1);
+            assert_eq!(mi_option_get(MI_OPTION_PURGE_DELAY), purge_delay + 1);
+            mi_option_set(MI_OPTION_PURGE_DELAY, purge_delay);
+        }
+    }
 
     fn root() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")

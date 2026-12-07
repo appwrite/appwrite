@@ -278,6 +278,27 @@ pub fn encode<X: Extension>(value: &Value<X>, flags: Flags, depth: i64) -> Resul
     }
 }
 
+/// [`encode`] of `value` appended to `out`, as if it sat inside `nesting` arrays or objects
+/// that the caller writes itself: the depth limit counts those levels too, so the bytes and
+/// the failure are those [`encode`] gives for `value` at that place in the whole. On failure
+/// `out` keeps what was written, and the error is [`Error::Json`] whatever the flags.
+pub fn encode_into<X: Extension>(
+    out: &mut Vec<u8>,
+    value: &Value<X>,
+    flags: Flags,
+    depth: i64,
+    nesting: i32,
+) -> Result<(), Error> {
+    let mut encoder =
+        Encoder { out: std::mem::take(out), depth: nesting, max_depth: depth as i32, error: ErrorCode::None };
+    let _ = encoder.value(value, flags);
+    *out = encoder.out;
+    match encoder.error {
+        ErrorCode::None => Ok(()),
+        code => Err(Error::Json(code)),
+    }
+}
+
 struct Encoder {
     out: Vec<u8>,
     depth: i32,
@@ -1681,6 +1702,25 @@ mod tests {
         assert_eq!(to_string(&json!("a/\u{e9}"), Flags::NONE).unwrap(), "\"a\\/\\u00e9\"");
         assert_eq!(to_string(&[1.0f32, 0.1, 1e15], Flags::NONE).unwrap(), "[1,0.1,1000000000000000]");
         assert_eq!(to_string(&[1e15, 1e17, 1e-5, -0.0], Flags::NONE).unwrap(), "[1000000000000000,1.0e+17,1.0e-5,-0]");
+    }
+
+    #[test]
+    fn encodes_into_a_buffer_as_inside_the_whole() {
+        let inner = json!({"a": [1, {"b": "\u{e9}"}], "c": 0.1});
+        let mut out = b"[".to_vec();
+        encode_into(&mut out, &v(inner.clone()), Flags::UNESCAPED_UNICODE, DEFAULT_DEPTH, 1).unwrap();
+        out.push(b']');
+        assert_eq!(String::from_utf8(out).unwrap(), enc(&json!([inner]), Flags::UNESCAPED_UNICODE));
+
+        // `[[[1]]]` is three levels deep: a depth of 3 encodes it, 2 does not, and the levels
+        // the caller writes count.
+        let one = v(json!([1]));
+        let mut out = Vec::new();
+        assert!(encode_into(&mut out, &one, Flags::NONE, 3, 2).is_ok());
+        assert!(matches!(encode_into(&mut out, &one, Flags::NONE, 2, 2), Err(Error::Json(ErrorCode::Depth))));
+        let mut out = Vec::new();
+        let bad: Value = Value::Str(Str::from(vec![0xff]));
+        assert!(matches!(encode_into(&mut out, &bad, Flags::NONE, 8, 0), Err(Error::Json(ErrorCode::Utf8))));
     }
 
     #[test]
