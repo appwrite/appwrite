@@ -81,10 +81,10 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Appwrite Videos is generally available on Cloud: on without a preview, and off on self-hosted', () => {
+  test('Appwrite Videos is generally available on Cloud and self-hosted, without a preview', () => {
     expect(CONSOLE_PROFILES.cloud.features.videos).toBe(true)
     expect(getCanonicalProfileFeatures('cloud').videos).toBe(true)
-    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(false)
+    expect(getCanonicalProfileFeatures('self-hosted').videos).toBe(true)
     expect(
       EXPERIMENTS.some(
         (experiment) => (experiment.flag as string) === 'videos',
