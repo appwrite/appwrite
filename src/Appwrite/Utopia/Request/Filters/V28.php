@@ -7,7 +7,7 @@ use Appwrite\Utopia\Request\Filter;
 
 class V28 extends Filter
 {
-    // Convert 2.7.x params to 2.8.0
+    // Convert 2.7.x params to 3.0.0
     public function parse(array $content, string $model): array
     {
         return match ($model) {
