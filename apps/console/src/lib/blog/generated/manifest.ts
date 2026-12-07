@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "appwrite-init-5-recap",
+    "href": "/blog/post/appwrite-init-5-recap",
+    "title": "Appwrite Init 5.0 recap: Everything we shipped",
+    "description": "Recap of Appwrite Init 5.0: Analytics, Videos, Zero, Monitors, Beep, Reviews, and TablesDB joins and aggregations, all in one place.",
+    "date": "2026-12-07",
+    "lastUpdated": "2026-12-07",
+    "timeToRead": 7,
+    "author": "aishwari",
+    "category": "init",
+    "featured": false,
+    "cover": "/images/blog/appwrite-init-5-recap/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "migrate-from-plausible-to-appwrite-analytics",
     "href": "/blog/post/migrate-from-plausible-to-appwrite-analytics",
     "title": "How to migrate from Plausible to Appwrite Analytics",
