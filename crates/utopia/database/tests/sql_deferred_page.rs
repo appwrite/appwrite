@@ -1,8 +1,8 @@
 //! The pages MariaDB and MySQL read from a shared table in `$sequence`
 //! order, which PHP reads with its plain statement: a page at least
 //! `DEFERRED_PAGE_OFFSET` rows in reads its `_id`s first and then its rows
-//! (`Sql::read_deferred_page()`), and a nearer one does not read in the
-//! primary key's order (`Sql::ignore_primary_order()`).
+//! (`Sql::read_deferred_page()`), and a nearer page of the users table
+//! does not read in the primary key's order (`Sql::ignore_primary_order()`).
 //!
 //! `shape` checks the statements a read runs, without a server: a
 //! transform records each one and stops it. `parity` checks, on the compat
@@ -37,8 +37,13 @@ fn s(text: &str) -> Value {
 }
 
 fn collection(document_security: bool) -> Collection {
+    collection_named("items", document_security)
+}
+
+/// [`collection`] under the id `id`, with no index on `score` or `name`.
+fn collection_named(id: &str, document_security: bool) -> Collection {
     Collection::create(
-        "items",
+        id,
         "",
         vec![Attribute::integer("score"), Attribute::string("name", 64)],
         vec![],
@@ -95,8 +100,13 @@ mod shape {
 
     /// The statement `find()` runs for `queries` and `options`.
     async fn statement(engine: Engine, shared: bool, queries: Vec<Query>, options: Find) -> String {
+        statement_on("items", engine, shared, queries, options).await
+    }
+
+    /// [`statement`] on the collection `id`.
+    async fn statement_on(id: &str, engine: Engine, shared: bool, queries: Vec<Query>, options: Find) -> String {
         let (adapter, seen) = adapter(engine, shared).await;
-        let result = adapter.find(&collection(false), queries, options).await;
+        let result = adapter.find(&collection_named(id, false), queries, options).await;
         assert!(result.is_err(), "the transform stops the read");
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "one statement: {seen:?}");
@@ -114,12 +124,13 @@ mod shape {
     }
 
     #[utopia_async::test]
-    async fn a_page_below_the_threshold_reads_its_rows_directly_without_the_primary_order() {
+    async fn a_users_page_below_the_threshold_reads_its_rows_directly_without_the_primary_order() {
         for engine in [Engine::MariaDb, Engine::MySql] {
-            let sql = statement(engine, true, vec![], find(Some(25), Some(THRESHOLD - 1), SEQUENCE_ASC)).await;
+            let sql =
+                statement_on("users", engine, true, vec![], find(Some(25), Some(THRESHOLD - 1), SEQUENCE_ASC)).await;
             assert_eq!(
                 sql,
-                "SELECT * FROM `db`.`ns_items` AS `table_main` IGNORE INDEX FOR ORDER BY (PRIMARY) WHERE \
+                "SELECT * FROM `db`.`ns_users` AS `table_main` IGNORE INDEX FOR ORDER BY (PRIMARY) WHERE \
                  `table_main`._tenant IN (?) ORDER BY `_id` ASC LIMIT ? OFFSET ?",
                 "{engine:?}"
             );
@@ -140,6 +151,43 @@ mod shape {
         for engine in [Engine::Postgres, Engine::Sqlite] {
             let sql = statement(engine, true, vec![], page(SEQUENCE_ASC)).await;
             assert!(open(&sql), "{engine:?}: {sql}");
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_document_list_filtered_on_an_unindexed_attribute_runs_phps_statement() {
+        // `name` has no index: the hint would walk `(_tenant, _id)` and look up every row.
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            let sql =
+                statement(engine, true, vec![Query::equal("name", ["n1"])], find(Some(25), Some(0), SEQUENCE_ASC))
+                    .await;
+            assert_eq!(
+                sql,
+                "SELECT * FROM `db`.`ns_items` AS `table_main` WHERE `name` IN (?) AND `table_main`._tenant IN (?) \
+                 ORDER BY `_id` ASC LIMIT ? OFFSET ?",
+                "{engine:?}"
+            );
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_read_without_a_bound_runs_phps_statement() {
+        // A relationship population reads every related row: `limit(PHP_INT_MAX)`.
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            for limit in [Some(i64::MAX), None] {
+                let sql = statement_on("users", engine, true, vec![], find(limit, Some(0), SEQUENCE_ASC)).await;
+                assert!(!sql.contains("IGNORE INDEX"), "{engine:?} {limit:?}: {sql}");
+            }
+        }
+    }
+
+    #[utopia_async::test]
+    async fn a_users_page_filtered_by_labels_keeps_the_hint() {
+        // #16721's label shape, a filtered page of the shared users table (there `contains(labels, ...)`).
+        for engine in [Engine::MariaDb, Engine::MySql] {
+            let queries = vec![Query::equal("name", ["n1"])];
+            let sql = statement_on("users", engine, true, queries, find(Some(200), Some(0), SEQUENCE_ASC)).await;
+            assert!(sql.contains("FROM `db`.`ns_users` AS `table_main` IGNORE INDEX FOR ORDER BY (PRIMARY)"), "{sql}");
         }
     }
 

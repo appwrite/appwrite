@@ -28,6 +28,10 @@ use crate::query::Query;
 use crate::storage;
 use crate::value::{Array, Value};
 
+/// The collection whose shared-table pages skip the primary key's order
+/// ([`Sql::ignores_primary_order`]): a project's users.
+pub(crate) const PRIMARY_ORDER_IGNORED: &str = "users";
+
 /// The smallest offset whose page MariaDB and MySQL read as a deferred join
 /// ([`Sql::read_deferred_page`]). Below it the page reads its rows directly,
 /// as PHP does: it skips too few rows for the second statement to pay.
@@ -504,12 +508,28 @@ impl Sql {
         self.run_select_as(&statement, &profiled, Event::DocumentFind, name).await
     }
 
-    /// Whether MariaDB and MySQL read a shared table's page without the
-    /// primary key's order ([`Sql::ignore_primary_order`]): its order leads
-    /// with `$sequence`.
-    pub(crate) fn ignores_primary_order(&self, order_attributes: &[String]) -> bool {
+    /// Whether MariaDB and MySQL read a page without the primary key's order
+    /// ([`Sql::ignore_primary_order`]): a bounded page of a shared table of
+    /// [`PRIMARY_ORDER_IGNORED`] whose order leads with `$sequence`.
+    ///
+    /// That is the read the hint was written for (#16721), the `GET
+    /// /v1/users` list: every tenant's users in one table, read a page at a
+    /// time by `$sequence`, where a small `LIMIT` led the engines to walk
+    /// the primary key through every other tenant's rows first. Every other
+    /// read runs PHP's statement: on a table that is mostly one tenant's,
+    /// the hint turns a filter no index covers from a primary-key scan into
+    /// a `(_tenant, _id)` walk with a lookup per row, about three times
+    /// slower, and a read without a bound gains nothing from it.
+    pub(crate) fn ignores_primary_order(
+        &self,
+        collection: &str,
+        order_attributes: &[String],
+        limit: Option<i64>,
+    ) -> bool {
         self.engine.is_mariadb_family()
             && self.shared_tables()
+            && collection == PRIMARY_ORDER_IGNORED
+            && limit.is_some_and(|limit| limit < UNBOUNDED_LIMIT)
             && order_attributes.first().is_some_and(|a| a == document::SEQUENCE)
     }
 

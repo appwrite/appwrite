@@ -543,7 +543,10 @@ impl Sql {
             if deferred {
                 self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
                     .await?
-            } else if !has_joins && !has_aggregation && self.ignores_primary_order(&order_attributes) {
+            } else if !has_joins
+                && !has_aggregation
+                && self.ignores_primary_order(collection.id(), &order_attributes, limit)
+            {
                 let profiled = builder.build().map_err(crate::query::query_error)?;
                 let mut statement = profiled.clone();
                 self.ignore_primary_order(&mut statement, &name, alias);

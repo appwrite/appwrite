@@ -78,18 +78,11 @@ mod sql_find {
         Value::Array(values.into_iter().collect())
     }
 
-    /// A statement without the index hint Rust adds to a shared table's
-    /// read in `$sequence` order (`Sql::ignore_primary_order()`), which PHP
-    /// does not: the rest of it must match PHP's.
-    fn without_hint(query: &str) -> String {
-        query.replacen(" IGNORE INDEX FOR ORDER BY (PRIMARY)", "", 1)
-    }
-
     struct Recorder(Arc<Mutex<Vec<Value>>>);
 
     impl Transform for Recorder {
         fn transform(&self, event: Event, query: String) -> utopia_database::Result<String> {
-            let entry = list(vec![Value::Str(event.as_str().into()), Value::Str(without_hint(&query).as_str().into())]);
+            let entry = list(vec![Value::Str(event.as_str().into()), Value::Str(query.as_str().into())]);
             self.0.lock().unwrap().push(entry);
             Ok(query)
         }
@@ -326,7 +319,7 @@ mod sql_find {
                     .into_iter()
                     .map(|log| {
                         let bindings: Vec<Value> = log.bindings.values().cloned().collect();
-                        list(vec![Value::Str(without_hint(&log.query).as_str().into()), list(bindings)])
+                        list(vec![Value::Str(log.query.as_str().into()), list(bindings)])
                     })
                     .collect(),
             ));
