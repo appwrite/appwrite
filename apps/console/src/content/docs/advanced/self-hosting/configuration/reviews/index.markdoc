@@ -51,8 +51,15 @@ The logs end with `queue consumer started`.
 # Verify configuration {% #verify-configuration %}
 
 1. Open the Appwrite Console and navigate to a project.
-2. Open **Reviews** and add a repository.
-3. Open a pull request on that repository. A review starts, and its findings appear on the pull request and in the Console.
+2. Open **Review**, connect your Git provider and choose the repositories to review.
+3. Open a pull request on one of them. A review starts, and its findings appear on the pull request and in the Console.
+
+{% only_dark %}
+![A completed review of a pull request on a self-hosted Appwrite instance, with its verdict, summary and two findings](/images/docs/advanced/self-hosting/reviews/dark/review.avif)
+{% /only_dark %}
+{% only_light %}
+![A completed review of a pull request on a self-hosted Appwrite instance, with its verdict, summary and two findings](/images/docs/advanced/self-hosting/reviews/review.avif)
+{% /only_light %}
 
 # Troubleshooting {% #troubleshooting %}
 
