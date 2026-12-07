@@ -200,9 +200,11 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
             Err(panicked(panic.as_ref()))
         }
     };
-    // PHP serves a declined request in this one's place and counts it against the same limits.
+    // PHP serves a declined request in this one's place and counts it against the same limits;
+    // one from a fallback (or claiming to be) is not sent on, so it stays counted here.
     let declined = context.response_headers.iter().any(|(name, _)| *name == unported::HEADER);
-    if declined && result.is_err() && state.config.fallback.is_some() && context.route.has_group(Group::Api) {
+    let sent_on = state.config.fallback.is_some() && !context.request.has_header(crate::fallback::MARKER);
+    if declined && sent_on && result.is_err() && context.route.has_group(Group::Api) {
         abuse::give_back(&context).await;
     }
     // The error hook still resolves the project (its name titles the error page).
