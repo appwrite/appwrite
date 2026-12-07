@@ -70,12 +70,14 @@ impl Conn {
         if let Some(password) = &config.password {
             pg.password(password);
         }
+        // Box the connect future so tokio-postgres + rustls handshake state lives on the heap
+        // rather than inflating every caller's async state machine in debug builds.
         let (client, standard) = if config.tls {
             pg.ssl_mode(SslMode::Require);
-            connect_tls(&pg, config.timeout).await?
+            Box::pin(connect_tls(&pg, config.timeout)).await?
         } else {
             pg.ssl_mode(SslMode::Disable);
-            connect_with(&pg, NoTls, config.timeout).await?
+            Box::pin(connect_with(&pg, NoTls, config.timeout)).await?
         };
         let conn = Conn { client, standard, transaction: false };
         conn.learn_types().await.map_err(|e| error_of(&e, EXTENSION_TYPES))?;
