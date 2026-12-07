@@ -17,8 +17,9 @@ use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 
 /// The most [`Filter::independent`] decodes of one document that run at
 /// once, each holding a connection while it reads (and the document's own
-/// read one more, when they start with it).
-const INDEPENDENT_DECODES_AT_ONCE: usize = 4;
+/// read one more, when they start with it): a user's eight sub-queries, the
+/// most an Appwrite document has, in one round.
+const INDEPENDENT_DECODES_AT_ONCE: usize = 8;
 
 /// An attribute filter of every database: transforms an attribute's value
 /// on its way to the adapter ([`Filter::encode`]) and back
@@ -354,9 +355,11 @@ impl Database {
             let mut value = document.get(key).cloned().unwrap_or(Value::Null);
             if matches!(value, Value::Null) && !is_internal(key) {
                 let filtered = adapter_filter(adapter.as_ref(), key);
-                value = document.get(&filtered).cloned().unwrap_or(Value::Null);
-                if filtered != key && document.has(&filtered) {
-                    document.remove(&filtered);
+                if filtered != key {
+                    value = document.get(filtered.as_ref()).cloned().unwrap_or(Value::Null);
+                    if document.has(filtered.as_ref()) {
+                        document.remove(filtered.as_ref());
+                    }
                 }
             }
             if matches!(value, Value::Ext(Ext::Operator(_))) {
@@ -497,18 +500,28 @@ impl Database {
         if ahead.len() < least.max(1) {
             return Vec::new();
         }
-        let decodes: Vec<super::BoxFuture<'_, Result<Value>>> = ahead
-            .iter()
-            .map(|&(key, filter)| -> super::BoxFuture<'_, Result<Value>> {
-                let value = document.get(key).cloned().unwrap_or(Value::Null);
-                Box::pin(self.decode_attribute(filter, value, document, key))
-            })
-            .collect();
-        let decoded: Vec<Result<Value>> = futures_util::stream::StreamExt::collect(
-            futures_util::stream::StreamExt::buffered(futures_util::stream::iter(decodes), INDEPENDENT_DECODES_AT_ONCE),
-        )
-        .await;
-        ahead.into_iter().map(|(key, _)| key.to_owned()).zip(decoded).collect()
+        let decode = |at: usize| {
+            let (key, filter) = ahead[at];
+            let value = document.get(key).cloned().unwrap_or(Value::Null);
+            async move { (at, self.decode_attribute(filter, value, document, key).await) }
+        };
+        // A decode starts as soon as any running one ends, not only when the first one
+        // still running does: a slow sub-query holds back no other.
+        let mut running = futures_util::stream::FuturesUnordered::new();
+        let mut next = 0;
+        while next < ahead.len().min(INDEPENDENT_DECODES_AT_ONCE) {
+            running.push(decode(next));
+            next += 1;
+        }
+        let mut decoded: Vec<Option<Result<Value>>> = ahead.iter().map(|_| None).collect();
+        while let Some((at, result)) = futures_util::StreamExt::next(&mut running).await {
+            decoded[at] = Some(result);
+            if next < ahead.len() {
+                running.push(decode(next));
+                next += 1;
+            }
+        }
+        ahead.into_iter().zip(decoded).filter_map(|((key, _), result)| Some((key.to_owned(), result?))).collect()
     }
 
     /// The values a document carries under each join alias, decoded as a
@@ -758,9 +771,12 @@ fn wrap(e: Error) -> Error {
     Error::database(e.message()).with_code(code).with_previous(e)
 }
 
-/// `$adapter->filter($key)`.
-fn adapter_filter(_adapter: &dyn crate::adapter::Adapter, key: &str) -> String {
-    crate::adapter::filter(key)
+/// `$adapter->filter($key)`, borrowed when the key has nothing to filter out.
+fn adapter_filter<'a>(_adapter: &dyn crate::adapter::Adapter, key: &'a str) -> std::borrow::Cow<'a, str> {
+    if key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return std::borrow::Cow::Borrowed(key);
+    }
+    std::borrow::Cow::Owned(crate::adapter::filter(key))
 }
 
 /// The text of an array key.

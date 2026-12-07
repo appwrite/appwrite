@@ -145,13 +145,85 @@ fn more_independent_decodes_than_run_at_once_read_as_one_by_one() {
         remove_global_filter("readsCapped");
         remove_global_filter("readsCappedAlone");
     });
-    let more = ["webhooks", "platforms", "blocks", "sessions", "tokens"];
+    let more = ["webhooks", "platforms", "blocks", "sessions", "tokens", "challenges", "targets"];
     block_on(async {
         let concurrent = read_with("readsCapped", &AtomicBool::new(false), &more).await.unwrap();
         let sequential = read_with("readsCappedAlone", &AtomicBool::new(false), &more).await.unwrap();
-        assert_eq!(capped.load(Ordering::SeqCst), 4);
+        assert_eq!(capped.load(Ordering::SeqCst), 8);
         assert_eq!(alone.load(Ordering::SeqCst), 1);
         assert_eq!(unstamped(concurrent.clone()), unstamped(sequential));
         assert_eq!(concurrent.get("tokens"), Some(&s("tokens:m1:1:movies")));
+    });
+}
+
+/// Holds the decode of `keys` until the decode of `last` starts, for at most a few seconds
+/// (`released` is cleared for good when one waits that long); fills every attribute as
+/// [`Reads`] does.
+struct HeldBack {
+    last: &'static str,
+    started: utopia_async::sync::Notify,
+    released: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl Filter for HeldBack {
+    async fn encode(&self, _: Value, _: &Document, _: &Database) -> Result<Value> {
+        Ok(Value::Null)
+    }
+
+    async fn decode(&self, _: Value, document: &Document, _: &Database, attribute: &str) -> Result<Value> {
+        if attribute == self.last {
+            self.started.notify_one();
+        }
+        if attribute == "keys" {
+            let started = utopia_async::timeout(std::time::Duration::from_secs(5), self.started.notified()).await;
+            if started.is_err() {
+                self.released.store(false, Ordering::SeqCst);
+            }
+        } else {
+            utopia_async::yield_now().await;
+        }
+        let sequence = document.sequence().map(crate::value::to_text).unwrap_or_default();
+        Ok(s(&format!("{attribute}:{}:{sequence}:{}", document.id(), document.collection())))
+    }
+
+    fn signature(&self) -> String {
+        "held:held".to_owned()
+    }
+
+    fn populates(&self) -> bool {
+        true
+    }
+
+    fn independent(&self) -> bool {
+        true
+    }
+}
+
+/// With more independent decodes than run at once, one that is slow holds back no other: the
+/// last starts once any earlier one ends, while the first still runs.
+#[test]
+fn a_slow_decode_holds_back_no_other() {
+    let _filters = crate::database::fixtures::global_filters();
+    let more = ["webhooks", "platforms", "blocks", "sessions", "tokens", "challenges", "targets"];
+    let held = Arc::new(HeldBack {
+        last: "targets",
+        started: utopia_async::sync::Notify::new(),
+        released: AtomicBool::new(true),
+    });
+    Database::add_filter("readsHeldBack", held.clone());
+    let alone = register("readsHeldBackAlone", false, Arc::default());
+    let _restore = Finally::new(|| {
+        remove_global_filter("readsHeldBack");
+        remove_global_filter("readsHeldBackAlone");
+    });
+    block_on(async {
+        let concurrent = read_with("readsHeldBack", &AtomicBool::new(false), &more).await.unwrap();
+        assert!(held.released.load(Ordering::SeqCst), "the last decode waited for the first to end");
+        let sequential = read_with("readsHeldBackAlone", &AtomicBool::new(false), &more).await.unwrap();
+        assert_eq!(alone.load(Ordering::SeqCst), 1);
+        assert_eq!(unstamped(concurrent.clone()), unstamped(sequential));
+        assert_eq!(concurrent.get("keys"), Some(&s("keys:m1:1:movies")));
+        assert_eq!(concurrent.get("targets"), Some(&s("targets:m1:1:movies")));
     });
 }

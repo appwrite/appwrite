@@ -427,7 +427,14 @@ impl Database {
                 [(ArrayKey::Str(Str::from(CACHE_EMPTY_MARKER)), Value::Bool(true))].into_iter().collect();
             let saved = match &fill_epoch {
                 Some(epoch) if relationships.is_empty() && missing => {
-                    self.save_cached_document(&document_key, &field, epoch, marker, &version).await
+                    self.save_cached_document(
+                        &document_key,
+                        &field,
+                        epoch,
+                        crate::value::to_plain_array(&marker),
+                        &version,
+                    )
+                    .await
                 }
                 _ if fill_definition => {
                     self.save_cached_definition(&document_key, &field, marker, None, &version).await
@@ -493,7 +500,7 @@ impl Database {
 
         let saved = match &fill_epoch {
             Some(epoch) if relationships.is_empty() && decodes_fully => {
-                self.save_cached_document(&document_key, &field, epoch, document.array_copy(), &version).await
+                self.save_cached_document(&document_key, &field, epoch, document.plain_copy(), &version).await
             }
             _ if fill_definition && decodes_fully => {
                 let validity = Validity {
