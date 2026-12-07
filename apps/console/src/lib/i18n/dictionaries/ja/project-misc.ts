@@ -4997,4 +4997,17 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'サイトが stdout と stderr に出力した行がここに表示されます。',
   'Lines your database writes show up here.':
     'データベースが出力した行がここに表示されます。',
+  'App version': 'アプリのバージョン',
+  'All versions': 'すべてのバージョン',
+  Releases: 'リリース',
+  'App versions by when each was first seen, from the appVersion prop':
+    'appVersion プロパティから、初めて確認された順に並べたアプリのバージョン',
+  'Share of active users': 'アクティブユーザーに占める割合',
+  'First seen': '初回確認',
+  'Compare with previous release': '前回のリリースと比較',
+  'No earlier release': '以前のリリースはありません',
+  'Sessions per user': 'ユーザーあたりのセッション数',
+  'Events per session': 'セッションあたりのイベント数',
+  'No events with an appVersion prop in this range':
+    'この期間に appVersion プロパティを持つイベントはありません',
 }

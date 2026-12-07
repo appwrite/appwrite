@@ -11,6 +11,13 @@ import { expect, test } from './fixtures'
  */
 
 const NOW = new Date().toISOString()
+const LONG_AGO = new Date(Date.now() - 60 * 86_400_000).toISOString()
+
+/** `firstSeen` is in the API response before it is in the Console SDK model. */
+const APP_VERSIONS: Models.AnalyticsMetric[] = [
+  { ...row('1.2.0', 50), firstSeen: NOW } as Models.AnalyticsMetric,
+  { ...row('1.1.0', 8), firstSeen: LONG_AGO } as Models.AnalyticsMetric,
+]
 
 const OWNER_ROLES = ['owner'] satisfies Models.Roles['roles']
 const OWNER_SCOPES = [
@@ -350,7 +357,7 @@ function metricsFor(url: URL, options: MockOptions): Models.AnalyticsMetric[] {
           ]
         : []
     if (propKey === 'tool') return []
-    if (propKey === 'appVersion') return [row('1.2.0', 50), row('1.1.0', 8)]
+    if (propKey === 'appVersion') return APP_VERSIONS
     if (options.agentProps) return [row('model', 3), row('plan', 2)]
     return [row('plan', 52), row('source', 9)]
   }
@@ -996,6 +1003,46 @@ test.describe('analytics property (mocked API)', () => {
         mock.metrics.some((url) => filtersOn(url, 'props.appVersion', '1.2.0')),
       )
       .toBe(true)
+  })
+
+  test('lists releases, compares with the previous one and filters by version', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+    })
+    await openProperty(page)
+
+    const releases = card(page, 'Releases')
+    await expect(releases.locator('tbody tr')).toHaveCount(2, {
+      timeout: 30_000,
+    })
+    // Newest release first, ordered by first seen rather than by users.
+    await expect(releases.locator('tbody tr td:first-child')).toHaveText([
+      '1.2.0',
+      '1.1.0',
+    ])
+    await expect(
+      releases.getByText('Compare with previous release'),
+    ).toBeVisible()
+    await expect(releases.getByText('+525%').first()).toBeVisible()
+    // The newest release is marked on the chart on the day it was first seen.
+    await expect(page.locator('svg text', { hasText: '1.2.0' })).toBeVisible()
+    await attachScreenshot(page, 'property-mobile-releases')
+
+    await page.getByRole('button', { name: 'App version' }).click()
+    await page.getByRole('menuitemradio', { name: '1.1.0' }).click()
+    await expect
+      .poll(() =>
+        mock.metrics.some((url) => filtersOn(url, 'props.appVersion', '1.1.0')),
+      )
+      .toBe(true)
+    await expect(page).toHaveURL(/query=/)
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('button', { name: 'App version' })).toHaveText(
+      /1\.1\.0/,
+      { timeout: 30_000 },
+    )
   })
 
   test('names entry screens of sessions that never reported one', async ({

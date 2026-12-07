@@ -4893,4 +4893,17 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'השורות שהאתר שלכם כותב ל-stdout ול-stderr יופיעו כאן.',
   'Lines your database writes show up here.':
     'השורות שמסד הנתונים שלכם כותב יופיעו כאן.',
+  'App version': 'גרסת האפליקציה',
+  'All versions': 'כל הגרסאות',
+  Releases: 'גרסאות שפורסמו',
+  'App versions by when each was first seen, from the appVersion prop':
+    'גרסאות האפליקציה לפי מועד הופעתן הראשונה, מתוך המאפיין appVersion',
+  'Share of active users': 'חלק מהמשתמשים הפעילים',
+  'First seen': 'נראתה לראשונה',
+  'Compare with previous release': 'השוואה לגרסה הקודמת',
+  'No earlier release': 'אין גרסה קודמת',
+  'Sessions per user': 'סשנים למשתמש',
+  'Events per session': 'אירועים לסשן',
+  'No events with an appVersion prop in this range':
+    'אין בטווח הזה אירועים עם המאפיין appVersion',
 }

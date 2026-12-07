@@ -18,7 +18,12 @@ import {
   Tooltip,
 } from 'recharts'
 import { AnalyticsPropertyType, type Models } from '@appwrite.io/console'
-import { BellRing, MessageSquarePlus, MessageSquareText } from 'lucide-react'
+import {
+  BellRing,
+  MessageSquarePlus,
+  MessageSquareText,
+  Tag,
+} from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { FORCE_LTR_CLASS } from '@/lib/layout/force-ltr'
@@ -60,6 +65,7 @@ import {
   type AnalyticsChartInterval,
   type AnalyticsCompareMode,
   type AnalyticsRange,
+  type AnalyticsRelease,
 } from '@/lib/react-query/hooks'
 import { compareModeLabel, formatAnalyticsRangeLabel } from './CompareControl'
 import { MetricInfo, type AnalyticsMetricInfoKey } from './MetricInfo'
@@ -94,6 +100,9 @@ import {
 } from './format'
 
 const CURRENT_COLOR = 'var(--chart-brand)'
+const RELEASE_COLOR = 'var(--chart-brand)'
+/** Release labels hang below the notes lane so the two never overlap. */
+const RELEASE_LABEL_OFFSET = 12
 const PREVIOUS_COLOR = 'var(--muted-foreground)'
 const GRADIENT_ID = 'analyticsOverviewGradient'
 const SKELETON_GRADIENT_ID = 'analyticsOverviewSkeletonGradient'
@@ -503,6 +512,8 @@ type AnalyticsOverviewProps = {
   type: AnalyticsPropertyType
   /** Add, edit and delete chart notes. */
   canAnnotate: boolean
+  /** App versions, drawn as markers on the day each was first seen. */
+  releases?: readonly AnalyticsRelease[]
 }
 
 /**
@@ -530,6 +541,7 @@ export function AnalyticsOverview({
   showUsers,
   type,
   canAnnotate,
+  releases,
 }: AnalyticsOverviewProps) {
   const t = useT()
   const [hasRevealed, setHasRevealed] = useState(false)
@@ -624,6 +636,18 @@ export function AnalyticsOverview({
   const annotationBuckets = useMemo(
     () => groupAnnotationsByBucket(chartPoints, annotations, interval),
     [chartPoints, annotations, interval],
+  )
+  const releaseBuckets = useMemo(
+    () =>
+      groupAnnotationsByBucket(
+        chartPoints,
+        (releases ?? []).map((release) => ({
+          date: release.firstSeen ?? '',
+          version: release.value,
+        })),
+        interval,
+      ),
+    [chartPoints, releases, interval],
   )
   const { project } = useProject(projectId)
   const authorIds = useMemo(
@@ -968,6 +992,18 @@ export function AnalyticsOverview({
                 </span>
               </div>
             ) : null}
+            {releaseBuckets.size > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <Tag
+                  className="size-3"
+                  style={{ color: RELEASE_COLOR }}
+                  aria-hidden
+                />
+                <span className="text-[12px] text-muted-foreground">
+                  {t('Releases')}
+                </span>
+              </div>
+            ) : null}
             {annotationBuckets.size > 0 ? (
               <div className="flex items-center gap-1.5">
                 <span className="flex size-4 items-center justify-center rounded-full border border-foreground/20 bg-background text-foreground">
@@ -1174,6 +1210,7 @@ export function AnalyticsOverview({
                         | undefined
                       if (!point) return null
                       const notes = annotationBuckets.get(Number(label)) ?? []
+                      const released = releaseBuckets.get(Number(label)) ?? []
                       return (
                         <div className="min-w-[180px] max-w-[280px] rounded-md border border-border bg-popover px-3 py-2">
                           <p className="mb-1.5 text-[11px] text-muted-foreground">
@@ -1214,6 +1251,22 @@ export function AnalyticsOverview({
                                 />
                               </div>
                             </>
+                          ) : null}
+                          {released.length > 0 ? (
+                            <p className="mt-2 flex gap-1.5 border-t border-border pt-2 text-[12px] text-foreground">
+                              <Tag
+                                className="mt-0.5 size-3 shrink-0 text-muted-foreground"
+                                aria-hidden
+                              />
+                              <span className="min-w-0 break-words">
+                                {t('First seen')}:{' '}
+                                <span className="font-mono">
+                                  {released
+                                    .map((release) => release.version)
+                                    .join(', ')}
+                                </span>
+                              </span>
+                            </p>
                           ) : null}
                           {notes.length > 0 ? (
                             <div className="mt-2 space-y-1.5 border-t border-border pt-2">
@@ -1291,6 +1344,44 @@ export function AnalyticsOverview({
                     }
                     {...CHART_ANIMATION_DISABLED}
                   />
+                  {showSkeleton
+                    ? null
+                    : [...releaseBuckets].map(([index, released]) => (
+                        <ReferenceLine
+                          key={`release-${released[0].version}`}
+                          x={index}
+                          stroke={RELEASE_COLOR}
+                          strokeOpacity={0.6}
+                          strokeDasharray="2 3"
+                          label={{
+                            content: ({ viewBox }) => {
+                              const { x = 0, y = 0 } = (viewBox ?? {}) as {
+                                x?: number
+                                y?: number
+                              }
+                              return (
+                                <text
+                                  x={x + 4}
+                                  y={
+                                    y +
+                                    (showNotesLane
+                                      ? ANNOTATION_LANE_HEIGHT
+                                      : 0) +
+                                    RELEASE_LABEL_OFFSET
+                                  }
+                                  fontSize={10}
+                                  fontFamily="var(--font-mono, monospace)"
+                                  fill="var(--muted-foreground)"
+                                >
+                                  {released.length > 1
+                                    ? `${released[released.length - 1].version} +${released.length - 1}`
+                                    : released[0].version}
+                                </text>
+                              )
+                            },
+                          }}
+                        />
+                      ))}
                   {showSkeleton
                     ? null
                     : [...annotationBuckets].map(([index, notes]) => (
