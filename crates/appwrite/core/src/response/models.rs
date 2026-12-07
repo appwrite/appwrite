@@ -40,10 +40,13 @@ impl Serialize for UserModel<'_> {
         m.serialize_entry("$createdAt", &dt(&u.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&u.updated_at))?;
         m.serialize_entry("name", s(&u.name))?;
+        // `Response::output()` gives a rule that is not required and not set (`isset()`, so
+        // null too) null before it would blank a credential: a user without a password keeps
+        // its nulls either way.
         if r.hide_credentials {
-            m.serialize_entry("password", "")?;
-            m.serialize_entry("hash", "")?;
-            m.serialize_entry("hashOptions", &Value::Array(Vec::new()))?;
+            m.serialize_entry("password", &u.password.as_ref().map(|_| ""))?;
+            m.serialize_entry("hash", &u.hash.as_ref().map(|_| ""))?;
+            m.serialize_entry("hashOptions", &u.hash_options.as_ref().map(|_| Value::Array(Vec::new())))?;
         } else {
             m.serialize_entry("password", &u.password)?;
             m.serialize_entry("hash", &u.hash)?;
@@ -731,5 +734,41 @@ mod tests {
         assert_eq!(edition["timeZone"], Value::Null);
         assert_eq!(edition["latitude"], serde_json::json!(27.7172));
         assert_eq!(edition["isp"], serde_json::json!("Example ISP"));
+    }
+
+    fn user_rendered(user: &User, hide_credentials: bool) -> Map<String, Value> {
+        let render = Render { hide_credentials, ..Render::default() };
+        match serde_json::to_value(UserModel { user, render }).unwrap() {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    /// `Response::output()` gives an unset (`isset()`: null too) optional rule null before it
+    /// would blank a credential, so hiding blanks only the credentials a user holds.
+    #[test]
+    fn hidden_credentials_blank_only_what_the_user_holds() {
+        let credentials =
+            |map: &Map<String, Value>| (map["password"].clone(), map["hash"].clone(), map["hashOptions"].clone());
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("oauth"));
+        document.put("password", DbValue::Null);
+        let without = User::from(&document);
+        assert_eq!(credentials(&user_rendered(&without, true)), (Value::Null, Value::Null, Value::Null));
+        assert_eq!(credentials(&user_rendered(&without, false)), (Value::Null, Value::Null, Value::Null));
+
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("hashed"));
+        document.put("password", DbValue::from("$argon2id$synthetic"));
+        document.put("hash", DbValue::from("argon2"));
+        let mut options = Document::default();
+        options.put("type", DbValue::from("argon2"));
+        document.put("hashOptions", DbValue::from(options));
+        let with = User::from(&document);
+        assert_eq!(
+            credentials(&user_rendered(&with, true)),
+            (serde_json::json!(""), serde_json::json!(""), serde_json::json!([]))
+        );
+        assert_eq!(user_rendered(&with, false)["password"], serde_json::json!("$argon2id$synthetic"));
     }
 }

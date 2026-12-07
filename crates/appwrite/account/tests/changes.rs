@@ -347,11 +347,13 @@ async fn a_recovery_code_resets_the_password() {
     assert_eq!(mails[0]["template"], "otp-recovery");
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
 
-    let both = json!({"tokenId": token_id, "userId": "neo", "secret": code, "password": "battery staple horse"});
-    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], both).await;
-    assert_eq!(answer.body["message"], "Pass exactly one of tokenId and userId.");
-    let reset = json!({"tokenId": token_id, "secret": code, "password": "battery staple horse"});
-    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], reset).await;
+    let renamed = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], renamed).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
+    // An older SDK's userId is renamed to tokenId by the request filter.
+    let reset = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
+    let legacy = [("x-appwrite-response-format", "2.7.2")];
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &legacy, reset).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let new = json!({"email": "neo@example.com", "password": "battery staple horse"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);

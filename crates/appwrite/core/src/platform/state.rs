@@ -56,6 +56,8 @@ pub struct State {
     pub dry_runs: Counter,
     /// `unported.requests` ([`crate::unported`]).
     pub unported: Counter,
+    /// `fallback.requests` ([`crate::fallback`]).
+    pub fallback: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
     /// The executions of functions and sites (`executionStore`), in the ClickHouse of
@@ -88,6 +90,7 @@ impl State {
     pub async fn new(config: Config, hooks: Arc<dyn Hooks>) -> Result<Self, BootError> {
         let redis = RedisConnections::open(&config.redis, config.redis_connections).await?;
         let telemetry = crate::telemetry::from_config(&config);
+        let shadow = Shadow::from_env();
 
         // Database pools, de-duplicated by server so that `console` and
         // `database_db_main` share connections on single-server installs.
@@ -132,8 +135,7 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        let mut state =
-            Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        let mut state = Self::with_backends(config, hooks, shadow, backends).await?.with_telemetry(telemetry);
         state.profiler = crate::profiling::start(state.config.profiling.as_ref());
         Ok(state)
     }
@@ -145,6 +147,7 @@ impl State {
         self.http = HttpInstruments::new(&*telemetry);
         self.dry_runs = dry_runs(&*telemetry);
         self.unported = unported(&*telemetry);
+        self.fallback = fallback(&*telemetry);
         if let Some(shadow) = &self.shadow {
             shadow.set_telemetry(&*telemetry);
         }
@@ -210,7 +213,8 @@ impl State {
             .with_hostnames(hostnames)
             .with_engines(engines)
             .with_shadow(shadow.clone())
-            .with_platform_hooks(hooks.platform_hooks(&config, &publisher)),
+            .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
+            .with_project_hooks(hooks.project_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -229,6 +233,7 @@ impl State {
             http: HttpInstruments::new(&NoTelemetry),
             dry_runs: dry_runs(&NoTelemetry),
             unported: unported(&NoTelemetry),
+            fallback: fallback(&NoTelemetry),
             profiler: None,
             executions,
         })
@@ -280,6 +285,10 @@ fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
 
 fn unported(telemetry: &dyn Telemetry) -> Counter {
     telemetry.counter("unported.requests", Some("{request}"), None)
+}
+
+fn fallback(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("fallback.requests", Some("{request}"), None)
 }
 
 /// The cache adapter shared with PHP over `connection`. Entries PHP shares

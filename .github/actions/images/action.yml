@@ -39,6 +39,16 @@ runs:
       env:
         SERVICES: ${{ inputs.services }}
       run: |
+        # A registry that resets the connection fails a pull now and then.
+        pull() {
+          for attempt in 1 2 3; do
+            docker pull --quiet "$1" && return 0
+            echo "::warning::docker pull $1 failed (attempt ${attempt}/3)"
+            [ "$attempt" -lt 3 ] && sleep 10
+          done
+          return 1
+        }
+
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
           exec_image="appwrite-worker-executions-dev"
@@ -53,11 +63,11 @@ runs:
           exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
           mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
           (
-            docker pull --quiet "$image" &
+            pull "$image" &
             p1=$!
-            docker pull --quiet "$exec_image" &
+            pull "$exec_image" &
             p2=$!
-            docker pull --quiet "$mails_image" &
+            pull "$mails_image" &
             p3=$!
             wait "$p1" && wait "$p2" && wait "$p3"
           ) &
@@ -71,7 +81,7 @@ runs:
             | (.environment.JOB_SIDECAR_IMAGE // (.image | sub("/orchestrator:"; "/job-sidecar:")))
           ')
           [ -n "$sidecar" ] || return 0
-          docker pull --quiet "$sidecar"
+          pull "$sidecar"
         }
 
         # Docker Hub registry timeouts are a common transient CI failure, so retry

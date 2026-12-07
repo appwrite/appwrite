@@ -17,13 +17,27 @@ use super::super::{Engine, Sql};
 use super::{
     COLLECTION_GRANTED, Expression, JoinAlias, ROW_CONDITION_GROUPS, UNBOUNDED_LIMIT, all_of, any_of, from_sub, wrap,
 };
+use crate::adapter::Adapter as _;
 use crate::builder::SqlBuilder;
 use crate::collection::Collection;
+use crate::document;
 use crate::error::{Error, Result};
+use crate::event::Event;
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::storage;
 use crate::value::{Array, Value};
+
+/// The smallest offset whose page MariaDB and MySQL read as a deferred join
+/// ([`Sql::read_deferred_page`]). Below it the page reads its rows directly,
+/// as PHP does: it skips too few rows for the second statement to pay.
+pub(crate) const DEFERRED_PAGE_OFFSET: i64 = 1_000;
+
+/// The alias of the derived table of a deferred page's ids.
+const DEFERRED_PAGE_ALIAS: &str = "page_ids";
+
+/// The column of a deferred page's ids.
+const DEFERRED_PAGE_ID: &str = "page_id";
 
 /// The main rows a left-joined read's page can come from: the first `rows`
 /// main documents in the main order of the read that meet its main
@@ -403,6 +417,116 @@ impl Sql {
             builder.offset(offset);
         }
         Ok(())
+    }
+
+    /// Whether a read reads its page as a deferred join
+    /// ([`Sql::read_deferred_page`]): on MariaDB and MySQL, under shared
+    /// tables, a limited page at least [`DEFERRED_PAGE_OFFSET`] rows in of
+    /// a read with no queries (filters, searches, selections or joins; a
+    /// cursor is kept), ordered by `$sequence` alone. That order is total,
+    /// and the `(_tenant, _id)` index holds it, so the page's ids come from
+    /// that index alone. Other reads keep the plan PHP's statement gets.
+    pub(crate) fn defers_page(
+        &self,
+        queries: &[Query],
+        order_attributes: &[String],
+        order_types: &[OrderDirection],
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> bool {
+        self.engine.is_mariadb_family()
+            && self.shared_tables()
+            && queries.is_empty()
+            && limit.is_some()
+            && offset.is_some_and(|o| o >= DEFERRED_PAGE_OFFSET)
+            && order_attributes.len() == 1
+            && order_attributes[0] == document::SEQUENCE
+            && order_type(order_types, 0) != OrderDirection::Random
+    }
+
+    /// Reads the page of `page`, a read [`Sql::defers_page`] accepts with
+    /// its tenant, permissions, cursor, order, limit and offset applied, as
+    /// a deferred join: the page's `_id`s first, from the `(_tenant, _id)`
+    /// index alone, then the rows of those ids, joined in that order
+    /// (`STRAIGHT_JOIN`) and sorted again. A direct read looks every row it
+    /// skips up by its primary key, or scans the primary key past every
+    /// other tenant's rows, so a deep page costs the rows before it; here
+    /// it costs index entries. The order is total, so the page holds the
+    /// same rows in the same order. Not in PHP, which reads every page
+    /// directly.
+    ///
+    /// The ids name the index in an optimizer hint, which MySQL needs to
+    /// read them in order instead of sorting the tenant's ids from a
+    /// smaller index; a hint is a comment to an engine without it, or a
+    /// warning when a table lacks the index. The join's order keeps both
+    /// engines from reading the tenant's rows to meet the ids, which they
+    /// otherwise do for a page they estimate to hold its offset's rows. The
+    /// profiler records the direct statement, PHP's.
+    pub(crate) async fn read_deferred_page(
+        &self,
+        mut page: SqlBuilder,
+        name: &str,
+        alias: &str,
+        order_attributes: &[String],
+        order_types: &[OrderDirection],
+        cursor_direction: CursorDirection,
+    ) -> Result<Vec<Array>> {
+        let (table, main) = (self.table(name), self.quote(alias));
+        let (id, ids_alias, page_id) = (
+            self.quote(storage::column(document::SEQUENCE)),
+            self.quote(DEFERRED_PAGE_ALIAS),
+            self.quote(DEFERRED_PAGE_ID),
+        );
+        let profiled = page.build().map_err(crate::query::query_error)?;
+        let hint = format!("INDEX({main} {})", self.quote(storage::INDEX_TENANT_ID));
+        match &mut page {
+            SqlBuilder::MySql(b) => b.hint(&hint).map(|_| ()),
+            SqlBuilder::MariaDb(b) => b.hint(&hint).map(|_| ()),
+            _ => Ok(()),
+        }
+        .map_err(crate::query::query_error)?;
+        page.select_raw(&format!("{main}.{id} AS {page_id}"), Vec::new());
+        let ids = page.build().map_err(crate::query::query_error)?;
+
+        let mut rows = self.simple_builder(name, alias)?;
+        self.apply_find_page(&mut rows, order_attributes, order_types, None, None, cursor_direction, false, &[])?;
+        let mut statement = rows.build().map_err(crate::query::query_error)?;
+        let from = format!("SELECT * FROM {table} AS {main} ");
+        let Some(rest) = statement.query.strip_prefix(&from) else {
+            return Err(Error::database("Unexpected deferred page statement"));
+        };
+        statement.query = format!(
+            "SELECT {main}.* FROM ({}) AS {ids_alias} STRAIGHT_JOIN {table} AS {main} ON {main}.{id} = \
+             {ids_alias}.{page_id} {rest}",
+            ids.query
+        );
+        statement.bindings = ids.bindings.into_iter().chain(statement.bindings).collect();
+        self.run_select_as(&statement, &profiled, Event::DocumentFind, name).await
+    }
+
+    /// Whether MariaDB and MySQL read a shared table's page without the
+    /// primary key's order ([`Sql::ignore_primary_order`]): its order leads
+    /// with `$sequence`.
+    pub(crate) fn ignores_primary_order(&self, order_attributes: &[String]) -> bool {
+        self.engine.is_mariadb_family()
+            && self.shared_tables()
+            && order_attributes.first().is_some_and(|a| a == document::SEQUENCE)
+    }
+
+    /// Keeps the page of `statement`, a read of `name` as `alias` that
+    /// [`Sql::ignores_primary_order`] accepts, from being read in the
+    /// primary key's order (`IGNORE INDEX FOR ORDER BY (PRIMARY)`). With a
+    /// small limit MariaDB and MySQL pick that order over the
+    /// `(_tenant, _id)` index, estimating the tenant's rows spread evenly
+    /// through the table, and scan every other tenant's rows before the
+    /// tenant's: a tenant whose rows came last, as a migration's do, waits
+    /// seconds for its first page. Without it they read the tenant's rows
+    /// from an index that starts with `_tenant` and ends with `_id`. The
+    /// hint orders nothing, so the rows are the same. Not in PHP: callers
+    /// hand the profiler the statement without it.
+    pub(crate) fn ignore_primary_order(&self, statement: &mut Statement, name: &str, alias: &str) {
+        let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
+        statement.query = statement.query.replacen(&from, &format!("{from} IGNORE INDEX FOR ORDER BY (PRIMARY)"), 1);
     }
 
     /// `boundedPage()`: the main rows a left-joined read ordered by a

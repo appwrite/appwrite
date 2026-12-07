@@ -253,7 +253,6 @@ export function RepositoryConfigView({
     if (functionName && !domainEditedRef.current) {
       setDomain(generateDomain(functionName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [functionName, generateDomain])
 
   const handleDeploy = async () => {

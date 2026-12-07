@@ -17,8 +17,10 @@ use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 
 /// The most [`Filter::independent`] decodes of one document that run at
 /// once, each holding a connection while it reads (and the document's own
-/// read one more, when they start with it).
-const INDEPENDENT_DECODES_AT_ONCE: usize = 4;
+/// read one more, when they start with it): a user's eight sub-queries, the
+/// most an Appwrite document has, in one round. All but the caller's own
+/// take a branch of [`Database::fan_out`].
+const INDEPENDENT_DECODES_AT_ONCE: usize = 8;
 
 /// An attribute filter of every database: transforms an attribute's value
 /// on its way to the adapter ([`Filter::encode`]) and back
@@ -343,7 +345,7 @@ impl Database {
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
         let mut decoded_ahead = match ahead {
             Some(ahead) => ahead,
-            None => self.decode_independent(&attributes, &document, selections, 2).await,
+            None => self.decode_independent(&attributes, &document, selections, false).await,
         };
 
         for attribute in attributes {
@@ -354,9 +356,11 @@ impl Database {
             let mut value = document.get(key).cloned().unwrap_or(Value::Null);
             if matches!(value, Value::Null) && !is_internal(key) {
                 let filtered = adapter_filter(adapter.as_ref(), key);
-                value = document.get(&filtered).cloned().unwrap_or(Value::Null);
-                if filtered != key && document.has(&filtered) {
-                    document.remove(&filtered);
+                if filtered != key {
+                    value = document.get(filtered.as_ref()).cloned().unwrap_or(Value::Null);
+                    if document.has(filtered.as_ref()) {
+                        document.remove(filtered.as_ref());
+                    }
                 }
             }
             if matches!(value, Value::Ext(Ext::Operator(_))) {
@@ -430,7 +434,7 @@ impl Database {
     ) -> Option<Vec<(String, Result<Value>)>> {
         let all = collection.attributes().ok()?;
         let attributes: Vec<&Attribute> = all.iter().filter(|a| a.relationship.is_none()).collect();
-        let ahead = self.decode_independent(&attributes, identity, selections, 1).await;
+        let ahead = self.decode_independent(&attributes, identity, selections, true).await;
         (!ahead.is_empty()).then_some(ahead)
     }
 
@@ -453,14 +457,16 @@ impl Database {
     /// The decodes [`Database::decode`] makes with an [`Filter::independent`]
     /// filter, [`INDEPENDENT_DECODES_AT_ONCE`] at a time: for each attribute it decodes whose
     /// value is one node and whose only filter in effect is such a filter,
-    /// that decode, by attribute key. None when fewer than `least` would run, or
-    /// inside a transaction (one connection serves it).
+    /// that decode, by attribute key. Every decode run beside the caller's turn takes a branch
+    /// of [`Database::fan_out`]; while the document is `reading`, its read holds the caller's
+    /// turn. None when no decode or (not `reading`) a single one would run, when `reading`
+    /// finds no branch free, or inside a transaction (one connection serves it).
     async fn decode_independent(
         &self,
         attributes: &[&Attribute],
         document: &Document,
         selections: &[String],
-        least: usize,
+        reading: bool,
     ) -> Vec<(String, Result<Value>)> {
         if !self.is_filtering() || self.inner.adapter.in_transaction() {
             return Vec::new();
@@ -494,21 +500,37 @@ impl Database {
                 ahead.push((key, filter.as_str()));
             }
         }
-        if ahead.len() < least.max(1) {
+        let own = usize::from(!reading);
+        if ahead.len() <= own {
             return Vec::new();
         }
-        let decodes: Vec<super::BoxFuture<'_, Result<Value>>> = ahead
-            .iter()
-            .map(|&(key, filter)| -> super::BoxFuture<'_, Result<Value>> {
-                let value = document.get(key).cloned().unwrap_or(Value::Null);
-                Box::pin(self.decode_attribute(filter, value, document, key))
-            })
-            .collect();
-        let decoded: Vec<Result<Value>> = futures_util::stream::StreamExt::collect(
-            futures_util::stream::StreamExt::buffered(futures_util::stream::iter(decodes), INDEPENDENT_DECODES_AT_ONCE),
-        )
-        .await;
-        ahead.into_iter().map(|(key, _)| key.to_owned()).zip(decoded).collect()
+        let branches = self.fan_out(ahead.len().min(INDEPENDENT_DECODES_AT_ONCE) - own);
+        let width = own + branches.as_ref().map_or(0, |branches| branches.num_permits());
+        if width == 0 {
+            return Vec::new();
+        }
+        let decode = |at: usize| {
+            let (key, filter) = ahead[at];
+            let value = document.get(key).cloned().unwrap_or(Value::Null);
+            async move { (at, self.decode_attribute(filter, value, document, key).await) }
+        };
+        // A decode starts as soon as any running one ends, not only when the first one
+        // still running does: a slow sub-query holds back no other.
+        let mut running = futures_util::stream::FuturesUnordered::new();
+        let mut next = 0;
+        while next < ahead.len().min(width) {
+            running.push(decode(next));
+            next += 1;
+        }
+        let mut decoded: Vec<Option<Result<Value>>> = ahead.iter().map(|_| None).collect();
+        while let Some((at, result)) = futures_util::StreamExt::next(&mut running).await {
+            decoded[at] = Some(result);
+            if next < ahead.len() {
+                running.push(decode(next));
+                next += 1;
+            }
+        }
+        ahead.into_iter().zip(decoded).filter_map(|((key, _), result)| Some((key.to_owned(), result?))).collect()
     }
 
     /// The values a document carries under each join alias, decoded as a
@@ -758,9 +780,12 @@ fn wrap(e: Error) -> Error {
     Error::database(e.message()).with_code(code).with_previous(e)
 }
 
-/// `$adapter->filter($key)`.
-fn adapter_filter(_adapter: &dyn crate::adapter::Adapter, key: &str) -> String {
-    crate::adapter::filter(key)
+/// `$adapter->filter($key)`, borrowed when the key has nothing to filter out.
+fn adapter_filter<'a>(_adapter: &dyn crate::adapter::Adapter, key: &'a str) -> std::borrow::Cow<'a, str> {
+    if key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+        return std::borrow::Cow::Borrowed(key);
+    }
+    std::borrow::Cow::Owned(crate::adapter::filter(key))
 }
 
 /// The text of an array key.
@@ -863,14 +888,17 @@ fn to_associative(value: Value) -> Value {
 }
 
 /// `valuesEqual()`: arrays (and `stdClass`) equal key by key in the same
-/// order, other values by `===`.
+/// order, documents by their `getArrayCopy()`, other values by `===`.
 pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
     match (value, old) {
-        (Value::Object(a), Value::Object(b)) | (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
-        }
+        (Value::Object(a), Value::Object(b)) | (Value::Array(a), Value::Array(b)) => tables_equal(a, b),
+        (Value::Ext(Ext::Document(a)), Value::Ext(Ext::Document(b))) => tables_equal(&a.array_copy(), &b.array_copy()),
         (a, b) => a.strict_eq(b),
     }
+}
+
+fn tables_equal(a: &Array, b: &Array) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
 }
 
 // ---- The default filters (the closures of `registerDefaultFilters()`) ----
@@ -881,7 +909,7 @@ pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 10.4.0.
+/// `decode` of `Database.php` 10.4.1.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -1071,6 +1099,27 @@ impl Filter for ObjectFilter {
 mod tests {
     use super::*;
 
+    /// Separate documents with the same attributes are equal, as in
+    /// utopia-php/database 10.4.1, at any depth; a changed attribute is not.
+    #[test]
+    fn documents_equal_by_value() {
+        let document = |json: &str| {
+            let Value::Array(a) = json_decode_assoc(json.as_bytes()) else { panic!("an array") };
+            Value::from(Document::new(a).unwrap())
+        };
+        let a = document(r#"{"$id":"child1","identifier":"a@example.com"}"#);
+        let b = document(r#"{"$id":"child1","identifier":"a@example.com"}"#);
+        let c = document(r#"{"$id":"child1","identifier":"b@example.com"}"#);
+        assert!(values_equal(&a, &b));
+        assert!(!values_equal(&a, &c));
+
+        let list = |items: Vec<Value>| {
+            Value::Array(items.into_iter().enumerate().map(|(i, v)| (ArrayKey::from(i as i64), v)).collect())
+        };
+        assert!(values_equal(&list(vec![a.clone()]), &list(vec![b])));
+        assert!(!values_equal(&list(vec![a]), &list(vec![c])));
+    }
+
     /// A value casting leaves as it is is the value casting gives; every
     /// other value is cast.
     #[test]
@@ -1129,7 +1178,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 10.4.0 at the path
+    /// `Database.php` of utopia-php/database 10.4.1 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]

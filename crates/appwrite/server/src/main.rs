@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use appwrite_core::config::Config;
 use appwrite_core::platform::{DefaultHooks, Module, Platform, State};
+use appwrite_server::{MODULES, Routing};
 use utopia_http::ServerOptions;
 
 #[global_allocator]
@@ -33,31 +34,6 @@ fn main() {
         _ => serve(),
     }
 }
-
-/// Whether the router sends a module's routes to this binary.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Routing {
-    Live,
-    /// PHP serves it; only a shadow tee sends it here.
-    Shadow,
-    /// Served in development only (`_APP_ENV=development`), to this process's own requests:
-    /// the router never sends it here.
-    Development,
-}
-
-/// Every module this binary serves, in registration order.
-const MODULES: [(&dyn Module, Routing); 9] = [
-    (&appwrite_users::Users, Routing::Live),
-    (&appwrite_account::Account, Routing::Live),
-    (&appwrite_teams::Teams, Routing::Live),
-    (&appwrite_databases::Databases, Routing::Shadow),
-    (&appwrite_storage::Storage, Routing::Live),
-    (&appwrite_functions::Functions, Routing::Shadow),
-    (&appwrite_messaging::Messaging, Routing::Live),
-    (&appwrite_sites::Sites, Routing::Shadow),
-    (&appwrite_health::Health, Routing::Shadow),
-    (&appwrite_account::mock::Mock, Routing::Development),
-];
 
 /// The routes of `modules`, each alias of a route as a route of its own (static list, no I/O).
 fn routes<'a>(modules: impl Iterator<Item = &'a dyn Module>) -> Vec<(String, &'static str)> {
@@ -204,6 +180,7 @@ fn serve() {
             max_body_memory: body_memory.max(max_body as i64) as usize,
             ..ServerOptions::default()
         };
+        let options = if shadow { appwrite_core::shadow::server_options(options) } else { options };
         tracing::info!(workers, "appwrite rust api starting");
         let served = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await;
         telemetry.collect().await;
@@ -433,7 +410,7 @@ mod tests {
         let php: BTreeSet<(String, String)> =
             php_routes().into_iter().filter(|(method, path)| rule.routes(method, path)).collect();
         let mut rust = BTreeSet::new();
-        for (module, routing) in MODULES {
+        for &(module, routing) in MODULES {
             for (method, path) in super::routes(std::iter::once(module)) {
                 match routing {
                     Routing::Live => {

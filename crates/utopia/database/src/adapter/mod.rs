@@ -573,7 +573,9 @@ impl State {
 /// assert_eq!(utopia_database::adapter::filter("my db!"), "mydb");
 /// ```
 pub fn filter(value: &str) -> String {
-    value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect()
+    let mut out = String::with_capacity(value.len());
+    out.extend(value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-'));
+    out
 }
 
 /// `Adapter::escapeWildcards()`: `%`, `_`, `[`, `]`, `^`, `-`, `.`, `*`,

@@ -42,6 +42,7 @@
     },
     "require-dev": {
         "ext-pdo": "*",
+        "ext-pdo_pgsql": "*",
         "vlucas/phpdotenv": "5.*"
     },
     "config": {

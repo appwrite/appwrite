@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { setExperimentEnabled } from '@/lib/experiments'
 import { isFeatureGatedDocsSlugHidden } from '@/lib/docs/feature-gated-docs'
 import { DOCS_PAGES } from '@/lib/docs/generated/manifest'
 import { getDocsGlobalNav } from '@/lib/docs/navigation'
@@ -26,10 +25,7 @@ function isReviewsPath(path: string): boolean {
   )
 }
 
-/**
- * The Reviews docs left the Previews menu at launch. The product itself still
- * follows the `reviews` flag, so the docs must not.
- */
+/** The Reviews docs are public: Reviews has no feature flag. */
 describe('reviews docs', () => {
   beforeEach(() => {
     const storage = new Map<string, string>()
@@ -44,7 +40,6 @@ describe('reviews docs', () => {
       location: new URL('https://cloud.appwrite.io/docs'),
       dispatchEvent: () => true,
     }
-    setExperimentEnabled('reviews', false)
   })
 
   afterEach(() => {
@@ -52,7 +47,7 @@ describe('reviews docs', () => {
     globals.localStorage = originalLocalStorage
   })
 
-  test('are open while the reviews flag is off', () => {
+  test('are open', () => {
     expect(isFeatureGatedDocsSlugHidden('products/reviews')).toBe(false)
     expect(isFeatureGatedDocsSlugHidden('products/reviews/billing')).toBe(false)
     expect(hrefs(getDocsGlobalNav('developers'))).toContain(

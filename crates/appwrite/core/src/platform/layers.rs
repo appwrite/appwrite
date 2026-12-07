@@ -18,8 +18,8 @@ use super::{BoxFuture, State};
 use crate::fallback::Fallback;
 use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
-/// Has the PHP API serve a read the inner service declined ([`crate::fallback`]); without a
-/// fallback, and for any other request, the refusal is the answer.
+/// Has the PHP API serve a request the inner service declined ([`crate::fallback`]); without a
+/// fallback the refusal is the answer.
 #[derive(Clone)]
 pub(super) struct FallbackLayer {
     fallback: Option<Arc<Fallback>>,
@@ -59,7 +59,7 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        let Some(fallback) = self.fallback.clone().filter(|_| Fallback::forwards(&request)) else {
+        let Some(fallback) = self.fallback.clone() else {
             return Either::Left(self.inner.call(request));
         };
         let start = Instant::now();
@@ -400,7 +400,7 @@ where
 #[cfg(test)]
 mod tests {
     use futures_util::FutureExt;
-    use utopia_telemetry::{Kind, MemoryTelemetry};
+    use utopia_telemetry::{Kind, MemoryTelemetry, Telemetry};
 
     use super::*;
 
@@ -424,9 +424,11 @@ mod tests {
         }
     }
 
-    /// Declines every request, as a route with no port of it does.
+    /// Declines every request for `reason`, as a route with no port of it does.
     #[derive(Clone)]
-    struct Declining;
+    struct Declining {
+        reason: &'static str,
+    }
 
     impl Service<Request> for Declining {
         type Response = Response;
@@ -438,9 +440,11 @@ mod tests {
         }
 
         fn call(&mut self, _request: Request) -> Self::Future {
-            Box::pin(async {
+            let reason = self.reason;
+            Box::pin(async move {
                 let mut response = Response::with_body(http::StatusCode::METHOD_NOT_ALLOWED, "application/json", "{}");
-                response.add_header(crate::fallback::HEADER, "disabled");
+                response.add_header(crate::fallback::HEADER, reason);
+                response.extensions_mut().insert(Matched { route: Some("/v1/users"), project: String::new() });
                 Ok(response)
             })
         }
@@ -470,35 +474,66 @@ mod tests {
         (endpoint, sent)
     }
 
-    async fn answer(service: &mut FallbackTo<Declining>, method: &str) -> (u16, bool) {
+    async fn answer(service: &mut FallbackTo<Declining>, method: &str, headers: &[(&str, &str)]) -> (u16, bool) {
         let body =
             if matches!(method, "GET" | "HEAD") { bytes::Bytes::new() } else { bytes::Bytes::from_static(b"{}") };
-        let request = Request::new(method, "/v1/users", [("host", "localhost")], body);
+        let headers: Vec<(&str, &str)> = [("host", "localhost")].into_iter().chain(headers.iter().copied()).collect();
+        let request = Request::new(method, "/v1/users", headers, body);
         let response = service.call(request).await.unwrap();
         (response.status_code(), Fallback::declined(&response))
     }
 
-    #[utopia_async::test]
-    async fn php_serves_a_declined_read_and_never_a_declined_write() {
-        let (endpoint, sent) = php();
-        let mut service = FallbackLayer::new(Some(Arc::new(Fallback::new(&endpoint)))).layer(Declining);
+    /// The outcomes `fallback.requests` counted, in order.
+    fn outcomes(telemetry: &MemoryTelemetry) -> Vec<String> {
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap_or_default();
+        points
+            .iter()
+            .filter_map(|point| point.attributes.iter().find(|(name, _)| name == "outcome"))
+            .map(|(_, value)| value.as_str().unwrap_or_default().to_owned())
+            .collect()
+    }
 
-        for method in ["GET", "HEAD"] {
-            assert_eq!(answer(&mut service, method).await, (200, false), "{method}");
-        }
-        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 2);
-
-        for method in ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"] {
-            assert_eq!(answer(&mut service, method).await, (405, true), "{method}");
-        }
-        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 2, "PHP was sent a write");
+    fn fallback(endpoint: &str, telemetry: &MemoryTelemetry) -> Option<Arc<Fallback>> {
+        Some(Arc::new(Fallback::new(endpoint, telemetry.counter("fallback.requests", None, None))))
     }
 
     #[utopia_async::test]
-    async fn without_a_fallback_a_declined_read_is_refused() {
-        let mut service = FallbackLayer::new(None).layer(Declining);
+    async fn php_serves_a_declined_request_of_any_method() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let mut service = FallbackLayer::new(fallback(&endpoint, &telemetry)).layer(Declining { reason: "disabled" });
 
-        assert_eq!(answer(&mut service, "GET").await, (405, true));
+        for method in ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"] {
+            assert_eq!(answer(&mut service, method, &[]).await, (200, false), "{method}");
+        }
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 6);
+        assert_eq!(outcomes(&telemetry), ["forwarded"; 6]);
+        let points = telemetry.points(Kind::Counter, "fallback.requests").unwrap();
+        assert!(points[0].attributes.iter().any(|(name, value)| name == "http.route" && *value == "/v1/users".into()));
+    }
+
+    #[utopia_async::test]
+    async fn php_is_never_sent_a_write_with_no_route_or_a_request_it_sent() {
+        let (endpoint, sent) = php();
+        let telemetry = MemoryTelemetry::new();
+        let fallback = fallback(&endpoint, &telemetry);
+        let mut unrouted = FallbackLayer::new(fallback.clone()).layer(Declining { reason: "notFound" });
+        let mut disabled = FallbackLayer::new(fallback).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut unrouted, "GET", &[]).await, (200, false));
+        for method in ["POST", "PUT", "PATCH", "DELETE"] {
+            assert_eq!(answer(&mut unrouted, method, &[]).await, (405, true), "{method}");
+        }
+        assert_eq!(answer(&mut disabled, "GET", &[(crate::fallback::MARKER, "1")]).await, (405, true));
+        assert_eq!(sent.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(outcomes(&telemetry), ["forwarded", "looped"]);
+    }
+
+    #[utopia_async::test]
+    async fn without_a_fallback_a_declined_request_is_refused() {
+        let mut service = FallbackLayer::new(None).layer(Declining { reason: "disabled" });
+
+        assert_eq!(answer(&mut service, "GET", &[]).await, (405, true));
     }
 
     fn active(telemetry: &MemoryTelemetry) -> f64 {

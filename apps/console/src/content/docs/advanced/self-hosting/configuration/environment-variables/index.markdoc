@@ -42,9 +42,10 @@ docker compose exec appwrite vars
 | `_APP_CONSOLE_WHITELIST_IPS` | This last option allows you to limit creation of users in Appwrite console for users sharing the same set of IP addresses. This option is very useful for team working with a VPN service or a company IP. To enable/activate this option, pass a list of allowed IP addresses separated by a comma. |
 | `_APP_CONSOLE_URL` | **version >= 2.3.0** Origin of the Appwrite Console, such as `https://console.example.com`, used when Appwrite builds links to the Console: OAuth2 success and failure defaults, magic URL and build emails, error page links, and VCS comments and commit statuses. Set it when the Console is served from a different host than the API. When empty, links use `_APP_CONSOLE_DOMAIN` (or `_APP_DOMAIN`) over HTTPS, or HTTP when `_APP_OPTIONS_FORCE_HTTPS` is disabled. Replaces `_APP_CONSOLE_URL_SCHEME`, which is removed. |
 | `_APP_SYSTEM_EMAIL_NAME`| This is the sender name value that will appear on email messages sent to developers from the Appwrite console. The default value is: 'Appwrite'. You can use url encoded strings for spaces and special chars. |
-| `_APP_SYSTEM_EMAIL_ADDRESS`  | This is the sender email address that will appear on email messages sent to developers from the Appwrite console. The default value is 'team@appwrite.io'. You should choose an email address that is allowed to be used from your SMTP server to avoid the server email ending in the users' SPAM folders. |
+| `_APP_SYSTEM_EMAIL_ADDRESS`  | This is the sender email address that will appear on email messages sent to developers from the Appwrite console. The default value is 'noreply@appwrite.io'. You should choose an email address that is allowed to be used from your SMTP server to avoid the server email ending in the users' SPAM folders. |
 | `_APP_SYSTEM_RESPONSE_FORMAT` | Use this environment variable to set the default Appwrite HTTP response format to support an older version of Appwrite. This option is useful to overcome breaking changes between versions. You can also use the `X-Appwrite-Response-Format` HTTP request header to overwrite the response for a specific request. This variable accepts any valid Appwrite version. To use the current version format, leave the value of the variable empty. |
 | `_APP_SYSTEM_SECURITY_EMAIL_ADDRESS` | This is the email address used to issue SSL certificates for custom domains or the user agent in your webhooks payload. |
+| `_APP_CERTIFICATES_PROVIDER` | **version >= 3.0.0** Who issues TLS certificates for the main domain, custom domains, and function and site domains. The default, `letsencrypt`, issues them with Let's Encrypt over an HTTP-01 challenge. Set to `external` when a reverse proxy in front of Appwrite, such as Traefik, Caddy, Nginx Proxy Manager or Cloudflare, terminates TLS: a domain is then verified by its DNS records alone, and Appwrite never runs Certbot or sends certificate failure emails. See [TLS certificates](/docs/advanced/self-hosting/configuration/tls-certificates#reverse-proxy). |
 | `_APP_PWNED_PASSWORDS_DSN` | **version >= 2.3.0** Service the password pwned project policy asks whether a password has been breached. The default, `none://localhost`, reports every password as safe, so the policy has no effect until you set it. Use `hibp://localhost` for the public Have I Been Pwned range API, which only receives the first five characters of the password's SHA-1 hash, or `appwrite://SECRET@appwrite-pwned/v1/detection` for a self-run Appwrite Pwned service that receives the unsalted SHA-1 hash, authenticated with `SECRET`; add `?tls=true` for HTTPS. [Learn more about breached passwords](/docs/advanced/self-hosting/configuration/breached-passwords) |
 | `_APP_TRUSTED_HEADERS` | **version >= 1.8.0** Comma-separated list of HTTP headers that carry the client IP, evaluated left to right for the first valid IP. Header names are case-insensitive. These headers are only read when the connection comes from an address in `_APP_TRUSTED_PROXIES`. Default: `x-forwarded-for`. |
 | `_APP_TRUSTED_PROXIES` | **version >= 2.4.0** Comma-separated CIDRs or exact IPs of reverse proxies allowed to set `_APP_TRUSTED_HEADERS` such as `X-Forwarded-For`. The default covers loopback, RFC 1918 and RFC 6598 (`100.64.0.0/10`) ranges used by Docker, Traefik and Kubernetes. When the connection comes from a trusted proxy, the client IP is the rightmost header entry that is not itself a trusted proxy; other clients' forwarded headers are ignored. Set it to an empty value to always use the connection IP. If your load balancer has a public address, add its range. Default: `127.0.0.1,::1,10.0.0.0/8,100.64.0.0/10,172.16.0.0/12,192.168.0.0/16`. |
@@ -52,14 +53,16 @@ docker compose exec appwrite vars
 | `_APP_DNS_EXTERNAL` | **version >= 2.4.0** Comma-separated DNS servers used, instead of the container's own resolver, to check the host of a migration source, an avatar URL or a project's SMTP server before Appwrite connects to it. Other fetches resolve normally and are checked on the address they connect to. Defaults to the value of `_APP_DNS`. |
 | `_APP_USAGE_STATS` | This variable allows you to disable the table and displaying of usage stats. This value is set to 'enabled' by default, to disable the usage stats set the value to 'disabled'. When disabled, it's recommended to turn off the Worker Usage container to reduce resource usage. |
 | `_APP_LOGGING_CONFIG`  | This variable allows you to report server errors to Sentry. This value is empty by default, set a DSN value `sentry://PROJECT_ID:SENTRY_API_KEY@SENTRY_HOST/` to enable it. **version >= 2.1.0** Sentry is the only supported provider; other DSN schemes are rejected at startup and disable reporting. The same DSN is used by the API, workers, CLI tasks, and the realtime server. |
-| `_APP_USAGE_AGGREGATION_INTERVAL` | **(version >= 1.1.0)** Interval value containing the number of seconds that the Appwrite usage process should wait before aggregating stats and syncing it to Database from TimeSeries data. The default value is 30 seconds. Reintroduced in 1.1.0. |
-| `_APP_USAGE_TIMESERIES_INTERVAL` | **(version >= 1.0.0)** Deprecated since 1.1.0 uses `_APP_USAGE_AGGREGATION_INTERVAL` instead. |
-| `_APP_USAGE_DATABASE_INTERVAL` |  **(version >= 1.0.0)** Deprecated since 1.1.0 uses `_APP_USAGE_AGGREGATION_INTERVAL` instead. |
 | `_APP_WORKER_PER_CORE` |  **(version >= 0.13.0)** Internal Worker per core for the API, Realtime and Executor containers. Can be configured to optimize performance. |
 | `_APP_MEMORY_LIMIT` | **version >= 2.6.2** PHP memory limit of each Appwrite process, including the API, Realtime, workers and tasks. Accepts any PHP `memory_limit` value, such as `2G`, or `-1` for no limit. Raise it when a Realtime container holds thousands of connections. The default value is `512M`. |
 | `_APP_LIMIT_REALTIME_SUBSCRIPTIONS` | **version >= 2.7.0** Maximum number of subscriptions one realtime connection can hold. Raising it lets one connection use more of the realtime server memory. The default value is `100`. |
 | `_APP_LIMIT_REALTIME_CHANNELS` | **version >= 2.7.0** Maximum number of channels one realtime connection can subscribe to, counted across all of its subscriptions. The default value is `100`. |
 | `_APP_LIMIT_REALTIME_QUERIES` | **version >= 2.7.0** Maximum number of queries one realtime connection can hold, counted across all of its subscriptions and including queries nested in `and`/`or`. The default value is `100`. |
+| `_APP_REALTIME_BOOT_TIMEOUT` | **version >= 3.0.0** Seconds a realtime server waits at boot for the cleanup of presences left by stopped realtime servers. Presence updates wait for the cleanup until this passes, then go ahead, and the cleanup carries on in the background. Set it to `0` to never wait; a user who reconnects during the cleanup may then keep showing as online until the next cleanup. The default value is `30`. |
+| `_APP_NOTIFICATIONS_PUSH_APNS` | **version >= 2.7.0** Push service that delivers alerts to the iOS devices Console users sign in on. Use the format `apns://[KEY_ID]:[TEAM_ID]@[BUNDLE_ID]`, adding `?sandbox=true` for development builds, with the APNs auth key in `_APP_NOTIFICATIONS_PUSH_APNS_KEY`. Leave empty to disable alert pushes to iOS. Empty by default. |
+| `_APP_NOTIFICATIONS_PUSH_APNS_KEY` | **version >= 2.7.0** APNs auth key (`.p8` contents) that `_APP_NOTIFICATIONS_PUSH_APNS` signs with. Empty by default. |
+| `_APP_NOTIFICATIONS_PUSH_FCM` | **version >= 3.0.0** Push service that delivers alerts to the Android devices Console users sign in on. Use the format `fcm://[FIREBASE_PROJECT_ID]`, with the service account JSON in `_APP_NOTIFICATIONS_PUSH_FCM_KEY`. Leave empty to disable alert pushes to Android. Empty by default. |
+| `_APP_NOTIFICATIONS_PUSH_FCM_KEY` | **version >= 3.0.0** Firebase service account JSON that `_APP_NOTIFICATIONS_PUSH_FCM` signs with. It has to belong to the project `_APP_NOTIFICATIONS_PUSH_FCM` names. Empty by default. |
 | `_APP_WORKER_MAX_COROUTINES` | Maximum number of jobs a queue worker processes concurrently. In the combined [worker topology](/docs/advanced/self-hosting/configuration/topologies), this sets the size of the coroutine pool shared by all queues. In the separate topology, it overrides the concurrency limit of the worker it is set on. The databases worker always processes one job at a time regardless of this setting. |
 
 # Redis {% #redis %}
@@ -83,18 +86,19 @@ Appwrite uses a Redis server for managing cache, queues and scheduled tasks. The
 | `_APP_MQTT_MAX_PACKET_SIZE` | Maximum size in bytes of a single MQTT packet the broker accepts. Default value is: `64000`. |
 
 # Database {% #database %}
-Appwrite supports MariaDB and MongoDB as database backends. The database is selected during [installation](/docs/advanced/self-hosting/installation). See [Databases](/docs/advanced/self-hosting/configuration/databases) for more details.
+Appwrite supports PostgreSQL (the default), MariaDB and MongoDB as database backends. The database is selected during [installation](/docs/advanced/self-hosting/installation). See [Databases](/docs/advanced/self-hosting/configuration/databases) for more details.
 
 | Name                   | Description                                                                                      |
 |------------------------|--------------------------------------------------------------------------------------------------|
-| `_APP_DB_ADAPTER`      | Database adapter type. Default value is: `mongodb`. Possible values: `mongodb`, `mariadb`.       |
-| `_APP_DB_HOST`         | Database server host name address. Default value is: `mongodb` (or `mariadb` for MariaDB).       |
-| `_APP_DB_PORT`         | Database server TCP port. Default value is: `27017` (or `3306` for MariaDB).                     |
+| `_APP_DB_ADAPTER`      | Database adapter type. Default value is: `postgresql`. Possible values: `postgresql`, `mariadb`, `mongodb`. |
+| `_APP_DB_HOST`         | Database server host name address. Default value is: `postgresql` (`mariadb` for MariaDB, `mongodb` for MongoDB). |
+| `_APP_DB_PORT`         | Database server TCP port. Default value is: `5432` (`3306` for MariaDB, `27017` for MongoDB).    |
 | `_APP_DB_SCHEMA`       | Database name. Default value is: `appwrite`.                                                     |
 | `_APP_DB_USER`         | Database server user name. Default value is: `user`.                                             |
-| `_APP_DB_PASS`         | Database server user password. Default value is: `password`.                                     |
+| `_APP_DB_PASS`         | Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use `password`. |
 | `_APP_DB_MAX_CONNECTIONS` | **version >= 2.7.0** Maximum number of connections the bundled PostgreSQL server accepts. Every API worker and worker coroutine holds its own connections, so raise it on hosts with many cores and lower it on small hosts. The default value is `500`. |
-| `_APP_DB_ROOT_PASS`    | Database server root password. Default value is: `rootsecretpassword`.                           |
+| `_APP_DB_ROOT_PASS`    | Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use `rootsecretpassword`. |
+| `_APP_USAGE_PASS`      | Password of the `appwrite` user of the bundled ClickHouse server, which stores usage and execution data. The installer generates a random one, or uses the one you choose, and writes it into `_APP_CONNECTIONS_DB_USAGE` and `_APP_CONNECTIONS_DB_EXECUTIONS`. Installs created before 3.0.0 use `appwrite`. **version >= 3.0.0** ClickHouse applies it on every start, so to rotate it, change `_APP_USAGE_PASS` and the password in both DSNs in your `.env` file, then restart Appwrite. |
 
 # SMTP {% #smtp %}
 
@@ -109,6 +113,7 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_SMTP_SECURE`    | SMTP secure connection protocol. Empty by default, change to 'tls' if running on a secure connection.                                                            |
 | `_APP_SMTP_USERNAME`  | SMTP server user name. Empty by default.                                                                                                                         |
 | `_APP_SMTP_PASSWORD`  | SMTP server user password. Empty by default.                                                                                                                     |
+| `_APP_RESEND_API_KEY` | **version >= 3.0.0** Resend API key. When set, Appwrite sends its own emails, such as verification, recovery and invitation emails, through Resend instead of the SMTP server. Projects with their own custom SMTP server keep using it. Empty by default. |
 
 # Phone {% #phone %}
 
@@ -123,6 +128,8 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 |---------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `_APP_STORAGE_LIMIT`                        | **version >= 0.7.0** Maximum file size allowed for file upload. The default value is 30MB. You should pass your size limit value in bytes.                                                                                           |
 | `_APP_STORAGE_PREVIEW_LIMIT`                | **version >= 0.13.4** Maximum file size allowed for file image preview. The default value is 20MB. You should pass your size limit value in bytes.                                                                                  |
+| `_APP_CONNECTIONS_STORAGE_CACHE` | **version >= 3.0.0** DSN of the storage device for cached API responses, such as `s3://key:secret@host/bucket?region=us-east-1`. Empty by default, which keeps them on the local filesystem. |
+| `_APP_STORAGE_CACHE_PERCENT` | **version >= 3.0.0** Percentage of cached API responses, from `0` to `100`, stored on the `_APP_CONNECTIONS_STORAGE_CACHE` device. The rest stay on the local filesystem. To move an existing filesystem cache over gradually, start lower and raise it step by step. The default value is `100`. |
 | `_APP_AUTOGRAVITY_HOST`                     | **version >= 2.1.0** The host of the AutoGravity service (for example `http://appwrite-autogravity:8080`) used to detect the focal point when a file preview requests `gravity=auto`. Leave empty to disable automatic gravity; the other gravity values keep working. |
 | `_APP_EXIFTOOL_HOST` | **version >= 2.6.0** ExifTool service URL used to remove metadata from new image uploads when the bucket setting is enabled. The installer supplies `http://appwrite-exiftool:8080`; an empty value disables stripping and stores the uploaded image unchanged. |
 | `_APP_STORAGE_ANTIVIRUS`                    | This variable allows you to disable the internal anti-virus scans. This value is set to 'disabled' by default, to enable the scans set the value to 'enabled'. Before enabling, you must add the ClamAV service and depend on it on main Appwrite service. |
@@ -145,6 +152,14 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_STORAGE_BACKBLAZE_BUCKET`             | **version >= 0.14.2** Backblaze bucket. Required when storage adapter is set to Backblaze. You can create your bucket from your Backblaze console.                                                                                |
 | `_APP_STORAGE_LINODE_ACCESS_KEY`            | **version >= 0.14.2** Linode object storage access key. Required when the storage adapter is set to Linode. You can get your access key from your Linode console.                                                                  |
 | `_APP_STORAGE_LINODE_SECRET`                | **version >= 0.14.2** Linode object storage secret key. Required when the storage adapter is set to Linode
+
+# Videos {% #videos %}
+
+| Name | Description |
+|------|-------------|
+| `_APP_VIDEOS_ENCODE_TIMEOUT` | **version >= 3.0.0** The maximum number of seconds one ffmpeg run in the videos worker may take. Each encode gets a limit scaled to the source duration, codec and resolution, capped at this value; a source with unknown duration gets this value. Set it to `0` to disable the limit. When the limit is disabled, or set high enough that an hour of slack would pass 7 days, an S3 source is copied locally instead of read through a presigned URL, which cannot be signed for longer than 7 days. The default value is `21600` seconds (6 hours). |
+| `_APP_VIDEOS_THREADS` | **version >= 3.0.0** The number of ffmpeg threads used for each encode and package job in the videos worker. The default value is `4`. |
+| `_APP_VIDEOS_SPECIFICATION` | **version >= 3.0.0** The compute specification each rendition encode is measured against, as a specification slug such as `s-4vcpu-4gb`. Set it to the slug that matches the CPU and memory limits of the videos worker. An unknown slug falls back to `s-4vcpu-4gb`. The default value is `s-4vcpu-4gb`. |
 
 # Compute (Functions and Sites) {% #compute %}
 | **Name**                      | **Description** |
@@ -170,7 +185,7 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_JOBS_SECRET` | **version >= 1.9.0** The secret used to authenticate with the jobs service and to sign and verify job callback (HMAC) requests. The installer generates a unique value. **version >= 2.6.2** Job callbacks are rejected when this is empty or the public `your-secret-key` placeholder, and the default value is empty. Keep it a secret. |
 | `_APP_EXECUTOR_RUNTIME_NETWORK`| **version >= 0.13.0** Deprecated with 0.14.0, use `OPEN_RUNTIMES_NETWORK` instead! |
 | `_APP_FUNCTIONS_ENVS`         | **version >= 0.7.0** Deprecated with 0.8.0, use `_APP_FUNCTIONS_RUNTIMES` instead! |
-| `_APP_COMPUTE_STREAMING`     | **version >= 2.7.2** Allows a function or site served on its domain to send its response in chunks as the runtime produces it, so a progressively rendered page or an event stream reaches the client before it has finished. The default value is `enabled`. Set it to `disabled` to send each response only once it is complete. |
+| `_APP_COMPUTE_STREAMING`     | **version >= 3.0.0** Allows a function or site served on its domain to send its response in chunks as the runtime produces it, so a progressively rendered page or an event stream reaches the client before it has finished. The default value is `enabled`. Set it to `disabled` to send each response only once it is complete. |
 | `_APP_COMPUTE_INACTIVE_THRESHOLD`  | **version >= 1.7.0** The minimum time a function or site must be inactive before it can be shut down and cleaned up. This feature is intended to clean up unused containers. Containers may remain active for longer than the interval before being shut down, as Appwrite only cleans up unused containers every hour. If no value is provided, the default is 60 seconds. |
 | `_APP_FUNCTIONS_INACTIVE_THRESHOLD`| **version >= 0.13.0** Deprecated since 1.7.0. The minimum time a function must be inactive before it can be shut down and cleaned up. This feature is intended to clean up unused containers. Containers may remain active for longer than the interval before being shut down, as Appwrite only cleans up unused containers every hour. If no value is provided, the default is 60 seconds. |
 | `DOCKERHUB_PULL_USERNAME`     | **version >= 0.10.0** Deprecated with 1.2.0, use `_APP_DOCKER_HUB_USERNAME` instead! |
@@ -202,6 +217,17 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_VCS_ENTIRE_ISSUER` | **version >= 2.6.0** Issuer registered on the Entire plugin, usually the server URL. Defaults to empty. |
 | `_APP_VCS_ENTIRE_ENDPOINT` | **version >= 2.6.0** Entire control-plane URL. When unset, the server uses `https://us.auth.entire.io`. |
 
+# Reviews {% #reviews %}
+
+AI code review for pull requests, run by the optional `appwrite-reviews` service. See [Code reviews](/docs/advanced/self-hosting/configuration/reviews) to turn it on.
+
+| **Name** | **Description** |
+|---|---|
+| `_APP_REVIEWS_SECRET` | **version >= 2.7.0** Turns on code reviews. The secret the review service sends to Appwrite to report results and request installation tokens. Leave it empty to keep reviews off. **Keep it a secret**. |
+| `_APP_REVIEWS_MODEL` | **version >= 2.7.0** The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`. Required when reviews are on. |
+| `_APP_REVIEWS_VERIFY_MODEL` | **version >= 2.7.0** The model that double-checks findings before they are posted, as `provider:model` with the same provider. Empty uses `_APP_REVIEWS_MODEL`. |
+| `_APP_REVIEWS_AI_KEY` | **version >= 3.0.0** API key of the models' provider. Required when reviews are on. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
+
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |
 |-------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -214,6 +240,7 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 | `_APP_MAINTENANCE_RETENTION_ABUSE`              | **version >= 0.7.0** - The maximum duration (in seconds) upto which to retain abuse logs. The default value is `86400` seconds (1 day).                                               |
 | `_APP_MAINTENANCE_RETENTION_SCHEDULES`          | Schedules deletion interval (in seconds).                                                                                                                     |
 | `_APP_MAINTENANCE_RETENTION_USAGE_TTL`          | **version >= 2.2.0** Retention in days for raw and daily usage events stored in ClickHouse. Gauges have no TTL. The default value is `180`. Set to `0` to disable event TTLs. |
+| `_APP_MAINTENANCE_RETENTION_RENDITION` | **version >= 3.0.0** - The maximum age (in seconds) of an in-flight video rendition (`pending`, `started`, or `ended`) or caption (`pending` or `started`) before maintenance marks it as `aborted`. The default value is `43200` seconds (12 hours). |
 
 # GraphQL {% #graphql %}
 

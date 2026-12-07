@@ -2626,14 +2626,14 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - 8.8.8.8`,
   },
   {
-    name: 'appwrite-hansi',
-    block: `  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+    name: 'appwrite-reviews',
+    block: `  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with \`--profile reviews\`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
@@ -2656,7 +2656,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=\${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=\${_APP_REVIEWS_VERIFY_MODEL:-\${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=\${_APP_REVIEWS_AI_GATEWAY_KEY}`,
+      - HANSI_AI_SECRET=\${_APP_REVIEWS_AI_KEY}`,
   },
   {
     name: 'appwrite-autogravity',
@@ -3182,7 +3182,7 @@ _APP_JOBS_ENDPOINT=http://appwrite
 _APP_REVIEWS_SECRET=
 _APP_REVIEWS_MODEL=
 _APP_REVIEWS_VERIFY_MODEL=
-_APP_REVIEWS_AI_GATEWAY_KEY=
+_APP_REVIEWS_AI_KEY=
 _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
 _APP_DOCKER_HUB_USERNAME=
 _APP_DOCKER_HUB_PASSWORD=

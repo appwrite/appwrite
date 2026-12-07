@@ -66,6 +66,9 @@ pub async fn apply(
     if format < Version(2, 0, 0) {
         v27(model, params);
     }
+    if format < Version(3, 0, 0) {
+        v28(model, params);
+    }
     Ok(())
 }
 
@@ -932,6 +935,17 @@ fn v27(model: &str, params: &mut Map<String, Value>) {
             params.insert("sessionId".to_owned(), Value::String("recent()".to_owned()));
         }
         _ => {}
+    }
+}
+
+/// `V28::parse()`: `tokenId` replaced `userId`. Older clients may send an account's ID in it,
+/// which `tokenId` still accepts.
+fn v28(model: &str, params: &mut Map<String, Value>) {
+    if matches!(model, "account.createSession" | "account.updateRecoveryOTP")
+        && let Some(user_id) = params.remove("userId")
+        && !isset(params, "tokenId")
+    {
+        params.insert("tokenId".to_owned(), user_id);
     }
 }
 

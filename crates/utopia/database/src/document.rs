@@ -642,6 +642,29 @@ impl Document {
         out
     }
 
+    /// [`Document::array_copy`] as plain values, made in one pass:
+    /// `to_plain(&Value::Array(self.array_copy()))` without the copy between.
+    pub fn plain_copy(&self) -> php_std::Array {
+        fn nested(value: &Value) -> php_std::Value {
+            match value {
+                Value::Ext(Ext::Document(d)) => php_std::Value::Array(d.plain_copy()),
+                other => crate::value::to_plain(other),
+            }
+        }
+        self.attrs
+            .iter()
+            .map(|(k, v)| {
+                let v = match v {
+                    Value::Array(items) => {
+                        php_std::Value::Array(items.iter().map(|(ik, iv)| (ik.to_owned(), nested(iv))).collect())
+                    }
+                    other => nested(other),
+                };
+                (k.to_owned(), v)
+            })
+            .collect()
+    }
+
     /// The attributes as they are, nested documents kept.
     pub fn as_array(&self) -> &Array {
         &self.attrs
@@ -686,6 +709,37 @@ mod tests {
         let doc = Document::from_pairs([("rel", Value::Array(nested))]).unwrap();
         assert!(as_document(doc.get("rel").unwrap()).is_some());
         assert_eq!(doc.array_copy().get_str("rel").map(|v| matches!(v, Value::Array(_))), Some(true));
+    }
+
+    /// The plain copy is the plain value of the array copy, so the cache entry written from
+    /// it is byte for byte the one written from the array copy: for nested documents as
+    /// attributes, as elements of a list, deeper in lists of lists, and under integer keys.
+    #[test]
+    fn plain_copy_is_the_array_copy_as_plain_values() {
+        let session = |id: &str| {
+            let mut session = Document::from_pairs([("$id", string(id)), ("secret", string("s"))]).unwrap();
+            session.put("factors", crate::value::list([string("password"), string("totp")]));
+            session.put("expire", Value::Null);
+            session.put("latitude", Value::Float(1.5));
+            Value::from(session)
+        };
+        let deep: Array = [(ArrayKey::Int(7), session("deep"))].into_iter().collect();
+        let mut target = Document::from_pairs([("$id", string("t1"))]).unwrap();
+        target.put("session", session("inner"));
+        let mut user = Document::from_pairs([("$id", string("u1")), ("$sequence", Value::Int(42))]).unwrap();
+        user.put("name", string("Ada"));
+        user.put("status", Value::Bool(true));
+        user.put("sessions", crate::value::list([session("s1"), session("s2")]));
+        user.put("targets", crate::value::list([Value::from(target)]));
+        user.put("nested", crate::value::list([Value::Array(deep), Value::Int(3)]));
+        user.put("prefs", Value::Object([(ArrayKey::from("theme"), string("dark"))].into_iter().collect()));
+        user.put("tokens", crate::value::list([]));
+        user.put("device", session("d1"));
+
+        let plain = php_std::Value::Array(user.plain_copy());
+        let copied = crate::value::to_plain(&Value::Array(user.array_copy()));
+        assert_eq!(plain, copied);
+        assert_eq!(php_std::igbinary::serialize(&plain), php_std::igbinary::serialize(&copied));
     }
 
     #[test]

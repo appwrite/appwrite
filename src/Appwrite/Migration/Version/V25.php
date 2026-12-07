@@ -35,7 +35,7 @@ class V25 extends Migration
         $this->migrateBuckets();
 
         Console::info('Migrating documents');
-        $this->forEachDocument($this->migrateDocument(...));
+        $this->forEachDocument($this->migrateDocument(...), self::DOCUMENT_COLLECTIONS);
     }
 
     /**
@@ -513,7 +513,7 @@ class V25 extends Migration
                         Console::warning('Failed to create attributes "' . \implode(', ', $attributes) . "\" in collection {$id}: {$th->getMessage()}");
                     }
 
-                    // Added in 2.8.0 for account switching: the device a session belongs to.
+                    // Added in 3.0.0 for account switching: the device a session belongs to.
                     $deviceAttributes = ['deviceInternalId', 'deviceId'];
                     try {
                         $this->createAttributesFromCollection($this->dbForProject, $id, $deviceAttributes);
@@ -531,7 +531,7 @@ class V25 extends Migration
                     break;
 
                 case 'devices':
-                    // Added in 2.8.0 for account switching.
+                    // Added in 3.0.0 for account switching.
                     // On shared tables the collection is global: created with a project's tenant, its
                     // metadata row would belong to that project only and be missing for every other one.
                     $tenant = $this->dbForProject->getTenant();
@@ -786,10 +786,7 @@ class V25 extends Migration
                         // A certificate issued before this release has no expiry, so maintenance would
                         // never check it as it nears expiry. Read it from the certificate in storage.
                         $letsEncrypt = new LetsEncrypt(System::getEnv('_APP_EMAIL_CERTIFICATES', System::getEnv('_APP_SYSTEM_SECURITY_EMAIL_ADDRESS', '')));
-                        foreach ($this->dbForProject->cursor($id, batchSize: 100) as $certificate) {
-                            if (!empty($certificate->getAttribute('expireDate'))) {
-                                continue;
-                            }
+                        foreach ($this->dbForProject->cursor($id, [Query::isNull('expireDate')], batchSize: 100) as $certificate) {
                             $expireDate = $letsEncrypt->getCertificateExpiry($certificate->getAttribute('domain', ''), null);
                             if ($expireDate !== null) {
                                 $this->dbForProject->updateDocument($id, $certificate->getId(), new Document(['expireDate' => $expireDate]));
@@ -970,6 +967,12 @@ class V25 extends Migration
             $this->dbForProject->purgeCachedDocument(Database::METADATA, $id);
         }
     }
+
+    /**
+     * The collections migrateDocument() changes: keep the two in step. Reading only these spares
+     * large installs a pass over every execution, session and log on each upgrade.
+     */
+    private const array DOCUMENT_COLLECTIONS = ['monitors', 'monitorAlerts', 'keys', 'functions', 'sites', 'migrations'];
 
     protected function migrateDocument(Document $document): Document
     {

@@ -28,3 +28,6 @@ utopia-async.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 utopia-http.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
