@@ -171,15 +171,18 @@ export function toggleOAuth2Choice(
 
 /**
  * Converts a field's text to the type its endpoint accepts. Empty text gives
- * undefined, so the stored value is kept, except for lists: an empty list
- * clears them. A number that does not parse is sent as typed, so the server
- * reports it.
+ * undefined, so the stored value is kept; that includes lists, because Google
+ * rejects an empty prompt list. A number that does not parse is sent as typed,
+ * so the server reports it.
  */
 export function toOAuth2FieldValue(
   type: OAuth2FieldType,
   raw: string,
 ): string | number | boolean | string[] | undefined {
-  if (type === 'array') return parseOAuth2List(raw)
+  if (type === 'array') {
+    const list = parseOAuth2List(raw)
+    return list.length > 0 ? list : undefined
+  }
   if (raw === '') return undefined
   if (type === 'integer') return Number.isInteger(Number(raw)) ? Number(raw) : raw
   if (type === 'boolean') return raw === 'true'

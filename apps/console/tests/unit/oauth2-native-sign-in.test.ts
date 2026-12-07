@@ -94,7 +94,7 @@ describe('OAuth2 field types', () => {
     expect(toOAuth2FieldValue('integer', '')).toBeUndefined()
     expect(toOAuth2FieldValue('boolean', 'true')).toBe(true)
     expect(toOAuth2FieldValue('array', 'login, consent')).toEqual(['login', 'consent'])
-    expect(toOAuth2FieldValue('array', '')).toEqual([])
+    expect(toOAuth2FieldValue('array', '')).toBeUndefined()
     expect(toOAuth2FieldValue('string', 'abc')).toBe('abc')
   })
 })
