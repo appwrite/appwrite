@@ -109,6 +109,29 @@ html .toaster-at-inline-end[data-sonner-toaster] [data-sonner-toast] {
   inset-inline-start: auto !important;
 }
 
+/* Time left to undo a delete; pauses while hovered, as the toast's timer does. */
+html [data-sonner-toast].undo-delete-toast {
+  background-image: linear-gradient(var(--destructive), var(--destructive));
+  background-repeat: no-repeat;
+  background-position: left bottom;
+  background-size: 100% 2px;
+  animation: undo-delete-drain var(--undo-window) linear forwards;
+}
+
+html [dir='rtl'] [data-sonner-toast].undo-delete-toast {
+  background-position: right bottom;
+}
+
+html [data-sonner-toaster]:hover [data-sonner-toast].undo-delete-toast {
+  animation-play-state: paused;
+}
+
+@keyframes undo-delete-drain {
+  to {
+    background-size: 0% 2px;
+  }
+}
+
 ::selection {
   color: hsl(0 0% 0%);
   -webkit-text-fill-color: hsl(0 0% 0%);

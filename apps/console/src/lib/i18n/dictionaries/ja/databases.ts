@@ -1547,7 +1547,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'No databases yet for': 'データベースがまだありません:',
   'Available': '利用可能',
   'Deleting': '削除中',
-  'Delete now': '今すぐ削除',
   'Stuck': '停止',
   'Failed': '失敗',
   'Ready': '準備完了',

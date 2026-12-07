@@ -50,7 +50,6 @@ import {
   deferDelete,
   undoDelete,
 } from '@/lib/deferred-deletes'
-import { UndoDeleteToast } from '@/components/global/shared/UndoDeleteToast'
 import { copyResourceAsJson } from '@/lib/utils/context-menu'
 import {
   dbNavLink,
@@ -248,32 +247,30 @@ export function TableContextMenu({
           table.$id,
         ),
     )
-    toast.custom(
-      (toastId) => (
-        <UndoDeleteToast
-          name={table.name ?? table.$id}
-          durationMs={UNDO_WINDOW_MS}
-          onUndo={() => {
-            toast.dismiss(toastId)
-            if (!undoDelete(deleteKey)) return
-            void queryClient.refetchQueries({ queryKey: tablesKey })
-            navigate({
-              ...nav.dataGrid({
-                projectId,
-                dbKind,
-                databaseId,
-                resourceId: table.$id,
-              }),
-            })
-          }}
-          onDeleteNow={() => {
-            toast.dismiss(toastId)
-            commitDelete(deleteKey)
-          }}
-        />
-      ),
-      { id: deleteKey, duration: UNDO_WINDOW_MS },
-    )
+    toast(`${t('Deleting')} ${table.name ?? table.$id}`, {
+      id: deleteKey,
+      duration: UNDO_WINDOW_MS,
+      className: 'undo-delete-toast',
+      style: { '--undo-window': `${UNDO_WINDOW_MS}ms` } as React.CSSProperties,
+      closeButton: true,
+      action: {
+        label: t('Undo'),
+        onClick: () => {
+          if (!undoDelete(deleteKey)) return
+          void queryClient.refetchQueries({ queryKey: tablesKey })
+          navigate({
+            ...nav.dataGrid({
+              projectId,
+              dbKind,
+              databaseId,
+              resourceId: table.$id,
+            }),
+          })
+        },
+      },
+      onAutoClose: () => commitDelete(deleteKey),
+      onDismiss: () => commitDelete(deleteKey),
+    })
   }
 
   return (
