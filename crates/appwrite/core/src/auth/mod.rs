@@ -1,8 +1,12 @@
 //! Authentication: API keys, sessions, JWTs, roles and scopes.
 
+pub mod cookies;
+pub mod device;
 pub mod jwt;
 pub mod otp_token;
+pub mod proofs;
 pub mod roles;
+pub mod totp;
 
 use serde_json::Value;
 use utopia_database::datetime::Timestamp;
@@ -207,11 +211,22 @@ fn invalidated(session: &Session, invalidated_at: Option<&str>) -> bool {
     session.created_at.as_ref().map(Timestamp::format_tz).unwrap_or_default().as_str() <= invalidated_at
 }
 
+/// `hash_equals($known, $user)`: a constant-time comparison.
+pub fn hash_equals(known: &str, user: &str) -> bool {
+    utopia_auth::hash_equals(known.as_bytes(), user.as_bytes())
+}
+
 /// `$proofForToken->verify($secret, $hash)`: `sha256(secret)`, in hex,
 /// equals the stored hash.
 pub fn token_verify(secret: &str, hash: &str) -> bool {
     utopia_auth::Hash::hash(&utopia_auth::hashes::Sha::new(), secret.as_bytes())
         .is_ok_and(|hashed| utopia_auth::hash_equals(hash.as_bytes(), &hashed))
+}
+
+/// `Type::generateBackupCodes()`: six 10-character hex tokens.
+pub fn backup_codes() -> crate::Result<Vec<String>> {
+    let token = utopia_auth::proofs::Token::new(10).map_err(|e| crate::Error::internal(e.to_string()))?;
+    Ok((0..6).map(|_| token.token()).collect())
 }
 
 /// `User::sessionVerify($secret, $proofForToken, $invalidatedAt)`:

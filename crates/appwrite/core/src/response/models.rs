@@ -471,21 +471,36 @@ impl Serialize for MembershipModel<'_> {
     }
 }
 
+/// An attribute an edition's model adds after CE's, rendered as the document holds it or as
+/// `default` when it holds none or `null`: PHP's `output()` for a required rule with a default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelAttribute {
+    pub key: &'static str,
+    pub default: Value,
+}
+
 /// `team` model.
 pub struct TeamModel<'a> {
     pub team: &'a Team,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub attributes: &'a [ModelAttribute],
 }
 
 impl Serialize for TeamModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let t = self.team;
-        let mut m = serializer.serialize_map(Some(6))?;
+        let mut m = serializer.serialize_map(None)?;
         m.serialize_entry("$id", &t.id)?;
         m.serialize_entry("$createdAt", &dt(&t.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&t.updated_at))?;
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
         m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        for attribute in self.attributes {
+            let value = t.document.json(attribute.key).unwrap_or_else(|| attribute.default.clone());
+            m.serialize_entry(attribute.key, &value)?;
+        }
         m.end()
     }
 }
@@ -494,13 +509,15 @@ impl Serialize for TeamModel<'_> {
 pub struct TeamListModel<'a> {
     pub total: i64,
     pub teams: &'a [Team],
+    pub attributes: &'a [ModelAttribute],
 }
 
 impl Serialize for TeamListModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
-        let items: Vec<TeamModel<'_>> = self.teams.iter().map(|t| TeamModel { team: t }).collect();
+        let items: Vec<TeamModel<'_>> =
+            self.teams.iter().map(|t| TeamModel { team: t, attributes: self.attributes }).collect();
         m.serialize_entry("teams", &items)?;
         m.end()
     }

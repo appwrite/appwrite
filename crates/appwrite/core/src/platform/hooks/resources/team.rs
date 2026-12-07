@@ -15,6 +15,12 @@ use crate::platform::{Group, Route};
 /// `/v1/projects/:projectId` route, the `teamId` param of `/v1/projects`,
 /// or `X-Appwrite-Organization` on an `organization` group route. Empty
 /// when there is none. Authorization is skipped.
+///
+/// A project's team is PHP's `findOne` by `teamInternalId`, read first as
+/// the document its `teamId` names: that read goes through the document
+/// cache, which a `findOne` never does, and gives the same team whenever its
+/// sequence is the project's `teamInternalId`. Anything else (no `teamId`,
+/// no such team, another sequence) falls back to the `findOne`.
 pub(in crate::platform) async fn team(
     platform_db: &Database,
     project: &Project,
@@ -33,8 +39,8 @@ pub(in crate::platform) async fn team(
         }
         skipping.skip(platform_db.get_document(collection, &id, Vec::new(), false)).await
     };
-    let team_internal_id = if !project.is_console() {
-        project.team_internal_id.clone()
+    let (team_id, team_internal_id) = if !project.is_console() {
+        (project.team_id.clone().unwrap_or_default(), project.team_internal_id.clone())
     } else {
         // The matched route's path; an unmatched request's URI.
         let path = if route.name == "wildcard" { request.uri() } else { route.path };
@@ -48,18 +54,24 @@ pub(in crate::platform) async fn team(
                 Some((_, Value::Number(n))) => n.to_string(),
                 _ => String::new(),
             };
-            text(&get("projects", project_id).await?, "teamInternalId")
+            let project = get("projects", project_id).await?;
+            (text(&project, "teamId"), text(&project, "teamInternalId"))
         } else if path == "/v1/projects" {
             let team_id = request.params().get("teamId").and_then(Value::as_str).unwrap_or_default().to_owned();
             return Ok(get("teams", team_id).await?);
         } else if route.has_group(Group::Organization) && !organization.is_empty() {
             return Ok(get("teams", organization.to_owned()).await?);
         } else {
-            String::new()
+            (String::new(), String::new())
         }
     };
     if team_internal_id.is_empty() {
         return Ok(utopia_database::Document::default());
+    }
+    let named = get("teams", team_id).await?;
+    if !named.is_empty() && named.sequence().map(utopia_database::value::to_text).as_deref() == Some(&team_internal_id)
+    {
+        return Ok(named);
     }
     Ok(authorization
         .skip(platform_db.find_one("teams", vec![Query::equal("$sequence", [team_internal_id.as_str()])]))
@@ -98,7 +110,7 @@ mod team_tests {
         db.create(None).await.unwrap();
         for (id, attributes) in [
             ("teams", vec![Attribute::string("name", 128)]),
-            ("projects", vec![Attribute::string("teamInternalId", 64)]),
+            ("projects", vec![Attribute::string("teamId", 64), Attribute::string("teamInternalId", 64)]),
         ] {
             let collection = Collection::create(id, id, attributes, vec![], None, false, Default::default()).unwrap();
             db.create_collection(collection).await.unwrap();
@@ -110,8 +122,13 @@ mod team_tests {
         let sequence = team.sequence().map(utopia_database::value::to_text).unwrap_or_default();
         let mut project = Document::default();
         project.put("$id", Value::from("p1"));
+        project.put("teamId", Value::from("t1"));
         project.put("teamInternalId", Value::from(sequence.as_str()));
         db.create_document("projects", project).await.unwrap();
+        let mut other = Document::default();
+        other.put("$id", Value::from("t2"));
+        other.put("name", Value::from("Other"));
+        db.create_document("teams", other).await.unwrap();
         (db, sequence)
     }
 
@@ -167,5 +184,25 @@ mod team_tests {
         let keys = route("/v1/organization/keys", &[Group::Api, Group::Organization]);
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &organization, &[]).await, "t1");
         assert_eq!(team_of(&db, &console, &keys, "/v1/organization/keys", &[], &[]).await, "");
+    }
+
+    /// A project's `teamId` names its team only while that team still has
+    /// the project's `teamInternalId`; otherwise the sequence decides, as
+    /// PHP's `findOne` does.
+    #[utopia_async::test]
+    async fn a_project_team_is_its_team_id_only_with_its_sequence() {
+        let (db, sequence) = platform().await;
+        let users = route("/v1/users", &[Group::Api, Group::Users]);
+        let mut project = Project::empty();
+        project.id = "p1".into();
+        project.team_internal_id = sequence;
+        for (team_id, expected) in [(Some("t1"), "t1"), (Some("t2"), "t1"), (Some("missing"), "t1"), (None, "t1")] {
+            project.team_id = team_id.map(str::to_owned);
+            assert_eq!(team_of(&db, &project, &users, "/v1/users", &[], &[]).await, expected, "{team_id:?}");
+        }
+        // A sequence no team has: no team, whatever `teamId` names.
+        project.team_internal_id = "999".into();
+        project.team_id = Some("t1".into());
+        assert_eq!(team_of(&db, &project, &users, "/v1/users", &[], &[]).await, "");
     }
 }

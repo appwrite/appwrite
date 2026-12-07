@@ -40,15 +40,22 @@ pub(in crate::platform) fn session_store(data: &str) -> (String, String) {
     (field(b"id"), field(b"secret"))
 }
 
+/// The name of the session cookie the request is read for: the served project's, the console's
+/// in admin mode.
+fn session_key(context: &Context) -> String {
+    let hooks = &context.state.hooks;
+    if context.mode == Mode::Admin {
+        hooks.project_names(&context.state.projects.console()).session
+    } else {
+        hooks.project_names(&context.project).session
+    }
+}
+
 /// The session the request carries (cookie, `X-Appwrite-Session`, then
 /// `X-Fallback-Cookies`) as `(id, secret)`, adding the `X-Debug-Fallback`
 /// headers PHP's user resource adds.
 pub(in crate::platform) fn session_from_request(context: &mut Context) -> (String, String) {
-    let cookie_name = if context.mode == Mode::Admin {
-        "a_session_console".to_owned()
-    } else {
-        format!("a_session_{}", context.project.id)
-    };
+    let cookie_name = session_key(context);
     let cookie = if context.state.hooks.session_cookie(context) {
         context.request.cookie(&cookie_name).or_else(|| context.request.cookie(&format!("{cookie_name}_legacy")))
     } else {
@@ -77,11 +84,7 @@ pub(in crate::platform) fn session_from_request(context: &mut Context) -> (Strin
 async fn load(context: &mut Context) -> Result<()> {
     let state = context.state.clone();
     let store = session_from_request(context);
-    let key = if context.mode == Mode::Admin {
-        "a_session_console".to_owned()
-    } else {
-        format!("a_session_{}", context.project.id)
-    };
+    let key = session_key(context);
     context.store = Store { key, id: store.0.clone(), secret: store.1.clone() };
 
     // An unknown project has no users (PHP: an empty `User`), but the

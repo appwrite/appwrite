@@ -435,6 +435,7 @@ class Exception extends \Exception
     /** Realtime */
     public const string REALTIME_MESSAGE_FORMAT_INVALID = 'realtime_message_format_invalid';
     public const string REALTIME_TOO_MANY_MESSAGES = 'realtime_too_many_messages';
+    public const string REALTIME_TOO_MANY_CONNECTIONS = 'realtime_too_many_connections';
     public const string REALTIME_POLICY_VIOLATION = 'realtime_policy_violation';
 
     /** Health */

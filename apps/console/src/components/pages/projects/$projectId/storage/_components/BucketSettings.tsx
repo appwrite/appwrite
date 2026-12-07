@@ -45,6 +45,7 @@ import {
 } from '@/components/ui/dialog'
 import { useNavigate } from '@tanstack/react-router'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 export function BucketSettings() {
   const t = useT()
@@ -1013,6 +1014,7 @@ export function BucketSettings() {
                     variant="link"
                     size="sm"
                     className="h-auto p-0 text-[13px] font-medium underline"
+                    {...analyticsAttrs('bucket-file-size-upgrade')}
                     onClick={() => {
                       navigate({
                         to: '/upgrade',
@@ -1115,6 +1117,7 @@ export function BucketSettings() {
                       variant="link"
                       size="sm"
                       className="h-auto p-0 text-[12px] font-medium underline"
+                      {...analyticsAttrs('bucket-file-size-error-upgrade')}
                       onClick={() => {
                         navigate({
                           to: '/upgrade',

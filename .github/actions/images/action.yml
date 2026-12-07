@@ -10,6 +10,10 @@ inputs:
     description: Docker Hub token; pulls run anonymously without it
     required: false
     default: ''
+  services:
+    description: Also pull the compose service images and the job sidecar; 'false' pulls the Appwrite image only
+    required: false
+    default: 'true'
 
 runs:
   using: composite
@@ -32,13 +36,31 @@ runs:
 
     - name: Pull images
       shell: bash
+      env:
+        SERVICES: ${{ inputs.services }}
       run: |
         if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
           image="$IMAGE"
-          docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar" &
+          exec_image="appwrite-worker-executions-dev"
+          mails_image="appwrite-worker-mails-dev"
+          (
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/appwrite.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-executions.tar"
+            docker load --quiet --input "${RUNNER_TEMP}/appwrite-image/worker-mails.tar"
+          ) &
         else
           image="${GCRUNNER_REGISTRY_PULL}/appwrite:${IMAGE}-${GITHUB_SHA}"
-          docker pull --quiet "$image" &
+          exec_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-executions-${GITHUB_SHA}"
+          mails_image="${GCRUNNER_REGISTRY_PULL}/appwrite:worker-mails-${GITHUB_SHA}"
+          (
+            docker pull --quiet "$image" &
+            p1=$!
+            docker pull --quiet "$exec_image" &
+            p2=$!
+            docker pull --quiet "$mails_image" &
+            p3=$!
+            wait "$p1" && wait "$p2" && wait "$p3"
+          ) &
         fi
         pull=$!
 
@@ -55,6 +77,7 @@ runs:
         # Docker Hub registry timeouts are a common transient CI failure, so retry
         # the pull; `up` stays single-shot so genuine health failures still surface.
         for attempt in 1 2 3; do
+          [ "$SERVICES" = true ] || break
           if docker compose pull --quiet --ignore-buildable && pull_sidecar; then
             break
           elif [ "$attempt" -eq 3 ]; then
@@ -67,3 +90,5 @@ runs:
 
         wait "$pull"
         docker tag "$image" "$IMAGE"
+        docker tag "$exec_image" appwrite-worker-executions-dev
+        docker tag "$mails_image" appwrite-worker-mails-dev

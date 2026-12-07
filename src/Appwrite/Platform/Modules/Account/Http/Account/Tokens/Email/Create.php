@@ -78,7 +78,7 @@ class Create extends Action
                 Limit::attempts(['projectId', 'url', 'param.email'], 10),
                 Limit::attempts(['url', 'ip'], 10),
             ])
-            ->param('userId', '', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'User ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the email address has never been used, a new account is created using the provided userId. Otherwise the token is issued for the existing account, and the response\'s userId is the token\'s ID: the one you provided, or a fresh one if another pending token holds it. Pass the response\'s userId to createSession. Requests made with an API key get the account\'s ID.', false, ['dbForProject'])
+            ->param('userId', 'unique()', fn (Database $dbForProject) => new CustomId(false, $dbForProject->getMaxUidLength()), 'ID for a new account: if the email address has never been used, a new account is created with this ID. Choose a custom ID or generate a random ID with `ID.unique()`. Valid chars are a-z, A-Z, 0-9, period, hyphen, and underscore. Can\'t start with a special char. Max length is 36 chars. If the address already has an account, it keeps its own ID. Either way, pass the returned token\'s `$id` as tokenId to createSession.', true, ['dbForProject'])
             ->param('email', '', new EmailValidator(), 'User email.')
             ->param('phrase', false, new Boolean(), 'Toggle for security phrase. If enabled, email will be send with a randomly generated phrase and the phrase will also be included in the response. Confirming phrases match increases the security of your authentication flow.', true)
             ->inject('request')
@@ -250,9 +250,8 @@ class Create extends Action
         $tokenSecret = $proofForCode->generate();
         $expire = DateTime::addSeconds(new \DateTime(), TOKEN_EXPIRATION_OTP);
 
-        // Filed under the caller's userId, which createSession resolves back to the account: the response never has to reveal whether the email had one
         $token = new Document([
-            '$id' => $userId,
+            '$id' => Id::unique(),
             'userId' => $recipient->getId(),
             'userInternalId' => $recipient->getSequence(),
             'type' => TOKEN_TYPE_EMAIL,
@@ -268,7 +267,7 @@ class Create extends Action
             Permission::delete(Role::user($recipient->getId())),
         ]);
 
-        $issue = fn () => $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $recipient, $email, $token) {
+        $created = $authorization->skip(fn () => $dbForProject->withTransaction(function () use ($dbForProject, $recipient, $email, $token) {
             $current = $dbForProject->getDocument('users', $recipient->getId(), forUpdate: true);
             if (
                 $current->isEmpty()
@@ -277,24 +276,8 @@ class Create extends Action
                 return new Document();
             }
 
-            // A resend under the same userId replaces this account's earlier code; another account's code keeps the ID, and this one takes a fresh one
-            $superseded = $dbForProject->getDocument('tokens', $token->getId());
-            if ((string) $superseded->getAttribute('userInternalId') === (string) $recipient->getSequence() && $superseded->getAttribute('type') === TOKEN_TYPE_EMAIL) {
-                $dbForProject->deleteDocument('tokens', $superseded->getId());
-            } elseif (!$superseded->isEmpty()) {
-                $token->setAttribute('$id', Id::unique());
-            }
-
             return $dbForProject->createDocument('tokens', $token);
         }));
-
-        try {
-            $created = $issue();
-        } catch (Duplicate) {
-            // A concurrent request filed a token under the same ID first
-            $token->setAttribute('$id', Id::unique());
-            $created = $issue();
-        }
 
         $deliverable = !$created->isEmpty();
         if ($deliverable) {
@@ -303,7 +286,6 @@ class Create extends Action
         } else {
             $dummyUserId = Id::unique();
             $token
-                ->setAttribute('$id', Id::unique())
                 ->setAttribute('userId', $dummyUserId)
                 ->setAttribute('userInternalId', Id::unique())
                 ->setAttribute('$permissions', [
@@ -467,7 +449,7 @@ class Create extends Action
 
         $auditContext->resource = 'user/' . $recipient->getId();
 
-        // Only an API key may learn which account the email belongs to. Anyone else gets the token's ID, which createSession resolves back to the account
+        // Only an API key may learn which account the email belongs to. Anyone else gets the token's ID here too, for clients that still redeem with userId
         if ($apiKey === null) {
             $token->setAttribute('userId', $token->getId());
         }

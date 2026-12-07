@@ -24,7 +24,7 @@ pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<Option
     if context.project.auth("accountDevices") == Some(&Value::Bool(false)) {
         return Ok(None);
     }
-    let key = format!("a_device_{}", context.project.id);
+    let key = context.state.hooks.project_names(&context.project).device;
     let request = &context.request;
     let cookie = request.cookie(&key).or_else(|| request.cookie(&format!("{key}_legacy")));
     let mut store = cookie.map(session_store).unwrap_or_default();
@@ -70,5 +70,12 @@ pub(in crate::platform) async fn resolve(context: &mut Context) -> Result<Option
         db.purge_cached_document("devices", &id).await?;
         authorization.skip(db.get_document("devices", &id, Vec::new(), false)).await?
     };
-    Ok(if device.is_empty() { None } else { Some(Device::from(&device)) })
+    if device.is_empty() {
+        return Ok(None);
+    }
+    // The cookie value as received (`$store->encode()`), so an endpoint that extends the
+    // device can issue it again.
+    let mut device = Device::from(&device);
+    device.cookie = crate::auth::proofs::session_store(&id, &secret)?;
+    Ok(Some(device))
 }

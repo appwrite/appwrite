@@ -23,7 +23,7 @@ type InitDayCountSource = {
  * countdowns end then, not at midnight.
  */
 export function getInitMockCurrentDayDefault(): number {
-  return 5
+  return 6
 }
 
 /** Every day the event unlocks, its surprise day included. */

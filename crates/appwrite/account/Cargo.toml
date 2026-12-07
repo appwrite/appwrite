@@ -10,14 +10,25 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
-utopia-database = { workspace = true, default-features = false, features = ["engine"] }
-utopia-http.workspace = true
-
-[dev-dependencies]
-bytes.workspace = true
-http-body-util.workspace = true
+async-trait.workspace = true
+hex.workspace = true
+hmac.workspace = true
+p256.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-emails = { workspace = true, features = ["service"] }
+utopia-client.workspace = true
+utopia-http.workspace = true
+utopia-system.workspace = true
+utopia-validators = { workspace = true, features = ["object"] }
+tracing.workspace = true
+
+[dev-dependencies]
+appwrite-users.workspace = true
+bytes.workspace = true
+http-body-util.workspace = true
 tower.workspace = true
 utopia-async.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }

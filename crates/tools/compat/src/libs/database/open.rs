@@ -129,6 +129,18 @@ pub async fn sqlite(cx: &Ctx, file: &str) -> R<Arc<Sql>> {
     Ok(Arc::new(Sql::connect(Engine::Sqlite, Config::sqlite(&format!("{dir}/{file}"))).await?))
 }
 
+/// A MongoDB adapter on service `database-mongo`, its client on database
+/// `database` (`Core::mongo`).
+pub async fn mongo(cx: &Ctx, database: &str) -> R<Arc<utopia_database::adapter::mongo::Mongo>> {
+    let (url, php_host) = endpoints(cx, "database-mongo")?;
+    let php_port = cx.service("database-mongo@php").ok().and_then(|u| parse_url(&u).port).or(url.port).unwrap_or(27017);
+    let mut config =
+        utopia_mongo::Config::new(database, php_host, i64::from(php_port), url.user.clone(), url.pass.clone());
+    config.address = Some((url.host.clone(), url.port.unwrap_or(27017)));
+    let client = utopia_mongo::Client::new(config).map_err(utopia_database::adapter::mongo::from_client)?;
+    Ok(Arc::new(utopia_database::adapter::mongo::Mongo::new(Arc::new(client)).await?))
+}
+
 /// The Redis caches by kind and the compat service their entries live on
 /// (`Core::REDIS_CACHES`).
 const REDIS_CACHES: &[(&str, &str)] = &[
@@ -246,6 +258,9 @@ pub fn adapter_class(adapter: &dyn Adapter) -> &'static str {
     if any.is::<utopia_database::adapter::redis::Redis<redis::aio::ConnectionManager>>() {
         return "Redis";
     }
+    if any.is::<utopia_database::adapter::mongo::Mongo>() {
+        return "Mongo";
+    }
     if let Some(pool) = any.downcast_ref::<PoolAdapter>() {
         return if format!("{pool:?}").contains("read_write: true") { "ReadWritePool" } else { "Pool" };
     }
@@ -317,7 +332,7 @@ pub async fn open(a: &Args) -> R<Obj> {
         Arc::new(utopia_database::adapter::redis::Redis::new(connection))
     } else {
         match a.string_or("engine", "postgres")?.as_str() {
-            "mongo" => return fault(super::adapter::NO_MONGO),
+            "mongo" => mongo(cx, &a.string_or("database", &cx.ns)?).await?,
             "postgres" => {
                 let adapter = connect(cx, &a.string_or("driver", "postgres")?).await?;
                 sql = Some(adapter.clone());

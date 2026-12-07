@@ -82,7 +82,7 @@ const token = await account.createPhoneToken({
 });
 
 const session = await account.createSession({
-    userId: token.userId,
+    tokenId: token.$id,
     secret: '<SECRET>'
 });
 ```

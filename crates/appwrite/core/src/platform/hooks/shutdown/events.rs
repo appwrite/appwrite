@@ -12,19 +12,8 @@ use utopia_database::{PermissionType, Query};
 use super::{Job, raw};
 use crate::database::Databases;
 use crate::database::documents::Attributes;
+use crate::database::memberships::PRIVACY as MEMBERSHIP_PRIVACY;
 use crate::event::{self, FunctionMessage, WebhookMessage};
-
-/// The membership payload fields the project's membership privacy policy
-/// governs: the field, the `auths` setting that makes it visible and that
-/// setting's default for older projects (as the read endpoints apply it).
-const MEMBERSHIP_PRIVACY: [(&str, &str, bool); 6] = [
-    ("userName", "membershipsUserName", true),
-    ("userEmail", "membershipsUserEmail", true),
-    ("userPhone", "membershipsUserPhone", true),
-    ("userId", "membershipsUserId", true),
-    ("mfa", "membershipsMfa", true),
-    ("userAccessedAt", "membershipsUserAccessedAt", false),
-];
 
 impl Job {
     pub(super) async fn realtime(&self, events: &[String], user_id: Option<&str>, payload: &RawValue) {
@@ -57,10 +46,15 @@ impl Job {
                 let mut trimmed: serde_json::Map<String, Value> =
                     serde_json::from_slice(&self.payload).unwrap_or_default();
                 trimmed.retain(|k, _| !self.sensitive.contains(&k.as_str()) && !hidden.contains(&k.as_str()));
-                let bytes = Bytes::from(
-                    php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
-                        .unwrap_or_else(|_| b"{}".to_vec()),
-                );
+                // A payload left with no key is PHP's empty array.
+                let bytes = if trimmed.is_empty() {
+                    Bytes::new()
+                } else {
+                    Bytes::from(
+                        php_std::json::to_vec(&Value::Object(trimmed), Flags::UNESCAPED_UNICODE)
+                            .unwrap_or_else(|_| b"{}".to_vec()),
+                    )
+                };
                 self.realtime(events, user_id, &raw(&bytes)).await;
             }
         }
@@ -73,15 +67,7 @@ impl Job {
         let webhook_events: Vec<&String> =
             self.project.webhooks.iter().filter(|w| w.enabled).flat_map(|w| w.events.iter()).collect();
         if events.iter().any(|e| webhook_events.contains(&e)) {
-            let message = WebhookMessage {
-                project: trimmed,
-                user: &self.actor,
-                user_id: None,
-                payload: &payload,
-                context: [],
-                events,
-                event_id: crate::database::unique_id(),
-            };
+            let message = WebhookMessage::new(trimmed, &self.actor, &payload, events);
             self.publish(&self.state.config.queue_webhooks, &message).await;
         }
     }

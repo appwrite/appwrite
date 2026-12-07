@@ -15,25 +15,27 @@ impl Job {
             return;
         }
         let response: Value = serde_json::from_slice(&self.payload).unwrap_or(Value::Null);
-        let resource =
-            render_template(audit.resource, &self.audit_user_id, &self.project.id, &self.audit_request, &response);
         // PHP keeps a rendered resource only when rendering changed the
-        // pattern, and queues nothing without one.
-        if resource.is_empty() || resource == audit.resource {
+        // pattern, and queues nothing without one. An action may name the
+        // resource itself, which a label that renders replaces.
+        let rendered = (!audit.resource.is_empty())
+            .then(|| {
+                render_template(audit.resource, &self.audit_user_id, &self.project.id, &self.audit_request, &response)
+            })
+            .filter(|resource| !resource.is_empty() && resource != audit.resource);
+        let Some(resource) = rendered.or_else(|| self.audit_resource.clone().filter(|r| !r.is_empty())) else {
             return;
-        }
+        };
         let message = serde_json::json!({
             "project": self.project.message_payload(),
             "user": self.audit_actor,
             "impersonatorUser": self.impersonator,
-            // PHP no longer sends the response (`audits.payload` is gone).
-            "payload": [],
             "resource": resource,
             "mode": if self.mode == Mode::Admin { "admin" } else { "default" },
             "ip": self.request.ip,
             "userAgent": self.request.user_agent,
             "event": audit.event,
-            "hostname": self.request.hostname,
+            "hostname": self.hostname,
             "sdk": self.request.sdk,
             "sdkVersion": self.request.sdk_version,
             "reason": self.request.reason,

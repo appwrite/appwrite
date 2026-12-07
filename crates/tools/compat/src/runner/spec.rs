@@ -73,6 +73,11 @@ pub struct Spec {
     /// other file, which also runs the library's fuzzing and coverage.
     #[serde(default)]
     pub shards: BTreeMap<String, Vec<String>>,
+    /// Case file name -> the seconds its cases take in a CI job, which
+    /// splits a shard into parts (`<lib>@<shard>/<n>of<m>`) of about equal
+    /// time; the job's log prints each file's. Unlisted files weigh 1.
+    #[serde(default)]
+    pub weights: BTreeMap<String, u64>,
     /// PHP behaviour kept on purpose; each entry names its pinning case.
     #[serde(default)]
     pub quirks: Vec<Quirk>,
@@ -189,10 +194,6 @@ pub struct FuzzSpec {
     /// relative to now) where the spec's other results must keep theirs.
     #[serde(default)]
     pub scrub: Vec<Scrub>,
-    /// The pull request that makes this profile pass; until it merges the
-    /// fuzz step skips the profile.
-    #[serde(default)]
-    pub pending: Option<String>,
 }
 
 fn default_iterations() -> u64 {

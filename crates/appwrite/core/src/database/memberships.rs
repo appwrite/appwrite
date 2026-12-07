@@ -8,6 +8,19 @@ use crate::Result;
 use crate::database::QUERY_MAX_VALUES;
 use crate::database::documents::Attributes;
 
+/// The member fields a project's membership privacy policy governs: the
+/// field, the `auths` setting that shows it, and that setting's default for
+/// the projects that predate it (`Teams/Http/Memberships/Get.php` and
+/// `XList.php`, and realtime's `hiddenMembershipFields()`).
+pub const PRIVACY: [(&str, &str, bool); 6] = [
+    ("userName", "membershipsUserName", true),
+    ("userEmail", "membershipsUserEmail", true),
+    ("userPhone", "membershipsUserPhone", true),
+    ("userId", "membershipsUserId", true),
+    ("mfa", "membershipsMfa", true),
+    ("userAccessedAt", "membershipsUserAccessedAt", false),
+];
+
 /// The name of each team in `team_ids`, in the same order: empty for a team
 /// that is not found. PHP reads them with `getDocument('teams', $teamId)`, one
 /// per membership; this finds them together instead, one `find` per

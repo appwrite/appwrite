@@ -33,6 +33,8 @@ import {
   type SSOAddonStatus,
 } from '@/lib/sso-addon'
 import type { SSOTarget } from '@/lib/sso-target'
+import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { useAnalytics } from '@/hooks/use-analytics'
 
 /**
  * Error text on the single sign-on screens. In the default dark theme
@@ -256,6 +258,7 @@ function showAddonCard() {
 export function useSSOAddonErrorHandler(target: SSOTarget) {
   const t = useT()
   const navigate = useNavigate()
+  const { track } = useAnalytics()
   const queryClient = useQueryClient()
   const { features } = useConsoleProfile()
   const orgId = useBillingOrganizationId(target)
@@ -270,7 +273,12 @@ export function useSSOAddonErrorHandler(target: SSOTarget) {
         : status === 'unavailable' && orgId
           ? {
               label: t('Upgrade'),
-              onClick: () => navigate({ to: '/upgrade', search: { orgId } }),
+              onClick: () => {
+                track(ANALYTICS_ACTIONS['sso-addon-toast-upgrade'], {
+                  action: 'sso-addon-toast-upgrade',
+                })
+                void navigate({ to: '/upgrade', search: { orgId } })
+              },
             }
           : { label: t('View add-on'), onClick: showAddonCard }
       toast.error(
@@ -293,7 +301,7 @@ export function useSSOAddonErrorHandler(target: SSOTarget) {
       })
       return true
     },
-    [features, navigate, orgId, projectId, queryClient, status, t],
+    [features, navigate, orgId, projectId, queryClient, status, t, track],
   )
 }
 

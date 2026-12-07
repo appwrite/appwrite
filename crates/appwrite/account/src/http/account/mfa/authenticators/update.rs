@@ -1,0 +1,86 @@
+//! `PUT /v1/account/mfa/authenticators/:type`: `Modules/Account/Http/Account/MFA/Authenticators/Update.php`.
+
+use utopia_database::{Document, Value};
+use utopia_http::Response;
+use utopia_validators::object::{Text, WhiteList};
+
+use appwrite_core::auth::totp;
+use appwrite_core::database::documents;
+use appwrite_core::platform::{Context, Labels, Limit, Part, Route};
+use appwrite_core::{Error, ErrorType, Result};
+
+use crate::http::account::mfa::TOTP;
+use crate::http::account::updated;
+use crate::{ACCOUNT, audit};
+
+const LIMITS: &[Limit] = &[Limit::attempts(&[Part::ProjectId, Part::Url, Part::UserId], 10, 3600).everyone()];
+
+pub const ROUTE: Route = route!(
+    PUT "/v1/account/mfa/authenticators/:type",
+    name: "updateMFAAuthenticator",
+    sdk: "updateMfaAuthenticator",
+    scopes: ACCOUNT,
+    event: "users.[userId].update.mfa",
+    audit: audit("user.update", "user/{response.$id}"),
+    labels: Labels { abuse: LIMITS, ..Labels::NONE },
+    dry_run: true,
+    action: action
+);
+
+/// `PUT /v1/account/mfa/authenticators/:type`: a code of the new authenticator verifies it.
+/// The code is spent, and the session gains the factor.
+pub async fn action(context: &mut Context) -> Result<Response> {
+    let kind = context.required_str("type", &WhiteList::new(&[TOTP]))?;
+    let otp = context.required_str("otp", &Text::new(256))?;
+    let Some(user) = context.user.clone() else {
+        return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
+    };
+    let Some(authenticator) = user.authenticators.iter().find(|a| a.kind.as_deref() == Some(TOTP)) else {
+        return Err(Error::new(ErrorType::UserAuthenticatorNotFound));
+    };
+    if authenticator.verified == Some(true) {
+        return Err(Error::new(ErrorType::UserAuthenticatorAlreadyVerified));
+    }
+    // PHP's action takes a `Document $session`: without one it fails, here before the code is
+    // spent.
+    let Some(session) = context.session.clone() else {
+        return Err(Error::internal("The request has no session"));
+    };
+    let db = context.db()?;
+    let Some(step) = totp::step(&db, &user, &otp, true).await? else {
+        return Err(Error::new(ErrorType::UserInvalidToken));
+    };
+    // Spent, so the enrolment code can't also complete an MFA challenge within its step.
+    let id = authenticator.id.clone();
+    let spent = Box::pin(db.with_transaction(|| {
+        let db = db.clone();
+        let user = user.clone();
+        let id = id.clone();
+        async move {
+            if !totp::spend(&db, &user, step, true).await? {
+                return Ok(false);
+            }
+            let mut updates = Document::default();
+            updates.put("verified", Value::Bool(true));
+            db.update_document("authenticators", &id, updates).await?;
+            Ok(true)
+        }
+    }))
+    .await?;
+    if !spent {
+        return Err(Error::new(ErrorType::UserInvalidToken));
+    }
+    db.purge_cached_document("users", &user.id).await?;
+
+    let mut factors = session.factors.clone();
+    if !factors.contains(&kind) {
+        factors.push(kind);
+    }
+    let mut updates = Document::default();
+    updates.put("factors", documents::strings(&factors));
+    db.update_document("sessions", &session.id, updates).await?;
+    // A session left short of factors no longer authorizes its MQTT connections.
+    context.mqtt_revoke(&user.id).await;
+    context.event_param("userId", user.id.clone());
+    Ok(updated(context, &user))
+}

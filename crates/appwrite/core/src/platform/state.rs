@@ -20,7 +20,7 @@ use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
-use utopia_telemetry::{NoTelemetry, Telemetry};
+use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -52,6 +52,15 @@ pub struct State {
     /// Where the pools, cache and requests record metrics.
     pub telemetry: Arc<dyn Telemetry>,
     pub http: HttpInstruments,
+    /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
+    pub dry_runs: Counter,
+    /// `unported.requests` ([`crate::unported`]).
+    pub unported: Counter,
+    /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
+    pub profiler: Option<crate::profiling::Profiler>,
+    /// The executions of functions and sites (`executionStore`), in the ClickHouse of
+    /// `config.executions_dsn`.
+    pub executions: crate::executions::Store,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -123,14 +132,22 @@ impl State {
             queue: redis.queue,
             pools,
         };
-        Ok(Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry))
+        let mut state =
+            Self::with_backends(config, hooks, Shadow::from_env(), backends).await?.with_telemetry(telemetry);
+        state.profiler = crate::profiling::start(state.config.profiling.as_ref());
+        Ok(state)
     }
 
-    /// Records the cache's and requests' metrics with `telemetry`; pools take theirs in
+    /// Records the cache's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);
+        self.dry_runs = dry_runs(&*telemetry);
+        self.unported = unported(&*telemetry);
+        if let Some(shadow) = &self.shadow {
+            shadow.set_telemetry(&*telemetry);
+        }
         self.telemetry = telemetry;
         self
     }
@@ -146,7 +163,7 @@ impl State {
     ) -> Result<Self, BootError> {
         let Backends { cache, abuse, locks, pubsub, queue, pools } = backends;
         if shadow.is_some() {
-            tracing::warn!("shadow mode: serving GET and HEAD only, with every write refused");
+            tracing::warn!("shadow mode: serving GET and HEAD, and dry runs of writes, with every write refused");
         }
         let cache = match &shadow {
             Some(shadow) => Arc::new(ReadOnlyCache::new(cache, shadow.clone())),
@@ -176,6 +193,8 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
+        let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
 
@@ -189,7 +208,9 @@ impl State {
                 config.statement_timeout,
             )
             .with_hostnames(hostnames)
-            .with_shadow(shadow.clone()),
+            .with_engines(engines)
+            .with_shadow(shadow.clone())
+            .with_platform_hooks(hooks.platform_hooks(&config, &publisher)),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -206,6 +227,10 @@ impl State {
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
+            dry_runs: dry_runs(&NoTelemetry),
+            unported: unported(&NoTelemetry),
+            profiler: None,
+            executions,
         })
     }
 
@@ -213,11 +238,22 @@ impl State {
     /// with a `none://` one (PHP's `PubSub\Adapter\None`), and nothing but
     /// a counted refusal in shadow mode.
     pub async fn publish(&self, channel: &str, message: &[u8]) -> utopia_cache::redis::RedisResult<()> {
+        if self.is_shadow()
+            && let Some(run) = crate::shadow::dry_run()
+        {
+            run.published(channel, message);
+            return Ok(());
+        }
         if self.refuse_in_shadow(Blocked::Publish, channel) {
             return Ok(());
         }
         let Some(mut pubsub) = self.pubsub.clone() else { return Ok(()) };
         utopia_cache::redis::cmd("PUBLISH").arg(channel).arg(message).query_async::<i64>(&mut pubsub).await.map(drop)
+    }
+
+    /// The platform's hostnames: the edition's ([`crate::platform::Hooks::platform_hostnames`]), else CE's.
+    pub fn platform_hostnames(&self) -> Vec<String> {
+        self.hooks.platform_hostnames().unwrap_or_else(|| self.config.platform_hostnames())
     }
 
     /// Whether this process runs in shadow mode.
@@ -236,6 +272,14 @@ impl State {
             None => false,
         }
     }
+}
+
+fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("shadow.dry_runs", Some("{request}"), None)
+}
+
+fn unported(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("unported.requests", Some("{request}"), None)
 }
 
 /// The cache adapter shared with PHP over `connection`. Entries PHP shares
@@ -441,6 +485,24 @@ fn connection_hostnames(databases: &[crate::config::DatabaseDsn]) -> HashMap<Str
         hostnames.insert(format!("database_{}", dsn.name), dsn.host.clone());
     }
     hostnames
+}
+
+/// The engine of each pool, as a connection of it says: the adapter the pool was opened with,
+/// not a second reading of its DSN. A pool that gives no connection, or one that is not SQL,
+/// has none.
+async fn connection_engines(pools: &HashMap<String, Connections>) -> HashMap<String, Engine> {
+    let mut engines = HashMap::new();
+    for (name, connections) in pools {
+        let Ok(connection) = connections.pool.pop().await else { continue };
+        if let Some(sql) = connection.resource().0.as_any().downcast_ref::<Sql>() {
+            engines.insert(name.clone(), sql.engine());
+        }
+        connections.pool.reclaim(&connection);
+    }
+    let mut named: Vec<String> = engines.iter().map(|(pool, engine)| format!("{pool}={engine:?}")).collect();
+    named.sort();
+    tracing::info!(engines = %named.join(","), unread = pools.len() - engines.len(), "database pool engines");
+    engines
 }
 
 #[cfg(test)]

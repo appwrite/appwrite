@@ -1,6 +1,6 @@
 [package]
 name = "utopia-database"
-description = "Document database: collections, attributes, indexes, documents, queries, permissions, relationships and tenancy over pluggable adapters (PostgreSQL, MariaDB, MySQL, SQLite, in-memory, Redis, Pool, Mirror)."
+description = "Document database: collections, attributes, indexes, documents, queries, permissions, relationships and tenancy over pluggable adapters (PostgreSQL, MariaDB, MySQL, SQLite, MongoDB, in-memory, Redis, Pool, Mirror)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,9 @@ postgres = ["engine", "dep:tokio-postgres"]
 mariadb = ["engine", "dep:mysql_async"]
 # The MySQL adapter (MariaDB's, with MySQL's differences).
 mysql = ["mariadb"]
+# TLS for MariaDB and MySQL connections ([`Config::tls`](crate::adapter::sql::driver::Config::tls)):
+# rustls on ring, verifying the server against the WebPKI roots.
+mariadb-tls = ["mariadb", "mysql_async/rustls-tls", "mysql_async/ring", "mysql_async/tls12"]
 # The Pool adapter: each call on a connection of a utopia-pools pool of adapters.
 pool = ["engine", "dep:utopia-pools"]
 # The Redis adapter: documents stored in Redis (redis-rs, as utopia-cache uses).
@@ -29,14 +32,20 @@ redis = ["engine", "dep:redis"]
 sqlite = ["engine", "dep:rusqlite"]
 # The in-memory adapter.
 memory = ["engine"]
+# The Overlay adapter: a dry run of writes over another adapter, which it only reads.
+overlay = ["memory"]
+# The MongoDB adapter, on utopia-mongo (the official driver).
+mongo = ["engine", "dep:utopia-mongo"]
 
 [dependencies]
 async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+foldhash.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+lru.workspace = true
 md-5 = { workspace = true, optional = true }
 mysql_async = { workspace = true, optional = true }
 php-std = { workspace = true, features = ["filter", "hash"] }
@@ -47,6 +56,7 @@ tokio-postgres = { workspace = true, optional = true }
 utopia-async = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 utopia-cache = { workspace = true, optional = true }
+utopia-mongo = { workspace = true, optional = true }
 utopia-pools = { workspace = true, optional = true }
 utopia-validators = { workspace = true, optional = true, features = ["object"] }
 utopia-query = { workspace = true, optional = true }

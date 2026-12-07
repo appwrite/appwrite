@@ -9,7 +9,6 @@ use utopia_cache::redis::aio::ConnectionManager;
 use utopia_database::datetime::Timestamp;
 
 use crate::Result;
-use crate::auth::roles;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
 use crate::platform::{Limit, Part};
@@ -32,7 +31,7 @@ const UPLOAD_CHUNK_SIZE: i64 = 5 * 1024 * 1024;
 /// it reserved, since being refused is not a failed attempt.
 pub(in crate::platform) async fn abuse(context: &mut Context) -> Result<()> {
     let limits: &'static [Limit] = context.route.labels.abuse;
-    let trusted = roles::is_key(&context.roles) || roles::is_privileged(&context.roles);
+    let trusted = context.is_key() || context.is_privileged();
     let multiplier = if context.state.config.abuse_increased_projects.contains(&context.project.id) { 100 } else { 1 };
     context.abuse_params = if limits.is_empty() { Vec::new() } else { values(context) };
     let now = Timestamp::now().unix();
@@ -192,5 +191,20 @@ mod tests {
         ];
         assert_eq!(limit.key(&values), "projectId:p1,url:/v1/account/sessions/email,param.email:a@b.c");
         assert_eq!(Limit::attempts(&[Part::Ip, Part::UserAgent], 1, 60).key(&[]), "ip:,userAgent:");
+    }
+
+    /// `param.a|b` is kept per whichever of the params the request carries, under the part's
+    /// own name (`src/Appwrite/Abuse/Limit.php:107-125`).
+    #[test]
+    fn a_part_of_several_params_takes_the_one_carried() {
+        let limit = Limit::failures(&[Part::Url, Part::Param("tokenId|userId")], 10, 3600);
+        let url = ("url".to_owned(), "/v1/account/sessions/token".to_owned());
+        let user = ("param.userId".to_owned(), "u1".to_owned());
+        let token = ("param.tokenId".to_owned(), "t1".to_owned());
+        let prefix = "url:/v1/account/sessions/token,param.tokenId|userId:";
+        assert_eq!(limit.key(&[url.clone(), user.clone()]), format!("{prefix}u1"));
+        assert_eq!(limit.key(&[url.clone(), token.clone()]), format!("{prefix}t1"));
+        assert_eq!(limit.key(&[url.clone(), user, token]), format!("{prefix}t1"));
+        assert_eq!(limit.key(&[url]), prefix);
     }
 }

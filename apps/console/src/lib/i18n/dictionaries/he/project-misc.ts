@@ -2405,6 +2405,10 @@ export const heProjectMiscDictionary: Record<string, string> = {
   HTML: 'HTML',
   'Plain text': 'טקסט פשוט',
   'Custom data': 'נתונים מותאמים אישית',
+  'Data only': 'נתונים בלבד',
+  'Data-only push': 'התראת push עם נתונים בלבד',
+  "Devices don't show a notification for this push. Your app receives the custom data below and handles it.":
+    'המכשירים לא מציגים התראה עבור ההודעה הזו. האפליקציה שלכם מקבלת את הנתונים המותאמים אישית שלמטה ומטפלת בהם.',
   'Content available': 'Content available',
   '1 character': 'תו אחד',
   '{count} characters': '{count} תווים',
@@ -4889,4 +4893,24 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'השורות שהאתר שלכם כותב ל-stdout ול-stderr יופיעו כאן.',
   'Lines your database writes show up here.':
     'השורות שמסד הנתונים שלכם כותב יופיעו כאן.',
+  'App version': 'גרסת האפליקציה',
+  'All versions': 'כל הגרסאות',
+  Releases: 'גרסאות שפורסמו',
+  'Share of active users': 'חלק מהמשתמשים הפעילים',
+  'First seen': 'נראתה לראשונה',
+  'Sessions per user': 'סשנים למשתמש',
+  'Events per session': 'אירועים לסשן',
+  'No events with an appVersion prop in this range':
+    'אין בטווח הזה אירועים עם המאפיין appVersion',
+  'App versions in the order each was first seen in the retained data':
+    'גרסאות האפליקציה לפי סדר הופעתן הראשונה בנתונים שנשמרו',
+  'Compare with the version first seen before it':
+    'השוואה לגרסה שנראתה לראשונה לפניה',
+  'No version was first seen before it in the retained data':
+    'בנתונים שנשמרו אין גרסה שנראתה לראשונה לפניה',
+  'Order unknown: some versions have no first-seen date':
+    'הסדר לא ידוע: לחלק מהגרסאות אין תאריך הופעה ראשונה',
+  'Unclear which version came before: several were first seen in the same second':
+    'לא ברור איזו גרסה קדמה לה: כמה גרסאות נראו לראשונה באותה שנייה',
+  'No matching data in this range': 'אין נתונים תואמים בטווח הזה',
 }

@@ -424,7 +424,10 @@ export function MysqlDatabaseComputeTierCard({
       </Table>
       {hasLockedDatabaseSpecifications(specs) ? (
         <div className="px-6 py-3">
-          <SpecificationsUpgradeNote orgId={project?.teamId} />
+          <SpecificationsUpgradeNote
+            orgId={project?.teamId}
+            analytics="mysql-spec-note-upgrade"
+          />
         </div>
       ) : null}
     </div>

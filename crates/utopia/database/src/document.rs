@@ -254,7 +254,7 @@ impl Document {
         Self::new(pairs.into_iter().map(|(k, v)| (ArrayKey::normalize(k.into()), v)).collect())
     }
 
-    /// A document read from a SQL row: integer keys dropped, a `null` `$id`
+    /// A document read from a SQL row: an all-digit column's integer key kept, a `null` `$id`
     /// read as `""`, `$permissions` kept to their unique strings; nothing
     /// else converted.
     ///
@@ -264,7 +264,6 @@ impl Document {
     /// PHP: `Document::fromRow()` (internal).
     pub fn from_row(row: Array) -> Result<Self> {
         let mut attrs = row;
-        attrs.retain(|k, _| matches!(k, KeyRef::Str(_)));
         let id = ArrayKey::Str(Str::from_static(ID));
         match attrs.get(&id) {
             Some(Value::Null) => {
@@ -303,6 +302,12 @@ impl Document {
     /// from rows they already validated; PHP's `exchangeArray()`).
     pub fn from_array_unchecked(attrs: Array) -> Self {
         Self { attrs, class: None }
+    }
+
+    /// [`PartialEq`], with the arrays both documents share at any depth taken
+    /// as equal without comparing their entries ([`Array::same_as`]).
+    pub fn same_as(&self, other: &Self) -> bool {
+        self.class == other.class && self.attrs.same_as(&other.attrs)
     }
 
     /// The PHP class of the document (`get_class()`): `Utopia\Database\Document`

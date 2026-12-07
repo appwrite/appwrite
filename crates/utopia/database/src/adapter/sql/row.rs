@@ -96,18 +96,15 @@ fn decode_permissions(value: &Value) -> Value {
     php_std::json::decode_ext(json, Some(true), 512, php_std::json::Flags::NONE).unwrap_or(Value::Null)
 }
 
-/// `remapRow()`: integer keys and full outer join order columns dropped,
-/// `alias.column` keys renamed `alias.$attribute` (and copied bare for the
+/// `remapRow()`: full outer join order columns dropped (an all-digit
+/// column's integer key kept), `alias.column` keys renamed `alias.$attribute` (and copied bare for the
 /// main alias), the internal columns renamed to their attributes, the
 /// permissions decoded and the distance read as a float.
 pub(crate) fn remap_row(row: &mut Array, labels: &JoinLabels) {
     let keys: Vec<ArrayKey> = row.keys().map(KeyRef::to_owned).collect();
     for mut k in keys {
         let mut name = match &k {
-            ArrayKey::Int(_) => {
-                row.remove(&k);
-                continue;
-            }
+            ArrayKey::Int(_) => continue,
             ArrayKey::Str(s) => String::from_utf8_lossy(s.as_bytes()).into_owned(),
         };
         if let Some(label) = labels.get(&name) {

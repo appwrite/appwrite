@@ -1,9 +1,11 @@
-//! The cursor of `GET /v1/users` end to end: the user it names is read to order the list, so
-//! none of the user sub-queries runs for it, and the list after it is what the cursor selects.
+//! `GET /v1/users` end to end: the user its cursor names is read to order the list, so none of the
+//! user sub-queries runs for it, and the list after it is what the cursor selects; the page and its
+//! total are read at once.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -61,13 +63,14 @@ fn redis_session(stream: TcpStream) {
     }
 }
 
-fn database_file(name: &str) -> std::path::PathBuf {
-    std::env::temp_dir().join(format!("appwrite-cursor-{}-{name}.sqlite", std::process::id()))
+/// The SQLite file of database `name` for test `test`.
+fn database_file(test: &str, name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("appwrite-cursor-{}-{test}-{name}.sqlite", std::process::id()))
 }
 
-fn remove_databases() {
+fn remove_databases(test: &str) {
     for name in ["console", "database_db_main"] {
-        let _ = std::fs::remove_file(database_file(name));
+        let _ = std::fs::remove_file(database_file(test, name));
     }
 }
 
@@ -93,10 +96,10 @@ fn sub_query(key: &str, filter: &str) -> Attribute {
 /// The platform database (`console`), with project `p1` and a key of it that reads users, and
 /// the project's database (`database_db_main`), with users `u1` to `u3`, whose `sessions` and
 /// `targets` are sub-queries, and a session and a target of each.
-async fn pools() -> HashMap<String, Connections> {
+async fn pools(test: &str) -> HashMap<String, Connections> {
     let mut pools = HashMap::new();
     for name in ["console", "database_db_main"] {
-        let path = database_file(name);
+        let path = database_file(test, name);
         let _ = std::fs::remove_file(&path);
         let path = path.to_string_lossy().into_owned();
         let pool = utopia_pools::Pool::new(
@@ -199,9 +202,32 @@ impl utopia_database::hook::Lifecycle for Finds {
     }
 }
 
-struct Watching(Arc<Finds>);
+/// Holds the page of `users` back until its total is counted, for at most a few seconds: the
+/// page sees the count only when the two are read at once.
+#[derive(Default)]
+struct Overlap {
+    counted: utopia_async::sync::Notify,
+    overlapped: AtomicBool,
+}
 
-impl Hooks for Watching {
+#[async_trait::async_trait]
+impl utopia_database::hook::Lifecycle for Overlap {
+    async fn handle(&self, event: &Domain) -> utopia_database::Result<()> {
+        match event {
+            Domain::DocumentCounted { collection, .. } if collection == "users" => self.counted.notify_one(),
+            Domain::DocumentFound { collection, .. } if collection == "users" => {
+                let counted = utopia_async::timeout(Duration::from_secs(5), self.counted.notified()).await;
+                self.overlapped.store(counted.is_ok(), Ordering::SeqCst);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+struct Watching<T>(Arc<T>);
+
+impl<T: utopia_database::hook::Lifecycle + 'static> Hooks for Watching<T> {
     fn database(&self, _context: &Context, db: &Database) -> appwrite_core::Result<()> {
         db.add_hook(utopia_database::database::Hook::lifecycle(self.0.clone()))
             .map(drop)
@@ -209,8 +235,11 @@ impl Hooks for Watching {
     }
 }
 
-/// The Users service over `pools`, its databases watched by `finds`.
-async fn platform(pools: &HashMap<String, Connections>, finds: Arc<Finds>) -> Platform {
+/// The Users service over `pools`, its databases watched by `hook`.
+async fn platform<T: utopia_database::hook::Lifecycle + 'static>(
+    pools: &HashMap<String, Connections>,
+    hook: Arc<T>,
+) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
@@ -224,7 +253,7 @@ async fn platform(pools: &HashMap<String, Connections>, finds: Arc<Finds>) -> Pl
         queue: Some(redis),
         pools: pools.clone(),
     };
-    let state = State::with_backends(config, Arc::new(Watching(finds)), None, backends).await.unwrap();
+    let state = State::with_backends(config, Arc::new(Watching(hook)), None, backends).await.unwrap();
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
@@ -242,7 +271,7 @@ async fn list(platform: &Platform, query: &str) -> (u16, serde_json::Value) {
 
 #[utopia_async::test]
 async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
-    let pools = pools().await;
+    let pools = pools("cursor").await;
     let finds = Arc::new(Finds::default());
     let platform = platform(&pools, finds.clone()).await;
 
@@ -263,5 +292,21 @@ async fn the_cursor_of_a_users_list_is_read_without_the_user_sub_queries() {
     assert_eq!(body["type"], "general_cursor_not_found", "{body}");
     assert_eq!(body["message"], "User 'nobody' for the 'cursor' value not found.", "{body}");
 
-    remove_databases();
+    remove_databases("cursor");
+}
+
+#[utopia_async::test]
+async fn a_users_list_counts_its_total_while_it_reads_the_page() {
+    let pools = pools("total").await;
+    let overlap = Arc::new(Overlap::default());
+    let platform = platform(&pools, overlap.clone()).await;
+
+    let (status, body) = list(&platform, "").await;
+
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["total"], 3, "{body}");
+    assert_eq!(body["users"].as_array().unwrap().len(), 3, "{body}");
+    assert!(overlap.overlapped.load(Ordering::SeqCst), "the total was counted only after the page was read");
+
+    remove_databases("total");
 }

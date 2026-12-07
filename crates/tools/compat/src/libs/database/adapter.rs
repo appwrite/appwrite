@@ -299,11 +299,17 @@ async fn connection_of(a: &Args, key: &str) -> R<utopia_database::Result<Connect
     };
     config.user = text("username");
     config.password = text("password");
+    let options = spec.get("options").and_then(Json::as_object);
     // PDO::ATTR_TIMEOUT (2).
-    if let Some(Json::Object(attributes)) = spec.get("options")
-        && let Some(seconds) = attributes.get("2").and_then(Json::as_u64)
-    {
+    if let Some(seconds) = options.and_then(|o| o.get("2")).and_then(Json::as_u64) {
         config.timeout = std::time::Duration::from_secs(seconds);
+    }
+    // A test's PDO (not a stub) reads values as PDO does by default, keeping
+    // their types, unless it sets PDO::ATTR_STRINGIFY_FETCHES (17); a plain
+    // PDO has no createFunction(), Utopia's PDO (`wrapper`) has.
+    if !spec.is_empty() {
+        config.stringify = options.and_then(|o| o.get("17")).and_then(Json::as_bool).unwrap_or(false);
+        config.functions = spec.get("wrapper").and_then(Json::as_bool).unwrap_or(false);
     }
     Ok(Connection::connect(config).await)
 }
@@ -957,11 +963,6 @@ fn feature(name: &str) -> R<Feature> {
     }
 }
 
-// ----- Fuzz programs -----
-
-/// There is no Rust MongoDB adapter yet: https://github.com/appwrite/appwrite/issues/16539
-pub(crate) const NO_MONGO: &str = "the MongoDB adapter is not in this build";
-
 /// The fuzz profiles' adapter for `driver`, one per namespace: schema
 /// `${ns}`, namespace `fz`, collection `fz` seeded with 24 documents and an
 /// empty `rt` (`$fuzzAdapter`).
@@ -972,7 +973,7 @@ async fn fuzz_adapter(a: &Args, driver: &str) -> R<utopia_database::Result<Arc<d
     }
     let adapter: Arc<dyn Adapter> = match driver {
         "sqlite" => open::sqlite(&a.cx, "fuzz.sqlite").await?,
-        "mongo" => return fault(NO_MONGO),
+        "mongo" => open::mongo(&a.cx, &a.cx.ns).await?,
         other => open::connect(&a.cx, other).await?,
     };
     let objects = matches!(driver, "postgres" | "mongo");

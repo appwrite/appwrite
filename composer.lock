@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "1678c6eb03acbded1e2b8d90dcbe449f",
+    "content-hash": "417d443b4aaac4d1cd44414827918580",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -4412,16 +4412,16 @@
         },
         {
             "name": "utopia-php/database",
-            "version": "10.3.9",
+            "version": "10.4.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/database.git",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e"
+                "reference": "5f7d1c9825b0e71b2a512b0e21c6ce0f3c1abef5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/database/zipball/5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
-                "reference": "5fd417c94ef8c338069cef1c5ae12a8062c6e03e",
+                "url": "https://api.github.com/repos/utopia-php/database/zipball/5f7d1c9825b0e71b2a512b0e21c6ce0f3c1abef5",
+                "reference": "5f7d1c9825b0e71b2a512b0e21c6ce0f3c1abef5",
                 "shasum": ""
             },
             "require": {
@@ -4433,7 +4433,7 @@
                 "utopia-php/async": "^0.2",
                 "utopia-php/cache": "^8.0",
                 "utopia-php/console": "^0.1 || ^0.2",
-                "utopia-php/mongo": "^1.5.4",
+                "utopia-php/mongo": "^1.6.1",
                 "utopia-php/pools": "^2.0",
                 "utopia-php/query": "^0.8.1 || ^0.9.0",
                 "utopia-php/validators": "^1.0 || ^2.0"
@@ -4479,23 +4479,23 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/database/issues",
-                "source": "https://github.com/utopia-php/database/tree/10.3.9"
+                "source": "https://github.com/utopia-php/database/tree/10.4.0"
             },
-            "time": "2026-12-02T08:57:04+00:00",
-            "published-time": "2026-12-02T08:58:22+00:00"
+            "time": "2026-12-05T17:42:18+00:00",
+            "published-time": "2026-12-05T18:23:47+00:00"
         },
         {
             "name": "utopia-php/mongo",
-            "version": "1.5.4",
+            "version": "1.6.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/utopia-php/mongo.git",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88"
+                "reference": "135413e43d08f18030490d8d4f51acf856261101"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
-                "reference": "34ccfd6e81d76fd6ee9f26313bfad42c95b9ce88",
+                "url": "https://api.github.com/repos/utopia-php/mongo/zipball/135413e43d08f18030490d8d4f51acf856261101",
+                "reference": "135413e43d08f18030490d8d4f51acf856261101",
                 "shasum": ""
             },
             "require": {
@@ -4540,9 +4540,10 @@
             ],
             "support": {
                 "issues": "https://github.com/utopia-php/mongo/issues",
-                "source": "https://github.com/utopia-php/mongo/tree/1.5.4"
+                "source": "https://github.com/utopia-php/mongo/tree/1.6.1"
             },
-            "time": "2026-09-09T05:42:37+00:00"
+            "time": "2026-12-04T20:07:16+00:00",
+            "published-time": "2026-12-04T20:07:23+00:00"
         },
         {
             "name": "utopia-php/video",

@@ -219,7 +219,16 @@ async fn pools(test: &str) -> HashMap<String, Connections> {
 }
 
 async fn platform(pools: &HashMap<String, Connections>, hooks: Arc<dyn Hooks>) -> Platform {
+    platform_with(pools, hooks, |_| {}).await
+}
+
+async fn platform_with(
+    pools: &HashMap<String, Connections>,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
+    configure(&mut config);
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
@@ -507,4 +516,329 @@ async fn an_edition_s_roles_grant_their_own_scopes() {
     assert_eq!((status, kind.as_str(), message.as_str()), (409, "reached", "public users.read"));
 
     remove_files("roles");
+}
+
+/// Roles it counts as privileged: `init` answers whether the caller is privileged and sees
+/// sensitive fields. Its guests may read users, as [`Roles`]' may, so the request reaches it.
+struct Privileged(bool);
+
+impl Hooks for Privileged {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Roles.role_scopes(role)
+    }
+
+    fn privileged_role(&self, role: &str) -> bool {
+        self.0 && role == "guests"
+    }
+
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let seen = format!("privileged={} sensitive={}", context.is_privileged(), context.render().sensitive);
+            Err(Error::with_message(ErrorType::Custom(&REACHED), seen))
+        })
+    }
+}
+
+#[utopia_async::test]
+async fn an_edition_s_privileged_roles_are_privileged() {
+    let pools = pools("privileged").await;
+    let ce = platform(&pools, Arc::new(Privileged(false))).await;
+    let edition = platform(&pools, Arc::new(Privileged(true))).await;
+
+    let (_, kind, message, _) = call(&ce, &[]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("reached", "privileged=false sensitive=false"));
+    let (_, kind, message, _) = call(&edition, &[]).await;
+    assert_eq!((kind.as_str(), message.as_str()), ("reached", "privileged=true sensitive=true"));
+
+    remove_files("privileged");
+}
+
+/// Answers with what the request was read as: its host, the caller's address and user agent.
+/// Its guests may read users, so that a guest's request reaches `init` too.
+struct Reads;
+
+impl Hooks for Reads {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        (role == "guests").then(|| vec!["public".to_owned(), "users.read".to_owned()])
+    }
+
+    fn init<'a>(&'a self, context: &'a mut Context) -> BoxFuture<'a, Result<()>> {
+        Box::pin(async move {
+            let read = serde_json::json!({
+                "hostname": context.hostname,
+                "requestHostname": context.request.hostname(),
+                "port": context.request.port(),
+                "cookieDomain": context.cookie_domain(),
+                "ip": context.ip,
+                "address": context.ip_addr().map(|address| address.to_string()),
+                "clientIp": context.client_ip(),
+                "userAgent": context.user_agent(""),
+            });
+            Err(Error::with_message(ErrorType::Custom(&REACHED), read.to_string()))
+        })
+    }
+}
+
+/// `GET /v1/users` from `remote` with `headers`: what [`Reads`] read.
+async fn read(platform: &Platform, remote: &str, headers: &[(&str, &str)]) -> Json {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("x-appwrite-project", "active")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new()).with_remote(remote, None);
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 409);
+    let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+    let body: Json = serde_json::from_slice(&body).unwrap_or_default();
+    serde_json::from_str(body["message"].as_str().unwrap_or_default()).unwrap_or_default()
+}
+
+/// The host as `getHostname()` reads it (`packages/http/src/Adapter/Swoole/Request.php:143-156`),
+/// the address as `getIP()` and `getClientIP()` (`src/Appwrite/Utopia/Request.php:45-77`,
+/// `:320-333`) and the user agent as `getUserAgent()` (`:297-310`).
+#[utopia_async::test]
+async fn a_request_is_read_as_php_reads_it() {
+    const PROXY: &str = "10.0.0.1";
+    const CLIENT: &str = "203.0.113.5";
+    let pools = pools("reads").await;
+    let edition = platform(&pools, Arc::new(Reads)).await;
+    let key = ("x-appwrite-key", KEY);
+
+    // An ordinary request.
+    let headers =
+        [("host", "example.com:443"), ("user-agent", "Mozilla/5.0"), ("x-forwarded-for", "198.51.100.7"), key];
+    let plain = read(&edition, PROXY, &headers).await;
+    assert_eq!(
+        plain,
+        serde_json::json!({
+            "hostname": "example.com",
+            "requestHostname": "example.com",
+            "port": "443",
+            "cookieDomain": ".example.com",
+            "ip": "198.51.100.7",
+            "address": "198.51.100.7",
+            "clientIp": "198.51.100.7",
+            "userAgent": "Mozilla/5.0",
+        })
+    );
+    let direct = read(&edition, CLIENT, &headers).await;
+    assert_eq!((direct["ip"].as_str(), direct["hostname"].as_str()), (Some(CLIENT), Some("example.com")));
+    let v6 = read(&edition, PROXY, &[("host", "[::1]:8080"), ("x-forwarded-for", "2001:db8::1")]).await;
+    assert_eq!((v6["ip"].as_str(), v6["hostname"].as_str()), (Some("2001:db8::1"), Some("[::1]")));
+
+    // The host.
+    for (host, hostname) in [
+        ("x@admin.example.com", "admin.example.com"),
+        ("user:secret@localhost:80", "localhost"),
+        ("admin.example.com/x", "admin.example.com"),
+        ("admin.example.com?x", "admin.example.com"),
+        ("allowed.com:x@other.com", "other.com"),
+        ("a.com:99999", ""),
+    ] {
+        let odd = read(&edition, CLIENT, &[("host", host)]).await;
+        assert_eq!(odd["hostname"], hostname, "{host}");
+        assert_eq!(odd["requestHostname"], hostname, "{host}");
+    }
+    let odd = read(&edition, CLIENT, &[("host", "x@admin.example.com")]).await;
+    assert_eq!(odd["cookieDomain"], ".admin.example.com");
+
+    // A trusted proxy's forwarded host, which no other caller is believed for.
+    let headers = [("host", "internal:8080"), ("x-forwarded-host", "user@Example.com:8443")];
+    let forwarded = read(&edition, PROXY, &headers).await;
+    assert_eq!(forwarded["port"], "8443");
+    assert_eq!(forwarded["hostname"], "example.com");
+    assert_eq!(forwarded["requestHostname"], "example.com");
+    assert_eq!(forwarded["cookieDomain"], ".example.com");
+    let ignored = read(&edition, CLIENT, &headers).await;
+    assert_eq!(ignored["hostname"], "internal");
+    assert_eq!(ignored["cookieDomain"], ".internal");
+    assert_eq!(ignored["port"], "8080");
+
+    // Its forwarded port, likewise.
+    let headers = [("host", "internal:8080"), ("x-forwarded-port", "443")];
+    assert_eq!(read(&edition, PROXY, &headers).await["port"], "443");
+    assert_eq!(read(&edition, CLIENT, &headers).await["port"], "8080");
+
+    // The address, as the proxy wrote it.
+    let written = "2001:0db8:0000:0000:0000:0000:0000:0001";
+    let long = read(&edition, PROXY, &[("host", "localhost"), ("x-forwarded-for", written)]).await;
+    assert_eq!(long["ip"], written);
+    assert_eq!(long["clientIp"], written);
+    assert_eq!(long["address"], "2001:db8::1");
+    let headers =
+        [("host", "localhost"), ("x-forwarded-for", "198.51.100.7"), ("x-forwarded-ip", " 2001:0DB8:0:0:0:0:0:9 ")];
+    assert_eq!(read(&edition, PROXY, &headers).await["clientIp"], "198.51.100.7");
+    let headers = [headers[0], headers[1], headers[2], key];
+    let named = read(&edition, PROXY, &headers).await;
+    assert_eq!(
+        (named["ip"].as_str(), named["clientIp"].as_str()),
+        (Some("198.51.100.7"), Some("2001:0DB8:0:0:0:0:0:9"))
+    );
+
+    // The user agent: the last `User-Agent`, and for a key every `X-Forwarded-User-Agent`.
+    let headers = [("host", "localhost"), ("user-agent", "Mozilla/5.0"), ("user-agent", "BadBot")];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "BadBot");
+    let headers = [("host", "localhost"), ("user-agent", "BadBot"), ("user-agent", "Mozilla/5.0")];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "Mozilla/5.0");
+    let headers = [
+        ("host", "localhost"),
+        ("user-agent", "sdk"),
+        ("x-forwarded-user-agent", "Mozilla/5.0"),
+        ("x-forwarded-user-agent", "BadBot"),
+    ];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "sdk");
+    let headers = [headers[0], headers[1], headers[2], headers[3], key];
+    assert_eq!(read(&edition, CLIENT, &headers).await["userAgent"], "Mozilla/5.0, BadBot");
+
+    remove_files("reads");
+}
+
+/// `GET /v1/users` over plain HTTP from `remote` with `headers`: the status and the `Location`.
+async fn plain(platform: &Platform, remote: &str, headers: &[(&str, &str)]) -> (u16, String) {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let mut all = vec![("x-appwrite-project", "active")];
+    all.extend_from_slice(headers);
+    let request = utopia_http::Request::new("GET", "/v1/users", all, Bytes::new()).with_remote(remote, None);
+    let response = service.call(request).await.unwrap().into_http();
+    let location = response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    (response.status().as_u16(), location.to_owned())
+}
+
+/// Forced HTTPS spares `localhost` and `localhost:<getPort()>`, and redirects to
+/// `getHostname()` (`app/controllers/general.php:1135`, `:1207-1213`). `getPort()` and
+/// `getHostname()` read `X-Forwarded-Port` and `X-Forwarded-Host` of a trusted proxy alone
+/// (`src/Appwrite/Utopia/Request.php:35-41`, `packages/http/src/Adapter/Swoole/Request.php:125-156`).
+#[utopia_async::test]
+async fn forced_https_believes_a_trusted_proxy_s_forwarded_port_and_host() {
+    const PROXY: &str = "10.0.0.1";
+    const CLIENT: &str = "203.0.113.5";
+    let pools = pools("forced").await;
+    let edition = platform_with(&pools, Arc::new(Reads), |config| config.force_https = true).await;
+    let reached = (409, String::new());
+    let redirected = |to: &str| (301, to.to_owned());
+
+    // Without forwarded headers, from either: the local host is spared, another is redirected.
+    for remote in [PROXY, CLIENT] {
+        assert_eq!(plain(&edition, remote, &[("host", "localhost")]).await, reached, "{remote}");
+        assert_eq!(plain(&edition, remote, &[("host", "localhost:8080")]).await, reached, "{remote}");
+        let other = plain(&edition, remote, &[("host", "example.com:8080")]).await;
+        assert_eq!(other, redirected("https://example.com/v1/users"), "{remote}");
+    }
+
+    // A forwarded port: the trusted proxy's is the request's port, a client's is ignored.
+    let headers = [("host", "localhost:8080"), ("x-forwarded-port", "9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, redirected("https://localhost/v1/users"));
+    assert_eq!(plain(&edition, CLIENT, &headers).await, reached);
+    let headers = [("host", "localhost:9000"), ("x-forwarded-port", "9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, reached);
+    assert_eq!(plain(&edition, CLIENT, &headers).await, reached);
+    let headers = [("host", "localhost:8080"), ("x-forwarded-port", "8080, 9000")];
+    assert_eq!(plain(&edition, PROXY, &headers).await.0, 301);
+
+    // A forwarded host: the trusted proxy's is the redirect's, a client's is ignored.
+    let headers = [("host", "internal:8080"), ("x-forwarded-host", "Example.com:8443")];
+    assert_eq!(plain(&edition, PROXY, &headers).await, redirected("https://example.com/v1/users"));
+    assert_eq!(plain(&edition, CLIENT, &headers).await, redirected("https://internal/v1/users"));
+
+    // The scheme a proxy names is believed of every caller, as before.
+    let headers = [("host", "example.com"), ("x-forwarded-proto", "https")];
+    for remote in [PROXY, CLIENT] {
+        assert_eq!(plain(&edition, remote, &headers).await, reached, "{remote}");
+    }
+
+    remove_files("forced");
+}
+
+/// Headers it adds to CE's CORS lists.
+struct Cors;
+
+impl Hooks for Cors {
+    fn cors(&self) -> appwrite_core::network::CorsAdditions {
+        appwrite_core::network::CorsAdditions { allowed: &["X-Edition", "Authorization"], exposed: &["Date"] }
+    }
+}
+
+/// `OPTIONS /v1/users`: the preflight's headers.
+async fn preflight(platform: &Platform) -> HashMap<String, String> {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = vec![("host", "localhost"), ("origin", "http://localhost")];
+    let request = utopia_http::Request::new("OPTIONS", "/v1/users", headers, Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    response.headers().iter().map(|(k, v)| (k.as_str().to_owned(), v.to_str().unwrap_or_default().to_owned())).collect()
+}
+
+/// An edition's CORS additions follow CE's lists on a response and on the preflight
+/// (an edition's `app/config/cors.php`), and CE's lists stay as they are without them.
+#[utopia_async::test]
+async fn an_edition_s_cors_headers_reach_responses_and_preflights() {
+    let pools = pools("cors").await;
+    let ce = platform(&pools, Arc::new(Roles)).await;
+    let edition = platform(&pools, Arc::new(Cors)).await;
+    let allowed = appwrite_core::network::CORS_ALLOW_HEADERS;
+    let exposed = appwrite_core::network::CORS_EXPOSE_HEADERS;
+
+    for headers in [call(&ce, &[]).await.3, preflight(&ce).await] {
+        assert_eq!(headers["access-control-allow-headers"], allowed);
+        assert_eq!(headers["access-control-expose-headers"], exposed);
+    }
+    for headers in [call(&edition, &[]).await.3, preflight(&edition).await] {
+        assert_eq!(headers["access-control-allow-headers"], format!("{allowed}, X-Edition, Authorization"));
+        assert_eq!(headers["access-control-expose-headers"], format!("{exposed}, Date"));
+    }
+
+    remove_files("cors");
+}
+
+/// Hostnames of its own in place of CE's; its guests may read users, as [`Roles`]' may.
+struct Hostnames;
+
+impl Hooks for Hostnames {
+    fn role_scopes(&self, role: &str) -> Option<Vec<String>> {
+        Roles.role_scopes(role)
+    }
+
+    fn platform_hostnames(&self) -> Option<Vec<String>> {
+        Some(vec!["app.example".to_owned()])
+    }
+}
+
+/// An edition's platform hostnames are origins every project allows (`$platform['hostnames']`),
+/// in place of CE's.
+#[utopia_async::test]
+async fn an_edition_s_platform_hostnames_are_allowed_origins() {
+    let pools = pools("hostnames").await;
+    let ce = platform(&pools, Arc::new(Roles)).await;
+    let edition = platform(&pools, Arc::new(Hostnames)).await;
+
+    let (status, kind, _, _) = call(&ce, &[("origin", "https://app.example")]).await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    let (status, kind, _, headers) = call(&edition, &[("origin", "https://app.example")]).await;
+    assert_ne!(kind, "general_unknown_origin", "{status}");
+    assert_eq!(headers["access-control-allow-origin"], "https://app.example");
+
+    remove_files("hostnames");
+}
+
+/// A deployment that forces HTTPS refuses a plain `http` origin on an allowed host, unless the
+/// host is loopback (`Origin`'s `$requireHttps`, `_APP_OPTIONS_FORCE_HTTPS`).
+#[utopia_async::test]
+async fn forced_https_refuses_a_plain_http_origin() {
+    let pools = pools("insecure").await;
+    let forced = platform_with(&pools, Arc::new(Hostnames), |config| config.force_https = true).await;
+    let https = [("x-forwarded-proto", "https")];
+
+    let (status, kind, message, _) = call(&forced, &[https[0], ("origin", "http://app.example")]).await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    assert_eq!(
+        message,
+        "Invalid Origin. This server only accepts https origins, except for localhost. Use https://app.example instead."
+    );
+    for origin in ["https://app.example", "http://localhost"] {
+        let (status, kind, _, _) = call(&forced, &[https[0], ("origin", origin)]).await;
+        assert_ne!(kind, "general_unknown_origin", "{origin}: {status}");
+    }
+
+    remove_files("insecure");
 }

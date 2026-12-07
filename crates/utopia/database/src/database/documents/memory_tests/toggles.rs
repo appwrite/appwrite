@@ -10,9 +10,10 @@ use super::s;
 use crate::adapter::memory::Memory;
 use crate::attribute::Attribute;
 use crate::collection::Collection;
-use crate::database::Database;
-use crate::database::testing::block_on;
+use crate::database::testing::{Call, block_on};
+use crate::database::testing_intercepted::Intercepted;
 use crate::database::testing_memory::{collection, doc, memory};
+use crate::database::{Database, METADATA};
 use crate::document::Document;
 use crate::error::{Kind, Result};
 use crate::filter::Callback;
@@ -338,5 +339,54 @@ fn a_read_skipping_a_populating_filter_never_fills_the_shared_field() {
         assert_ne!(Box::pin(db.skip_filters(skipped, extra(&db))).await, Some(s("filled")));
         assert_eq!(extra(&db).await, Some(s("filled")), "the skipping read filled the shared field");
         assert_eq!(Box::pin(db.skip_filters(skipped, extra(&db))).await, Some(s("filled")));
+    });
+}
+
+/// The `getDocument()` calls on `collection`.
+fn reads(adapter: &Intercepted, collection: &str) -> usize {
+    adapter
+        .calls_of("getDocument")
+        .iter()
+        .filter(|c| matches!(c, Call::GetDocument { collection: read, .. } if read.id() == collection))
+        .count()
+}
+
+/// A read skipping a populating filter fills the collection's definition,
+/// which a later read is served whether it skips the filter or not, and
+/// still fills no document.
+#[test]
+fn a_read_skipping_a_populating_filter_fills_the_definition_and_no_document() {
+    let _filters = crate::database::fixtures::global_filters();
+    Database::add_filter(FILL, Arc::new(Fill));
+    let _restore = crate::database::Finally::new(|| crate::database::filters::remove_global_filter(FILL));
+    block_on(async {
+        let adapter = Intercepted::new();
+        let namespace = format!("toggles_{}", crate::id::unique().unwrap());
+        let over = |cache: Arc<dyn utopia_cache::DynAdapter>| {
+            let db = Database::new(adapter.clone(), Arc::new(utopia_cache::Cache::from_dyn(cache)));
+            db.set_authorization(Arc::new(Authorization::new(true)));
+            db.set_database("toggles").set_namespace(&namespace);
+            db
+        };
+        let seeding = over(Arc::new(utopia_cache::None));
+        seeding.create(None).await.unwrap();
+        let any = Role::any();
+        let attributes = vec![Attribute::string("extra", 64).filters([FILL])];
+        collection(&seeding, NOTES, attributes, vec![Permission::create(&any), Permission::read(&any)], true).await;
+        seeding.create_document(NOTES, doc(vec![("$id", s("note"))])).await.unwrap();
+
+        let db = over(Arc::new(utopia_cache::Memory::new()));
+        let skipped = Some(&[FILL][..]);
+        adapter.clear_calls();
+        assert_ne!(Box::pin(db.skip_filters(skipped, extra(&db))).await, Some(s("filled")));
+        assert_eq!((reads(&adapter, METADATA), reads(&adapter, NOTES)), (1, 1));
+
+        adapter.clear_calls();
+        assert_ne!(Box::pin(db.skip_filters(skipped, extra(&db))).await, Some(s("filled")));
+        assert_eq!((reads(&adapter, METADATA), reads(&adapter, NOTES)), (0, 1));
+
+        adapter.clear_calls();
+        assert_eq!(extra(&db).await, Some(s("filled")));
+        assert_eq!((reads(&adapter, METADATA), reads(&adapter, NOTES)), (0, 1));
     });
 }
