@@ -1,0 +1,63 @@
+---
+layout: article
+title: Code reviews
+description: Turn on AI code review for pull requests in your self-hosted Appwrite instance.
+---
+
+[Reviews](/docs/products/reviews) reviews pull requests on the repositories you connect and posts its findings on the pull request. On a self-hosted instance, the review service (`appwrite-hansi`) runs next to Appwrite and calls a model provider with your own API key. It reads the code without running it. Reviews are off until you configure them.
+
+# Requirements {% #requirements %}
+
+- A Git provider connected to Appwrite, as described in [Version control](/docs/advanced/self-hosting/configuration/version-control). For GitHub, the GitHub App also needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must subscribe to the **Pull request**, **Issue comment** and **Pull request review comment** events.
+- An API key from a model provider: OpenAI, Anthropic, xAI, Google or OpenRouter.
+
+# Configure {% #configure %}
+
+Add these variables to the `.env` file in your `appwrite` directory:
+
+```sh
+_APP_REVIEWS_SECRET=<random secret>
+_APP_REVIEWS_MODEL=anthropic:claude-sonnet-4-5
+_APP_REVIEWS_AI_KEY=<your provider's API key>
+```
+
+- `_APP_REVIEWS_SECRET` turns reviews on. The review service uses it to call Appwrite. Generate one with `openssl rand -hex 32`.
+- `_APP_REVIEWS_MODEL` is the model, as `provider:model`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`.
+- `_APP_REVIEWS_AI_KEY` is that provider's API key.
+
+To double-check findings with a different model of the same provider, also set `_APP_REVIEWS_VERIFY_MODEL`.
+
+# Apply configuration {% #apply-configuration %}
+
+The installer adds the review service to `docker-compose.yml` only when `_APP_REVIEWS_SECRET` is set. Run the upgrade command for the version you already run, from the directory that contains your `appwrite` directory, so it rewrites `docker-compose.yml` with the service and keeps your `.env`:
+
+```sh
+docker run -it --rm \
+    --volume /var/run/docker.sock:/var/run/docker.sock \
+    --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
+    --entrypoint="upgrade" \
+    appwrite/appwrite:<APPWRITE_VERSION>
+```
+
+Check that the review service is running and waiting for reviews:
+
+```sh
+cd appwrite/
+docker compose logs appwrite-hansi
+```
+
+The logs end with `queue consumer started`.
+
+# Verify configuration {% #verify-configuration %}
+
+1. Open the Appwrite Console and navigate to a project.
+2. Open **Reviews** and add a repository.
+3. Open a pull request on that repository. A review starts, and its findings appear on the pull request and in the Console.
+
+# Troubleshooting {% #troubleshooting %}
+
+- If `appwrite-hansi` keeps restarting with `invalid environment`, its log names the variable to fix. A model must be written as `provider:model`, such as `openai:gpt-5`.
+- If a pull request gets no review, check that your instance is publicly reachable so the Git provider can deliver webhooks, and that the GitHub App has the permissions and events listed above.
+- Installs that set `_APP_REVIEWS_AI_GATEWAY_KEY` before 3.0.0 must set `_APP_REVIEWS_AI_KEY` instead. The review service never read the old variable.
+
+{% partial file="update-variables.md" /%}

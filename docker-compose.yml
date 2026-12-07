@@ -1988,7 +1988,7 @@ services:
     profiles:
       - reviews
     container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    image: ghcr.io/appwrite/hansi:0.6.11
     logging:
       driver: json-file
       options:
@@ -2011,7 +2011,7 @@ services:
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=${_APP_REVIEWS_VERIFY_MODEL:-${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=${_APP_REVIEWS_AI_GATEWAY_KEY}
+      - HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}
 
   appwrite-autogravity:
     container_name: appwrite-autogravity

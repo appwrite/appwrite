@@ -105,7 +105,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Project transfers",
     "description": "Move an Appwrite Cloud project to another organization, directly or with a single-use transfer link that an owner of the other organization claims.",
     "layout": "article",
-    "readingTimeMinutes": 6
+    "readingTimeMinutes": 7
   },
   {
     "slug": "advanced/billing/refund-policy",
@@ -378,7 +378,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 26
+    "readingTimeMinutes": 30
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -386,6 +386,13 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "description": "Harness the full power of self-hosted functions with Appwrite. Explore function deployment, management, and integration in your self-hosted environment.",
     "layout": "article",
     "readingTimeMinutes": 3
+  },
+  {
+    "slug": "advanced/self-hosting/configuration/reviews",
+    "title": "Code reviews",
+    "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
+    "layout": "article",
+    "readingTimeMinutes": 2
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",
@@ -413,7 +420,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "TLS Certificates",
     "description": "Secure your self-hosted Appwrite instance with TLS certificates. Learn how to obtain, configure, and manage TLS certificates for enhanced security.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/topologies",
@@ -658,7 +665,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Webhooks",
     "description": "Leverage webhooks in the Appwrite platform for real-time updates. Learn how to configure, manage, and integrate webhooks to keep your applications in sync.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 5
   },
   {
     "slug": "partners",
