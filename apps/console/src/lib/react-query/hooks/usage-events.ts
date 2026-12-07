@@ -124,6 +124,7 @@ import {
 import {
   AUTH_MAU_GAUGE_METRIC,
   type AuthActiveUsersGaugeMetric,
+  type AuthUsageChartOverview,
   fetchProjectAuthMauOverview,
   fetchProjectAuthOtpOverview,
   fetchProjectAuthSignupsOverview,
@@ -3729,7 +3730,14 @@ export function authMauChartQueryOptions(
       ),
     enabled: !!projectId,
     ...usageEventsQueryOptionsBase,
-    placeholderData: keepPreviousUsageChartDataForProject(projectId),
+    // Keep the series across range changes, never across periods: a monthly
+    // series must not show under the daily title while daily loads.
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[2] === metric
+        ? keepPreviousUsageChartDataForProject<AuthUsageChartOverview>(
+            projectId,
+          )(previousData, previousQuery)
+        : undefined,
     refetchOnMount: refetchOnMountRolling
       ? true
       : usageEventsQueryOptionsBase.refetchOnMount,
