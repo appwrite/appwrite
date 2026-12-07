@@ -44,7 +44,6 @@ import {
 } from '@/lib/utils/overlay-lock'
 import {
   Plus,
-  Key,
   Table2,
   CheckCircle2,
   Trash2,
@@ -66,7 +65,6 @@ import {
   Redo2,
   Undo2,
   GripVertical,
-  Columns3,
   Eye,
   EyeOff,
   AlertCircle,
@@ -122,8 +120,6 @@ import {
   useProjectTable,
   updateProjectTable,
   deleteProjectTable,
-  createProjectTableIndex,
-  deleteProjectTableIndex,
   useProjectTableIndexes,
   fetchConsoleAccount,
   syncConsoleAccountAfterMutation,
@@ -135,7 +131,6 @@ import {
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
 import { ColumnDrawer, ColumnFormData, type ColumnType } from './Column'
-import { IndexDrawer, IndexFormData } from './Index'
 import { RowContextMenu } from '../_components/RowContextMenu'
 import {
   areColumnWidthRecordsEqual,
@@ -184,7 +179,7 @@ import {
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { EmptyState } from '@/components/global/shared/EmptyState'
-import { MenuItemContent, MenuItemIcon } from '@/components/global/shared/ContextMenuIcon'
+import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { SampleDataModal } from './SampleData'
 import { InlineTableCell } from './_components/InlineTableCell'
@@ -274,7 +269,6 @@ import { getDocsPageUrl } from '@/lib/marketing/urls'
 import { translate, useT } from '@/lib/i18n/translate'
 import {
   localizeResourceStatusLabel,
-  localizeTableIndexTypeLabel,
 } from '@/lib/i18n/resource-status-labels'
 
 const DB_KIND = 'tablesdb' as const satisfies DatabaseRouteKind

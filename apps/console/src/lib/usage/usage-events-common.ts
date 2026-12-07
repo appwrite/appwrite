@@ -530,8 +530,8 @@ export function resolveOverviewUsagePeriod(
         applyApiBuffer: true,
       })
     : rawBounds
-  let effectiveFrom = bounded.from
-  let to = bounded.to
+  const effectiveFrom = bounded.from
+  const to = bounded.to
   const calendarRange = isFullCalendarDayRange(effectiveFrom, to)
 
   let previousFrom: Date

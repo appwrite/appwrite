@@ -5,7 +5,6 @@ import {
 } from '@/lib/marketing/route-static-data'
 import { View } from '@/components/pages/partners/View'
 import { getMarketingRouteHead } from '@/lib/marketing/route-meta'
-import { pageTitle } from '@/lib/utils/page-title'
 
 export const Route = createFileRoute('/_marketing/partners')({
   ...marketingRouteLifetime,

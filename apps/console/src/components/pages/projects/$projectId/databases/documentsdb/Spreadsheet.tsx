@@ -17,7 +17,6 @@ import {
 } from '@/lib/layout/spreadsheet-sticky'
 import { getColumnIcon } from '@/lib/utils/column-icons'
 import { isTextType } from '@/lib/utils/database-columns'
-import { getErrorMessage } from '@/lib/utils/error-formatting'
 import { copyToClipboard, openInNewWindow } from '@/lib/utils/context-menu'
 import {
   closeDialogBeforeOverlayUnmount,
@@ -25,9 +24,7 @@ import {
 } from '@/lib/utils/overlay-lock'
 import {
   Plus,
-  Key,
   Table2,
-  CheckCircle2,
   Trash2,
   ArrowUpDown,
   ArrowUp,
@@ -93,7 +90,6 @@ import {
   updateConsoleTeamPrefs,
 } from '@/lib/react-query/hooks'
 import {
-  COLUMNS_INDEXES_DEFAULT_PAGE_SIZE,
   ROWS_DEFAULT_PAGE_SIZE,
 } from '@/lib/react-query/hooks/constants'
 import { RowContextMenu } from '../_components/RowContextMenu'
@@ -141,7 +137,7 @@ import {
 import { DateTooltip } from '@/components/global/shared/DateTooltip'
 import { DateTimePicker } from '@/components/global/shared/DateTimePicker'
 import { EmptyState } from '@/components/global/shared/EmptyState'
-import { MenuItemContent, MenuItemIcon } from '@/components/global/shared/ContextMenuIcon'
+import { MenuItemContent } from '@/components/global/shared/ContextMenuIcon'
 import { RowActionsMenuTrigger } from '@/components/global/shared/RowActionsMenuTrigger'
 import { SampleDataModal } from './SampleData'
 import { generateSampleRows, type Column } from '@/lib/utils/sample-data'
@@ -163,8 +159,6 @@ import {
   useSearch,
 } from '@tanstack/react-router'
 import {
-  getPage,
-  getLimit,
   encodeSort,
   queryParamToMap,
 } from '@/lib/table-filters'

@@ -157,7 +157,7 @@ export function speakText(text: string, options: SpeakTextOptions = {}) {
 
   const lang = resolveSpeechLang(options.lang)
   const generation = speakGeneration
-  let chunkIndex = 0
+  const chunkIndex = 0
   let finished = false
 
   const finish = (error?: Error) => {
