@@ -271,9 +271,7 @@ async fn a_nested_relationship_write_hands_its_event_to_the_hook() {
     db.create_relationship("p", Relationship::many_to_one("t").key("child")).await.unwrap();
 
     let child = doc(vec![("$id", Value::from("n")), ("v", Value::Int(7))]);
-    db.create_document("p", doc(vec![("$id", Value::from("q")), ("child", Value::Document(Box::new(child)))]))
-        .await
-        .unwrap();
+    db.create_document("p", doc(vec![("$id", Value::from("q")), ("child", Value::from(child))])).await.unwrap();
 
     let expected = entries(&[("create", &["n"])]);
     assert_eq!(*outbox.handed.lock().unwrap(), expected);

@@ -330,7 +330,8 @@ impl Database {
 
     /// Writes documents [`Database::prepare_create`] prepared, one at a time
     /// in order, each the way [`Database::create_document`] writes it,
-    /// under one invalidation scope (`createPrepared()`, internal).
+    /// under one invalidation scope (`createPrepared()`, internal). A hook that runs in the
+    /// write's transaction is handed each, as PHP's Cloud database captures them here.
     pub async fn create_prepared(&self, documents: Vec<(Collection, Document)>) -> Result<()> {
         self.with_invalidation_scope(async {
             let mut collections: Vec<(String, Vec<Target>)> = Vec::new();
@@ -348,6 +349,11 @@ impl Database {
 
             for (collection, document) in documents {
                 let document = self.inner.adapter.create_document(&collection, document).await?;
+                self.join(Event::DocumentCreate, || Domain::DocumentCreated {
+                    collection: collection.id().to_owned(),
+                    document: document.clone(),
+                })
+                .await?;
                 self.with_document_tenant(
                     &document,
                     self.purge_cached_document_internal(collection.id(), Some(document.id())),
