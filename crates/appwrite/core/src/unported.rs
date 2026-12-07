@@ -5,7 +5,7 @@
 //! Each service names its reasons from a closed list of its own ([`Reason`]): the header's value
 //! is one of them, never anything of the request. A shadow tee counts its `unported` results by
 //! that value, and a live process with a fallback ([`crate::fallback`]) has PHP serve what Rust
-//! refuses.
+//! refuses. A path no route matches is declined too ([`NotFound`]), its answer still the 404.
 //!
 //! The log line has the reason, the project's ID, the matched route's pattern and whether the
 //! process is `shadow` or `live`; the counter `unported.requests` has the same but the project.
@@ -40,6 +40,22 @@ impl Reason for Disabled {
     }
 }
 
+/// A request no route matches (the wildcard route), declined only where something reads the
+/// header: a live process with a fallback, which has PHP serve it, or a shadow process. The
+/// answer stays `general_route_not_found`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotFound;
+
+impl Reason for NotFound {
+    fn name(self) -> &'static str {
+        "notFound"
+    }
+
+    fn message(self) -> &'static str {
+        "No route matches this request here."
+    }
+}
+
 /// `shadow` or `live`: the process's mode, as the logs name it.
 pub fn mode(state: &State) -> &'static str {
     if state.is_shadow() { "shadow" } else { "live" }
@@ -47,7 +63,6 @@ pub fn mode(state: &State) -> &'static str {
 
 /// The refusal of the request for `reason`: names the reason in the response, logs and counts it.
 pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
-    context.response_headers.push((HEADER, reason.name().to_owned()));
     tracing::info!(
         reason = reason.name(),
         project = context.project.id.as_str(),
@@ -55,6 +70,14 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
         mode = mode(&context.state),
         "refused as not implemented"
     );
+    decline(context, reason);
+    Error::with_message(ErrorType::GeneralNotImplemented, reason.message())
+}
+
+/// Declines the request for `reason`, whatever error answers it: names the reason in the
+/// response and counts it.
+pub fn decline(context: &mut Context, reason: impl Reason) {
+    context.response_headers.push((HEADER, reason.name().to_owned()));
     context.state.unported.add(
         1,
         &[
@@ -63,5 +86,4 @@ pub fn refuse(context: &mut Context, reason: impl Reason) -> Error {
             ("mode", Value::from(mode(&context.state))),
         ],
     );
-    Error::with_message(ErrorType::GeneralNotImplemented, reason.message())
 }

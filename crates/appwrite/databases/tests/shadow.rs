@@ -55,6 +55,10 @@ async fn shadow_database_reads_write_nothing() {
     assert_eq!(missing.status, 404);
     let remote = get(&shadowed, "/v1/databases/remote/collections/books/documents/b1", &[ADA]).await;
     assert_eq!(remote.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
+    // A path with no route keeps its 404, named as one Rust has no port of.
+    let unrouted = get(&shadowed, "/v1/databases/legacy/collections/books/documents/b1/logs", &[ADA]).await;
+    assert_eq!((unrouted.status, unrouted.kind()), (404, "general_route_not_found"), "{}", unrouted.raw);
+    assert_eq!(unrouted.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
     settle().await;
     assert_eq!(rows(&seeded).await, before, "a shadow read changed the databases");
     assert_eq!(cache.writes(), 0, "a shadow read wrote to the cache");
