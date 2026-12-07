@@ -55,19 +55,19 @@ const ACTIVE_USERS_PERIODS: {
 }[] = [
   {
     metric: AUTH_DAU_GAUGE_METRIC,
-    label: 'Daily',
+    label: 'Daily active',
     title: 'Daily active users',
     description: AUTH_DAU_DESCRIPTION,
   },
   {
     metric: AUTH_WAU_GAUGE_METRIC,
-    label: 'Weekly',
+    label: 'Weekly active',
     title: 'Weekly active users',
     description: AUTH_WAU_DESCRIPTION,
   },
   {
     metric: AUTH_MAU_GAUGE_METRIC,
-    label: 'Monthly',
+    label: 'Monthly active',
     title: 'Monthly active users',
     description: AUTH_MAU_DESCRIPTION,
   },

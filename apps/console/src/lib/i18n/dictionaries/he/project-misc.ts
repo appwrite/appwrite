@@ -2306,6 +2306,9 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     'ספירת משתמשים פעילים חודשיים מתגלגלת לאורך זמן. כל נקודה היא תמונת מצב של MAU באותו רגע, לא משתמשים חדשים באותו מרווח. MAU מעבר למגבלת התוכנית עשוי לגרור חיובים נוספים.',
   'Active users period': 'תקופת משתמשים פעילים',
+  'Daily active': 'יומי',
+  'Weekly active': 'שבועי',
+  'Monthly active': 'חודשי',
   'Daily active users': 'משתמשים פעילים יומיים',
   'Weekly active users': 'משתמשים פעילים שבועיים',
   'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':

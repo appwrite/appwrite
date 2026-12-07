@@ -1791,6 +1791,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     '経時的な月間アクティブユーザー数。各ポイントはその時点の MAU スナップショットであり、その間隔の新規ユーザーではありません。プラン上限を超える MAU には追加料金が発生する場合があります。',
   'Active users period': 'アクティブユーザーの期間',
+  'Daily active': '日間',
+  'Weekly active': '週間',
+  'Monthly active': '月間',
   'Daily active users': '日間アクティブユーザー',
   'Weekly active users': '週間アクティブユーザー',
   'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
