@@ -11,7 +11,9 @@
 //! `min` and `max`; decode sets them from `formatOptions`); a [`Filter`]
 //! receives the document by shared reference, so here they pass the value
 //! through. Only the `attributes` collection of user databases uses them,
-//! which no Rust service reads.
+//! which Rust reads through `subQueryAttributes` alone: that filter sets
+//! what their decodes would have ([`decode_format_options`]), so a
+//! collection Rust caches is the one PHP would.
 
 use std::sync::{Arc, Mutex};
 
@@ -299,6 +301,32 @@ fn field(document: &Document, key: &str) -> QValue {
     document.get(key).map(to_query).unwrap_or(QValue::Null)
 }
 
+/// What the `enum` and `range` decodes set on an attribute read from the
+/// `attributes` collection: `elements` when its `formatOptions` has them, and
+/// `min` and `max` when it has either (the one it lacks as `null`). PHP's
+/// `isset()` reads a `null` option as missing.
+fn decode_format_options(attribute: &mut Document) {
+    let options = match attribute.get("formatOptions") {
+        Some(Value::Array(options) | Value::Object(options)) => options.clone(),
+        Some(Value::Str(text)) => {
+            match json::decode_ext(text.as_bytes(), Some(true), json::DEFAULT_DEPTH, Flags::NONE) {
+                Ok(Value::Array(options)) => options,
+                _ => return,
+            }
+        }
+        _ => return,
+    };
+    let set = |name: &str| options.get_str(name).filter(|v| !matches!(v, Value::Null)).cloned();
+    if let Some(elements) = set("elements") {
+        attribute.put("elements", elements);
+    }
+    let (min, max) = (set("min"), set("max"));
+    if min.is_some() || max.is_some() {
+        attribute.put("min", min.unwrap_or(Value::Null));
+        attribute.put("max", max.unwrap_or(Value::Null));
+    }
+}
+
 /// `$database->getAuthorization()->skip(fn () => $database->find(...))`.
 async fn find_skipping(database: &Database, collection: &str, queries: Vec<Query>) -> Result<Vec<Document>> {
     let authorization = database.authorization();
@@ -349,6 +377,7 @@ impl Filter for Sub {
                 )
                 .await?;
                 for attribute in &mut attributes {
+                    decode_format_options(attribute);
                     let kind = attribute.get("type").map(to_text).unwrap_or_default();
                     match kind.as_str() {
                         "relationship" => {
@@ -713,6 +742,99 @@ pub(crate) mod tests {
         let db = test_database();
         let value = filter.encode(Value::Null, &user, &db).await.unwrap();
         assert_eq!(to_text(&value), "u1 a@b.c label:vip label:x");
+    }
+
+    /// A collection read through `subQueryAttributes` carries what PHP's
+    /// `enum` and `range` decodes set on each attribute (`elements`, `min`
+    /// and `max` from `formatOptions`), as read and as cached: PHP serves
+    /// the cached collection without decoding it again, and its enum
+    /// attribute model refuses one without `elements`.
+    #[test]
+    fn collection_attributes_carry_their_format_options() {
+        serial(async {
+            register(FILTERS_PHP);
+            let db = test_database();
+            db.set_authorization(crate::database::Databases::unchecked());
+            db.set_database("appwrite").set_namespace("_1");
+            db.create(None).await.unwrap();
+            let filtered = |key: &str, filters: &[&str]| {
+                let mut attribute = utopia_database::Attribute::string(key, 16384);
+                attribute.filters.extend(filters.iter().map(|f| (*f).to_owned()));
+                attribute
+            };
+            let collection = |id: &str, attributes| {
+                utopia_database::Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
+            };
+            db.create_collection(collection(
+                "attributes",
+                vec![
+                    utopia_database::Attribute::string("databaseInternalId", 255),
+                    utopia_database::Attribute::string("collectionInternalId", 255),
+                    utopia_database::Attribute::string("key", 255),
+                    utopia_database::Attribute::string("type", 256),
+                    utopia_database::Attribute::string("format", 64),
+                    filtered("formatOptions", &["json", "range", "enum"]),
+                ],
+            ))
+            .await
+            .unwrap();
+            db.create_collection(collection(
+                "database_1",
+                vec![
+                    utopia_database::Attribute::string("databaseInternalId", 255),
+                    filtered("attributes", &["subQueryAttributes"]),
+                ],
+            ))
+            .await
+            .unwrap();
+            let mut clinics = Document::default();
+            clinics.put("$id", Value::from("clinics"));
+            clinics.put("databaseInternalId", Value::from("1"));
+            let clinics = db.create_document("database_1", clinics).await.unwrap();
+            let sequence = clinics.sequence().map(to_text).unwrap_or_default();
+            let options = |json: &str| {
+                utopia_database::value::from_plain(
+                    json::decode(json.as_bytes(), Some(true), json::DEFAULT_DEPTH, Flags::NONE).unwrap(),
+                )
+            };
+            for (key, kind, format, format_options) in [
+                ("status", "string", "enum", options(r#"{"elements":["open","closed"]}"#)),
+                ("beds", "integer", "intRange", options(r#"{"min":1,"max":500}"#)),
+                ("rating", "double", "floatRange", options(r#"{"min":0.5}"#)),
+                ("name", "string", "", Value::Array(Array::new())),
+            ] {
+                let mut attribute = Document::default();
+                attribute.put("$id", Value::from(format!("1_{sequence}_{key}").as_str()));
+                attribute.put("databaseInternalId", Value::from("1"));
+                attribute.put("collectionInternalId", Value::from(sequence.as_str()));
+                attribute.put("key", Value::from(key));
+                attribute.put("type", Value::from(kind));
+                attribute.put("format", Value::from(format));
+                attribute.put("formatOptions", format_options);
+                db.create_document("attributes", attribute).await.unwrap();
+            }
+
+            for read in ["database", "cache"] {
+                let collection = db.get_document("database_1", "clinics", Vec::new(), false).await.unwrap();
+                let attributes = collection.documents("attributes").unwrap_or_default();
+                let attribute = |key: &str| {
+                    attributes.iter().find(|a| a.get("key").map(to_text).as_deref() == Some(key)).cloned().unwrap()
+                };
+                let field = |key: &str, name: &str| attribute(key).get(name).cloned();
+                assert_eq!(
+                    field("status", "elements"),
+                    Some(list([Value::from("open"), Value::from("closed")])),
+                    "{read}"
+                );
+                assert_eq!(field("beds", "min").map(|v| to_text(&v)).as_deref(), Some("1"), "{read}");
+                assert_eq!(field("beds", "max").map(|v| to_text(&v)).as_deref(), Some("500"), "{read}");
+                assert_eq!(field("rating", "min").map(|v| to_text(&v)).as_deref(), Some("0.5"), "{read}");
+                assert!(attribute("rating").has("max") && field("rating", "max").is_none(), "{read}");
+                for name in ["elements", "min", "max"] {
+                    assert!(!attribute("name").has(name), "{read}: {name}");
+                }
+            }
+        });
     }
 
     fn test_database() -> Database {
