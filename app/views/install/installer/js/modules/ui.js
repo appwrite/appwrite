@@ -190,6 +190,13 @@
         return Array.from(array, (byte) => byte.toString(16).padStart(2, '0')).join('');
     };
 
+    // URL-safe base64, so the password needs no escaping in .env or the ClickHouse DSNs.
+    const generatePassword = () => {
+        const array = new Uint8Array(24);
+        window.crypto.getRandomValues(array);
+        return btoa(String.fromCharCode(...array)).replaceAll('+', '-').replaceAll('/', '_');
+    };
+
     const copyToClipboard = (value, input) => {
         if (!value) return;
         if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -287,6 +294,7 @@
         openAccordion,
         disableControls,
         generateSecretKey,
+        generatePassword,
         copyToClipboard,
         setTooltipText,
         resetTooltipText,

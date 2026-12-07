@@ -9,6 +9,7 @@ use Appwrite\Platform\Installer\Runtime\Config;
 use Appwrite\Platform\Installer\Runtime\State;
 use Appwrite\Platform\Installer\Server;
 use Appwrite\Platform\Installer\Validator\AppDomain;
+use Appwrite\Platform\Installer\Validator\ClickHousePassword;
 use Swoole\Http\Response as SwooleResponse;
 use Utopia\Emails\Validator\Email;
 use Utopia\Http\Adapter\Swoole\Request;
@@ -40,6 +41,7 @@ class Install extends Action
             ->param('forceHttps', false, new \Utopia\Validator\Boolean(true), 'Generate HTTPS API URLs and enforce HTTPS', true)
             ->param('emailCertificates', '', new Email(allowEmpty: true), 'Email for SSL certificates', true)
             ->param('opensslKey', '', new Text(64, 0), 'Secret API key', true)
+            ->param('clickhousePassword', '', new ClickHousePassword(), 'Password of the bundled ClickHouse user; empty generates one', true)
             ->param('accountName', '', new Text(128, 0), 'Account name', true)
             ->param('accountEmail', '', new Email(allowEmpty: true), 'Account email address', true)
             ->param('accountPassword', '', new Password(allowEmpty: true), 'Account password', true)
@@ -71,6 +73,7 @@ class Install extends Action
         bool $forceHttps,
         string $emailCertificates,
         string $opensslKey,
+        string $clickhousePassword,
         string $accountName,
         string $accountEmail,
         string $accountPassword,
@@ -118,6 +121,11 @@ class Install extends Action
         // Empty never overrides the installed key; prepareEnvironmentVariables generates one only on a fresh install.
         if (EncryptionKey::isInsecure($opensslKey)) {
             $opensslKey = '';
+        }
+
+        // Upgrades keep the installed password: ClickHouse applies it only when its volume is created.
+        if ($config->isUpgrade()) {
+            $clickhousePassword = '';
         }
 
         $account = [];
@@ -238,6 +246,7 @@ class Install extends Action
             $payloadInput = [
                 '_APP_ENV' => 'production',
                 '_APP_OPENSSL_KEY_V1' => $opensslKey,
+                '_APP_USAGE_PASS' => $clickhousePassword,
                 '_APP_DOMAIN' => $appDomain ?: 'localhost',
                 '_APP_DOMAIN_TARGET' => $appDomain ?: 'localhost',
                 '_APP_OPTIONS_FORCE_HTTPS' => $forceHttps ? 'enabled' : 'disabled',
@@ -286,6 +295,7 @@ class Install extends Action
 
                 $sensitiveFields = [
                     'opensslKey' => ['hash' => 'opensslKeyHash', 'value' => $opensslKey],
+                    'clickhousePassword' => ['hash' => 'clickhousePasswordHash', 'value' => $clickhousePassword],
                 ];
                 foreach ($sensitiveFields as $field => $info) {
                     $hashField = $info['hash'];
@@ -330,6 +340,7 @@ class Install extends Action
                     'emailCertificates' => $emailCertificates,
                     'forceHttps' => $forceHttps,
                     'opensslKeyHash' => $state->hashSensitiveValue($opensslKey),
+                    'clickhousePasswordHash' => $state->hashSensitiveValue($clickhousePassword),
                 ],
                 'step' => 'start',
                 'status' => Server::STATUS_IN_PROGRESS,

@@ -46,6 +46,8 @@ class Install extends Action
 
     private const string PATTERN_ENV_VAR_NAME = '/^[A-Z0-9_]+$/';
     private const string PATTERN_DB_PASSWORD_VAR = '/^_APP_DB_.*_PASS$/';
+    private const string USAGE_PASSWORD_VAR = '_APP_USAGE_PASS';
+    private const array USAGE_DSN_VARS = ['_APP_CONNECTIONS_DB_USAGE', '_APP_CONNECTIONS_DB_EXECUTIONS'];
     private const string PATTERN_SESSION_COOKIE = '/a_session_console=([^;]+)/';
 
     public const string CHANNEL_STABLE = 'stable';
@@ -422,6 +424,7 @@ class Install extends Action
     public function prepareEnvironmentVariables(array $userInput, array $vars, bool $shouldGenerateSecrets = true): array
     {
         $input = [];
+        $defaults = [];
         $password = new Password();
 
         // Start with all defaults
@@ -429,6 +432,7 @@ class Install extends Action
             $filter = $var['filter'] ?? null;
             $default = $var['default'] ?? null;
             $hasDefault = $default !== null && $default !== '';
+            $defaults[$var['name']] = $default;
 
             if ($filter === 'password') {
                 if ($hasDefault) {
@@ -461,6 +465,17 @@ class Install extends Action
             $input[$name] = $name === '_APP_JOBS_SECRET'
                 ? JobsSecret::resolve($value)
                 : EncryptionKey::resolve($value, $shouldGenerateSecrets);
+        }
+
+        // The bundled ClickHouse DSNs carry its password, so a fresh install writes the generated or chosen one into them.
+        $usagePassword = (string) ($input[self::USAGE_PASSWORD_VAR] ?? '');
+        if ($shouldGenerateSecrets && $usagePassword !== '') {
+            foreach (self::USAGE_DSN_VARS as $name) {
+                $dsn = (string) ($input[$name] ?? '');
+                if ($dsn === '' || $dsn === ($defaults[$name] ?? null)) {
+                    $input[$name] = 'http://appwrite:' . \rawurlencode($usagePassword) . '@clickhouse:8123/appwrite';
+                }
+            }
         }
 
         // Multiline values (e.g. GitHub App PEM private keys) are allowed; env.phtml
@@ -1790,7 +1805,7 @@ class Install extends Action
     protected function generatePasswordValue(string $varName, Password $password): string
     {
         $value = $password->generate();
-        if (!\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
+        if ($varName !== self::USAGE_PASSWORD_VAR && !\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
             return $value;
         }
 

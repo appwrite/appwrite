@@ -31,7 +31,8 @@
         isValidEmail,
         isValidPublishedPort,
         isValidHostnameInput,
-        isValidPassword
+        isValidPassword,
+        isValidClickHousePassword
     } = Validation;
 
     const {
@@ -44,6 +45,7 @@
         openAccordion,
         disableControls,
         generateSecretKey,
+        generatePassword,
         copyToClipboard,
         setTooltipText,
         resetTooltipText,
@@ -261,17 +263,18 @@
     };
 
     const hydrateStep2State = (root) => {
-        const value = root.querySelector('#secret-key')?.value;
-        if (formState.opensslKey) return;
-        if (value) {
-            formState.opensslKey = value;
-        }
+        State.setStateIfEmpty?.('opensslKey', root.querySelector('#secret-key')?.value);
+        State.setStateIfEmpty?.('clickhousePassword', root.querySelector('#clickhouse-password')?.value);
     };
 
     const applyStep2State = (root) => {
         const input = root.querySelector('#secret-key');
         if (input && formState.opensslKey) {
             input.value = formState.opensslKey;
+        }
+        const password = root.querySelector('#clickhouse-password');
+        if (password && formState.clickhousePassword) {
+            password.value = formState.clickhousePassword;
         }
     };
 
@@ -285,6 +288,11 @@
             formState.opensslKey = generateSecretKey?.();
             dispatchStateChange?.('opensslKey');
         }
+        const clickhousePassword = root.querySelector('#clickhouse-password');
+        if (clickhousePassword && !formState.clickhousePassword) {
+            formState.clickhousePassword = generatePassword?.();
+            dispatchStateChange?.('clickhousePassword');
+        }
         applyStep2State(root);
 
         const input = root.querySelector('#secret-key');
@@ -292,16 +300,31 @@
             bindInputToState(input, 'opensslKey');
             bindErrorClear?.(input);
         }
-
-        const copyButton = root.querySelector('[data-copy-target]');
-        const tooltipWrapper = copyButton?.closest('.tooltip-wrapper');
-
-        if (tooltipWrapper) {
-            tooltipWrapper.addEventListener('mouseenter', () => resetTooltipText?.(tooltipWrapper));
-            tooltipWrapper.addEventListener('focusin', () => resetTooltipText?.(tooltipWrapper));
+        if (clickhousePassword) {
+            bindInputToState(clickhousePassword, 'clickhousePassword');
+            bindErrorClear?.(clickhousePassword);
         }
 
-        if (copyButton) {
+        // Enter in the password field must not submit (and reload) the page.
+        root.querySelector('[data-credentials-form]')?.addEventListener('submit', (event) => event.preventDefault());
+
+        const passwordToggle = root.querySelector('[data-password-toggle="clickhouse-password"]');
+        if (clickhousePassword && passwordToggle) {
+            passwordToggle.addEventListener('click', () => {
+                const isVisible = passwordToggle.classList.toggle('is-visible');
+                clickhousePassword.type = isVisible ? 'text' : 'password';
+                passwordToggle.setAttribute('aria-label', isVisible ? 'Hide password' : 'Show password');
+            });
+        }
+
+        root.querySelectorAll('[data-copy-target]').forEach((copyButton) => {
+            const tooltipWrapper = copyButton.closest('.tooltip-wrapper');
+
+            if (tooltipWrapper) {
+                tooltipWrapper.addEventListener('mouseenter', () => resetTooltipText?.(tooltipWrapper));
+                tooltipWrapper.addEventListener('focusin', () => resetTooltipText?.(tooltipWrapper));
+            }
+
             copyButton.addEventListener('click', () => {
                 const targetId = copyButton.getAttribute('data-copy-target');
                 const targetInput = targetId ? root.querySelector(`#${targetId}`) : null;
@@ -314,10 +337,10 @@
                     setTooltipText?.(tooltipWrapper, successText);
                 }
             });
-        }
+        });
 
-        const regenerateButton = root.querySelector('[data-regenerate-target]');
-        if (regenerateButton && !isInstallLocked?.()) {
+        root.querySelectorAll('[data-regenerate-target]').forEach((regenerateButton) => {
+            if (isInstallLocked?.()) return;
             regenerateButton.addEventListener('click', () => {
                 const targetId = regenerateButton.getAttribute('data-regenerate-target');
                 const targetInput = targetId ? root.querySelector(`#${targetId}`) : null;
@@ -329,10 +352,12 @@
                     regenerateButton.classList.remove('is-rotating');
                 };
                 regenerateButton.addEventListener('animationend', handleAnimationEnd, { once: true });
-                targetInput.value = generateSecretKey?.();
+                targetInput.value = regenerateButton.dataset.regenerateFormat === 'password'
+                    ? generatePassword?.()
+                    : generateSecretKey?.();
                 targetInput.dispatchEvent(new Event('input', { bubbles: true }));
             });
-        }
+        });
 
         if (isInstallLocked?.()) {
             disableControls?.(root);
@@ -513,6 +538,11 @@
                 }
                 if (secretValue.length > 64) {
                     setFieldError?.(secretKey, 'Secret key must be 1-64 characters');
+                    return false;
+                }
+                const clickhousePassword = root?.querySelector('#clickhouse-password');
+                if (clickhousePassword && (!clickhousePassword.value || !isValidClickHousePassword?.(clickhousePassword.value))) {
+                    setFieldError?.(clickhousePassword, 'Use 16 to 128 letters, digits, "-", "_", "." or "~"');
                     return false;
                 }
             }
