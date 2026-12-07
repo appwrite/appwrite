@@ -218,7 +218,7 @@ If running in production, it might be easier to use a 3rd party SMTP server as i
 
 # Reviews {% #reviews %}
 
-AI code review for pull requests, run by the optional `appwrite-hansi` service. See [Code reviews](/docs/advanced/self-hosting/configuration/reviews) to turn it on.
+AI code review for pull requests, run by the optional `appwrite-reviews` service. See [Code reviews](/docs/advanced/self-hosting/configuration/reviews) to turn it on.
 
 | **Name** | **Description** |
 |---|---|

@@ -86,7 +86,7 @@ final class GeneratorTest extends TestCase
     {
         $compose = $this->render();
 
-        $this->assertArrayNotHasKey('appwrite-hansi', $compose['services']);
+        $this->assertArrayNotHasKey('appwrite-reviews', $compose['services']);
     }
 
     public function testAddsReviewsWhenEnabled(): void
@@ -95,9 +95,9 @@ final class GeneratorTest extends TestCase
             'reviews' => true,
         ]);
 
-        $this->assertArrayHasKey('appwrite-hansi', $compose['services']);
-        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-hansi']);
-        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-hansi']['environment']);
+        $this->assertArrayHasKey('appwrite-reviews', $compose['services']);
+        $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-reviews']);
+        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-reviews']['environment']);
     }
 
     public function testKeepsMongoInitFiles(): void

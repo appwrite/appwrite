@@ -1834,14 +1834,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
                 { category: 'Products' },
               ),
               createProfileFeatureFlagItem(
-                'Review',
-                'Show the Review product (AI code review of GitHub pull requests) in projects where the server has reviews enabled.',
-                'reviews',
-                profileId,
-                features.reviews,
-                { category: 'Products' },
-              ),
-              createProfileFeatureFlagItem(
                 'Appwrite push',
                 'Show the Appwrite push provider in messaging (create wizard and QoS/expiry settings).',
                 'appwritePush',
@@ -2197,7 +2189,6 @@ export function DebugMenu({ actions = [] }: DebugMenuProps) {
     features.zero,
     features.beep,
     features.alerts,
-    features.reviews,
     features.appwritePush,
     features.runtimeLogs,
     features.nativeDbsMongo,

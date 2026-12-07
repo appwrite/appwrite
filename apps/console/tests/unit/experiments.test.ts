@@ -92,10 +92,10 @@ describe('experiments catalog', () => {
     ).toBe(false)
   })
 
-  test('Appwrite Reviews is generally available on Cloud: on without a preview, and off on self-hosted', () => {
-    expect(CONSOLE_PROFILES.cloud.features.reviews).toBe(true)
-    expect(getCanonicalProfileFeatures('cloud').reviews).toBe(true)
-    expect(getCanonicalProfileFeatures('self-hosted').reviews).toBe(false)
+  test('Appwrite Reviews is generally available: no feature flag in any profile', () => {
+    for (const profile of Object.values(CONSOLE_PROFILES)) {
+      expect(profile.features).not.toHaveProperty('reviews')
+    }
   })
 
   test('usage alerts are on in every profile', () => {

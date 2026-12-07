@@ -2626,13 +2626,13 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - 8.8.8.8`,
   },
   {
-    name: 'appwrite-hansi',
-    block: `  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+    name: 'appwrite-reviews',
+    block: `  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with \`--profile reviews\`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
+    container_name: appwrite-reviews
     image: ghcr.io/appwrite/hansi:0.6.11
     logging:
       driver: json-file
