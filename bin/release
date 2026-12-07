@@ -32,13 +32,13 @@ final class Release
         '_APP_REGION', // Cloud region label on spans and metrics
         '_APP_LOGGING_SERVICE_IDENTIFIER', // server name on Sentry events; the container hostname by default
         '_APP_TELEMETRY_ENDPOINT_METRICS', // Cloud's metrics exporter
-        '_APP_CONNECTIONS_CACHE', // Cloud's connection lists; self-hosted falls back to _APP_REDIS_*
-        '_APP_CONNECTIONS_QUEUE',
-        '_APP_CONNECTIONS_QUEUE_MAILS',
-        '_APP_CONNECTIONS_QUEUE_EXECUTIONS',
-        '_APP_MAILS_QUEUE_NAME', // queue name shared by the API and the mails worker
-        '_APP_RUST_ASSETS', // paths inside the image
-        '_APP_MAILS_TEMPLATES_DIR',
+        '_APP_CONNECTIONS_CACHE', // Cloud's cache connection list; self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE', // Cloud's queue connection list (NATS); self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE_MAILS', // Cloud's mails queue DSN; self-hosted uses _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE_EXECUTIONS', // Cloud's executions queue DSN; self-hosted uses _APP_REDIS_*
+        '_APP_MAILS_QUEUE_NAME', // queue name the API and the mails worker must agree on; not a setting
+        '_APP_RUST_ASSETS', // the code path inside the image
+        '_APP_MAILS_TEMPLATES_DIR', // extra templates for Cloud's mails worker; self-hosted ships its templates in the image
     ];
 
     /**
