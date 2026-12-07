@@ -530,8 +530,9 @@ class Install extends Action
             return null;
         }
 
-        // Compose prefixes volumes with the project, named after the install directory.
-        $volume = \basename($this->path) . '_appwrite-' . $database;
+        // Compose prefixes volumes with the project, named after the install directory unless COMPOSE_PROJECT_NAME is set.
+        $project = System::getEnv('COMPOSE_PROJECT_NAME', '') ?: \basename($this->path);
+        $volume = $project . '_appwrite-' . $database;
         $stdout = '';
         $stderr = '';
         $inspect = (new Command('docker'))
