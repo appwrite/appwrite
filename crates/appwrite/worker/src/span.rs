@@ -90,7 +90,7 @@ mod tests {
 
         let sentry = sentry(&config).expect("valid sentry:// DSN enables Sentry");
         let failed = span(&config, "v1-audits", "worker.audits");
-        failed.set("table", "projects_audits").set("mail.template", "email-otp");
+        failed.set("table", "projects_audits").set("mail.template", "email-otp").set("mail.smtp_type", "project");
         failed.finish_with(None, Some(Failure::new("ClickHouse", "HTTP 500: overloaded")));
 
         let request = sentry.request(&failed).expect("error span builds a Sentry envelope");
@@ -104,6 +104,7 @@ mod tests {
         assert_eq!(event["transaction"], "worker.audits");
         assert_eq!(event["tags"]["region"], "fra");
         assert_eq!(event["tags"]["mail.template"], "email-otp");
+        assert_eq!(event["tags"]["mail.smtp_type"], "project");
         assert_eq!(event["contexts"]["custom"]["queue.name"], "v1-audits");
         assert_eq!(event["contexts"]["custom"]["table"], "projects_audits");
     }
