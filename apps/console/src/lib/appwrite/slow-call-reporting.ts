@@ -25,7 +25,6 @@ function reportSlowSdkCall(
           tags: {
             sdk_scope: scope,
             sdk_method: method,
-            duration_ms: String(durationMs),
           },
           extra: {
             scope,
