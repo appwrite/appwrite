@@ -5356,9 +5356,12 @@ dependencies = [
  "mysql_async",
  "redis",
  "rusqlite",
+ "rustls",
  "serde_json",
  "time",
+ "tokio",
  "tokio-postgres",
+ "tokio-rustls",
  "tracing",
  "utopia-async",
  "utopia-cache",
@@ -5367,6 +5370,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-validators",
+ "webpki-roots",
  "xxhash-rust",
 ]
 
