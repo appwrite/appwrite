@@ -16,6 +16,7 @@ mod integer_rounding;
 mod numeric;
 mod prefetch;
 mod relationship_queries;
+mod replay;
 mod toggles;
 
 use crate::error::{Kind, Result};

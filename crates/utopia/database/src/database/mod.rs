@@ -90,6 +90,7 @@ pub(crate) mod testing_intercepted;
 pub(crate) mod testing_memory;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 
 use async_trait::async_trait;
@@ -188,6 +189,8 @@ pub(crate) struct Inner {
     /// database that is a [`crate::mirror::Mirror`], set once by
     /// [`crate::mirror::Mirror::new`].
     pub(crate) mirror: OnceLock<Arc<crate::mirror::Parts>>,
+    /// Whether a read that fails with a lost connection runs again once ([`Database::replaying`]).
+    pub(crate) replays_reads: AtomicBool,
 }
 
 /// The scoped toggles of a database (PHP's `State\Value` properties).
@@ -342,6 +345,7 @@ impl Database {
                     definition_fills_fail: false,
                 }),
                 toggles: Toggles::default(),
+                replays_reads: AtomicBool::new(false),
                 context: Scoped::new(None),
                 mirror: OnceLock::new(),
             }),
@@ -573,6 +577,43 @@ impl Database {
             db.set_cache_name(name);
         }
         self
+    }
+
+    /// Makes a read that fails with a lost connection run again once, on another connection the
+    /// pool hands out after taking the lost one back: a document read, a find, a count or a sum,
+    /// outside a transaction. A write is never run again, since whether it applied is unknown.
+    ///
+    /// PHP: `Appwrite\Cloud\Database\DedicatedPool::attempt()` for a read, which a dedicated
+    /// database's pool is built with; off by default, as for every other pool.
+    pub fn set_replay_reads(&self, replay: bool) -> &Self {
+        self.inner.replays_reads.store(replay, Ordering::Relaxed);
+        for db in self.mirrored() {
+            db.set_replay_reads(replay);
+        }
+        self
+    }
+
+    /// Whether a read that fails with a lost connection runs again once ([`Self::set_replay_reads`]).
+    pub fn replays_reads(&self) -> bool {
+        self.inner.replays_reads.load(Ordering::Relaxed)
+    }
+
+    /// Runs `read`, and once more when it failed with a lost connection
+    /// ([`crate::connection::is_lost`]) and this database replays reads outside a transaction,
+    /// whose statements belong to the connection that held it.
+    pub(crate) async fn replaying<T, F, Fut>(&self, read: F) -> Result<T>
+    where
+        F: Fn() -> Fut,
+        Fut: std::future::Future<Output = Result<T>>,
+    {
+        match read().await {
+            Err(e)
+                if self.replays_reads() && !self.inner.adapter.in_transaction() && crate::connection::is_lost(&e) =>
+            {
+                read().await
+            }
+            result => result,
+        }
     }
 
     /// `getCacheName()`.
