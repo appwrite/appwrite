@@ -1,0 +1,581 @@
+//! The loop: tiled windows, at-least-once delivery, bounded catch-up, leadership and fencing.
+//!
+//! The cases of `packages/schedule/tests/SchedulerTest.php`.
+
+mod common;
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::*;
+use utopia_schedule::{
+    At, BoxError, Claim, Clock, Cron, Error, MemoryStore, Occurrence, Options, Scheduler, Shifted, Store,
+};
+use utopia_telemetry::{Kind, MemoryTelemetry};
+
+/// What a handler saw, shared with the test.
+type Seen<T> = Arc<Mutex<Vec<T>>>;
+
+fn recorded(telemetry: &MemoryTelemetry, kind: Kind, name: &str) -> Vec<f64> {
+    telemetry.values(kind, name).unwrap_or_default().into_iter().map(|value| value.as_f64()).collect()
+}
+
+#[utopia_async::test]
+async fn a_tick_phase_drifting_across_minute_boundaries_drops_nothing() {
+    // Regression for a production incident: the tick phase sat just before a minute boundary
+    // and crept ~1.5ms per tick across it. A "now"-based scheduler dropped ~90% of runs for 45
+    // minutes; tiled windows must deliver every occurrence exactly once.
+    let clock = clock("2026-08-17 15:53:59.773");
+    let table = Table::new(rows([("fn", cron("*/5 * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(60, 0)).await;
+
+    let mut delivered = Vec::new();
+    for _ in 0..60 {
+        delivered.extend(dues(&step(&mut scheduler).await));
+        clock.advance(Duration::from_micros(60_001_500)); // a sleep resumes late, never early
+    }
+
+    let slots = ["55", "00", "05", "10", "15", "20", "25", "30", "35", "40", "45", "50"];
+    let expected: Vec<String> =
+        slots.iter().enumerate().map(|(i, minute)| format!("{}:{minute}:00", if i == 0 { 15 } else { 16 })).collect();
+    assert_eq!(delivered, expected);
+}
+
+#[utopia_async::test]
+async fn a_restart_on_shared_state_backfills_the_gap() {
+    let clock = clock("2026-08-18 03:00:30");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = build(&table, &store, &clock, "first", options(1, 0));
+    scheduler.reconcile(false).await.unwrap();
+    step(&mut scheduler).await;
+
+    // The process dies for 3 minutes; a replacement takes the expired claim and delivers every
+    // occurrence its predecessor missed.
+    clock.advance(secs(185));
+    let mut replacement = build(&table, &store, &clock, "replacement", options(1, 0));
+    replacement.reconcile(false).await.unwrap();
+
+    assert_eq!(dues(&replacement.tick().await.unwrap()), ["03:01:00", "03:02:00", "03:03:00"]);
+}
+
+#[utopia_async::test]
+async fn the_recovery_ceiling_caps_the_catch_up_burst() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = started(&table, &clock, Options { recover: Some(secs(120)), ..options(1, 0) }).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(3600));
+
+    assert_eq!(dues(&scheduler.tick().await.unwrap()), ["03:59:00", "04:00:00"]);
+}
+
+#[utopia_async::test]
+async fn a_tick_without_a_commit_delivers_again() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(60));
+    let first = scheduler.tick().await.unwrap();
+    let again = scheduler.tick().await.unwrap();
+
+    assert_eq!(runs(&first), ["fn@03:01:00"]);
+    assert_eq!(runs(&again), runs(&first));
+    assert!(scheduler.commit().await.unwrap());
+    assert!(scheduler.tick().await.unwrap().is_empty());
+}
+
+#[utopia_async::test]
+async fn a_one_shot_delivers_once_and_is_dropped() {
+    let clock = clock("2026-08-18 03:00:00");
+    let table = Table::new(rows([("delayed", on(At::after(30, &clock.now())))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(45));
+    assert_eq!(ids(&step(&mut scheduler).await), ["delayed"]);
+    assert_eq!(scheduler.count(), 0, "a delivered one-shot is retired");
+
+    clock.advance(secs(600));
+    assert!(scheduler.tick().await.unwrap().is_empty());
+}
+
+#[utopia_async::test]
+async fn occurrences_are_ordered_oldest_first_across_schedules() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("b-minutely", cron("* * * * *")), ("a-half-minute", every(30))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(90));
+
+    assert_eq!(
+        runs(&scheduler.tick().await.unwrap()),
+        [
+            "a-half-minute@03:00:30", // exactly on the inclusive window start
+            "a-half-minute@03:01:00",
+            "b-minutely@03:01:00",
+            "a-half-minute@03:01:30",
+        ]
+    );
+}
+
+#[utopia_async::test]
+async fn ids_that_are_numbers_order_as_numbers() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("10", every(60)), ("9", every(60)), ("a", every(60))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(31));
+    let due = scheduler.tick().await.unwrap();
+
+    assert_eq!(ids(&due), ["9", "10", "a"], "as PHP's <=> orders them");
+    assert!(scheduler.is_current(&due[0]));
+    assert_eq!(due[0].key(), "9@1787022060.000000");
+}
+
+#[utopia_async::test]
+async fn the_watermark_never_rewinds_when_the_clock_steps_back() {
+    let clock = clock("2026-08-18 03:02:30");
+    let table = Table::new(rows([("fn", every(60))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(60));
+    assert_eq!(dues(&step(&mut scheduler).await), ["03:03:00"]);
+
+    clock.rewind(secs(90));
+    assert!(step(&mut scheduler).await.is_empty());
+
+    // Real time passes the committed edge again: 03:03:00 is not delivered a second time.
+    clock.advance(secs(150));
+    assert_eq!(dues(&scheduler.tick().await.unwrap()), ["03:04:00"]);
+}
+
+#[utopia_async::test]
+async fn a_lead_selects_occurrences_ahead_of_now() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", cron("*/15 * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(1, 60)).await;
+    assert!(step(&mut scheduler).await.is_empty(), "03:15 is beyond the first window");
+
+    clock.advance(secs(14 * 60)); // 03:14:30
+    let due = scheduler.tick().await.unwrap();
+
+    assert_eq!(dues(&due), ["03:15:00"]);
+    assert!(due[0].due > clock.now());
+}
+
+#[utopia_async::test]
+async fn run_delivers_on_a_wall_anchored_cadence_until_stopped() {
+    let clock = clock("2026-01-01 00:00:30");
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(60, 0)).await;
+
+    let seen: Seen<(String, String)> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            let mut seen = seen.lock().unwrap();
+            seen.extend(batch.iter().map(|occurrence| (time(&occurrence.due), time(&clock.now()))));
+            if seen.len() == 2 {
+                stop.stop();
+            }
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    // Each occurrence is handled on the tick after its minute closes, and ticks land on
+    // wall-clock minute boundaries.
+    let seen = seen.lock().unwrap();
+    let seen: Vec<_> = seen.iter().map(|(due, handed)| (due.as_str(), handed.as_str())).collect();
+    assert_eq!(seen, [("00:01:00", "00:02:00"), ("00:02:00", "00:03:00")]);
+}
+
+#[utopia_async::test]
+async fn a_standby_takes_over_when_the_claim_expires() {
+    let clock = clock("2026-01-01 00:00:30");
+    let store = Arc::new(MemoryStore::new());
+    // Another instance holds the claim for the next 120 seconds.
+    let expires = clock.now().timestamp() as f64 + 120.0;
+    assert!(store.swap(None, &Claim::new("incumbent", expires, None, None)).await.unwrap());
+
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let mut scheduler = build(&table, &store, &clock, "standby", options(60, 0));
+    scheduler.reconcile(false).await.unwrap();
+
+    let delivered: Seen<String> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            delivered.lock().unwrap().extend(dues(&batch));
+            stop.stop();
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    // Idle at 00:00:30 and 00:01:30; the claim expires at 00:02:30, so the first covered
+    // minute is 00:03.
+    assert_eq!(*delivered.lock().unwrap(), ["00:03:00"]);
+
+    // Stopping released the claim but kept the watermark, so the next instance resumes
+    // coverage instead of waiting out the lease.
+    let claim = store.load().await.unwrap().unwrap();
+    assert_eq!(claim.token, "");
+    assert!(claim.covered_until.is_some());
+}
+
+#[utopia_async::test]
+async fn a_deposed_leaders_commit_is_fenced() {
+    let clock = clock("2026-08-18 03:00:30");
+    let store = Arc::new(MemoryStore::new());
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let mut leader = build(&table, &store, &clock, "leader", options(1, 0)).with_telemetry(&telemetry);
+    leader.reconcile(false).await.unwrap();
+    step(&mut leader).await; // claim held, expires at 03:01:30
+
+    clock.advance(secs(60)); // 03:01:30
+    assert_eq!(dues(&leader.tick().await.unwrap()), ["03:01:00"], "in flight, not yet committed");
+
+    // The leader stalls past its lease; a standby takes over and commits further coverage.
+    clock.advance(secs(61)); // 03:02:31
+    let mut standby = build(&table, &store, &clock, "standby", options(1, 0));
+    standby.reconcile(false).await.unwrap();
+    // The handover re-covers the in-flight window: duplicates, never losses.
+    assert_eq!(dues(&step(&mut standby).await), ["03:01:00", "03:02:00"]);
+    let watermark = store.load().await.unwrap().unwrap().covered_until;
+
+    // The deposed leader's late commit is fenced: no write, no rewind.
+    assert!(!leader.commit().await.unwrap());
+    let claim = store.load().await.unwrap().unwrap();
+    assert_eq!((claim.token.as_str(), claim.covered_until), ("standby", watermark));
+    assert!(leader.tick().await.unwrap().is_empty(), "a deposed leader must not dispatch");
+    assert_eq!(
+        recorded(&telemetry, Kind::Counter, "schedule.error.total"),
+        [1.0],
+        "losing the claim mid-tick must be visible, not silent"
+    );
+}
+
+#[utopia_async::test]
+async fn a_retrying_loop_keeps_its_claim_while_it_retries() {
+    // The documented retry pattern ticks without committing until the handler succeeds. Were a
+    // commit the only thing renewing the claim, a retry loop longer than the lease would lose
+    // leadership to a standby and could then never commit.
+    let clock = clock("2026-08-18 03:00:30");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let minute_lease = || Options { lease: Some(secs(60)), ..Options::default() };
+    let mut leader = build(&table, &store, &clock, "leader", minute_lease());
+    leader.reconcile(false).await.unwrap();
+    step(&mut leader).await; // claim expires 03:01:30
+    let mut standby = build(&table, &store, &clock, "standby", minute_lease());
+    standby.reconcile(false).await.unwrap();
+
+    // Two failed attempts, 40 seconds apart, neither committing.
+    for _ in 0..2 {
+        clock.advance(secs(40));
+        assert!(!leader.tick().await.unwrap().is_empty(), "the retry keeps re-selecting its window");
+        assert!(standby.tick().await.unwrap().is_empty(), "the claim must still be held while retrying");
+    }
+
+    // 80 seconds after the last commit, past the original lease, the retry succeeds.
+    leader.tick().await.unwrap();
+    assert!(leader.commit().await.unwrap());
+    assert_eq!(store.load().await.unwrap().unwrap().token, "leader");
+}
+
+#[utopia_async::test]
+async fn the_handler_receives_each_due_moment_when_it_falls_due() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("b", cron("* * * * *")), ("a", every(30))]));
+    let mut scheduler = started(&table, &clock, options(60, 0)).await;
+
+    let batches: Seen<Vec<String>> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            let mut batches = batches.lock().unwrap();
+            batches.push(runs(&batch));
+            if batches.len() == 3 {
+                stop.stop();
+            }
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    // Everything sharing a moment arrives together, and an empty window never calls the handler.
+    assert_eq!(*batches.lock().unwrap(), [vec!["a@03:00:30"], vec!["a@03:01:00", "b@03:01:00"], vec!["a@03:01:30"]]);
+}
+
+/// The options of a loop that selects a minute ahead and holds each run until it is due.
+fn ahead() -> Options {
+    Options { tick: secs(60), sync: secs(5), lead: secs(60), lease: Some(secs(300)), ..Options::default() }
+}
+
+#[utopia_async::test]
+async fn an_occurrence_selected_ahead_is_held_until_it_is_due() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let mut scheduler = started(&table, &clock, ahead()).await;
+
+    let seen: Seen<String> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            let handed = time(&clock.now());
+            seen.lock().unwrap().extend(dues(&batch).iter().map(|due| format!("{due} handed over at {handed}")));
+            stop.stop();
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(*seen.lock().unwrap(), ["03:01:00 handed over at 03:01:00"]);
+}
+
+#[utopia_async::test]
+async fn shifted_schedules_spread_across_the_tick_they_fall_in() {
+    // A burst that all falls due in the same second is what makes a scheduler's punctuality
+    // someone else's outage. A source spreads it by shifting each schedule, and delivery
+    // follows the due times.
+    let clock = clock("2026-08-18 03:00:00");
+    let minutely = || Cron::new("* * * * *").unwrap();
+    let table = Table::new(rows([
+        ("a", on(Shifted::new(minutely(), 0))),
+        ("b", on(Shifted::new(minutely(), 20))),
+        ("c", on(Shifted::new(minutely(), 40))),
+    ]));
+    let mut scheduler = started(&table, &clock, ahead()).await;
+
+    let seen: Seen<String> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            let mut seen = seen.lock().unwrap();
+            seen.extend(batch.iter().map(|occurrence| format!("{} at {}", occurrence.id, time(&clock.now()))));
+            if seen.len() == 3 {
+                stop.stop();
+            }
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(*seen.lock().unwrap(), ["a at 03:00:00", "b at 03:00:20", "c at 03:00:40"]);
+}
+
+#[utopia_async::test]
+async fn the_window_is_not_committed_until_the_held_back_runs_have_gone_out() {
+    let clock = clock("2026-08-18 03:00:00");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("held", on(Shifted::new(Cron::new("* * * * *").unwrap(), 30)))]));
+    let mut scheduler = build(&table, &store, &clock, "leader", ahead());
+    scheduler.reconcile(false).await.unwrap();
+    step(&mut scheduler).await;
+    let watermark = store.load().await.unwrap().unwrap().covered_until.unwrap();
+
+    let at_hand_over = Arc::new(Mutex::new(None));
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|_| {
+            let (store, at_hand_over, stop) = (store.clone(), at_hand_over.clone(), stop.clone());
+            async move {
+                *at_hand_over.lock().unwrap() = store.load().await?.and_then(|claim| claim.covered_until);
+                stop.stop();
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(*at_hand_over.lock().unwrap(), Some(watermark), "still uncommitted while its run waited");
+    let committed = store.load().await.unwrap().unwrap().covered_until.unwrap();
+    assert!(committed > watermark, "and committed once the held-back run had gone out");
+}
+
+#[utopia_async::test]
+async fn a_run_cancelled_while_it_waited_is_not_handed_over() {
+    let clock = clock("2026-08-18 03:00:00");
+    let half_past = || on(Shifted::new(Cron::new("* * * * *").unwrap(), 30));
+    let table = Table::new(rows([("doomed", half_past()), ("kept", half_past())]));
+    let mut scheduler = started(&table, &clock, ahead()).await;
+
+    // The source drops the row ten seconds into the wait for its run.
+    let cancelled_at = at("2026-08-18 03:00:10");
+    let now = clock.clone();
+    table.before_snapshot(move |table| {
+        if now.now() >= cancelled_at {
+            table.set(rows([("kept", half_past())]));
+        }
+    });
+
+    let handed: Seen<String> = Seen::default();
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            handed.lock().unwrap().extend(batch.into_iter().map(|occurrence| occurrence.payload));
+            stop.stop();
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(*handed.lock().unwrap(), ["kept"]);
+}
+
+#[utopia_async::test]
+async fn a_deposed_leader_does_not_hand_over_what_it_was_holding_back() {
+    let clock = clock("2026-08-18 03:00:00");
+    let store = Arc::new(MemoryStore::new());
+    let table = Table::new(rows([("fn", on(Shifted::new(Cron::new("* * * * *").unwrap(), 30)))]));
+    let mut scheduler = build(&table, &store, &clock, "leader", ahead());
+    scheduler.reconcile(false).await.unwrap();
+
+    // Ten seconds into the wait, a successor takes the claim.
+    let stolen_at = at("2026-08-18 03:00:10");
+    let (now, claims, stop) = (clock.clone(), store.clone(), scheduler.stopper());
+    table.before_snapshot(move |_| {
+        if now.now() >= stolen_at {
+            let successor = Claim::new("successor", now.now().timestamp() as f64 + 300.0, None, None);
+            if ready(claims.swap(Some("leader"), &successor)) {
+                stop.stop();
+            }
+        }
+    });
+
+    let handed = Arc::new(Mutex::new(0));
+    scheduler
+        .run(|batch| {
+            *handed.lock().unwrap() += batch.len();
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(*handed.lock().unwrap(), 0, "the successor owns this window now");
+    assert_eq!(
+        store.load().await.unwrap().unwrap().token,
+        "successor",
+        "and the deposed leader did not write over its claim"
+    );
+}
+
+/// A memory store's swap, which is ready at once, from a hook that cannot await.
+fn ready(swap: impl Future<Output = Result<bool, Error>>) -> bool {
+    let mut swap = std::pin::pin!(swap);
+    match swap.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+        std::task::Poll::Ready(swapped) => swapped.unwrap(),
+        std::task::Poll::Pending => unreachable!("a memory store never waits"),
+    }
+}
+
+#[utopia_async::test]
+async fn a_stop_requested_before_the_loop_starts_is_not_lost() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", every(1))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    let handed = Arc::new(Mutex::new(0));
+    let count = |batch: Vec<Occurrence<String>>| {
+        *handed.lock().unwrap() += batch.len();
+        std::future::ready(Ok(()))
+    };
+
+    scheduler.stop();
+    scheduler.run(count).await.unwrap();
+    assert_eq!(*handed.lock().unwrap(), 0, "a shutdown that raced start-up still stops the loop");
+
+    // The request was consumed: the next run loops until stopped again.
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|batch| {
+            stop.stop();
+            count(batch)
+        })
+        .await
+        .unwrap();
+    assert_eq!(*handed.lock().unwrap(), 1, "until its first hand-over stops it");
+}
+
+#[utopia_async::test]
+async fn an_occurrence_key_is_stable_across_redelivery() {
+    let clock = clock("2026-08-18 03:00:30");
+    let table = Table::new(rows([("fn", cron("* * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(1, 0)).await;
+    step(&mut scheduler).await;
+
+    clock.advance(secs(95));
+    let keys = |due: Vec<Occurrence<String>>| due.iter().map(Occurrence::key).collect::<Vec<_>>();
+    let first = keys(scheduler.tick().await.unwrap());
+    let again = keys(scheduler.tick().await.unwrap());
+
+    assert_eq!(first, ["fn@1787022060.000000", "fn@1787022120.000000"], "distinct runs have distinct keys");
+    assert_eq!(first, again, "a re-delivered run keeps its key");
+
+    let due = at("2026-08-18 03:01:00");
+    assert_eq!(Occurrence::new("fn", due.clone(), "payload-a").key(), Occurrence::new("fn", due, "payload-b").key());
+}
+
+#[utopia_async::test]
+async fn the_golden_signals_are_recorded() {
+    let clock = clock("2026-01-01 00:00:30");
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(60, 0)).await.with_telemetry(&telemetry);
+    scheduler.reconcile(true).await.unwrap();
+
+    let stop = scheduler.stopper();
+    scheduler
+        .run(|_| {
+            stop.stop();
+            std::future::ready(Ok(()))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(recorded(&telemetry, Kind::Counter, "schedule.dispatch.total"), [1.0]);
+    let delays = recorded(&telemetry, Kind::Histogram, "schedule.dispatch.delay");
+    assert!(matches!(delays[..], [delay] if (delay - 60.0).abs() < 0.001), "{delays:?}");
+    assert!(recorded(&telemetry, Kind::Gauge, "schedule.entries").contains(&1.0));
+    let lag = recorded(&telemetry, Kind::Gauge, "schedule.lag").into_iter().fold(0.0, f64::max);
+    assert!((lag - 60.0).abs() < 0.001, "{lag}");
+    assert!(telemetry.values(Kind::Histogram, "schedule.tick.duration").is_some());
+    assert!(telemetry.values(Kind::Histogram, "schedule.reconcile.duration").is_some());
+}
+
+#[utopia_async::test]
+async fn a_failing_handler_counts_a_dispatch_error_and_skips_the_commit() {
+    let clock = clock("2026-01-01 00:00:30");
+    let telemetry = MemoryTelemetry::new();
+    let table = Table::new(rows([("minutely", cron("* * * * *"))]));
+    let mut scheduler = started(&table, &clock, options(60, 0)).await.with_telemetry(&telemetry);
+
+    let failed = scheduler.run(|_| std::future::ready(Err::<(), BoxError>("downstream unavailable".into()))).await;
+
+    assert!(matches!(&failed, Err(Error::Handler(error)) if error.to_string() == "downstream unavailable"));
+    assert_eq!(recorded(&telemetry, Kind::Counter, "schedule.error.total"), [1.0]);
+    assert_eq!(scheduler.tick().await.unwrap().len(), 1, "the tick it could not hand over comes back");
+}
+
+#[test]
+fn cadences_that_do_not_fit_together_are_rejected() {
+    let rejected = |options: Options| {
+        let built = Scheduler::new(Table::new(Vec::new()), MemoryStore::new(), clock("2026-01-01 00:00:00"), options);
+        matches!(built, Err(Error::InvalidArgument(_)))
+    };
+
+    assert!(rejected(Options { tick: Duration::ZERO, ..Options::default() }));
+    assert!(rejected(Options { tick: Duration::from_millis(999), ..Options::default() }));
+    assert!(rejected(Options { sync: Duration::ZERO, ..Options::default() }));
+    assert!(rejected(Options { tick: secs(30), lease: Some(secs(45)), ..Options::default() }), "under two ticks");
+    assert!(rejected(Options { lead: secs(30), lease: Some(secs(45)), ..Options::default() }), "delivery included");
+    assert!(!rejected(Options { tick: secs(30), lease: Some(secs(60)), ..Options::default() }));
+}
