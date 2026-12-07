@@ -2225,14 +2225,6 @@ services:
             try {
               const hello = db.adminCommand({hello: 1});
               if (hello.isWritablePrimary && hello.setName === 'rs0') {
-                // Raise FCV to the running release, as the next MongoDB upgrade requires.
-                try {
-                  const release = db.version().split('.').slice(0, 2).join('.');
-                  const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
-                  if (fcv.version !== release || fcv.targetVersion) {
-                    db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true});
-                  }
-                } catch (e) {}
                 quit(0);
               }
             } catch (e) {}
