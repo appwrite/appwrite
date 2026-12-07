@@ -6,7 +6,7 @@ x-logging:
       max-size: 10m
 services:
   traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
