@@ -209,6 +209,25 @@ async fn the_callback_forwards_to_the_redirect() {
 }
 
 #[utopia_async::test]
+async fn the_form_post_callback_forwards_the_submitted_fields() {
+    let stack = stack("oauth2_form_post", "{}").await;
+    let mut service = stack.platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+    let body = Bytes::from_static(b"code=abcdef&state=s%20t&user=%7B%22name%22%3A%22Ada%22%7D");
+    let request =
+        utopia_http::Request::new("POST", "/v1/account/sessions/oauth2/callback/apple/p1", headers.to_vec(), body);
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 301);
+    let to = response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    assert_eq!(
+        to,
+        "https://localhost/v1/account/sessions/oauth2/apple/redirect?code=abcdef&state=s+t&user=%7B%22name%22%3A%22Ada%22%7D&project=p1"
+    );
+    remove_databases("oauth2_form_post");
+}
+
+#[utopia_async::test]
 async fn the_mock_provider_refuses_a_wrong_secret() {
     let stack = stack_with_mock("oauth2_mock", "{}").await;
     let platform = stack.platform.clone();
