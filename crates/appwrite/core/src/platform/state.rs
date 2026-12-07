@@ -210,7 +210,8 @@ impl State {
             .with_hostnames(hostnames)
             .with_engines(engines)
             .with_shadow(shadow.clone())
-            .with_platform_hooks(hooks.platform_hooks(&config, &publisher)),
+            .with_platform_hooks(hooks.platform_hooks(&config, &publisher))
+            .with_project_hooks(hooks.project_hooks(&config)),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
