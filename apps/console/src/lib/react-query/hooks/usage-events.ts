@@ -122,6 +122,8 @@ import {
   fetchProjectRealtimeMessagesOverview,
 } from '@/lib/usage/realtime-usage'
 import {
+  AUTH_MAU_GAUGE_METRIC,
+  type AuthActiveUsersGaugeMetric,
   fetchProjectAuthMauOverview,
   fetchProjectAuthOtpOverview,
   fetchProjectAuthSignupsOverview,
@@ -3698,6 +3700,7 @@ export function authMauChartQueryOptions(
   filterQueries?: UsageFilterQueries,
   logRetentionHours?: number,
   dateRangePresetId?: string | null,
+  metric: AuthActiveUsersGaugeMetric = AUTH_MAU_GAUGE_METRIC,
 ) {
   const { rangeKeyPart, getBounds, refetchOnMountRolling } =
     normalizeDateRangeKey(dateRange, { dateRangePresetId, logRetentionHours })
@@ -3707,7 +3710,7 @@ export function authMauChartQueryOptions(
       [
         'usage-gauges',
         'auth',
-        'mau',
+        metric,
         'chart',
         'project',
         projectId,
@@ -3722,6 +3725,7 @@ export function authMauChartQueryOptions(
         getBounds(),
         interval,
         mergeUsageFetchOptions(undefined, filterQueries, logRetentionHours),
+        metric,
       ),
     enabled: !!projectId,
     ...usageEventsQueryOptionsBase,
@@ -3822,6 +3826,7 @@ export function useProjectAuthMauChart(
   dateRange: DateRange | undefined,
   enabled = true,
   interval: UsageChartInterval = DEFAULT_USAGE_CHART_INTERVAL,
+  metric: AuthActiveUsersGaugeMetric = AUTH_MAU_GAUGE_METRIC,
 ) {
   const {
     filterQueries,
@@ -3838,6 +3843,7 @@ export function useProjectAuthMauChart(
       filterQueries,
       logRetentionHours,
       dateRangePresetId,
+      metric,
     ),
     enabled: !!projectId && enabled && usageLogRetentionReady,
   })
