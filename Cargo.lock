@@ -178,6 +178,7 @@ dependencies = [
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
+ "mimalloc",
  "pprof",
  "rustls",
  "serde",
@@ -306,14 +307,9 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
- "http",
  "mimalloc",
  "serde_json",
- "tower",
  "tracing",
- "tracing-subscriber",
- "utopia-async",
- "utopia-http",
 ]
 
 [[package]]

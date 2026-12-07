@@ -73,9 +73,9 @@ fn traefik() -> String {
 
 fn serve() {
     // SAFETY: the process has one thread until the runtime is built below.
-    unsafe { appwrite_server::init() };
+    unsafe { appwrite_core::process::init() };
     let workers = appwrite_core::config::env_int("_APP_CPU_NUM", appwrite_core::config::cpus() as i64).max(1) as usize;
-    let runtime = appwrite_server::runtime(workers);
+    let runtime = appwrite_core::process::runtime(workers);
 
     runtime.block_on(async move {
         let config = Config::from_env();
@@ -92,8 +92,8 @@ fn serve() {
             .filter(|(_, routing)| development || *routing != Routing::Development)
             .fold(Platform::new(state.clone()), |platform, (module, _)| platform.module(*module));
         tracing::info!(workers, "appwrite rust api starting");
-        let served = appwrite_server::serve(&state, platform.into_service()).await;
-        appwrite_server::finish(&state, served).await;
+        let served = appwrite_core::process::serve(&state, platform.into_service()).await;
+        appwrite_core::process::finish(&state, served).await;
     });
 }
 

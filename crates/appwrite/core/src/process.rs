@@ -1,15 +1,15 @@
-//! The process every Appwrite Rust API runs in: this crate's `appwrite-rust`, and an edition's
-//! own binary (Appwrite Cloud's), which serves its modules with its hooks.
+//! The process every Appwrite Rust API runs in: `appwrite-rust` (`crates/appwrite/server`), and
+//! an edition's own binary (Appwrite Cloud's), which serves its modules with its hooks.
 //!
 //! A binary's `main` calls, in order: [`init`], [`runtime`], and inside the runtime [`serve`]
-//! with the service of its [`Platform`](appwrite_core::platform::Platform), then [`finish`].
+//! with the service of its [`Platform`](crate::platform::Platform), then [`finish`].
 //! What it adds of its own (its configuration, its hooks, what it loads at startup or flushes
 //! before it exits) goes between those calls.
 
 use std::convert::Infallible;
 use std::net::SocketAddr;
 
-use appwrite_core::platform::State;
+use crate::platform::State;
 use tower::Service;
 use utopia_http::{Body, Request, ServerOptions};
 
@@ -56,7 +56,7 @@ unsafe extern "C" {
 fn tune_allocator() {
     for (name, option, value) in ALLOCATOR_OPTIONS {
         if std::env::var_os(name).is_none() {
-            // SAFETY: mimalloc is the global allocator, and its options may be set at any time.
+            // SAFETY: mimalloc is linked, and its options may be set at any time.
             unsafe { mi_option_set(option, value) };
         }
     }
@@ -64,7 +64,7 @@ fn tune_allocator() {
 
 /// Sets the process up, first thing in `main`: mysql_async's buffer caps, the allocator's
 /// options (the binary's global allocator is mimalloc), logging at `_APP_RUST_LOG` (`info`),
-/// and error reporting ([`appwrite_core::span::install`]).
+/// and error reporting ([`crate::span::install`]).
 ///
 /// # Safety
 ///
@@ -78,7 +78,7 @@ pub unsafe fn init() {
         .with_target(false)
         .with_ansi(false)
         .init();
-    appwrite_core::span::install();
+    crate::span::install();
 }
 
 /// The runtime the API runs on: `workers` threads, and four blocking threads for each (at
@@ -114,7 +114,7 @@ fn max_concurrency(configured: usize, shadow: bool) -> usize {
 /// [`SHADOW_MAX_CONCURRENCY`] requests and stops a request whose client (the API's copy) left.
 fn server_options(configured: ServerOptions, shadow: bool) -> ServerOptions {
     let options = ServerOptions { max_concurrency: max_concurrency(configured.max_concurrency, shadow), ..configured };
-    if shadow { appwrite_core::shadow::server_options(options) } else { options }
+    if shadow { crate::shadow::server_options(options) } else { options }
 }
 
 /// The options the environment configures (`_APP_RUST_MAX_CONCURRENCY`,
@@ -123,7 +123,7 @@ fn options(shadow: bool) -> ServerOptions {
     // Most requests carry no body, so the concurrency cap alone does not
     // bound memory (4,096 × 12 MiB is 48 GiB). Request bodies in memory
     // are bounded together instead: past 1 GiB, a request gets a 503.
-    let body_memory = appwrite_core::config::env_int("_APP_RUST_MAX_BODY_MEMORY", 1024 * 1024 * 1024);
+    let body_memory = crate::config::env_int("_APP_RUST_MAX_BODY_MEMORY", 1024 * 1024 * 1024);
     server_options(
         ServerOptions {
             max_body: MAX_BODY,
@@ -131,7 +131,7 @@ fn options(shadow: bool) -> ServerOptions {
             // (a busy machine, preview renders, chunked uploads) holds that many
             // requests. The benchmark client opens up to 1,040 of them at 500
             // req/s, and each rejection was a 503. 4,096 still bounds a flood.
-            max_concurrency: appwrite_core::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
+            max_concurrency: crate::config::env_int("_APP_RUST_MAX_CONCURRENCY", 4_096).max(1) as usize,
             max_body_memory: body_memory.max(MAX_BODY as i64) as usize,
             ..ServerOptions::default()
         },
@@ -157,7 +157,7 @@ pub async fn finish(state: &State, served: std::io::Result<()>) {
     if !state.telemetry.collect().await {
         tracing::warn!("metrics export failed on shutdown");
     }
-    appwrite_core::span::flush();
+    crate::span::flush();
     if let Err(e) = served {
         tracing::error!(error = %e, "server error");
         std::process::exit(1);
@@ -184,9 +184,6 @@ mod tests {
         mi_option_set, server_options, tune_allocator,
     };
 
-    #[global_allocator]
-    static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
     unsafe extern "C" {
         fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
     }
@@ -195,7 +192,7 @@ mod tests {
     /// and 10,000 allocations (unless the environment sets them).
     #[test]
     fn allocator_options_are_the_ones_meant() {
-        // SAFETY: mimalloc is this test binary's global allocator too.
+        // SAFETY: mimalloc is linked into this test binary, and its options may be set at any time.
         unsafe {
             for (name, option, default) in [
                 ("MIMALLOC_PURGE_DELAY", MI_OPTION_PURGE_DELAY, 1_000),
@@ -220,7 +217,7 @@ mod tests {
             ALLOCATOR_OPTIONS.map(|(_, option, value)| (option, value)),
             [(MI_OPTION_PURGE_DELAY, 0), (MI_OPTION_GENERIC_COLLECT, 1_000)]
         );
-        // SAFETY: mimalloc is this test binary's global allocator too.
+        // SAFETY: mimalloc is linked into this test binary, and its options may be set at any time.
         unsafe {
             let before: Vec<_> = ALLOCATOR_OPTIONS.iter().map(|(_, option, _)| mi_option_get(*option)).collect();
             tune_allocator();

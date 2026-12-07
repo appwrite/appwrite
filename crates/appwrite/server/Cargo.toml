@@ -23,13 +23,8 @@ appwrite-messaging.workspace = true
 appwrite-storage.workspace = true
 appwrite-teams.workspace = true
 appwrite-users.workspace = true
-http.workspace = true
 mimalloc.workspace = true
-tower.workspace = true
-utopia-async.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
-utopia-http.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

@@ -1,12 +1,7 @@
 //! The modules the Appwrite Rust API serves, and where the router sends each: shared by the
-//! binary and the tests that check every route against PHP's. And the process it runs in
-//! ([`init`], [`runtime`], [`serve`], [`finish`]), which an edition's own binary runs in too.
-
-mod process;
+//! binary and the tests that check every route against PHP's.
 
 use appwrite_core::platform::Module;
-
-pub use process::{finish, init, runtime, serve};
 
 /// Whether the router sends a module's routes to this binary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
