@@ -15,7 +15,8 @@ export function isVideosDocsPathname(pathname: string): boolean {
 export function isVideosDocsHref(href: string): boolean {
   const path = href.split(/[?#]/, 2)[0] ?? href
   return (
-    path === '/docs/products/videos' || path.startsWith('/docs/products/videos/')
+    path === '/docs/products/videos' ||
+    path.startsWith('/docs/products/videos/')
   )
 }
 
