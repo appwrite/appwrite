@@ -10,7 +10,10 @@ const OAUTH2_PROVIDER_IDS_WITHOUT_UPDATE = new Set<string>([
 type OAuth2UpdateBody = Record<string, unknown>
 
 /** Form values for one provider: credential strings, the two switches, and the native audience list. */
-export type OAuth2UpdateValues = Record<string, string | boolean | string[]>
+export type OAuth2UpdateValues = Record<
+  string,
+  string | number | boolean | string[]
+>
 
 type OAuth2UpdateHandler = (
   project: Project,
@@ -109,17 +112,58 @@ export function canUpdateProjectOAuth2Provider(providerId: string): boolean {
   return OAUTH2_UPDATE_BY_PROVIDER[providerId] != null
 }
 
+export type OAuth2FieldType = 'string' | 'integer' | 'boolean' | 'array'
+
+/** Catalog field, with the type and allowed values newer servers report. */
+export type OAuth2CatalogField = {
+  $id: string
+  type?: string
+  values?: string[]
+}
+
 /**
- * Prompt is a list on the server. Accept the catalog's JSON example as well as
- * plain comma- or space-separated values.
+ * The value type the update endpoint accepts for a field. Older servers send
+ * no type; of their fields only `prompt` is not text.
  */
-export function parseOAuth2Prompt(raw: string): string[] {
+export function getOAuth2FieldType(field: OAuth2CatalogField): OAuth2FieldType {
+  switch (field.type) {
+    case 'string':
+    case 'integer':
+    case 'boolean':
+    case 'array':
+      return field.type
+  }
+  return field.$id === 'prompt' ? 'array' : 'string'
+}
+
+/**
+ * Reads a list typed into one text field. Accepts the catalog's JSON example
+ * as well as plain comma- or space-separated values.
+ */
+export function parseOAuth2List(raw: string): string[] {
   return [...raw]
     .filter((char) => !'[]"\''.includes(char))
     .join('')
     .replaceAll(',', ' ')
     .split(' ')
     .filter((value) => value !== '')
+}
+
+/**
+ * Converts a field's text to the type its endpoint accepts. Empty text gives
+ * undefined, so the stored value is kept, except for lists: an empty list
+ * clears them. A number that does not parse is sent as typed, so the server
+ * reports it.
+ */
+export function toOAuth2FieldValue(
+  type: OAuth2FieldType,
+  raw: string,
+): string | number | boolean | string[] | undefined {
+  if (type === 'array') return parseOAuth2List(raw)
+  if (raw === '') return undefined
+  if (type === 'integer') return Number.isInteger(Number(raw)) ? Number(raw) : raw
+  if (type === 'boolean') return raw === 'true'
+  return raw
 }
 
 /**
@@ -130,7 +174,7 @@ export function parseOAuth2Prompt(raw: string): string[] {
 export function pruneOAuth2Body(values: OAuth2UpdateValues): OAuth2UpdateBody {
   const body: OAuth2UpdateBody = {}
   for (const [key, value] of Object.entries(values)) {
-    if (typeof value === 'boolean') {
+    if (typeof value === 'boolean' || typeof value === 'number') {
       body[key] = value
     } else if (Array.isArray(value)) {
       body[key] = value.map((item) => item.trim()).filter((item) => item !== '')
