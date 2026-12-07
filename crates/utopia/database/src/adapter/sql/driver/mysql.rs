@@ -72,7 +72,7 @@ impl Conn {
     async fn proxied(&mut self) -> Result<bool> {
         let rows = self.query(b"select @@version_comment limit 1").await?;
         let comment = rows.rows.first().and_then(|row| row.first()).and_then(crate::value::as_str);
-        Ok(comment.is_some_and(|comment| comment.contains("ProxySQL")))
+        Ok(comment.is_some_and(proxysql))
     }
 
     /// Whether the server reported an open transaction with its last result.
@@ -267,5 +267,23 @@ fn fetch(value: Option<mysql_async::Value>) -> Value {
         Some(mysql_async::Value::Bytes(b)) => Value::Str(Str::from(b)),
         Some(mysql_async::Value::NULL) | None => Value::Null,
         Some(other) => Value::Str(Str::from(other.as_sql(true))),
+    }
+}
+
+/// Whether a `@@version_comment` is ProxySQL's own answer.
+fn proxysql(comment: &str) -> bool {
+    comment.contains("ProxySQL")
+}
+
+#[cfg(test)]
+mod proxysql_tests {
+    use super::proxysql;
+
+    #[test]
+    fn only_proxysql_version_comments_mark_a_proxied_connection() {
+        assert!(proxysql("(ProxySQL)"));
+        assert!(!proxysql("mariadb.org binary distribution"));
+        assert!(!proxysql("MySQL Community Server - GPL"));
+        assert!(!proxysql(""));
     }
 }
