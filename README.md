@@ -304,3 +304,7 @@ Join our growing community around the world! Read the [Blog](https://appwrite.io
 ## License
 
 This repository is available under the [BSD 3-Clause License](./LICENSE).
+
+## Related MCP server
+
+- [DoH DNS Security Records MCP](https://mcpstamp.com/free-servers/doh-dns-security-records-mcp/) lets AI agents query DNS-over-HTTPS records, SPF policies, and DMARC settings without an API key.
