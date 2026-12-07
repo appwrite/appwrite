@@ -273,11 +273,9 @@ async fn a_console_session_reads_the_console_account() {
 #[utopia_async::test]
 async fn a_route_php_keeps_is_not_served() {
     let platform = serving("methods", "{}").await;
-    for (method, target) in [
-        ("PUT", "/v1/account/prefs"),
-        ("DELETE", "/v1/account/devices/current"),
-        ("POST", "/v1/account/passkeys"),
-    ] {
+    for (method, target) in
+        [("PUT", "/v1/account/prefs"), ("DELETE", "/v1/account/devices/current"), ("POST", "/v1/account/passkeys")]
+    {
         let answer = send(&platform, method, target, &[ADA]).await;
         assert_eq!(answer.status, 404, "{method} {target}");
     }
