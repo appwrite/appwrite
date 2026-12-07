@@ -36,6 +36,19 @@ image="${COMPAT_POSTGRES_IMAGE:-appwrite/postgres:0.1.0}"
 mariadb_image="${COMPAT_MARIADB_IMAGE:-mariadb:10.11}"
 mysql_image="${COMPAT_MYSQL_IMAGE:-mysql:8.0.43}"
 mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.2.5}"
+redis_image="${COMPAT_REDIS_IMAGE:-redis:7.4.7-alpine}"
+
+# Pulls an image that is not here yet, three times at most: a registry that
+# resets the connection fails a pull now and then.
+pull() {
+    docker image inspect "$1" >/dev/null 2>&1 && return 0
+    for attempt in 1 2 3; do
+        docker pull --quiet "$1" >/dev/null && return 0
+        echo "pulling $1 failed (attempt $attempt of 3)" >&2
+        [ "$attempt" -lt 3 ] && sleep 10
+    done
+    return 1
+}
 
 # Starts a MariaDB/MySQL server (container, image, host port, server and
 # client binaries, then any server options of its own) and waits until it
@@ -112,6 +125,14 @@ mongo_up() {
 
 case "${1:-up}" in
 up)
+    pids=()
+    for each in "$image" "$redis_image" "$mariadb_image" "$mysql_image" "$mongo_image"; do
+        pull "$each" &
+        pids+=("$!")
+    done
+    for pid in "${pids[@]}"; do
+        wait "$pid"
+    done
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-postgres; then
         docker run -d --rm --network "$network" --name compat-database-postgres \
             -e POSTGRES_USER=root -e POSTGRES_PASSWORD=password -e POSTGRES_DB=root \
@@ -119,7 +140,7 @@ up)
     fi
     if ! docker ps --format '{{.Names}}' | grep -qx compat-database-redis; then
         docker run -d --rm --network "$network" --name compat-database-redis \
-            -p 16479:6379 "${COMPAT_REDIS_IMAGE:-redis:7.4.7-alpine}" >/dev/null
+            -p 16479:6379 "$redis_image" >/dev/null
     fi
     for _ in $(seq 1 90); do
         if docker exec compat-database-redis redis-cli ping >/dev/null 2>&1 \
