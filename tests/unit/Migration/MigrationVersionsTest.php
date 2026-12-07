@@ -209,7 +209,7 @@ final class MigrationVersionsTest extends TestCase
 
         $migration = new class () extends V25 {
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -326,7 +326,7 @@ final class MigrationVersionsTest extends TestCase
 
         $migration = new class () extends V25 {
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -370,7 +370,7 @@ final class MigrationVersionsTest extends TestCase
             }
 
             #[\Override]
-            public function forEachDocument(callable $callback): void
+            public function forEachDocument(callable $callback, array $only = []): void
             {
             }
         };
@@ -481,7 +481,7 @@ final class MigrationVersionsTest extends TestCase
             // collections a fresh schema does not have.
             $migration = new class () extends V25 {
                 #[\Override]
-                public function forEachDocument(callable $callback): void
+                public function forEachDocument(callable $callback, array $only = []): void
                 {
                 }
 
