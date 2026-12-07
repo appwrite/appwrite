@@ -38,7 +38,7 @@ pub use state::{Backends, BootError, State};
 use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
-use crate::database::documents::User;
+use crate::database::documents::{Team, User};
 use crate::fallback::Fallback;
 use crate::queue::Broker;
 
@@ -428,6 +428,25 @@ pub trait Hooks: Send + Sync + 'static {
     /// (default `false`). None by default.
     fn team_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
+    }
+
+    /// The attributes an edition's `team` model renders after CE's for `team`, in order, in
+    /// place of [`Hooks::team_attributes`]: a model whose values are computed from the team, as
+    /// Cloud renders the console's teams as organizations (`Organization`). `None`, the
+    /// default, renders [`Hooks::team_attributes`].
+    fn team_model(&self, _context: &Context, _team: &Team) -> Option<crate::response::Extension> {
+        None
+    }
+
+    /// The attributes an edition's `account` model renders after CE's for `user`, in order.
+    /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
+    /// reads. None by default.
+    fn account_model<'a>(
+        &'a self,
+        _context: &'a Context,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
 
     /// Runs once the request's project is resolved, before the mode, the user, the key and
