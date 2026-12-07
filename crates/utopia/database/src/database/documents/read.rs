@@ -282,8 +282,9 @@ impl Database {
 
         // A miss this read is to fill waits for a read of this process filling the same slot,
         // then loads the slot again: one database read for a burst of them. Held until the
-        // read is over, the fill frees the slot's waiters however it ends.
-        let mut _filling = None;
+        // slot is saved, or the read ends without saving it, the fill frees the slot's waiters
+        // however it ends.
+        let mut filling = None;
         let fills = !definition && relationships.is_empty() && decodes_fully && !in_transaction;
         if fills
             && !cache_failed
@@ -291,7 +292,7 @@ impl Database {
             && let Some(epoch) = &fill_epoch
         {
             match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
-                super::fills::Turn::Fill(filling) => _filling = Some(filling),
+                super::fills::Turn::Fill(fill) => filling = Some(fill),
                 super::fills::Turn::Wait(waiting) => {
                     if waiting.done().await {
                         match self.load_cached_document(&document_key, &field, epoch).await {
@@ -523,6 +524,7 @@ impl Database {
             }
             Err(e) => return Err(e),
         }
+        drop(filling);
 
         if transaction_definition && let Some(context) = self.context() {
             context

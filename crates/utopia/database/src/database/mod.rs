@@ -623,7 +623,8 @@ impl Database {
 
     /// Runs `read`, and once more when it failed with a lost connection
     /// ([`crate::connection::is_lost`]) and this database replays reads outside a transaction,
-    /// whose statements belong to the connection that held it.
+    /// whose statements belong to the connection that held it. It stacks on the driver's own
+    /// reconnect-and-rerun of a statement, as `DedicatedPool::attempt()` stacks on PHP's `PDO::__call()`.
     pub(crate) async fn replaying<T, F, Fut>(&self, read: F) -> Result<T>
     where
         F: Fn() -> Fut,
