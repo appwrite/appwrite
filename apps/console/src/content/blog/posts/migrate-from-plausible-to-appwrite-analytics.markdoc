@@ -27,7 +27,7 @@ Moving to Appwrite Analytics preserves the same cookieless foundation. Both tool
 
 # How Plausible and Appwrite Analytics compare
 
-![A Plausible dashboard for acme.store over the last 30 days showing 43k unique visitors, 49.8k visits, 141k pageviews, a 35% bounce rate, a late-November Black Friday spike, top sources and top pages cards, and 19 current visitors](/images/blog/migrate-from-plausible-to-appwrite-analytics/plausible-dashboard.avif)
+![The Appwrite logo and the Plausible logo side by side with "vs" between them](/images/blog/migrate-from-plausible-to-appwrite-analytics/appwrite-vs-plausible.avif)
 
 Appwrite tracks each website or app as a property and never stores visitor IP addresses with events. Read [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite) for the full design.
 
