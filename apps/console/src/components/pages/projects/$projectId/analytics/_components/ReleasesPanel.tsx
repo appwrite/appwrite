@@ -53,6 +53,15 @@ function formatFirstSeen(firstSeen: string | null | undefined): string {
     : '–'
 }
 
+type PreviousState = 'unknown' | 'none' | 'tied' | 'absent' | 'found'
+
+const PREVIOUS_MESSAGES: Partial<Record<PreviousState, string>> = {
+  unknown: 'Order unknown: no first-seen date for this version',
+  none: 'No version was first seen before it in the retained data',
+  tied: 'Another version was first seen in the same second',
+  absent: 'No traffic in this range',
+}
+
 type ReleasesPanelProps = {
   /** Versions with traffic in the range, oldest first. */
   releases: readonly AnalyticsRelease[]
@@ -78,6 +87,12 @@ export function ReleasesPanel({
 }: ReleasesPanelProps) {
   const t = useT()
   const [picked, setPicked] = useState<string | null>(null)
+  const [pickedFor, setPickedFor] = useState(filteredVersion)
+  // A new choice in the version menu replaces a row picked before it.
+  if (pickedFor !== filteredVersion) {
+    setPickedFor(filteredVersion)
+    setPicked(null)
+  }
 
   // Without first-seen dates (an API older than them) there is no release
   // order: rows keep the API's ranking and nothing has a previous release.
@@ -100,15 +115,37 @@ export function ReleasesPanel({
       (version): version is string => !!version && byVersion.has(version),
     ) ?? null
   const selectedIndex = selected ? order.indexOf(selected) : -1
-  const previous = selectedIndex > 0 ? order[selectedIndex - 1] : null
+  const candidate = selectedIndex > 0 ? order[selectedIndex - 1] : null
+  const sameSecond = (
+    a: string | null | undefined,
+    b: string | null | undefined,
+  ) => !!a && !!b && firstSeen.get(a) === firstSeen.get(b)
+  // History is bounded by retention and the 500 busiest versions, so "before
+  // it" means first seen before it in the data we hold, not shipped before it.
+  const previousState: PreviousState =
+    selectedIndex === -1
+      ? 'unknown'
+      : sameSecond(selected, candidate ?? order[1]) ||
+          (selectedIndex >= 2 &&
+            sameSecond(candidate, order[selectedIndex - 2]))
+        ? 'tied'
+        : candidate === null
+          ? 'none'
+          : byVersion.has(candidate)
+            ? 'found'
+            : 'absent'
+  const previous =
+    previousState === 'found' || previousState === 'absent' ? candidate : null
+  const previousMessage = PREVIOUS_MESSAGES[previousState]
   const current = selected ? byVersion.get(selected) : undefined
-  const before = previous ? byVersion.get(previous) : undefined
+  const before =
+    previousState === 'found' && previous ? byVersion.get(previous) : undefined
 
   return (
     <div className="flex flex-col rounded-lg border border-border bg-card">
       <BreakdownHeader
         title="Releases"
-        description="App versions by when each was first seen, from the appVersion prop"
+        description="App versions in the order each was first seen in the retained data"
       />
       {rows.length === 0 ? (
         <div className="h-[240px] p-4">
@@ -185,7 +222,7 @@ export function ReleasesPanel({
           </div>
           <div className="p-4">
             <p className="text-[12px] font-medium text-foreground">
-              {t('Compare with previous release')}
+              {t('Compare with the version first seen before it')}
             </p>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               <span className="font-mono">{selected}</span>
@@ -194,9 +231,8 @@ export function ReleasesPanel({
                   {' '}
                   {t('vs')} <span className="font-mono">{previous}</span>
                 </>
-              ) : (
-                <> · {t('No earlier release')}</>
-              )}
+              ) : null}
+              {previousMessage ? <> · {t(previousMessage)}</> : null}
             </p>
             <div className="mt-3 space-y-1.5">
               {current
@@ -217,11 +253,9 @@ export function ReleasesPanel({
                           <span className="font-medium text-foreground">
                             {metric.format(value)}
                           </span>
-                          {previous ? (
+                          {previousValue !== undefined ? (
                             <span className="text-muted-foreground">
-                              {previousValue === undefined
-                                ? '–'
-                                : metric.format(previousValue)}
+                              {metric.format(previousValue)}
                             </span>
                           ) : null}
                           <ChangeBadge

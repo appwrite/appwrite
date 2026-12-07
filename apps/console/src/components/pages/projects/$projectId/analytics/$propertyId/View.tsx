@@ -407,7 +407,13 @@ export function View({
     panels.has('releases'),
   )
   // Read back to the property's creation, so a version shipped before the
-  // range keeps its real first-seen date and its place in the release order.
+  // range keeps its first-seen date and its place in the release order. Only the
+  // humans filter (which drops test devices) applies: a country or screen filter
+  // would otherwise reorder releases and move their markers.
+  const historyFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute === 'trafficType'),
+    [filters],
+  )
   const historyRange = useMemo(
     () => ({
       startAt:
@@ -424,7 +430,7 @@ export function View({
     projectId,
     propertyId,
     historyRange,
-    releaseFilters,
+    historyFilters,
     panels.has('releases'),
   )
   const { stats: releaseStats } = useAnalyticsStats(

@@ -5000,14 +5000,21 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'App version': 'アプリのバージョン',
   'All versions': 'すべてのバージョン',
   Releases: 'リリース',
-  'App versions by when each was first seen, from the appVersion prop':
-    'appVersion プロパティから、初めて確認された順に並べたアプリのバージョン',
   'Share of active users': 'アクティブユーザーに占める割合',
   'First seen': '初回確認',
-  'Compare with previous release': '前回のリリースと比較',
-  'No earlier release': '以前のリリースはありません',
   'Sessions per user': 'ユーザーあたりのセッション数',
   'Events per session': 'セッションあたりのイベント数',
   'No events with an appVersion prop in this range':
     'この期間に appVersion プロパティを持つイベントはありません',
+  'App versions in the order each was first seen in the retained data':
+    '保持されているデータで初めて確認された順に並べたアプリのバージョン',
+  'Compare with the version first seen before it':
+    'その前に初めて確認されたバージョンと比較',
+  'Order unknown: no first-seen date for this version':
+    '順序不明: このバージョンには初回確認日がありません',
+  'No version was first seen before it in the retained data':
+    '保持されているデータには、これより前に初めて確認されたバージョンはありません',
+  'Another version was first seen in the same second':
+    '別のバージョンが同じ秒に初めて確認されました',
+  'No traffic in this range': 'この期間のトラフィックはありません',
 }

@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQueries } from '@tanstack/react-query'
+import { format } from 'date-fns'
 import { Link } from '@tanstack/react-router'
 import type { DateRange } from 'react-day-picker'
 import {
@@ -87,6 +88,7 @@ import {
   buildAnalyticsChartPoints,
   buildBucketWindows,
   groupAnnotationsByBucket,
+  groupByApiBucket,
   type AnalyticsBucketWindow,
   type AnalyticsChartPoint,
 } from './chart-series'
@@ -639,7 +641,7 @@ export function AnalyticsOverview({
   )
   const releaseBuckets = useMemo(
     () =>
-      groupAnnotationsByBucket(
+      groupByApiBucket(
         chartPoints,
         (releases ?? []).map((release) => ({
           date: release.firstSeen ?? '',
@@ -1361,6 +1363,14 @@ export function AnalyticsOverview({
                               }
                               return (
                                 <text
+                                  data-release-day={
+                                    chartPoints[index]
+                                      ? format(
+                                          chartPoints[index].day,
+                                          'yyyy-MM-dd',
+                                        )
+                                      : undefined
+                                  }
                                   x={x + 4}
                                   y={
                                     y +

@@ -4896,14 +4896,21 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'App version': 'גרסת האפליקציה',
   'All versions': 'כל הגרסאות',
   Releases: 'גרסאות שפורסמו',
-  'App versions by when each was first seen, from the appVersion prop':
-    'גרסאות האפליקציה לפי מועד הופעתן הראשונה, מתוך המאפיין appVersion',
   'Share of active users': 'חלק מהמשתמשים הפעילים',
   'First seen': 'נראתה לראשונה',
-  'Compare with previous release': 'השוואה לגרסה הקודמת',
-  'No earlier release': 'אין גרסה קודמת',
   'Sessions per user': 'סשנים למשתמש',
   'Events per session': 'אירועים לסשן',
   'No events with an appVersion prop in this range':
     'אין בטווח הזה אירועים עם המאפיין appVersion',
+  'App versions in the order each was first seen in the retained data':
+    'גרסאות האפליקציה לפי סדר הופעתן הראשונה בנתונים שנשמרו',
+  'Compare with the version first seen before it':
+    'השוואה לגרסה שנראתה לראשונה לפניה',
+  'Order unknown: no first-seen date for this version':
+    'הסדר לא ידוע: אין לגרסה הזו תאריך הופעה ראשונה',
+  'No version was first seen before it in the retained data':
+    'בנתונים שנשמרו אין גרסה שנראתה לראשונה לפניה',
+  'Another version was first seen in the same second':
+    'גרסה אחרת נראתה לראשונה באותה שנייה',
+  'No traffic in this range': 'אין תעבורה בטווח הזה',
 }

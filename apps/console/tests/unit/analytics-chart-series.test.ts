@@ -3,6 +3,7 @@ import type { Models } from '@appwrite.io/console'
 import {
   buildAnalyticsChartPoints,
   groupAnnotationsByBucket,
+  groupByApiBucket,
 } from '@/components/pages/projects/$projectId/analytics/_components/chart-series'
 
 // Built from local dates so the daily bucket grid does not shift by timezone.
@@ -135,5 +136,81 @@ describe('analytics chart annotations across DST', () => {
       '1d',
     )
     expect([...groups.keys()]).toEqual([1])
+  })
+})
+
+describe('release markers outside UTC', () => {
+  const timeZone = process.env.TZ
+  afterEach(() => {
+    if (timeZone === undefined) delete process.env.TZ
+    else process.env.TZ = timeZone
+  })
+
+  const release = (date: string) => ({ date, version: '1.2.0' })
+
+  // The index the series puts a bucket's events on, to compare markers against.
+  const seriesIndex = (
+    rangeArg: { startAt: string; endAt: string },
+    date: string,
+    interval: '1h' | '1d',
+  ) =>
+    buildAnalyticsChartPoints([bucket(date, 1)], rangeArg, interval).findIndex(
+      (point) => point.events > 0,
+    )
+
+  for (const zone of ['America/Los_Angeles', 'Asia/Tokyo', 'Asia/Kolkata']) {
+    test(`puts a daily marker on its events' UTC day in ${zone}`, () => {
+      process.env.TZ = zone
+      const days = {
+        startAt: new Date(2026, 11, 6).toISOString(),
+        endAt: new Date(2026, 11, 8, 23, 59, 59).toISOString(),
+      }
+      const grid = buildAnalyticsChartPoints([], days, '1d')
+      const groups = groupByApiBucket(
+        grid,
+        [release('2026-12-07T02:00:00.000+00:00')],
+        '1d',
+      )
+      const expected = seriesIndex(days, '2026-12-07T00:00:00.000+00:00', '1d')
+      expect(expected).toBe(1)
+      expect([...groups.keys()]).toEqual([expected])
+    })
+
+    test(`keeps a marker on the first day of the grid in ${zone}`, () => {
+      process.env.TZ = zone
+      const days = {
+        startAt: new Date(2026, 11, 6).toISOString(),
+        endAt: new Date(2026, 11, 8, 23, 59, 59).toISOString(),
+      }
+      const grid = buildAnalyticsChartPoints([], days, '1d')
+      const groups = groupByApiBucket(
+        grid,
+        [release('2026-12-06T23:30:00.000+00:00')],
+        '1d',
+      )
+      expect([...groups.keys()]).toEqual([0])
+    })
+
+    test(`puts an hourly marker on its events' hour in ${zone}`, () => {
+      process.env.TZ = zone
+      const hours = {
+        startAt: new Date('2026-12-07T00:00:00.000Z').toISOString(),
+        endAt: new Date('2026-12-07T05:59:59.000Z').toISOString(),
+      }
+      const grid = buildAnalyticsChartPoints([], hours, '1h')
+      const groups = groupByApiBucket(
+        grid,
+        [release('2026-12-07T02:40:00.000+00:00')],
+        '1h',
+      )
+      const expected = seriesIndex(hours, '2026-12-07T02:00:00.000+00:00', '1h')
+      expect(expected).toBeGreaterThan(-1)
+      expect([...groups.keys()]).toEqual([expected])
+    })
+  }
+
+  test('drops a release without a first-seen date', () => {
+    const grid = buildAnalyticsChartPoints([], range, '1d')
+    expect(groupByApiBucket(grid, [release('')], '1d').size).toBe(0)
   })
 })
