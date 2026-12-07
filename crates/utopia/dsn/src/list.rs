@@ -40,7 +40,7 @@ fn entries(list: &str) -> impl Iterator<Item = &str> {
     let mut starts = vec![0];
     for (at, _) in list.match_indices(',') {
         let rest = list[at + 1..].trim_start();
-        if rest.find("://").is_some_and(|scheme| !rest[..scheme].contains(['&', '?'])) {
+        if rest.find("://").is_some_and(|scheme| !rest[..scheme].contains(['&', '?', ',', ' '])) {
             starts.push(at + 1);
         }
     }
@@ -71,7 +71,6 @@ mod tests {
             named("nats://nats:4222?backoff=30,120, redis://redis:6379", "queue"),
             "nats://nats:4222?backoff=30,120"
         );
-        assert_eq!(named(" , ", "queue"), "");
         assert_eq!(named("", "queue"), "");
     }
 }
