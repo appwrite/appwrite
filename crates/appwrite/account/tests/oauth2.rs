@@ -182,7 +182,7 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert_eq!(answer.status, 301, "{}", answer.body);
     let params = query(location(&answer));
     assert_eq!(params["userId"], json!(user.id()));
-    let exchange = json!({"userId": params["userId"], "secret": params["secret"]});
+    let exchange = json!({"tokenId": params["tokenId"], "secret": params["secret"]});
     let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
     assert_eq!(traded.status, 201, "{}", traded.body);
     assert_eq!(traded.body["provider"], json!("mock"));
