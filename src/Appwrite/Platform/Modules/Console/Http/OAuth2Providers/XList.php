@@ -12,9 +12,10 @@ use Utopia\Config\Config;
 use Utopia\Database\Document;
 use Utopia\Platform\Action;
 use Utopia\Platform\Scope\HTTP;
-use Utopia\Validator;
+use Utopia\Validator\ArrayList;
 use Utopia\Validator\Boolean;
 use Utopia\Validator\Nullable;
+use Utopia\Validator\Validator;
 use Utopia\Validator\WhiteList;
 
 class XList extends Action
@@ -105,6 +106,8 @@ class XList extends Action
             $type = $validator->getType();
             if ($validator->isArray()) {
                 $type = Validator::TYPE_ARRAY;
+            }
+            if ($validator instanceof ArrayList) {
                 $validator = $validator->getValidator();
                 if ($validator instanceof Nullable) {
                     $validator = $validator->getValidator();
