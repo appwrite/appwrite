@@ -33,7 +33,7 @@ impl Job {
             "resource": resource,
             "mode": if self.mode == Mode::Admin { "admin" } else { "default" },
             "ip": self.request.ip,
-            "userAgent": self.request.user_agent,
+            "userAgent": self.user_agent,
             "event": audit.event,
             "hostname": self.hostname,
             "sdk": self.request.sdk,
