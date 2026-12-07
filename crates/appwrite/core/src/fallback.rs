@@ -9,11 +9,11 @@
 //! a router sends Rust the routes it serves and needs no retry of its own.
 //!
 //! What PHP gets: the method, target, headers (the `Cookie` lines included) and body as received,
-//! without hop-by-hop headers, and with the [`HOP`] marker. `Host` stays the client's, and the
+//! without hop-by-hop headers, and with the [`MARKER`] header. `Host` stays the client's, and the
 //! socket address is appended to `X-Forwarded-For`, whose leftmost entry PHP reads as the
 //! client's address, as behind Traefik. What the client gets: PHP's status, headers and body,
 //! buffered (the routes Rust serves answer JSON), with `X-Debug-Speed` measured here. When PHP
-//! cannot be reached in [`TIMEOUT`], or the request already carries the [`HOP`] marker (an
+//! cannot be reached in [`TIMEOUT`], or the request already carries the [`MARKER`] header (an
 //! endpoint that routes back to Rust), the refusal is the answer and the failure is logged.
 //!
 //! The `api` hooks a declined request ran are run again by PHP: a session's or key's access
@@ -37,7 +37,7 @@ use crate::unported::{NotFound, Reason};
 pub use crate::unported::HEADER;
 
 /// Marks a request this process sent PHP: one that arrives with it is never sent on again.
-pub const HOP: &str = "x-appwrite-fallback";
+pub const MARKER: &str = "x-appwrite-fallback";
 
 /// How long PHP may take: far longer than any request of a route Rust serves, so a PHP that
 /// stopped answering holds requests, of the in-flight ones the server allows, a minute at most.
@@ -110,7 +110,7 @@ impl Fallback {
             return declined;
         }
         let route = declined.extensions().get::<Matched>().and_then(|matched| matched.route).unwrap_or("/*");
-        if request.has_header(HOP) {
+        if request.has_header(MARKER) {
             tracing::error!(reason, path = request.uri(), "fallback endpoint routes back to Rust");
             self.count(Outcome::Looped, route);
             return declined;
@@ -163,7 +163,7 @@ impl Fallback {
         if let Some(chain) = chain {
             forwarded = forwarded.header("x-forwarded-for", chain);
         }
-        forwarded = forwarded.header(HOP, "1");
+        forwarded = forwarded.header(MARKER, "1");
         let forwarded = forwarded.body(request.body().clone()).map_err(|error| error.to_string())?;
         let (parts, body) = self.client.send(forwarded).await.map_err(|error| error.to_string())?.into_parts();
         let mut response = Response::with_body(parts.status, "", body);
