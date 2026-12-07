@@ -184,10 +184,10 @@ abstract class Migration
      * Iterates through every document.
      *
      * @param callable $callback
-     * @param array<string> $collections Only these collections; empty for every collection.
+     * @param array<string> $only Only these collections; empty for every collection.
      * @throws Exception
      */
-    public function forEachDocument(callable $callback, array $collections = []): void
+    public function forEachDocument(callable $callback, array $only = []): void
     {
         $projectInternalId = $this->project->getSequence();
 
@@ -202,7 +202,7 @@ abstract class Migration
                 continue;
             }
 
-            if ($collections !== [] && !\in_array($collection['$id'], $collections, true)) {
+            if ($only !== [] && !\in_array($collection['$id'], $only, true)) {
                 continue;
             }
 

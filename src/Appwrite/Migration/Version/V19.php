@@ -797,10 +797,10 @@ class V19 extends Migration
      * Overwrite parent to skip cache collection as well
      *
      * @param callable $callback
-     * @param array<string> $collections Ignored: V19 migrates every collection.
+     * @param array<string> $only Ignored: V19 migrates every collection.
      * @return void
      */
-    public function forEachDocument(callable $callback, array $collections = []): void
+    public function forEachDocument(callable $callback, array $only = []): void
     {
         $internalProjectId = $this->project->getSequence();
 
