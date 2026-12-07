@@ -380,59 +380,10 @@ class Databases extends Action
                 throw $e;
             }
 
-            // The underlying database removes/rebuilds indexes when attribute is removed
-            // Update indexes table with changes
-            /** @var Document[] $indexes */
-            $indexes = $collection->getAttribute('indexes', []);
+            $this->pruneIndexes($database, $collection, $key, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
 
-            foreach ($indexes as $index) {
-                /** @var string[] $attributes */
-                $attributes = $index->getAttribute('attributes', []);
-                $lengths = $index->getAttribute('lengths', []);
-                $orders = $index->getAttribute('orders', []);
-
-                $found = \array_search($key, $attributes, true);
-
-                if ($found !== false) {
-                    // A length and an order belong to the attribute at their own position, so the removed
-                    // attribute takes the ones at its position with it. Pruning by value instead drops every
-                    // length and order equal to them, leaving the index covering more attributes than it has
-                    // lengths or orders.
-                    \array_splice($attributes, $found, 1);
-                    \array_splice($lengths, $found, 1);
-                    \array_splice($orders, $found, 1);
-
-                    if (empty($attributes)) {
-                        $dbForProject->deleteDocument('indexes', $index->getId());
-                    } else {
-                        $index
-                            ->setAttribute('attributes', $attributes, SetType::Assign)
-                            ->setAttribute('lengths', $lengths, SetType::Assign)
-                            ->setAttribute('orders', $orders, SetType::Assign);
-
-                        $exists = false;
-                        foreach ($indexes as $existing) {
-                            if (
-                                $existing->getAttribute('key') !== $index->getAttribute('key')
-                                && $existing->getAttribute('attributes') === $index->getAttribute('attributes')
-                                && $existing->getAttribute('orders') === $index->getAttribute('orders')
-                            ) {
-                                $exists = true;
-                                break;
-                            }
-                        }
-
-                        if ($exists) {
-                            $this->deleteIndex($database, $collection, $index, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
-                        } else {
-                            $dbForProject->updateDocument('indexes', $index->getId(), new Document([
-                                'attributes' => $index->getAttribute('attributes'),
-                                'lengths' => $index->getAttribute('lengths'),
-                                'orders' => $index->getAttribute('orders'),
-                            ]));
-                        }
-                    }
-                }
+            if (!$relatedCollection->isEmpty()) {
+                $this->pruneIndexes($database, $relatedCollection, $options['twoWayKey'], $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
             }
         } finally {
             $dbForProject->purgeCachedDocument('database_' . $database->getSequence(), $collectionId);
@@ -445,6 +396,74 @@ class Databases extends Action
 
             $this->trigger($database, $collection, $project, $event, $queueForRealtime, $attribute);
         }
+    }
+
+    private function pruneIndexes(Document $database, Document $collection, string $key, Document $project, Database $dbForPlatform, Database $dbForProject, Database $dbForDatabases, Realtime $queueForRealtime): void
+    {
+        /** @var Document[] $indexes */
+        $indexes = $collection->getAttribute('indexes', []);
+
+        foreach ($indexes as $index) {
+            /** @var string[] $attributes */
+            $attributes = $index->getAttribute('attributes', []);
+            $positions = \array_keys($attributes, $key, true);
+
+            if ($positions === []) {
+                continue;
+            }
+
+            $lengths = $index->getAttribute('lengths', []);
+            $orders = $index->getAttribute('orders', []);
+
+            // A length and an order belong to the attribute at their own position, so each removed
+            // attribute takes the ones at its position with it. Pruning by value instead drops every
+            // length and order equal to them, leaving the index covering more attributes than it has
+            // lengths or orders.
+            foreach (\array_reverse($positions) as $position) {
+                \array_splice($attributes, $position, 1);
+                \array_splice($lengths, $position, 1);
+                \array_splice($orders, $position, 1);
+            }
+
+            if ($attributes === []) {
+                $dbForProject->deleteDocument('indexes', $index->getId());
+                continue;
+            }
+
+            $index
+                ->setAttribute('attributes', $attributes, SetType::Assign)
+                ->setAttribute('lengths', $lengths, SetType::Assign)
+                ->setAttribute('orders', $orders, SetType::Assign);
+
+            if ($this->duplicatesIndex($index, $indexes)) {
+                $this->deleteIndex($database, $collection, $index, $project, $dbForPlatform, $dbForProject, $dbForDatabases, $queueForRealtime);
+                continue;
+            }
+
+            $dbForProject->updateDocument('indexes', $index->getId(), new Document([
+                'attributes' => $attributes,
+                'lengths' => $lengths,
+                'orders' => $orders,
+            ]));
+        }
+    }
+
+    /**
+     * @param Document[] $indexes
+     */
+    private function duplicatesIndex(Document $index, array $indexes): bool
+    {
+        foreach ($indexes as $existing) {
+            if (
+                $existing->getAttribute('key') !== $index->getAttribute('key')
+                && $existing->getAttribute('attributes') === $index->getAttribute('attributes')
+                && $existing->getAttribute('orders') === $index->getAttribute('orders')
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
