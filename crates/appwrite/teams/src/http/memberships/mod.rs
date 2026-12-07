@@ -136,20 +136,21 @@ fn mfa(user: &User) -> bool {
             || (filled(&user.phone) && user.phone_verification == Some(true)))
 }
 
-/// How many members are read at once: a cold cache runs each user's
-/// sub-queries, so a page of members must not take the pool all together.
+/// The most members read at once. All but one take a branch of the database's
+/// [`Database::fan_out`], which each user's cold sub-queries share.
 const READ_AT_ONCE: usize = 4;
 
 /// The users `ids` name that the caller may read, by `$id`: PHP's
 /// `getDocument('users', $userId)` for each membership, through the document
-/// cache and with the user's sub-queries, [`READ_AT_ONCE`] at a time. A
+/// cache and with the user's sub-queries, up to [`READ_AT_ONCE`] at a time. A
 /// cached copy is what PHP shows, so it is what this shows too, `accessedAt`
 /// included.
 pub(crate) async fn members(db: &Database, ids: &[&str]) -> Result<HashMap<String, User>> {
     let mut seen = HashSet::new();
     let distinct: Vec<&str> = ids.iter().copied().filter(|id| !id.is_empty() && seen.insert(*id)).collect();
+    let branches = db.fan_out(distinct.len().min(READ_AT_ONCE).saturating_sub(1));
+    let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
     let reads = distinct.into_iter().map(str::to_owned).map(|id| async move { documents::load_user(db, &id).await });
-    let read: Vec<Option<User>> =
-        futures_util::stream::iter(reads).buffer_unordered(READ_AT_ONCE).try_collect().await?;
+    let read: Vec<Option<User>> = futures_util::stream::iter(reads).buffer_unordered(width).try_collect().await?;
     Ok(read.into_iter().flatten().map(|user| (user.id.clone(), user)).collect())
 }
