@@ -127,6 +127,24 @@ mod tests {
         assert_eq!(config.database.dsn.expose(), dsn);
         assert_eq!(config.edition, "self-hosted");
         assert_eq!(config.queue_dsn(), "redis://redis:6379");
+
+        let redis = Config::load(&[&Environment::from_iter([
+            ("_APP_CONNECTIONS_DB_USAGE", dsn),
+            ("_APP_REDIS_HOST", "cache.internal"),
+            ("_APP_REDIS_PORT", "6380"),
+            ("_APP_REDIS_USER", "app"),
+            ("_APP_REDIS_PASS", "p@ss:w/rd"),
+        ])])
+        .unwrap();
+        assert_eq!(redis.queue_dsn(), "redis://app:p%40ss%3Aw%2Frd@cache.internal:6380");
+
+        let explicit = Config::load(&[&Environment::from_iter([
+            ("_APP_CONNECTIONS_DB_USAGE", dsn),
+            ("_APP_REDIS_HOST", "cache.internal"),
+            ("_APP_CONNECTIONS_QUEUE_EXECUTIONS", "nats://nats:4222"),
+        ])])
+        .unwrap();
+        assert_eq!(explicit.queue_dsn(), "nats://nats:4222");
     }
 
     #[test]
