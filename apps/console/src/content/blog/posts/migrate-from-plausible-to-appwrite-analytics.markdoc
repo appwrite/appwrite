@@ -25,23 +25,23 @@ Plausible also leaves gaps once analytics needs to work with the rest of an appl
 
 Moving to Appwrite Analytics preserves the same cookieless foundation. Both tools count visitors with a daily-rotating one-way hash and end a visit after 30 minutes of inactivity, with no cookies or browser storage. Most of the migration comes down to porting custom events (application actions recorded explicitly alongside automatic pageviews) and running both trackers side by side for 2 to 4 weeks before retiring Plausible.
 
-# How Plausible and Appwrite Analytics compare
+# How Appwrite Analytics and Plausible compare
 
 ![The Appwrite logo and the Plausible logo side by side with "vs" between them](/images/blog/migrate-from-plausible-to-appwrite-analytics/appwrite-vs-plausible.avif)
 
 Appwrite tracks each website or app as a property and never stores visitor IP addresses with events. Read [How cookieless analytics works in Appwrite Analytics](/blog/post/how-cookieless-analytics-works-in-appwrite) for the full design.
 
-| | Plausible | Appwrite Analytics |
+| | Appwrite Analytics | Plausible |
 | --- | --- | --- |
-| Cookies and visitor IDs | Cookieless daily-rotating hash | Cookieless daily-rotating hash; honors Do Not Track by default in the Web SDK |
-| Bots and AI traffic | Filtered out and not reported (CE checks user agent and referrer spam only) | Bots, AI crawlers, and AI assistants labeled by name and category, with a separate `ai` channel for AI referrals |
-| Signed-in users | Not identified | Optional **Identify signed-in users** setting via Appwrite Auth; stores only the user ID |
-| Mobile apps | Events API or community-made SDKs | `Tracking` class in Android, Apple, Flutter, and React Native SDKs |
-| Custom properties | Business plan, up to 30 per event | Every plan, up to 16 key-value pairs per event |
-| Analysis | Dashboard, segments, funnels, revenue goals, and Stats API (Business; funnels and revenue goals absent in CE) | One dashboard with filters, saved views, comparisons, chart notes, PDF and CSV export, and `listMetrics` via API key |
-| Where it lives | Standalone on Plausible Cloud or self-hosted CE with PostgreSQL and ClickHouse | Same project as Auth, Databases, Functions, Sites, and Firewall |
-| History | No retention limit on paid plans | 30 days on Free, 90 days on Start and Pro, custom on Enterprise |
-| Price | 30-day trial, then from $9/month for 10K pageviews | Included in Appwrite plans: Free covers 50K events/month per organization; Start covers 50K and Pro covers 100K per project, then $3 per additional 100K events |
+| Cookies and visitor IDs | Cookieless daily-rotating hash; honors Do Not Track by default in the Web SDK | Cookieless daily-rotating hash |
+| Bots and AI traffic | Bots, AI crawlers, and AI assistants labeled by name and category, with a separate `ai` channel for AI referrals | Filtered out and not reported (CE checks user agent and referrer spam only) |
+| Signed-in users | Optional **Identify signed-in users** setting via Appwrite Auth; stores only the user ID | Not identified |
+| Mobile apps | `Tracking` class in Android, Apple, Flutter, and React Native SDKs | Events API or community-made SDKs |
+| Custom properties | Every plan, up to 16 key-value pairs per event | Business plan, up to 30 per event |
+| Analysis | One dashboard with filters, saved views, comparisons, chart notes, PDF and CSV export, and `listMetrics` via API key | Dashboard, segments, funnels, revenue goals, and Stats API (Business; funnels and revenue goals absent in CE) |
+| Where it lives | Same project as Auth, Databases, Functions, Sites, and Firewall | Standalone on Plausible Cloud or self-hosted CE with PostgreSQL and ClickHouse |
+| History | 30 days on Free, 90 days on Start and Pro, custom on Enterprise | No retention limit on paid plans |
+| Price | Included in Appwrite plans: Free covers 50K events/month per organization; Start covers 50K and Pro covers 100K per project, then $3 per additional 100K events | 30-day trial, then from $9/month for 10K pageviews |
 
 At the API level, a Plausible site becomes an Appwrite property, `plausible()` maps to `track()`, the Events API maps to server events, and Stats API v2 maps to `listMetrics`.
 
