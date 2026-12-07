@@ -424,6 +424,8 @@ async function mockAppwriteApi(
 ): Promise<Calls> {
   const profileStore = [...profiles]
   const localOrigin = new URL(String(test.info().project.use.baseURL)).origin
+  /** GET video nests every rendition status the same way the live API does. */
+  const videoDocument = () => ({ ...video, renditions })
   const calls: Calls = {
     profileLists: [],
     profileCreates: [],
@@ -509,7 +511,7 @@ async function mockAppwriteApi(
       return json(201, created)
     }
     if (apiPath === '/videos') {
-      return json(200, { total: 1, videos: [video] })
+      return json(200, { total: 1, videos: [videoDocument()] })
     }
     if (apiPath === `/videos/${VIDEO_ID}` && method !== 'GET') {
       const body = request.postDataJSON() as Record<string, unknown>
@@ -520,9 +522,9 @@ async function mockAppwriteApi(
         name: body.name === undefined ? video.name : String(body.name),
         $permissions: (body.permissions as string[]) ?? video.$permissions,
       }
-      return json(200, video)
+      return json(200, videoDocument())
     }
-    if (apiPath === `/videos/${VIDEO_ID}`) return json(200, video)
+    if (apiPath === `/videos/${VIDEO_ID}`) return json(200, videoDocument())
     if (apiPath === `/videos/${VIDEO_ID}/renditions`) {
       return json(200, { total: renditions.length, renditions })
     }
@@ -1104,11 +1106,11 @@ test.describe('videos (mocked API)', () => {
         { timeout: 60_000 },
       )
       .toBeGreaterThanOrEqual(2)
-    // The video, its renditions, the playlist and its segments all went as
-    // the app user, and none in the Console's admin mode.
+    // The video (with nested renditions), the playlist and its segments all
+    // went as the app user, and none in the Console's admin mode.
     const paths = requests.map((request) => request.path)
     expect(paths).toContain(`/v1/videos/${VIDEO_ID}`)
-    expect(paths).toContain(`/v1/videos/${VIDEO_ID}/renditions`)
+    expect(paths).not.toContain(`/v1/videos/${VIDEO_ID}/renditions`)
     expect(paths.some((path) => path.endsWith('.m4s'))).toBe(true)
     expect(requests.filter((request) => request.jwt !== APP_JWT)).toEqual([])
     expect(requests.filter((request) => request.mode !== null)).toEqual([])
