@@ -97,6 +97,7 @@ final class GeneratorTest extends TestCase
 
         $this->assertArrayHasKey('appwrite-hansi', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-hansi']);
+        $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-hansi']['environment']);
     }
 
     public function testKeepsMongoInitFiles(): void
