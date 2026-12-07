@@ -6,8 +6,9 @@ mod support;
 
 use std::sync::Arc;
 
+use appwrite_core::database::documents::Team;
 use appwrite_core::platform::{Context, DefaultHooks, Hooks};
-use appwrite_core::response::ModelAttribute;
+use appwrite_core::response::{Extension, ModelAttribute};
 use serde_json::json;
 use support::{
     ADA, Arguments, Commands, DEE, bearer, fake_redis, get, key, messages, platform_with, pools, query,
@@ -227,6 +228,51 @@ async fn an_edition_s_team_attributes_follow_ce_s() {
     assert_eq!(one.status, 200, "{}", one.body);
     assert!(one.body.get("ssoRequired").is_none(), "{}", one.body);
     remove_databases("edition-attributes");
+}
+
+/// A model computed from each team, as Cloud renders the console's teams as organizations, and
+/// `ssoRequired` among Cloud's `Team` attributes, which it replaces.
+struct Organizations;
+
+impl Hooks for Organizations {
+    fn team_attributes(&self, _context: &Context) -> &'static [ModelAttribute] {
+        &SSO_REQUIRED
+    }
+
+    fn team_model(&self, context: &Context, team: &Team) -> Option<Extension> {
+        (team.id != "team2")
+            .then(|| vec![("named", json!(format!("{}:{}", context.project.id, team.id))), ("plan", Json::Null)])
+    }
+}
+
+/// `Response::output()` of an edition's model whose values are computed: they follow CE's
+/// attributes in place of [`Hooks::team_attributes`], on a team and on each team of a list. A
+/// team the hook leaves alone renders [`Hooks::team_attributes`].
+#[utopia_async::test]
+async fn an_edition_s_team_model_follows_ce_s_attributes() {
+    let pools = pools("edition-model").await;
+    seed(&pools, "{}").await;
+    let platform =
+        platform_with(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None, Arc::new(Organizations))
+            .await;
+    let read = key(&["teams.read"]);
+    let with_key = [("x-appwrite-key", read.as_str())];
+
+    let one = get(&platform, "/v1/teams/team1", &with_key).await;
+    assert_eq!(one.status, 200, "{}", one.body);
+    let keys: Vec<&str> = one.body.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["$id", "$createdAt", "$updatedAt", "name", "total", "prefs", "named", "plan"]);
+    assert_eq!((&one.body["named"], &one.body["plan"]), (&json!("p1:team1"), &Json::Null));
+    let other = get(&platform, "/v1/teams/team2", &with_key).await;
+    assert_eq!(other.body.get("named"), None, "{}", other.body);
+    assert_eq!(other.body["ssoRequired"], json!(false));
+
+    let all = get(&platform, "/v1/teams", &with_key).await;
+    assert_eq!(all.status, 200, "{}", all.body);
+    let teams = all.body["teams"].as_array().unwrap();
+    assert_eq!(teams[0]["named"], json!("p1:team1"));
+    assert_eq!((teams[1].get("named"), &teams[1]["ssoRequired"]), (None, &json!(false)));
+    remove_databases("edition-model");
 }
 
 /// An edition that queues a job for every platform document purged, as Cloud queues its

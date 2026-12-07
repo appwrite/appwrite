@@ -87,6 +87,9 @@ pub struct AccountModel<'a> {
     /// `impersonatorUserId`: the impersonator, when the response is the
     /// impersonated user (`Response::dynamic`); `null` otherwise.
     pub impersonator_user_id: Option<&'a str>,
+    /// The attributes the edition's model renders after CE's
+    /// ([`crate::platform::Hooks::account_model`]).
+    pub extension: &'a [(&'static str, Value)],
 }
 
 impl Serialize for AccountModel<'_> {
@@ -121,6 +124,9 @@ impl Serialize for AccountModel<'_> {
         if !r.before(1, 9, 0) {
             m.serialize_entry("impersonator", &u.impersonator)?;
             m.serialize_entry("impersonatorUserId", &self.impersonator_user_id)?;
+        }
+        for (key, value) in self.extension {
+            m.serialize_entry(key, value)?;
         }
         m.end()
     }
@@ -471,6 +477,11 @@ impl Serialize for MembershipModel<'_> {
     }
 }
 
+/// The attributes an edition's model renders after CE's for one document, in order, each with
+/// its rendered value ([`crate::platform::Hooks::team_model`],
+/// [`crate::platform::Hooks::account_model`]).
+pub type Extension = Vec<(&'static str, Value)>;
+
 /// An attribute an edition's model adds after CE's, rendered as the document holds it or as
 /// `default` when it holds none or `null`: PHP's `output()` for a required rule with a default.
 #[derive(Debug, Clone, PartialEq)]
@@ -485,6 +496,9 @@ pub struct TeamModel<'a> {
     /// The attributes the edition's model adds after CE's
     /// ([`crate::platform::Hooks::team_attributes`]).
     pub attributes: &'a [ModelAttribute],
+    /// What the edition's model renders after CE's for this team, in place of `attributes`
+    /// ([`crate::platform::Hooks::team_model`]).
+    pub extension: Option<&'a [(&'static str, Value)]>,
 }
 
 impl Serialize for TeamModel<'_> {
@@ -497,6 +511,12 @@ impl Serialize for TeamModel<'_> {
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
         m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        if let Some(extension) = self.extension {
+            for (key, value) in extension {
+                m.serialize_entry(key, value)?;
+            }
+            return m.end();
+        }
         for attribute in self.attributes {
             let value = t.document.json(attribute.key).unwrap_or_else(|| attribute.default.clone());
             m.serialize_entry(attribute.key, &value)?;
@@ -510,14 +530,24 @@ pub struct TeamListModel<'a> {
     pub total: i64,
     pub teams: &'a [Team],
     pub attributes: &'a [ModelAttribute],
+    /// Each team's [`TeamModel::extension`], in the teams' order; none when empty.
+    pub extensions: &'a [Option<Extension>],
 }
 
 impl Serialize for TeamListModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
-        let items: Vec<TeamModel<'_>> =
-            self.teams.iter().map(|t| TeamModel { team: t, attributes: self.attributes }).collect();
+        let items: Vec<TeamModel<'_>> = self
+            .teams
+            .iter()
+            .enumerate()
+            .map(|(i, t)| TeamModel {
+                team: t,
+                attributes: self.attributes,
+                extension: self.extensions.get(i).and_then(Option::as_deref),
+            })
+            .collect();
         m.serialize_entry("teams", &items)?;
         m.end()
     }
