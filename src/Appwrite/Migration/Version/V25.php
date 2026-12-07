@@ -816,7 +816,9 @@ class V25 extends Migration
      * Escalation IDs were global, so one organization's ID was refused to every other
      * one, which told them it was taken. Each is now stored under an ID scoped to its
      * organization and keeps the chosen ID in `escalationId`, which monitors and alerts
-     * already name it by. The rename keeps `$sequence`. Escalations already moved are
+     * already name it by. The rename keeps `$sequence`. One whose ID the organization
+     * took again after IDs were scoped is moved to `legacy-<sequence>` instead, so it
+     * stays reachable rather than hidden behind the new one. Escalations already moved are
      * skipped, so a failed run can be repeated; it throws after the last escalation
      * when any failed, so the migration is not recorded as done.
      */
@@ -839,18 +841,24 @@ class V25 extends Migration
                 }
 
                 $old = $escalation->getId();
-                $new = Escalations::id((string) $escalation->getAttribute('teamInternalId', ''), $old);
+                $teamInternalId = (string) $escalation->getAttribute('teamInternalId', '');
 
                 try {
-                    $this->dbForProject->updateDocument('escalations', $old, new Document([
-                        '$id' => $new,
-                        'escalationId' => $old,
-                    ]));
+                    $this->moveEscalation($old, $teamInternalId, $old, (string) $escalation->getAttribute('search', ''));
                 } catch (Duplicate) {
-                    // Only when the organization created an escalation with the same ID after IDs were scoped; that one is the one monitors reach now.
-                    Console::warning("Escalation \"{$old}\" of organization \"{$escalation->getAttribute('teamId')}\" is left unreachable: an escalation with its ID was created in the organization before it was moved.");
+                    // The organization created an escalation with this ID after IDs were scoped, and monitors naming
+                    // the ID reach that one now. This one keeps a chosen ID of its own, derived from its sequence so
+                    // a rerun picks the same one, and stays reachable for the organization to repoint monitors to it.
+                    $renamed = 'legacy-' . $escalation->getSequence();
+                    try {
+                        $this->moveEscalation($old, $teamInternalId, $renamed, \implode(' ', \array_filter([$renamed, (string) $escalation->getAttribute('name', '')], fn (string $part) => $part !== '')));
+                        Console::warning("Escalation \"{$old}\" of organization \"{$escalation->getAttribute('teamId')}\" is now \"{$renamed}\": the organization created another escalation with its ID before it was moved, and monitors naming \"{$old}\" use that one.");
+                    } catch (Throwable $th) {
+                        Console::warning("Failed to move escalation \"{$old}\" to \"{$renamed}\" after its ID was taken in the organization: {$th->getMessage()}");
+                        $failures++;
+                    }
                 } catch (Throwable $th) {
-                    Console::warning("Failed to move escalation \"{$old}\" to \"{$new}\": {$th->getMessage()}");
+                    Console::warning("Failed to move escalation \"{$old}\" to its organization-scoped ID: {$th->getMessage()}");
                     $failures++;
                 }
             }
@@ -859,6 +867,20 @@ class V25 extends Migration
         if ($failures > 0) {
             throw new Exception("Failed to move {$failures} escalation(s) to organization-scoped IDs; run the migration again to retry them.");
         }
+    }
+
+    /**
+     * Renames the escalation stored under `$old` to the scoped ID of `$escalationId` in its organization, keeping `$sequence`.
+     *
+     * @throws Duplicate when the organization already has an escalation with that ID
+     */
+    private function moveEscalation(string $old, string $teamInternalId, string $escalationId, string $search): void
+    {
+        $this->dbForProject->updateDocument('escalations', $old, new Document([
+            '$id' => Escalations::id($teamInternalId, $escalationId),
+            'escalationId' => $escalationId,
+            'search' => $search,
+        ]));
     }
 
     /**

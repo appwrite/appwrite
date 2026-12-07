@@ -850,6 +850,22 @@ final class V25Test extends TestCase
             'teamInternalId' => '4',
         ]));
 
+        // An escalation from before, whose ID its organization took again once IDs were scoped.
+        $paged = $database->createDocument('escalations', new Document([
+            '$id' => 'paged',
+            'name' => 'Paged',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+            'search' => 'paged Paged',
+        ]));
+        $database->createDocument('escalations', new Document([
+            '$id' => Escalations::id('3', 'paged'),
+            'escalationId' => 'paged',
+            'name' => 'Paged again',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+        ]));
+
         $migration = new class ($database) extends V25 {
             public function __construct(Database $database)
             {
@@ -879,6 +895,16 @@ final class V25Test extends TestCase
         $this->assertSame('On-call', $escalations->escalation('on-call', '3')->getAttribute('name'));
         $this->assertSame('Other on-call', $escalations->escalation('on-call', '4')->getAttribute('name'));
         $this->assertTrue($escalations->escalation('on-call', '5')->isEmpty());
+
+        // The colliding one is not hidden: it moves to an ID of its own, and the ID it had stays with the newer one.
+        $renamed = 'legacy-' . $paged->getSequence();
+        $this->assertTrue($database->getDocument('escalations', 'paged')->isEmpty());
+        $this->assertSame('Paged again', $escalations->escalation('paged', '3')->getAttribute('name'));
+        $legacy = $escalations->escalation($renamed, '3');
+        $this->assertSame('Paged', $legacy->getAttribute('name'));
+        $this->assertSame($renamed, $legacy->getAttribute('escalationId'));
+        $this->assertSame($paged->getSequence(), $legacy->getSequence());
+        $this->assertSame($renamed . ' Paged', $legacy->getAttribute('search'));
     }
 
     public function testAddsTokensExpireIndex(): void
