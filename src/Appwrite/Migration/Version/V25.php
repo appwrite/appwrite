@@ -2,6 +2,7 @@
 
 namespace Appwrite\Migration\Version;
 
+use Appwrite\Alert\Escalations;
 use Appwrite\Alert\Monitors;
 use Appwrite\Alert\Severity;
 use Appwrite\Certificates\LetsEncrypt;
@@ -667,6 +668,7 @@ class V25 extends Migration
                     $attributes = match ($id) {
                         'monitorAlerts' => ['severity', 'acknowledgedAt', 'acknowledgedBy', 'acknowledgedByName', 'escalationId', 'escalationSteps', 'escalationUserIds', 'escalationRepeat', 'escalationStep', 'escalationRound', 'escalatesAt'],
                         'monitors' => ['severity', 'escalationId', 'monitorId'],
+                        'escalations' => ['escalationId'],
                         default => [],
                     };
                     foreach ($attributes as $attribute) {
@@ -675,12 +677,15 @@ class V25 extends Migration
                         } catch (Duplicate) {
                         }
                     }
-                    if ($id === 'monitors') {
-                        foreach (['_key_escalationId', '_key_monitorId_project'] as $index) {
-                            try {
-                                $this->createIndexFromCollection($this->dbForProject, $id, $index);
-                            } catch (Duplicate) {
-                            }
+                    $indexes = match ($id) {
+                        'monitors' => ['_key_escalationId', '_key_monitorId_project'],
+                        'escalations' => ['_key_escalationId_team'],
+                        default => [],
+                    };
+                    foreach ($indexes as $index) {
+                        try {
+                            $this->createIndexFromCollection($this->dbForProject, $id, $index);
+                        } catch (Duplicate) {
                         }
                     }
                     $this->dbForProject->purgeCachedCollection($id);
@@ -800,6 +805,59 @@ class V25 extends Migration
 
         if ($collectionType === 'console' && $this->dbForProject->findCollection('monitors') !== null) {
             $this->migrateMonitorIds();
+        }
+
+        if ($collectionType === 'console' && $this->dbForProject->findCollection('escalations') !== null) {
+            $this->migrateEscalationIds();
+        }
+    }
+
+    /**
+     * Escalation IDs were global, so one organization's ID was refused to every other
+     * one, which told them it was taken. Each is now stored under an ID scoped to its
+     * organization and keeps the chosen ID in `escalationId`, which monitors and alerts
+     * already name it by. The rename keeps `$sequence`. Escalations already moved are
+     * skipped, so a failed run can be repeated; it throws after the last escalation
+     * when any failed, so the migration is not recorded as done.
+     */
+    private function migrateEscalationIds(): void
+    {
+        $sequence = null;
+        $failures = 0;
+
+        do {
+            $queries = [Query::orderAsc('$sequence'), Query::limit($this->limit)];
+            if ($sequence !== null) {
+                $queries[] = Query::greaterThan('$sequence', $sequence);
+            }
+            $escalations = $this->dbForProject->find('escalations', $queries);
+
+            foreach ($escalations as $escalation) {
+                $sequence = $escalation->getSequence();
+                if ((string) $escalation->getAttribute('escalationId', '') !== '') {
+                    continue;
+                }
+
+                $old = $escalation->getId();
+                $new = Escalations::id((string) $escalation->getAttribute('teamInternalId', ''), $old);
+
+                try {
+                    $this->dbForProject->updateDocument('escalations', $old, new Document([
+                        '$id' => $new,
+                        'escalationId' => $old,
+                    ]));
+                } catch (Duplicate) {
+                    // Only when the organization created an escalation with the same ID after IDs were scoped; that one is the one monitors reach now.
+                    Console::warning("Escalation \"{$old}\" of organization \"{$escalation->getAttribute('teamId')}\" is left unreachable: an escalation with its ID was created in the organization before it was moved.");
+                } catch (Throwable $th) {
+                    Console::warning("Failed to move escalation \"{$old}\" to \"{$new}\": {$th->getMessage()}");
+                    $failures++;
+                }
+            }
+        } while (\count($escalations) === $this->limit);
+
+        if ($failures > 0) {
+            throw new Exception("Failed to move {$failures} escalation(s) to organization-scoped IDs; run the migration again to retry them.");
         }
     }
 

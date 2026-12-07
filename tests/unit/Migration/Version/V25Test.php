@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Migration\Version;
 
+use Appwrite\Alert\Escalations;
 use Appwrite\Migration\Version\V25;
 use PHPUnit\Framework\TestCase;
 use Utopia\Cache\Adapter\None as NoCache;
@@ -813,6 +814,71 @@ final class V25Test extends TestCase
         $this->assertTrue($schedule->getAttribute('active'));
 
         $this->assertSame([$stored, 'type:usage'], $database->getDocument('users', 'user')->getAttribute('alertsUnsubscribed'));
+    }
+
+    public function testMovesEscalationsToOrganizationScopedIds(): void
+    {
+        $authorization = new Authorization();
+        $authorization->disable();
+        $database = new Database(new Memory(), new Cache(new NoCache()));
+        $database
+            ->setAuthorization($authorization)
+            ->setDatabase('migrationTests')
+            ->setNamespace('v25_' . \uniqid());
+        $database->create();
+        $database->setValidation(false);
+
+        $collections = Config::getParam('collections', [])['console'];
+        $database->createCollection(Collection::create(
+            id: 'escalations',
+            attributes: \array_values($collections['escalations']['attributes']),
+            indexes: \array_values($collections['escalations']['indexes']),
+        ));
+
+        // An escalation from before IDs were scoped, under its global ID, and one created since.
+        $database->createDocument('escalations', new Document([
+            '$id' => 'on-call',
+            'name' => 'On-call',
+            'teamId' => 'team',
+            'teamInternalId' => '3',
+        ]));
+        $database->createDocument('escalations', new Document([
+            '$id' => Escalations::id('4', 'on-call'),
+            'escalationId' => 'on-call',
+            'name' => 'Other on-call',
+            'teamId' => 'other',
+            'teamInternalId' => '4',
+        ]));
+
+        $migration = new class ($database) extends V25 {
+            public function __construct(Database $database)
+            {
+                $this->dbForProject = $database;
+                $this->project = new Document(['$id' => 'console', '$sequence' => 'console']);
+                $this->collections = ['console' => []];
+            }
+        };
+
+        // A second run finds every escalation moved and changes nothing.
+        \ob_start();
+        try {
+            $migration->execute();
+            $migration->execute();
+        } finally {
+            \ob_end_clean();
+        }
+
+        $this->assertTrue($database->getDocument('escalations', 'on-call')->isEmpty());
+        $moved = $database->getDocument('escalations', \md5('3:on-call'));
+        $this->assertSame('on-call', $moved->getAttribute('escalationId'));
+        $this->assertSame('On-call', $moved->getAttribute('name'));
+        $this->assertSame('Other on-call', $database->getDocument('escalations', \md5('4:on-call'))->getAttribute('name'));
+
+        // Each organization reaches its own escalation by the chosen ID, and only its own.
+        $escalations = new Escalations($database);
+        $this->assertSame('On-call', $escalations->escalation('on-call', '3')->getAttribute('name'));
+        $this->assertSame('Other on-call', $escalations->escalation('on-call', '4')->getAttribute('name'));
+        $this->assertTrue($escalations->escalation('on-call', '5')->isEmpty());
     }
 
     public function testAddsTokensExpireIndex(): void
