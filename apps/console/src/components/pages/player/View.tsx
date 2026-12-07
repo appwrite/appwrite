@@ -10,7 +10,7 @@ import {
   useProjectVideo,
   usePublicHlsPlayback,
   useUserPlayback,
-  videoRenditions,
+  useVideoRenditions,
 } from '@/lib/react-query/hooks/videos'
 import {
   VIDEO_EMBED_MISSING_PROJECT,
@@ -27,6 +27,7 @@ type EmbedViewProps = {
   videoId: string
   initialData?: {
     video: Models.Video
+    renditions: Models.VideoRendition[]
   }
 }
 
@@ -68,6 +69,12 @@ export function View({ videoId, initialData }: EmbedViewProps) {
     isFetched: videoFetched,
   } = useProjectVideo(jwt ? null : projectId || null, videoId)
   const {
+    data: renditionsFromHook,
+    error: renditionsError,
+    isLoading: renditionsLoading,
+    isFetched: renditionsFetched,
+  } = useVideoRenditions(jwt ? null : projectId || null, videoId)
+  const {
     data: userPlayback,
     error: userError,
     isLoading: userLoading,
@@ -76,10 +83,10 @@ export function View({ videoId, initialData }: EmbedViewProps) {
 
   const loadError = useMemo(() => {
     if (!projectId) return VIDEO_EMBED_MISSING_PROJECT
-    const err = jwt ? userError : videoError
+    const err = jwt ? userError : (videoError ?? renditionsError)
     if (err) return videoEmbedErrorFromUnknown(err)
     return null
-  }, [projectId, jwt, userError, videoError])
+  }, [projectId, jwt, userError, videoError, renditionsError])
 
   // Without a JWT these reads go out in admin mode. A Console session is
   // refused by a project its account is not a member of, even for a public
@@ -98,21 +105,19 @@ export function View({ videoId, initialData }: EmbedViewProps) {
     initialData?.video ??
     userPlayback?.video ??
     publicPlayback?.video
-  const memberRenditions = videoFromHook
-    ? videoRenditions(videoFromHook)
-    : initialData?.video
-      ? videoRenditions(initialData.video)
-      : null
   const renditions =
-    memberRenditions ??
+    renditionsFromHook?.renditions ??
+    initialData?.renditions ??
     userPlayback?.renditions ??
     publicPlayback?.renditions ??
     []
-  const fetched = jwt ? userFetched : videoFetched
+  const fetched = jwt ? userFetched : videoFetched && renditionsFetched
 
   const loading =
     Boolean(projectId) &&
-    (((!video && videoLoading) && !initialData?.video) ||
+    ((((!video && videoLoading) ||
+      (!renditionsFromHook && renditionsLoading)) &&
+      !initialData?.video) ||
       userLoading ||
       (refused && publicPlaybackLoading))
   // A quick load stays a black frame; the spinner is for a slow one.

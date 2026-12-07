@@ -4,7 +4,7 @@ import {
   projectQueryOptions,
   videoProfilesQueryOptions,
   videoQueryOptions,
-  videoRenditions,
+  videoRenditionsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { listSearchSchema } from '@/lib/table-filters'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -20,15 +20,17 @@ export const Route = createFileRoute(
     const { queryClient } = context
 
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
-    const [video] = await Promise.all([
+    const [, renditions] = await Promise.all([
       queryClient.ensureQueryData(videoQueryOptions(projectId, videoId)),
+      queryClient.ensureQueryData(
+        videoRenditionsQueryOptions(projectId, videoId),
+      ),
       // The create dialog lists profiles; load them so it opens populated.
       queryClient
         .ensureQueryData(videoProfilesQueryOptions(projectId))
         .catch(() => null),
     ])
-    const nested = videoRenditions(video)
-    return { renditions: { total: nested.length, renditions: nested } }
+    return { renditions }
   },
   component: RenditionsPage,
 })

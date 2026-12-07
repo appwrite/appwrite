@@ -3,6 +3,7 @@ import { View } from '@/components/pages/projects/$projectId/videos/$videoId/str
 import {
   projectQueryOptions,
   videoQueryOptions,
+  videoRenditionsQueryOptions,
   videoCaptionsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
@@ -19,6 +20,9 @@ export const Route = createFileRoute(
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
     await Promise.all([
       queryClient.ensureQueryData(videoQueryOptions(projectId, videoId)),
+      queryClient.ensureQueryData(
+        videoRenditionsQueryOptions(projectId, videoId),
+      ),
       queryClient.ensureQueryData(
         videoCaptionsQueryOptions(projectId, videoId),
       ),

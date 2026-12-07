@@ -5,6 +5,7 @@ import {
   videoCaptionCuesQueryOptions,
   videoCaptionsQueryOptions,
   videoQueryOptions,
+  videoRenditionsQueryOptions,
 } from '@/lib/react-query/hooks'
 import { pageTitle } from '@/lib/utils/page-title'
 
@@ -18,8 +19,11 @@ export const Route = createFileRoute(
     const { queryClient } = context
 
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
-    const [, captionsList] = await Promise.all([
+    const [, , captionsList] = await Promise.all([
       queryClient.ensureQueryData(videoQueryOptions(projectId, videoId)),
+      queryClient.ensureQueryData(
+        videoRenditionsQueryOptions(projectId, videoId),
+      ),
       queryClient.ensureQueryData(
         videoCaptionsQueryOptions(projectId, videoId),
       ),

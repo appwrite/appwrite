@@ -58,9 +58,9 @@ import {
   useOrganizationScopes,
   useProject,
   useProjectVideo,
+  useVideoRenditions,
   useVideoCaptions,
   useVideoTimeline,
-  videoRenditions,
   type VideoEncodingStatus,
   type VideoTimelineCue,
 } from '@/lib/react-query/hooks'
@@ -113,6 +113,7 @@ export function Layout() {
         }
       }
     : undefined
+  const { data: renditionsData } = useVideoRenditions(projectId, videoId)
   const { data: subtitlesData } = useVideoCaptions(projectId, videoId)
   const {
     data: timeline,
@@ -156,12 +157,10 @@ export function Layout() {
     [showSettings],
   )
 
-  const renditions = videoRenditions(video)
-  const subtitles = subtitlesData?.captions ?? []
-  const encodingStatus = getVideoEncodingStatus(renditions)
+  const renditionsLoaded = renditionsData !== undefined
   const activeTabDisabled =
-    Boolean(video) &&
-    getVideoTabDisabledReason(activeTab, renditions) !== null
+    renditionsLoaded &&
+    getVideoTabDisabledReason(activeTab, renditionsData.renditions) !== null
 
   useEffect(() => {
     if (!activeTabDisabled) return
@@ -208,6 +207,10 @@ export function Layout() {
       </div>
     )
   }
+
+  const renditions = renditionsData?.renditions ?? []
+  const subtitles = subtitlesData?.captions ?? []
+  const encodingStatus = getVideoEncodingStatus(renditions)
 
   const switchVideo = (nextVideoId: string) => {
     void navigate({

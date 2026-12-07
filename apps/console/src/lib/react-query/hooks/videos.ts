@@ -45,19 +45,6 @@ export function isVideoMetadataReady(
   return (video.width ?? 0) > 0 && (video.height ?? 0) > 0
 }
 
-/**
- * Nested renditions from GET /videos/:id (every status). The Console SDK type
- * lags the API until the next preview or release; cast until then.
- */
-export function videoRenditions(
-  video: Models.Video | null | undefined,
-): Models.VideoRendition[] {
-  const list = (
-    video as (Models.Video & { renditions?: Models.VideoRendition[] }) | null
-  )?.renditions
-  return Array.isArray(list) ? list : []
-}
-
 /** Rendition statuses that mean the worker is still processing. */
 export const VIDEO_RENDITION_ACTIVE_STATUSES = [
   'pending',
@@ -215,16 +202,11 @@ export async function fetchProjectVideo(
   return await sdk.forProject(projectId).videos.get({ videoId })
 }
 
-/**
- * Renditions nested on GET /videos/:id (every status). Prefer this over
- * `listRenditions` so players and Console pages share one document read.
- */
 export async function fetchVideoRenditions(
   projectId: string,
   videoId: string,
 ): Promise<Models.VideoRenditionList> {
-  const renditions = videoRenditions(await fetchProjectVideo(projectId, videoId))
-  return { total: renditions.length, renditions }
+  return await sdk.forProject(projectId).videos.listRenditions({ videoId })
 }
 
 export async function fetchVideoCaptions(
@@ -425,15 +407,16 @@ export function videoQueryOptions(
   })
 }
 
-/**
- * Prefetch path for pages that need renditions: load the video document
- * (nested `renditions`) rather than GET .../renditions.
- */
 export function videoRenditionsQueryOptions(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
 ) {
-  return videoQueryOptions(projectId, videoId)
+  return queryOptions({
+    queryKey: videoKeys.renditions(projectId, videoId),
+    queryFn: () => fetchVideoRenditions(projectId!, videoId!),
+    enabled: !!projectId && !!videoId,
+    ...PREFETCHED_QUERY_DEFAULTS,
+  })
 }
 
 /**
@@ -481,8 +464,12 @@ export async function fetchUserPlayback(
     .setProject(projectId)
     .setCredentials('omit')
   if (jwt) client.setJWT(jwt)
-  const video = await new Videos(client).get({ videoId })
-  return { video, renditions: videoRenditions(video) }
+  const videos = new Videos(client)
+  const [video, list] = await Promise.all([
+    videos.get({ videoId }),
+    videos.listRenditions({ videoId }),
+  ])
+  return { video, renditions: list.renditions }
 }
 
 /** The player's read as the app user a JWT names (`?jwt=`). */
@@ -668,13 +655,7 @@ export function useVideoRenditions(
   projectId: string | null | undefined,
   videoId: string | null | undefined,
 ) {
-  return useQuery({
-    ...videoQueryOptions(projectId, videoId),
-    select: (video): Models.VideoRenditionList => {
-      const renditions = videoRenditions(video)
-      return { total: renditions.length, renditions }
-    },
-  })
+  return useQuery(videoRenditionsQueryOptions(projectId, videoId))
 }
 
 export function useVideoCaptions(
@@ -778,7 +759,7 @@ export function useCreateVideoRenditions(
     },
     onSuccess: async () => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.detail(projectId, videoId),
+        queryKey: videoKeys.renditions(projectId, videoId),
       })
     },
   })
@@ -796,7 +777,7 @@ export function useDeleteVideoRendition(
         .videos.deleteRendition({ videoId: videoId!, renditionId }),
     onSuccess: async () => {
       await queryClient.refetchQueries({
-        queryKey: videoKeys.detail(projectId, videoId),
+        queryKey: videoKeys.renditions(projectId, videoId),
       })
     },
   })

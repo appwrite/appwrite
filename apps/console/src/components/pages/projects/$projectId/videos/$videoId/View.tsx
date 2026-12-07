@@ -17,7 +17,7 @@ import {
 import {
   isVideoMetadataReady,
   useProjectVideo,
-  videoRenditions,
+  useVideoRenditions,
   videoSourceHasAudio,
 } from '@/lib/react-query/hooks'
 import {
@@ -28,6 +28,7 @@ import { useT } from '@/lib/i18n/translate'
 
 export type VideoOverviewInitialData = {
   video: Models.Video
+  renditions: Models.VideoRenditionList
 }
 
 type ViewProps = {
@@ -41,9 +42,11 @@ export function View({ initialData }: ViewProps = {}) {
     videoId: string
   }
   const { data: videoFromHook } = useProjectVideo(projectId, videoId)
+  const { data: renditionsFromHook } = useVideoRenditions(projectId, videoId)
 
   const video = videoFromHook ?? initialData?.video
-  const renditions = videoRenditions(video)
+  const renditions =
+    renditionsFromHook?.renditions ?? initialData?.renditions.renditions ?? []
 
   if (!video) return null
 

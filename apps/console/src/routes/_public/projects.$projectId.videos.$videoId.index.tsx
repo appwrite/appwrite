@@ -3,6 +3,7 @@ import { View } from '@/components/pages/projects/$projectId/videos/$videoId/Vie
 import {
   projectQueryOptions,
   videoQueryOptions,
+  videoRenditionsQueryOptions,
   videoTimelineQueryOptions,
 } from '@/lib/react-query/hooks'
 
@@ -15,16 +16,19 @@ export const Route = createFileRoute(
     const { queryClient } = context
 
     await queryClient.ensureQueryData(projectQueryOptions(projectId))
-    const video = await queryClient
-      .ensureQueryData(videoQueryOptions(projectId, videoId))
-      .catch(() => null)
+    const [video, renditions] = await Promise.all([
+      queryClient.ensureQueryData(videoQueryOptions(projectId, videoId)),
+      queryClient.ensureQueryData(
+        videoRenditionsQueryOptions(projectId, videoId),
+      ),
+    ]).catch(() => [null, null] as const)
 
     // The timeline only fills the debug panel, so it never blocks navigation.
     queryClient
       .prefetchQuery(videoTimelineQueryOptions(projectId, videoId))
       .catch(() => {})
 
-    return video ? { video } : undefined
+    return video && renditions ? { video, renditions } : undefined
   },
   component: VideoOverviewPage,
 })

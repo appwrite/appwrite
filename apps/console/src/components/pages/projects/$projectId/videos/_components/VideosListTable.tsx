@@ -69,7 +69,7 @@ export function VideosListTable({
             <VideoContextMenu
               key={video.$id}
               projectId={projectId}
-              video={video}
+              video={{ $id: video.$id, name: video.name }}
             >
               <TableRow
                 className={cn(

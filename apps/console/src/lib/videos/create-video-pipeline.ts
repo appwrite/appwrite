@@ -229,7 +229,7 @@ export async function runCreateVideoPipeline(input: {
     failedSteps.push('renditions')
   })
   void queryClient.refetchQueries({
-    queryKey: videoKeys.detail(projectId, video.$id),
+    queryKey: videoKeys.renditions(projectId, video.$id),
   })
   return { video, failedSteps, renditionsQueued }
 }

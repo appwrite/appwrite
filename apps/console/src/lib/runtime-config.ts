@@ -48,7 +48,6 @@ const EMPTY_CONFIG: RuntimeConfig = {
   screenshotMode: '',
   databasePitrRestore: '',
   usageStats: '',
-  videos: '',
   preLaunch: '',
 }
 
