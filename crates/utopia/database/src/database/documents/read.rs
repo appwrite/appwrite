@@ -368,7 +368,9 @@ impl Database {
         let adapter_collection = self.with_join_indexed(adapter_collection, &joins, &joined)?;
         let adapter = self.inner.adapter.clone();
         let read = || adapter.get_document(&adapter_collection, id, queries.clone(), for_update);
-        let reading = async { if skip_auth { authorization.skip(read()).await } else { read().await } };
+        let read_once = || async { if skip_auth { authorization.skip(read()).await } else { read().await } };
+        // A read for update decides a write, so it runs once.
+        let reading = async { if for_update { read_once().await } else { self.replaying(read_once).await } };
         // The document's independent decodes, for the identity it had when last read, run
         // while it is read: they only need that identity, which the document read back is
         // checked to still have before they are used.

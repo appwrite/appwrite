@@ -331,7 +331,9 @@ impl Databases {
     /// rows no tenant, and its documents are cached under `cache_name`
     /// (`setSharedTables(false)->setTenant(null)->setNamespace('')->setCacheName(...)`). In a
     /// shadow process it refuses writes, and a dry run reads through it, a replay only on
-    /// MariaDB or MySQL (`engine`), as [`Databases::project`] does.
+    /// MariaDB or MySQL (`engine`), as [`Databases::project`] does. A read that loses its
+    /// connection runs again once on another (`DedicatedPool`'s replay of a read), since a
+    /// dedicated server is reached through a proxy that may close a connection it saw idle.
     pub fn dedicated(
         &self,
         adapter: Arc<dyn Adapter>,
@@ -359,6 +361,7 @@ impl Databases {
         database.set_shared_tables(false).set_tenant(Value::Null);
         database.set_namespace("");
         database.set_cache_name(cache_name);
+        database.set_replay_reads(true);
         let database = self.hooks(database)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
@@ -590,6 +593,7 @@ mod tests {
                 .unwrap();
             assert_eq!(db.namespace(), "");
             assert!(!db.shared_tables());
+            assert!(db.replays_reads(), "a dedicated database replays a read that lost its connection");
             assert_eq!(
                 db.cache_keys("database_1_collection_2", Some("d1"), &[]).await.unwrap().1,
                 format!("{cache_name}-cache-{host}:default:::collection:database_1_collection_2:d1")
