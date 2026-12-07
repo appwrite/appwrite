@@ -18,6 +18,7 @@ import {
   parseOAuth2List,
   toggleOAuth2Choice,
   toOAuth2FieldValue,
+  toOAuth2SubmitValue,
   pruneOAuth2Body,
   updateProjectOAuth2Provider,
 } from '@/lib/oauth2/update-project-oauth2'
@@ -124,6 +125,28 @@ describe('toggleOAuth2Choice', () => {
     expect(
       toggleOAuth2Choice(choices, ['login', 'consent'], 'login', false),
     ).toEqual(['consent'])
+  })
+})
+
+describe('toOAuth2SubmitValue', () => {
+  const prompt = { $id: 'prompt', type: 'array' }
+
+  test('resets the default when a stored list is cleared', () => {
+    expect(toOAuth2SubmitValue('microsoft', prompt, '', 'login')).toEqual([])
+  })
+
+  test('keeps the stored Google prompt when cleared', () => {
+    expect(toOAuth2SubmitValue('google', prompt, '', 'consent')).toBeUndefined()
+  })
+
+  test('sends nothing for a list that was already empty', () => {
+    expect(toOAuth2SubmitValue('microsoft', prompt, '', '')).toBeUndefined()
+  })
+
+  test('sends the chosen values', () => {
+    expect(
+      toOAuth2SubmitValue('google', prompt, 'select_account', 'consent'),
+    ).toEqual(['select_account'])
   })
 })
 
