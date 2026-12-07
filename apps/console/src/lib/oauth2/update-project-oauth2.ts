@@ -119,6 +119,7 @@ export type OAuth2CatalogField = {
   $id: string
   type?: string
   values?: string[]
+  max?: number
 }
 
 /**
@@ -147,6 +148,25 @@ export function parseOAuth2List(raw: string): string[] {
     .replaceAll(',', ' ')
     .split(' ')
     .filter((value) => value !== '')
+}
+
+/**
+ * Selects or clears one choice of a list field, keeping what the server
+ * accepts: `none` stands alone, and a field limited to one item swaps the
+ * choice instead of adding to it. Choices stay in catalog order.
+ */
+export function toggleOAuth2Choice(
+  choices: string[],
+  current: string[],
+  value: string,
+  checked: boolean,
+  max = 0,
+): string[] {
+  if (!checked) return current.filter((c) => c !== value)
+  if (value === 'none' || max === 1) return [value]
+  return choices.filter(
+    (c) => c === value || (c !== 'none' && current.includes(c)),
+  )
 }
 
 /**
