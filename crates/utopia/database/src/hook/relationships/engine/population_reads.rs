@@ -24,9 +24,13 @@ async fn library(spy: &Arc<Spy>) -> Database {
     let db = database_on(spy.clone(), "population_reads").await;
     db.add_hook(Hook::Relationships(Arc::new(Relationships::default()))).unwrap();
     db.add_hook(Hook::write(Arc::new(Permissions::new()))).unwrap();
-    for id in ["authors", "profiles", "books", "tags", "publishers", "editors", "awards", "reviews", "agents"] {
+    for id in ["authors", "profiles", "books", "tags", "publishers", "editors", "awards", "agents"] {
         collection(&db, id, vec![string("name", 64)], crud(), false).await;
     }
+    // Reviews are read by their own permissions: the reader may not read `r2`.
+    let any = Role::any();
+    let reviews = vec![Permission::create(&any), Permission::update(&any), Permission::delete(&any)];
+    collection(&db, "reviews", vec![string("name", 64)], reviews, true).await;
     let relationships = [
         ("authors", Relationship::one_to_one("profiles").key("profile")),
         ("authors", Relationship::one_to_one("agents").key("agent").two_way(true).two_way_key("client")),
@@ -83,8 +87,12 @@ async fn library(spy: &Arc<Spy>) -> Database {
         ]);
         create(&db, "books", book).await;
     }
-    for (id, book) in [("r1", "b1"), ("r2", "b1"), ("r3", "b2")] {
-        create(&db, "reviews", doc(&[("$id", s(id)), ("name", s(id)), ("book", s(book))])).await;
+    for (id, book, reader) in
+        [("r1", "b1", Role::any()), ("r2", "b1", Role::user("nobody", "")), ("r3", "b2", Role::any())]
+    {
+        let permissions = perms(&[Permission::read(&reader), Permission::update(&any), Permission::delete(&any)]);
+        let review = doc(&[("$id", s(id)), ("name", s(id)), ("book", s(book)), ("$permissions", permissions)]);
+        create(&db, "reviews", review).await;
     }
     db
 }
@@ -187,6 +195,55 @@ fn nested_selects_populate_alike_when_read_together() {
         spy.read_concurrency.store(8, Ordering::SeqCst);
         let together = db.get_document("authors", "a1", queries, false).await.unwrap();
         assert_eq!(shape(&[together]), shape(&[alone]));
+    });
+}
+
+/// The ids of the documents under `key` of `document`.
+fn held(document: &Document, key: &str) -> Vec<String> {
+    match document.get(key) {
+        Some(Value::Array(items)) => items
+            .values()
+            .filter_map(|item| match item {
+                Value::Ext(value::Ext::Document(d)) => Some(d.id().to_owned()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+// The pooled path production runs (a pool's `read_concurrency()` of 2) against the one-by-one path PHP runs: on
+// every relationship type over two levels, the same documents in the same order, with the reviews the reader may not
+// read left out of both.
+#[test]
+fn a_pooled_population_reads_as_the_one_by_one_population() {
+    block_on(async {
+        let spy = Spy::memory();
+        let db = library(&spy).await;
+
+        let (alone, alone_finds, alone_most, _) = read(&db, &spy, 1).await;
+        let (pooled, pooled_finds, pooled_most, _) = read(&db, &spy, 2).await;
+        assert_eq!(pooled, alone);
+        assert_eq!(pooled_finds, alone_finds);
+        assert_eq!((alone_most, pooled_most), (1, 2));
+
+        spy.read_concurrency.store(2, Ordering::SeqCst);
+        let author = db.get_document("authors", "a1", Vec::new(), false).await.unwrap();
+        let books = match author.get("books") {
+            Some(Value::Array(books)) => books
+                .values()
+                .filter_map(|book| match book {
+                    Value::Ext(value::Ext::Document(book)) => Some(book.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            _ => panic!("books are a list"),
+        };
+        assert_eq!(books.iter().map(|b| b.id().to_owned()).collect::<Vec<_>>(), ["b1", "b2"]);
+        assert_eq!(held(&books[0], "reviews"), ["r1"]);
+        assert_eq!(held(&books[1], "reviews"), ["r3"]);
+        assert_eq!(held(&books[0], "tags"), ["t1", "t2"]);
+        assert_eq!(held(&author, "tags"), ["t3", "t1"]);
     });
 }
 

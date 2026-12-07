@@ -367,10 +367,11 @@ impl Relationships {
     /// select is left unpopulated; `None` when `selects` holds only
     /// selects (`populateDocuments()`'s `$hasExplicitSelects`).
     ///
-    /// PHP populates the relationships of a level one after the other.
-    /// Here a level's relationships are planned first, their reads run at
-    /// the same time ([`Relationships::fetch_level`]), and what they read
-    /// is set in PHP's order, so the documents come out as PHP's do.
+    /// PHP populates the relationships of a level one after the other, and
+    /// so does an adapter that reads one call at a time. On a pooled one a
+    /// level's relationships are planned first, their reads run at the same
+    /// time ([`Relationships::fetch_level`]), and what they read is set in
+    /// PHP's order, so the documents come out as PHP's do.
     pub(crate) fn populate_selected<'a>(
         &'a self,
         documents: Vec<Document>,
@@ -393,53 +394,42 @@ impl Relationships {
             }];
             let mut current = fetch_depth;
 
+            // An adapter that reads one call at a time (one connection, or a
+            // transaction's) populates as PHP does, each relationship's
+            // collection and reads in turn, so its statements run in PHP's order.
+            let one_at_a_time = db.adapter().read_concurrency() <= 1;
+
             while !queue.is_empty() && current < RELATION_MAX_DEPTH {
-                let (steps, failed) = self.plan_level(&db, &tree, &queue, current).await;
-                let fetched = self.fetch_level(&db, &steps).await;
                 let mut next = Vec::new();
 
-                for (step, fetched) in steps.into_iter().zip(fetched) {
-                    let level = &queue[step.level];
-                    let key = step.key.as_str();
-                    let populate = match step.action {
-                        Action::Remove => {
-                            for &node in &level.docs {
-                                tree.remove(node, key);
-                            }
+                if one_at_a_time {
+                    for (index, level) in queue.iter().enumerate() {
+                        if level.docs.is_empty() {
                             continue;
                         }
-                        Action::Populate(populate) => populate,
-                    };
-
-                    let related = self.apply(&db, &mut tree, &level.docs, key, &populate, fetched.transpose()?)?;
-
-                    let Populate { related_collection, relationship, queries, nested, .. } = *populate;
-                    let two_way = relationship.two_way;
-                    let two_way_key = relationship.two_way_key.unwrap_or_default();
-
-                    if !related.is_empty() && (nested || !level.explicit) {
-                        let mut relationship_queries = if nested { queries } else { Vec::new() };
-                        let next_selects =
-                            self.process_queries(&relationships(&related_collection)?, &mut relationship_queries)?;
-                        let selects = relationship_queries.iter().any(|q| q.method() == Method::Select);
-                        next.push(Level {
-                            docs: related.clone(),
-                            collection: related_collection,
-                            selects: next_selects,
-                            skip_key: two_way.then(|| two_way_key.clone()),
-                            explicit: level.explicit || selects,
-                        });
-                    }
-
-                    if two_way {
-                        for &node in &related {
-                            tree.remove(node, &two_way_key);
+                        for attribute in attributes(&level.collection)? {
+                            let Some(step) = self.plan_step(&db, &tree, index, level, &attribute, current).await?
+                            else {
+                                continue;
+                            };
+                            let fetched = match &step.action {
+                                Action::Populate(populate) if populate.plan.reads() => {
+                                    Some(self.fetch(&db, &step.key, populate, usize::MAX).await)
+                                }
+                                _ => None,
+                            };
+                            self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
                         }
                     }
-                }
-
-                if let Some(error) = failed {
-                    return Err(error);
+                } else {
+                    let (steps, failed) = self.plan_level(&db, &tree, &queue, current).await;
+                    let fetched = self.fetch_level(&db, &steps).await;
+                    for (step, fetched) in steps.into_iter().zip(fetched) {
+                        self.finish(&db, &mut tree, &queue, step, fetched, &mut next)?;
+                    }
+                    if let Some(error) = failed {
+                        return Err(error);
+                    }
                 }
 
                 queue = next;
@@ -448,6 +438,56 @@ impl Relationships {
 
             Ok(tree.resolve(count))
         }))
+    }
+
+    /// Sets what one step read and queues the level below it: the body of
+    /// `populateDocuments()`'s loop over a level's relationships.
+    fn finish(
+        &self,
+        db: &Database,
+        tree: &mut Tree,
+        queue: &[Level],
+        step: Step,
+        fetched: Option<Result<Fetched>>,
+        next: &mut Vec<Level>,
+    ) -> Result<()> {
+        let level = &queue[step.level];
+        let key = step.key.as_str();
+        let populate = match step.action {
+            Action::Remove => {
+                for &node in &level.docs {
+                    tree.remove(node, key);
+                }
+                return Ok(());
+            }
+            Action::Populate(populate) => populate,
+        };
+
+        let related = self.apply(db, tree, &level.docs, key, &populate, fetched.transpose()?)?;
+
+        let Populate { related_collection, relationship, queries, nested, .. } = *populate;
+        let two_way = relationship.two_way;
+        let two_way_key = relationship.two_way_key.unwrap_or_default();
+
+        if !related.is_empty() && (nested || !level.explicit) {
+            let mut relationship_queries = if nested { queries } else { Vec::new() };
+            let next_selects = self.process_queries(&relationships(&related_collection)?, &mut relationship_queries)?;
+            let selects = relationship_queries.iter().any(|q| q.method() == Method::Select);
+            next.push(Level {
+                docs: related.clone(),
+                collection: related_collection,
+                selects: next_selects,
+                skip_key: two_way.then(|| two_way_key.clone()),
+                explicit: level.explicit || selects,
+            });
+        }
+
+        if two_way {
+            for &node in &related {
+                tree.remove(node, &two_way_key);
+            }
+        }
+        Ok(())
     }
 
     /// The steps of one level, in PHP's order: each entry of the queue,
@@ -465,49 +505,64 @@ impl Relationships {
             if level.docs.is_empty() {
                 continue;
             }
-
             let attributes = match attributes(&level.collection) {
                 Ok(attributes) => attributes,
                 Err(error) => return (steps, Some(error)),
             };
             for attribute in attributes {
-                let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
-                    continue;
-                };
-                let key = attribute.key.as_str();
-                let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
-                if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
-                    continue;
-                }
-
-                if current + 1 >= RELATION_MAX_DEPTH {
-                    steps.push(Step { level: index, key: key.to_owned(), action: Action::Remove });
-                    continue;
-                }
-
-                // A relationship whose related collection was deleted
-                // keeps its stored value (`relatedCollection()`, 8.3.6).
-                let related_collection = match db.find_collection(&relationship.related_collection).await {
-                    Ok(Some(related_collection)) => related_collection,
-                    Ok(None) => continue,
+                match self.plan_step(db, tree, index, level, &attribute, current).await {
+                    Ok(Some(step)) => steps.push(step),
+                    Ok(None) => {}
                     Err(error) => return (steps, Some(error)),
-                };
-
-                let plan = plan(tree, &level.docs, &level.collection, &related_collection, key, relationship, side);
-                steps.push(Step {
-                    level: index,
-                    key: key.to_owned(),
-                    action: Action::Populate(Box::new(Populate {
-                        related_collection,
-                        relationship: relationship.clone(),
-                        queries: selected.cloned().unwrap_or_default(),
-                        nested: selected.is_some(),
-                        plan,
-                    })),
-                });
+                }
             }
         }
         (steps, None)
+    }
+
+    /// The step of `attribute` of the queue's entry `index`, `level`; `None`
+    /// for an attribute that is not a relationship, one the level skips, or
+    /// one whose related collection was deleted.
+    async fn plan_step(
+        &self,
+        db: &Database,
+        tree: &Tree,
+        index: usize,
+        level: &Level,
+        attribute: &crate::attribute::Attribute,
+        current: i64,
+    ) -> Result<Option<Step>> {
+        let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
+            return Ok(None);
+        };
+        let key = attribute.key.as_str();
+        let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
+        if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
+            return Ok(None);
+        }
+
+        if current + 1 >= RELATION_MAX_DEPTH {
+            return Ok(Some(Step { level: index, key: key.to_owned(), action: Action::Remove }));
+        }
+
+        // A relationship whose related collection was deleted
+        // keeps its stored value (`relatedCollection()`, 8.3.6).
+        let Some(related_collection) = db.find_collection(&relationship.related_collection).await? else {
+            return Ok(None);
+        };
+
+        let plan = plan(tree, &level.docs, &level.collection, &related_collection, key, relationship, side);
+        Ok(Some(Step {
+            level: index,
+            key: key.to_owned(),
+            action: Action::Populate(Box::new(Populate {
+                related_collection,
+                relationship: relationship.clone(),
+                queries: selected.cloned().unwrap_or_default(),
+                nested: selected.is_some(),
+                plan,
+            })),
+        }))
     }
 
     /// Runs the reads of a level's steps; what each read, by step, `None`
