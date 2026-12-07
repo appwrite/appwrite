@@ -98,6 +98,7 @@ Appwrite supports PostgreSQL (the default), MariaDB and MongoDB as database back
 | `_APP_DB_PASS`         | Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use `password`. |
 | `_APP_DB_MAX_CONNECTIONS` | **version >= 2.7.0** Maximum number of connections the bundled PostgreSQL server accepts. Every API worker and worker coroutine holds its own connections, so raise it on hosts with many cores and lower it on small hosts. The default value is `500`. |
 | `_APP_DB_ROOT_PASS`    | Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use `rootsecretpassword`. |
+| `_APP_USAGE_PASS`      | Password of the `appwrite` user of the bundled ClickHouse server, which stores usage and execution data. The installer generates a random one, or uses the one you choose, and writes it into `_APP_CONNECTIONS_DB_USAGE` and `_APP_CONNECTIONS_DB_EXECUTIONS`. Installs created before 3.0.0 use `appwrite`. **version >= 3.0.0** ClickHouse applies it on every start, so to rotate it, change `_APP_USAGE_PASS` and the password in both DSNs in your `.env` file, then restart Appwrite. |
 
 # SMTP {% #smtp %}
 
