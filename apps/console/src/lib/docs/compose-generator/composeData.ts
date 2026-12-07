@@ -2851,7 +2851,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'mongodb',
     block: `  mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
@@ -3356,6 +3356,24 @@ if [ ! -e "$INIT_MARKER" ]; then
   wait "$INIT_SERVER"
   echo "MongoDB data directory initialised."
 fi
+
+# Raise FCV to the running release once primary, as the next MongoDB upgrade requires.
+(
+  until mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --quiet --eval '
+    if (!db.adminCommand({hello: 1}).isWritablePrimary) {
+      quit(1);
+    }
+    const release = db.version().split(".").slice(0, 2).join(".");
+    const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
+    if (fcv.version !== release || fcv.targetVersion) {
+      if (!db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true}).ok) {
+        quit(1);
+      }
+    }
+  ' > /dev/null 2>&1; do
+    sleep 10
+  done
+) &
 
 # Use MongoDB's standard entrypoint with our command
 exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all --auth --keyFile "$KEYFILE_PATH"

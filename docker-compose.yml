@@ -2189,7 +2189,7 @@ services:
       retries: 12
       start_period: 10s
   mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
