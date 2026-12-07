@@ -333,16 +333,15 @@ class Install extends Action
             }
 
             $vars = $config->getVars();
+            $conflict = $installer->findDatabaseVolumeConflict($payloadInput['_APP_DB_ADAPTER']);
+            if ($conflict !== null) {
+                $state->updateGlobalLock($installId, Server::STATUS_ERROR);
+                $this->sendBadRequest($response, $swooleResponse, $wantsStream, $conflict);
+                return;
+            }
+
             // The config is read when the installer starts, so files found now were written by an earlier attempt of this install.
             $shouldGenerateSecrets = !$config->isUpgrade();
-            if ($shouldGenerateSecrets && !$installer->hasExistingConfig()) {
-                $conflict = $installer->findDatabaseVolumeConflict($payloadInput['_APP_DB_ADAPTER']);
-                if ($conflict !== null) {
-                    $state->updateGlobalLock($installId, Server::STATUS_ERROR);
-                    $this->sendBadRequest($response, $swooleResponse, $wantsStream, $conflict);
-                    return;
-                }
-            }
             $envVars = $installer->prepareEnvironmentVariables($payloadInput, $vars, $shouldGenerateSecrets);
 
             $state->writeProgressFile($installId, [
