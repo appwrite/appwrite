@@ -350,8 +350,10 @@ async fn a_recovery_code_resets_the_password() {
     let renamed = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
     let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], renamed).await;
     assert_eq!(answer.status, 400, "{}", answer.body);
-    let reset = json!({"tokenId": token_id, "secret": code, "password": "battery staple horse"});
-    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], reset).await;
+    // An older SDK's userId is renamed to tokenId by the request filter.
+    let reset = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
+    let legacy = [("x-appwrite-response-format", "2.7.2")];
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &legacy, reset).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let new = json!({"email": "neo@example.com", "password": "battery staple horse"});
     assert_eq!(stack.send("POST", "/v1/account/sessions/email", &[], new).await.status, 201);
