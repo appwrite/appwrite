@@ -1996,7 +1996,7 @@ return [
     ],
     [
         'category' => 'Reviews',
-        'description' => 'AI code review for GitHub pull requests, run by the appwrite/hansi service. Optional: reviews stay off until `_APP_REVIEWS_SECRET` is set, and the installer adds the service only then. The service reads jobs from the Redis queue at `_APP_REDIS_HOST` and `_APP_REDIS_PORT`, with `_APP_REDIS_USER` and `_APP_REDIS_PASS`. It runs reviews read-only, without sandboxes. The GitHub App needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must also subscribe to the "Pull request", "Issue comment" and "Pull request review comment" events. Comments that mention the app (`_APP_VCS_GITHUB_APP_NAME`) are answered, and "@app review" asks for a review.',
+        'description' => 'AI code review for pull requests on connected GitHub, GitLab, Gitea and Bitbucket repositories, run by the optional `appwrite-reviews` service. Optional: reviews stay off until `_APP_REVIEWS_SECRET` is set, and the installer adds the service only then. The service reads jobs from the Redis queue at `_APP_REDIS_HOST` and `_APP_REDIS_PORT`, with `_APP_REDIS_USER` and `_APP_REDIS_PASS`. It runs reviews read-only, without sandboxes. The GitHub App needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must also subscribe to the "Pull request", "Issue comment" and "Pull request review comment" events. Comments that mention the app (`_APP_VCS_GITHUB_APP_NAME`) are answered, and "@app review" asks for a review.',
         'variables' => [
             [
                 'name' => '_APP_REVIEWS_SECRET',
@@ -2009,7 +2009,7 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_MODEL',
-                'description' => 'The model that reviews pull requests, as an AI Gateway model ID such as `anthropic/claude-sonnet-5.5`. Required when reviews are enabled.',
+                'description' => 'The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`. Required when reviews are enabled.',
                 'introduction' => '2.7.0',
                 'default' => '',
                 'required' => false,
@@ -2018,7 +2018,7 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_VERIFY_MODEL',
-                'description' => 'The model that double-checks findings before they are posted, as an AI Gateway model ID. Empty uses `_APP_REVIEWS_MODEL`.',
+                'description' => 'The model that double-checks findings before they are posted, as `provider:model` with the same provider as `_APP_REVIEWS_MODEL`. Empty uses `_APP_REVIEWS_MODEL`.',
                 'introduction' => '2.7.0',
                 'default' => '',
                 'required' => false,
@@ -2026,9 +2026,9 @@ return [
                 'filter' => ''
             ],
             [
-                'name' => '_APP_REVIEWS_AI_GATEWAY_KEY',
-                'description' => 'API key for the Vercel AI Gateway, which serves the review models. **Keep it a secret**.',
-                'introduction' => '2.7.0',
+                'name' => '_APP_REVIEWS_AI_KEY',
+                'description' => 'API key of the models\' provider. Required when reviews are enabled. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**.',
+                'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
                 'question' => '',

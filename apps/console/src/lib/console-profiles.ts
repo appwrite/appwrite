@@ -70,14 +70,6 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
   /**
-   * Review product (AI code review of pull requests) via the `reviews`
-   * service, its marketing page and comparison pages. On for Cloud; off on
-   * self-hosted. Even when on, the product shows only where the server reports
-   * `_APP_REVIEWS_ENABLED`, since self-hosted instances run the review service
-   * only when they opt in.
-   */
-  reviews: boolean
-  /**
    * Organization settings → Single sign-on (Cloud only, owners). Owners verify
    * domains with a DNS record and connect identity providers, so people on
    * those domains sign in with single sign-on. Also single sign-on for the
@@ -170,7 +162,6 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
   alertCtas: 'Alert CTAs',
-  reviews: 'Review',
   sso: 'Single sign-on',
   alerts: 'Alerts',
   multiRegion: 'Multi-region',
@@ -229,7 +220,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: true,
       sso: true,
       alerts: true,
       multiRegion: true,
@@ -277,7 +267,6 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: false,
       gitInstallationReuse: false,
       alertCtas: false,
-      reviews: false,
       sso: false,
       alerts: true,
       multiRegion: false,

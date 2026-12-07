@@ -423,7 +423,6 @@ export function ConsoleSidebar({
             )
           if (item.id === 'reviews')
             return (
-              features.reviews &&
               reviewsEnabled &&
               !projectData?.parentId &&
               canSeeProjectNavItem(access, features, item.id)

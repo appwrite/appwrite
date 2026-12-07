@@ -1982,13 +1982,13 @@ services:
       - 1.1.1.1
       - 8.8.8.8
 
-  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with `--profile reviews`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
@@ -2011,7 +2011,7 @@ services:
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=${_APP_REVIEWS_VERIFY_MODEL:-${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=${_APP_REVIEWS_AI_GATEWAY_KEY}
+      - HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}
 
   appwrite-autogravity:
     container_name: appwrite-autogravity
