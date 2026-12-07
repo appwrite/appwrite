@@ -56,8 +56,13 @@ final class MigrationVersionsTest extends TestCase
                 '2.6.1' => 'V25',
                 '2.6.2' => 'V25',
                 '2.7.0' => 'V25',
+                '2.7.1' => 'V25',
+                '2.7.2' => 'V25',
+                '2.7.3' => 'V25',
+                '2.7.4' => 'V25',
+                '2.7.5' => 'V25',
             ],
-            \array_intersect_key(Migration::$versions, \array_flip(['2.4.0', '2.5.0', '2.6.0', '2.6.1', '2.6.2', '2.7.0']))
+            \array_intersect_key(Migration::$versions, \array_flip(['2.4.0', '2.5.0', '2.6.0', '2.6.1', '2.6.2', '2.7.0', '2.7.1', '2.7.2', '2.7.3', '2.7.4', '2.7.5']))
         );
     }
 

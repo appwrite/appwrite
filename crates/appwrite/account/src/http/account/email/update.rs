@@ -69,5 +69,5 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         Err(e) if e.is_a(utopia_database::Kind::Duplicate) => return Err(Error::new(ErrorType::GeneralBadRequest)),
         Err(e) => return Err(e.into()),
     };
-    Ok(updated(context, &user))
+    updated(context, &user).await
 }
