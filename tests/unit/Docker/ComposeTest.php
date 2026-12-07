@@ -29,7 +29,7 @@ final class ComposeTest extends TestCase
         $this->assertCount(15, $this->object->getServices());
         $this->assertSame('appwrite', $this->object->getService('appwrite')->getContainerName());
         $this->assertSame('', $this->object->getService('appwrite')->getImageVersion());
-        $this->assertSame('3.6', $this->object->getService('traefik')->getImageVersion());
+        $this->assertSame('3.8', $this->object->getService('traefik')->getImageVersion());
         $this->assertSame(['2080' => '80', '2443' => '443', '8080' => '8080'], $this->object->getService('traefik')->getPorts());
         $this->assertSame('appwrite-worker-mails', $this->object->getService('appwrite-worker-mails')->getContainerName());
         $this->assertSame('worker-mails', $this->object->getService('appwrite-worker-mails')->getEntrypoint());
