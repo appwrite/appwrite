@@ -306,15 +306,16 @@ abstract class Store
             $filters[] = \substr($permission, 5);
         }
 
+        // The order first: it refuses the array columns a cursor cannot compare.
+        $before = $cursor?->getMethod() === QueryMethod::CursorBefore;
+        $orderSql = $this->orderSql($order, $before);
+
         if ($cursor instanceof Query) {
             $cursorSql = $this->cursorSql($cursor, $order, $params);
             if ($cursorSql !== '') {
                 $filters[] = $cursorSql;
             }
         }
-
-        $before = $cursor?->getMethod() === QueryMethod::CursorBefore;
-        $orderSql = $this->orderSql($order, $before);
         $builder = $this->builder()
             ->from('__latest__')
             ->select(['document'])
@@ -642,13 +643,6 @@ abstract class Store
             $order[] = Query::orderDesc('$sequence');
         }
 
-        // A cursor compares one value per order column, which an array has no single one of.
-        foreach ($order as $query) {
-            if ($query->getMethod() !== QueryMethod::OrderRandom && \str_starts_with($this->column($query->getAttribute())[1], 'Array(')) {
-                throw new \InvalidArgumentException("Unsupported {$this->noun()} order attribute: {$query->getAttribute()}");
-            }
-        }
-
         $unique = \array_filter(
             $order,
             fn (Query $query) => \in_array($query->getAttribute(), ['$id', '$sequence'], true)
@@ -803,7 +797,10 @@ abstract class Store
                 $parts[] = 'rand()';
                 continue;
             }
-            [$column] = $this->column($query->getAttribute());
+            [$column, $type] = $this->column($query->getAttribute());
+            if (\str_starts_with($type, 'Array(')) {
+                throw new \InvalidArgumentException("Unsupported {$this->noun()} order attribute: {$query->getAttribute()}");
+            }
             $ascending = $query->getMethod() === QueryMethod::OrderAsc;
             if ($before) {
                 $ascending = !$ascending;

@@ -134,6 +134,8 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('(empty(tags))', $body);
         $this->assertStringNotContainsString('positionCaseSensitive', $body);
 
+        $this->store(new CapturingClient([$this->jsonResponse([['total' => 0]])]))->count('project', [Query::orderAsc('tags')], 10);
+
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessage('Unsupported request order attribute: tags');
         $this->store($client)->find('project', [Query::orderAsc('tags')]);
