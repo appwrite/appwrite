@@ -247,7 +247,7 @@ final class AccountConsoleClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code
         ]);
 

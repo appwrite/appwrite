@@ -35,5 +35,5 @@ pub const ROUTE: Route = route!(
 pub async fn action(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &CustomId)?;
     let secret = context.required_str("secret", &Text::new(512))?;
-    base::create_session(context, &user_id, &secret, "", Some(TOKEN_LENGTH_MAGIC_URL)).await
+    base::create_session(context, &user_id, &secret, Some(TOKEN_LENGTH_MAGIC_URL)).await
 }

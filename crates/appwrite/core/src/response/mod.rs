@@ -63,6 +63,7 @@ impl Version {
         Version(2, 3, 0),
         Version(2, 4, 0),
         Version(2, 5, 0),
+        Version(3, 0, 0),
     ];
 }
 
@@ -286,6 +287,7 @@ mod tests {
         assert_eq!(Version::from_format("1.5.0-rc1"), Some(Version(1, 4, 0)));
         assert_eq!(Version::from_format("abc"), Some(Version(0, 0, 0)));
         assert_eq!(Version::from_format("2.6.0"), Some(Version(2, 5, 0)));
+        assert_eq!(Version::from_format("3.0.0"), Some(Version(3, 0, 0)));
         // A trailing separator is dropped, as PHP 8.5 does: no `V27` for a `2.0.0-` client.
         assert_eq!(Version::from_format("2.0.0-"), Some(Version(2, 0, 0)));
         assert_eq!(Version::from_format("1.9.5."), Some(Version(1, 9, 5)));
