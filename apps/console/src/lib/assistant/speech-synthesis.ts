@@ -18,7 +18,10 @@ const CHUNK_PAUSE_MS = 560
 const LIST_ITEM_PATTERN =
   /^(?:[-*+•●◦▪▫–—]|\d+[.)])\s+(.+)$/u
 
-let activeUtterance: SpeechSynthesisUtterance | null = null
+// Only held, never read: Chrome stops firing onend once the utterance is garbage collected.
+const active: { utterance: SpeechSynthesisUtterance | null } = {
+  utterance: null,
+}
 let activeOnEnd: (() => void) | null = null
 let speakGeneration = 0
 let chunkPauseTimer: number | null = null
@@ -134,7 +137,7 @@ export function stopSpeaking() {
   speakGeneration += 1
   clearChunkPauseTimer()
   const onEnd = activeOnEnd
-  activeUtterance = null
+  active.utterance = null
   activeOnEnd = null
   window.speechSynthesis.cancel()
   // Some browsers do not reliably fire utterance end/error on cancel.
@@ -165,7 +168,7 @@ export function speakText(text: string, options: SpeakTextOptions = {}) {
     finished = true
     clearChunkPauseTimer()
     if (speakGeneration === generation) {
-      activeUtterance = null
+      active.utterance = null
       activeOnEnd = null
     }
     if (error) {
@@ -191,7 +194,7 @@ export function speakText(text: string, options: SpeakTextOptions = {}) {
       utterance.voice = voice
     }
 
-    activeUtterance = utterance
+    active.utterance = utterance
 
     utterance.onend = () => {
       if (finished || speakGeneration !== generation) return

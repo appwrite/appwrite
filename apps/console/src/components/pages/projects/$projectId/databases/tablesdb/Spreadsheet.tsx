@@ -153,7 +153,7 @@ import {
 import { useAuth } from '@/components/global/auth/RequireAuth'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsMobile } from '@/hooks/use-mobile'
-import { Query, type Models } from '@appwrite.io/console'
+import { Query } from '@appwrite.io/console'
 import { useDebouncedValue } from '@/lib/hooks/useDebouncedValue'
 import { parseNumericField } from '@/lib/numeric-field'
 import type { editor } from 'monaco-editor'
@@ -273,20 +273,7 @@ import {
 
 const DB_KIND = 'tablesdb' as const satisfies DatabaseRouteKind
 
-/** Database list item: API may return extra backup/createdAt fields */
-type DatabaseWithBackup = Models.Database & {
-  hasBackupPolicy?: boolean
-  backupPolicyCount?: number
-  backupPolicy?: { name?: string }
-  createdAt?: string
-  updatedAt?: string
-}
 
-interface IndexColumnEntry {
-  column: string
-  order: 'ASC' | 'DESC' | null
-  length: number | null
-}
 
 // Helper function for column type colors
 const getColumnTypeColor = (type: string) => {
@@ -337,17 +324,6 @@ const getColumnDisplayType = (column: Record<string, unknown>) => {
   return type
 }
 
-// Helper function for index type colors
-const getIndexTypeColor = (type: string) => {
-  const colors: Record<string, string> = {
-    key: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
-    unique:
-      'bg-amber-500/10 text-amber-600 dark:text-amber-400',
-    fulltext:
-      'bg-purple-500/10 text-purple-600 dark:text-purple-400',
-  }
-  return colors[type] || 'bg-muted text-muted-foreground'
-}
 
 // Reusable table styles for spreadsheet views
 const stickyTheadClass = 'sticky top-0 z-20 bg-background'
@@ -590,10 +566,6 @@ interface RowEditDrawerProps {
   presentation?: 'drawer' | 'inline'
 }
 
-function formatDateTimeLocalForInput(d: Date): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
 
 /** Parse a comma-separated string into an array, with optional type coercion per element. */
 function parseCommaSeparatedToArray(
@@ -1308,14 +1280,6 @@ function RowEditDrawer({
     )
   }
 
-  // Detect RTL content
-  const isRTL = (text: string | null | undefined): boolean => {
-    if (!text || typeof text !== 'string') return false
-    // Check for RTL characters (Arabic, Hebrew, etc.)
-    const rtlPattern =
-      /[\u0590-\u05FF\u0600-\u06FF\u0700-\u074F\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/
-    return rtlPattern.test(text)
-  }
 
   const handleArrayItemChange = (
     key: string,
@@ -2175,13 +2139,11 @@ function RowEditDrawer({
                                         const stringValue = isNull
                                           ? ''
                                           : String(item ?? '')
-                                        const charCount = stringValue.length
                                         const hasLimit =
                                           (colType === 'string' ||
                                             colType === 'varchar') &&
                                           size !== null &&
                                           size > 0
-                                        const isRTLContent = isRTL(stringValue)
                                         const showNullCheckbox = !isRequired
                                         const setRef = (
                                           el:
@@ -2233,10 +2195,6 @@ function RowEditDrawer({
                                         const isDateTimeType =
                                           colType === 'datetime' ||
                                           colType === 'date'
-                                        const showFooter =
-                                          !isBoolType &&
-                                          !isEnumType &&
-                                          (hasLimit || showNullCheckbox)
 
                                             return (
                                               <>
@@ -3271,7 +3229,6 @@ export function RowsSpreadsheet({
 
   const queryClient = useQueryClient()
   const { account } = useAuth()
-  const organizationId = account?.prefs?.organization as string | undefined
   const navigate = useNavigate()
   const location = useLocation()
   const routeSearch = useSearch({ strict: false }) as
@@ -4197,9 +4154,6 @@ export function RowsSpreadsheet({
     openRowInDrawer(row, { focusedField: null, initialTab: 'data' })
   }
 
-  const handleOpenPermissionsRow = (row: RowData) => {
-    openRowInDrawer(row, { focusedField: null, initialTab: 'permissions' })
-  }
 
   const handleCellClick = (row: RowData, key: string, event: MouseEvent) => {
     if (handleRowMultiSelectPointer(row.$id, event)) return
@@ -6088,7 +6042,6 @@ export function ColumnsSpreadsheet({
   table,
   onCreateReady,
   onSuggestReady,
-  canWriteTables = true,
   filterMap: filterMapProp,
 }: SpreadsheetProps) {
   const t = useT()
@@ -6167,7 +6120,6 @@ export function ColumnsSpreadsheet({
     total: columnsTotal,
     isLoading: columnsLoading,
     isFetching: columnsFetching,
-    refetch: refetchColumns,
   } = useProjectTableColumns(
     projectId,
     databaseId,
@@ -6533,16 +6485,6 @@ export function ColumnsSpreadsheet({
     }
   }
 
-  const clearAllColumnsFilters = () => {
-    navigate({
-      to: location.pathname,
-      search: (prev) => ({
-        ...(typeof prev === 'object' && prev !== null ? prev : {}),
-        query: undefined,
-      }),
-      replace: true,
-    })
-  }
 
   // Map API columns and prepend built-in system columns ($id, $createdAt, $updatedAt).
   const columns = mergeTablesDbSystemColumnsIntoList(

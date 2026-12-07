@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_marketing/community')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
 
     const issues = await fetchCommunityGitHubIssues()
     return { issues }

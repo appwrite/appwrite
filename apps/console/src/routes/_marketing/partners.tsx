@@ -19,7 +19,7 @@ export const Route = createFileRoute('/_marketing/partners')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: PartnersPage,
 })

@@ -52,7 +52,6 @@ export interface TeamMembersProps {
 
 export function TeamMembers({
   searchValue: searchValueProp,
-  onSearchChange: onSearchChangeProp,
   createDialogOpen: createDialogOpenProp,
   onCreateDialogOpenChange: onCreateDialogOpenChangeProp,
 }: TeamMembersProps = {}) {
@@ -63,7 +62,7 @@ export function TeamMembers({
 
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [internalSearch, setInternalSearch] = useState('')
+  const [internalSearch] = useState('')
   const [selectedMemberships, setSelectedMemberships] = useState<Set<string>>(
     new Set(),
   )
@@ -170,8 +169,6 @@ export function TeamMembers({
       setSelectedMemberships(new Set(memberships.map((m) => m.$id)))
     }
   }
-
-  const totalPages = Math.ceil(total / pageSize)
 
   return (
     <div className="space-y-4">

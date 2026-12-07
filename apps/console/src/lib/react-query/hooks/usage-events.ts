@@ -279,34 +279,6 @@ const usageEventsQueryOptionsBase = {
   },
 }
 
-function keepPreviousUsageChartDataForResource<T>(
-  projectId: string | null | undefined,
-  resourceType: string,
-  resourceId: string | null | undefined,
-) {
-  return (
-    previousData: T | undefined,
-    previousQuery: Query<T> | undefined,
-  ): T | undefined => {
-    if (
-      previousData === undefined ||
-      !previousQuery ||
-      !projectId ||
-      !resourceId
-    ) {
-      return undefined
-    }
-    return isUsageQueryKeyForResource(
-      previousQuery.queryKey,
-      projectId,
-      resourceType,
-      resourceId,
-    )
-      ? previousData
-      : undefined
-  }
-}
-
 function usageOverviewQueryScope(
   includeBreakdown: boolean,
 ): 'overview' | 'chart' {
@@ -2337,7 +2309,7 @@ export function useProjectRequestsBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...requestsBreakdownDrawerQueryOptions(
@@ -2412,7 +2384,8 @@ export function useProjectRequestsBreakdowns(
   allowCity = true,
   premiumGeo: PremiumGeoState = 'on',
 ): RequestsBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries, logRetentionHours, dateRangePresetId } =
+    useUsageSectionFilterQueries()
   const sections = useMemo(
     () =>
       REQUESTS_BREAKDOWN_SECTIONS.filter(
@@ -3259,7 +3232,7 @@ export function useProjectDatabaseReadsBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...databaseReadsBreakdownDrawerQueryOptions(
@@ -3278,7 +3251,7 @@ export function useProjectDatabaseWritesBreakdownDrawer(
   dimension: UsageEventBreakdownDimension | null | undefined,
   enabled = true,
 ) {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   return useQuery({
     ...databaseWritesBreakdownDrawerQueryOptions(
@@ -3304,7 +3277,7 @@ export function useProjectDatabaseReadsBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
 ): DatabaseReadsBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   const queries = useQueries({
     queries: DATABASE_OPERATIONS_BREAKDOWN_SECTIONS.map((section) => ({
@@ -3347,7 +3320,7 @@ export function useProjectDatabaseWritesBreakdowns(
   dateRange: DateRange | undefined,
   enabled = true,
 ): DatabaseWritesBreakdownQueryEntry[] {
-  const { filterQueries, logRetentionHours, dateRangePresetId, usageLogRetentionReady } = useUsageSectionFilterQueries()
+  const { filterQueries } = useUsageSectionFilterQueries()
 
   const queries = useQueries({
     queries: DATABASE_OPERATIONS_BREAKDOWN_SECTIONS.map((section) => ({
