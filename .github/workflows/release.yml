@@ -90,6 +90,7 @@ jobs:
       matrix:
         app:
           - worker-executions
+          - worker-functions
           - worker-mails
     steps:
     - name: Checkout repository
