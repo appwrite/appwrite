@@ -39,7 +39,7 @@ Missed any of the announcements? Here's everything we shipped during Appwrite In
 
 # Day 1: Introducing Appwrite Analytics
 
-{% video project="659868b10fff07726b85" id="6b0aab0d22ef06964aaa" title="Introducing Appwrite Analytics" /%}
+{% video project="659868b10fff07726b85" id="6b0aab0d22ef06964aaa" title="Introducing Appwrite Analytics" thumbnail="/images/blog/introducing-appwrite-analytics/poster.avif" /%}
 
 We kicked off Init 5.0 with Appwrite Analytics, bringing analytics directly into your Appwrite Cloud project.
 
@@ -57,7 +57,7 @@ You can even track your own AI agents and see which models and tools they call.
 
 # Day 2: Bringing adaptive video streaming to Appwrite
 
-{% video project="659868b10fff07726b85" id="6b0ab42d477095ae3bf9" title="Introducing Appwrite Videos" /%}
+{% video project="659868b10fff07726b85" id="6b0ab42d477095ae3bf9" title="Introducing Appwrite Videos" thumbnail="/images/blog/introducing-appwrite-videos/poster.avif" /%}
 
 On Day 2, we introduced Appwrite Videos, making it possible to build video experiences without setting up a separate streaming service.
 
@@ -73,7 +73,7 @@ Whether you're building an educational platform, a content-sharing application, 
 
 # Day 3: Build first, sign up later with Appwrite Zero
 
-{% video project="659868b10fff07726b85" id="6b0aac9c50f56469a118" title="Introducing Appwrite Zero" /%}
+{% video project="659868b10fff07726b85" id="6b0aac9c50f56469a118" title="Introducing Appwrite Zero" thumbnail="/images/blog/introducing-appwrite-zero/poster.avif" /%}
 
 What if you could start building on Appwrite without even creating an account?
 
@@ -93,7 +93,7 @@ Day 4 brought two announcements focused on what happens after your application g
 
 ## Appwrite Monitors
 
-{% video project="659868b10fff07726b85" id="6b0aafc05f68481a3a83" title="Introducing Appwrite Monitors" /%}
+{% video project="659868b10fff07726b85" id="6b0aafc05f68481a3a83" title="Introducing Appwrite Monitors" thumbnail="/images/blog/introducing-appwrite-monitors/poster.avif" /%}
 
 Your users shouldn't be the first to notice when something goes wrong.
 
@@ -109,7 +109,7 @@ Once the underlying condition recovers, the alert automatically resolves.
 
 ## Appwrite Beep
 
-{% video project="659868b10fff07726b85" id="6b0aadf05c41fa7c2c99" title="Introducing Appwrite Beep" /%}
+{% video project="659868b10fff07726b85" id="6b0aadf05c41fa7c2c99" title="Introducing Appwrite Beep" thumbnail="/images/blog/introducing-appwrite-beep/poster.avif" /%}
 
 We also brought Appwrite to your phone.
 
@@ -127,7 +127,7 @@ Appwrite Beep is available on the [App Store](https://apps.apple.com/app/id68312
 
 # Day 5: AI code reviews with Appwrite Reviews
 
-{% video project="659868b10fff07726b85" id="6b0ab1165d71ef4b60cf" title="Introducing Appwrite Reviews" /%}
+{% video project="659868b10fff07726b85" id="6b0ab1165d71ef4b60cf" title="Introducing Appwrite Reviews" thumbnail="/images/blog/introducing-appwrite-reviews/poster.avif" /%}
 
 We're writing code faster than ever, especially with the help of AI coding agents. Reviewing all that code, however, can still slow teams down.
 
@@ -145,7 +145,7 @@ Appwrite Reviews works with the Git providers Appwrite supports, including GitHu
 
 # One more thing: Joins and aggregations in TablesDB
 
-{% video project="659868b10fff07726b85" id="6b140302c0f813a014bb" title="What's next for TablesDB" /%}
+{% video project="659868b10fff07726b85" id="6b140302c0f813a014bb" title="What's next for TablesDB" thumbnail="/images/blog/announcing-tablesdb-joins-and-aggregations/poster.avif" /%}
 
 Five days weren't quite enough for us.
 
