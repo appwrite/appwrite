@@ -365,7 +365,7 @@ impl Database {
         }
 
         let transaction_definition = cacheable && definition && in_transaction && queries.is_empty();
-        let transaction_key = document_key.to_lowercase();
+        let transaction_key = if transaction_definition { document_key.to_lowercase() } else { String::new() };
         if transaction_definition {
             let read_in_transaction = self.context().and_then(|c| {
                 c.state().transaction_definitions.get(&transaction_key).and_then(|f| f.get(&field)).cloned()
