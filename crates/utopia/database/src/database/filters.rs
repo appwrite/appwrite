@@ -18,7 +18,8 @@ use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 /// The most [`Filter::independent`] decodes of one document that run at
 /// once, each holding a connection while it reads (and the document's own
 /// read one more, when they start with it): a user's eight sub-queries, the
-/// most an Appwrite document has, in one round.
+/// most an Appwrite document has, in one round. All but the caller's own
+/// take a branch of [`Database::fan_out`].
 const INDEPENDENT_DECODES_AT_ONCE: usize = 8;
 
 /// An attribute filter of every database: transforms an attribute's value
@@ -344,7 +345,7 @@ impl Database {
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
         let mut decoded_ahead = match ahead {
             Some(ahead) => ahead,
-            None => self.decode_independent(&attributes, &document, selections, 2).await,
+            None => self.decode_independent(&attributes, &document, selections, false).await,
         };
 
         for attribute in attributes {
@@ -433,7 +434,7 @@ impl Database {
     ) -> Option<Vec<(String, Result<Value>)>> {
         let all = collection.attributes().ok()?;
         let attributes: Vec<&Attribute> = all.iter().filter(|a| a.relationship.is_none()).collect();
-        let ahead = self.decode_independent(&attributes, identity, selections, 1).await;
+        let ahead = self.decode_independent(&attributes, identity, selections, true).await;
         (!ahead.is_empty()).then_some(ahead)
     }
 
@@ -456,14 +457,16 @@ impl Database {
     /// The decodes [`Database::decode`] makes with an [`Filter::independent`]
     /// filter, [`INDEPENDENT_DECODES_AT_ONCE`] at a time: for each attribute it decodes whose
     /// value is one node and whose only filter in effect is such a filter,
-    /// that decode, by attribute key. None when fewer than `least` would run, or
-    /// inside a transaction (one connection serves it).
+    /// that decode, by attribute key. Every decode run beside the caller's turn takes a branch
+    /// of [`Database::fan_out`]; while the document is `reading`, its read holds the caller's
+    /// turn. None when no decode or (not `reading`) a single one would run, when `reading`
+    /// finds no branch free, or inside a transaction (one connection serves it).
     async fn decode_independent(
         &self,
         attributes: &[&Attribute],
         document: &Document,
         selections: &[String],
-        least: usize,
+        reading: bool,
     ) -> Vec<(String, Result<Value>)> {
         if !self.is_filtering() || self.inner.adapter.in_transaction() {
             return Vec::new();
@@ -497,7 +500,13 @@ impl Database {
                 ahead.push((key, filter.as_str()));
             }
         }
-        if ahead.len() < least.max(1) {
+        let own = usize::from(!reading);
+        if ahead.len() <= own {
+            return Vec::new();
+        }
+        let branches = self.fan_out(ahead.len().min(INDEPENDENT_DECODES_AT_ONCE) - own);
+        let width = own + branches.as_ref().map_or(0, |branches| branches.num_permits());
+        if width == 0 {
             return Vec::new();
         }
         let decode = |at: usize| {
@@ -509,7 +518,7 @@ impl Database {
         // still running does: a slow sub-query holds back no other.
         let mut running = futures_util::stream::FuturesUnordered::new();
         let mut next = 0;
-        while next < ahead.len().min(INDEPENDENT_DECODES_AT_ONCE) {
+        while next < ahead.len().min(width) {
             running.push(decode(next));
             next += 1;
         }
