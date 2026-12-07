@@ -148,8 +148,11 @@ pub(crate) async fn collection(
     let catalog = format!("database_{}", sequence_text(&database));
     let mut collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
     // A collection Rust cached before `subQueryAttributes` set `elements`, `min` and `max` is
-    // read again, so PHP is not served it from the cache.
-    if lacks_format_options(&collection) && db.purge_cached_document(&catalog, collection_id).await.is_ok() {
+    // read again, so PHP is not served it from the cache. A shadow cannot purge, so leaves it.
+    if lacks_format_options(&collection)
+        && !context.state.is_shadow()
+        && db.purge_cached_document(&catalog, collection_id).await.is_ok()
+    {
         collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
     }
     if collection.is_empty() || (!enabled(&collection) && !trusted(context)) {

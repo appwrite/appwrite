@@ -13,7 +13,7 @@ use appwrite_core::validators::uid;
 use appwrite_core::{Error, ErrorType, Result};
 
 use crate::http::account::sessions::oauth2::{app_id, app_secret, decrypt_secret, secret_text};
-use crate::oauth2::{self, config};
+use crate::oauth2::{self, Provider, config};
 use crate::unported::Unported;
 use crate::{ACCOUNT, audit, base};
 
@@ -66,38 +66,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         let Some(mut adapter) = oauth2::adapter(&provider, &app_id, &secret, "", Map::new(), &[]) else {
             return Err(appwrite_core::unported::refuse(context, Unported::OAuth2Provider));
         };
-        adapter.refresh_tokens(&refresh_token).await.map_err(Error::from)?;
-        let access = adapter.access_token("").await.map_err(Error::from)?;
-        let refresh = adapter.refresh_token("").await.map_err(Error::from)?;
-        let expiry = adapter.access_token_expiry("").await.map_err(Error::from)?;
-        stored.put("providerAccessToken", Value::from(access.as_str()));
-        stored.put("providerRefreshToken", Value::from(refresh.as_str()));
-        stored.put("providerAccessTokenExpiry", Timestamp::now().add_seconds(expiry).into());
-
-        // The photo refresh is best-effort: it never blocks the token refresh.
-        let db = context.db()?;
-        let provider_uid = session.provider_uid.clone().unwrap_or_default();
-        let photo: Result<()> = async {
-            let identity = db
-                .find_one(
-                    "identities",
-                    vec![
-                        Query::equal("provider", [provider.as_str()]),
-                        Query::equal("providerUid", [provider_uid.as_str()]),
-                    ],
-                )
-                .await?;
-            if !identity.is_empty() {
-                let photo = adapter.user_photo(&access).await.map_err(Error::from)?;
-                let mut updates = Document::default();
-                updates.put("photo", Value::from(photo.as_str()));
-                db.update_document("identities", identity.id(), updates).await?;
-            }
-            Ok(())
-        }
-        .await;
-        if let Err(error) = photo {
-            tracing::info!(error = %error.message, "OAuth2 identity photo refresh failed");
+        // A dry run does not reach the provider: a refresh can rotate the refresh token it would
+        // not store.
+        match appwrite_core::shadow::dry_run() {
+            Some(run) => run.skipped("oauth2-refresh"),
+            None => refresh(context, adapter.as_mut(), session, &refresh_token, &mut stored).await?,
         }
     }
 
@@ -126,4 +99,50 @@ pub async fn action(context: &mut Context) -> Result<Response> {
         device::refresh_cookie(context, &mut response, &device);
     }
     Ok(response)
+}
+
+/// The provider's tokens refreshed with `refresh_token` into `stored`, and the identity's photo
+/// with them.
+async fn refresh(
+    context: &mut Context,
+    adapter: &mut dyn Provider,
+    session: &Session,
+    refresh_token: &str,
+    stored: &mut Document,
+) -> Result<()> {
+    adapter.refresh_tokens(refresh_token).await.map_err(Error::from)?;
+    let access = adapter.access_token("").await.map_err(Error::from)?;
+    let refresh = adapter.refresh_token("").await.map_err(Error::from)?;
+    let expiry = adapter.access_token_expiry("").await.map_err(Error::from)?;
+    stored.put("providerAccessToken", Value::from(access.as_str()));
+    stored.put("providerRefreshToken", Value::from(refresh.as_str()));
+    stored.put("providerAccessTokenExpiry", Timestamp::now().add_seconds(expiry).into());
+
+    // The photo refresh is best-effort: it never blocks the token refresh.
+    let db = context.db()?;
+    let provider = session.provider.as_deref().unwrap_or_default();
+    let provider_uid = session.provider_uid.as_deref().unwrap_or_default();
+    let photo: Result<()> = async {
+        let identity = db
+            .find_one(
+                "identities",
+                vec![
+                    Query::equal("provider", [provider]),
+                    Query::equal("providerUid", [provider_uid]),
+                ],
+            )
+            .await?;
+        if !identity.is_empty() {
+            let photo = adapter.user_photo(&access).await.map_err(Error::from)?;
+            let mut updates = Document::default();
+            updates.put("photo", Value::from(photo.as_str()));
+            db.update_document("identities", identity.id(), updates).await?;
+        }
+        Ok(())
+    }
+    .await;
+    if let Err(error) = photo {
+        tracing::info!(error = %error.message, "OAuth2 identity photo refresh failed");
+    }
+    Ok(())
 }
