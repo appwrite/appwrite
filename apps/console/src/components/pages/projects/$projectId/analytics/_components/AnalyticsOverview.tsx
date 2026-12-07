@@ -648,8 +648,9 @@ export function AnalyticsOverview({
           version: release.value,
         })),
         interval,
+        range.startAt,
       ),
-    [chartPoints, releases, interval],
+    [chartPoints, releases, interval, range.startAt],
   )
   const { project } = useProject(projectId)
   const authorIds = useMemo(

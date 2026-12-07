@@ -170,6 +170,7 @@ describe('release markers outside UTC', () => {
         grid,
         [release('2026-12-07T02:00:00.000+00:00')],
         '1d',
+        days.startAt,
       )
       const expected = seriesIndex(days, '2026-12-07T00:00:00.000+00:00', '1d')
       expect(expected).toBe(1)
@@ -187,6 +188,7 @@ describe('release markers outside UTC', () => {
         grid,
         [release('2026-12-06T23:30:00.000+00:00')],
         '1d',
+        days.startAt,
       )
       expect([...groups.keys()]).toEqual([0])
     })
@@ -202,6 +204,7 @@ describe('release markers outside UTC', () => {
         grid,
         [release('2026-12-07T02:40:00.000+00:00')],
         '1h',
+        hours.startAt,
       )
       const expected = seriesIndex(hours, '2026-12-07T02:00:00.000+00:00', '1h')
       expect(expected).toBeGreaterThan(-1)
@@ -211,6 +214,28 @@ describe('release markers outside UTC', () => {
 
   test('drops a release without a first-seen date', () => {
     const grid = buildAnalyticsChartPoints([], range, '1d')
-    expect(groupByApiBucket(grid, [release('')], '1d').size).toBe(0)
+    expect(
+      groupByApiBucket(grid, [release('')], '1d', range.startAt).size,
+    ).toBe(0)
+  })
+
+  test('drops a release first seen before a range that starts mid-bucket', () => {
+    process.env.TZ = 'UTC'
+    const hours = {
+      startAt: '2026-12-07T12:30:00.000Z',
+      endAt: '2026-12-07T15:59:59.000Z',
+    }
+    const grid = buildAnalyticsChartPoints([], hours, '1h')
+    const groups = groupByApiBucket(
+      grid,
+      [
+        { date: '2026-12-07T12:05:00.000Z', version: '1.1.0' },
+        { date: '2026-12-07T12:40:00.000Z', version: '1.2.0' },
+      ],
+      '1h',
+      hours.startAt,
+    )
+    expect(groups.get(0)?.map((item) => item.version)).toEqual(['1.2.0'])
+    expect(groups.size).toBe(1)
   })
 })

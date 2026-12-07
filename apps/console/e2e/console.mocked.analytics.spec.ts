@@ -1116,12 +1116,14 @@ test.describe('analytics property (mocked API)', () => {
       { timeout: 30_000 },
     )
     await expect(
-      releases.getByText('Order unknown: no first-seen date for this version'),
+      releases.getByText(
+        'Order unknown: some versions have no first-seen date',
+      ),
     ).toBeVisible()
     await expect(page.locator('svg text[data-release-day]')).toHaveCount(0)
   })
 
-  test('says when the release before had no traffic in the range', async ({
+  test('says when the release before has no matching data in the range', async ({
     page,
   }) => {
     await mockAppwriteApi(page, {
@@ -1141,10 +1143,137 @@ test.describe('analytics property (mocked API)', () => {
       timeout: 30_000,
     })
     await expect(
-      releases.getByText('1.2.0 vs 1.1.0 · No traffic in this range'),
+      releases.getByText('1.2.0 vs 1.1.0 · No matching data in this range'),
     ).toBeVisible()
     // Only the share cell: no change badges without a release to compare.
     await expect(releases.getByText(/^[+-]?[\d.]+%$/)).toHaveCount(1)
+  })
+
+  test('compares versions first seen in the same second with the one before', async ({
+    page,
+  }) => {
+    const before = version('1.0.0', 5, LONG_AGO)
+    const tiedA = version('1.1.0', 30, RECENT_RELEASE)
+    const tiedB = version('1.2.0', 20, RECENT_RELEASE)
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: { window: [tiedA, tiedB, before] },
+    })
+    await openProperty(page)
+
+    const releases = card(page, 'Releases')
+    await releases.locator('tbody tr', { hasText: '1.1.0' }).click({
+      timeout: 30_000,
+    })
+    await expect(releases.getByText('1.1.0 vs 1.0.0')).toBeVisible()
+    await releases.locator('tbody tr', { hasText: '1.2.0' }).click()
+    await expect(releases.getByText('1.2.0 vs 1.0.0')).toBeVisible()
+  })
+
+  test('names no previous release when the versions before tie', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: {
+        window: [
+          version('1.0.0', 30, LONG_AGO),
+          version('1.1.0', 20, LONG_AGO),
+          version('1.2.0', 5, RECENT_RELEASE),
+        ],
+      },
+    })
+    await openProperty(page)
+
+    const releases = card(page, 'Releases')
+    await releases.locator('tbody tr', { hasText: '1.2.0' }).click({
+      timeout: 30_000,
+    })
+    await expect(
+      releases.getByText(
+        'Unclear which version came before: several were first seen in the same second',
+      ),
+    ).toBeVisible()
+    await expect(releases.getByText(/\bvs\b/)).toHaveCount(0)
+  })
+
+  test('names no previous release when an undated version could fall between', async ({
+    page,
+  }) => {
+    await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: {
+        window: [
+          version('1.0.0', 30, LONG_AGO),
+          version('1.1.0', 20, null),
+          version('1.2.0', 5, RECENT_RELEASE),
+        ],
+      },
+    })
+    await openProperty(page)
+
+    const releases = card(page, 'Releases')
+    await releases.locator('tbody tr', { hasText: '1.2.0' }).click({
+      timeout: 30_000,
+    })
+    await expect(
+      releases.getByText(
+        'Order unknown: some versions have no first-seen date',
+      ),
+    ).toBeVisible()
+  })
+
+  test('reads release history on humans only and the table with every filter', async ({
+    page,
+  }) => {
+    const mock = await mockAppwriteApi(page, {
+      type: AnalyticsPropertyType.Mobile,
+      appVersions: {
+        // A narrower window can see a version later than it first appeared.
+        window: [version('1.1.0', 50, NOW), version('1.2.0', 8, NOW)],
+        history: APP_VERSIONS,
+      },
+    })
+    await openProperty(page)
+
+    await card(page, 'Technology')
+      .getByText('iOS', { exact: true })
+      .click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'App version' }).click()
+    await page.getByRole('menuitemradio', { name: '1.2.0' }).click()
+
+    const attributes = (url: URL) =>
+      listParam(url, 'queries').map((query) => JSON.parse(query).attribute)
+    const releaseReads = () =>
+      mock.metrics.filter(
+        (url) => url.searchParams.get('propKey') === 'appVersion',
+      )
+    const isHistory = (url: URL) =>
+      url.searchParams.get('startAt') === PROPERTY_CREATED_AT
+    await expect
+      .poll(() =>
+        releaseReads().some(
+          (url) => !isHistory(url) && filtersOn(url, 'hostname', 'ios'),
+        ),
+      )
+      .toBe(true)
+    const history = releaseReads().filter(isHistory)
+    expect(history.length).toBeGreaterThan(0)
+    for (const url of history) {
+      expect(filtersOn(url, 'trafficType', 'human')).toBe(true)
+      expect(attributes(url)).not.toContain('hostname')
+      expect(attributes(url)).not.toContain('props.appVersion')
+    }
+
+    // First seen comes from the history, not the window.
+    const firstSeen = new Date(RECENT_RELEASE).toLocaleDateString('en-US', {
+      month: 'short',
+      day: 'numeric',
+      year: 'numeric',
+    })
+    await expect(
+      card(page, 'Releases').locator('tbody tr', { hasText: '1.2.0' }),
+    ).toContainText(firstSeen)
   })
 
   test('follows the version menu over a picked row, and clears it', async ({

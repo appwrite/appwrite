@@ -5010,11 +5010,11 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '保持されているデータで初めて確認された順に並べたアプリのバージョン',
   'Compare with the version first seen before it':
     'その前に初めて確認されたバージョンと比較',
-  'Order unknown: no first-seen date for this version':
-    '順序不明: このバージョンには初回確認日がありません',
   'No version was first seen before it in the retained data':
     '保持されているデータには、これより前に初めて確認されたバージョンはありません',
-  'Another version was first seen in the same second':
-    '別のバージョンが同じ秒に初めて確認されました',
-  'No traffic in this range': 'この期間のトラフィックはありません',
+  'Order unknown: some versions have no first-seen date':
+    '順序不明: 初回確認日のないバージョンがあります',
+  'Unclear which version came before: several were first seen in the same second':
+    '直前のバージョンを特定できません: 複数のバージョンが同じ秒に初めて確認されました',
+  'No matching data in this range': 'この期間に該当するデータはありません',
 }

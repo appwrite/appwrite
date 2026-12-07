@@ -4906,11 +4906,11 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'גרסאות האפליקציה לפי סדר הופעתן הראשונה בנתונים שנשמרו',
   'Compare with the version first seen before it':
     'השוואה לגרסה שנראתה לראשונה לפניה',
-  'Order unknown: no first-seen date for this version':
-    'הסדר לא ידוע: אין לגרסה הזו תאריך הופעה ראשונה',
   'No version was first seen before it in the retained data':
     'בנתונים שנשמרו אין גרסה שנראתה לראשונה לפניה',
-  'Another version was first seen in the same second':
-    'גרסה אחרת נראתה לראשונה באותה שנייה',
-  'No traffic in this range': 'אין תעבורה בטווח הזה',
+  'Order unknown: some versions have no first-seen date':
+    'הסדר לא ידוע: לחלק מהגרסאות אין תאריך הופעה ראשונה',
+  'Unclear which version came before: several were first seen in the same second':
+    'לא ברור איזו גרסה קדמה לה: כמה גרסאות נראו לראשונה באותה שנייה',
+  'No matching data in this range': 'אין נתונים תואמים בטווח הזה',
 }

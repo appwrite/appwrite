@@ -53,13 +53,15 @@ function formatFirstSeen(firstSeen: string | null | undefined): string {
     : '–'
 }
 
-type PreviousState = 'unknown' | 'none' | 'tied' | 'absent' | 'found'
+type PreviousState = 'unknown' | 'none' | 'ambiguous' | 'absent' | 'found'
 
 const PREVIOUS_MESSAGES: Partial<Record<PreviousState, string>> = {
-  unknown: 'Order unknown: no first-seen date for this version',
+  unknown: 'Order unknown: some versions have no first-seen date',
   none: 'No version was first seen before it in the retained data',
-  tied: 'Another version was first seen in the same second',
-  absent: 'No traffic in this range',
+  ambiguous:
+    'Unclear which version came before: several were first seen in the same second',
+  // The breakdown is capped and ranked by visitors, so a missing row is not proof of no traffic.
+  absent: 'No matching data in this range',
 }
 
 type ReleasesPanelProps = {
@@ -114,23 +116,31 @@ export function ReleasesPanel({
     [picked, filteredVersion, rows[0]?.value].find(
       (version): version is string => !!version && byVersion.has(version),
     ) ?? null
-  const selectedIndex = selected ? order.indexOf(selected) : -1
-  const candidate = selectedIndex > 0 ? order[selectedIndex - 1] : null
-  const sameSecond = (
-    a: string | null | undefined,
-    b: string | null | undefined,
-  ) => !!a && !!b && firstSeen.get(a) === firstSeen.get(b)
+  // The previous release is the group first seen latest, strictly before the
+  // selected one; only a group of several is ambiguous. Any undated version
+  // could fall anywhere, so one makes the whole order unknown.
+  const selectedSeen = selected ? firstSeen.get(selected) : undefined
+  const earlier = selectedSeen
+    ? history.filter(
+        (release) => release.firstSeen && release.firstSeen < selectedSeen,
+      )
+    : []
+  const latestEarlier = earlier.reduce(
+    (latest, release) =>
+      (release.firstSeen ?? '') > latest ? (release.firstSeen ?? '') : latest,
+    '',
+  )
+  const group = earlier.filter((release) => release.firstSeen === latestEarlier)
+  const candidate = group.length === 1 ? group[0].value : null
   // History is bounded by retention and the 500 busiest versions, so "before
   // it" means first seen before it in the data we hold, not shipped before it.
   const previousState: PreviousState =
-    selectedIndex === -1
+    !selectedSeen || history.some((release) => !release.firstSeen)
       ? 'unknown'
-      : sameSecond(selected, candidate ?? order[1]) ||
-          (selectedIndex >= 2 &&
-            sameSecond(candidate, order[selectedIndex - 2]))
-        ? 'tied'
+      : group.length === 0
+        ? 'none'
         : candidate === null
-          ? 'none'
+          ? 'ambiguous'
           : byVersion.has(candidate)
             ? 'found'
             : 'absent'
