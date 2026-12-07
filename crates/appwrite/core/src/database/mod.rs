@@ -191,6 +191,8 @@ impl Databases {
         let hostname = self.hostnames.get(name).map_or(name, String::as_str);
         let database = self.database_on(connections.adapter(hostname), authorization, project, buffer)?;
         database.set_database(SCHEMA);
+        // One request holds at most half the pool, its own connection included.
+        database.set_fan_out((connections.pool.size() / 2).saturating_sub(1));
         Ok(database)
     }
 

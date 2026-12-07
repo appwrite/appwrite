@@ -2324,6 +2324,13 @@ export const heProjectMiscDictionary: Record<string, string> = {
   'Input and output tokens': 'טוקני קלט ופלט',
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     'ספירת משתמשים פעילים חודשיים מתגלגלת לאורך זמן. כל נקודה היא תמונת מצב של MAU באותו רגע, לא משתמשים חדשים באותו מרווח. MAU מעבר למגבלת התוכנית עשוי לגרור חיובים נוספים.',
+  'Active users period': 'תקופת משתמשים פעילים',
+  'Daily active users': 'משתמשים פעילים יומיים',
+  'Weekly active users': 'משתמשים פעילים שבועיים',
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
+    'ספירת משתמשים פעילים שבועיים מתגלגלת לאורך זמן. כל נקודה היא מספר המשתמשים שהיו פעילים מתחילת היום שלפני 7 ימים, לא משתמשים חדשים באותו מרווח.',
+  'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.':
+    'ספירת משתמשים פעילים יומיים לאורך זמן. כל נקודה היא מספר המשתמשים שהיו פעילים מתחילת היום הקודם, לא משתמשים חדשים באותו מרווח.',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     'ניסיונות אימות OTP בטלפון במהלך התקופה שנבחרה. כל OTP שנשלח ב-SMS או בשיחה קולית נספר במגבלת התוכנית.',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
@@ -2611,8 +2618,8 @@ export const heProjectMiscDictionary: Record<string, string> = {
     'פעולות מסד נתונים כולל קריאות, כתיבות וספירת משאבים.',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'חיבורי WebSocket, הודעות שנשלחו ורוחב פס לסנכרון נתונים בזמן אמת.', // pragma: allowlist secret
-  'Authentication metrics including monthly active users, phone OTP usage, and sign-up activity.':
-    'מדדי אימות כולל משתמשים פעילים חודשיים, שימוש ב-OTP בטלפון ופעילות הרשמה.',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
+    'מדדי אימות כולל משתמשים פעילים יומיים, שבועיים וחודשיים, שימוש ב-OTP בטלפון ופעילות הרשמה.',
   'Combined function and site executions plus compute time across your project.':
     'הרצות משולבות של פונקציות ואתרים וכן זמן חישוב בכל הפרויקט.',
   'Function executions and compute time during the selected period.':

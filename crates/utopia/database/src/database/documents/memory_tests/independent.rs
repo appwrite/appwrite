@@ -79,7 +79,21 @@ async fn read(filter: &str, stored: &AtomicBool) -> Result<Document> {
 
 /// [`read`], with more attributes filtered by `filter`.
 async fn read_with(filter: &str, stored: &AtomicBool, more: &[&str]) -> Result<Document> {
+    read_bounded(filter, stored, more, crate::database::FAN_OUT, 0).await
+}
+
+/// [`read_with`] on a database whose fan-outs run `branches` beside their callers, `held` of
+/// them taken by another fan-out while it reads.
+async fn read_bounded(
+    filter: &str,
+    stored: &AtomicBool,
+    more: &[&str],
+    branches: usize,
+    held: usize,
+) -> Result<Document> {
     let db = memory("independent").await;
+    db.set_fan_out(branches);
+    let _held = db.fan_out(held);
     db.authorization().add_role("any");
     let mut attributes = vec![
         filtered("keys", &[filter]),
@@ -153,6 +167,31 @@ fn more_independent_decodes_than_run_at_once_read_as_one_by_one() {
         assert_eq!(alone.load(Ordering::SeqCst), 1);
         assert_eq!(unstamped(concurrent.clone()), unstamped(sequential));
         assert_eq!(concurrent.get("tokens"), Some(&s("tokens:m1:1:movies")));
+    });
+}
+
+#[test]
+fn independent_decodes_beside_the_caller_take_the_free_branches_only() {
+    let _filters = crate::database::fixtures::global_filters();
+    let bounded = register("readsBounded", true, Arc::default());
+    let alone = register("readsBoundedAlone", false, Arc::default());
+    let _restore = Finally::new(|| {
+        remove_global_filter("readsBounded");
+        remove_global_filter("readsBoundedAlone");
+    });
+    let more = ["webhooks", "platforms", "blocks", "sessions", "tokens", "challenges", "targets"];
+    block_on(async {
+        let sequential = read_with("readsBoundedAlone", &AtomicBool::new(false), &more).await.unwrap();
+        for (branches, held, most) in [(2, 0, 3), (7, 5, 3), (7, 7, 1), (0, 0, 1)] {
+            bounded.store(0, Ordering::SeqCst);
+            let read = read_bounded("readsBounded", &AtomicBool::new(false), &more, branches, held).await.unwrap();
+            assert_eq!(bounded.load(Ordering::SeqCst), most, "{branches} branches, {held} held");
+            assert_eq!(
+                unstamped(read).replace("readsBounded", ""),
+                unstamped(sequential.clone()).replace("readsBoundedAlone", "")
+            );
+        }
+        assert_eq!(alone.load(Ordering::SeqCst), 1);
     });
 }
 

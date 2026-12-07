@@ -860,7 +860,7 @@ function router(Http $utopia, Database $dbForPlatform, callable $getProjectDB, S
                 ->setAttribute('duration', \microtime(true) - $durationStart)
                 ->setAttribute('responseStatusCode', 500)
                 ->setAttribute('status', 'failed')
-                ->setAttribute('errors', $th->getMessage() . '\nError Code: ' . $th->getCode());
+                ->setAttribute('errors', $th->getMessage() . "\nError Code: " . $th->getCode());
 
             Console::error($th->getMessage());
 

@@ -95,9 +95,9 @@ Appwrite supports PostgreSQL (the default), MariaDB and MongoDB as database back
 | `_APP_DB_PORT`         | Database server TCP port. Default value is: `5432` (`3306` for MariaDB, `27017` for MongoDB).    |
 | `_APP_DB_SCHEMA`       | Database name. Default value is: `appwrite`.                                                     |
 | `_APP_DB_USER`         | Database server user name. Default value is: `user`.                                             |
-| `_APP_DB_PASS`         | Database server user password. Default value is: `password`.                                     |
+| `_APP_DB_PASS`         | Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use `password`. |
 | `_APP_DB_MAX_CONNECTIONS` | **version >= 2.7.0** Maximum number of connections the bundled PostgreSQL server accepts. Every API worker and worker coroutine holds its own connections, so raise it on hosts with many cores and lower it on small hosts. The default value is `500`. |
-| `_APP_DB_ROOT_PASS`    | Database server root password. Default value is: `rootsecretpassword`.                           |
+| `_APP_DB_ROOT_PASS`    | Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use `rootsecretpassword`. |
 
 # SMTP {% #smtp %}
 

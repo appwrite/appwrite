@@ -84,20 +84,25 @@ function randomJobsSecret(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
-// URL-safe base64, so it needs no escaping in .env or the ClickHouse DSNs.
-function randomClickHousePassword(): string {
+// URL-safe base64, so it needs no escaping in .env, DSNs or healthchecks.
+// A leading "-" reads as a flag where a healthcheck passes it as its own argument.
+function randomPassword(): string {
   const bytes = new Uint8Array(24)
-  globalThis.crypto.getRandomValues(bytes)
-  return btoa(String.fromCharCode(...bytes))
-    .replaceAll('+', '-')
-    .replaceAll('/', '_')
+  let password: string
+  do {
+    globalThis.crypto.getRandomValues(bytes)
+    password = btoa(String.fromCharCode(...bytes))
+      .replaceAll('+', '-')
+      .replaceAll('/', '_')
+  } while (password.startsWith('-'))
+  return password
 }
 
 export function generateEnv({
   database,
   autogravity,
 }: Omit<ComposeOptions, 'topology'> & { topology?: ComposeTopology }): string {
-  const clickhousePassword = randomClickHousePassword()
+  const clickhousePassword = randomPassword()
   const clickhouseDsn = `http://appwrite:${clickhousePassword}@clickhouse:8123/appwrite`
   return (
     ENV_TEMPLATE.replace(/^_APP_DB_ADAPTER=.*$/m, `_APP_DB_ADAPTER=${database}`)
@@ -123,7 +128,12 @@ export function generateEnv({
         '_APP_NOTIFICATIONS_PUSH_FCM=',
       )
       .replace(/^_APP_JOBS_SECRET=.*$/m, `_APP_JOBS_SECRET=${randomJobsSecret()}`)
-      // One password per install instead of the template's shared one.
+      // One set of passwords per install instead of the template's shared ones.
+      .replace(/^_APP_DB_PASS=.*$/m, `_APP_DB_PASS=${randomPassword()}`)
+      .replace(
+        /^_APP_DB_ROOT_PASS=.*$/m,
+        `_APP_DB_ROOT_PASS=${randomPassword()}`,
+      )
       .replace(/^_APP_USAGE_PASS=.*$/m, `_APP_USAGE_PASS=${clickhousePassword}`)
       .replace(
         /^_APP_CONNECTIONS_DB_USAGE=.*$/m,

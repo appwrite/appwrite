@@ -257,7 +257,9 @@ impl Database {
     }
 
     /// The registered lifecycle hooks that handle `event` now (`listens()`):
-    /// none while events are silenced; a silenced named hook, a selective
+    /// none while events are silenced (a hook that runs in the write's transaction is still
+    /// handed the writes made under `silent()`, such as nested relationship writes, as PHP's
+    /// Cloud database records them); a silenced named hook, a selective
     /// hook that does not handle the event and a hook that runs in the
     /// write's transaction ([`Lifecycle::transactional`]) are left out. The
     /// list is a snapshot an operation reuses for every event of its
@@ -297,7 +299,7 @@ impl Database {
             }
             settings.lifecycle_hooks.iter().map(|r| r.hook.clone()).collect()
         };
-        if self.are_events_silenced() {
+        if !transactional && self.are_events_silenced() {
             return Vec::new();
         }
         let silenced = self.silenced_listeners();

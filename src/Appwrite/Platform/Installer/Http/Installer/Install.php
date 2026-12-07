@@ -9,7 +9,7 @@ use Appwrite\Platform\Installer\Runtime\Config;
 use Appwrite\Platform\Installer\Runtime\State;
 use Appwrite\Platform\Installer\Server;
 use Appwrite\Platform\Installer\Validator\AppDomain;
-use Appwrite\Platform\Installer\Validator\ClickHousePassword;
+use Appwrite\Platform\Installer\Validator\ServicePassword;
 use Swoole\Http\Response as SwooleResponse;
 use Utopia\Emails\Validator\Email;
 use Utopia\Http\Adapter\Swoole\Request;
@@ -41,7 +41,8 @@ class Install extends Action
             ->param('forceHttps', false, new \Utopia\Validator\Boolean(true), 'Generate HTTPS API URLs and enforce HTTPS', true)
             ->param('emailCertificates', '', new Email(allowEmpty: true), 'Email for SSL certificates', true)
             ->param('opensslKey', '', new Text(64, 0), 'Secret API key', true)
-            ->param('clickhousePassword', '', new ClickHousePassword(), 'Password of the bundled ClickHouse user; empty generates one', true)
+            ->param('databasePassword', '', new ServicePassword(), 'Password of the bundled database user; empty generates one', true)
+            ->param('clickhousePassword', '', new ServicePassword(), 'Password of the bundled ClickHouse user; empty generates one', true)
             ->param('accountName', '', new Text(128, 0), 'Account name', true)
             ->param('accountEmail', '', new Email(allowEmpty: true), 'Account email address', true)
             ->param('accountPassword', '', new Password(allowEmpty: true), 'Account password', true)
@@ -73,6 +74,7 @@ class Install extends Action
         bool $forceHttps,
         string $emailCertificates,
         string $opensslKey,
+        string $databasePassword,
         string $clickhousePassword,
         string $accountName,
         string $accountEmail,
@@ -123,8 +125,9 @@ class Install extends Action
             $opensslKey = '';
         }
 
-        // Upgrades keep the installed password: ClickHouse applies it only when its volume is created.
+        // Upgrades keep the installed passwords: the databases apply them only when their volumes are created, and the DSNs carry ClickHouse's.
         if ($config->isUpgrade()) {
+            $databasePassword = '';
             $clickhousePassword = '';
         }
 
@@ -246,6 +249,7 @@ class Install extends Action
             $payloadInput = [
                 '_APP_ENV' => 'production',
                 '_APP_OPENSSL_KEY_V1' => $opensslKey,
+                '_APP_DB_PASS' => $databasePassword,
                 '_APP_USAGE_PASS' => $clickhousePassword,
                 '_APP_DOMAIN' => $appDomain ?: 'localhost',
                 '_APP_DOMAIN_TARGET' => $appDomain ?: 'localhost',
@@ -295,6 +299,7 @@ class Install extends Action
 
                 $sensitiveFields = [
                     'opensslKey' => ['hash' => 'opensslKeyHash', 'value' => $opensslKey],
+                    'databasePassword' => ['hash' => 'databasePasswordHash', 'value' => $databasePassword],
                     'clickhousePassword' => ['hash' => 'clickhousePasswordHash', 'value' => $clickhousePassword],
                 ];
                 foreach ($sensitiveFields as $field => $info) {
@@ -328,7 +333,15 @@ class Install extends Action
             }
 
             $vars = $config->getVars();
-            $shouldGenerateSecrets = !$installer->hasExistingConfig() && !$config->isUpgrade();
+            $conflict = $installer->findDatabaseVolumeConflict($payloadInput['_APP_DB_ADAPTER']);
+            if ($conflict !== null) {
+                $state->updateGlobalLock($installId, Server::STATUS_ERROR);
+                $this->sendBadRequest($response, $swooleResponse, $wantsStream, $conflict);
+                return;
+            }
+
+            // The config is read when the installer starts, so files found now were written by an earlier attempt of this install.
+            $shouldGenerateSecrets = !$config->isUpgrade();
             $envVars = $installer->prepareEnvironmentVariables($payloadInput, $vars, $shouldGenerateSecrets);
 
             $state->writeProgressFile($installId, [
@@ -340,6 +353,7 @@ class Install extends Action
                     'emailCertificates' => $emailCertificates,
                     'forceHttps' => $forceHttps,
                     'opensslKeyHash' => $state->hashSensitiveValue($opensslKey),
+                    'databasePasswordHash' => $state->hashSensitiveValue($databasePassword),
                     'clickhousePasswordHash' => $state->hashSensitiveValue($clickhousePassword),
                 ],
                 'step' => 'start',
