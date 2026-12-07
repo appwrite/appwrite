@@ -363,16 +363,17 @@ impl Databases {
     pub fn dedicated(
         &self,
         adapter: Arc<dyn Adapter>,
-        engine: Engine,
+        engine: impl Into<Option<Engine>>,
         schema: &str,
         cache_name: &str,
         project: &Project,
         authorization: Arc<Authorization>,
     ) -> Result<Database> {
+        let engine = engine.into();
         let run = self.guard.as_ref().and_then(|_| crate::shadow::dry_run());
         if let Some(run) = &run
             && run.mode() == crate::shadow::Mode::Replay
-            && !matches!(engine, Engine::MariaDb | Engine::MySql | Engine::Sqlite)
+            && !matches!(engine, Some(Engine::MariaDb | Engine::MySql | Engine::Sqlite))
         {
             run.skipped("engine");
             return Err(Error::with_code(
