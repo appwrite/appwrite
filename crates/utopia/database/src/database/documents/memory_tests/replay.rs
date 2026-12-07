@@ -125,6 +125,27 @@ fn a_write_that_loses_its_connection_is_not_replayed() {
     });
 }
 
+/// A read inside a transaction is not replayed: its statements belong to the connection that
+/// held the transaction. The calls are the same whether the database replays reads or not (the
+/// transaction is rolled back and run again on its own, as `withTransaction()` does).
+#[test]
+fn a_read_in_a_transaction_is_not_replayed() {
+    block_on(async {
+        let mut calls = Vec::new();
+        for replay in [false, true] {
+            let adapter = Intercepted::new();
+            let db = notes(&adapter, replay, "count", 1).await;
+            let counted = db.with_transaction(|| db.count(NOTES, Vec::new(), None)).await;
+            assert_eq!(counted.unwrap(), 1);
+            calls.push(adapter.calls().iter().map(|c| c.method()).collect::<Vec<_>>());
+        }
+        assert_eq!(calls[0], calls[1]);
+        let rolled_back = calls[1].iter().position(|m| *m == "rollbackTransaction");
+        let first_count = calls[1].iter().position(|m| *m == "count");
+        assert!(first_count < rolled_back, "the lost count ended its transaction: {:?}", calls[1]);
+    });
+}
+
 #[test]
 fn a_read_that_fails_otherwise_is_not_run_again() {
     block_on(async {
