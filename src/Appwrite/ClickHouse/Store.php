@@ -217,7 +217,8 @@ abstract class Store
             ));
             $ready = (int) ($rows[0]['tables'] ?? 0) === 1;
             if ($ready) {
-                $columns = \implode(', ', [...$this->key(), 'expiresAt', 'deleted', 'version']);
+                // Every column a snapshot writes, so a table missing one of a subclass's is not reported ready.
+                $columns = \implode(', ', $this->columns());
                 $this->query("SELECT {$columns} FROM " . $this->table() . ' LIMIT 0 FORMAT JSON');
             }
 
@@ -512,8 +513,8 @@ abstract class Store
 
         $readRoles = [];
         foreach ($permissions as $permission) {
-            if (\preg_match('/^read\("(.+)"\)$/', $permission, $matches) === 1) {
-                $readRoles[] = $matches[1];
+            if (\strlen($permission) > 8 && \str_starts_with($permission, 'read("') && \str_ends_with($permission, '")')) {
+                $readRoles[] = \substr($permission, 6, -2);
             }
         }
 
@@ -1005,7 +1006,9 @@ abstract class Store
 
     private function identifier(string $value): string
     {
-        if (\preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $value) !== 1) {
+        // Letters, digits and underscores, not starting with a digit.
+        $rest = \str_replace('_', '', $value);
+        if ($value === '' || \ctype_digit($value[0]) || ($rest !== '' && !\ctype_alnum($rest))) {
             throw new \RuntimeException("Invalid ClickHouse identifier: {$value}");
         }
 

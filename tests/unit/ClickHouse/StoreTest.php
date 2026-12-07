@@ -63,6 +63,49 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-09-08 10:00:00.000', $default['expiresAt']);
     }
 
+    public function testReadRolesComeFromTheReadPermissionsOnly(): void
+    {
+        $client = new CapturingClient();
+        $request = $this->request();
+        $request->setAttribute('$permissions', ['read("any")', 'update("any")', 'read("user:a")', 'read("")', 'read(any)']);
+
+        $this->store($client)->append('project', $request);
+
+        $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['any', 'user:a'], $row['readRoles']);
+    }
+
+    public function testHealthCheckProbesEveryColumnTheStoreWrites(): void
+    {
+        $client = new CapturingClient([
+            $this->jsonResponse([['tables' => 1]]),
+            $this->jsonResponse([]),
+        ]);
+
+        $health = $this->store($client)->healthCheck();
+
+        $this->assertTrue($health['schemaReady']);
+        $this->assertStringContainsString('SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, expiresAt, deleted, version FROM `appwrite`.`requests` LIMIT 0', (string) $client->requests[1]->getBody());
+    }
+
+    public function testAnInvalidDatabaseNameIsRefused(): void
+    {
+        foreach (['1appwrite', 'app-write', 'app`write'] as $database) {
+            $store = new RequestStore(dsn: "http://appwrite:secret@clickhouse:8123/{$database}", client: new CapturingClient());
+
+            try {
+                $store->setup();
+                $this->fail("Database name '{$database}' was accepted");
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('Invalid ClickHouse identifier', $error->getMessage());
+            }
+        }
+
+        $client = new CapturingClient();
+        (new RequestStore(dsn: 'http://appwrite:secret@clickhouse:8123/_app_write2', client: $client))->setup();
+        $this->assertStringContainsString('`_app_write2`.`requests`', (string) $client->requests[1]->getBody());
+    }
+
     public function testArrayColumnsMatchOnTheirElements(): void
     {
         $client = new CapturingClient([$this->jsonResponse([])]);
