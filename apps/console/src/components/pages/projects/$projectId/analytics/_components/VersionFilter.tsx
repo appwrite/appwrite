@@ -39,7 +39,9 @@ export function VersionFilter({
     (key) => key.c === VERSION_ATTRIBUTE && key.o === 'equal',
   )
   const selected = selectedKey ? String(selectedKey.v) : ALL_VERSIONS
-  const versions = releases.map((release) => release.value).reverse()
+  const versions = releases.map((release) => release.value)
+  // Newest first only when dated; otherwise keep the API's ranking.
+  if (releases.some((release) => release.firstSeen)) versions.reverse()
   // A shared link can pick a version with no traffic in this range.
   if (selected && !versions.includes(selected)) versions.unshift(selected)
 

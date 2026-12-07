@@ -79,18 +79,21 @@ export function ReleasesPanel({
   const t = useT()
   const [picked, setPicked] = useState<string | null>(null)
 
-  const order = (history.length > 0 ? history : releases).map(
-    (release) => release.value,
-  )
+  // Without first-seen dates (an API older than them) there is no release
+  // order: rows keep the API's ranking and nothing has a previous release.
+  const order = history
+    .filter((release) => release.firstSeen)
+    .map((release) => release.value)
   const firstSeen = new Map(
     history.map((release) => [release.value, release.firstSeen]),
   )
   const byVersion = new Map(releases.map((release) => [release.value, release]))
-  const rank = (version: string) => {
-    const index = order.indexOf(version)
-    return index === -1 ? -Infinity : index
-  }
-  const rows = [...releases].sort((a, b) => rank(b.value) - rank(a.value))
+  const rows =
+    order.length > 0
+      ? [...releases].sort(
+          (a, b) => order.indexOf(b.value) - order.indexOf(a.value),
+        )
+      : releases
 
   const selected =
     [picked, filteredVersion, rows[0]?.value].find(
