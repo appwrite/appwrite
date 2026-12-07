@@ -204,6 +204,7 @@ fn serve() {
             max_body_memory: body_memory.max(max_body as i64) as usize,
             ..ServerOptions::default()
         };
+        let options = if shadow { appwrite_core::shadow::server_options(options) } else { options };
         tracing::info!(workers, "appwrite rust api starting");
         let served = utopia_http::serve(addr, platform.into_service(), options, shutdown_signal()).await;
         telemetry.collect().await;

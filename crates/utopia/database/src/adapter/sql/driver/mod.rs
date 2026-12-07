@@ -124,6 +124,13 @@ pub struct Config {
     /// verified against the WebPKI roots for `host` (feature `mariadb-tls`; without it such a
     /// connection is refused). `false` by default.
     pub tls: bool,
+    /// MariaDB/MySQL: whether a statement whose future is dropped before it ends (its request
+    /// was cancelled) is stopped on the server with `KILL QUERY` from another connection, once
+    /// the server is reached directly. Through ProxySQL, which hands out its own session ids, no
+    /// `KILL` is sent: the connection is discarded, and ProxySQL kills a backend whose client
+    /// leaves mid-query (`mysql-kill_backend_connection_when_disconnect`, on by default).
+    /// `false` by default.
+    pub kill_on_cancel: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -139,6 +146,7 @@ impl std::fmt::Debug for Config {
             .field("stringify", &self.stringify)
             .field("functions", &self.functions)
             .field("tls", &self.tls)
+            .field("kill_on_cancel", &self.kill_on_cancel)
             .finish_non_exhaustive()
     }
 }
@@ -157,6 +165,7 @@ impl Config {
             stringify: true,
             functions: true,
             tls: false,
+            kill_on_cancel: false,
         }
     }
 
@@ -218,6 +227,14 @@ impl Config {
     #[must_use]
     pub fn tls(mut self, tls: bool) -> Self {
         self.tls = tls;
+        self
+    }
+
+    /// Whether a cancelled MariaDB/MySQL statement is killed on the server (see
+    /// [`Config::kill_on_cancel`](Config#structfield.kill_on_cancel)).
+    #[must_use]
+    pub fn kill_on_cancel(mut self, kill: bool) -> Self {
+        self.kill_on_cancel = kill;
         self
     }
 
