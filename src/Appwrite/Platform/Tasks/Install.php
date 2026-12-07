@@ -334,6 +334,13 @@ class Install extends Action
         }
 
         $shouldGenerateSecrets = !$existingInstallation && !$isUpgrade;
+        if ($shouldGenerateSecrets) {
+            $volume = $this->findDatabaseVolume($database);
+            if ($volume !== null) {
+                Console::error($this->databaseVolumeMessage($volume));
+                Console::exit(1);
+            }
+        }
         $input = $this->prepareEnvironmentVariables($userInput, $vars, $shouldGenerateSecrets);
         $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source);
     }
@@ -510,6 +517,36 @@ class Install extends Action
         }
 
         return file_exists($this->path . '/' . $this->getEnvFileName());
+    }
+
+    /**
+     * The volume of the chosen database left by an earlier install, whose users keep the
+     * passwords they were created with: a fresh install's generated ones would not match.
+     */
+    public function findDatabaseVolume(string $database): ?string
+    {
+        // The local installer shares the development stack's Compose project and volumes.
+        if ($this->isLocalInstall()) {
+            return null;
+        }
+
+        // Compose prefixes volumes with the project, named after the install directory.
+        $volume = \basename($this->path) . '_appwrite-' . $database;
+        $stdout = '';
+        $stderr = '';
+        $inspect = (new Command('docker'))
+            ->argument('volume')
+            ->argument('inspect')
+            ->argument($volume);
+
+        return Console::execute($inspect, '', $stdout, $stderr) === 0 ? $volume : null;
+    }
+
+    public function databaseVolumeMessage(string $volume): string
+    {
+        return 'Found the database volume "' . $volume . '" from an earlier install, but not its ' . $this->getComposeFileName() . ' or ' . $this->getEnvFileName() . '.'
+            . ' Its database only accepts the passwords it was created with.'
+            . ' Restore the earlier ' . $this->getEnvFileName() . ' and ' . $this->getComposeFileName() . ' to keep that data, or remove the volume with "docker volume rm ' . $volume . '" to start fresh.';
     }
 
     private function updateProgress(?callable $progress, string $step, string $status, array $messages = [], array $details = [], ?string $messageOverride = null): void
