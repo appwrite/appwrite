@@ -119,7 +119,7 @@ class Update extends Base
         }
 
         // userId is tokenId's old name
-        [$profile, $verifiedToken] = $this->verifyToken($tokenId ?: $userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
+        [$profile, $verifiedToken] = $this->verifyToken($tokenId !== '' ? $tokenId : $userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {
