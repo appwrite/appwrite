@@ -102,6 +102,15 @@ export function generateEnv({
         /^_APP_PWNED_PASSWORDS_DSN=.*$/m,
         '_APP_PWNED_PASSWORDS_DSN=none://localhost',
       )
+      // Its mock push targets only exist in Appwrite's test stack.
+      .replace(
+        /^_APP_NOTIFICATIONS_PUSH_APNS=.*$/m,
+        '_APP_NOTIFICATIONS_PUSH_APNS=',
+      )
+      .replace(
+        /^_APP_NOTIFICATIONS_PUSH_FCM=.*$/m,
+        '_APP_NOTIFICATIONS_PUSH_FCM=',
+      )
       .replace(/^_APP_JOBS_SECRET=.*$/m, `_APP_JOBS_SECRET=${randomJobsSecret()}`)
   )
 }
