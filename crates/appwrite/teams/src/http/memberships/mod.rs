@@ -6,6 +6,8 @@ pub mod list;
 
 use std::collections::{HashMap, HashSet};
 
+use futures_util::{StreamExt, TryStreamExt};
+
 use utopia_database::Database;
 use utopia_database::datetime::Timestamp;
 
@@ -134,13 +136,20 @@ fn mfa(user: &User) -> bool {
             || (filled(&user.phone) && user.phone_verification == Some(true)))
 }
 
+/// How many members are read at once: a cold cache runs each user's
+/// sub-queries, so a page of members must not take the pool all together.
+const READ_AT_ONCE: usize = 4;
+
 /// The users `ids` name that the caller may read, by `$id`: PHP's
 /// `getDocument('users', $userId)` for each membership, through the document
-/// cache and with the user's sub-queries, read together. A cached copy is
-/// what PHP shows, so it is what this shows too, `accessedAt` included.
+/// cache and with the user's sub-queries, [`READ_AT_ONCE`] at a time. A
+/// cached copy is what PHP shows, so it is what this shows too, `accessedAt`
+/// included.
 pub(crate) async fn members(db: &Database, ids: &[&str]) -> Result<HashMap<String, User>> {
     let mut seen = HashSet::new();
     let distinct: Vec<&str> = ids.iter().copied().filter(|id| !id.is_empty() && seen.insert(*id)).collect();
-    let read = futures_util::future::try_join_all(distinct.into_iter().map(|id| documents::load_user(db, id))).await?;
+    let reads = distinct.into_iter().map(str::to_owned).map(|id| async move { documents::load_user(db, &id).await });
+    let read: Vec<Option<User>> =
+        futures_util::stream::iter(reads).buffer_unordered(READ_AT_ONCE).try_collect().await?;
     Ok(read.into_iter().flatten().map(|user| (user.id.clone(), user)).collect())
 }
