@@ -16,6 +16,7 @@ import {
 import {
   getOAuth2FieldType,
   parseOAuth2List,
+  toggleOAuth2Choice,
   toOAuth2FieldValue,
   pruneOAuth2Body,
   updateProjectOAuth2Provider,
@@ -95,6 +96,34 @@ describe('OAuth2 field types', () => {
     expect(toOAuth2FieldValue('array', 'login, consent')).toEqual(['login', 'consent'])
     expect(toOAuth2FieldValue('array', '')).toEqual([])
     expect(toOAuth2FieldValue('string', 'abc')).toBe('abc')
+  })
+})
+
+describe('toggleOAuth2Choice', () => {
+  const choices = ['none', 'login', 'consent', 'select_account']
+
+  test('adds a choice in catalog order', () => {
+    expect(toggleOAuth2Choice(choices, ['consent'], 'login', true)).toEqual([
+      'login',
+      'consent',
+    ])
+  })
+
+  test('keeps none on its own', () => {
+    expect(toggleOAuth2Choice(choices, ['login'], 'none', true)).toEqual(['none'])
+    expect(toggleOAuth2Choice(choices, ['none'], 'login', true)).toEqual(['login'])
+  })
+
+  test('swaps the choice when only one is allowed', () => {
+    expect(toggleOAuth2Choice(choices, ['login'], 'consent', true, 1)).toEqual([
+      'consent',
+    ])
+  })
+
+  test('clears a choice', () => {
+    expect(
+      toggleOAuth2Choice(choices, ['login', 'consent'], 'login', false),
+    ).toEqual(['consent'])
   })
 })
 
