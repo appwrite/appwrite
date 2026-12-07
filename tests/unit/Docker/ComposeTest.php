@@ -81,4 +81,40 @@ final class ComposeTest extends TestCase
 
         $this->assertSame([], $missing);
     }
+
+    /**
+     * Each standalone worker under `apps/worker-*` ships its own image and is no longer bundled in
+     * the root PHP image, so its Compose service must reference the suffixed tag without overriding
+     * the image's entrypoint.
+     */
+    public function testStandaloneWorkersUseTheirOwnImage(): void
+    {
+        $data = \file_get_contents(__DIR__ . '/../../../docker-compose.yml');
+        $this->assertIsString($data);
+
+        $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
+
+        $dockerfiles = \glob(__DIR__ . '/../../../apps/worker-*/Dockerfile');
+        $this->assertIsArray($dockerfiles);
+        $this->assertNotEmpty($dockerfiles);
+
+        foreach ($dockerfiles as $dockerfile) {
+            $app = \basename(\dirname($dockerfile));
+            $serviceName = 'appwrite-' . $app;
+
+            $this->assertArrayHasKey($serviceName, $services);
+            $service = $services[$serviceName];
+
+            $this->assertSame(
+                '${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-' . $app,
+                $service['image'] ?? null,
+                $serviceName . ' must reference its standalone worker image'
+            );
+            $this->assertArrayNotHasKey(
+                'entrypoint',
+                $service,
+                $serviceName . ' must use its standalone image entrypoint'
+            );
+        }
+    }
 }
