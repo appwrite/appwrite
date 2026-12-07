@@ -7,9 +7,6 @@ import { isSentryReportingEnabled } from '@/lib/sentry/report-error'
 
 export const SLOW_CALL_THRESHOLD_MS = 5000
 
-/** Share of slow calls reported; enough to show which methods are slow. */
-const SLOW_CALL_SAMPLE_RATE = 0.1
-
 function isSentryEnabled(): boolean {
   return isSentryReportingEnabled()
 }
@@ -20,7 +17,6 @@ function reportSlowSdkCall(
   durationMs: number,
 ): void {
   if (!isSentryEnabled()) return
-  if (Math.random() >= SLOW_CALL_SAMPLE_RATE) return
   void import('@/lib/sentry/init-client').then(({ withSentryClient }) => {
     try {
       withSentryClient((Sentry) => {
@@ -35,7 +31,6 @@ function reportSlowSdkCall(
             method,
             durationMs,
             thresholdMs: SLOW_CALL_THRESHOLD_MS,
-            sampleRate: SLOW_CALL_SAMPLE_RATE,
           },
         })
       })
