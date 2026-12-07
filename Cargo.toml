@@ -216,6 +216,8 @@ aes-gcm = "0.10"
 # The CPU sampler of appwrite-core's opt-in profiling (`_APP_RUST_PROFILING_URL`): a SIGPROF
 # handler that unwinds through libgcc. Linux only.
 pprof = { version = "0.15", default-features = false }
+# Resolves the addresses of pprof's frames (its own unwinder crate) one at a time.
+backtrace = "0.3"
 # Logging for the appwrite-rust server.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 

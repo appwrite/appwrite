@@ -60,6 +60,7 @@ utopia-validators = { workspace = true, features = ["object"] }
 # protobuf crate comes with it; no `cpp`: Rust symbols only.
 [target.'cfg(target_os = "linux")'.dependencies]
 pprof = { workspace = true }
+backtrace = { workspace = true }
 
 [dev-dependencies]
 flate2.workspace = true
