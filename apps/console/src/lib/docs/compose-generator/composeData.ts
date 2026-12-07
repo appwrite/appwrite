@@ -51,7 +51,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'traefik',
     block: `  traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
