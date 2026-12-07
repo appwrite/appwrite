@@ -4366,6 +4366,31 @@ export async function deleteProjectTable(
   })
 }
 
+/**
+ * The same delete as `deleteProjectTable`, for a page that is closing: a
+ * `keepalive` request outlives the page, which the SDK's fetch does not.
+ */
+export function sendProjectTableDeleteOnUnload(
+  projectId: string,
+  databaseId: string,
+  dbKind: DatabaseRouteKind,
+  tableId: string,
+) {
+  const { client } = sdk.forProject(projectId)
+  const kind = resolveProjectDatabaseType(dbKind)
+  const path =
+    kind === DatabaseType.Documentsdb
+      ? `/documentsdb/${databaseId}/collections/${tableId}`
+      : kind === DatabaseType.Vectorsdb
+        ? `/vectorsdb/${databaseId}/collections/${tableId}`
+        : `/tablesdb/${databaseId}/tables/${tableId}`
+  const { uri, options } = client.prepareRequest(
+    'DELETE',
+    new URL(client.config.endpoint + path),
+  )
+  void fetch(uri, { ...options, keepalive: true })
+}
+
 // ============================================================================
 // QUERY OPTIONS
 // ============================================================================
