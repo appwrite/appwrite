@@ -214,7 +214,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-executions:
-    entrypoint: ["/usr/local/bin/worker-executions"]
     build:
       context: .
       dockerfile: apps/worker-executions/Dockerfile
@@ -246,7 +245,6 @@ services:
       - ./src:/usr/src/code/src
       - ./packages:/usr/src/code/packages
   appwrite-worker-mails:
-    entrypoint: ["/usr/local/bin/worker-mails"]
     build:
       context: .
       dockerfile: apps/worker-mails/Dockerfile
