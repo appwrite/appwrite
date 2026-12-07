@@ -192,7 +192,9 @@ impl Rig {
         assert_eq!(live.status, status, "{method} {target}: {}", live.body);
         assert_eq!(shaped(&envelope["body"]), shaped(&live.body), "{method} {target}: the dry run answered otherwise");
         let writes = envelope["effects"]["database"].as_array().map_or(0, Vec::len);
-        assert_eq!(writes == 0, route == "/v1/account/jwts", "{method} {target}: {}", envelope["effects"]);
+        let writes_nothing =
+            matches!(route, "/v1/account/jwts" | "/v1/account/sessions/oauth2/callback/:provider/:projectId");
+        assert_eq!(writes == 0, writes_nothing, "{method} {target}: {}", envelope["effects"]);
         self.checked.insert(format!("{method} {route}"));
         live
     }
@@ -312,8 +314,14 @@ async fn every_account_write_dry_runs_as_the_write_it_precedes() {
     rig.write("PUT", route, target, &[ADA], Some(json!({"identifier": "token-2"})), 200).await;
     rig.write("DELETE", route, target, &[ADA], None, 204).await;
 
-    // Sessions end, an account is blocked and another deleted.
+    // The provider sends a sign-in back through the form post callback.
+    let route = "/v1/account/sessions/oauth2/callback/:provider/:projectId";
+    let body = json!({"code": "abcdef", "state": "s"});
+    rig.write("POST", route, "/v1/account/sessions/oauth2/callback/mock/p1", &[], Some(body), 301).await;
+
+    // Sessions are extended and end, an account is blocked and another deleted.
     let route = "/v1/account/sessions/:sessionId";
+    rig.write("PATCH", route, "/v1/account/sessions/current", &[ADA], None, 200).await;
     rig.write("DELETE", route, "/v1/account/sessions/s2", &[ADA], None, 204).await;
     rig.write("DELETE", "/v1/account/sessions", "/v1/account/sessions", &[ADA], None, 204).await;
     let route = "/v1/account/status";

@@ -34,6 +34,9 @@ pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a
 /// The session cookies of `u1` (Ada), `u2` (Bob, blocked), `u3` (Cy, an
 /// impersonator), `u4` (Dee) and `u5` (Eve) in project `p1`, of the console
 /// user, and `p1`'s device cookie: each `base64({"id": ..., "secret": "secret"})`.
+/// Project `p1`'s OAuth2 providers: the mock provider, and Amazon, which has no port.
+pub const OAUTH_PROVIDERS: &str = r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","amazonEnabled":true,"amazonAppid":"a","amazonSecret":"b"}"#;
+
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const CY: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUzIiwic2VjcmV0Ijoic2VjcmV0In0=");
@@ -429,6 +432,7 @@ async fn user_collections(db: &Database) {
         Attribute::string("providerAccessToken", 256),
         Attribute::datetime("providerAccessTokenExpiry"),
         Attribute::string("providerRefreshToken", 256),
+        Attribute::string("photo", 2048),
     ];
     let devices = vec![
         Attribute::string("secret", 512),
@@ -531,6 +535,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
+        filtered("oAuthProviders", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
@@ -547,6 +552,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from(auths)),
+        ("oAuthProviders", Value::from(OAUTH_PROVIDERS)),
     ];
     let project = platform.create_document("projects", document("p1", &["any"], &fields)).await.unwrap();
 
@@ -850,6 +856,21 @@ pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&m
     let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
         .await
         .module(&appwrite_account::Account);
+    Stack { platform, console, db, cache, sent }
+}
+
+/// [`stack`] with the mock OAuth2 provider's routes too.
+pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
+    let pools = pools(test).await;
+    let (console, db) = seed(&pools, auths).await;
+    let cache = Arc::new(CountingCache::default());
+    let sent = Arguments::default();
+    let redis = recording_redis(Commands::default(), sent.clone());
+    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, |_| {})
+        .await
+        .module(&appwrite_account::Account)
+        .module(&appwrite_account::mock::Mock);
     Stack { platform, console, db, cache, sent }
 }
 

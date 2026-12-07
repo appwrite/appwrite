@@ -1,0 +1,241 @@
+//! The OAuth2 sign-in with the mock provider: its start, the callback, the redirect that signs
+//! in with a session or a token, the extension that refreshes the provider's tokens, and the
+//! refusals. The provider's requests reach the Mock module's routes of an in-process platform.
+
+mod support;
+
+use std::sync::OnceLock;
+use std::time::Duration;
+
+use appwrite_core::database::documents::Attributes;
+use appwrite_core::platform::Platform;
+use bytes::Bytes;
+use http_body_util::BodyExt;
+use serde_json::{Map, Value as Json, json};
+use support::{Answer, get, remove_databases, send, stack, stack_with_mock};
+use tower::Service;
+use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
+use utopia_client::{Client, Error, Request, Response};
+use utopia_database::Query;
+
+/// Sends the provider's requests to [`PLATFORM`], as the Rust container's own port 80 serves them.
+#[derive(Clone)]
+struct Loopback;
+
+static PLATFORM: OnceLock<Platform> = OnceLock::new();
+
+impl std::fmt::Debug for Loopback {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Loopback")
+    }
+}
+
+impl Adapter for Loopback {
+    fn send(
+        &self,
+        request: Request<Bytes>,
+        _timeout: Option<Duration>,
+    ) -> utopia_client::adapter::BoxFuture<'_, Result<Response<Bytes>, Error>> {
+        Box::pin(async move {
+            let platform = PLATFORM.get().expect("the loopback platform").clone();
+            let mut service = platform.into_service();
+            std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+            let target = request.uri().path_and_query().map(|p| p.as_str().to_owned()).unwrap_or_default();
+            let headers: Vec<(String, String)> = request
+                .headers()
+                .iter()
+                .map(|(name, value)| (name.as_str().to_owned(), value.to_str().unwrap_or_default().to_owned()))
+                .collect();
+            let mut all: Vec<(&str, &str)> = headers.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+            all.push(("host", "localhost"));
+            let method = request.method().as_str().to_owned();
+            let inbound = utopia_http::Request::new(&method, &target, all, request.into_body());
+            let response = service.call(inbound).await.unwrap().into_http();
+            let (parts, body) = response.into_parts();
+            let body = body.collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+            Ok(Response::from_parts(parts, body))
+        })
+    }
+
+    fn stream<'a, 'b>(
+        &'a self,
+        _request: Request<Bytes>,
+        _timeout: Option<Duration>,
+        _on_response: Option<ResponseHook<'b>>,
+        _sink: ChunkSink<'b>,
+    ) -> utopia_client::adapter::BoxFuture<'b, Result<Response<Bytes>, Error>>
+    where
+        'a: 'b,
+    {
+        unimplemented!("the mock provider is not streamed")
+    }
+
+    fn config(&self) -> TransportConfig {
+        TransportConfig::default()
+    }
+
+    fn with_config(&self, _config: TransportConfig) -> std::sync::Arc<dyn Adapter> {
+        std::sync::Arc::new(self.clone())
+    }
+}
+
+/// The query of `url` as params.
+fn query(url: &str) -> Map<String, Json> {
+    let query = url.split_once('?').map(|(_, query)| query).unwrap_or_default();
+    let query = query.split('#').next().unwrap_or_default();
+    utopia_http::parse_query(query)
+}
+
+/// The value of cookie `name` that `answer` set.
+fn cookie(answer: &Answer, name: &str) -> String {
+    let cookies = answer.headers.get("set-cookie").map(String::as_str).unwrap_or_default();
+    let start = cookies.find(&format!("{name}=")).unwrap_or_else(|| panic!("no {name} cookie in {cookies}"));
+    cookies[start + name.len() + 1..].split(';').next().unwrap_or_default().to_owned()
+}
+
+fn location(answer: &Answer) -> &str {
+    answer.headers.get("location").map(String::as_str).unwrap_or_default()
+}
+
+/// Starts a flow at `start` and follows the provider back to the redirect with code `abcdef`.
+async fn sign_in(platform: &Platform, start: &str, headers: &[(&str, &str)]) -> Answer {
+    let started = get(platform, start, headers).await;
+    assert_eq!(started.status, 301, "{}", started.body);
+    let login = location(&started);
+    assert!(login.starts_with("http://localhost/v1/mock/tests/general/oauth2?client_id=1&"), "{login}");
+    let state = query(login)["state"].as_str().unwrap().to_owned();
+    let nonces = format!("a_oauth2_p1={}", cookie(&started, "a_oauth2_p1"));
+    let mut all = headers.to_vec();
+    all.push(("cookie", &nonces));
+    let state = php_std::encoding::urlencode(state.as_bytes());
+    get(platform, &format!("/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state={state}"), &all).await
+}
+
+#[utopia_async::test]
+async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
+    let stack = stack_with_mock("oauth2_sign_in", "{}").await;
+    let platform = stack.platform.clone();
+    let _ = PLATFORM.set(platform.clone());
+    appwrite_account::oauth2::install_client(Client::with_adapter(Loopback));
+
+    let success = "/v1/account/sessions/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok%3Ffrom%3Dapp&failure=http%3A%2F%2Flocalhost%2Ffail&state=app-state";
+    let answer = sign_in(&platform, success, &[]).await;
+    assert_eq!(answer.status, 301, "{}", answer.body);
+    let to = location(&answer);
+    assert!(to.starts_with("http://localhost/ok?from=app&state=app-state"), "{to}");
+    assert_eq!(
+        answer.headers.get("cache-control").map(String::as_str),
+        Some("no-store, no-cache, must-revalidate, max-age=0")
+    );
+    let session = cookie(&answer, "a_session_p1");
+    assert!(!session.is_empty());
+
+    let user = stack.db.find_one("users", vec![Query::equal("email", ["useroauth@localhost.test"])]).await.unwrap();
+    assert!(!user.is_empty(), "the account the provider's address names");
+    assert_eq!(user.string("name").as_deref(), Some("User Name"));
+    assert_eq!(user.boolean("emailVerification"), Some(true));
+    let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
+    assert_eq!(identity.string("provider").as_deref(), Some("mock"));
+    assert_eq!(identity.string("providerUid").as_deref(), Some("1"));
+    assert_eq!(identity.string("photo").as_deref(), Some("http://localhost/v1/mock/tests/general/oauth2/photo"));
+    let stored = stack.db.find_one("sessions", vec![Query::equal("userId", [user.id()])]).await.unwrap();
+    assert_eq!(stored.string("provider").as_deref(), Some("mock"));
+    assert_eq!(stored.string("providerRefreshToken").as_deref(), Some("tuvwxyz"));
+    assert_eq!(stored.strings("factors"), ["email", "oauth2"]);
+
+    // The extension refreshes the provider's tokens, and the identity's photo with them.
+    let me = format!("a_session_p1={session}");
+    let extended = send(&platform, "PATCH", "/v1/account/sessions/current", &[("cookie", &me)]).await;
+    assert_eq!(extended.status, 200, "{}", extended.body);
+    assert_eq!(extended.body["providerAccessToken"], json!("refreshed-123456"));
+    let identity = stack.db.find_one("identities", vec![Query::equal("userId", [user.id()])]).await.unwrap();
+    assert_eq!(
+        identity.string("photo").as_deref(),
+        Some("http://localhost/v1/mock/tests/general/oauth2/photo-refreshed")
+    );
+
+    // The token flow hands the app a token to trade for a session.
+    let answer = sign_in(&platform, "/v1/account/tokens/oauth2/mock?success=http%3A%2F%2Flocalhost%2Fok", &[]).await;
+    assert_eq!(answer.status, 301, "{}", answer.body);
+    let params = query(location(&answer));
+    assert_eq!(params["userId"], json!(user.id()));
+    let exchange = json!({"userId": params["userId"], "secret": params["secret"]});
+    let traded = stack.send("POST", "/v1/account/sessions/token", &[], exchange).await;
+    assert_eq!(traded.status, 201, "{}", traded.body);
+    assert_eq!(traded.body["provider"], json!("mock"));
+    remove_databases("oauth2_sign_in");
+}
+
+#[utopia_async::test]
+async fn a_redirect_without_the_browser_s_nonce_goes_to_the_failure_url() {
+    let stack = stack("oauth2_state", "{}").await;
+    let started =
+        get(&stack.platform, "/v1/account/sessions/oauth2/mock?failure=http%3A%2F%2Flocalhost%2Ffail", &[]).await;
+    let state = query(location(&started))["state"].as_str().unwrap().to_owned();
+    let state = php_std::encoding::urlencode(state.as_bytes());
+    let answer =
+        get(&stack.platform, &format!("/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state={state}"), &[])
+            .await;
+    assert_eq!(answer.status, 301);
+    let to = location(&answer);
+    assert!(to.starts_with("http://localhost/fail?error="), "{to}");
+    let error: Json = serde_json::from_str(query(to)["error"].as_str().unwrap()).unwrap();
+    assert_eq!(error["type"], json!("user_oauth2_state_invalid"));
+    assert_eq!(error["code"], json!(401));
+    remove_databases("oauth2_state");
+}
+
+#[utopia_async::test]
+async fn a_provider_without_a_port_is_left_to_php() {
+    let stack = stack("oauth2_unported", "{}").await;
+    let answer = get(&stack.platform, "/v1/account/sessions/oauth2/amazon", &[]).await;
+    assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("oauth2Provider"));
+    let disabled = get(&stack.platform, "/v1/account/sessions/oauth2/github", &[]).await;
+    assert_eq!(disabled.status, 412);
+    remove_databases("oauth2_unported");
+}
+
+#[utopia_async::test]
+async fn the_callback_forwards_to_the_redirect() {
+    let stack = stack("oauth2_callback", "{}").await;
+    let answer =
+        get(&stack.platform, "/v1/account/sessions/oauth2/callback/mock/p1?code=abcdef&state=s%20t", &[]).await;
+    assert_eq!(answer.status, 301, "{}", answer.body);
+    assert_eq!(
+        location(&answer),
+        "https://localhost/v1/account/sessions/oauth2/mock/redirect?code=abcdef&state=s+t&project=p1"
+    );
+    remove_databases("oauth2_callback");
+}
+
+#[utopia_async::test]
+async fn the_form_post_callback_forwards_the_submitted_fields() {
+    let stack = stack("oauth2_form_post", "{}").await;
+    let mut service = stack.platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers = [("host", "localhost"), ("content-type", "application/x-www-form-urlencoded")];
+    let body = Bytes::from_static(b"code=abcdef&state=s%20t&user=%7B%22name%22%3A%22Ada%22%7D");
+    let request =
+        utopia_http::Request::new("POST", "/v1/account/sessions/oauth2/callback/apple/p1", headers.to_vec(), body);
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 301);
+    let to = response.headers().get("location").and_then(|value| value.to_str().ok()).unwrap_or_default();
+    assert_eq!(
+        to,
+        "https://localhost/v1/account/sessions/oauth2/apple/redirect?code=abcdef&state=s+t&user=%7B%22name%22%3A%22Ada%22%7D&project=p1"
+    );
+    remove_databases("oauth2_form_post");
+}
+
+#[utopia_async::test]
+async fn the_mock_provider_refuses_a_wrong_secret() {
+    let stack = stack_with_mock("oauth2_mock", "{}").await;
+    let platform = stack.platform.clone();
+    let answer =
+        get(&platform, "/v1/mock/tests/general/oauth2/token?client_id=1&client_secret=nope&code=abcdef", &[]).await;
+    assert_eq!((answer.status, answer.kind()), (400, "general_mock"));
+    assert_eq!(answer.body["message"], json!("Invalid client secret"));
+    let user = get(&platform, "/v1/mock/tests/general/oauth2/user-no-email?token=123456", &[]).await;
+    assert_eq!(user.body, json!({"id": 3, "name": "User Name NoEmail"}));
+    remove_databases("oauth2_mock");
+}

@@ -28,7 +28,7 @@ fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
-fn modules() -> [&'static dyn Module; 7] {
+fn modules() -> [&'static dyn Module; 8] {
     [
         &appwrite_users::Users,
         &appwrite_account::Account,
@@ -37,6 +37,7 @@ fn modules() -> [&'static dyn Module; 7] {
         &appwrite_storage::Storage,
         &appwrite_functions::Functions,
         &appwrite_health::Health,
+        &appwrite_account::mock::Mock,
     ]
 }
 
