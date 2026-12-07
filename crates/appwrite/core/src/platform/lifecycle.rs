@@ -228,9 +228,17 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
 
     let header_project = context.request.header_or_empty("x-appwrite-project").to_owned();
-    let supplied_project = resources::project::resolve(context, &platform_db, &header_project).await?;
     // -- rule (the custom domain the request comes from) -------------------
-    context.rule = hostnames::rule_domain(&state, &platform_db, &context.project, &context.request).await?;
+    // Its lookup needs no project, so it runs while the project is resolved: one round trip to
+    // the platform database instead of two. The project's failure still comes first.
+    let domain = hostnames::origin_domain(&context.request);
+    let (supplied_project, rule) = futures_util::future::join(
+        resources::project::resolve(context, &platform_db, &header_project),
+        hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+    )
+    .await;
+    let supplied_project = supplied_project?;
+    context.rule = hostnames::rule_for(&state, &context.project, rule?);
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's

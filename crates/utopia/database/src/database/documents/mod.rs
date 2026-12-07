@@ -23,6 +23,7 @@ mod cursors;
 mod delete;
 #[cfg(all(test, feature = "sqlite", feature = "memory"))]
 mod digit_keys_tests;
+mod fills;
 mod find;
 #[cfg(test)]
 mod find_tests;
