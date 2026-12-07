@@ -2642,6 +2642,9 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
     restart: unless-stopped
     # A stopped review is not redelivered for about a day, so a running one gets time to finish.
     stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - appwrite
     depends_on:
@@ -2656,7 +2659,8 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=\${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=\${_APP_REVIEWS_VERIFY_MODEL:-\${_APP_REVIEWS_MODEL}}
-      - HANSI_AI_SECRET=\${_APP_REVIEWS_AI_KEY}`,
+      - HANSI_AI_SECRET=\${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=\${_APP_REVIEWS_AI_BASE_URL}`,
   },
   {
     name: 'appwrite-autogravity',
@@ -3183,6 +3187,7 @@ _APP_REVIEWS_SECRET=
 _APP_REVIEWS_MODEL=
 _APP_REVIEWS_VERIFY_MODEL=
 _APP_REVIEWS_AI_KEY=
+_APP_REVIEWS_AI_BASE_URL=
 _APP_BROWSER_HOST=http://appwrite-browser:3000/v1
 _APP_DOCKER_HUB_USERNAME=
 _APP_DOCKER_HUB_PASSWORD=

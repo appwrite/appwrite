@@ -224,9 +224,10 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | **Name** | **Description** |
 |---|---|
 | `_APP_REVIEWS_SECRET` | **version >= 2.7.0** Turns on code reviews. The secret the review service sends to Appwrite to report results and request installation tokens. Leave it empty to keep reviews off. **Keep it a secret**. |
-| `_APP_REVIEWS_MODEL` | **version >= 2.7.0** The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`. Required when reviews are on. |
+| `_APP_REVIEWS_MODEL` | **version >= 2.7.0** The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`. Required when reviews are on. |
 | `_APP_REVIEWS_VERIFY_MODEL` | **version >= 2.7.0** The model that double-checks findings before they are posted, as `provider:model` with the same provider. Empty uses `_APP_REVIEWS_MODEL`. |
-| `_APP_REVIEWS_AI_KEY` | **version >= 3.0.0** API key of the models' provider. Required when reviews are on. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
+| `_APP_REVIEWS_AI_KEY` | **version >= 3.0.0** API key of the models' provider. Required when reviews are on, except with `openai-compatible`. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
+| `_APP_REVIEWS_AI_BASE_URL` | **version >= 3.0.0** URL of the models' provider API, such as `http://host.docker.internal:11434/v1` for Ollama. Required with `openai-compatible`; optional otherwise, for a proxy or gateway. |
 
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |

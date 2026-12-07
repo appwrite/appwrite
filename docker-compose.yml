@@ -1997,6 +1997,9 @@ services:
     restart: unless-stopped
     # A stopped review is not redelivered for about a day, so a running one gets time to finish.
     stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - appwrite
     depends_on:
@@ -2012,6 +2015,7 @@ services:
       - HANSI_REVIEW_MODEL=${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=${_APP_REVIEWS_VERIFY_MODEL:-${_APP_REVIEWS_MODEL}}
       - HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}
 
   appwrite-autogravity:
     container_name: appwrite-autogravity

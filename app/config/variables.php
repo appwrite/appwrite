@@ -2009,7 +2009,7 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_MODEL',
-                'description' => 'The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`. Required when reviews are enabled.',
+                'description' => 'The model that reviews pull requests, as `provider:model`, such as `anthropic:claude-sonnet-4-5` or `openai:gpt-5`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`, which reaches any OpenAI-compatible API, such as Ollama, at `_APP_REVIEWS_AI_BASE_URL`. Required when reviews are enabled.',
                 'introduction' => '2.7.0',
                 'default' => '',
                 'required' => false,
@@ -2027,7 +2027,16 @@ return [
             ],
             [
                 'name' => '_APP_REVIEWS_AI_KEY',
-                'description' => 'API key of the models\' provider. Required when reviews are enabled. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**.',
+                'description' => 'API key of the models\' provider. Required when reviews are enabled, except with `openai-compatible`, where it is sent only if set. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**.',
+                'introduction' => '3.0.0',
+                'default' => '',
+                'required' => false,
+                'question' => '',
+                'filter' => ''
+            ],
+            [
+                'name' => '_APP_REVIEWS_AI_BASE_URL',
+                'description' => 'URL of the models\' provider API, such as `http://host.docker.internal:11434/v1` for Ollama, instead of the provider\'s own. Required with `openai-compatible`; optional otherwise, for a proxy or gateway.',
                 'introduction' => '3.0.0',
                 'default' => '',
                 'required' => false,
