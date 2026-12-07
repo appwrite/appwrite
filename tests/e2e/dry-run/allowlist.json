@@ -15,6 +15,11 @@
         "reason": "the suites' OAuth2 flows return to the callback with a GET; the POST is for providers that answer with form_post, which no mock provider does"
     },
     {
+        "route": "PATCH /v1/account/sessions/:sessionId",
+        "field": "body.providerAccessToken",
+        "reason": "a dry run skips the provider's token refresh (oauth2-refresh), so it answers with the stored access token where the write answers with the refreshed one"
+    },
+    {
         "route": "*",
         "field": "body.phrase",
         "reason": "a security phrase is drawn at random for each token, by the write and by its dry run alike"
