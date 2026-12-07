@@ -271,5 +271,6 @@ mod tests {
         assert_eq!(Version::from_format("1.5.0-rc1"), Some(Version(1, 4, 0)));
         assert_eq!(Version::from_format("abc"), Some(Version(0, 0, 0)));
         assert_eq!(Version::from_format("2.6.0"), Some(Version(2, 5, 0)));
+        assert_eq!(Version::from_format("3.0.0"), Some(Version(3, 0, 0)));
     }
 }
