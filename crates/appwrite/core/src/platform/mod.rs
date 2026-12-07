@@ -574,6 +574,14 @@ pub trait Hooks: Send + Sync + 'static {
     ) -> Vec<utopia_database::database::Hook> {
         Vec::new()
     }
+
+    /// The hooks added to every project database (`dbForProject`, and each database the
+    /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
+    /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
+    /// [`utopia_database::database::Hook::Queries`] here does the same for the API.
+    fn project_hooks(&self, _config: &Config) -> Vec<utopia_database::database::Hook> {
+        Vec::new()
+    }
 }
 
 /// A list of a database's documents, as [`Hooks::after_query`] sees it.
