@@ -6,7 +6,7 @@ use std::sync::Arc;
 use php_std::{Array, ArrayKey, Str};
 use utopia_cache::Cache;
 
-use super::Epoch;
+use super::{Epoch, Unfinished};
 use crate::error::{Error, Kind, Result};
 
 /// How many times a change of the record is tried before it is taken as
@@ -56,16 +56,26 @@ impl Mutation {
         self.change(key, timeout, Some(token), true).await.map(|_| ())
     }
 
-    /// Releases `token`, rotating the record's identity (`finish()`).
+    /// Releases `token`, rotating the record's identity (`finish()`). A
+    /// release that fails is remembered ([`Unfinished`]), and the next change
+    /// this process makes to the record removes it.
     pub async fn finish(&self, key: &str, token: &str, timeout: i64) -> Result<()> {
-        self.change(key, timeout, Some(token), false).await.map(|_| ())
+        match self.change(key, timeout, Some(token), false).await {
+            Ok(_) => Ok(()),
+            Err(error) => {
+                Unfinished::add(key, token, timeout);
+                Err(error)
+            }
+        }
     }
 
     /// `change()`.
     async fn change(&self, key: &str, timeout: i64, token: Option<&str>, begin: bool) -> Result<Epoch> {
-        let key = format!("{key}#state");
+        let mut unfinished = Unfinished::of(key);
+        let record_key = format!("{key}#state");
+        let mut optional: Option<Epoch> = None;
         for _ in 0..ATTEMPTS {
-            let snapshot = self.cache.load_versioned(&key).await?;
+            let snapshot = self.cache.load_versioned(&record_key).await?;
             let mut changed = false;
             let state = match snapshot.value {
                 None | Some(php_std::Value::Bool(false)) => {
@@ -78,24 +88,35 @@ impl Mutation {
                 None => Array::new(),
                 Some(php_std::Value::Array(state)) => match state.get_str("owners") {
                     Some(php_std::Value::Array(owners)) => owners.clone(),
-                    _ => return Err(unavailable(format!("Invalid cache mutation record '{key}'"))),
+                    _ => return Err(unavailable(format!("Invalid cache mutation record '{record_key}'"))),
                 },
-                Some(_) => return Err(unavailable(format!("Invalid cache mutation record '{key}'"))),
+                Some(_) => return Err(unavailable(format!("Invalid cache mutation record '{record_key}'"))),
             };
             let mut epoch = snapshot.version;
             let now = php_std::datetime::time();
             let mut owners: Vec<(String, i64)> = Vec::new();
+            let mut stored: Vec<(String, i64)> = Vec::new();
             for (owner, created) in records.iter() {
                 // PHP's array keys: a numeric token is an integer key, which
                 // `is_string()` refuses.
                 let (php_std::types::KeyRef::Str(owner), php_std::Value::Int(created)) = (owner, created) else {
-                    return Err(unavailable(format!("Invalid cache writer in '{key}'")));
+                    return Err(unavailable(format!("Invalid cache writer in '{record_key}'")));
                 };
                 let owner = String::from_utf8_lossy(owner).into_owned();
+                stored.push((owner.clone(), *created));
                 if begin || created.wrapping_add(timeout) > now {
                     owners.push((owner, *created));
                 } else if token.is_some() {
                     changed = true;
+                }
+            }
+            let held = owners.iter().map(|(_, created)| *created).min();
+            let mut releasing = false;
+            for left in &unfinished {
+                if Some(left.as_str()) != token {
+                    owners.retain(|(o, _)| o != left);
+                    stored.retain(|(o, _)| o != left);
+                    releasing = true;
                 }
             }
             if let Some(token) = token {
@@ -109,24 +130,44 @@ impl Mutation {
                 }
                 changed = true;
             }
-            if changed {
-                let record: Array = owners
-                    .iter()
-                    .map(|(owner, created)| (ArrayKey::Str(Str::from(owner.as_str())), php_std::Value::Int(*created)))
-                    .collect();
-                let data = php_std::Value::Array(
-                    [(ArrayKey::Str(Str::from("owners")), php_std::Value::Array(record))].into_iter().collect(),
-                );
-                match self.cache.compare_and_swap(&key, &data, &epoch).await? {
-                    Some(version) => epoch = version,
-                    None => continue,
+            if releasing && !changed {
+                let blocked = Epoch { value: None, blocked_at: Some(held.unwrap_or(now)) };
+                optional = Some(blocked.clone());
+                match self.cache.compare_and_swap(&record_key, &record(&stored), &epoch).await {
+                    Ok(Some(version)) => epoch = version,
+                    Ok(None) => continue,
+                    Err(_) => return Ok(blocked),
+                }
+            } else if changed {
+                optional = None;
+                match self.cache.compare_and_swap(&record_key, &record(&owners), &epoch).await {
+                    Ok(Some(version)) => epoch = version,
+                    Ok(None) => continue,
+                    Err(error) if !releasing => return Err(error.into()),
+                    Err(_) => {
+                        unfinished.clear();
+                        continue;
+                    }
                 }
             }
+            Unfinished::forget(key, &unfinished);
             return Ok(match owners.iter().map(|(_, created)| *created).min() {
                 None => Epoch { value: Some(format!("active:{epoch}")), blocked_at: None },
                 Some(blocked_at) => Epoch { value: None, blocked_at: Some(blocked_at) },
             });
         }
-        Err(unavailable(format!("Cache mutation record kept changing '{key}'")))
+        if let Some(optional) = optional {
+            return Ok(optional);
+        }
+        Err(unavailable(format!("Cache mutation record kept changing '{record_key}'")))
     }
+}
+
+/// `['owners' => [<token> => <time registered>]]`.
+fn record(owners: &[(String, i64)]) -> php_std::Value {
+    let owners: Array = owners
+        .iter()
+        .map(|(owner, created)| (ArrayKey::Str(Str::from(owner.as_str())), php_std::Value::Int(*created)))
+        .collect();
+    php_std::Value::Array([(ArrayKey::Str(Str::from("owners")), php_std::Value::Array(owners))].into_iter().collect())
 }
