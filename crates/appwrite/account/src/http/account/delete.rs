@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     sdk: "delete",
     scopes: ACCOUNT,
     audit: audit("user.delete", "user/{user.$id}"),
+    dry_run: true,
     action: action
 );
 

@@ -16,7 +16,8 @@ use crate::validator::big_int::BigInt;
 use crate::value::{Array, ArrayKey, Ext, KeyRef, Str, Value, to_text};
 
 /// The most [`Filter::independent`] decodes of one document that run at
-/// once, each holding a connection while it reads.
+/// once, each holding a connection while it reads (and the document's own
+/// read one more, when they start with it).
 const INDEPENDENT_DECODES_AT_ONCE: usize = 4;
 
 /// An attribute filter of every database: transforms an attribute's value
@@ -290,11 +291,20 @@ impl Database {
     ///
     /// Fails ([`crate::Kind::NotFound`]) for an unknown filter (`Filter
     /// "<name>" not found for attribute "<key>"`), and as a filter does.
-    pub async fn decode(
+    pub async fn decode(&self, collection: &Collection, document: Document, selections: &[String]) -> Result<Document> {
+        self.decode_with(collection, document, selections, None).await
+    }
+
+    /// [`Database::decode`] with the [`Filter::independent`] decodes already made, by
+    /// attribute key, when `ahead` holds them ([`Database::decode_ahead`]): for a document
+    /// whose `$id`, `$sequence`, `$tenant` and `$collection` are the ones they were made for,
+    /// those decodes are what the document's own would return.
+    pub(crate) async fn decode_with(
         &self,
         collection: &Collection,
         mut document: Document,
         selections: &[String],
+        ahead: Option<Vec<(String, Result<Value>)>>,
     ) -> Result<Document> {
         let all = collection.attributes()?;
         let adapter = &self.inner.adapter;
@@ -331,7 +341,10 @@ impl Database {
         let mut filtering: Option<bool> = None;
         let mut disabled: Option<Vec<String>> = None;
         let mut filtered_values: Vec<(String, Value)> = Vec::new();
-        let mut decoded_ahead = self.decode_independent(&attributes, &document, selections).await;
+        let mut decoded_ahead = match ahead {
+            Some(ahead) => ahead,
+            None => self.decode_independent(&attributes, &document, selections, 2).await,
+        };
 
         for attribute in attributes {
             let key = attribute.key.as_str();
@@ -366,7 +379,7 @@ impl Database {
                         let mut node = nodes.get(&k).cloned().unwrap_or(Value::Null);
                         for filter in filters.iter().rev() {
                             if !off.contains(filter) {
-                                node = match decoded_ahead.iter().position(|(k, _)| *k == key) {
+                                node = match decoded_ahead.iter().position(|(k, _)| k == key) {
                                     Some(at) => decoded_ahead.swap_remove(at).1?,
                                     None => self.decode_attribute(filter, node, &document, key).await?,
                                 };
@@ -405,17 +418,50 @@ impl Database {
         Ok(document)
     }
 
+    /// The [`Filter::independent`] decodes [`Database::decode`] would make for a document of
+    /// `collection` whose `$id`, `$sequence`, `$tenant` and `$collection` are `identity`'s,
+    /// made now: what [`Database::decode_with`] takes as `ahead`. `None` when there is none to
+    /// make, or inside a transaction.
+    pub(crate) async fn decode_ahead(
+        &self,
+        collection: &Collection,
+        identity: &Document,
+        selections: &[String],
+    ) -> Option<Vec<(String, Result<Value>)>> {
+        let all = collection.attributes().ok()?;
+        let attributes: Vec<&Attribute> = all.iter().filter(|a| a.relationship.is_none()).collect();
+        let ahead = self.decode_independent(&attributes, identity, selections, 1).await;
+        (!ahead.is_empty()).then_some(ahead)
+    }
+
+    /// Whether a document of `collection` read with `selections` has an attribute that
+    /// [`Database::decode_ahead`] decodes.
+    pub(crate) fn decodes_ahead(&self, collection: &Collection, selections: &[String]) -> bool {
+        if !self.is_filtering() {
+            return false;
+        }
+        let Ok(all) = collection.attributes() else { return false };
+        let selects_all = selections.is_empty() || selections.iter().any(|s| s == "*");
+        all.iter().any(|a| {
+            a.relationship.is_none()
+                && !a.array
+                && (selects_all || selections.contains(&a.key))
+                && a.filters.iter().any(|f| Database::global_filter(f).is_some_and(|f| f.independent()))
+        })
+    }
+
     /// The decodes [`Database::decode`] makes with an [`Filter::independent`]
     /// filter, [`INDEPENDENT_DECODES_AT_ONCE`] at a time: for each attribute it decodes whose
     /// value is one node and whose only filter in effect is such a filter,
-    /// that decode, by attribute key. None when fewer than two would run, or
+    /// that decode, by attribute key. None when fewer than `least` would run, or
     /// inside a transaction (one connection serves it).
-    async fn decode_independent<'a>(
+    async fn decode_independent(
         &self,
-        attributes: &[&'a Attribute],
+        attributes: &[&Attribute],
         document: &Document,
         selections: &[String],
-    ) -> Vec<(&'a str, Result<Value>)> {
+        least: usize,
+    ) -> Vec<(String, Result<Value>)> {
         if !self.is_filtering() || self.inner.adapter.in_transaction() {
             return Vec::new();
         }
@@ -428,7 +474,7 @@ impl Database {
             !codec && Database::global_filter(name).is_some_and(|f| f.independent())
         };
         let selects_all = selections.is_empty() || selections.iter().any(|s| s == "*");
-        let mut ahead: Vec<(&'a str, &'a str)> = Vec::new();
+        let mut ahead: Vec<(&str, &str)> = Vec::new();
         for attribute in attributes {
             let key = attribute.key.as_str();
             if key == document::PERMISSIONS
@@ -448,7 +494,7 @@ impl Database {
                 ahead.push((key, filter.as_str()));
             }
         }
-        if ahead.len() < 2 {
+        if ahead.len() < least.max(1) {
             return Vec::new();
         }
         let decodes: Vec<super::BoxFuture<'_, Result<Value>>> = ahead
@@ -462,7 +508,7 @@ impl Database {
             futures_util::stream::StreamExt::buffered(futures_util::stream::iter(decodes), INDEPENDENT_DECODES_AT_ONCE),
         )
         .await;
-        ahead.into_iter().map(|(key, _)| key).zip(decoded).collect()
+        ahead.into_iter().map(|(key, _)| key.to_owned()).zip(decoded).collect()
     }
 
     /// The values a document carries under each join alias, decoded as a

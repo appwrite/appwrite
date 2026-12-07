@@ -88,6 +88,45 @@ class Pairs(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('allowlist entry not needed', output)
 
+    def test_an_alias_is_compared_as_its_route(self):
+        routes = [('POST', '/v1/account/jwts')]
+        code, output = self.run_pairs([pair('POST', '/account/jwt', 201, {'jwt': 'x'}, dry_body={'jwt': 'y'})], routes=routes)
+        self.assertEqual(code, 0, output)
+        self.assertIn('| POST /v1/account/jwts | 1 | 1 |', output)
+
+    def test_a_write_to_the_console_project_is_explained_by_its_condition(self):
+        console = pair('POST', '/users', 201, {'name': 'Ada'}, dry_status=501, dry_body={'code': 501})
+        console['dryRun']['effects'] = {'skipped': ['console-project']}
+        records = [console, pair('DELETE', '/users/x', 204, '', dry_body=None)]
+        code, output = self.run_pairs(records)
+        self.assertEqual(code, 1)
+        allowed = [{'route': '*', 'condition': 'console', 'reason': 'a test'}]
+        code, output = self.run_pairs(records, allowlist=allowed)
+        self.assertEqual(code, 0, output)
+
+    def test_a_write_that_lost_a_race_is_explained_by_its_condition(self):
+        won = pair('POST', '/users', 200, {'name': 'Ada'}, dry_body={'name': 'Ada'})
+        lost = pair('POST', '/users', 401, {'code': 401}, dry_status=200, dry_body={'name': 'Ada'})
+        alone = pair('DELETE', '/users/x', 204, '', dry_body=None)
+        allowed = [{'route': '*', 'condition': 'raced', 'reason': 'a test'}]
+        won['batch'] = lost['batch'] = 'b1'
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 0, output)
+        # A winner that answered otherwise than this dry run, with the same status, explains nothing.
+        lost['dryRun']['body'] = {'name': 'Eve'}
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 1, output)
+        lost['dryRun']['body'] = {'name': 'Ada'}
+        # A winner whose own dry run differs explains nothing.
+        won['dryRun']['body'] = {'name': 'Bob'}
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 1, output)
+        self.assertIn('status: write=401 dry run=200', output)
+        # Without a sibling that won with the dry run's answer, the difference is the pair's own.
+        won['dryRun']['body'] = {'name': 'Ada'}
+        won['batch'] = 'b2'
+        code, output = self.run_pairs([lost, won, alone], allowlist=allowed)
+        self.assertEqual(code, 1, output)
 
 class Junit(unittest.TestCase):
     REPORT = '<testsuites><testsuite name="" tests="{tests}" errors="0" failures="{failures}" skipped="0">{cases}</testsuite></testsuites>'

@@ -15,6 +15,7 @@ use std::sync::Arc;
 use futures_util::FutureExt;
 use http::Method;
 use utopia_http::{Request, Response};
+use utopia_telemetry::Value;
 
 use super::context::Context;
 use super::hooks::init::{
@@ -24,8 +25,9 @@ use super::hooks::init::{
 use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
-use crate::shadow::DryRun;
+use crate::shadow::{DryRun, Outcome};
 use crate::telemetry::Matched;
+use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
 /// Runs a request that is not a preflight ([`super::layers::PreflightLayer`]
@@ -38,32 +40,64 @@ pub(super) async fn run(platform: &Platform, mut request: Request) -> Response {
         Some(m) => (m.route.clone(), m.params),
         None => (platform.routes.wildcard.clone(), Vec::new()),
     };
+    if platform.routes.disabled(&route) {
+        return disabled(&state, &route);
+    }
     if state.is_shadow() && !crate::shadow::serves(request.method()) {
         // The shadow layer let the write through as a possible dry run: its route must have
         // opted in. A replay is unwrapped here, after the route was matched on the path.
         if !state.shadow.as_ref().is_some_and(|shadow| shadow.admits(&request)) {
+            counted(&state, Outcome::Forbidden, &route);
             let reason = "A dry run needs the shadow key.";
             return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralAccessForbidden, reason));
         }
         if !route.labels.dry_run {
+            counted(&state, Outcome::Refused, &route);
             return layers::shadow_refusal(&state);
         }
         if crate::shadow::skewed(&request, &state.config.version).is_some() {
+            counted(&state, Outcome::Skewed, &route);
             let reason = "The write was made by another version than this one.";
             return refusal(&state, &crate::Error::with_code(crate::ErrorType::GeneralBadRequest, reason, 409));
         }
         return match DryRun::of(&mut request) {
-            Ok(run) => dry_run(platform, run, request, route, params).await,
+            Ok(run) => {
+                counted(&state, Outcome::Ran, &route);
+                dry_run(platform, run, request, route, params).await
+            }
             Err(reason) => {
+                counted(&state, Outcome::Invalid, &route);
                 refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralArgumentInvalid, reason))
             }
         };
     }
     if crate::shadow::is_replay(&request) || crate::shadow::may_dry_run(&request) {
+        counted(&state, Outcome::Live, &route);
         let reason = "A dry run is served in shadow mode only.";
         return refusal(&state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason));
     }
     serve(platform, request, route, params).await
+}
+
+/// The refusal of a route `_APP_RUST_ROUTES_DISABLED` switches off, before anything of it runs.
+fn disabled(state: &super::State, route: &Route) -> Response {
+    let reason = Disabled;
+    tracing::info!(
+        reason = reason.name(),
+        route = route.path,
+        mode = unported::mode(state),
+        "refused as not implemented"
+    );
+    let mut response =
+        refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
+    response.set(unported::HEADER, reason.name());
+    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
+    response
+}
+
+/// Counts a dry run under `outcome` and its route (`shadow.dry_runs`).
+fn counted(state: &super::State, outcome: Outcome, route: &Route) {
+    state.dry_runs.add(1, &[("outcome", Value::from(outcome.name())), ("http.route", Value::from(route.path))]);
 }
 
 /// The answer to a dry run or replay that is not run.
@@ -194,9 +228,17 @@ pub(super) async fn authenticate(context: &mut Context) -> Result<()> {
     let platform_db = context.platform_db()?;
 
     let header_project = context.request.header_or_empty("x-appwrite-project").to_owned();
-    let supplied_project = resources::project::resolve(context, &platform_db, &header_project).await?;
     // -- rule (the custom domain the request comes from) -------------------
-    context.rule = hostnames::rule_domain(&state, &platform_db, &context.project, &context.request).await?;
+    // Its lookup needs no project, so it runs while the project is resolved: one round trip to
+    // the platform database instead of two. The project's failure still comes first.
+    let domain = hostnames::origin_domain(&context.request);
+    let (supplied_project, rule) = futures_util::future::join(
+        resources::project::resolve(context, &platform_db, &header_project),
+        hostnames::rule_document(&state, &platform_db, domain.as_deref()),
+    )
+    .await;
+    let supplied_project = supplied_project?;
+    context.rule = hostnames::rule_for(&state, &context.project, rule?);
     // After the rule, which only reads the platform database: a refusal keeps the custom
     // domain's CORS headers, as PHP's error hook resolves the rule for them. The hook may serve
     // another project in place of the one named (`projectId`, which the mode and the key's

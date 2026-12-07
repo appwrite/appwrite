@@ -1,9 +1,16 @@
 //! The sessions of the account.
 
+pub mod anonymous;
 pub mod bulk;
 pub mod delete;
+pub mod email;
 pub mod get;
 pub mod list;
+pub mod magic_url;
+pub mod oauth2;
+pub mod phone;
+pub mod token;
+pub mod update;
 
 use appwrite_core::database::documents::{Attributes, Session, User};
 use appwrite_core::platform::Context;

@@ -33,7 +33,9 @@ use std::time::Duration;
 
 use probe::Probe;
 use utopia_database::adapter::pool::{Pool, Pooled, ReadWritePool};
-use utopia_database::adapter::{Adapter, Connection, Feature, Find, Schemaless, Timeouts, with_transaction};
+use utopia_database::adapter::{
+    Adapter, Connection, Feature, Find, Geometry, Schemaless, Spatial, Timeouts, with_transaction,
+};
 use utopia_database::capability::Capability;
 use utopia_database::change::Change;
 use utopia_database::collection::Collection;
@@ -45,6 +47,7 @@ use utopia_database::state::inherit;
 use utopia_database::value::{Array, ArrayKey, Str, Value};
 use utopia_database::{Document, Kind, Result};
 use utopia_pools::Connection as Lent;
+use utopia_query::schema::ColumnType;
 
 /// A stack of idle connections that a test can take down: while down it
 /// hands out none and every new connection fails (`backing unreachable`).
@@ -767,6 +770,47 @@ async fn test_a_capability_question_on_a_cold_pool_checks_out_once() {
     assert_eq!(checkouts(&probe), 1);
 }
 
+/// MariaDB's `ST_AsBinary` of `POINT(x y)` with its SRID prefix.
+fn mariadb_point(x: f64, y: f64) -> Vec<u8> {
+    let mut wkb = 4326u32.to_le_bytes().to_vec();
+    wkb.push(1);
+    wkb.extend(1u32.to_le_bytes());
+    wkb.extend(x.to_le_bytes());
+    wkb.extend(y.to_le_bytes());
+    wkb
+}
+
+/// A page of 1,000 rows with a point column: each value is decoded after the read.
+fn decode_points(pool: &Pool<Backing>) -> Vec<Value> {
+    (0..1000).map(|i| Spatial::decode(pool, &mariadb_point(f64::from(i), -1.5), ColumnType::Point).unwrap()).collect()
+}
+
+#[utopia_async::test]
+async fn test_spatial_values_are_decoded_with_one_checkout_per_pool_not_one_per_value() {
+    let probe = Arc::new(Probe::new("mariadb").spatial(Some(Geometry::MariaDb)));
+    let cached = pool(&probe);
+    let decoded = decode_points(&cached);
+    assert_eq!(checkouts(&probe), 1);
+    assert!(probe.calls().iter().all(|call| *call != "decode"), "{:?}", probe.calls());
+
+    // The values a connection decodes, one checkout each, as before.
+    let connection = Arc::new(Probe::new("mariadb").spatial(None));
+    let per_value = pool(&connection);
+    assert_eq!(decode_points(&per_value), decoded);
+    assert_eq!(checkouts(&connection), 1000 + 1);
+    assert_eq!(decoded[7], Value::Array([Value::Float(7.0), Value::Float(-1.5)].into_iter().collect()));
+}
+
+#[utopia_async::test]
+async fn test_a_warmed_pool_decodes_spatial_values_with_no_checkout() {
+    let probe = Arc::new(Probe::new("mariadb").spatial(Some(Geometry::MariaDb)));
+    let warmed = pool(&probe);
+    warmed.warm().await.unwrap();
+    let before = checkouts(&probe);
+    decode_points(&warmed);
+    assert_eq!(checkouts(&probe), before);
+}
+
 #[utopia_async::test]
 async fn test_every_handle_over_one_pool_shares_the_answers() {
     let probe = Arc::new(Probe::new("memory"));
@@ -1165,4 +1209,136 @@ async fn test_the_read_replica_receives_the_write_hooks_and_clears_a_stale_timeo
     pool.ping().await.unwrap();
     assert_eq!(hook_ptrs(&read.write_hooks()), hook_ptrs(&[hook]));
     assert!(read.recorded_timeouts().is_empty());
+}
+
+// A pool emptied by a burst must not freeze the runtime
+
+type Channel = utopia_pools::Pool<Pooled, utopia_pools::Channel<Pooled>>;
+
+/// A pool of one `probe` connection whose checkouts wait up to 10 s for a
+/// free connection, as the API's database pools do.
+fn waiting_pool(probe: &Arc<Probe>) -> Channel {
+    let probe = probe.clone();
+    utopia_pools::Pool::new(
+        utopia_pools::Channel::new(),
+        "waiting",
+        1,
+        move || {
+            let probe = probe.clone();
+            async move { Ok::<_, utopia_database::Error>(Pooled(probe as Arc<dyn Adapter>)) }
+        },
+        10.0,
+    )
+    .unwrap()
+}
+
+/// Runs `test` on a runtime of one worker and one blocking thread, and fails
+/// when it has not ended after 10 s: a runtime whose every thread waits for a
+/// connection runs nothing, its timers included, so it never ends.
+fn without_freezing<F: std::future::Future<Output = ()> + Send + 'static>(test: impl FnOnce() -> F + Send + 'static) {
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = utopia_async::Builder::multi_thread().threads(1).blocking_threads(1).build().unwrap();
+        runtime.block_on(test());
+        let _ = done.send(());
+    });
+    ended.recv_timeout(Duration::from_secs(10)).expect("the runtime froze: every thread waits for a connection");
+}
+
+/// Holds the pool's only connection in a transaction until `release` fires;
+/// `entered` fires once it holds it.
+fn hold(
+    connections: &Channel,
+    entered: utopia_async::sync::oneshot::Sender<()>,
+    release: utopia_async::sync::oneshot::Receiver<()>,
+) -> utopia_async::JoinHandle<()> {
+    let pool = Arc::new(Pool::new(connections.clone()));
+    utopia_async::spawn(async move {
+        let mut entered = Some(entered);
+        let mut release = Some(release);
+        with_transaction(&*pool, || {
+            let (entered, release) = (entered.take(), release.take());
+            async move {
+                if let Some(entered) = entered {
+                    let _ = entered.send(());
+                }
+                if let Some(release) = release {
+                    let _ = release.await;
+                }
+                Ok(())
+            }
+        })
+        .await
+        .unwrap();
+    })
+}
+
+/// Each request builds a handle over the shared pool and its database asks
+/// the handle's limits (`Database::profile()`). Asking a connection for
+/// them parked a thread per request until one came back: once a burst had
+/// every connection out, the requests waiting took every thread, and the
+/// tasks holding the connections never ran again to hand them back (the
+/// tor1 freeze of 2026-12-06). The limits are the pool's, answered once.
+#[test]
+fn test_a_new_handle_answers_its_limits_while_every_connection_is_out() {
+    without_freezing(|| async {
+        let probe = Arc::new(Probe::new("memory"));
+        let connections = waiting_pool(&probe);
+        Pool::new(connections.clone()).warm().await.unwrap();
+        let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+        let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+        let holder = hold(&connections, entered_tx, release_rx);
+        entered_rx.await.unwrap();
+
+        let checked_out = checkouts(&probe);
+        let requests: Vec<_> = (0..4)
+            .map(|_| {
+                let connections = connections.clone();
+                utopia_async::spawn(async move {
+                    let shared = Pool::new(connections.clone());
+                    shared.set_shared_tables(true);
+                    (Pool::new(connections).limits().index_length, shared.limits().index_length)
+                })
+            })
+            .collect();
+        for request in requests {
+            assert_eq!(request.await.unwrap(), (1024, 1024));
+        }
+        assert_eq!(checkouts(&probe), checked_out, "the limits were asked of a connection");
+        release_tx.send(()).unwrap();
+        holder.await.unwrap();
+    });
+}
+
+/// A synchronous call that does need a connection while every one is out
+/// waits for one in place on one thread at most: the others take one only
+/// when it is free at once, so the runtime keeps a thread to run the task
+/// that hands the connection back.
+#[test]
+fn test_synchronous_calls_waiting_for_a_connection_leave_the_runtime_running() {
+    without_freezing(|| async {
+        let probe = Arc::new(Probe::new("memory"));
+        let connections = waiting_pool(&probe);
+        let (entered_tx, entered_rx) = utopia_async::sync::oneshot::channel();
+        let (release_tx, release_rx) = utopia_async::sync::oneshot::channel();
+        let holder = hold(&connections, entered_tx, release_rx);
+        entered_rx.await.unwrap();
+
+        let calls: Vec<_> = (0..4)
+            .map(|_| {
+                let connections = connections.clone();
+                utopia_async::spawn(async move {
+                    let failure = utopia_database::Error::new(Kind::Database, "deadlock");
+                    Pool::new(connections).is_retryable(&failure)
+                })
+            })
+            .collect();
+        utopia_async::sleep(Duration::from_millis(100)).await;
+        release_tx.send(()).unwrap();
+        holder.await.unwrap();
+        for call in calls {
+            call.await.unwrap();
+        }
+        assert_eq!(connections.count(), 1, "a connection was not handed back");
+    });
 }

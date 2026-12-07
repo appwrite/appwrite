@@ -9,15 +9,17 @@ use crate::platform::context::{Context, Mode};
 
 /// Updates project and user `accessedAt` (once per 24h), without the
 /// sub-queries (`updateDocument` returns the document decoded, and nothing
-/// reads it). Not in shadow mode: neither the updates nor their locks.
+/// reads it). Not in shadow mode, but for a dry run's user: its project
+/// database buffers the stamp, so the write answers with it as PHP's does.
 pub(super) async fn track_access(context: &mut Context) {
-    if context.state.is_shadow() {
+    let dry_run = crate::shadow::dry_run().is_some();
+    if context.state.is_shadow() && !dry_run {
         return;
     }
     let now = Timestamp::now();
     let threshold = now.add_seconds(-86_400);
     let state = context.state.clone();
-    if !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
+    if !dry_run && !context.project.is_console() && context.project.accessed_at.map(|a| a < threshold).unwrap_or(true) {
         let project = context.project.clone();
         let state = state.clone();
         utopia_async::spawn(async move {
@@ -52,6 +54,9 @@ pub(super) async fn track_access(context: &mut Context) {
             Ok(db) => (db, format!("lock:project:{}:users:{}:accessedAt", context.project.sequence, user_seq)),
             Err(_) => return,
         }
+    } else if dry_run {
+        // The platform database has no overlay.
+        return;
     } else {
         match state.databases.platform(Databases::unchecked()) {
             Ok(db) => (db, format!("lock:platform:{user_seq}:users:{user_id}:accessedAt")),
@@ -60,19 +65,21 @@ pub(super) async fn track_access(context: &mut Context) {
     };
     // Before the action, as in PHP: an action that writes the user returns
     // it with its access time, and the action reads it too.
-    let _ = state
-        .lock
-        .try_with_key(&lock_key, async move {
-            let mut updates = Document::default();
-            updates.put("accessedAt", now.into());
-            let skipped = filters::names(filters::USERS_SUBQUERIES);
-            let updated =
-                db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &user_id, updates)).await;
-            if let Err(e) = updated {
-                tracing::warn!(error = %e, "user access update failed");
-            }
-        })
-        .await;
+    let stamp = async move {
+        let mut updates = Document::default();
+        updates.put("accessedAt", now.into());
+        let skipped = filters::names(filters::USERS_SUBQUERIES);
+        let updated = db.skip_filters(Some(skipped.as_slice()), db.update_document("users", &user_id, updates)).await;
+        if let Err(e) = updated {
+            tracing::warn!(error = %e, "user access update failed");
+        }
+    };
+    // A dry run takes no lock: the lock is a write to Redis.
+    if dry_run {
+        stamp.await;
+    } else {
+        let _ = state.lock.try_with_key(&lock_key, stamp).await;
+    }
     if let Some(user) = context.user.as_mut() {
         user.accessed_at = Some(now);
     }
