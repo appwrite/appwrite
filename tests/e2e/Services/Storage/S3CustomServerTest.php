@@ -474,6 +474,88 @@ final class S3CustomServerTest extends Scope
         $this->assertSame(404, $get['headers']['status-code']);
     }
 
+    #[Group('s3')]
+    public function testDeleteObjects(): void
+    {
+        $bucketId = $this->setupBucket();
+        $keys = [
+            'report.pdf' => 'normal',
+            ' report.pdf' => 'leading-space',
+            "user's-report.pdf" => 'apostrophe',
+            'folder/cdata & file.txt' => 'cdata',
+            'quiet.txt' => 'quiet',
+        ];
+
+        foreach ($keys as $key => $body) {
+            $encodedPath = '/' . $bucketId . '/' . \implode('/', \array_map('rawurlencode', \explode('/', $key)));
+            $put = $this->call(Client::METHOD_PUT, $encodedPath, body: $body);
+            $this->assertSame(200, $put['headers']['status-code'], $key . ': ' . $put['body']);
+        }
+
+        /**
+         * Test for SUCCESS
+         */
+        $xml = '<s3:Delete xmlns:s3="http://s3.amazonaws.com/doc/2006-03-01/">'
+            . '<s3:Object><s3:Key> report.pdf</s3:Key></s3:Object>'
+            . '<s3:Object><s3:Key>user&apos;s-report.pdf</s3:Key></s3:Object>'
+            . '<s3:Object><s3:Key><![CDATA[folder/cdata & file.txt]]></s3:Key></s3:Object>'
+            . '</s3:Delete>';
+        $delete = $this->call(Client::METHOD_POST, '/' . $bucketId, ['delete' => ''], $xml);
+        $this->assertSame(200, $delete['headers']['status-code'], $delete['body']);
+
+        $result = \simplexml_load_string($delete['body']);
+        $this->assertNotFalse($result);
+        $deleted = [];
+        foreach ($result->Deleted as $item) {
+            $deleted[] = (string) $item->Key;
+        }
+        $this->assertSame([
+            ' report.pdf',
+            "user's-report.pdf",
+            'folder/cdata & file.txt',
+        ], $deleted);
+
+        foreach ([' report.pdf', "user's-report.pdf", 'folder/cdata & file.txt'] as $removedKey) {
+            $encodedPath = '/' . $bucketId . '/' . \implode('/', \array_map('rawurlencode', \explode('/', $removedKey)));
+            $get = $this->call(Client::METHOD_GET, $encodedPath);
+            $this->assertSame(404, $get['headers']['status-code'], $removedKey);
+        }
+
+        $untouched = $this->call(Client::METHOD_GET, '/' . $bucketId . '/report.pdf');
+        $this->assertSame(200, $untouched['headers']['status-code']);
+        $this->assertSame('normal', $untouched['body']);
+
+        $quiet = $this->call(
+            Client::METHOD_POST,
+            '/' . $bucketId,
+            ['delete' => ''],
+            '<Delete><Quiet>true</Quiet><Object><Key>quiet.txt</Key></Object></Delete>'
+        );
+        $this->assertSame(200, $quiet['headers']['status-code'], $quiet['body']);
+        $quietResult = \simplexml_load_string($quiet['body']);
+        $this->assertNotFalse($quietResult);
+        $this->assertCount(0, $quietResult->Deleted);
+        $this->assertSame(404, $this->call(Client::METHOD_GET, '/' . $bucketId . '/quiet.txt')['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        foreach ([
+            '<Delete><Object><Key>report.pdf</Key>',
+            '<Delete><Object></Object></Delete>',
+            '<!DOCTYPE Delete [<!ENTITY e "report.pdf">]><Delete><Object><Key>&e;</Key></Object></Delete>',
+            '',
+        ] as $malformed) {
+            $failed = $this->call(Client::METHOD_POST, '/' . $bucketId, ['delete' => ''], $malformed);
+            $this->assertSame(400, $failed['headers']['status-code'], $malformed . ': ' . $failed['body']);
+            $this->assertSame('InvalidRequest', (string) \simplexml_load_string($failed['body'])->Code);
+        }
+
+        $stillThere = $this->call(Client::METHOD_GET, '/' . $bucketId . '/report.pdf');
+        $this->assertSame(200, $stillThere['headers']['status-code']);
+        $this->assertSame('normal', $stillThere['body']);
+    }
+
     public function testListObjectsWithDuplicateNames(): void
     {
         $bucketId = $this->setupBucket();

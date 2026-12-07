@@ -899,23 +899,6 @@ abstract class Base extends Action
         return $metadata;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    protected function deleteObjectKeys(string $body): array
-    {
-        if (!\preg_match_all('/<Key>\s*([^<]+)\s*<\/Key>/', $body, $matches)) {
-            return [];
-        }
-
-        return \array_map('html_entity_decode', $matches[1]);
-    }
-
-    protected function deleteQuiet(string $body): bool
-    {
-        return \preg_match('/<Quiet>\s*true\s*<\/Quiet>/i', $body) === 1;
-    }
-
     protected function getObject(Database $dbForProject, Document $bucket, string $key): Document
     {
         $file = $this->findObject($dbForProject, $bucket, $key);
