@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -39,7 +39,18 @@ import {
   openDialogAfterOverlayCloses,
   closeDialogBeforeOverlayUnmount,
 } from '@/lib/utils/overlay-lock'
-import { deleteProjectTable, fetchProjectTable } from '@/lib/react-query/hooks'
+import {
+  deleteProjectTable,
+  fetchProjectTable,
+  sendProjectTableDeleteOnUnload,
+} from '@/lib/react-query/hooks'
+import {
+  UNDO_WINDOW_MS,
+  commitDelete,
+  deferDelete,
+  undoDelete,
+} from '@/lib/deferred-deletes'
+import { UndoDeleteToast } from '@/components/global/shared/UndoDeleteToast'
 import { copyResourceAsJson } from '@/lib/utils/context-menu'
 import {
   dbNavLink,
@@ -110,33 +121,24 @@ export function TableContextMenu({
     return tabs
   }, [dbKind, showSecuritySettings])
 
-  const deleteTableMutation = useMutation({
-    mutationFn: () =>
-      deleteProjectTable(projectId, databaseId, dbKind, table.$id),
-    onSuccess: async () => {
-      await queryClient.refetchQueries({
-        queryKey: ['tables', 'project', projectId, databaseId],
-      })
-      toast.success(`${table.name ?? table.$id} ${t('has been deleted')}`)
-      navigate({
-        ...nav.dataGrid({
-          projectId,
-          dbKind,
-          databaseId,
-          resourceId: '-',
-        }),
-        replace: true,
-      })
+  const tablesKey = ['tables', 'project', projectId, databaseId]
+  const deleteKey = `table:${projectId}:${databaseId}:${table.$id}`
+
+  const deleteTable = async () => {
+    try {
+      await deleteProjectTable(projectId, databaseId, dbKind, table.$id)
       // Drop its cached details, or reopening its URL renders the deleted table.
       queryClient.removeQueries({
         queryKey: ['table', 'project', projectId, databaseId, table.$id],
       })
       onDeleted?.()
-    },
-    onError: (error: Error) => {
-      toast.error(getErrorMessage(error) ?? t('Failed to delete table'))
-    },
-  })
+    } catch (error) {
+      toast.error(
+        getErrorMessage(error as Error) ?? t('Failed to delete table'),
+      )
+    }
+    await queryClient.refetchQueries({ queryKey: tablesKey })
+  }
 
   const tableHref = useMemo(() => {
     const coll = usesCollectionsPath(dbKind)
@@ -219,7 +221,59 @@ export function TableContextMenu({
 
   const handleDelete = () => {
     closeDialogBeforeOverlayUnmount(() => setDeleteDialogOpen(false))
-    deleteTableMutation.mutate()
+    // Gone from every list now; the request waits out the undo window.
+    queryClient.setQueriesData<{ tables: { $id: string }[]; total: number }>(
+      { queryKey: tablesKey },
+      (data) =>
+        data?.tables
+          ? {
+              ...data,
+              tables: data.tables.filter(({ $id }) => $id !== table.$id),
+              total: Math.max(0, data.total - 1),
+            }
+          : data,
+    )
+    navigate({
+      ...nav.dataGrid({ projectId, dbKind, databaseId, resourceId: '-' }),
+      replace: true,
+    })
+    deferDelete(
+      deleteKey,
+      () => void deleteTable(),
+      () =>
+        sendProjectTableDeleteOnUnload(
+          projectId,
+          databaseId,
+          dbKind,
+          table.$id,
+        ),
+    )
+    toast.custom(
+      (toastId) => (
+        <UndoDeleteToast
+          name={table.name ?? table.$id}
+          durationMs={UNDO_WINDOW_MS}
+          onUndo={() => {
+            toast.dismiss(toastId)
+            if (!undoDelete(deleteKey)) return
+            void queryClient.refetchQueries({ queryKey: tablesKey })
+            navigate({
+              ...nav.dataGrid({
+                projectId,
+                dbKind,
+                databaseId,
+                resourceId: table.$id,
+              }),
+            })
+          }}
+          onDeleteNow={() => {
+            toast.dismiss(toastId)
+            commitDelete(deleteKey)
+          }}
+        />
+      ),
+      { id: deleteKey, duration: UNDO_WINDOW_MS },
+    )
   }
 
   return (
@@ -301,22 +355,19 @@ export function TableContextMenu({
             <DialogDescription className="text-[13px] mt-2">
               {t('Are you sure you want to delete')}{' '}
               <strong>{table.name ?? table.$id}</strong>?{' '}
-              {t('All rows and data will be permanently removed. This action cannot be undone.')}
+              {t(
+                'All rows and data will be permanently removed. This action cannot be undone.',
+              )}
             </DialogDescription>
           </DialogHeader>
           <div className="px-6 py-4 border-t border-border bg-muted/30 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <Button
               variant="outline"
               onClick={() => setDeleteDialogOpen(false)}
-              disabled={deleteTableMutation.isPending}
             >
               {t('Cancel')}
             </Button>
-            <Button
-              variant="destructive"
-              onClick={handleDelete}
-              disabled={deleteTableMutation.isPending}
-            >
+            <Button variant="destructive" onClick={handleDelete}>
               {t('Delete')}
             </Button>
           </div>
