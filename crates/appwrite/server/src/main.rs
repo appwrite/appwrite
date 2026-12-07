@@ -54,6 +54,7 @@ const MODULES: [(&dyn Module, Routing); 9] = [
     (&appwrite_storage::Storage, Routing::Live),
     (&appwrite_functions::Functions, Routing::Shadow),
     (&appwrite_messaging::Messaging, Routing::Live),
+    (&appwrite_sites::Sites, Routing::Shadow),
     (&appwrite_health::Health, Routing::Shadow),
     (&appwrite_account::mock::Mock, Routing::Development),
 ];
@@ -611,6 +612,7 @@ mod tests {
             "/v1/storage/buckets/:bucketId/files/:fileId",
             "/v1/functions/:functionId/executions",
             "/v1/messaging/topics/:topicId/subscribers",
+            "/v1/sites/:siteId/logs",
         ] {
             assert!(routes.iter().any(|(method, p)| method == "GET" && *p == path), "GET {path} is not listed");
         }
