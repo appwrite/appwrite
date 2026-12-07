@@ -3366,7 +3366,9 @@ fi
     const release = db.version().split(".").slice(0, 2).join(".");
     const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
     if (fcv.version !== release || fcv.targetVersion) {
-      db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true});
+      if (!db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true}).ok) {
+        quit(1);
+      }
     }
   ' > /dev/null 2>&1; do
     sleep 10
