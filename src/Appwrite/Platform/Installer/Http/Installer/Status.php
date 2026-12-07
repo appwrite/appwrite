@@ -57,6 +57,8 @@ class Status extends Action
             unset(
                 $data['payload']['opensslKey'],
                 $data['payload']['opensslKeyHash'],
+                $data['payload']['clickhousePassword'],
+                $data['payload']['clickhousePasswordHash'],
             );
         }
         // Strip sensitive data from step details
