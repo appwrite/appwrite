@@ -3241,7 +3241,10 @@ final class AccountCustomClientTest extends Scope
         \parse_str($oauthParamsString, $oauthParams);
 
         $this->assertNotEmpty($oauthParams['secret']);
+        // Apps built before tokenId read userId from this redirect, so it keeps carrying both
         $this->assertNotEmpty($oauthParams['userId']);
+        $this->assertNotEmpty($oauthParams['tokenId']);
+        $this->assertNotSame($oauthParams['userId'], $oauthParams['tokenId']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
 
