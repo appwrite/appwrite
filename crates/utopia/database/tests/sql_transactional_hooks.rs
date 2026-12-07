@@ -278,4 +278,12 @@ async fn a_nested_relationship_write_hands_its_event_to_the_hook() {
     assert_eq!(logged(&db).await, expected, "what the hook wrote committed with the write");
     assert!(after.0.lock().unwrap().is_empty(), "a hook outside the transaction stays silenced");
     assert_eq!(value(&db, "n").await, Some(7));
+
+    outbox.fail.store(true, Ordering::SeqCst);
+    let child = doc(vec![("$id", Value::from("m")), ("v", Value::Int(8))]);
+    assert!(
+        db.create_document("p", doc(vec![("$id", Value::from("r")), ("child", Value::from(child))])).await.is_err()
+    );
+    assert_eq!(value(&db, "m").await, None, "the hook's error rolled the nested write back");
+    assert_eq!(logged(&db).await, expected, "nothing the failing hook wrote committed");
 }
