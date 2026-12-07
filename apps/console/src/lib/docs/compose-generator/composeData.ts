@@ -2851,7 +2851,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
   {
     name: 'mongodb',
     block: `  mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file
@@ -2887,6 +2887,14 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
             try {
               const hello = db.adminCommand({hello: 1});
               if (hello.isWritablePrimary && hello.setName === 'rs0') {
+                // Raise FCV to the running release, as the next MongoDB upgrade requires.
+                try {
+                  const release = db.version().split('.').slice(0, 2).join('.');
+                  const fcv = db.adminCommand({getParameter: 1, featureCompatibilityVersion: 1}).featureCompatibilityVersion;
+                  if (fcv.version !== release || fcv.targetVersion) {
+                    db.adminCommand({setFeatureCompatibilityVersion: release, confirm: true});
+                  }
+                } catch (e) {}
                 quit(0);
               }
             } catch (e) {}

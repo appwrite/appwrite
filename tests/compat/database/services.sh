@@ -35,7 +35,7 @@ network="${COMPAT_NETWORK:-appwrite}"
 image="${COMPAT_POSTGRES_IMAGE:-appwrite/postgres:0.1.0}"
 mariadb_image="${COMPAT_MARIADB_IMAGE:-mariadb:10.11}"
 mysql_image="${COMPAT_MYSQL_IMAGE:-mysql:8.0.43}"
-mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.2.5}"
+mongo_image="${COMPAT_MONGO_IMAGE:-mongo:8.3.17}"
 redis_image="${COMPAT_REDIS_IMAGE:-redis:7.4.7-alpine}"
 
 # Pulls an image that is not here yet, three times at most: a registry that
