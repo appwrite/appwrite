@@ -550,7 +550,7 @@
                 const invalidPassword = [...(root?.querySelectorAll('[data-service-password]') ?? [])]
                     .find((password) => !password.value || !isValidServicePassword?.(password.value));
                 if (invalidPassword) {
-                    setFieldError?.(invalidPassword, 'Use 16 to 128 letters, digits, "-", "_", "." or "~", not starting with "-"');
+                    setFieldError?.(invalidPassword, 'Use 16–128 letters, digits or - _ . ~, not starting with -');
                     return false;
                 }
             }

@@ -7,8 +7,8 @@ $defaultSecretKey = $defaultSecretKey ?? '';
 $secretKeyValue = htmlspecialchars((string) $defaultSecretKey, ENT_QUOTES, 'UTF-8');
 // Passwords of the bundled services, set when their volumes are first created.
 $servicePasswords = [
-    ['id' => 'database-password', 'name' => 'databasePassword', 'user' => 'user', 'label' => 'Database password', 'helper' => 'For the bundled database.'],
-    ['id' => 'clickhouse-password', 'name' => 'clickhousePassword', 'user' => 'appwrite', 'label' => 'ClickHouse password', 'helper' => 'For the bundled ClickHouse that stores usage and execution logs.'],
+    ['id' => 'database-password', 'name' => 'databasePassword', 'user' => 'user', 'label' => 'Database password'],
+    ['id' => 'clickhouse-password', 'name' => 'clickhousePassword', 'user' => 'appwrite', 'label' => 'ClickHouse password'],
 ];
 ?>
 <div class="step-layout" data-step="2">
@@ -16,7 +16,7 @@ $servicePasswords = [
         <div class="stack-xxxs">
             <h1 class="typography-title-s text-neutral-primary">Secure your app</h1>
             <p class="typography-text-m-400 text-neutral-secondary">
-                <?php echo $isUpgrade ? 'Review your existing secret key or generate a new one.' : 'Your server\'s private secret key and the passwords of its database and ClickHouse. All are generated for you, or provide your own.'; ?>
+                <?php echo $isUpgrade ? 'Review your existing secret key or generate a new one.' : 'Generated for you. Keep them, or enter your own.'; ?>
             </p>
         </div>
 
@@ -28,7 +28,7 @@ $servicePasswords = [
                     </div>
                     <div class="inline-alert-text">
                         <div class="inline-alert-title typography-text-m-500 text-warning"><?php echo $isUpgrade ? 'Save your key' : 'Save your secrets'; ?></div>
-                        <div class="inline-alert-description typography-text-m-400 text-neutral-primary"><?php echo $isUpgrade ? 'You won\'t be able to see this key again. Copy it somewhere safe before continuing.' : 'You won\'t be able to see these again. Copy them somewhere safe, or save the passwords in your password manager, before continuing.'; ?></div>
+                        <div class="inline-alert-description typography-text-m-400 text-neutral-primary"><?php echo $isUpgrade ? 'You won\'t be able to see this key again. Copy it somewhere safe before continuing.' : 'You won\'t see these again. Save them somewhere safe.'; ?></div>
                     </div>
                 </div>
             </div>
@@ -103,12 +103,6 @@ $servicePasswords = [
                                 <span id="copy-<?php echo $field['id']; ?>-tooltip" class="tooltip typography-text-m-400 text-on-invert" role="tooltip">Copy</span>
                             </span>
                         </div>
-                    </div>
-                    <div class="field-helper typography-caption-400 text-neutral-secondary">
-                        <span class="field-helper-icon">
-                            <?php include __DIR__ . '/../../icons/info.svg'; ?>
-                        </span>
-                        <span class="field-helper-text"><?php echo $field['helper']; ?> <?php echo ServicePassword::MIN_LENGTH; ?> to <?php echo ServicePassword::MAX_LENGTH; ?> letters, digits, "-", "_", "." or "~", not starting with "-".</span>
                     </div>
                 </div>
                 <button type="button" class="icon-button" aria-label="Regenerate <?php echo $field['label']; ?>" data-regenerate-target="<?php echo $field['id']; ?>" data-regenerate-format="password">
