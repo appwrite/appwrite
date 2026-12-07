@@ -374,4 +374,10 @@ impl Job {
             tracing::warn!(error = %e, queue, "queue publish failed");
         }
     }
+
+    async fn publish_value(&self, queue: &str, payload: Value) {
+        if let Err(e) = self.state.publisher.publish_value(queue, payload).await {
+            tracing::warn!(error = %e, queue, "queue publish failed");
+        }
+    }
 }

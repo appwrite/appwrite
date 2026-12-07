@@ -66,22 +66,35 @@ impl Publisher {
 
     /// `enqueue(new Queue($queue), $payload)`: publishes one job.
     pub async fn publish<T: serde::Serialize + ?Sized>(&self, queue: &str, payload: &T) -> Result<(), String> {
+        self.refuse_shadow(queue)?;
+        self.publish_value(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?).await
+    }
+
+    /// [`Publisher::publish`] of a payload already in JSON.
+    pub async fn publish_value(&self, queue: &str, payload: serde_json::Value) -> Result<(), String> {
         // First, before anything reaches a broker: no broker can publish from a shadow process.
-        if let Some(shadow) = &self.shadow {
-            // A dry run records the job it would have published.
-            if let Some(run) = crate::shadow::dry_run() {
-                run.queued(queue, serde_json::to_value(payload).map_err(|e| e.to_string())?);
-                return Ok(());
-            }
-            shadow.block(Blocked::Publish, queue);
-            return Err("Shadow mode publishes no jobs.".to_owned());
+        self.refuse_shadow(queue)?;
+        // A dry run records the job it would have published.
+        if let Some(run) = self.shadow.as_ref().and(crate::shadow::dry_run()) {
+            run.queued(queue, payload);
+            return Ok(());
         }
         if queue.is_empty() || queue == "0" {
             return Err("Cannot create queue with empty name.".to_owned());
         }
         let broker = self.broker.as_ref().map_err(Clone::clone)?;
-        let payload = serde_json::to_value(payload).map_err(|e| e.to_string())?;
         broker.publish(queue, &payload).await
+    }
+
+    /// Refuses the job of a shadow process outside a dry run.
+    fn refuse_shadow(&self, queue: &str) -> Result<(), String> {
+        match &self.shadow {
+            Some(shadow) if crate::shadow::dry_run().is_none() => {
+                shadow.block(Blocked::Publish, queue);
+                Err("Shadow mode publishes no jobs.".to_owned())
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -115,14 +128,8 @@ impl Broker for Redis {
 }
 
 /// The envelope `Broker\Redis` stores for a job, JSON encoded as PHP's `json_encode()` does.
-fn encode<T: serde::Serialize + ?Sized>(
-    queue: &str,
-    payload: &T,
-    timestamp: i64,
-    pid: &str,
-) -> Result<Vec<u8>, String> {
-    let json = serde_json::to_value(payload).map_err(|e| e.to_string())?;
-    let payload = match Value::<Never>::from_json(&json) {
+fn encode(queue: &str, payload: &serde_json::Value, timestamp: i64, pid: &str) -> Result<Vec<u8>, String> {
+    let payload = match Value::<Never>::from_json(payload) {
         Value::Array(a) => a,
         Value::Object(o) if o.is_empty() => Array::new(),
         other => return Err(format!("A payload must be an array, {} given", other.debug_type())),
@@ -160,7 +167,7 @@ mod tests {
     fn an_empty_payload_is_an_empty_array_and_a_scalar_is_refused() {
         let bytes = encode("q", &serde_json::json!({}), 1, "x").unwrap();
         assert_eq!(String::from_utf8(bytes).unwrap(), r#"{"pid":"x","queue":"q","timestamp":1,"payload":[]}"#);
-        assert!(encode("q", &1, 1, "x").unwrap_err().contains("must be an array"));
+        assert!(encode("q", &serde_json::json!(1), 1, "x").unwrap_err().contains("must be an array"));
     }
 
     /// A broker that keeps what it is given.
