@@ -162,6 +162,7 @@ dependencies = [
  "aes-gcm",
  "appwrite-logging",
  "async-trait",
+ "backtrace",
  "base64 0.22.1",
  "bytes",
  "flate2",
