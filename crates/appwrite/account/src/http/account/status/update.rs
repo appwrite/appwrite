@@ -29,7 +29,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let user = account::update(context, updates).await?;
     context.mqtt_revoke(&user.id).await;
     context.delete_presences(&user).await;
-    let mut response = account::updated(context, &user);
+    let mut response = account::updated(context, &user).await?;
     context.clear_fallback_cookies(&mut response);
     context.clear_session_cookies(&mut response);
     Ok(response)

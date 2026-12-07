@@ -1321,7 +1321,6 @@ services:
       # oversubscribing cores with concurrent ffmpeg processes.
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
-      - _APP_POOL_ADAPTER
       - _APP_LOGGING_CONFIG
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2

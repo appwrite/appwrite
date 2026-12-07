@@ -122,5 +122,5 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     db.purge_cached_document("users", &user.id).await?;
     context.mqtt_revoke(&user.id).await;
     let user = documents::User::from(&stored);
-    Ok(updated(context, &user))
+    updated(context, &user).await
 }
