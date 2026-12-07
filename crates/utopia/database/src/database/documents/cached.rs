@@ -38,6 +38,8 @@ pub(crate) const BLOCKED_AT: &str = "blockedAt";
 pub(crate) const CHECKED_AT: &str = "checkedAt";
 /// `DEFINITION_MODELS_LIMIT`.
 const DEFINITION_MODELS_LIMIT: usize = 256;
+/// Documents built from kept cached copies, at most.
+const DOCUMENT_MODELS_LIMIT: usize = 512;
 
 /// A cached collection definition's entry, as a read may serve it
 /// (`loadCachedDefinition()`'s array): the definition, and the epoch its
@@ -116,9 +118,19 @@ fn is_text(value: Option<&php_std::Value>, expected: &str) -> bool {
     matches!(value, Some(php_std::Value::Str(s)) if s.as_bytes() == expected.as_bytes())
 }
 
+/// A document slot's cached copy as the cache answered it: the copy, and
+/// whether the cache keeps that same entry for later reads.
+#[derive(Debug, Clone)]
+pub(crate) struct CachedCopy {
+    /// `document`.
+    pub(crate) document: php_std::Array,
+    /// Whether the entry is shared with the cache's kept values.
+    pub(crate) kept: bool,
+}
+
 /// What a read under `epoch` may serve from a document slot's `entry` as
 /// loaded for `field` (`loadCachedDocument()` once the entry is read).
-pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch: &str) -> Option<Array> {
+pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch: &str) -> Option<CachedCopy> {
     let Some(php_std::Value::Array(entry)) = entry else {
         return None;
     };
@@ -128,7 +140,7 @@ pub(crate) fn served_document(entry: Option<php_std::Value>, field: &str, epoch:
     if !is_text(entry.get_str(EPOCH), epoch) || !is_text(entry.get_str(FIELD), field) {
         return None;
     }
-    Some(plain_array(document))
+    Some(CachedCopy { document: document.clone(), kept: entry.is_shared() })
 }
 
 impl Database {
@@ -148,9 +160,33 @@ impl Database {
         document_key: &str,
         field: &str,
         epoch: &str,
-    ) -> Result<Option<Array>> {
+    ) -> Result<Option<CachedCopy>> {
         let entry = self.cache().load(document_key, TTL, field).await?;
         Ok(served_document(entry, field, epoch))
+    }
+
+    /// The document of a document slot's cached copy, the one built the
+    /// last time this slot served the same kept copy for the same document
+    /// type (`newDocument()`).
+    pub(crate) fn cached_document(&self, document_key: &str, collection: &str, copy: &CachedCopy) -> Result<Document> {
+        type Built = Memo<(php_std::WeakArray, Option<String>, Document)>;
+        static BUILT: LazyLock<Mutex<Built>> = LazyLock::new(|| Mutex::new(Memo::new(DOCUMENT_MODELS_LIMIT)));
+        let class = self.document_type(collection);
+        if copy.kept {
+            let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((source, source_class, document)) = built.get(document_key)
+                && *source_class == class
+                && source.is(&copy.document)
+            {
+                return Ok(document.clone());
+            }
+        }
+        let document = self.new_document(collection, plain_array(&copy.document))?;
+        if copy.kept {
+            let mut built = BUILT.lock().unwrap_or_else(|e| e.into_inner());
+            built.insert(document_key.to_owned(), (copy.document.downgrade(), class, document.clone()));
+        }
+        Ok(document)
     }
 
     /// Caches a document's copy (or the absence marker) under `epoch`

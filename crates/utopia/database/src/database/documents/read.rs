@@ -4,7 +4,7 @@ use md5::{Digest, Md5};
 
 use super::super::keys::json;
 use super::super::{BoxFuture, Database, METADATA, TTL, collection_definition};
-use super::cached::{CACHE_EMPTY_MARKER, Validity, served_document};
+use super::cached::{CACHE_EMPTY_MARKER, CachedCopy, Validity, served_document};
 use super::joins::{Joined, assert_join_count, joined_by_alias, outer_join_id_selections, with_join_authorization};
 use crate::capability::Capability;
 use crate::collection::Collection;
@@ -20,6 +20,29 @@ use crate::value::{Array, ArrayKey, Str, Value};
 /// PHP's `empty()` of a string.
 pub(crate) fn empty(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// What a read found in a cache slot: a definition's document, or a
+/// document's cached copy.
+enum Cached {
+    Definition(Array),
+    Document(CachedCopy),
+}
+
+impl Cached {
+    fn is_marker(&self) -> bool {
+        match self {
+            Cached::Definition(d) => d.get_str(CACHE_EMPTY_MARKER).is_some(),
+            Cached::Document(c) => c.document.get_str(CACHE_EMPTY_MARKER).is_some(),
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        match self {
+            Cached::Definition(d) => d.is_empty(),
+            Cached::Document(c) => c.document.is_empty(),
+        }
+    }
 }
 
 /// A document's cache slot read while its collection's definition loads:
@@ -224,7 +247,7 @@ impl Database {
         // identity, so its next read from the database can start them early.
         let decodes_ahead = !definition && joins.is_empty() && self.decodes_ahead(collection, &selections);
 
-        let mut cached: Option<Array> = None;
+        let mut cached: Option<Cached> = None;
         let mut collection_epoch: Option<String> = None;
         let mut cache_failed = false;
         // When the slot's load started: a fill that ended since may hold what it missed.
@@ -233,7 +256,7 @@ impl Database {
             self.load_cached_definition(&document_key, &field).await.map(|entry| {
                 entry.map(|e| {
                     collection_epoch = e.collection_epoch;
-                    e.document
+                    Cached::Definition(e.document)
                 })
             })
         } else if let Some(epoch) = &epoch {
@@ -244,6 +267,7 @@ impl Database {
                 }
                 None => self.load_cached_document(&document_key, &field, epoch).await,
             }
+            .map(|copy| copy.map(Cached::Document))
         } else {
             Ok(None)
         };
@@ -263,7 +287,7 @@ impl Database {
         let fills = !definition && relationships.is_empty() && decodes_fully && !in_transaction;
         if fills
             && !cache_failed
-            && cached.as_ref().is_none_or(Array::is_empty)
+            && cached.as_ref().is_none_or(Cached::is_empty)
             && let Some(epoch) = &fill_epoch
         {
             match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
@@ -271,7 +295,7 @@ impl Database {
                 super::fills::Turn::Wait(waiting) => {
                     if waiting.done().await {
                         match self.load_cached_document(&document_key, &field, epoch).await {
-                            Ok(c) => cached = c,
+                            Ok(c) => cached = c.map(Cached::Document),
                             Err(e) if !e.is_engine_error() => {
                                 cache_failed = true;
                                 super::super::warning(format!(
@@ -299,14 +323,13 @@ impl Database {
         let authorization = self.authorization();
 
         if let Some(cached) = cached {
-            if cached.get_str(CACHE_EMPTY_MARKER).is_some() {
+            if cached.is_marker() {
                 return none();
             }
             if !cached.is_empty() {
-                let document = if definition {
-                    self.create_definition_instance(&document_key, cached)?
-                } else {
-                    self.new_document(collection_id, cached)?
+                let document = match cached {
+                    Cached::Definition(d) => self.create_definition_instance(&document_key, d)?,
+                    Cached::Document(copy) => self.cached_document(&document_key, collection_id, &copy)?,
                 };
                 let document = self.casting(collection, document)?;
                 if !definition && !authorization.is_valid(&read_permissions(Some(&document))?) {
@@ -697,5 +720,34 @@ mod tests {
             assert_eq!(first, second);
             assert_eq!(adapter.calls_of("getDocument").len(), reads, "both the definition and the document are cached");
         });
+    }
+
+    #[test]
+    fn a_kept_cached_copy_is_built_into_a_document_once() {
+        use super::super::cached::CachedCopy;
+        let db = database(stub(movies(true, false), stored()));
+        let plain = |name: &str| -> php_std::Array {
+            [("$id", "alien"), ("name", name)]
+                .into_iter()
+                .map(|(k, v)| (php_std::ArrayKey::from(k), php_std::Value::from(v)))
+                .collect()
+        };
+        let key = "test-kept-copy:movies:alien";
+        let kept = CachedCopy { document: plain("Alien"), kept: true };
+        let first = db.cached_document(key, "movies", &kept).unwrap();
+        let again = db.cached_document(key, "movies", &kept.clone()).unwrap();
+        assert!(again.as_array().shares(first.as_array()));
+        assert_eq!(again.get("name"), Some(&string("Alien")));
+
+        let other = CachedCopy { document: plain("Aliens"), kept: true };
+        let rebuilt = db.cached_document(key, "movies", &other).unwrap();
+        assert!(!rebuilt.as_array().shares(first.as_array()));
+        assert_eq!(rebuilt.get("name"), Some(&string("Aliens")));
+
+        let unkept = CachedCopy { document: plain("Alien"), kept: false };
+        let once = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
+        let twice = db.cached_document("test-unkept-copy:movies:alien", "movies", &unkept).unwrap();
+        assert!(!twice.as_array().shares(once.as_array()));
+        assert_eq!(once, twice);
     }
 }

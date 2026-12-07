@@ -177,6 +177,25 @@ pub struct Array<X: Extension = Never> {
     repr: Option<Arc<Repr<X>>>,
 }
 
+/// An array's elements, held without keeping them alive ([`Array::downgrade`]).
+pub struct WeakArray<X: Extension = Never> {
+    repr: Option<std::sync::Weak<Repr<X>>>,
+}
+
+impl<X: Extension> WeakArray<X> {
+    /// Whether `array` shares the elements this handle was taken from: they
+    /// are alive and unchanged. Never for an array taken when new and empty.
+    pub fn is(&self, array: &Array<X>) -> bool {
+        matches!((&self.repr, &array.repr), (Some(w), Some(a)) if std::ptr::eq(w.as_ptr(), Arc::as_ptr(a)))
+    }
+}
+
+impl<X: Extension> fmt::Debug for WeakArray<X> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WeakArray").finish_non_exhaustive()
+    }
+}
+
 impl<X: Extension> Drop for Array<X> {
     /// Frees the elements without recursion, so arrays nested thousands of
     /// levels deep (which the decoders accept) do not exhaust the stack.
@@ -695,6 +714,16 @@ impl<X: Extension> Array<X> {
     /// neither has changed since. New empty arrays share nothing.
     pub fn shares(&self, other: &Self) -> bool {
         matches!((&self.repr, &other.repr), (Some(a), Some(b)) if Arc::ptr_eq(a, b))
+    }
+
+    /// Whether another array shares its elements (a clone of it is alive).
+    pub fn is_shared(&self) -> bool {
+        self.repr.as_ref().is_some_and(|r| Arc::strong_count(r) > 1)
+    }
+
+    /// A handle on the elements that does not keep them alive.
+    pub fn downgrade(&self) -> WeakArray<X> {
+        WeakArray { repr: self.repr.as_ref().map(Arc::downgrade) }
     }
 
     /// Whether both have the same entries in the same order ([`PartialEq`]),
@@ -1277,5 +1306,27 @@ mod tests {
             assert_eq!(mapped.push(Value::Null), collected.push(Value::Null));
             assert_eq!(keys(&mapped), keys(&collected));
         }
+    }
+
+    /// A weak handle tells its own elements apart from a changed copy, and
+    /// from elements freed and allocated again; it keeps nothing alive.
+    #[test]
+    fn a_weak_handle_knows_only_its_own_elements() {
+        let mut a: A = [Value::Int(1), Value::Int(2)].into_iter().collect();
+        assert!(!a.is_shared());
+        let weak = a.downgrade();
+        assert!(weak.is(&a));
+        let b = a.clone();
+        assert!(a.is_shared() && weak.is(&b));
+        a.push(Value::Int(3)).unwrap();
+        assert!(!weak.is(&a) && weak.is(&b) && !b.is_shared());
+        drop(b);
+        let c: A = [Value::Int(1), Value::Int(2)].into_iter().collect();
+        assert!(!weak.is(&c));
+        assert!(!A::new().downgrade().is(&A::new()));
+        let mut unique: A = [Value::Int(1)].into_iter().collect();
+        let held = unique.downgrade();
+        unique.push(Value::Int(2)).unwrap();
+        assert!(!held.is(&unique));
     }
 }
