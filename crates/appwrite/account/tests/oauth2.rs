@@ -4,15 +4,19 @@
 
 mod support;
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use appwrite_core::database::documents::Attributes;
-use appwrite_core::platform::Platform;
+use appwrite_core::platform::{DefaultHooks, Platform};
+use appwrite_core::shadow::Shadow;
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use serde_json::{Map, Value as Json, json};
-use support::{Answer, get, remove_databases, send, stack, stack_with_mock};
+use support::{
+    Answer, Arguments, Commands, get, platform_configured, recording_redis, remove_databases, send, send_json, stack,
+    stack_with_mock,
+};
 use tower::Service;
 use utopia_client::adapter::{Adapter, ChunkSink, ResponseHook, TransportConfig};
 use utopia_client::{Client, Error, Request, Response};
@@ -143,8 +147,27 @@ async fn the_mock_provider_signs_in_with_a_session_and_with_a_token() {
     assert_eq!(stored.string("providerRefreshToken").as_deref(), Some("tuvwxyz"));
     assert_eq!(stored.strings("factors"), ["email", "oauth2"]);
 
-    // The extension refreshes the provider's tokens, and the identity's photo with them.
+    // A dry run of the extension leaves the provider alone: a refresh could rotate a token it
+    // would not store.
     let me = format!("a_session_p1={session}");
+    let redis = recording_redis(Commands::default(), Arguments::default());
+    let shadow = Some(Arc::new(Shadow::new("shadow-key")));
+    let shadowed =
+        platform_configured(&stack.pools, stack.cache.clone(), redis, shadow, "cloud", Arc::new(DefaultHooks), |_| {})
+            .await
+            .module(&appwrite_account::Account);
+    let dry_run = [
+        ("cookie", me.as_str()),
+        ("x-appwrite-shadow", "1"),
+        ("x-appwrite-shadow-key", "shadow-key"),
+        ("x-appwrite-shadow-effects", "1"),
+    ];
+    let envelope = send_json(&shadowed, "PATCH", "/v1/account/sessions/current", &dry_run, None).await.body;
+    assert_eq!(envelope["status"], 200, "{envelope}");
+    assert_eq!(envelope["body"]["providerAccessToken"].as_str(), stored.string("providerAccessToken").as_deref());
+    assert!(envelope["effects"]["skipped"].as_array().unwrap().contains(&json!("oauth2-refresh")), "{envelope}");
+
+    // The extension refreshes the provider's tokens, and the identity's photo with them.
     let extended = send(&platform, "PATCH", "/v1/account/sessions/current", &[("cookie", &me)]).await;
     assert_eq!(extended.status, 200, "{}", extended.body);
     assert_eq!(extended.body["providerAccessToken"], json!("refreshed-123456"));
