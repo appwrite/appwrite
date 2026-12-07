@@ -31,6 +31,7 @@
         "ext-utopia": "*"
     },
     "require-dev": {
+        "ext-pdo_sqlite": "*",
         "mongodb/mongodb": "^2.0"
     }
 }
