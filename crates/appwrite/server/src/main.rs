@@ -125,7 +125,6 @@ const ALLOCATOR_OPTIONS: [(&str, std::ffi::c_int, std::ffi::c_long); 2] = [
 
 unsafe extern "C" {
     fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
-    fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
 }
 
 /// Sets [`ALLOCATOR_OPTIONS`].
@@ -232,7 +231,11 @@ mod tests {
     use std::collections::BTreeSet;
     use std::path::{Path, PathBuf};
 
-    use super::{MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, mi_option_get, mi_option_set};
+    use super::{MI_OPTION_GENERIC_COLLECT, MI_OPTION_PURGE_DELAY, mi_option_set};
+
+    unsafe extern "C" {
+        fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
+    }
     use super::{MODULES, Routing, SHADOW_MAX_CONCURRENCY, max_concurrency};
 
     /// The option numbers name the options meant: mimalloc 3's defaults for them are 1,000 ms
