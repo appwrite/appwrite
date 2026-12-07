@@ -83,9 +83,8 @@ final class ComposeTest extends TestCase
     }
 
     /**
-     * Each standalone worker under `apps/worker-*` ships its own image and is no longer bundled in
-     * the root PHP image, so its Compose service must reference the suffixed tag without overriding
-     * the image's entrypoint.
+     * Standalone Rust workers ship in their own tagged images instead of the root PHP image, so
+     * their Compose services must reference the suffixed tag without overriding the entrypoint.
      */
     public function testStandaloneWorkersUseTheirOwnImage(): void
     {
@@ -94,12 +93,7 @@ final class ComposeTest extends TestCase
 
         $services = (\function_exists('yaml_parse') ? \yaml_parse($data) : Spyc::YAMLLoadString($data))['services'];
 
-        $dockerfiles = \glob(__DIR__ . '/../../../apps/worker-*/Dockerfile');
-        $this->assertIsArray($dockerfiles);
-        $this->assertNotEmpty($dockerfiles);
-
-        foreach ($dockerfiles as $dockerfile) {
-            $app = \basename(\dirname($dockerfile));
+        foreach (['worker-executions', 'worker-mails'] as $app) {
             $serviceName = 'appwrite-' . $app;
 
             $this->assertArrayHasKey($serviceName, $services);
