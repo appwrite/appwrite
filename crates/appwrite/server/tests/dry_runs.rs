@@ -1,12 +1,10 @@
 //! The writes `tests/e2e/dry-run/compare.py` checks (`tests/e2e/dry-run/routes.json`) against
-//! the routes of the Users and Account modules that a shadow process dry-runs: a route that
+//! the routes of every module that a shadow process dry-runs: a route that
 //! gains `dry_run` without an entry would reach the comparison as `unmatched`, so it would
 //! never be compared.
 
 use std::collections::BTreeSet;
 use std::path::Path;
-
-use appwrite_core::platform::Module;
 
 /// `METHOD path`, and `METHOD alias -> path` for each alias.
 fn listed() -> BTreeSet<String> {
@@ -26,9 +24,9 @@ fn listed() -> BTreeSet<String> {
 
 #[test]
 fn compare_lists_every_route_a_shadow_dry_runs() {
-    let modules: [&dyn Module; 2] = [&appwrite_users::Users, &appwrite_account::Account];
     let mut served = BTreeSet::new();
-    for route in modules.iter().flat_map(|module| module.routes()).filter(|route| route.labels.dry_run) {
+    let routes = appwrite_server::MODULES.iter().flat_map(|(module, _)| module.routes());
+    for route in routes.filter(|route| route.labels.dry_run) {
         let method = route.method.as_str();
         served.insert(format!("{method} {}", route.path));
         for alias in route.aliases {
