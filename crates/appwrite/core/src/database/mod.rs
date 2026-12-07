@@ -11,6 +11,7 @@ pub mod collections;
 pub mod cursor;
 pub mod documents;
 pub mod filters;
+pub mod list_cache;
 pub mod memberships;
 pub mod project;
 pub mod targets;

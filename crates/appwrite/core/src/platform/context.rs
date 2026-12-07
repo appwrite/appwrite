@@ -19,6 +19,7 @@ use crate::auth::{ApiKey, roles};
 use crate::database::Project;
 use crate::database::collections::Schema;
 use crate::database::documents::{Device, Session, User};
+use crate::database::list_cache::ListCache;
 use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
@@ -459,7 +460,8 @@ impl Context {
     }
 
     /// Deletes `user`'s presences (skipping authorization) and purges the
-    /// presences list cache, returning the deleted documents.
+    /// presences list cache (a new version, as `ListCache::purge()`),
+    /// returning the deleted documents.
     async fn delete_user_presences(
         &mut self,
         user: &crate::database::documents::User,
@@ -479,9 +481,14 @@ impl Context {
             ))
             .await?;
         if !deleted.is_empty() {
-            // `purgeListCache()`: the collection's cache key.
-            let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await?;
-            db.cache().purge(&key, "").await.map_err(|e| crate::Error::internal(e.to_string()))?;
+            // `purgeListCache()`: the deletes committed, so a cache outage is logged, not returned.
+            let purge = async {
+                let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await.map_err(|e| e.to_string())?;
+                ListCache::new(db.cache(), key).purge().await.map_err(|e| e.to_string())
+            };
+            if let Err(error) = purge.await {
+                tracing::warn!(%error, project = %self.project.id, "presences list cache purge failed");
+            }
         }
         Ok(deleted)
     }
