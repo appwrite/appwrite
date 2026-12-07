@@ -334,6 +334,34 @@ async fn a_request_whose_client_leaves_still_runs_to_its_end() {
     server.await.unwrap().unwrap();
 }
 
+/// Records that its request started, then, after a pause long enough for the client to leave,
+/// that it ran to the end.
+#[derive(Clone)]
+struct Starts {
+    started: Arc<utopia_async::sync::Notify>,
+    done: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Service<Request> for Starts {
+    type Response = Response;
+    type Error = Infallible;
+    type Future = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, Infallible>> + Send>>;
+
+    fn poll_ready(&mut self, _cx: &mut std::task::Context<'_>) -> std::task::Poll<Result<(), Infallible>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, _request: Request) -> Self::Future {
+        let (started, done) = (self.started.clone(), self.done.clone());
+        Box::pin(async move {
+            started.notify_one();
+            utopia_async::sleep(Duration::from_millis(100)).await;
+            done.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Response::new())
+        })
+    }
+}
+
 /// With `cancel_on_disconnect` (a shadow process), the request stops once its client leaves: its
 /// future is dropped, so whatever it was waiting on (a database query) is dropped with it.
 #[utopia_async::test(threads = 2)]
@@ -343,13 +371,15 @@ async fn a_request_whose_client_leaves_stops_with_cancel_on_disconnect() {
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (stop, stopped) = utopia_async::sync::oneshot::channel::<()>();
     let options = ServerOptions { cancel_on_disconnect: true, ..ServerOptions::default() };
-    let server = utopia_async::spawn(serve_listener(listener, Finishes(done.clone()), options, async {
+    let started = Arc::new(utopia_async::sync::Notify::new());
+    let service = Starts { started: started.clone(), done: done.clone() };
+    let server = utopia_async::spawn(serve_listener(listener, service, options, async {
         let _ = stopped.await;
     }));
 
     let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
     stream.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
-    utopia_async::sleep(Duration::from_millis(20)).await;
+    started.notified().await;
     drop(stream);
 
     utopia_async::sleep(Duration::from_millis(300)).await;

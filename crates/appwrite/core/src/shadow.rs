@@ -286,7 +286,9 @@ pub const STATEMENT_MARGIN: Duration = Duration::from_millis(500);
 /// [`WAIT`]. The shadow process shares the API's configuration, so it reads the same value.
 pub fn wait(value: &str) -> Duration {
     match value.trim().parse::<f64>() {
-        Ok(seconds) if seconds > 0.0 && seconds.is_finite() => Duration::from_secs_f64(seconds).min(WAIT_MAX),
+        Ok(seconds) if seconds > 0.0 && seconds.is_finite() => {
+            Duration::from_secs_f64(seconds.min(WAIT_MAX.as_secs_f64()))
+        }
         _ => WAIT,
     }
 }
@@ -1093,6 +1095,7 @@ mod tests {
         assert_eq!(wait("-1"), Duration::from_secs(2));
         assert_eq!(wait("soon"), Duration::from_secs(2));
         assert_eq!(wait("90"), Duration::from_secs(30));
+        assert_eq!(wait("1e300"), Duration::from_secs(30));
     }
 
     #[test]
