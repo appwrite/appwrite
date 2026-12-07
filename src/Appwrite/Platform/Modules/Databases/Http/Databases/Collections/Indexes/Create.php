@@ -15,8 +15,11 @@ use Appwrite\Utopia\Response as UtopiaResponse;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Exception\Duplicate as DuplicateException;
+use Utopia\Database\Exception\Relationship as RelationshipException;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
+use Utopia\Database\Relationship;
+use Utopia\Database\RelationshipSide;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\IndexDefinition as IndexValidator;
 use Utopia\Database\Validator\Key;
@@ -102,7 +105,6 @@ class Create extends Action
         $collection = $dbForProject->getDocument('database_' . $db->getSequence(), $collectionId);
 
         if ($collection->isEmpty()) {
-            // table or collection.
             throw new Exception($this->getGrandParentNotFoundException(), params: [$collectionId]);
         }
 
@@ -120,7 +122,7 @@ class Create extends Action
         }
 
         $oldAttributes = \array_map(
-            fn ($a) => $a->getArrayCopy(),
+            static fn (Document $attribute): array => $attribute->getArrayCopy(),
             $collection->getAttribute('attributes')
         );
 
@@ -154,10 +156,8 @@ class Create extends Action
             'size' => 0
         ];
 
-        $contextType = $this->getParentContext();
         if ($this->supportsDefinedAttributes($dbForDatabases->getAdapter())) {
             foreach ($attributes as $i => $attribute) {
-                // find attribute metadata in collection document
                 $attributeIndex = \array_search($attribute, array_column($oldAttributes, 'key'));
 
                 if ($attributeIndex === false) {
@@ -168,8 +168,8 @@ class Create extends Action
                 $attributeType = $oldAttributes[$attributeIndex]['type'];
                 $attributeArray = $oldAttributes[$attributeIndex]['array'] ?? false;
 
-                if ($attributeType === ColumnType::Relationship->value) {
-                    throw new Exception($this->getParentInvalidTypeException(), "Cannot create an index for a relationship $contextType: " . $oldAttributes[$attributeIndex]['key']);
+                if ($attributeType === ColumnType::Relationship->value && !$this->hasColumn($oldAttributes[$attributeIndex]['options'] ?? [])) {
+                    throw new Exception($this->getParentInvalidTypeException(), 'Cannot create an index on relationship ' . $this->getParentContext() . ' "' . $oldAttributes[$attributeIndex]['key'] . '": its value is stored on the related ' . $this->getGrandParentContext() . ' or in a junction ' . $this->getGrandParentContext() . '.');
                 }
 
                 if ($attributeStatus !== 'available' && !$this->isAvailable($dbForProject, $db, $collection, $attribute)) {
@@ -191,7 +191,7 @@ class Create extends Action
             '$id' => Id::custom($db->getSequence() . '_' . $collection->getSequence() . '_' . $key),
             'key' => $key,
             'description' => $description,
-            'status' => 'processing', // processing, available, failed, deleting, stuck
+            'status' => 'processing',
             'databaseInternalId' => $db->getSequence(),
             'databaseId' => $databaseId,
             'collectionInternalId' => $collection->getSequence(),
@@ -242,6 +242,27 @@ class Create extends Action
         $response
             ->setStatusCode(SwooleResponse::STATUS_CODE_ACCEPTED)
             ->dynamic($index, $this->getResponseModel());
+    }
+
+    private function hasColumn(array $options): bool
+    {
+        $side = $options[Relationship::SIDE] ?? null;
+
+        if (!\is_string($side)) {
+            return false;
+        }
+
+        $side = RelationshipSide::tryFrom($side);
+
+        if ($side === null) {
+            return false;
+        }
+
+        try {
+            return Relationship::fromArray($options)->hasColumn($side);
+        } catch (RelationshipException) {
+            return false;
+        }
     }
 
     /**
