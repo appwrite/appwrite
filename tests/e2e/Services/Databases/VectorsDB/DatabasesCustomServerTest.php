@@ -307,7 +307,7 @@ final class DatabasesCustomServerTest extends Scope
         ]);
         $this->assertSame(200, $rename['headers']['status-code']);
         $this->assertFalse($rename['body']['enabled']);
-        $this->assertSame($keep['body']['documentSecurity'], $rename['body']['documentSecurity']);
+        $this->assertTrue($rename['body']['documentSecurity']);
 
         // Re-enable collection
         $enable = $this->client->call(Client::METHOD_PUT, '/vectorsdb/' . $databaseId . '/collections/' . $collectionId, [
