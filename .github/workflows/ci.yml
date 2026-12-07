@@ -478,7 +478,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev libheif-dev pkg-config
+          sudo apt-get install -y --no-install-recommends clang libclang-dev libheif-dev pkg-config zlib1g-dev
 
       - name: Cache Cargo
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
