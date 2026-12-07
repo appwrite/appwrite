@@ -37,6 +37,8 @@ pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a
 /// `base64({"id": ..., "secret": "secret"})`.
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");
+/// Eve's session: an impersonator (`impersonator` true).
+pub const EVE: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUzIiwic2VjcmV0Ijoic2VjcmV0In0=");
 
 /// Redis commands a fake server received, by name and key.
 pub type Commands = Arc<Mutex<Vec<String>>>;
@@ -783,10 +785,16 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     user_collections(&db).await;
     database_collections(&db).await;
 
-    let ada = user(&db, "u1", &[("name", Value::from("Ada")), ("email", Value::from("ada@example.com"))]).await;
+    let fields =
+        [("name", Value::from("Ada")), ("email", Value::from("ada@example.com")), ("phone", Value::from("+15550100"))];
+    let ada = user(&db, "u1", &fields).await;
     let bob = user(&db, "u2", &[("name", Value::from("Bob")), ("email", Value::from("bob@example.com"))]).await;
+    let fields =
+        [("name", Value::from("Eve")), ("email", Value::from("eve@example.com")), ("impersonator", Value::Bool(true))];
+    let eve = user(&db, "u3", &fields).await;
     db.create_document("sessions", session("s1", "u1", &ada, &[])).await.unwrap();
     db.create_document("sessions", session("s2", "u2", &bob, &[])).await.unwrap();
+    db.create_document("sessions", session("s3", "u3", &eve, &[])).await.unwrap();
 
     let book_columns = || {
         vec![
@@ -824,6 +832,7 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     .await;
     db.create_document(&notes, document("n1", &["user:u1"], &[("text", Value::from("Ada's"))])).await.unwrap();
     db.create_document(&notes, document("n2", &["any"], &[("text", Value::from("anyone's"))])).await.unwrap();
+    db.create_document(&notes, document("n3", &["user:u3"], &[("text", Value::from("Eve's"))])).await.unwrap();
     let hidden =
         collection_of(&db, &legacy, "legacy", "hidden", &["read(\"any\")"], false, false, book_columns()).await;
     db.create_document(&hidden, document("h1", &[], &[("title", Value::from("Hidden"))])).await.unwrap();
