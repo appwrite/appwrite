@@ -110,6 +110,19 @@ export function canUpdateProjectOAuth2Provider(providerId: string): boolean {
 }
 
 /**
+ * Prompt is a list on the server. Accept the catalog's JSON example as well as
+ * plain comma- or space-separated values.
+ */
+export function parseOAuth2Prompt(raw: string): string[] {
+  return [...raw]
+    .filter((char) => !'[]"\''.includes(char))
+    .join('')
+    .replaceAll(',', ' ')
+    .split(' ')
+    .filter((value) => value !== '')
+}
+
+/**
  * Drop empty strings so omitted credentials are left unchanged on the server.
  * Switches always travel, and so do lists: an empty list is how a stored list
  * gets cleared.
