@@ -305,26 +305,46 @@ fn field(document: &Document, key: &str) -> QValue {
 /// `attributes` collection: `elements` when its `formatOptions` has them, and
 /// `min` and `max` when it has either (the one it lacks as `null`). PHP's
 /// `isset()` reads a `null` option as missing.
-fn decode_format_options(attribute: &mut Document) {
+fn format_options(attribute: &Document) -> Vec<(&'static str, Value)> {
     let options = match attribute.get("formatOptions") {
         Some(Value::Array(options) | Value::Object(options)) => options.clone(),
         Some(Value::Str(text)) => {
             match json::decode_ext(text.as_bytes(), Some(true), json::DEFAULT_DEPTH, Flags::NONE) {
                 Ok(Value::Array(options)) => options,
-                _ => return,
+                _ => return Vec::new(),
             }
         }
-        _ => return,
+        _ => return Vec::new(),
     };
     let set = |name: &str| options.get_str(name).filter(|v| !matches!(v, Value::Null)).cloned();
+    let mut decoded = Vec::new();
     if let Some(elements) = set("elements") {
-        attribute.put("elements", elements);
+        decoded.push(("elements", elements));
     }
     let (min, max) = (set("min"), set("max"));
     if min.is_some() || max.is_some() {
-        attribute.put("min", min.unwrap_or(Value::Null));
-        attribute.put("max", max.unwrap_or(Value::Null));
+        decoded.push(("min", min.unwrap_or(Value::Null)));
+        decoded.push(("max", max.unwrap_or(Value::Null)));
     }
+    decoded
+}
+
+/// Sets on `attribute` what the `enum` and `range` decodes would ([`format_options`]).
+fn decode_format_options(attribute: &mut Document) {
+    for (name, value) in format_options(attribute) {
+        attribute.put(name, value);
+    }
+}
+
+/// Whether a collection read through `subQueryAttributes` has an attribute
+/// without what the `enum` and `range` decodes set: one Rust cached before
+/// `subQueryAttributes` set them, which PHP's enum attribute model refuses.
+pub fn lacks_format_options(collection: &Document) -> bool {
+    collection
+        .documents("attributes")
+        .unwrap_or_default()
+        .iter()
+        .any(|attribute| format_options(attribute).iter().any(|(name, _)| !attribute.has(name)))
 }
 
 /// `$database->getAuthorization()->skip(fn () => $database->find(...))`.
@@ -833,7 +853,22 @@ pub(crate) mod tests {
                 for name in ["elements", "min", "max"] {
                     assert!(!attribute("name").has(name), "{read}: {name}");
                 }
+                assert!(!lacks_format_options(&collection), "{read}");
             }
+
+            // A collection cached without them (as Rust did before) is told apart.
+            let mut stale = db.get_document("database_1", "clinics", Vec::new(), false).await.unwrap();
+            let attributes: Vec<Value> = stale
+                .documents("attributes")
+                .unwrap_or_default()
+                .into_iter()
+                .map(|mut attribute| {
+                    attribute.remove("elements");
+                    Value::from(attribute)
+                })
+                .collect();
+            stale.put("attributes", list(attributes));
+            assert!(lacks_format_options(&stale));
         });
     }
 

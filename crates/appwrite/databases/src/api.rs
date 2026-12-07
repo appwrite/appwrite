@@ -3,6 +3,7 @@
 //! `Http/Databases/Collections/Documents/Action.php`).
 
 use appwrite_core::database::documents::sequence_text;
+use appwrite_core::database::filters::lacks_format_options;
 use appwrite_core::platform::Context;
 use appwrite_core::{Error, ErrorType, Result};
 use utopia_database::validator::uid::Uid;
@@ -145,7 +146,12 @@ pub(crate) async fn collection(
     collection_id: &str,
 ) -> Result<Parents> {
     let catalog = format!("database_{}", sequence_text(&database));
-    let collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
+    let mut collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
+    // A collection Rust cached before `subQueryAttributes` set `elements`, `min` and `max` is
+    // read again, so PHP is not served it from the cache.
+    if lacks_format_options(&collection) && db.purge_cached_document(&catalog, collection_id).await.is_ok() {
+        collection = db.authorization().skip(db.get_document(&catalog, collection_id, Vec::new(), false)).await?;
+    }
     if collection.is_empty() || (!enabled(&collection) && !trusted(context)) {
         return Err(api.parent_not_found(collection_id));
     }
