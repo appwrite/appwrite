@@ -1389,8 +1389,10 @@ jobs:
       - name: Verify the Rust API refused nothing as unported
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         env:
-          # `route reason` lines, each a refusal the suites are expected to reach.
-          EXPECTED: ''
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          EXPECTED: |-
+            /v1/account/tokens/oauth2/:provider oauth2Provider
         run: |
           docker compose logs --no-log-prefix appwrite-rust \
             | grep 'refused as not implemented' \
