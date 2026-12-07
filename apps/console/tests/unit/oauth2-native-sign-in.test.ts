@@ -14,6 +14,7 @@ import {
   supportsNativeSignIn,
 } from '@/lib/oauth2/provider-field-requirements'
 import {
+  parseOAuth2Prompt,
   pruneOAuth2Body,
   updateProjectOAuth2Provider,
 } from '@/lib/oauth2/update-project-oauth2'
@@ -53,6 +54,24 @@ describe('pruneOAuth2Body', () => {
     expect(pruneOAuth2Body({ nativeClientIds: [' a ', '', 'b'] })).toEqual({
       nativeClientIds: ['a', 'b'],
     })
+  })
+})
+
+describe('parseOAuth2Prompt', () => {
+  test('reads a single value', () => {
+    expect(parseOAuth2Prompt('select_account')).toEqual(['select_account'])
+  })
+
+  test('reads the catalog JSON example', () => {
+    expect(parseOAuth2Prompt('["select_account"]')).toEqual(['select_account'])
+  })
+
+  test('reads comma and space separated values', () => {
+    expect(parseOAuth2Prompt('login, consent')).toEqual(['login', 'consent'])
+  })
+
+  test('sends an empty list for an empty field', () => {
+    expect(parseOAuth2Prompt('')).toEqual([])
   })
 })
 
