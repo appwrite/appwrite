@@ -46,7 +46,7 @@ enum Routing {
 }
 
 /// Every module this binary serves, in registration order.
-const MODULES: [(&dyn Module, Routing); 9] = [
+const MODULES: [(&dyn Module, Routing); 10] = [
     (&appwrite_users::Users, Routing::Live),
     (&appwrite_account::Account, Routing::Live),
     (&appwrite_teams::Teams, Routing::Live),
