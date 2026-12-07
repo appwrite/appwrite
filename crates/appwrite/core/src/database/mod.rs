@@ -608,14 +608,41 @@ mod tests {
         }
     }
 
+    /// A `messages` collection on `db` whose lowest `_id` is the later of two model calls.
+    async fn seed_messages(db: &Database) {
+        use utopia_database::{Attribute, Collection, Document, Index};
+        db.create(None).await.unwrap();
+        let messages = Collection::create(
+            "messages",
+            "messages",
+            vec![Attribute::string("wamid", 255), Attribute::integer("timestamp")],
+            vec![Index::key("wamid", ["wamid"], vec![None], vec![None]).unwrap()],
+            Some(vec!["read(\"any\")".to_owned()]),
+            false,
+            utopia_database::Array::new(),
+        )
+        .unwrap();
+        db.create_collection(messages).await.unwrap();
+        for (id, wamid, timestamp) in
+            [("late", "model-call:a", 30), ("early", "model-call:b", 10), ("other", "wamid.x", 5)]
+        {
+            let mut document = Document::default();
+            document.put("$id", Value::from(id));
+            document.put("wamid", Value::from(wamid));
+            document.put("timestamp", Value::Int(timestamp));
+            db.create_document("messages", document).await.unwrap();
+        }
+    }
+
     /// An edition's project hooks are on the project's database and on each database it keeps
-    /// its collections in: a query hook there rewrites a read before it is planned, so the
+    /// its collections in, on the project's server or a dedicated one: a query hook there rewrites a read before it is planned, so the
     /// statement orders by what the hook asked for ahead of the `_id` tie break, and the row
     /// read is the one PHP's rewritten read returns.
     #[test]
     fn the_editions_project_hooks_rewrite_every_project_database_read() {
         filters::tests::serial(async {
-            use utopia_database::{Attribute, Collection, Document, Index, PermissionType, Query};
+            use utopia_database::adapter::sql::Sql;
+            use utopia_database::{Document, PermissionType, Query};
             let statements = Arc::new(Statements::default());
             // No statement timeout: SQLite has none.
             let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
@@ -630,27 +657,7 @@ mod tests {
             project.database = "database_db_main".to_owned();
 
             let db = databases.project(&project, Databases::unchecked()).unwrap();
-            db.create(None).await.unwrap();
-            let messages = Collection::create(
-                "messages",
-                "messages",
-                vec![Attribute::string("wamid", 255), Attribute::integer("timestamp")],
-                vec![Index::key("wamid", ["wamid"], vec![None], vec![None]).unwrap()],
-                Some(vec!["read(\"any\")".to_owned()]),
-                false,
-                utopia_database::Array::new(),
-            )
-            .unwrap();
-            db.create_collection(messages).await.unwrap();
-            // The lowest `_id` is the later of the two model calls.
-            let rows = [("late", "model-call:a", 30), ("early", "model-call:b", 10), ("other", "wamid.x", 5)];
-            for (id, wamid, timestamp) in rows {
-                let mut document = Document::default();
-                document.put("$id", Value::from(id));
-                document.put("wamid", Value::from(wamid));
-                document.put("timestamp", Value::Int(timestamp));
-                db.create_document("messages", document).await.unwrap();
-            }
+            seed_messages(&db).await;
             let ids = |documents: Vec<Document>| documents.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>();
             let lookup = || vec![Query::starts_with("wamid", "model-call:"), Query::limit(1)];
             statements.take_finds();
@@ -663,7 +670,14 @@ mod tests {
 
             let tenant =
                 databases.tenant("", &project, Databases::unchecked()).unwrap().expect("on the project's server");
-            for db in [&db, &tenant] {
+            let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory());
+            let adapter: Arc<dyn Adapter> = Arc::new(adapter.await.unwrap());
+            let dedicated = databases
+                .dedicated(adapter, Engine::Sqlite, "default", "dedicated", &project, Databases::unchecked())
+                .unwrap();
+            seed_messages(&dedicated).await;
+            statements.take_finds();
+            for db in [&db, &tenant, &dedicated] {
                 let found = db.find("messages", lookup(), PermissionType::Read).await.unwrap();
                 assert_eq!(ids(found), ["early"], "the earliest timestamp");
                 let sql = statements.take_finds();
