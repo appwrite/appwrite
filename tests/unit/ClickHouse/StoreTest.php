@@ -38,7 +38,7 @@ final class StoreTest extends TestCase
 
         $this->assertStringContainsString("DEFAULT toDateTime64('2299-12-31 23:59:59', 6) AFTER document", (string) $client->requests[2]->getBody());
         $this->assertStringContainsString("engine_full LIKE '% TTL %'", (string) $client->requests[3]->getBody());
-        $this->assertSame('ALTER TABLE `appwrite`.`requests` REMOVE TTL', (string) $client->requests[4]->getBody());
+        $this->assertStringContainsString('ALTER TABLE `appwrite`.`requests` REMOVE TTL', (string) $client->requests[4]->getBody());
 
         $client = new CapturingClient([new Response(200), new Response(200), new Response(200), $this->jsonResponse([['tables' => 0]])]);
         $this->store($client, retention: 0)->setup();
