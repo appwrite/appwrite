@@ -263,10 +263,25 @@ mod parity {
         documents.iter().map(|d| d.id().to_string()).collect()
     }
 
+    /// Records each statement as it runs.
+    struct Ran(Arc<Mutex<Vec<String>>>);
+
+    impl Transform for Ran {
+        fn transform(&self, _event: Event, query: String) -> utopia_database::Result<String> {
+            self.0.lock().unwrap().push(query.clone());
+            Ok(query)
+        }
+    }
+
+    /// The adapter, its profiler and the statements it ran.
+    type Fixture = (Sql, Arc<Profiler>, Arc<Mutex<Vec<String>>>);
+
     /// Checks pages at and past the threshold against a direct read of the
-    /// rows from the start, sliced, and that each page was deferred or not.
+    /// rows from the start, sliced; that each page was deferred or not; and
+    /// that the profiler recorded the direct statement PHP runs, without
+    /// the deferral or the hints.
     async fn check(
-        (adapter, profiler): &(Sql, Arc<Profiler>),
+        (adapter, profiler, ran): &Fixture,
         collection: &Collection,
         label: &str,
         queries: Vec<Query>,
@@ -286,10 +301,28 @@ mod parity {
             deferred.limit = Some(limit);
             deferred.offset = Some(offset);
             profiler.reset();
+            ran.lock().unwrap().clear();
             let page = adapter.find(collection, queries.clone(), deferred).await.unwrap();
-            let statements = profiler.logs();
+            let statements = ran.lock().unwrap().clone();
             assert_eq!(statements.len(), 1, "{label} offset {offset}");
-            assert_eq!(statements[0].query.contains("page_ids"), defers, "{label} offset {offset}");
+            assert_eq!(statements[0].contains("page_ids"), defers, "{label} offset {offset}");
+            let logs = profiler.logs();
+            assert_eq!(logs.len(), 1, "{label} offset {offset}");
+            let logged = &logs[0].query;
+            assert!(
+                ["page_ids", "IGNORE INDEX", "/*+"].iter().all(|rewrite| !logged.contains(rewrite)),
+                "{label} offset {offset}: {logged}"
+            );
+            // The fast path of a table of the tenant's own writes its page in.
+            if !logged.ends_with(&format!("LIMIT {limit} OFFSET {offset}")) {
+                assert!(logged.ends_with("LIMIT ? OFFSET ?"), "{label} offset {offset}: {logged}");
+                let bindings: Vec<Value> = logs[0].bindings.values().cloned().collect();
+                assert_eq!(
+                    bindings[bindings.len() - 2..],
+                    [Value::Int(limit), Value::Int(offset)],
+                    "{label} offset {offset}"
+                );
+            }
 
             assert_eq!(page.len(), expected.len(), "{label} offset {offset}");
             for (got, want) in page.iter().zip(&expected) {
@@ -306,7 +339,9 @@ mod parity {
         let profiler = Arc::new(Profiler::new());
         profiler.enable();
         adapter.set_profiler(Some(profiler.clone()));
-        let fx = (adapter, profiler);
+        let ran = Arc::new(Mutex::new(Vec::new()));
+        adapter.add_transform("ran", Arc::new(Ran(ran.clone())));
+        let fx = (adapter, profiler, ran);
         let adapter = &fx.0;
 
         let ascending = SEQUENCE_ASC;

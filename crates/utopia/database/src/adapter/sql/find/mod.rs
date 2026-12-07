@@ -544,9 +544,10 @@ impl Sql {
                 self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
                     .await?
             } else if !has_joins && !has_aggregation && self.ignores_primary_order(&order_attributes) {
-                let mut statement = builder.build().map_err(crate::query::query_error)?;
+                let profiled = builder.build().map_err(crate::query::query_error)?;
+                let mut statement = profiled.clone();
                 self.ignore_primary_order(&mut statement, &name, alias);
-                self.run_select(&statement, Event::DocumentFind, &name).await?
+                self.run_select_as(&statement, &profiled, Event::DocumentFind, &name).await?
             } else {
                 self.execute_select(&mut builder, Event::DocumentFind, &name).await?
             }

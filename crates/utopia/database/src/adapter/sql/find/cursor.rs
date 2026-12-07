@@ -460,7 +460,8 @@ impl Sql {
     /// smaller index; a hint is a comment to an engine without it, or a
     /// warning when a table lacks the index. The join's order keeps both
     /// engines from reading the tenant's rows to meet the ids, which they
-    /// otherwise do for a page they estimate to hold its offset's rows.
+    /// otherwise do for a page they estimate to hold its offset's rows. The
+    /// profiler records the direct statement, PHP's.
     pub(crate) async fn read_deferred_page(
         &self,
         mut page: SqlBuilder,
@@ -476,6 +477,7 @@ impl Sql {
             self.quote(DEFERRED_PAGE_ALIAS),
             self.quote(DEFERRED_PAGE_ID),
         );
+        let profiled = page.build().map_err(crate::query::query_error)?;
         let hint = format!("INDEX({main} {})", self.quote(storage::INDEX_TENANT_ID));
         match &mut page {
             SqlBuilder::MySql(b) => b.hint(&hint).map(|_| ()),
@@ -499,7 +501,7 @@ impl Sql {
             ids.query
         );
         statement.bindings = ids.bindings.into_iter().chain(statement.bindings).collect();
-        self.run_select(&statement, Event::DocumentFind, name).await
+        self.run_select_as(&statement, &profiled, Event::DocumentFind, name).await
     }
 
     /// Whether MariaDB and MySQL read a shared table's page without the
@@ -520,7 +522,8 @@ impl Sql {
     /// tenant's: a tenant whose rows came last, as a migration's do, waits
     /// seconds for its first page. Without it they read the tenant's rows
     /// from an index that starts with `_tenant` and ends with `_id`. The
-    /// hint orders nothing, so the rows are the same. Not in PHP.
+    /// hint orders nothing, so the rows are the same. Not in PHP: callers
+    /// hand the profiler the statement without it.
     pub(crate) fn ignore_primary_order(&self, statement: &mut Statement, name: &str, alias: &str) {
         let from = format!("FROM {} AS {}", self.table(name), self.quote(alias));
         statement.query = statement.query.replacen(&from, &format!("{from} IGNORE INDEX FOR ORDER BY (PRIMARY)"), 1);
