@@ -29,6 +29,8 @@ pub(crate) struct Prefetched {
     document_key: String,
     field: String,
     entry: Result<Option<php_std::Value>>,
+    /// When the slot's load started.
+    at: std::time::Instant,
 }
 
 impl Database {
@@ -72,12 +74,13 @@ impl Database {
                 (collection_definition(), None)
             } else if let Some((document_key, field)) = self.prefetchable(collection, id, &queries, for_update).await {
                 let cache = self.cache();
+                let at = std::time::Instant::now();
                 let (definition, entry) = futures_util::future::join(
                     self.silent(self.get_collection(collection)),
                     cache.load(&document_key, TTL, &field),
                 )
                 .await;
-                (definition?, Some(Prefetched { document_key, field, entry: entry.map_err(Error::from) }))
+                (definition?, Some(Prefetched { document_key, field, entry: entry.map_err(Error::from), at }))
             } else {
                 (self.silent(self.get_collection(collection)).await?, None)
             };
@@ -224,6 +227,8 @@ impl Database {
         let mut cached: Option<Array> = None;
         let mut collection_epoch: Option<String> = None;
         let mut cache_failed = false;
+        // When the slot's load started: a fill that ended since may hold what it missed.
+        let mut loaded_at = std::time::Instant::now();
         let loaded = if cacheable && definition {
             self.load_cached_definition(&document_key, &field).await.map(|entry| {
                 entry.map(|e| {
@@ -233,7 +238,10 @@ impl Database {
             })
         } else if let Some(epoch) = &epoch {
             match prefetched.filter(|p| p.document_key == document_key && p.field == field) {
-                Some(p) => p.entry.map(|entry| served_document(entry, &field, epoch)),
+                Some(p) => {
+                    loaded_at = p.at;
+                    p.entry.map(|entry| served_document(entry, &field, epoch))
+                }
                 None => self.load_cached_document(&document_key, &field, epoch).await,
             }
         } else {
@@ -246,6 +254,37 @@ impl Database {
                 super::super::warning(format!("Warning: Failed to get document from cache: {}", e.message()));
             }
             Err(e) => return Err(e),
+        }
+
+        // A miss this read is to fill waits for a read of this process filling the same slot,
+        // then loads the slot again: one database read for a burst of them. Held until the
+        // read is over, the fill frees the slot's waiters however it ends.
+        let mut _filling = None;
+        let fills = !definition && relationships.is_empty() && decodes_fully && !in_transaction;
+        if fills
+            && !cache_failed
+            && cached.as_ref().is_none_or(Array::is_empty)
+            && let Some(epoch) = &fill_epoch
+        {
+            match super::fills::claim(super::fills::slot(&document_key, &field), loaded_at) {
+                super::fills::Turn::Fill(filling) => _filling = Some(filling),
+                super::fills::Turn::Wait(waiting) => {
+                    if waiting.done().await {
+                        match self.load_cached_document(&document_key, &field, epoch).await {
+                            Ok(c) => cached = c,
+                            Err(e) if !e.is_engine_error() => {
+                                cache_failed = true;
+                                super::super::warning(format!(
+                                    "Warning: Failed to get document from cache: {}",
+                                    e.message()
+                                ));
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+                super::fills::Turn::Alone => {}
+            }
         }
 
         let read_permissions = |document: Option<&Document>| -> Result<Input> {
