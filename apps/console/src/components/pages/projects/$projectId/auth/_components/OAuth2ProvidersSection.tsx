@@ -779,6 +779,7 @@ function readStringField(
   if (!model) return ''
   const v = model[key]
   if (Array.isArray(v)) return v.join(', ')
+  if (typeof v === 'number') return String(v)
   return typeof v === 'string' ? v : ''
 }
 
