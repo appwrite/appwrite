@@ -306,8 +306,10 @@ dependencies = [
  "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
+ "http",
  "mimalloc",
  "serde_json",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "utopia-async",
@@ -400,6 +402,19 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
 ]
 
 [[package]]
