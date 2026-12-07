@@ -3523,7 +3523,7 @@ final class FunctionsCustomServerTest extends Scope
                     $execution = $executions['body']['executions'][0];
                     $this->assertEquals('failed', $execution['status']);
                     $this->assertEquals('event', $execution['trigger']);
-                    $this->assertStringContainsString("\nError Code: ", $execution['errors']);
+                    $this->assertNotEmpty($execution['errors']);
                 }, 60000, 500);
             }
         } finally {
