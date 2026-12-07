@@ -20,10 +20,8 @@ function reportSlowSdkCall(
   void import('@/lib/sentry/init-client').then(({ withSentryClient }) => {
     try {
       withSentryClient((Sentry) => {
-        Sentry.captureMessage(`Slow Appwrite SDK call: ${scope}.${method}`, {
+        Sentry.captureMessage('Slow Appwrite SDK call', {
           level: 'warning',
-          // One issue for every method; the method stays searchable as a tag.
-          fingerprint: ['slow-sdk-call'],
           tags: {
             sdk_scope: scope,
             sdk_method: method,
