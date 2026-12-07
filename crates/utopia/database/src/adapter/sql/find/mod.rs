@@ -537,7 +537,19 @@ impl Sql {
                 false,
                 &join_aliases,
             )?;
-            self.execute_select(&mut builder, Event::DocumentFind, &name).await?
+            let deferred = vector_queries.is_empty()
+                && adapter_filter_queries.is_empty()
+                && self.defers_page(&queries, &order_attributes, &order_types, limit, offset);
+            if deferred {
+                self.read_deferred_page(builder, &name, alias, &order_attributes, &order_types, cursor_direction)
+                    .await?
+            } else if !has_joins && !has_aggregation && self.ignores_primary_order(&order_attributes) {
+                let mut statement = builder.build().map_err(crate::query::query_error)?;
+                self.ignore_primary_order(&mut statement, &name, alias);
+                self.run_select(&statement, Event::DocumentFind, &name).await?
+            } else {
+                self.execute_select(&mut builder, Event::DocumentFind, &name).await?
+            }
         };
 
         if has_aggregation {
