@@ -190,11 +190,16 @@
         return Array.from(array, (byte) => byte.toString(16).padStart(2, '0')).join('');
     };
 
-    // URL-safe base64, so the password needs no escaping in .env or the ClickHouse DSNs.
+    // URL-safe base64, so the password needs no escaping in .env, DSNs or healthchecks.
+    // A leading "-" reads as a flag where a healthcheck passes the password as its own argument.
     const generatePassword = () => {
         const array = new Uint8Array(24);
-        window.crypto.getRandomValues(array);
-        return btoa(String.fromCharCode(...array)).replaceAll('+', '-').replaceAll('/', '_');
+        let password;
+        do {
+            window.crypto.getRandomValues(array);
+            password = btoa(String.fromCharCode(...array)).replaceAll('+', '-').replaceAll('/', '_');
+        } while (password.startsWith('-'));
+        return password;
     };
 
     const copyToClipboard = (value, input) => {

@@ -700,7 +700,7 @@ return [
             ],
             [
                 'name' => '_APP_DB_PASS',
-                'description' => 'Database server user password. Default value is: \'password\'.',
+                'description' => 'Database server user password, applied only when the database volume is first created. The installer generates a random one, or uses the one you choose. Installs created before 3.0.0 use \'password\'.',
                 'introduction' => '',
                 'default' => 'password',
                 'required' => false,
@@ -709,7 +709,7 @@ return [
             ],
             [
                 'name' => '_APP_DB_ROOT_PASS',
-                'description' => 'Database server root password. Default value is: \'rootsecretpassword\'.',
+                'description' => 'Database server root password, applied only when the database volume is first created. The installer generates a random one. Installs created before 3.0.0 use \'rootsecretpassword\'.',
                 'introduction' => '',
                 'default' => 'rootsecretpassword',
                 'required' => false,
