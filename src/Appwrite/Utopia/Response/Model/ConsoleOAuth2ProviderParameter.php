@@ -34,6 +34,19 @@ class ConsoleOAuth2ProviderParameter extends Model
                 'default' => '',
                 'example' => 'Example of wrong value: 370006',
             ])
+            ->addRule('type', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Value type the project OAuth2 update endpoint accepts for this parameter: `string`, `integer`, `boolean` or `array`.',
+                'default' => 'string',
+                'example' => 'string',
+            ])
+            ->addRule('values', [
+                'type' => self::TYPE_STRING,
+                'description' => 'Allowed values for this parameter, or for each item when `type` is `array`. Empty when any value is accepted.',
+                'default' => [],
+                'example' => ['select_account'],
+                'array' => true,
+            ])
         ;
     }
 
