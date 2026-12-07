@@ -48,6 +48,12 @@ class ConsoleOAuth2ProviderParameter extends Model
                 'example' => ['select_account'],
                 'array' => true,
             ])
+            ->addRule('max', [
+                'type' => self::TYPE_INTEGER,
+                'description' => 'Maximum number of items when `type` is `array`. 0 when there is no limit.',
+                'default' => 0,
+                'example' => 1,
+            ])
         ;
     }
 
