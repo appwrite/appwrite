@@ -219,9 +219,8 @@ async fn connect(config: &Config) -> Result<(ClickHouse, Worker), Failure> {
         .map_err(|error| Failure::from_error(&error))?
         // Written at once rather than through ClickHouse's insert buffer: the batch already is the buffer.
         .with_setting("async_insert", "0");
-    let worker = Worker::connect(config.queue.dsn.expose(), &config.queue.name)
-        .await
-        .map_err(|error| Failure::from_error(&error))?;
+    let worker =
+        Worker::connect(&config.queue_dsn(), &config.queue.name).await.map_err(|error| Failure::from_error(&error))?;
     Ok((clickhouse, worker))
 }
 
