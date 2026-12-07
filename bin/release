@@ -248,12 +248,15 @@ final class Release
             $this->fail(self::IMAGE . ":{$version} is already on Docker Hub; published versions are immutable, ship the next patch");
         }
 
-        $this->confirm("Publish {$version} on {$sha} as the latest release?", $version);
+        // A patch on an older line, such as 2.7.6 after 3.0.0, must not take GitHub's Latest badge.
+        $newest = $this->previous('999999.0.0');
+        $latest = version_compare($version, $newest, '>=');
+        $this->confirm("Publish {$version} on {$sha} as " . ($latest ? 'the latest release' : "a release older than {$newest}") . '?', $version);
         $this->out($this->sh('gh release create ' . escapeshellarg($version) . ' -R ' . self::REPOSITORY
             . ' --target ' . escapeshellarg($sha)
             . ' --title ' . escapeshellarg($version)
             . ' --notes-file ' . escapeshellarg($file)
-            . ' --latest'));
+            . ($latest ? ' --latest' : ' --latest=false')));
         $this->out('published; watch it with: gh run list -R ' . self::REPOSITORY . ' --workflow=release.yml --limit 1');
     }
 

@@ -64,6 +64,9 @@ jobs:
           type=semver,pattern={{major}}.{{minor}}.{{patch}}
           type=semver,pattern={{major}}.{{minor}}
           type=semver,pattern={{major}}
+        # 3.0.0 owns `latest`: a 2.7.x patch must not take it back.
+        flavor: |
+          latest=false
 
     - name: Build and push
       uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
