@@ -250,6 +250,7 @@ export const heCatalog: EnCatalog = {
         functions: 'פונקציות',
         messaging: 'הודעות',
         videos: 'סרטונים',
+        sandboxes: 'Sandboxes',
         reviews: 'סקירת קוד',
         sites: 'אתרים',
         distribution: 'הפצה',
