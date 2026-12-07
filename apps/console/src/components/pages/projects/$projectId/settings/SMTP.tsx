@@ -200,6 +200,7 @@ export function SMTP({ projectId }: SMTPProps) {
         <UpgradeCurtain
           isLocked={!supportsCustomSmtp}
           orgId={orgId}
+          analytics="smtp-upgrade"
           message={t('Custom SMTP is available on Appwrite Cloud Pro and higher plans.') /* pragma: allowlist secret */}
         >
           <div>

@@ -24,7 +24,7 @@ async fn sequence(stack: &Stack, id: &str) -> String {
 /// A presence of the user with `sequence`.
 async fn presence(stack: &Stack, id: &str, sequence: &str) {
     let fields = [("userInternalId", Value::from(sequence))];
-    stack.db.create_document("presences", document(id, &["any"], &fields)).await.unwrap();
+    stack.db.create_document("presenceLogs", document(id, &["any"], &fields)).await.unwrap();
 }
 
 /// The users the MQTT brokers were asked to drop since the last call.
@@ -58,7 +58,7 @@ async fn the_account_is_deleted_with_what_it_owns() {
     {
         assert!(!exists(&stack, collection, id).await, "{collection} {id} stays");
     }
-    assert!(!exists(&stack, "presences", "p1").await, "the presence stays");
+    assert!(!exists(&stack, "presenceLogs", "p1").await, "the presence stays");
     for (collection, id) in [("users", "u3"), ("sessions", "s3"), ("sessions", "s4"), ("identities", "i2")] {
         assert!(exists(&stack, collection, id).await, "{collection} {id} is gone");
     }
@@ -122,7 +122,7 @@ async fn the_account_blocks_itself() {
     assert_eq!(cookies(&blocked), (Some(deleted_cookies("a_session_p1", "").as_str()), Some("[]")));
     assert_eq!(stack.document("users", "u1").await.get("status"), Some(&Value::Bool(false)));
     assert!(exists(&stack, "sessions", "s1").await, "blocking deletes no session");
-    assert!(!exists(&stack, "presences", "p1").await, "the presence stays");
+    assert!(!exists(&stack, "presenceLogs", "p1").await, "the presence stays");
     assert!(stack.purged_user("u1"), "the user's cached document stays");
     assert_eq!(refused(&get(&stack.platform, "/v1/account", &[ADA]).await), (403, "user_blocked"));
 

@@ -51,4 +51,4 @@ pub mod value;
 #[cfg(feature = "yaml")]
 pub mod yaml;
 
-pub use types::{Array, ArrayKey, EngineError, Extension, Never, Str, Value};
+pub use types::{Array, ArrayKey, EngineError, Extension, Never, Str, Value, WeakArray};

@@ -130,12 +130,12 @@ final class Recorder
 
     /** Known global filters of the tests (file:line of the encode callback => fixture). */
     private const FILTERS = [
-        'AttributeTests.php:1485' => 'encrypt',
-        'AttributeTests.php:1560' => 'subQueryProbe',
+        'AttributeTests.php:1520' => 'encrypt',
+        'AttributeTests.php:1595' => 'subQueryProbe',
         'OperatorTests.php:566' => 'operator_double_decode',
         'OperatorTests.php:709' => 'encrypt_operator',
         'JoinTests.php:5853' => 'joinedSeal',
-        'RelationshipTests.php:6168' => 'nsSliceAuthorSpy',
+        'RelationshipTests.php:6170' => 'nsSliceAuthorSpy',
     ];
 
     private const READS = ['get', 'find', 'count', 'sum', 'exists', 'list', 'is', 'has', 'ping', 'encode', 'decode', 'casting', 'convert', 'check', 'cursor', 'aggregate', 'in', 'profile', 'resolve', 'collection', 'internal', 'snapshot', 'from', 'schema', 'query', 'authorize', 'capabilities', 'supports', 'limits'];
@@ -595,6 +595,14 @@ final class Recorder
             if (\is_string($value) && $value !== '') {
                 $out[] = $value;
             }
+        }
+        // A document of the metadata collection is the definition of the collection it names.
+        $id = $named['id'] ?? ($named['document'] ?? null);
+        if ($id instanceof Document) {
+            $id = $id->getId();
+        }
+        if ($out === [Database::METADATA] && \is_string($id) && $id !== '') {
+            $out = [$id];
         }
         // A relationship names its related collection.
         foreach ($named as $value) {

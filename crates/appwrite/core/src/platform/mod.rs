@@ -19,6 +19,7 @@ mod state;
 
 pub mod pwned;
 
+use std::collections::HashSet;
 use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
@@ -38,6 +39,7 @@ use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
 use crate::database::documents::User;
+use crate::fallback::Fallback;
 use crate::queue::Broker;
 
 /// Boxed future returned by actions.
@@ -104,8 +106,12 @@ pub enum Group {
     Messaging,
     Account,
     Health,
+    /// `mock`: the routes the e2e suites stand in for third parties with, served in development
+    /// only.
+    Mock,
     Presences,
     Projects,
+    Storage,
     Teams,
     Users,
 }
@@ -175,6 +181,10 @@ pub struct Labels {
     /// `:<kind>Id` path param names it; `None` for the project itself. An edition's resource
     /// blocks read it.
     pub resource_type: Option<&'static str>,
+    /// `usage.resource`: the resource the route's usage counts against, as a path template
+    /// (`bucket/{request.bucketId}/file/{request.fileId}`), empty for none. Read only when the
+    /// edition's [`Hooks::usage_resource_path`] says so.
+    pub usage_resource: &'static str,
 }
 
 impl Labels {
@@ -193,6 +203,7 @@ impl Labels {
         cache_negotiate: &[],
         dry_run: false,
         resource_type: None,
+        usage_resource: "",
     };
 }
 
@@ -236,13 +247,22 @@ impl Limit {
     }
 
     /// `Limit::key($values)`: `part:value` for each part, comma-separated; a
-    /// part the request does not carry is empty.
+    /// part the request does not carry is empty. A part naming several
+    /// params (`param.tokenId|userId`) is kept per the first of them the
+    /// request carries, so a value counts once under either name
+    /// (`Limit::value()`).
     pub fn key(&self, values: &[(String, String)]) -> String {
+        let find = |key: &str| values.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
         self.by
             .iter()
             .map(|part| {
-                let part = part.to_string();
-                let value = values.iter().find(|(k, _)| *k == part).map(|(_, v)| v.as_str()).unwrap_or("");
+                let value = match part {
+                    Part::Param(names) => names
+                        .split('|')
+                        .find_map(|name| find(&format!("param.{name}")).filter(|v| !v.is_empty()))
+                        .unwrap_or(""),
+                    _ => find(&part.to_string()).unwrap_or(""),
+                };
                 format!("{part}:{value}")
             })
             .collect::<Vec<_>>()
@@ -403,6 +423,13 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `team` model adds after CE's, each rendered as the team
+    /// document holds it or as its default. Cloud's `Team` model adds `ssoRequired`
+    /// (default `false`). None by default.
+    fn team_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
@@ -465,6 +492,13 @@ pub trait Hooks: Send + Sync + 'static {
         false
     }
 
+    /// The attributes an edition's `function` model adds after CE's, each rendered as the
+    /// function document holds it or as its default. Cloud's `Func` model adds `emailEnabled`
+    /// (default `false`). None by default.
+    fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
     /// The scopes a role grants (`roles.php`'s `scopes`), in place of CE's, when the edition has
     /// roles of its own: a session's `users` or `guests` role and a console member's team roles.
     fn role_scopes(&self, _role: &str) -> Option<Vec<String>> {
@@ -495,6 +529,28 @@ pub trait Hooks: Send + Sync + 'static {
     /// raw query string. Cloud adds what its usage hooks and `Event\Message\Usage` add.
     fn usage(&self, _project: &Project, _query: &str, _message: &mut Value) {}
 
+    /// Whether a route's `usage.resource` label names the resource of its usage metrics, as
+    /// Cloud's usage hook makes it (`app/controllers/general.php`): the label, rendered over
+    /// the route's params and the response, is each metric's `resourcePath`, and the metrics
+    /// keep the resource the action last set (none, or the database a document read names)
+    /// instead of the project's. CE's PHP never reads the label.
+    fn usage_resource_path(&self) -> bool {
+        false
+    }
+
+    /// Opens a database of the project for its collections (`getDatabasesDB`), with its
+    /// `databases` document, where the edition keeps it on a server of its own: `Some` with the
+    /// database the edition opened ([`crate::database::Databases::dedicated`]), `None` to open
+    /// it as server-ce does ([`crate::database::Databases::tenant`]). An edition refuses a
+    /// database it cannot open.
+    fn databases_db<'a>(
+        &'a self,
+        _context: &'a mut Context,
+        _database: &'a utopia_database::Document,
+    ) -> BoxFuture<'a, Result<Option<Database>>> {
+        Box::pin(async { Ok(None) })
+    }
+
     /// Runs after a list of a database's documents was read, before the response is sent
     /// (`XList::afterQuery()`, where Cloud logs slow queries). It must not fail the request.
     fn after_query(&self, _context: &Context, _query: &ListedQuery<'_>) {}
@@ -507,6 +563,16 @@ pub trait Hooks: Send + Sync + 'static {
         _config: &'a Config,
     ) -> BoxFuture<'a, std::result::Result<Option<Arc<dyn Broker>>, BootError>> {
         Box::pin(async { Ok(None) })
+    }
+
+    /// The hooks added to every platform database (`dbForPlatform`), after CE's, made once at
+    /// boot with the publisher the process queues jobs through. CE adds none.
+    fn platform_hooks(
+        &self,
+        _config: &Config,
+        _publisher: &crate::queue::Publisher,
+    ) -> Vec<utopia_database::database::Hook> {
+        Vec::new()
     }
 }
 
@@ -580,12 +646,37 @@ struct Routes {
     router: Router<Arc<Route>>,
     wildcard: Arc<Route>,
     paths: Vec<(Method, &'static str)>,
+    /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
+    disabled: HashSet<(Method, &'static str)>,
+}
+
+impl Routes {
+    fn disabled(&self, route: &Route) -> bool {
+        self.disabled.contains(&(route.method.clone(), route.path))
+    }
+}
+
+/// Whether `entries` (`_APP_RUST_ROUTES_DISABLED`) switch off `route` of `module`: by the module's
+/// name, or by `METHOD path` with the route's path or one of its aliases.
+fn switched_off(entries: &[String], module: &str, route: &Route) -> bool {
+    entries.iter().any(|entry| {
+        entry.eq_ignore_ascii_case(module)
+            || entry.split_once(' ').is_some_and(|(method, path)| {
+                let path = path.trim();
+                method.eq_ignore_ascii_case(route.method.as_str())
+                    && (path == route.path || route.aliases.contains(&path))
+            })
+    })
 }
 
 impl Platform {
     pub fn new(state: Arc<State>) -> Self {
-        let routes =
-            Routes { router: Router::new(), wildcard: Arc::new(hooks::wildcard::wildcard_route()), paths: Vec::new() };
+        let routes = Routes {
+            router: Router::new(),
+            wildcard: Arc::new(hooks::wildcard::wildcard_route()),
+            paths: Vec::new(),
+            disabled: HashSet::new(),
+        };
         Self { state, routes: Arc::new(routes) }
     }
 
@@ -597,6 +688,10 @@ impl Platform {
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
+            if switched_off(&self.state.config.routes_disabled, module.name(), &route) {
+                tracing::info!(method = %route.method, path = route.path, "route switched off");
+                routes.disabled.insert((route.method.clone(), route.path));
+            }
             let route = Arc::new(route);
             for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
                 routes.paths.push((route.method.clone(), path));
@@ -618,23 +713,29 @@ impl Platform {
 
     /// The platform with its layers, outermost first: shadow mode's 405 for
     /// any method but `GET` and `HEAD` (but a write that may be a dry run), the `OPTIONS` preflight, the shutdown
-    /// hooks (scheduled with the size sent), metrics,
-    /// compression and `X-Debug-Speed`, and errors' `no-cache` headers.
+    /// hooks (scheduled with the size sent), metrics, PHP serving what it declines (never in
+    /// shadow mode, [`crate::fallback`]),
+    /// compression (never in shadow mode) and `X-Debug-Speed`, and errors' `no-cache` headers.
     pub fn into_service(
         self,
     ) -> impl Service<Request, Response = Response, Error = Infallible, Future: Send + 'static> + Clone + Send + 'static
     {
         let state = self.state.clone();
         let compression = Compression {
-            enabled: state.config.compression,
+            enabled: state.config.compression && !state.is_shadow(),
             min_size: state.config.compression_min_size,
             supported: Vec::new(),
+        };
+        let fallback = match &state.config.fallback {
+            Some(endpoint) if !state.is_shadow() => Some(Arc::new(Fallback::new(endpoint))),
+            _ => None,
         };
         ServiceBuilder::new()
             .layer(layers::ShadowLayer::new(state.clone()))
             .layer(layers::PreflightLayer::new(state.clone()))
             .layer(layers::ShutdownLayer)
             .layer(layers::TelemetryLayer::new(state.http.clone(), state.config.slow_request))
+            .layer(layers::FallbackLayer::new(fallback))
             .layer(CompressionLayer::new(compression))
             .layer(layers::NoCacheLayer)
             .service(self)

@@ -24,7 +24,8 @@ pub const ROUTE: Route = route!(
     action: action
 );
 
-/// `PATCH /v1/users/:userId/mfa`.
+/// `PATCH /v1/users/:userId/mfa`. The user's MQTT connections are revoked: a session left
+/// short of factors no longer authorizes them.
 pub async fn action(context: &mut Context) -> Result<Response> {
     let user_id = context.required_str("userId", &uid())?;
     let mfa = php::truthy(&context.required("mfa", &Boolean::STRICT)?);
@@ -32,6 +33,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let mut updates = Document::default();
     updates.put("mfa", DbValue::Bool(mfa));
     let user = base::update_user(context, &user.id, updates, &[base::TARGETS]).await?;
+    context.mqtt_revoke(&user.id).await;
     context.event_param("userId", user.id.clone());
     Ok(context.ok(&UserModel { user: &user, render: context.render() }))
 }

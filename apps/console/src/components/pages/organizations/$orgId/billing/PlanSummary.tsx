@@ -563,7 +563,7 @@ export function PlanSummary({ onChangePlan, orgId }: PlanSummaryProps) {
                 size="sm"
                 className="h-9 text-[13px] gap-1.5"
                 onClick={onChangePlan}
-                {...analyticsAttrs('upgrade-clicked')}
+                {...analyticsAttrs('billing-upgrade')}
               >
                 <ArrowUpCircle className="h-4 w-4" />
                 {t('Upgrade')}
@@ -896,6 +896,7 @@ function BillingProjectResourceRow({
                 type="button"
                 className="link-neutral text-[11px]"
                 onClick={onUpgrade}
+                {...analyticsAttrs('billing-resource-upgrade')}
               >
                 {t('Upgrade')}
               </button>

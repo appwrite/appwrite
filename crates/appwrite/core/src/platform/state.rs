@@ -20,7 +20,7 @@ use crate::geo::Geo;
 use crate::locale::Translations;
 use crate::shadow::{Blocked, ReadOnlyCache, Shadow};
 use crate::telemetry::HttpInstruments;
-use utopia_telemetry::{NoTelemetry, Telemetry};
+use utopia_telemetry::{Counter, NoTelemetry, Telemetry};
 
 /// Shared state, created once at startup.
 pub struct State {
@@ -52,8 +52,15 @@ pub struct State {
     /// Where the pools, cache and requests record metrics.
     pub telemetry: Arc<dyn Telemetry>,
     pub http: HttpInstruments,
+    /// `shadow.dry_runs`, by [`crate::shadow::Outcome`].
+    pub dry_runs: Counter,
+    /// `unported.requests` ([`crate::unported`]).
+    pub unported: Counter,
     /// The CPU profiler `config.profiling` asks for, running for as long as the state lives.
     pub profiler: Option<crate::profiling::Profiler>,
+    /// The executions of functions and sites (`executionStore`), in the ClickHouse of
+    /// `config.executions_dsn`.
+    pub executions: crate::executions::Store,
 }
 
 pub type BootError = Box<dyn std::error::Error + Send + Sync>;
@@ -131,11 +138,16 @@ impl State {
         Ok(state)
     }
 
-    /// Records the cache's and requests' metrics with `telemetry`; pools take theirs in
+    /// Records the cache's, requests' and shadow mode's metrics with `telemetry`; pools take theirs in
     /// [`State::new`].
     pub fn with_telemetry(mut self, telemetry: Arc<dyn Telemetry>) -> Self {
         self.cache.set_telemetry(telemetry.clone());
         self.http = HttpInstruments::new(&*telemetry);
+        self.dry_runs = dry_runs(&*telemetry);
+        self.unported = unported(&*telemetry);
+        if let Some(shadow) = &self.shadow {
+            shadow.set_telemetry(&*telemetry);
+        }
         self.telemetry = telemetry;
         self
     }
@@ -181,6 +193,7 @@ impl State {
         let geo = Geo::new(config.geo_endpoint.clone(), config.geo_secret.clone());
         let pwned = Pwned::from_dsn(&config.pwned_dsn, !config.development)?;
 
+        let executions = crate::executions::Store::from_dsn(&config.executions_dsn);
         let engines = connection_engines(&pools).await;
         let hostnames =
             if config.connection_hostnames { connection_hostnames(&config.databases) } else { HashMap::new() };
@@ -196,7 +209,8 @@ impl State {
             )
             .with_hostnames(hostnames)
             .with_engines(engines)
-            .with_shadow(shadow.clone()),
+            .with_shadow(shadow.clone())
+            .with_platform_hooks(hooks.platform_hooks(&config, &publisher)),
             projects: ProjectStore::new(&config.region),
             cache,
             publisher,
@@ -213,7 +227,10 @@ impl State {
             config,
             telemetry: Arc::new(NoTelemetry),
             http: HttpInstruments::new(&NoTelemetry),
+            dry_runs: dry_runs(&NoTelemetry),
+            unported: unported(&NoTelemetry),
             profiler: None,
+            executions,
         })
     }
 
@@ -255,6 +272,14 @@ impl State {
             None => false,
         }
     }
+}
+
+fn dry_runs(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("shadow.dry_runs", Some("{request}"), None)
+}
+
+fn unported(telemetry: &dyn Telemetry) -> Counter {
+    telemetry.counter("unported.requests", Some("{request}"), None)
 }
 
 /// The cache adapter shared with PHP over `connection`. Entries PHP shares

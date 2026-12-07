@@ -19,6 +19,14 @@
 //!
 //! Only comparison and recording see scrubbed values: bound step results
 //! (`bind`) keep the raw ones, so later steps use the real ids.
+//!
+//! A uniqid a case passes in as recorded (a step argument that holds one
+//! literally, such as a permission string built from an id an earlier step
+//! generated) was scrubbed from the results it was recorded with, but is
+//! out of the clock's window a day later: [`settle_given`] accepts it where
+//! the recording holds `<uniqid>`.
+
+use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -205,7 +213,7 @@ impl Scrubber {
     }
 
     fn is_uniqid(&self, token: &str) -> bool {
-        if !(13..=36).contains(&token.len()) || !token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        if !uniqid_shaped(token) {
             return false;
         }
         let Ok(secs) = i64::from_str_radix(&token[..8], 16) else { return false };
@@ -239,6 +247,76 @@ impl Scrubber {
             rest = chars.as_str();
         }
         changed.then_some(out)
+    }
+}
+
+/// Whether `token` has a uniqid's shape (13 to 36 lowercase hex digits),
+/// whatever its time.
+fn uniqid_shaped(token: &str) -> bool {
+    (13..=36).contains(&token.len()) && token.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The uniqid-shaped ids in `s`, each with its `uniqid('', true)` decimals
+/// when they follow it: where it starts, and where it ends.
+fn ids(s: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < s.len() {
+        let end = s[at..].find(|c: char| !c.is_ascii_alphanumeric()).map_or(s.len(), |n| at + n);
+        if uniqid_shaped(&s[at..end]) {
+            out.push((at, end + more_entropy(&s[end..]).unwrap_or(0)));
+        }
+        at = s[end..].chars().next().map_or(s.len(), |c| end + c.len_utf8());
+    }
+    out
+}
+
+/// The uniqid-shaped ids (with any `uniqid('', true)` decimals) of the
+/// strings in a case's step arguments: the ids it passes in literally.
+pub fn given<'a>(args: impl IntoIterator<Item = &'a Value>) -> HashSet<String> {
+    fn walk(value: &Value, out: &mut HashSet<String>) {
+        match value {
+            Value::String(s) => out.extend(ids(s).into_iter().map(|(a, b)| s[a..b].to_owned())),
+            Value::Array(a) => a.iter().for_each(|v| walk(v, out)),
+            Value::Object(o) => o.values().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = HashSet::new();
+    args.into_iter().for_each(|v| walk(v, &mut out));
+    out
+}
+
+/// Takes `got`'s string wherever `expect` holds `<uniqid>` and `got` holds,
+/// in its place, an id the case passes in (`given`), byte for byte with any
+/// decimals: only that position, and only those ids, so any other
+/// difference stays one.
+pub fn settle_given(expect: &mut Value, got: &Value, given: &HashSet<String>) {
+    match (expect, got) {
+        (Value::String(e), Value::String(g)) if e.contains("<uniqid>") && e != g => {
+            let mut out = String::with_capacity(g.len());
+            let mut copied = 0;
+            for (a, b) in ids(g) {
+                if given.contains(&g[a..b]) {
+                    out.push_str(&g[copied..a]);
+                    out.push_str("<uniqid>");
+                    copied = b;
+                }
+            }
+            out.push_str(&g[copied..]);
+            if out == *e {
+                *e = g.clone();
+            }
+        }
+        (Value::Array(e), Value::Array(g)) => e.iter_mut().zip(g).for_each(|(v, w)| settle_given(v, w, given)),
+        (Value::Object(e), Value::Object(g)) => {
+            for (k, v) in e.iter_mut() {
+                if let Some(w) = g.get(k) {
+                    settle_given(v, w, given);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -468,6 +546,7 @@ mod tests {
 #[cfg(test)]
 mod more_tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn windows_and_long_strings() {
@@ -484,5 +563,70 @@ mod more_tests {
         let out = long.string(&text).unwrap();
         assert!(out.starts_with("<long:131072:") && out.len() == "<long:131072:>".len() + 64, "{out}");
         assert_eq!(long.string("short"), None);
+    }
+
+    #[test]
+    fn a_given_uniqid_matches_its_recording_long_after() {
+        let uniqid = [Scrub { kind: Kind::Uniqid, reason: "t".into(), seconds: None, any_year: false }];
+        let recorded = utc(2026, 12, 4, 19, 51, 38);
+        let id = format!("{:08x}a1b2c3d4e5f6", recorded.unix_timestamp());
+        let other = format!("{:08x}0000000000ff", recorded.unix_timestamp());
+        let args = [json!({ "input": { "$permissions": [format!("read(\"user:{id}\")"), "read(\"any\")"] } })];
+        let given = given(&args);
+        assert_eq!(given, HashSet::from([id.clone()]));
+
+        let result =
+            json!({ "$permissions": [format!("read(\"user:{id}\")"), "read(\"any\")"], "n": "9223372036854775807" });
+        let mut expect = result.clone();
+        Scrubber::at(&uniqid, recorded).apply(&mut expect);
+        assert_eq!(expect["$permissions"][0], json!("read(\"user:<uniqid>\")"));
+
+        for later in [recorded, recorded + Duration::days(2), recorded + Duration::days(400)] {
+            let mut got = result.clone();
+            Scrubber::at(&uniqid, later).apply(&mut got);
+            let mut settled = expect.clone();
+            settle_given(&mut settled, &got, &given);
+            assert_eq!(settled, got, "at {later}");
+        }
+
+        // Another id, a changed string around the id, an id not passed in.
+        let later = recorded + Duration::days(2);
+        for wrong in
+            [format!("read(\"user:{other}\")"), format!("write(\"user:{id}\")"), format!("read(\"user:{id}x\")")]
+        {
+            let mut got = json!({ "$permissions": [wrong, "read(\"any\")"], "n": "9223372036854775807" });
+            Scrubber::at(&uniqid, later).apply(&mut got);
+            let mut settled = expect.clone();
+            settle_given(&mut settled, &got, &given);
+            assert_ne!(settled, got, "{got}");
+        }
+        let mut settled = expect.clone();
+        settle_given(&mut settled, &result, &HashSet::new());
+        assert_ne!(settled, result);
+
+        // uniqid('', true): byte for byte with its `.dddddddd` decimals, which the
+        // recording took with it; another suffix or another time prefix still differs.
+        let stem = format!("{:08x}a1b2c", recorded.unix_timestamp());
+        let input = json!(format!("id {stem}.12345678, next"));
+        let given = super::given(std::slice::from_ref(&input));
+        assert_eq!(given, HashSet::from([format!("{stem}.12345678")]));
+        let mut expect = input.clone();
+        Scrubber::at(&uniqid, recorded).apply(&mut expect);
+        assert_eq!(expect, json!("id <uniqid>, next"));
+        let shifted = format!("{:08x}a1b2c", recorded.unix_timestamp() + 1);
+        for (got, settles) in [
+            (format!("id {stem}.12345678, next"), true),
+            (format!("id {stem}.87654321, next"), false),
+            (format!("id {shifted}.12345678, next"), false),
+            (format!("id {stem}, next"), false),
+        ] {
+            for later in [recorded + Duration::days(2), recorded + Duration::days(400)] {
+                let mut got = json!(got.clone());
+                Scrubber::at(&uniqid, later).apply(&mut got);
+                let mut settled = expect.clone();
+                settle_given(&mut settled, &got, &given);
+                assert_eq!(settled == got, settles, "{got} at {later}");
+            }
+        }
     }
 }

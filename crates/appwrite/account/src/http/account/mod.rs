@@ -1,7 +1,9 @@
 //! The account and its preferences.
 
+pub mod create;
 pub mod delete;
 pub mod devices;
+pub mod email;
 pub mod get;
 pub mod identities;
 pub mod jwts;
@@ -9,10 +11,15 @@ pub mod memberships;
 pub mod mfa;
 pub mod name;
 pub mod passkeys;
+pub mod password;
+pub mod phone;
 pub mod prefs;
+pub mod recovery;
 pub mod sessions;
 pub mod status;
 pub mod targets;
+pub mod tokens;
+pub mod verifications;
 
 use utopia_database::Document;
 use utopia_http::Response;

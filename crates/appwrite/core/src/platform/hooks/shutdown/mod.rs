@@ -66,6 +66,8 @@ pub(in crate::platform) struct Job {
     /// route's params, and the target user's id.
     audit_request: serde_json::Map<String, Value>,
     audit_user_id: String,
+    /// The audit's resource the action set, `None` to render the route's.
+    audit_resource: Option<String>,
     /// The request's hostname (`$request->getHostname()`), which the audit
     /// names; the usage context's is the origin's.
     hostname: String,
@@ -94,6 +96,9 @@ pub(in crate::platform) struct Job {
     deletes: Vec<Value>,
     queued: Vec<(String, Value)>,
     metrics: Vec<UsageMetric>,
+    /// The route's `usage.resource`, rendered, when the edition reads it
+    /// ([`crate::platform::Hooks::usage_resource_path`]).
+    usage_resource_path: Option<String>,
     request: RequestInfo,
     status: StatusCode,
     response_size: usize,
@@ -173,6 +178,7 @@ pub(in crate::platform) fn prepare(
     } else {
         None
     };
+    let usage_resource_path = usage_resource_path(&context, &body);
     let payload = context.events.payload.clone().unwrap_or(body);
     let listened = std::mem::take(&mut *context.listened.lock().unwrap_or_else(|e| e.into_inner()));
     // `create-trigger-events`: each created user, as the listener renders it.
@@ -202,6 +208,7 @@ pub(in crate::platform) fn prepare(
         impersonator,
         audit_request,
         audit_user_id,
+        audit_resource: context.events.audit_resource,
         hostname: context.hostname.clone(),
         has_user: context.user.is_some(),
         privileged,
@@ -218,10 +225,33 @@ pub(in crate::platform) fn prepare(
         deletes: context.events.deletes,
         queued: context.events.queued,
         metrics: listened.metrics,
+        usage_resource_path,
         request: info,
         status,
         response_size: 0,
     }
+}
+
+/// Cloud's usage hook (`app/controllers/general.php`): the route's `usage.resource` label
+/// rendered by `Reference\Renderer` over `request` (the route's params, its path params over the
+/// request's) and `response` (the response's payload). `None` when the route has no label or
+/// the edition does not read it.
+fn usage_resource_path(context: &Context, body: &Bytes) -> Option<String> {
+    let template = context.route.labels.usage_resource;
+    if template.is_empty() || !context.state.hooks.usage_resource_path() {
+        return None;
+    }
+    let mut request = context.request.params().clone();
+    for (name, value) in &context.path_params {
+        request.insert(name.clone(), value.clone());
+    }
+    // Only a reference outside `request` reads the payload.
+    let reads_response = template.split('{').skip(1).any(|reference| !reference.starts_with("request."));
+    let response = match reads_response.then(|| serde_json::from_slice::<Value>(body)) {
+        Some(Ok(Value::Object(payload))) => payload,
+        _ => serde_json::Map::new(),
+    };
+    Some(cache_write::render(template, &request, &response))
 }
 
 /// An event's payload as queued: the response's, or PHP's empty array

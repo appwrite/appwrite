@@ -37,9 +37,11 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     db.skip_filters(Some(skipped.as_slice()), base::resolve_cursor(&db, "users", &mut queries, "User")).await?;
     let (users, total) = db
         .skip_filters(Some(skipped.as_slice()), async {
-            let users = db.find("users", queries.clone(), PermissionType::Read).await?;
-            let total = if include_total { db.count("users", queries.clone(), Some(LIMIT_COUNT)).await? } else { 0 };
-            Ok::<_, utopia_database::Error>((users, total))
+            // The page and its total read at once, on two connections; the page's error comes first, as in PHP.
+            let (users, total) = utopia_async::join!(db.find("users", queries.clone(), PermissionType::Read), async {
+                if include_total { db.count("users", queries.clone(), Some(LIMIT_COUNT)).await } else { Ok(0) }
+            });
+            Ok::<_, utopia_database::Error>((users?, total?))
         })
         .await?;
     let mut users: Vec<User> = documents::all(&users);

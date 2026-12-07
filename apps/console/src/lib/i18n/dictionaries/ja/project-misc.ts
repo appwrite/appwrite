@@ -4997,4 +4997,24 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'サイトが stdout と stderr に出力した行がここに表示されます。',
   'Lines your database writes show up here.':
     'データベースが出力した行がここに表示されます。',
+  'App version': 'アプリのバージョン',
+  'All versions': 'すべてのバージョン',
+  Releases: 'リリース',
+  'Share of active users': 'アクティブユーザーに占める割合',
+  'First seen': '初回確認',
+  'Sessions per user': 'ユーザーあたりのセッション数',
+  'Events per session': 'セッションあたりのイベント数',
+  'No events with an appVersion prop in this range':
+    'この期間に appVersion プロパティを持つイベントはありません',
+  'App versions in the order each was first seen in the retained data':
+    '保持されているデータで初めて確認された順に並べたアプリのバージョン',
+  'Compare with the version first seen before it':
+    'その前に初めて確認されたバージョンと比較',
+  'No version was first seen before it in the retained data':
+    '保持されているデータには、これより前に初めて確認されたバージョンはありません',
+  'Order unknown: some versions have no first-seen date':
+    '順序不明: 初回確認日のないバージョンがあります',
+  'Unclear which version came before: several were first seen in the same second':
+    '直前のバージョンを特定できません: 複数のバージョンが同じ秒に初めて確認されました',
+  'No matching data in this range': 'この期間に該当するデータはありません',
 }

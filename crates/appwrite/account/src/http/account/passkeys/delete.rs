@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     audit: audit("passkey.delete", "user/{user.$id}"),
     groups: GROUPS_RECENT_SESSION,
+    dry_run: true,
     action: action
 );
 

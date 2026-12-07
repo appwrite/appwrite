@@ -43,28 +43,15 @@ pub fn url_scheme(url: &str) -> Option<String> {
     }
 }
 
-/// `Platform::getHostnames`.
+/// `Platform::getHostnames`: each web platform's hostname. Native platforms' app IDs are left
+/// out: read as a DNS name, an app ID is a domain anyone may register. Native clients send theirs
+/// on their own scheme, which [`platform_schemes`] allows.
 pub fn platform_hostnames(platforms: &[Platform]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in platforms {
         let kind = p.kind.to_lowercase();
         let value = match kind.as_str() {
             "flutter-web" | "unity" | "web" => p.hostname.to_lowercase(),
-            "flutter-android"
-            | "react-native-android"
-            | "android"
-            | "flutter-windows"
-            | "windows"
-            | "flutter-linux"
-            | "linux"
-            | "flutter-ios"
-            | "flutter-macos"
-            | "apple-ios"
-            | "apple-macos"
-            | "apple-watchos"
-            | "apple-tvos"
-            | "react-native-ios"
-            | "apple" => p.key.to_lowercase(),
             _ => continue,
         };
         if !value.is_empty() && !out.contains(&value) {
@@ -201,8 +188,38 @@ fn platform_name(scheme: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether `host` is the device itself (`Origin::isLoopback`): `localhost`, a
+/// subdomain of it, or one of its address spellings.
+fn is_loopback(host: &str) -> bool {
+    host == "localhost" || host.ends_with(".localhost") || LOOPBACK_ALIASES.contains(&host)
+}
+
+/// The host of a plain `http` URL a deployment that forces HTTPS refuses
+/// (`Origin::isValid`, `$requireHttps`): anyone on the network path can read or
+/// forge plain http, so only loopback may use it. `None` when it is allowed.
+fn insecure_host(url: &str, require_https: bool) -> Option<String> {
+    let scheme = url_scheme(url);
+    if !require_https || scheme.as_deref() != Some("http") || !normalized_authority(url) {
+        return None;
+    }
+    let host = url_host(url).unwrap_or_default();
+    (!is_loopback(&host)).then_some(host)
+}
+
 /// Origin (CSRF) validation; returns the PHP error description on failure.
-pub fn validate_origin(origin: &str, allowed_hosts: &[String], allowed_schemes: &[String]) -> Result<(), String> {
+/// `require_https` is `_APP_OPTIONS_FORCE_HTTPS`: plain `http` is refused
+/// unless the host is loopback.
+pub fn validate_origin(
+    origin: &str,
+    allowed_hosts: &[String],
+    allowed_schemes: &[String],
+    require_https: bool,
+) -> Result<(), String> {
+    if let Some(host) = insecure_host(origin, require_https) {
+        return Err(format!(
+            "Invalid Origin. This server only accepts https origins, except for localhost. Use https://{host} instead."
+        ));
+    }
     let scheme = url_scheme(origin);
     let host = url_host(origin).unwrap_or_default();
     // URL parsers split an http(s) authority holding `\` differently: only
@@ -247,11 +264,21 @@ fn normalized_authority(origin: &str) -> bool {
 
 /// Redirect URL validation (`Network\Validator\Redirect`): the origin rules,
 /// with its own description on failure.
-pub fn validate_redirect(url: &str, allowed_hosts: &[String], allowed_schemes: &[String]) -> Result<(), String> {
+pub fn validate_redirect(
+    url: &str,
+    allowed_hosts: &[String],
+    allowed_schemes: &[String],
+    require_https: bool,
+) -> Result<(), String> {
     if url.is_empty() {
         return Err("Invalid URI.".to_owned());
     }
-    if validate_origin(url, allowed_hosts, allowed_schemes).is_ok() {
+    if let Some(host) = insecure_host(url, require_https) {
+        return Err(format!(
+            "Invalid URI. This server only redirects to https URLs, except for localhost. Use https://{host} instead."
+        ));
+    }
+    if validate_origin(url, allowed_hosts, allowed_schemes, false).is_ok() {
         return Ok(());
     }
     let scheme = url_scheme(url);
@@ -352,19 +379,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_web_platforms_name_hostnames() {
+        let platform = |kind: &str, hostname: &str, key: &str| Platform {
+            kind: kind.into(),
+            hostname: hostname.into(),
+            key: key.into(),
+            fingerprints: Vec::new(),
+        };
+        let platforms = [
+            platform("web", "App.Example.com", ""),
+            platform("android", "", "com.acme.app"),
+            platform("apple-ios", "", "com.acme.ios"),
+            platform("flutter-web", "flutter.example.com", ""),
+        ];
+        assert_eq!(platform_hostnames(&platforms), ["app.example.com", "flutter.example.com"]);
+        assert!(platform_schemes(&platforms).contains(&"appwrite-android".to_owned()));
+    }
+
+    #[test]
     fn hosts_and_origin() {
         assert_eq!(url_host("http://localhost:3000/path").as_deref(), Some("localhost"));
         assert_eq!(url_host("https://user@Example.com").as_deref(), Some("example.com"));
         let allowed = vec!["localhost".to_owned()];
-        assert!(validate_origin("http://localhost", &allowed, &[]).is_ok());
-        assert!(validate_origin("http://127.0.0.1", &allowed, &[]).is_ok());
-        assert!(validate_origin("http://localhost:3000/a?b#c", &allowed, &[]).is_ok());
+        assert!(validate_origin("http://localhost", &allowed, &[], false).is_ok());
+        assert!(validate_origin("http://127.0.0.1", &allowed, &[], false).is_ok());
+        assert!(validate_origin("http://localhost:3000/a?b#c", &allowed, &[], false).is_ok());
         // Only `host[:port]` as the http(s) authority.
         for origin in ["http://evil.com\\@localhost", "https://user@localhost", "http://local\thost", "http://"] {
-            assert!(validate_origin(origin, &allowed, &[]).is_err(), "{origin}");
+            assert!(validate_origin(origin, &allowed, &[], false).is_err(), "{origin}");
         }
         assert_eq!(
-            validate_origin("http://evil.com", &allowed, &[]).unwrap_err(),
+            validate_origin("http://evil.com", &allowed, &[], false).unwrap_err(),
             "Invalid Origin. Register your new client (evil.com) as a new Web platform on your project console dashboard"
         );
         let cors = cors_headers("http://localhost", &allowed, CorsAdditions::default());
@@ -379,6 +424,45 @@ mod tests {
         let value = |name: &str| cors.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap();
         assert_eq!(value("access-control-allow-headers"), format!("{CORS_ALLOW_HEADERS}, X-Edition, Authorization"));
         assert_eq!(value("access-control-expose-headers"), "X-Appwrite-Session, X-Fallback-Cookies, Date");
+    }
+
+    /// With HTTPS forced (`_APP_OPTIONS_FORCE_HTTPS`), plain `http` is refused unless the host is
+    /// loopback, before the hostname check, with PHP's messages (`Origin`, `Redirect`).
+    #[test]
+    fn forced_https_refuses_plain_http_except_loopback() {
+        let allowed = vec!["app.example".to_owned(), "localhost".to_owned()];
+        assert_eq!(
+            validate_origin("http://app.example", &allowed, &[], true).unwrap_err(),
+            "Invalid Origin. This server only accepts https origins, except for localhost. Use https://app.example instead."
+        );
+        assert_eq!(
+            validate_origin("http://unknown.example", &allowed, &[], true).unwrap_err(),
+            "Invalid Origin. This server only accepts https origins, except for localhost. Use https://unknown.example instead."
+        );
+        for origin in [
+            "https://app.example",
+            "http://localhost:3000",
+            "http://127.0.0.1",
+            "http://[::1]:8080",
+            "http://dev.localhost",
+        ] {
+            let allowed = [allowed.clone(), vec!["dev.localhost".to_owned()]].concat();
+            assert!(validate_origin(origin, &allowed, &[], true).is_ok(), "{origin}");
+        }
+        // Not forced: plain http on an allowed host passes, as before.
+        assert!(validate_origin("http://app.example", &allowed, &[], false).is_ok());
+        // A non-normalized authority keeps the hostname message, as in PHP.
+        assert!(
+            validate_origin("http://evil.com\\@app.example", &allowed, &[], true)
+                .unwrap_err()
+                .contains("Register your new client")
+        );
+        assert_eq!(
+            validate_redirect("http://app.example/done", &allowed, &[], true).unwrap_err(),
+            "Invalid URI. This server only redirects to https URLs, except for localhost. Use https://app.example instead."
+        );
+        assert!(validate_redirect("https://app.example/done", &allowed, &[], true).is_ok());
+        assert!(validate_redirect("http://localhost/done", &allowed, &[], true).is_ok());
     }
 
     #[test]

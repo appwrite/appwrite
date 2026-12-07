@@ -21,6 +21,9 @@ postgres = ["engine", "dep:tokio-postgres"]
 mariadb = ["engine", "dep:mysql_async"]
 # The MySQL adapter (MariaDB's, with MySQL's differences).
 mysql = ["mariadb"]
+# TLS for MariaDB and MySQL connections ([`Config::tls`](crate::adapter::sql::driver::Config::tls)):
+# rustls on ring, verifying the server against the WebPKI roots.
+mariadb-tls = ["mariadb", "mysql_async/rustls-tls", "mysql_async/ring", "mysql_async/tls12"]
 # The Pool adapter: each call on a connection of a utopia-pools pool of adapters.
 pool = ["engine", "dep:utopia-pools"]
 # The Redis adapter: documents stored in Redis (redis-rs, as utopia-cache uses).
@@ -39,8 +42,10 @@ async-trait = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
 redis = { workspace = true, optional = true }
 futures-util = { workspace = true, optional = true }
+foldhash.workspace = true
 getrandom.workspace = true
 hex.workspace = true
+lru.workspace = true
 md-5 = { workspace = true, optional = true }
 mysql_async = { workspace = true, optional = true }
 php-std = { workspace = true, features = ["filter", "hash"] }

@@ -23,6 +23,7 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util = { workspace = true, features = ["client-legacy", "http1"] }
 hyper-rustls.workspace = true
+lru.workspace = true
 md-5.workspace = true
 rustls.workspace = true
 serde.workspace = true
@@ -35,8 +36,9 @@ tower.workspace = true
 php-std.workspace = true
 utopia-auth = { workspace = true, features = ["service"] }
 utopia-cache.workspace = true
+utopia-clickhouse = { workspace = true, default-features = false }
 utopia-client = { workspace = true, default-features = false }
-utopia-database = { workspace = true, default-features = false, features = ["mysql", "overlay", "pool", "postgres"] }
+utopia-database = { workspace = true, default-features = false, features = ["mariadb-tls", "mysql", "overlay", "pool", "postgres"] }
 utopia-domains.workspace = true
 utopia-dsn.workspace = true
 utopia-emails = { workspace = true, features = ["service"] }

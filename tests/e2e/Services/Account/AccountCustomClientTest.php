@@ -3063,13 +3063,14 @@ final class AccountCustomClientTest extends Scope
 
         // Verify no alert sent in OTP login
         $userId = Id::unique();
+        $otpEmail = 'otpuser3-' . $userId . '@appwrite.io';
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
             'userId' => $userId,
-            'email' => 'otpuser3@appwrite.io'
+            'email' => $otpEmail
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -3082,9 +3083,9 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
 
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
 
-        $this->assertNotEmpty($lastEmail, 'Email not found for address: otpuser3@appwrite.io');
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $otpEmail);
         $this->assertEquals('OTP for ' . $this->getProject()['name'] . ' Login', $lastEmail['subject']);
 
         // Find 6 concurrent digits in email text - OTP
@@ -3110,7 +3111,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
 
         $lastEmailId = $lastEmail['id'];
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
         $this->assertEquals($lastEmailId, $lastEmail['id']);
     }
 
@@ -4214,130 +4215,169 @@ final class AccountCustomClientTest extends Scope
 
         $this->assertEquals(200, $response['headers']['status-code']);
 
-        // The browser signs in through the provider, so it holds the session both callbacks will ride.
-        $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/' . $provider);
-        $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
-        $currentCookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $currentSessionId = $response['body']['$id'];
-
-        // Earlier tests may have left the provider's user other sessions; only the current one may change.
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $otherSessionIds = \array_values(\array_diff(\array_column($response['body']['sessions'], '$id'), [$currentSessionId]));
-
-        // Two flows start from that session, say two tabs; the second start sends back the nonce the first one set.
-        $first = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+        // The provider always signs in the same user, and earlier tests leave it sessions. At the project's
+        // session limit a sign-in deletes the user's oldest session, which would change the sessions this
+        // test expects untouched; it runs under the highest limit and puts the project's back after.
+        $console = [
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ], [
-            'success' => $success,
-            'failure' => $failure,
-        ], followRedirects: false);
+            'x-appwrite-project' => 'console',
+            'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+            'x-appwrite-response-format' => '1.9.1',
+        ];
+        $response = $this->client->call(Client::METHOD_GET, '/projects/' . $projectId, $console);
+        $this->assertEquals(200, $response['headers']['status-code']);
+        // 0 when the project never set one: the default, 10.
+        $sessionLimit = $response['body']['authSessionsLimit'] ?: 10;
 
-        $this->assertEquals(301, $first['headers']['status-code']);
+        $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/auth/max-sessions', $console, [
+            'limit' => 100,
+        ]);
+        $this->assertEquals(200, $response['headers']['status-code']);
 
-        $second = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
-            'origin' => 'http://localhost',
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($first['cookies']), $first['cookies'])),
-        ], [
-            'success' => $success,
-            'failure' => $failure,
-        ], followRedirects: false);
+        try {
+            // The project's own requests may read a cached copy of the project for a moment.
+            $this->assertEventually(function () use ($projectId) {
+                $response = $this->client->call(Client::METHOD_GET, '/project/policies/session-limit', [
+                    'content-type' => 'application/json',
+                    'x-appwrite-project' => $projectId,
+                    'x-appwrite-mode' => 'admin',
+                    'cookie' => 'a_session_console=' . $this->getRoot()['session'],
+                ]);
+                $this->assertEquals(200, $response['headers']['status-code']);
+                $this->assertEquals(100, $response['body']['total']);
+            });
 
-        $this->assertEquals(301, $second['headers']['status-code']);
-        $browserCookie = $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($second['cookies']), $second['cookies']));
+            // The browser signs in through the provider, so it holds the session both callbacks will ride.
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/' . $provider);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+            $currentCookie = $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey];
 
-        $oauthClient = new Client();
-        $oauthClient->setEndpoint('');
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
 
-        // Each flow goes through provider consent and the Appwrite callback, and stops at the redirect that persists the sign-in.
-        $redirects = [];
-        foreach ([$first, $second] as $start) {
-            $response = $oauthClient->call(Client::METHOD_GET, $start['headers']['location'], followRedirects: false);
-            $this->assertEquals(301, $response['headers']['status-code']);
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $currentSessionId = $response['body']['$id'];
 
-            $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $browserCookie], followRedirects: false);
-            $this->assertEquals(301, $response['headers']['status-code']);
-            $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/' . $provider . '/redirect?code=', $response['headers']['location']);
+            // Earlier tests may have left the provider's user other sessions; only the current one may change.
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
 
-            $redirects[] = $response['headers']['location'];
-        }
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $otherSessionIds = \array_values(\array_diff(\array_column($response['body']['sessions'], '$id'), [$currentSessionId]));
 
-        // Both callbacks land together, each carrying the same current session.
-        $responses = $oauthClient->callConcurrently(\array_map(fn (string $redirect): array => [
-            Client::METHOD_GET,
-            $redirect,
-            ['cookie' => $browserCookie],
-            [],
-        ], $redirects), followRedirects: false);
+            // Two flows start from that session, say two tabs; the second start sends back the nonce the first one set.
+            $first = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ], [
+                'success' => $success,
+                'failure' => $failure,
+            ], followRedirects: false);
 
-        $succeeded = [];
-        $failed = [];
-        foreach ($responses as $response) {
-            $this->assertEquals(301, $response['headers']['status-code']);
+            $this->assertEquals(301, $first['headers']['status-code']);
 
-            if (\str_starts_with($response['headers']['location'], $success)) {
-                $succeeded[] = $response;
-            } else {
-                $failed[] = $response;
+            $second = $this->client->call(Client::METHOD_GET, '/account/sessions/oauth2/' . $provider, [
+                'origin' => 'http://localhost',
+                'content-type' => 'application/json',
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($first['cookies']), $first['cookies'])),
+            ], [
+                'success' => $success,
+                'failure' => $failure,
+            ], followRedirects: false);
+
+            $this->assertEquals(301, $second['headers']['status-code']);
+            $browserCookie = $currentCookie . '; ' . \implode('; ', \array_map(fn (string $name, string $value): string => $name . '=' . $value, \array_keys($second['cookies']), $second['cookies']));
+
+            $oauthClient = new Client();
+            $oauthClient->setEndpoint('');
+
+            // Each flow goes through provider consent and the Appwrite callback, and stops at the redirect that persists the sign-in.
+            $redirects = [];
+            foreach ([$first, $second] as $start) {
+                $response = $oauthClient->call(Client::METHOD_GET, $start['headers']['location'], followRedirects: false);
+                $this->assertEquals(301, $response['headers']['status-code']);
+
+                $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], ['cookie' => $browserCookie], followRedirects: false);
+                $this->assertEquals(301, $response['headers']['status-code']);
+                $this->assertStringStartsWith($this->endpoint . '/account/sessions/oauth2/' . $provider . '/redirect?code=', $response['headers']['location']);
+
+                $redirects[] = $response['headers']['location'];
             }
+
+            // Both callbacks land together, each carrying the same current session.
+            $responses = $oauthClient->callConcurrently(\array_map(fn (string $redirect): array => [
+                Client::METHOD_GET,
+                $redirect,
+                ['cookie' => $browserCookie],
+                [],
+            ], $redirects), followRedirects: false);
+
+            $succeeded = [];
+            $failed = [];
+            foreach ($responses as $response) {
+                $this->assertEquals(301, $response['headers']['status-code']);
+
+                if (\str_starts_with($response['headers']['location'], $success)) {
+                    $succeeded[] = $response;
+                } else {
+                    $failed[] = $response;
+                }
+            }
+
+            // Only one replaces the current session. The other finds it gone, whether it read the session before
+            // the winner committed and fails the lock or after and is no longer signed in, and is sent to failure.
+            $this->assertCount(1, $succeeded);
+            $this->assertCount(1, $failed);
+            $this->assertArrayHasKey($sessionCookieKey, $succeeded[0]['cookies']);
+            $this->assertStringStartsWith($failure . '?', $failed[0]['headers']['location']);
+            $this->assertArrayNotHasKey($sessionCookieKey, $failed[0]['cookies']);
+
+            \parse_str((string) \parse_url($failed[0]['headers']['location'], PHP_URL_QUERY), $failureParams);
+            $error = \json_decode($failureParams['error'], true);
+            $this->assertContains($error['type'], ['general_bad_request', 'user_oauth2_state_invalid']);
+
+            // The session both started from is gone and exactly one replacement took its place.
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $currentCookie,
+            ]);
+
+            $this->assertEquals(401, $response['headers']['status-code']);
+
+            $replacementCookie = $sessionCookieKey . '=' . $succeeded[0]['cookies'][$sessionCookieKey];
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $replacementCookie,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $replacementSessionId = $response['body']['$id'];
+            $this->assertNotEquals($currentSessionId, $replacementSessionId);
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $replacementCookie,
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $sessionIds = \array_column($response['body']['sessions'], '$id');
+            $this->assertNotContains($currentSessionId, $sessionIds);
+            $this->assertEqualsCanonicalizing([...$otherSessionIds, $replacementSessionId], $sessionIds);
+        } finally {
+            $response = $this->client->call(Client::METHOD_PATCH, '/projects/' . $projectId . '/auth/max-sessions', $console, [
+                'limit' => $sessionLimit,
+            ]);
+            $this->assertEquals(200, $response['headers']['status-code']);
         }
-
-        // Only one replaces the current session. The other finds it gone, whether it read the session before
-        // the winner committed and fails the lock or after and is no longer signed in, and is sent to failure.
-        $this->assertCount(1, $succeeded);
-        $this->assertCount(1, $failed);
-        $this->assertArrayHasKey($sessionCookieKey, $succeeded[0]['cookies']);
-        $this->assertStringStartsWith($failure . '?', $failed[0]['headers']['location']);
-        $this->assertArrayNotHasKey($sessionCookieKey, $failed[0]['cookies']);
-
-        \parse_str((string) \parse_url($failed[0]['headers']['location'], PHP_URL_QUERY), $failureParams);
-        $error = \json_decode($failureParams['error'], true);
-        $this->assertContains($error['type'], ['general_bad_request', 'user_oauth2_state_invalid']);
-
-        // The session both started from is gone and exactly one replacement took its place.
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $currentCookie,
-        ]);
-
-        $this->assertEquals(401, $response['headers']['status-code']);
-
-        $replacementCookie = $sessionCookieKey . '=' . $succeeded[0]['cookies'][$sessionCookieKey];
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $replacementCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $replacementSessionId = $response['body']['$id'];
-        $this->assertNotEquals($currentSessionId, $replacementSessionId);
-
-        $response = $this->client->call(Client::METHOD_GET, '/account/sessions', [
-            'x-appwrite-project' => $projectId,
-            'cookie' => $replacementCookie,
-        ]);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $sessionIds = \array_column($response['body']['sessions'], '$id');
-        $this->assertNotContains($currentSessionId, $sessionIds);
-        $this->assertEqualsCanonicalizing([...$otherSessionIds, $replacementSessionId], $sessionIds);
     }
 
     public function testCreateOAuth2SessionMatchesExactEmail(): void
@@ -7870,6 +7910,21 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $identifiers = \array_column(\array_filter($response['body']['targets'], fn ($target) => $target['$id'] === $targetId), 'identifier');
         $this->assertSame(['test-identifier-updated'], $identifiers);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_target_not_found', $response['body']['type']);
     }
 
     public function testCreatePushTargetReplacesRotatedToken(): void

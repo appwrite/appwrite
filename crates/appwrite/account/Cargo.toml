@@ -10,11 +10,20 @@ publish = false
 
 [dependencies]
 appwrite-core.workspace = true
+async-trait.workspace = true
+hex.workspace = true
+hmac.workspace = true
+p256.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
+utopia-emails = { workspace = true, features = ["service"] }
+utopia-client.workspace = true
 utopia-http.workspace = true
+utopia-system.workspace = true
 utopia-validators = { workspace = true, features = ["object"] }
+tracing.workspace = true
 
 [dev-dependencies]
 appwrite-users.workspace = true

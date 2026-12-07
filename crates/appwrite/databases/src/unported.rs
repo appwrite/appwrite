@@ -11,31 +11,19 @@ pub enum Unported {
     /// A database whose `database` DSN names another server than the project's (a dedicated
     /// database), which only PHP's database factory connects to.
     DedicatedDatabase,
-    /// A `select` on a collection with relationship attributes, which loads related documents.
-    RelationshipSelect,
     /// A join query, which PHP's `Joins` hook points at the joined collection's table.
     Join,
-    /// A `ttl`: the list cache (`ListCache`), shared with PHP through Redis.
-    ListCache,
 }
 
 /// Every reason, in declaration order.
-pub const ALL: [Unported; 5] = [
-    Unported::Transaction,
-    Unported::DedicatedDatabase,
-    Unported::RelationshipSelect,
-    Unported::Join,
-    Unported::ListCache,
-];
+pub const ALL: [Unported; 3] = [Unported::Transaction, Unported::DedicatedDatabase, Unported::Join];
 
 impl Reason for Unported {
     fn name(self) -> &'static str {
         match self {
             Unported::Transaction => "transaction",
             Unported::DedicatedDatabase => "dedicatedDatabase",
-            Unported::RelationshipSelect => "relationshipSelect",
             Unported::Join => "join",
-            Unported::ListCache => "listCache",
         }
     }
 
@@ -43,9 +31,7 @@ impl Reason for Unported {
         match self {
             Unported::Transaction => "Reading within a transaction is not served here yet.",
             Unported::DedicatedDatabase => "A database on a dedicated server is not served here yet.",
-            Unported::RelationshipSelect => "Selecting from a collection with relationships is not served here yet.",
             Unported::Join => "Join queries are not served here yet.",
-            Unported::ListCache => "Cached lists are not served here yet.",
         }
     }
 }
@@ -57,6 +43,6 @@ mod tests {
     #[test]
     fn the_reasons_are_a_fixed_set_of_names() {
         let names: Vec<&str> = ALL.into_iter().map(Reason::name).collect();
-        assert_eq!(names, ["transaction", "dedicatedDatabase", "relationshipSelect", "join", "listCache"]);
+        assert_eq!(names, ["transaction", "dedicatedDatabase", "join"]);
     }
 }

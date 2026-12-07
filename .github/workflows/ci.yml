@@ -670,8 +670,9 @@ jobs:
 
       # The extension must not pull in tokio: Rust I/O runs outside Swoole's hooks, and a runtime
       # does not survive Swoole's fork. utopia-queue's and worker-executions' ignored tests need a
-      # real JetStream server, and utopia-queue's, utopia-lock's and utopia-abuse's a real Redis
-      # server.
+      # real JetStream server, and utopia-queue's, utopia-lock's, utopia-abuse's and utopia-feed's
+      # a real Redis server. They run with the workspace's features, so nothing builds twice
+      # (--tests: --ignored would also compile the docs' ignored examples).
       - name: Check the crates
         env:
           TASK: ${{ matrix.task }}
@@ -704,9 +705,7 @@ jobs:
               ;;
             tests)
               cargo test --locked --workspace --exclude utopia-extension --all-features &&
-              cargo test --locked -p utopia-queue -- --ignored &&
-              cargo test --locked -p utopia-lock --test redis -- --ignored &&
-              cargo test --locked -p utopia-abuse --test redis -- --ignored
+              cargo test --locked --workspace --exclude utopia-extension --all-features --tests -- --ignored
               ;;
             esac
             status=$?
@@ -1205,7 +1204,7 @@ jobs:
           cache-from: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache
           cache-to: type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:rust-buildcache,mode=max
 
-  # The Users and Account E2E suites through Traefik, which sends /v1/users and the account
+  # The Users, Account, Teams, Storage and Messaging E2E suites through Traefik, which sends the
   # routes Rust serves to the Rust API (docker-compose.override.yml's appwrite-rust) and every other route to PHP,
   # on the engines Appwrite Cloud runs (MariaDB and MySQL) and the self-hosted
   # default (PostgreSQL).
@@ -1223,6 +1222,8 @@ jobs:
         engine: [postgresql, mariadb, mysql]
     env:
       COMPOSE_PROFILES: ${{ matrix.engine }},rust
+      # The Storage suite's 100 MiB file, as the PHP E2E job permits it.
+      _APP_STORAGE_LIMIT: 134217728
       _APP_DB_ADAPTER: ${{ matrix.engine }}
       _APP_DB_HOST: ${{ matrix.engine }}
       _APP_DB_PORT: ${{ matrix.engine == 'postgresql' && '5432' || '3306' }}
@@ -1253,17 +1254,19 @@ jobs:
         run: docker compose up -d --quiet-pull --no-build --wait
 
       # Traefik marks what its Rust router served (X-Appwrite-Backend: rust): /v1/users and
-      # the account and teams routes it serves must carry it and a PHP route must not. Traefik
-      # picks the router up a few seconds after the container starts, so each path gets up to 30s
-      # to switch.
-      - name: Verify /v1/users and its account and teams routes are served by Rust
+      # the account, teams, storage and messaging routes it serves must carry it and a PHP route must not.
+      # Traefik picks the router up a few seconds after the container starts, so each path gets up
+      # to 30s to switch.
+      - name: Verify /v1/users and its account, teams, storage and messaging routes are served by Rust
         run: |
           docker compose exec -T appwrite-rust /usr/local/bin/appwrite-rust health
           backend() {
             docker compose exec -T appwrite curl -s -o /dev/null -D - -X "${2:-GET}" -H 'Host: appwrite.test' "http://appwrite.test$1" \
               | tr -d '\r' | awk -F': ' 'tolower($1) == "x-appwrite-backend" { print $2 }'
           }
-          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships; do
+          for path in /v1/users /v1/users/unknown /v1/account /v1/teams /v1/teams/unknown/memberships \
+            /v1/storage/buckets /v1/storage/buckets/unknown/files /v1/storage/buckets/unknown/files/unknown \
+            /v1/messaging/providers /v1/messaging/topics/unknown/subscribers /v1/messaging/messages/unknown/targets; do
             for attempt in $(seq 1 15); do
               served="$(backend "$path")"
               [ "$served" = "rust" ] && break
@@ -1281,7 +1284,9 @@ jobs:
             echo "::error::/v1/health/version should be served by PHP"
             exit 1
           fi
-          for route in "POST /v1/account" "POST /v1/teams" "PUT /v1/teams/unknown/prefs"; do
+          for route in "POST /v1/account/sessions/id-token" "POST /v1/teams" "PUT /v1/teams/unknown/prefs" \
+            "POST /v1/storage/buckets/unknown/files" "GET /v1/storage/buckets/unknown/files/unknown/view" \
+            "POST /v1/messaging/topics" "DELETE /v1/messaging/messages/unknown"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ -n "$served" ]; then
@@ -1289,7 +1294,10 @@ jobs:
               exit 1
             fi
           done
-          for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push"; do
+          for route in "PATCH /v1/account/prefs" "DELETE /v1/account/sessions" "PUT /v1/account/targets/unknown/push" \
+            "POST /v1/account" "POST /v1/account/sessions/email" "POST /v1/account/tokens/email" \
+            "PATCH /v1/account/email" "POST /v1/account/recovery" "PUT /v1/account/verifications/email" \
+            "PATCH /v1/account/sessions/current" "GET /v1/account/sessions/oauth2/mock"; do
             served="$(backend "${route#* }" "${route%% *}")"
             echo "$route: ${served:-php}"
             if [ "$served" != "rust" ]; then
@@ -1325,6 +1333,37 @@ jobs:
             appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Teams \
             --exclude-group abuseEnabled
 
+      - name: Run the Storage suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 25
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Storage \
+            --exclude-group abuseEnabled --exclude-group screenshots --exclude-group antivirus \
+            --exclude-group queueRetry --exclude-group usageOutage --exclude-group responseCache \
+            --exclude-group responseCacheOutage
+
+      # PHP's list routes stay on PHP: the Rust API is reached by its own address, and each
+      # runtime must serve the lists the other cached in the shared Redis.
+      - name: Run the list cache test against PHP and Rust
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            -e _APP_E2E_RUST_ENDPOINT=http://appwrite-rust/v1 \
+            appwrite vendor/bin/phpunit /usr/src/code/tests/e2e/Services/Databases/ListCacheRustCustomServerTest.php
+
+      - name: Run the Messaging suite
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          docker compose exec -T \
+            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Messaging \
+            --exclude-group abuseEnabled
+
       # A suite that reaches PHP instead (its endpoint not the proxy, or the Rust router not
       # matching) passes all the same, so count what Traefik sent to the Rust API: the suites
       # make about 400 requests to /v1/users and 300 account reads.
@@ -1347,7 +1386,7 @@ jobs:
           docker compose logs --timestamps traefik | tail -n 200
 
   e2e-rust-dry-run:
-    name: Tests / E2E / Users dry-run on Rust (${{ matrix.engine }})
+    name: Tests / E2E / Users and Account dry-run on Rust (${{ matrix.engine }})
     needs: [changes, build, build-rust]
     runs-on: gcrunner=${{ github.run_id }}/runner=e2e
     timeout-minutes: 45
@@ -1393,34 +1432,39 @@ jobs:
         run: |
           docker compose exec -T appwrite-rust-shadow /usr/local/bin/appwrite-rust health
           status="$(docker compose exec -T appwrite curl -s -o /dev/null -w '%{http_code}' -X POST \
-            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow:8080/v1/users)"
+            -H 'Content-Type: application/json' -d '{}' http://appwrite-rust-shadow/v1/users)"
           echo "POST /v1/users without the shadow header: ${status}"
           if [ "${status}" != "405" ]; then
             echo "::error::the shadow Rust API did not refuse a write that is not a dry run"
             exit 1
           fi
 
-      - name: Run the Users suite, each write dry-run on Rust first
+      - name: Run the Users and Account suites, each write dry-run on Rust first
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow:8080 \
-            -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
-            --exclude-group abuseEnabled --log-junit /tmp/dry-run/with-dry-runs.xml \
-            || echo "::warning::the Users suite failed with the dry runs"
+          for suite in Users Account; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              -e _APP_E2E_DRY_RUN=http://appwrite-rust-shadow \
+              -e _APP_E2E_DRY_RUN_PATHS=/v1/users,/v1/account \
+              -e _APP_E2E_DRY_RUN_OUT=/tmp/dry-run \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
+              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-with-dry-runs.xml" \
+              || echo "::warning::the ${suite} suite failed with the dry runs"
+          done
 
-      - name: Run the Users suite without the dry runs
+      - name: Run the Users and Account suites without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         timeout-minutes: 20
         run: |
-          docker compose exec -T \
-            -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
-            appwrite vendor/bin/paratest --processes "$(nproc)" --functional /usr/src/code/tests/e2e/Services/Users \
-            --exclude-group abuseEnabled --log-junit /tmp/dry-run/without-dry-runs.xml \
-            || echo "::warning::the Users suite failed without the dry runs"
+          for suite in Users Account; do
+            docker compose exec -T \
+              -e _APP_E2E_ENDPOINT=http://appwrite.test/v1 \
+              appwrite vendor/bin/paratest --processes "$(nproc)" --functional "/usr/src/code/tests/e2e/Services/${suite}" \
+              --exclude-group abuseEnabled --log-junit "/tmp/dry-run/${suite}-without-dry-runs.xml" \
+              || echo "::warning::the ${suite} suite failed without the dry runs"
+          done
 
       - name: Collect the pairs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
@@ -1430,7 +1474,7 @@ jobs:
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: users-dry-run-${{ matrix.engine }}
+          name: users-account-dry-run-${{ matrix.engine }}
           path: dry-run
           if-no-files-found: error
           retention-days: 7
@@ -1443,9 +1487,15 @@ jobs:
           python3 tests/e2e/dry-run/compare.py pairs dry-run --allowlist tests/e2e/dry-run/allowlist.json \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify the suite ends the same with and without the dry runs
+      - name: Verify the suites end the same with and without the dry runs
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}
-        run: python3 tests/e2e/dry-run/compare.py junit dry-run/with-dry-runs.xml dry-run/without-dry-runs.xml
+        run: |
+          status=0
+          for suite in Users Account; do
+            echo "${suite}:"
+            python3 tests/e2e/dry-run/compare.py junit "dry-run/${suite}-with-dry-runs.xml" "dry-run/${suite}-without-dry-runs.xml" || status=1
+          done
+          exit "${status}"
 
       - name: Verify the shadow Rust API refused no write
         if: ${{ !cancelled() && steps.start.outcome == 'success' }}

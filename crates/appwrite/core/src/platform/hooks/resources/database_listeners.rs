@@ -120,8 +120,8 @@ impl Lifecycle for Usage {
         match event {
             Domain::DocumentCreated { collection, document } => self.track_document(collection, document, 1),
             Domain::DocumentDeleted { collection, document } => self.track_document(collection, document, -1),
-            Domain::DocumentBatchCreated { collection, count } => self.track_batch(collection, *count),
-            Domain::DocumentBatchDeleted { collection, count } => self.track_batch(collection, -count),
+            Domain::DocumentBatchCreated { collection, count, .. } => self.track_batch(collection, *count),
+            Domain::DocumentBatchDeleted { collection, count, .. } => self.track_batch(collection, -count),
             Domain::DocumentBatchUpserted { collection, created, .. } => self.track_batch(collection, *created),
             _ => {}
         }

@@ -23,6 +23,9 @@ use crate::geo::Geo;
 use crate::response::{Render, Version};
 use crate::{Error, Result};
 
+/// `Presences\State::COLLECTION_ID`.
+const PRESENCES: &str = "presenceLogs";
+
 /// `default` or `admin` (`X-Appwrite-Mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -63,6 +66,9 @@ pub struct EventState {
     /// published after the created users' events, as PHP's listeners send
     /// those before the action's own publishers.
     pub queued: Vec<(String, Value)>,
+    /// The audit's resource as the action names it (`$auditContext->resource = ...`), for a
+    /// route whose `audits.resource` label has none to render.
+    pub audit_resource: Option<String>,
 }
 
 /// Request context.
@@ -234,12 +240,21 @@ impl Context {
         Ok(db)
     }
 
-    /// `getDatabasesDB($database)`: the database a database of the project, whose `database`
-    /// attribute is `dsn`, keeps its collections in ([`crate::database::Databases::tenant`]),
-    /// with the development timeout header applied. `None` for a database on another server.
-    pub fn databases_db(&mut self, dsn: &str) -> Result<Option<Database>> {
-        let Some(db) = self.state.databases.tenant(dsn, &self.project, self.authorization.clone())? else {
-            return Ok(None);
+    /// `getDatabasesDB($database)`: the database `database` (a `databases` document) keeps its
+    /// collections in, as the edition opens it ([`super::Hooks::databases_db`]) or else
+    /// server-ce ([`crate::database::Databases::tenant`]), with the development timeout header
+    /// applied. `None` for a database on another server that the edition does not open.
+    pub async fn databases_db(&mut self, database: &utopia_database::Document) -> Result<Option<Database>> {
+        let hooks = self.state.hooks.clone();
+        let db = match hooks.databases_db(self, database).await? {
+            Some(db) => db,
+            None => {
+                let dsn = database.get("database").map(utopia_database::value::to_text).unwrap_or_default();
+                let Some(db) = self.state.databases.tenant(&dsn, &self.project, self.authorization.clone())? else {
+                    return Ok(None);
+                };
+                db
+            }
         };
         super::hooks::init::database_timeout::database_timeout(&self.state, &self.request, &db)?;
         Ok(Some(db))
@@ -335,6 +350,15 @@ impl Context {
     /// The `queries` parameter validated by `schema`'s `Queries` validator,
     /// then parsed (`Query::parseQueries`).
     pub fn queries(&self, schema: &Schema) -> Result<Vec<Query>> {
+        self.queries_validated(&schema.validator())
+    }
+
+    /// The `queries` parameter validated by `validator` (a `Queries` validator), then parsed
+    /// (`Query::parseQueries`).
+    pub fn queries_validated(
+        &self,
+        validator: &utopia_database::validator::queries::base::Queries,
+    ) -> Result<Vec<Query>> {
         let Some(value) = self.param("queries") else {
             return Ok(Vec::new());
         };
@@ -342,7 +366,6 @@ impl Context {
             return Ok(Vec::new());
         }
         let value = utopia_database::Value::from_json(value);
-        let validator = schema.validator();
         if !validator.is_valid(&value) {
             return Err(Error::invalid_param("queries", &validator.description()));
         }
@@ -449,7 +472,7 @@ impl Context {
         };
         db.authorization()
             .skip(db.delete_documents(
-                "presences",
+                PRESENCES,
                 vec![utopia_database::Query::equal("userInternalId", [user.sequence.to_string()])],
                 utopia_database::database::BATCH_SIZE,
                 Some(&mut collect),
@@ -457,7 +480,7 @@ impl Context {
             .await?;
         if !deleted.is_empty() {
             // `purgeListCache()`: the collection's cache key.
-            let (key, _, _) = db.cache_keys("presences", None, &[]).await?;
+            let (key, _, _) = db.cache_keys(PRESENCES, None, &[]).await?;
             db.cache().purge(&key, "").await.map_err(|e| crate::Error::internal(e.to_string()))?;
         }
         Ok(deleted)
@@ -588,7 +611,7 @@ impl Context {
     pub fn validate_redirect(&self, url: &str) -> std::result::Result<(), String> {
         let hosts = self.allowed_hostnames();
         let schemes = self.allowed_schemes();
-        crate::network::validate_redirect(url, &hosts, &schemes)
+        crate::network::validate_redirect(url, &hosts, &schemes, self.state.config.force_https)
     }
 
     /// Plan flags (`$plan`); empty in CE.
@@ -673,6 +696,15 @@ mod tests {
     use bytes::Bytes;
 
     use super::*;
+
+    /// A user's presences are deleted from the collection PHP keeps them in.
+    #[test]
+    fn presences_are_php_s_collection() {
+        let php =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/Appwrite/Presences/State.php"))
+                .unwrap();
+        assert!(php.contains(&format!("public const COLLECTION_ID = '{PRESENCES}';")));
+    }
 
     fn request(headers: &[(&str, &str)], remote: &str) -> Request {
         Request::new("GET", "/v1/health/version", headers.iter().copied(), Bytes::new()).with_remote(remote, None)

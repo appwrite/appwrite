@@ -117,6 +117,9 @@ import { OrgMemberContextMenu } from './_components/OrgMemberContextMenu'
 import { DeleteOrganization } from './_components/DeleteOrganization'
 import { ProjectContextMenu } from './_components/ProjectContextMenu'
 import { ProjectsEmptyState } from './_components/ProjectsEmptyState'
+import { UsageLimits } from './_components/UsageLimits'
+import { UPGRADE_ENTRY_TEST, useAbTestVariant } from '@/lib/ab-tests'
+import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
 import {
   NewProjectCard,
   NEW_PROJECT_CARD_MAX_PROJECTS,
@@ -2003,6 +2006,20 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
     !showProjectsLoading &&
     pinnedProjects.length === 0 &&
     displayedProjectsByTeam.length === 0
+  // Free organizations get a condensed view of their plan limits beside the
+  // list. Paid plans bill per project and have no org-wide caps to show.
+  // The upgrade experiment shows it to two of its three variants.
+  const upgradeVariant = useAbTestVariant(
+    UPGRADE_ENTRY_TEST,
+    (account as { $id?: string } | null | undefined)?.$id,
+  )
+  const showUsageLimits =
+    canShowOrgBillingNav(access, features) &&
+    selectedOrg?.plan === 'free' &&
+    !!organizationPlan &&
+    organizationPlan.usagePerProject !== true &&
+    !showsFirstRunProjectsEmptyState &&
+    getUpgradeEntryPoints(upgradeVariant).column
   const isFirstProject = activeProjectsTotalData?.total === 0
 
   // Signup no longer creates a project, so an organization without one opens
@@ -2801,6 +2818,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-reached-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2815,6 +2833,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                     to="/upgrade"
                                     search={{ orgId: orgId! }}
                                     className="font-medium underline hover:no-underline"
+                                    {...analyticsAttrs('member-limit-approaching-link-upgrade')}
                                   >
                                     {t('Upgrade')}
                                   </Link>{' '}
@@ -2829,7 +2848,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('member-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2886,6 +2909,7 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                                   to="/upgrade"
                                   search={{ orgId: orgId! }}
                                   className="font-medium underline hover:no-underline"
+                                  {...analyticsAttrs('project-limit-link-upgrade')}
                                 >
                                   {t('Upgrade')}
                                 </Link>{' '}
@@ -2899,7 +2923,11 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                           size="sm"
                           className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
                         >
-                          <Link to="/upgrade" search={{ orgId: orgId! }}>
+                          <Link
+                            to="/upgrade"
+                            search={{ orgId: orgId! }}
+                            {...analyticsAttrs('project-limit-upgrade')}
+                          >
                             {t('Upgrade')}
                           </Link>
                         </Button>
@@ -2948,6 +2976,18 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                     {/* Projects Content */}
                     {!activeProjectsError && (
                       <>
+                        {/* Toolbar and list form their own container so they fit beside the usage column */}
+                        <div
+                          className={cn(
+                            showUsageLimits &&
+                              'flex flex-col gap-6 @[1024px]:flex-row @[1024px]:items-start',
+                          )}
+                        >
+                        <div
+                          className={cn(
+                            showUsageLimits && '@container min-w-0 flex-1',
+                          )}
+                        >
                         {/* Toolbar: Search + Filters + Create */}
                         {!showsFirstRunProjectsEmptyState && (
                         <div className="mb-4 flex items-center gap-3">
@@ -3589,6 +3629,15 @@ export function OrgOverview({ tab: tabProp, children }: OrgOverviewProps) {
                               )}
                           </>
                         )}
+                        </div>
+                        {showUsageLimits && orgId && (
+                          <UsageLimits
+                            orgId={orgId}
+                            projectsCount={totalProjectsCount}
+                            className="w-full shrink-0 @[1024px]:w-[280px]"
+                          />
+                        )}
+                        </div>
                       </>
                     )}
                   </>

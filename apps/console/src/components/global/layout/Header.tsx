@@ -71,7 +71,16 @@ import {
   canWriteTopics,
   canWriteRules,
   canShowOrgDomainsTab,
+  canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
+import { useAnalytics } from '@/hooks/use-analytics'
+import {
+  UPGRADE_ENTRY_TEST,
+  claimAbTestExposure,
+  useAbTestVariant,
+} from '@/lib/ab-tests'
+import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
+import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -103,7 +112,7 @@ import { NotificationCenterPopover } from '@/components/global/shared/Notificati
 import { EXPERIMENTS, hasQualityLabel } from '@/lib/experiments'
 import { useAgentChat } from '@/components/global/providers/AgentChat'
 import { isAgentPagePath } from '@/lib/assistant/agent-paths'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { useOrganizationPlan } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useDebugOverrides } from '@/lib/debug-overrides'
@@ -688,6 +697,28 @@ export function ConsoleHeader({
     isPlanFetched &&
     selfService &&
     (organizationPlan?.price ?? 0) === 0
+  // The upgrade experiment tests the plan usage column on the projects list
+  // against this button, for Free organizations whose members see billing.
+  const upgradeVariant = useAbTestVariant(UPGRADE_ENTRY_TEST, accountId)
+  const inUpgradeExperiment =
+    !!showUpgradeButton &&
+    !!accountId &&
+    getPlanNameFromTier(organizationPlan?.$id) === 'free' &&
+    organizationPlan?.usagePerProject !== true &&
+    canShowOrgBillingNav(access, features)
+  const showHeaderUpgrade =
+    showUpgradeButton &&
+    (!inUpgradeExperiment || getUpgradeEntryPoints(upgradeVariant).header)
+  const { track } = useAnalytics()
+  useEffect(() => {
+    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_ENTRY_TEST)) return
+    // Plausible groups custom events by `action`, not by name.
+    track('Experiment Exposed', {
+      action: 'experiment-exposed',
+      experiment: UPGRADE_ENTRY_TEST.id,
+      variant: upgradeVariant,
+    })
+  }, [inUpgradeExperiment, upgradeVariant, track])
   const showChangelogBadge = useChangelogNavBadge()
   const showOrgDomainsLink = Boolean(
     orgId && canShowOrgDomainsTab(access, features),
@@ -1719,7 +1750,7 @@ export function ConsoleHeader({
               )}
 
               {/* Divider before Upgrade Button - hidden on small containers */}
-              {showUpgradeButton && (
+              {showHeaderUpgrade && (
                 <div
                   className={cn(
                     'mx-1 hidden h-5 w-px shrink-0 bg-border @[640px]:mx-2',
@@ -1729,7 +1760,7 @@ export function ConsoleHeader({
               )}
 
               {/* Upgrade Button - hidden on small containers; only when plan cost is 0 */}
-              {showUpgradeButton && (
+              {showHeaderUpgrade && (
                 <div
                   className={cn(
                     'hidden shrink-0 rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 focus-within:ring-offset-background',
@@ -1746,7 +1777,7 @@ export function ConsoleHeader({
                       <Link
                         to="/upgrade"
                         search={{ orgId }}
-                        {...analyticsAttrs('upgrade-clicked')}
+                        {...analyticsAttrs('header-upgrade')}
                       >
                         <ArrowUpCircle className="h-4 w-4" />
                         {headerCopy.actions.upgrade}
@@ -1978,6 +2009,29 @@ export function ConsoleHeader({
                       </div>
                     )}
                   </div>
+
+                  {/* Same rule as the header Upgrade button; this one stays
+                      reachable when the header hides it on narrow screens. */}
+                  {showHeaderUpgrade && (
+                    <div className="px-2 pb-2 pt-1">
+                      <DropdownMenuItem
+                        asChild
+                        className={cn(
+                          buttonVariants({ variant: 'brandCta' }),
+                          'h-9 w-full text-[13px] font-semibold hover:opacity-90 focus:bg-[var(--brand-cta)] focus:text-[var(--brand-cta-foreground)]',
+                        )}
+                      >
+                        <Link
+                          to="/upgrade"
+                          search={{ orgId }}
+                          {...analyticsAttrs('account-menu-upgrade')}
+                        >
+                          <ArrowUpCircle className="h-4 w-4 text-current" />
+                          <span>{headerCopy.actions.upgrade}</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    </div>
+                  )}
 
                   {preLaunch ? null : (
                     <>

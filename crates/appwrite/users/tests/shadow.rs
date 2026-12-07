@@ -6,7 +6,7 @@
 //! ([`Hooks::broker`]) gets nothing from a shadow read either, and neither do an edition's
 //! database and shutdown hooks ([`Hooks::database`], [`Hooks::shutdown`]), which see a live write.
 //! A live read's usage job and `Strict-Transport-Security` name the scheme PHP's
-//! `getProtocol()` does.
+//! `getProtocol()` does. A shadow read is sent uncompressed.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -337,7 +337,17 @@ async fn with_hooks(
     shadow: Option<Arc<Shadow>>,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
-    let mut config = Config::from_env();
+    configured(pools, cache, redis_port, shadow, hooks, Config::from_env()).await
+}
+
+async fn configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<CountingCache>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    hooks: Arc<dyn Hooks>,
+    mut config: Config,
+) -> Platform {
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     // SQLite has no statement timeouts.
     config.statement_timeout = std::time::Duration::ZERO;
@@ -378,6 +388,20 @@ async fn send_with_key(platform: &Platform, method: &str, target: &str, body: &s
     }
     let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
     (status, String::from_utf8_lossy(&body).into_owned())
+}
+
+/// The `Content-Encoding` and body of `GET /v1/users/u1` sent with `Accept-Encoding: gzip`.
+async fn encoded_read(platform: &Platform) -> (Option<String>, Bytes) {
+    let mut service = platform.clone().into_service();
+    std::future::poll_fn(|context| service.poll_ready(context)).await.unwrap();
+    let headers =
+        [("host", "localhost"), ("x-appwrite-project", "p1"), ("x-appwrite-key", KEY), ("accept-encoding", "gzip")];
+    let request = utopia_http::Request::new("GET", "/v1/users/u1", headers, Bytes::new());
+    let response = service.call(request).await.unwrap().into_http();
+    assert_eq!(response.status().as_u16(), 200);
+    let encoding = response.headers().get("content-encoding").map(|v| v.to_str().unwrap().to_owned());
+    let body = response.into_body().collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+    (encoding, body)
 }
 
 /// Time for background work that should not happen (a shadow request's, a failed one's) to show.
@@ -839,4 +863,33 @@ async fn a_live_read_keeps_the_project_until_php_purges_it() {
     let (status, body) = send_with_key(&live, "GET", "/v1/users", "", "standard_fedcba9876543210").await;
     assert_eq!(status, 200, "{body}");
     remove_databases("purge");
+}
+
+/// A shadow process answers only PHP's shadow copies, which PHP compares once decoded, so it
+/// sends its bodies uncompressed whatever the copy accepts; a live process compresses them.
+#[utopia_async::test]
+async fn a_shadow_read_is_sent_uncompressed() {
+    let pools = pools("compression").await;
+    let _ = seed(&pools).await;
+    let config = || {
+        let mut config = Config::from_env();
+        config.compression = true;
+        config.compression_min_size = 0;
+        config
+    };
+    let shadow = Some(Arc::new(Shadow::default()));
+    let cache = || Arc::new(CountingCache::default());
+    let shadowed =
+        configured(&pools, cache(), fake_redis(Commands::default()), shadow, Arc::new(DefaultHooks), config()).await;
+    let (encoding, body) = encoded_read(&shadowed).await;
+    assert_eq!(encoding, None);
+    let user: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(user["$id"], "u1");
+
+    let finishing = Arc::new(Finishing::default());
+    let live = configured(&pools, cache(), fake_redis(Commands::default()), None, finishing.clone(), config()).await;
+    let (encoding, _) = encoded_read(&live).await;
+    finished(&finishing.0).await;
+    assert_eq!(encoding.as_deref(), Some("gzip"));
+    remove_databases("compression");
 }

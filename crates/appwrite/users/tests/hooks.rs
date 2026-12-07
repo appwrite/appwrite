@@ -820,3 +820,25 @@ async fn an_edition_s_platform_hostnames_are_allowed_origins() {
 
     remove_files("hostnames");
 }
+
+/// A deployment that forces HTTPS refuses a plain `http` origin on an allowed host, unless the
+/// host is loopback (`Origin`'s `$requireHttps`, `_APP_OPTIONS_FORCE_HTTPS`).
+#[utopia_async::test]
+async fn forced_https_refuses_a_plain_http_origin() {
+    let pools = pools("insecure").await;
+    let forced = platform_with(&pools, Arc::new(Hostnames), |config| config.force_https = true).await;
+    let https = [("x-forwarded-proto", "https")];
+
+    let (status, kind, message, _) = call(&forced, &[https[0], ("origin", "http://app.example")]).await;
+    assert_eq!((status, kind.as_str()), (403, "general_unknown_origin"));
+    assert_eq!(
+        message,
+        "Invalid Origin. This server only accepts https origins, except for localhost. Use https://app.example instead."
+    );
+    for origin in ["https://app.example", "http://localhost"] {
+        let (status, kind, _, _) = call(&forced, &[https[0], ("origin", origin)]).await;
+        assert_ne!(kind, "general_unknown_origin", "{origin}: {status}");
+    }
+
+    remove_files("insecure");
+}

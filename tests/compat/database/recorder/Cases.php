@@ -196,7 +196,7 @@ final class Cases
                 return ['$ref' => "s{$index}", 'path' => $path];
             }
 
-            return $this->tokens($value, $locals);
+            return $this->junction($value, $refs) ?? $this->embedded($value, $refs, $locals) ?? $this->tokens($value, $locals);
         }
         if (\is_array($value)) {
             // A datetime near now (Recorder::now()) replays as now.
@@ -284,6 +284,53 @@ final class Cases
         return $out;
     }
 
+    /**
+     * A string that embeds ids an earlier step returned (`read("user:<id>")`),
+     * as a `$concat` of its text and refs to those steps.
+     *
+     * @param list<int> $refs
+     * @param array<string, mixed>|null $locals
+     * @return array{'$concat': list<mixed>}|null
+     */
+    private function embedded(string $value, array &$refs, ?array $locals): ?array
+    {
+        $concat = [];
+        $text = '';
+        $length = \strlen($value);
+        $i = 0;
+        while ($i < $length) {
+            $j = $i;
+            while ($j < $length && ctype_alnum($value[$j])) {
+                $j++;
+            }
+            if ($j === $i) {
+                $text .= $value[$i++];
+                continue;
+            }
+            $token = substr($value, $i, $j - $i);
+            $i = $j;
+            if (!self::uniqid($token) || !isset($this->producers[$token]) || isset($this->fakes[$token])) {
+                $text .= $token;
+                continue;
+            }
+            [$index, $path] = $this->producers[$token];
+            $refs[] = $index;
+            if ($text !== '') {
+                $concat[] = $this->tokens($text, $locals);
+                $text = '';
+            }
+            $concat[] = ['$ref' => "s{$index}", 'path' => $path];
+        }
+        if ($concat === []) {
+            return null;
+        }
+        if ($text !== '') {
+            $concat[] = $this->tokens($text, $locals);
+        }
+
+        return ['$concat' => $concat];
+    }
+
     private function fakeFor(string $token): string
     {
         $this->fake++;
@@ -323,6 +370,34 @@ final class Cases
 
     private const STAMPS = ['$createdAt', '$updatedAt'];
 
+    /** @var array<string, array{0: int, 1: string}> the step and path that last returned each collection's `$sequence`, by sequence */
+    private array $sequences = [];
+
+    /**
+     * A junction collection's id (`_<sequence>_<sequence>`) a test built from
+     * two collections' sequences, which differ on replay: rebuilt from the
+     * steps that returned them.
+     *
+     * @param list<int> $refs
+     * @return array{'$concat': list<mixed>}|null
+     */
+    private function junction(string $value, array &$refs): ?array
+    {
+        $parts = explode('_', $value);
+        if (\count($parts) !== 3 || $parts[0] !== '' || !isset($this->sequences[$parts[1]], $this->sequences[$parts[2]])) {
+            return null;
+        }
+        $concat = [];
+        foreach ([$parts[1], $parts[2]] as $sequence) {
+            [$index, $path] = $this->sequences[$sequence];
+            $refs[] = $index;
+            $concat[] = '_';
+            $concat[] = ['$ref' => "s{$index}", 'path' => $path];
+        }
+
+        return ['$concat' => $concat];
+    }
+
     /** @var array<string, array{0: int, 1: string}> the step and path of each document's timestamp, by `$id` NUL timestamp (the latest) */
     private array $stamps = [];
 
@@ -342,6 +417,9 @@ final class Cases
      */
     private function produce(mixed $value, int $index, string $path): void
     {
+        if (\is_array($value) && ($value['$collection'] ?? null) === '_metadata' && \is_string($value['$sequence'] ?? null)) {
+            $this->sequences[$value['$sequence']] = [$index, $path . '/$sequence'];
+        }
         if (\is_array($value) && \is_string($value['$id'] ?? null)) {
             foreach (self::STAMPS as $key) {
                 if (\is_string($value[$key] ?? null)) {

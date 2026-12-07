@@ -611,6 +611,11 @@ impl Request {
         self.cookies().get(name).and_then(Value::as_str)
     }
 
+    /// The `Cookie` header lines as sent, which [`Request::headers`] leaves out.
+    pub fn cookie_lines(&self) -> &[String] {
+        &self.cookie_lines
+    }
+
     /// Replaces the cookies.
     ///
     /// PHP: `setCookieParams($cookies)`.

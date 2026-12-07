@@ -238,18 +238,14 @@ async fn unported_reads_are_refused_with_their_reason() {
     let stack = serving("unported").await;
     let key = key(&["documents.read"]);
     let keyed = [("x-appwrite-key", key.as_str())];
-    let select = urlencode(r#"{"method":"select","values":["title"]}"#);
     for (target, reason) in [
         (format!("{B1}?transactionId=t1"), "transaction"),
         ("/v1/databases/remote/collections/books/documents/b1".to_owned(), "dedicatedDatabase"),
-        (format!("/v1/databases/legacy/collections/linked/documents/l1?queries[]={select}"), "relationshipSelect"),
     ] {
         let answer = stack.get(&target, &keyed).await;
         assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{target}: {}", answer.raw);
         assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some(reason), "{target}");
     }
-    let unselected = stack.get("/v1/databases/legacy/collections/linked/documents/l1", &keyed).await;
-    assert_eq!(unselected.status, 200, "{}", unselected.raw);
     remove_databases("unported");
 }
 

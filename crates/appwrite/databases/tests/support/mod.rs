@@ -24,6 +24,7 @@ use tower::Service;
 use utopia_cache::{Adapter, DynAdapter, Memory};
 use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
+use utopia_database::relationship::Relationship;
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 
 /// What signs JWTs (`_APP_OPENSSL_KEY_V1`) in these tests.
@@ -386,7 +387,7 @@ async fn user_collections(db: &Database) {
         ("devices", devices),
         ("providers", providers),
         ("subscribers", subscribers),
-        ("presences", vec![Attribute::string("userInternalId", 64)]),
+        ("presenceLogs", vec![Attribute::string("userInternalId", 64)]),
         ("teams", vec![Attribute::string("name", 128)]),
     ] {
         db.create_collection(collection(id, attributes)).await.unwrap();
@@ -424,6 +425,19 @@ pub async fn platform_with(
     edition: &str,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_configured(pools, cache, redis_port, shadow, edition, hooks, |_| {}).await
+}
+
+/// [`platform_with`], its configuration changed by `configure`.
+pub async fn platform_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -432,6 +446,7 @@ pub async fn platform_with(
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
     config.usage_stats = true;
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
@@ -612,10 +627,25 @@ pub async fn database(db: &Database, id: &str, kind: &str, enabled: bool, dsn: &
 pub struct Column {
     pub attribute: Attribute,
     pub kind: &'static str,
+    /// A relationship's `options`, as `createRelationshipAttribute` stores them.
+    pub options: Option<Value>,
 }
 
 pub fn column(attribute: Attribute, kind: &'static str) -> Column {
-    Column { attribute, kind }
+    Column { attribute, kind, options: None }
+}
+
+/// A two-way relationship attribute `key` to the collection `related` (a public ID).
+pub fn relationship(key: &str, related: &str, kind: &str, two_way_key: &str, side: &str) -> Column {
+    let options = format!(
+        r#"{{"relatedCollection":"{related}","relationType":"{kind}","twoWay":true,"twoWayKey":"{two_way_key}","onDelete":"restrict","side":"{side}"}}"#
+    );
+    let options = php_std::json::decode(options.as_bytes(), Some(true), 512, php_std::json::Flags::NONE).unwrap();
+    Column {
+        attribute: Attribute::string(key, 255),
+        kind: "relationship",
+        options: Some(utopia_database::value::from_plain(options)),
+    }
 }
 
 /// `Collections\Create` and the attribute actions: collection `id` of database `database_id`
@@ -659,7 +689,10 @@ pub async fn collection_of(
             ("status", Value::from("available")),
             ("array", Value::Bool(column.attribute.array)),
         ];
-        let attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        let mut attribute = document(&format!("{database}_{sequence}_{key}"), &[], &fields);
+        if let Some(options) = &column.options {
+            attribute.put("options", options.clone());
+        }
         db.create_document("attributes", attribute).await.unwrap();
         if column.kind != "relationship" {
             attributes.push(column.attribute.clone());
@@ -699,7 +732,9 @@ pub struct Seeded {
 ///
 /// - `legacy` (`legacy`): `books`, readable by users, without document security, holding `b1`
 ///   and `b2`; `notes`, with document security and no collection permission, holding `n1`
-///   (Ada's) and `n2` (anyone's); `hidden`, disabled; `linked`, with a relationship.
+///   (Ada's) and `n2` (anyone's); `hidden`, disabled; `posts` (`p1`, `p2`), each of whose
+///   `author` is `authors`' `a1`, whose `posts` lists them; `a2` has none; `a1`'s `publisher`
+///   is `publishers`' `pub1`, whose `authors` lists it.
 /// - `tables` (`tablesdb`): `people`, readable by anyone, holding `r1`.
 /// - `off` (`legacy`, disabled), with `books`; `docs` (`documentsdb`), with `books`;
 ///   `remote` (`legacy`, on another server), with `books`.
@@ -792,10 +827,62 @@ pub async fn seed(pools: &HashMap<String, Connections>) -> Seeded {
     let hidden =
         collection_of(&db, &legacy, "legacy", "hidden", &["read(\"any\")"], false, false, book_columns()).await;
     db.create_document(&hidden, document("h1", &[], &[("title", Value::from("Hidden"))])).await.unwrap();
-    let mut linked_columns = vec![column(Attribute::string("title", 128), "string")];
-    linked_columns.push(column(Attribute::string("author", 255), "relationship"));
-    let linked = collection_of(&db, &legacy, "legacy", "linked", &["read(\"any\")"], false, true, linked_columns).await;
-    db.create_document(&linked, document("l1", &[], &[("title", Value::from("Linked"))])).await.unwrap();
+    // `posts.author` (many to one) and its other side, `authors.posts`.
+    let authors = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "authors",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("name", 128), "string"),
+            relationship("posts", "posts", "manyToOne", "author", "child"),
+            relationship("publisher", "publishers", "manyToOne", "authors", "parent"),
+        ],
+    )
+    .await;
+    let posts = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "posts",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("title", 128), "string"),
+            relationship("author", "authors", "manyToOne", "posts", "parent"),
+        ],
+    )
+    .await;
+    let link = Relationship::many_to_one(&authors).key("author").two_way(true).two_way_key("posts");
+    db.create_relationship(&posts, link).await.unwrap();
+    let publishers = collection_of(
+        &db,
+        &legacy,
+        "legacy",
+        "publishers",
+        &["read(\"any\")"],
+        false,
+        true,
+        vec![
+            column(Attribute::string("name", 128), "string"),
+            relationship("authors", "authors", "manyToOne", "publisher", "child"),
+        ],
+    )
+    .await;
+    let link = Relationship::many_to_one(&publishers).key("publisher").two_way(true).two_way_key("authors");
+    db.create_relationship(&authors, link).await.unwrap();
+    db.create_document(&publishers, document("pub1", &[], &[("name", Value::from("Penguin"))])).await.unwrap();
+    let fields = [("name", Value::from("Ada")), ("publisher", Value::from("pub1"))];
+    db.create_document(&authors, document("a1", &[], &fields)).await.unwrap();
+    db.create_document(&authors, document("a2", &[], &[("name", Value::from("Nobody"))])).await.unwrap();
+    for (id, title) in [("p1", "Hello"), ("p2", "World")] {
+        let fields = [("title", Value::from(title)), ("author", Value::from("a1"))];
+        db.create_document(&posts, document(id, &[], &fields)).await.unwrap();
+    }
 
     let tables = database(&db, "tables", "tablesdb", true, "database_db_main").await;
     let people = collection_of(
@@ -833,12 +920,122 @@ pub struct Stack {
 }
 
 pub async fn stack(test: &str) -> Stack {
+    stack_with_cache(test, Arc::new(Memory::new())).await
+}
+
+/// [`stack`] over `cache`.
+pub async fn stack_with_cache(test: &str, cache: Arc<dyn DynAdapter>) -> Stack {
     let pools = pools(test).await;
     let seeded = seed(&pools).await;
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform(&pools, Arc::new(Memory::new()), redis, None).await;
+    let platform = platform(&pools, cache, redis, None).await;
     Stack { platform, seeded, sent }
+}
+
+/// A cache of hashes, as Redis keeps them: each key a hash of fields (the key itself when no
+/// field is named), written one or several at a time.
+#[derive(Default)]
+pub struct Hashes {
+    keys: Mutex<HashMap<String, Hash>>,
+}
+
+/// A hash's fields: when each was written, and its value.
+type Hash = indexmap::IndexMap<String, (i64, CacheValue)>;
+
+impl Hashes {
+    /// The fields of `key`, in the order they were first written.
+    pub fn fields(&self, key: &str) -> Vec<String> {
+        self.keys.lock().unwrap().get(key).map(|fields| fields.keys().cloned().collect()).unwrap_or_default()
+    }
+
+    /// Every key.
+    pub fn keys(&self) -> Vec<String> {
+        self.keys.lock().unwrap().keys().cloned().collect()
+    }
+
+    /// A field's value.
+    pub fn value(&self, key: &str, field: &str) -> Option<CacheValue> {
+        self.keys.lock().unwrap().get(key).and_then(|fields| fields.get(field)).map(|(_, value)| value.clone())
+    }
+
+    fn field<'a>(key: &'a str, hash: &'a str) -> &'a str {
+        if hash.is_empty() || hash == "0" { key } else { hash }
+    }
+
+    fn now() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+    }
+}
+
+impl Adapter for Hashes {
+    async fn load(&self, key: &str, ttl: i64, hash: &str) -> utopia_cache::Result<Option<CacheValue>> {
+        let keys = self.keys.lock().unwrap();
+        let entry = keys.get(key).and_then(|fields| fields.get(Self::field(key, hash)));
+        Ok(entry.filter(|(time, _)| time + ttl > Self::now()).map(|(_, value)| value.clone()))
+    }
+
+    async fn save(&self, key: &str, data: &CacheValue, hash: &str, _ttl: i64) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        keys.entry(key.to_owned()).or_default().insert(Self::field(key, hash).to_owned(), (Self::now(), data.clone()));
+        Ok(true)
+    }
+
+    async fn touch(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        let entry = keys.get_mut(key).and_then(|fields| fields.get_mut(Self::field(key, hash)));
+        Ok(entry.map(|(time, _)| *time = Self::now()).is_some())
+    }
+
+    async fn list(&self, key: &str) -> utopia_cache::Result<Vec<String>> {
+        Ok(self.fields(key))
+    }
+
+    async fn purge(&self, key: &str, hash: &str) -> utopia_cache::Result<bool> {
+        let mut keys = self.keys.lock().unwrap();
+        if hash.is_empty() {
+            return Ok(keys.remove(key).is_some());
+        }
+        Ok(keys.get_mut(key).and_then(|fields| fields.shift_remove(hash)).is_some())
+    }
+
+    async fn flush(&self) -> utopia_cache::Result<bool> {
+        self.keys.lock().unwrap().clear();
+        Ok(true)
+    }
+
+    async fn ping(&self) -> utopia_cache::Result<bool> {
+        Ok(true)
+    }
+
+    async fn size(&self) -> utopia_cache::Result<i64> {
+        Ok(self.keys.lock().unwrap().len() as i64)
+    }
+
+    fn name(&self, _key: Option<&str>) -> &str {
+        "hashes"
+    }
+
+    fn batchable(&self) -> bool {
+        true
+    }
+
+    async fn load_many(&self, key: &str, fields: &[&str], ttl: i64) -> utopia_cache::Result<utopia_cache::Fields> {
+        let mut loaded = utopia_cache::Fields::new();
+        for field in fields {
+            if let Some(value) = self.load(key, ttl, field).await? {
+                loaded.insert((*field).to_owned(), value);
+            }
+        }
+        Ok(loaded)
+    }
+
+    async fn save_many(&self, key: &str, data: &utopia_cache::Fields, ttl: i64) -> utopia_cache::Result<bool> {
+        for (field, value) in data {
+            self.save(key, value, field, ttl).await?;
+        }
+        Ok(true)
+    }
 }
 
 /// A platform serving the Databases module over `pools`, `cache` and a Redis at `redis_port`,
