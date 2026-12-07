@@ -10,13 +10,15 @@
 
 use std::ops::Range;
 
+use futures_util::StreamExt;
+use futures_util::stream::FuturesUnordered;
 use utopia_query::{Method, OrderDirection};
 
 use super::{Relationships, attributes, junction, relationships, unique};
 use crate::collection::Collection;
 use crate::database::{BoxFuture, Database, RELATION_MAX_DEPTH, Selects};
 use crate::document::{self, Document};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::permission::PermissionType;
 use crate::query::Query;
 use crate::relationship::page::Page;
@@ -195,6 +197,156 @@ fn sort_documents(docs: &[Document], nodes: &mut [usize], attributes: &[String],
     });
 }
 
+/// One relationship of one level of a population, planned before any of
+/// the level's reads run.
+struct Step {
+    /// The entry of the level's queue whose documents it populates.
+    level: usize,
+    /// The relationship's key.
+    key: String,
+    /// What it does to them.
+    action: Action,
+}
+
+enum Action {
+    /// At the deepest level: the relationship is removed.
+    Remove,
+    /// The relationship is populated.
+    Populate(Box<Populate>),
+}
+
+struct Populate {
+    related_collection: Collection,
+    relationship: Relationship,
+    /// The queries for the related documents.
+    queries: Vec<Query>,
+    /// Whether the level selected the relationship (`$hasNestedSelects`).
+    nested: bool,
+    plan: Plan,
+}
+
+/// What populating one relationship of a level reads, taken from the
+/// level's documents before any relationship of the level is populated:
+/// each relationship reads and sets only its own key of them, so the
+/// relationships before it would have left what it reads as it is.
+enum Plan {
+    /// Nothing is read or set.
+    Nothing,
+    /// Nothing is read; the relationship is removed (a one-way
+    /// relationship's child side).
+    Unset,
+    /// The related documents by id, and the documents holding each id
+    /// (`populateOneToOneRelationshipsBatch()`).
+    ById { ids: Vec<String>, holders: Vec<(String, Vec<usize>)> },
+    /// The related documents whose two-way key holds the documents' ids
+    /// (`populateOneToManyRelationshipsBatch()`,
+    /// `populateManyToOneRelationshipsBatch()`).
+    BackReferenced { ids: Vec<String> },
+    /// The related documents through `junction`
+    /// (`populateManyToManyRelationshipsBatch()`).
+    Junction { junction: String, ids: Vec<String> },
+}
+
+impl Plan {
+    /// Whether the plan reads anything.
+    fn reads(&self) -> bool {
+        !matches!(self, Plan::Nothing | Plan::Unset)
+    }
+}
+
+/// What a [`Plan`] read.
+enum Fetched {
+    /// The related documents.
+    Documents(Vec<Document>),
+    /// The related ids of each document, from the junction, and the related
+    /// documents (none read when no junction row named one).
+    Junction { by_document: Vec<(String, Vec<String>)>, found: Option<Vec<Document>> },
+}
+
+/// The plan of populating `key` of `docs` by the relationship's type
+/// (`populateSingleRelationshipBatch()`).
+fn plan(
+    tree: &Tree,
+    docs: &[usize],
+    collection: &Collection,
+    related_collection: &Collection,
+    key: &str,
+    relationship: &Relationship,
+    side: RelationshipSide,
+) -> Plan {
+    match relationship.kind {
+        RelationshipType::OneToOne => by_id(tree, docs, key),
+        RelationshipType::OneToMany if side == RelationshipSide::Child => {
+            if relationship.two_way {
+                by_id(tree, docs, key)
+            } else {
+                Plan::Unset
+            }
+        }
+        RelationshipType::OneToMany => back_referenced(tree, docs),
+        RelationshipType::ManyToOne if side == RelationshipSide::Parent => by_id(tree, docs, key),
+        RelationshipType::ManyToOne => {
+            if relationship.two_way {
+                back_referenced(tree, docs)
+            } else {
+                Plan::Unset
+            }
+        }
+        RelationshipType::ManyToMany => {
+            if !relationship.two_way && side == RelationshipSide::Child {
+                return Plan::Nothing;
+            }
+            let ids = unique(docs.iter().map(|&node| tree.docs[node].id().to_owned()).collect());
+            if ids.is_empty() {
+                return Plan::Nothing;
+            }
+            Plan::Junction { junction: junction(collection, related_collection, side), ids }
+        }
+    }
+}
+
+/// The ids `key` of `docs` holds, and which documents hold each.
+fn by_id(tree: &Tree, docs: &[usize], key: &str) -> Plan {
+    let mut related_ids = Vec::new();
+    let mut holders: Vec<(String, Vec<usize>)> = Vec::new();
+    for &node in docs {
+        match tree.docs[node].get(key) {
+            None | Some(Value::Ext(Ext::Document(_))) => continue,
+            Some(v) => {
+                let id = value::to_text(v);
+                related_ids.push(id.clone());
+                group(&mut holders, id, node);
+            }
+        }
+    }
+    if related_ids.is_empty() {
+        return Plan::Nothing;
+    }
+    Plan::ById { ids: unique(related_ids), holders }
+}
+
+/// The ids of `docs`, for the related documents referencing them.
+fn back_referenced(tree: &Tree, docs: &[usize]) -> Plan {
+    let ids = unique(docs.iter().map(|&node| tree.docs[node].id().to_owned()).collect());
+    if ids.is_empty() {
+        return Plan::Nothing;
+    }
+    Plan::BackReferenced { ids }
+}
+
+/// The first node of each id among `range`, the last read winning.
+fn nodes_by_id(tree: &Tree, range: Range<usize>) -> Vec<(String, usize)> {
+    let mut by_id: Vec<(String, usize)> = Vec::new();
+    for node in range {
+        let id = tree.docs[node].id().to_owned();
+        match by_id.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, n)) => *n = node,
+            None => by_id.push((id, node)),
+        }
+    }
+    by_id
+}
+
 impl Relationships {
     /// The documents with their related documents populated, from
     /// `fetch_depth` down to [`RELATION_MAX_DEPTH`], as `selects` select
@@ -214,6 +366,11 @@ impl Relationships {
     /// selects attributes (`explicit`), so a relationship it does not
     /// select is left unpopulated; `None` when `selects` holds only
     /// selects (`populateDocuments()`'s `$hasExplicitSelects`).
+    ///
+    /// PHP populates the relationships of a level one after the other.
+    /// Here a level's relationships are planned first, their reads run at
+    /// the same time ([`Relationships::fetch_level`]), and what they read
+    /// is set in PHP's order, so the documents come out as PHP's do.
     pub(crate) fn populate_selected<'a>(
         &'a self,
         documents: Vec<Document>,
@@ -237,77 +394,52 @@ impl Relationships {
             let mut current = fetch_depth;
 
             while !queue.is_empty() && current < RELATION_MAX_DEPTH {
+                let (steps, failed) = self.plan_level(&db, &tree, &queue, current).await;
+                let fetched = self.fetch_level(&db, &steps).await;
                 let mut next = Vec::new();
 
-                for level in queue {
-                    if level.docs.is_empty() {
-                        continue;
-                    }
-
-                    for attribute in attributes(&level.collection)? {
-                        let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
-                            continue;
-                        };
-                        let key = attribute.key.as_str();
-                        let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
-                        if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
-                            continue;
-                        }
-
-                        let queries = selected.cloned().unwrap_or_default();
-
-                        if current + 1 >= RELATION_MAX_DEPTH {
+                for (step, fetched) in steps.into_iter().zip(fetched) {
+                    let level = &queue[step.level];
+                    let key = step.key.as_str();
+                    let populate = match step.action {
+                        Action::Remove => {
                             for &node in &level.docs {
                                 tree.remove(node, key);
                             }
                             continue;
                         }
+                        Action::Populate(populate) => populate,
+                    };
 
-                        // A relationship whose related collection was deleted
-                        // keeps its stored value (`relatedCollection()`, 8.3.6).
-                        let Some(related_collection) = db.find_collection(&relationship.related_collection).await?
-                        else {
-                            continue;
-                        };
+                    let related = self.apply(&db, &mut tree, &level.docs, key, &populate, fetched.transpose()?)?;
 
-                        let related = self
-                            .populate_single_relationship_batch(
-                                &db,
-                                &mut tree,
-                                &level.docs,
-                                &level.collection,
-                                &related_collection,
-                                key,
-                                relationship,
-                                side,
-                                &queries,
-                            )
-                            .await?;
+                    let Populate { related_collection, relationship, queries, nested, .. } = *populate;
+                    let two_way = relationship.two_way;
+                    let two_way_key = relationship.two_way_key.unwrap_or_default();
 
-                        let two_way = relationship.two_way;
-                        let two_way_key = relationship.two_way_key.clone().unwrap_or_default();
-                        let nested = selected.is_some();
+                    if !related.is_empty() && (nested || !level.explicit) {
+                        let mut relationship_queries = if nested { queries } else { Vec::new() };
+                        let next_selects =
+                            self.process_queries(&relationships(&related_collection)?, &mut relationship_queries)?;
+                        let selects = relationship_queries.iter().any(|q| q.method() == Method::Select);
+                        next.push(Level {
+                            docs: related.clone(),
+                            collection: related_collection,
+                            selects: next_selects,
+                            skip_key: two_way.then(|| two_way_key.clone()),
+                            explicit: level.explicit || selects,
+                        });
+                    }
 
-                        if !related.is_empty() && (nested || !level.explicit) {
-                            let mut relationship_queries = if nested { queries.clone() } else { Vec::new() };
-                            let next_selects =
-                                self.process_queries(&relationships(&related_collection)?, &mut relationship_queries)?;
-                            let selects = relationship_queries.iter().any(|q| q.method() == Method::Select);
-                            next.push(Level {
-                                docs: related.clone(),
-                                collection: related_collection,
-                                selects: next_selects,
-                                skip_key: two_way.then(|| two_way_key.clone()),
-                                explicit: level.explicit || selects,
-                            });
-                        }
-
-                        if two_way {
-                            for &node in &related {
-                                tree.remove(node, &two_way_key);
-                            }
+                    if two_way {
+                        for &node in &related {
+                            tree.remove(node, &two_way_key);
                         }
                     }
+                }
+
+                if let Some(error) = failed {
+                    return Err(error);
                 }
 
                 queue = next;
@@ -316,6 +448,208 @@ impl Relationships {
 
             Ok(tree.resolve(count))
         }))
+    }
+
+    /// The steps of one level, in PHP's order: each entry of the queue,
+    /// each of its relationships. A failure ends the plan; it is returned
+    /// beside the steps before it, which run first, as in PHP.
+    async fn plan_level(
+        &self,
+        db: &Database,
+        tree: &Tree,
+        queue: &[Level],
+        current: i64,
+    ) -> (Vec<Step>, Option<Error>) {
+        let mut steps = Vec::new();
+        for (index, level) in queue.iter().enumerate() {
+            if level.docs.is_empty() {
+                continue;
+            }
+
+            let attributes = match attributes(&level.collection) {
+                Ok(attributes) => attributes,
+                Err(error) => return (steps, Some(error)),
+            };
+            for attribute in attributes {
+                let (Some(relationship), Some(side)) = (&attribute.relationship, attribute.side) else {
+                    continue;
+                };
+                let key = attribute.key.as_str();
+                let selected = level.selects.iter().find(|(k, _)| k == key).map(|(_, q)| q);
+                if level.skip_key.as_deref() == Some(key) || (level.explicit && selected.is_none()) {
+                    continue;
+                }
+
+                if current + 1 >= RELATION_MAX_DEPTH {
+                    steps.push(Step { level: index, key: key.to_owned(), action: Action::Remove });
+                    continue;
+                }
+
+                // A relationship whose related collection was deleted
+                // keeps its stored value (`relatedCollection()`, 8.3.6).
+                let related_collection = match db.find_collection(&relationship.related_collection).await {
+                    Ok(Some(related_collection)) => related_collection,
+                    Ok(None) => continue,
+                    Err(error) => return (steps, Some(error)),
+                };
+
+                let plan = plan(tree, &level.docs, &level.collection, &related_collection, key, relationship, side);
+                steps.push(Step {
+                    level: index,
+                    key: key.to_owned(),
+                    action: Action::Populate(Box::new(Populate {
+                        related_collection,
+                        relationship: relationship.clone(),
+                        queries: selected.cloned().unwrap_or_default(),
+                        nested: selected.is_some(),
+                        plan,
+                    })),
+                });
+            }
+        }
+        (steps, None)
+    }
+
+    /// Runs the reads of a level's steps; what each read, by step, `None`
+    /// for one that reads nothing. On a pooled adapter, outside a
+    /// transaction, the relationships read at the same time, at most
+    /// [`Relationships::RELATIONSHIPS_AT_ONCE`] of them and as many as the pool
+    /// and the request's fan-out ([`Database::fan_out`]) allow; each then
+    /// reads its chunks one after the other, so a population holds at most
+    /// that many connections. One relationship alone reads its chunks as
+    /// [`Relationships::read_chunks`] does. A failure stops the reads not
+    /// started yet; a step after it is not set, as the failure ends the
+    /// population first.
+    ///
+    /// The cap is [`Relationships::RELATIONSHIPS_AT_ONCE`], not
+    /// [`Relationships::READ_CONCURRENCY`]: it shortens the request without
+    /// running more of its finds on the server at once than two.
+    async fn fetch_level<'s>(&'s self, db: &'s Database, steps: &'s [Step]) -> Vec<Option<Result<Fetched>>> {
+        let reads: Vec<(usize, &'s str, &'s Populate)> = steps
+            .iter()
+            .enumerate()
+            .filter_map(|(at, step)| match &step.action {
+                Action::Populate(populate) if populate.plan.reads() => Some((at, step.key.as_str(), &**populate)),
+                _ => None,
+            })
+            .collect();
+        let mut fetched: Vec<Option<Result<Fetched>>> = steps.iter().map(|_| None).collect();
+
+        let wanted = self.read_concurrency(db, reads.len()).min(Self::RELATIONSHIPS_AT_ONCE);
+        let branches = if wanted > 1 { db.fan_out(wanted - 1) } else { None };
+        let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
+
+        if width == 1 {
+            for (at, key, populate) in reads {
+                let result = self.fetch(db, key, populate, usize::MAX).await;
+                let failed = result.is_err();
+                fetched[at] = Some(result);
+                if failed {
+                    break;
+                }
+            }
+            return fetched;
+        }
+
+        let snapshot = db.snapshot();
+        let snapshot = &snapshot;
+        let start = |(at, key, populate): (usize, &'s str, &'s Populate)| -> BoxFuture<'_, (usize, Result<Fetched>)> {
+            Box::pin(async move { (at, db.with_snapshot(snapshot, self.fetch(db, key, populate, 1)).await) })
+        };
+        let mut pending = reads.into_iter();
+        let mut running = FuturesUnordered::new();
+        for read in pending.by_ref().take(width) {
+            running.push(start(read));
+        }
+        let mut failed = false;
+        while let Some((at, result)) = running.next().await {
+            failed |= result.is_err();
+            fetched[at] = Some(result);
+            if !failed && let Some(read) = pending.next() {
+                running.push(start(read));
+            }
+        }
+        fetched
+    }
+
+    /// The reads of one relationship's plan, each chunk of ids read with at
+    /// most `width` others at the same time.
+    async fn fetch(&self, db: &Database, key: &str, populate: &Populate, width: usize) -> Result<Fetched> {
+        let related = populate.related_collection.id();
+        let (_, other_queries) = split_selects(&populate.queries);
+        match &populate.plan {
+            Plan::Nothing | Plan::Unset => Ok(Fetched::Documents(Vec::new())),
+            Plan::ById { ids, .. } => {
+                Ok(Fetched::Documents(self.read_related(db, related, document::ID, ids, &other_queries, width).await?))
+            }
+            Plan::BackReferenced { ids } => {
+                let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
+                let (_, other_queries) = Page::from(other_queries);
+                Ok(Fetched::Documents(self.read_related(db, related, &two_way_key, ids, &other_queries, width).await?))
+            }
+            Plan::Junction { junction, ids } => {
+                let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
+                let reads: Vec<BoxFuture<'_, Result<Vec<Document>>>> = ids
+                    .chunks(self.relation_query_chunk_size(db))
+                    .map(|chunk| -> BoxFuture<'_, Result<Vec<Document>>> {
+                        let queries = vec![Query::equal(two_way_key.as_str(), chunk.to_vec()), Query::limit(i64::MAX)];
+                        Box::pin(db.skip_relationships(db.find(junction, queries, PermissionType::Read)))
+                    })
+                    .collect();
+                let junctions = self.read_chunks(db, reads, width).await?;
+
+                let mut related_ids = Vec::new();
+                let mut by_document: Vec<(String, Vec<String>)> = Vec::new();
+                for junction in &junctions {
+                    let (Some(document_id), Some(related_id)) = (junction.get(&two_way_key), junction.get(key)) else {
+                        continue;
+                    };
+                    let (Some(document_id), Some(related_id)) =
+                        (reference(Some(document_id)), reference(Some(related_id)))
+                    else {
+                        continue;
+                    };
+                    match by_document.iter_mut().find(|(d, _)| *d == document_id) {
+                        Some((_, ids)) => ids.push(related_id.clone()),
+                        None => by_document.push((document_id, vec![related_id.clone()])),
+                    }
+                    related_ids.push(related_id);
+                }
+
+                let found = if related_ids.is_empty() {
+                    None
+                } else {
+                    let (_, other_queries) = Page::from(other_queries);
+                    Some(
+                        self.read_related(db, related, document::ID, &unique(related_ids), &other_queries, width)
+                            .await?,
+                    )
+                };
+                Ok(Fetched::Junction { by_document, found })
+            }
+        }
+    }
+
+    /// The related documents of `ids` (`$attribute` among them), read chunk
+    /// by chunk with `queries` appended, at most `width` chunks at a time.
+    async fn read_related(
+        &self,
+        db: &Database,
+        collection: &str,
+        attribute: &str,
+        ids: &[String],
+        queries: &[Query],
+        width: usize,
+    ) -> Result<Vec<Document>> {
+        let reads: Vec<BoxFuture<'_, Result<Vec<Document>>>> = ids
+            .chunks(self.relation_query_chunk_size(db))
+            .map(|chunk| {
+                let mut all = vec![Query::equal(attribute, chunk.to_vec()), Query::limit(i64::MAX)];
+                all.extend(queries.iter().cloned());
+                db.find(collection, all, PermissionType::Read)
+            })
+            .collect();
+        self.read_chunks(db, reads, width).await
     }
 
     /// The attributes a related document keeps for the selects passed down
@@ -327,277 +661,117 @@ impl Relationships {
         Ok(selects)
     }
 
-    /// Populates one relationship of `docs` by its type; returns the related
-    /// documents read, for the next level (`populateSingleRelationshipBatch()`).
-    #[allow(clippy::too_many_arguments)]
-    async fn populate_single_relationship_batch(
+    /// Sets what one relationship's plan read on `docs`; returns the related
+    /// documents read, for the next level.
+    fn apply(
         &self,
         db: &Database,
         tree: &mut Tree,
         docs: &[usize],
-        collection: &Collection,
-        related_collection: &Collection,
         key: &str,
-        relationship: &Relationship,
-        side: RelationshipSide,
-        queries: &[Query],
+        populate: &Populate,
+        fetched: Option<Fetched>,
     ) -> Result<Vec<usize>> {
-        let related = related_collection;
-        match relationship.kind {
-            RelationshipType::OneToOne => self.populate_one_to_one(db, tree, docs, related, key, queries).await,
-            RelationshipType::OneToMany => {
-                if side == RelationshipSide::Child {
-                    if !relationship.two_way {
-                        for &node in docs {
-                            tree.remove(node, key);
+        let related_collection = &populate.related_collection;
+        let (select_queries, other_queries) = split_selects(&populate.queries);
+        let (by_document, found) = match fetched {
+            Some(Fetched::Documents(found)) => (Vec::new(), Some(found)),
+            Some(Fetched::Junction { by_document, found }) => (by_document, found),
+            None => (Vec::new(), None),
+        };
+
+        match &populate.plan {
+            Plan::Nothing => Ok(Vec::new()),
+            Plan::Unset => {
+                for &node in docs {
+                    tree.remove(node, key);
+                }
+                Ok(Vec::new())
+            }
+            Plan::ById { holders, .. } => {
+                let range = tree.add(found.unwrap_or_default());
+                let by_id = nodes_by_id(tree, range.clone());
+
+                let selects = self.selects_of_related(related_collection, &select_queries)?;
+                db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
+
+                for (related_id, holders) in holders {
+                    match by_id.iter().find(|(i, _)| i == related_id) {
+                        Some(&(_, held)) => {
+                            for &node in holders {
+                                tree.link(node, key, Link::One(held));
+                            }
                         }
-                        return Ok(Vec::new());
-                    }
-                    return self.populate_one_to_one(db, tree, docs, related, key, queries).await;
-                }
-                self.populate_back_referenced(db, tree, docs, related, key, relationship, queries).await
-            }
-            RelationshipType::ManyToOne => {
-                if side == RelationshipSide::Parent {
-                    return self.populate_one_to_one(db, tree, docs, related, key, queries).await;
-                }
-                if !relationship.two_way {
-                    for &node in docs {
-                        tree.remove(node, key);
-                    }
-                    return Ok(Vec::new());
-                }
-                self.populate_back_referenced(db, tree, docs, related, key, relationship, queries).await
-            }
-            RelationshipType::ManyToMany => {
-                self.populate_many_to_many(db, tree, docs, collection, related, key, relationship, side, queries).await
-            }
-        }
-    }
-
-    /// The related documents of `ids` (`$attribute` among them), read chunk
-    /// by chunk with `queries` appended.
-    async fn read_related(
-        &self,
-        db: &Database,
-        collection: &str,
-        attribute: &str,
-        ids: &[String],
-        queries: &[Query],
-    ) -> Result<Vec<Document>> {
-        let reads: Vec<BoxFuture<'_, Result<Vec<Document>>>> = ids
-            .chunks(self.relation_query_chunk_size(db))
-            .map(|chunk| {
-                let mut all = vec![Query::equal(attribute, chunk.to_vec()), Query::limit(i64::MAX)];
-                all.extend(queries.iter().cloned());
-                db.find(collection, all, PermissionType::Read)
-            })
-            .collect();
-        self.read_chunks(db, reads).await
-    }
-
-    /// One-to-one population, and the single side of one-to-many and
-    /// many-to-one (`populateOneToOneRelationshipsBatch()`).
-    async fn populate_one_to_one(
-        &self,
-        db: &Database,
-        tree: &mut Tree,
-        docs: &[usize],
-        related_collection: &Collection,
-        key: &str,
-        queries: &[Query],
-    ) -> Result<Vec<usize>> {
-        let mut related_ids = Vec::new();
-        let mut by_related: Vec<(String, Vec<usize>)> = Vec::new();
-        for &node in docs {
-            match tree.docs[node].get(key) {
-                None | Some(Value::Ext(Ext::Document(_))) => continue,
-                Some(v) => {
-                    let id = value::to_text(v);
-                    related_ids.push(id.clone());
-                    group(&mut by_related, id, node);
-                }
-            }
-        }
-
-        if related_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let (select_queries, other_queries) = split_selects(queries);
-        let found =
-            self.read_related(db, related_collection.id(), document::ID, &unique(related_ids), &other_queries).await?;
-        let range = tree.add(found);
-
-        let mut by_id: Vec<(String, usize)> = Vec::new();
-        for node in range.clone() {
-            let id = tree.docs[node].id().to_owned();
-            match by_id.iter_mut().find(|(i, _)| *i == id) {
-                Some((_, n)) => *n = node,
-                None => by_id.push((id, node)),
-            }
-        }
-
-        let selects = self.selects_of_related(related_collection, &select_queries)?;
-        db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
-
-        for (related_id, holders) in by_related {
-            match by_id.iter().find(|(i, _)| *i == related_id) {
-                Some(&(_, held)) => {
-                    for node in holders {
-                        tree.link(node, key, Link::One(held));
+                        None => {
+                            for &node in holders {
+                                tree.set(node, key, Value::from(Document::empty()));
+                            }
+                        }
                     }
                 }
-                None => {
-                    for node in holders {
-                        tree.set(node, key, Value::from(Document::empty()));
+
+                Ok(range.collect())
+            }
+            Plan::BackReferenced { .. } => {
+                let two_way_key = populate.relationship.two_way_key.clone().unwrap_or_default();
+                let (page, _) = Page::from(other_queries);
+                let range = tree.add(found.unwrap_or_default());
+
+                let mut by_holder: Vec<(String, Vec<usize>)> = Vec::new();
+                for node in range.clone() {
+                    if let Some(holder) = reference(tree.docs[node].get(&two_way_key)) {
+                        group(&mut by_holder, holder, node);
                     }
                 }
+
+                let selects = self.selects_of_related(related_collection, &select_queries)?;
+                db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
+
+                Ok(assign_pages(tree, docs, key, &by_holder, page.as_ref()))
             }
-        }
+            Plan::Junction { .. } => {
+                let (page, other_queries) = Page::from(other_queries);
 
-        Ok(range.collect())
-    }
+                let mut related: Vec<(String, Vec<usize>)> = Vec::new();
+                if let Some(found) = found {
+                    let range = tree.add(found);
+                    let by_id = nodes_by_id(tree, range.clone());
 
-    /// The many side of one-to-many (parent) and many-to-one (child): the
-    /// related documents whose two-way key holds each document's id
-    /// (`populateOneToManyRelationshipsBatch()`,
-    /// `populateManyToOneRelationshipsBatch()`).
-    #[allow(clippy::too_many_arguments)]
-    async fn populate_back_referenced(
-        &self,
-        db: &Database,
-        tree: &mut Tree,
-        docs: &[usize],
-        related_collection: &Collection,
-        key: &str,
-        relationship: &Relationship,
-        queries: &[Query],
-    ) -> Result<Vec<usize>> {
-        let two_way_key = relationship.two_way_key.clone().unwrap_or_default();
+                    let selects = self.selects_of_related(related_collection, &select_queries)?;
+                    db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
 
-        let ids = unique(docs.iter().map(|&node| tree.docs[node].id().to_owned()).collect());
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
+                    // Chunks are read and ordered one by one, so an order the queries
+                    // ask for is applied again over all of them, with find()'s tie
+                    // break; without one, each document keeps its junction order.
+                    let orders = Query::group_by_type(&other_queries)?;
+                    let ordered = !orders.order_types.is_empty();
+                    let mut found: Vec<usize> = range.collect();
+                    if ordered && !orders.order_types.contains(&OrderDirection::Random) {
+                        let (attributes, directions) = with_tie_break(orders.order_attributes, orders.order_types);
+                        sort_documents(&tree.docs, &mut found, &attributes, &directions);
+                    }
 
-        let (select_queries, other_queries) = split_selects(queries);
-        let (page, other_queries) = Page::from(other_queries);
-        let found = self.read_related(db, related_collection.id(), &two_way_key, &ids, &other_queries).await?;
-        let range = tree.add(found);
-
-        let mut by_holder: Vec<(String, Vec<usize>)> = Vec::new();
-        for node in range.clone() {
-            if let Some(holder) = reference(tree.docs[node].get(&two_way_key)) {
-                group(&mut by_holder, holder, node);
-            }
-        }
-
-        let selects = self.selects_of_related(related_collection, &select_queries)?;
-        db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
-
-        Ok(assign_pages(tree, docs, key, &by_holder, page.as_ref()))
-    }
-
-    /// Many-to-many population, through the junction collection
-    /// (`populateManyToManyRelationshipsBatch()`).
-    #[allow(clippy::too_many_arguments)]
-    async fn populate_many_to_many(
-        &self,
-        db: &Database,
-        tree: &mut Tree,
-        docs: &[usize],
-        collection: &Collection,
-        related_collection: &Collection,
-        key: &str,
-        relationship: &Relationship,
-        side: RelationshipSide,
-        queries: &[Query],
-    ) -> Result<Vec<usize>> {
-        let two_way_key = relationship.two_way_key.clone().unwrap_or_default();
-
-        if !relationship.two_way && side == RelationshipSide::Child {
-            return Ok(Vec::new());
-        }
-
-        let document_ids = unique(docs.iter().map(|&node| tree.docs[node].id().to_owned()).collect());
-        if document_ids.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let junction = junction(collection, related_collection, side);
-        let reads: Vec<BoxFuture<'_, Result<Vec<Document>>>> = document_ids
-            .chunks(self.relation_query_chunk_size(db))
-            .map(|chunk| -> BoxFuture<'_, Result<Vec<Document>>> {
-                let queries = vec![Query::equal(two_way_key.as_str(), chunk.to_vec()), Query::limit(i64::MAX)];
-                Box::pin(db.skip_relationships(db.find(&junction, queries, PermissionType::Read)))
-            })
-            .collect();
-        let junctions = self.read_chunks(db, reads).await?;
-
-        let mut related_ids = Vec::new();
-        let mut by_document: Vec<(String, Vec<String>)> = Vec::new();
-        for junction in &junctions {
-            let (Some(document_id), Some(related_id)) = (junction.get(&two_way_key), junction.get(key)) else {
-                continue;
-            };
-            let (Some(document_id), Some(related_id)) = (reference(Some(document_id)), reference(Some(related_id)))
-            else {
-                continue;
-            };
-            match by_document.iter_mut().find(|(d, _)| *d == document_id) {
-                Some((_, ids)) => ids.push(related_id.clone()),
-                None => by_document.push((document_id, vec![related_id.clone()])),
-            }
-            related_ids.push(related_id);
-        }
-
-        let (select_queries, other_queries) = split_selects(queries);
-        let (page, other_queries) = Page::from(other_queries);
-
-        let mut related: Vec<(String, Vec<usize>)> = Vec::new();
-        if !related_ids.is_empty() {
-            let found = self
-                .read_related(db, related_collection.id(), document::ID, &unique(related_ids), &other_queries)
-                .await?;
-            let range = tree.add(found);
-
-            let mut by_id: Vec<(String, usize)> = Vec::new();
-            for node in range.clone() {
-                let id = tree.docs[node].id().to_owned();
-                match by_id.iter_mut().find(|(i, _)| *i == id) {
-                    Some((_, n)) => *n = node,
-                    None => by_id.push((id, node)),
+                    for (document_id, ids) in by_document {
+                        let held: Vec<usize> = if ordered {
+                            found
+                                .iter()
+                                .copied()
+                                .filter(|&node| ids.iter().any(|id| id == tree.docs[node].id()))
+                                .collect()
+                        } else {
+                            ids.iter()
+                                .filter_map(|id| by_id.iter().find(|(i, _)| i == id).map(|&(_, node)| node))
+                                .collect()
+                        };
+                        match related.iter_mut().find(|(d, _)| *d == document_id) {
+                            Some((_, h)) => *h = held,
+                            None => related.push((document_id, held)),
+                        }
+                    }
                 }
-            }
 
-            let selects = self.selects_of_related(related_collection, &select_queries)?;
-            db.apply_select_filters_to_documents(&mut tree.docs[range.clone()], &selects);
-
-            // Chunks are read and ordered one by one, so an order the queries
-            // ask for is applied again over all of them, with find()'s tie
-            // break; without one, each document keeps its junction order.
-            let orders = Query::group_by_type(&other_queries)?;
-            let ordered = !orders.order_types.is_empty();
-            let mut found: Vec<usize> = range.collect();
-            if ordered && !orders.order_types.contains(&OrderDirection::Random) {
-                let (attributes, directions) = with_tie_break(orders.order_attributes, orders.order_types);
-                sort_documents(&tree.docs, &mut found, &attributes, &directions);
-            }
-
-            for (document_id, ids) in by_document {
-                let held: Vec<usize> = if ordered {
-                    found.iter().copied().filter(|&node| ids.iter().any(|id| id == tree.docs[node].id())).collect()
-                } else {
-                    ids.iter().filter_map(|id| by_id.iter().find(|(i, _)| i == id).map(|&(_, node)| node)).collect()
-                };
-                match related.iter_mut().find(|(d, _)| *d == document_id) {
-                    Some((_, h)) => *h = held,
-                    None => related.push((document_id, held)),
-                }
+                Ok(assign_pages(tree, docs, key, &related, page.as_ref()))
             }
         }
-
-        Ok(assign_pages(tree, docs, key, &related, page.as_ref()))
     }
 }
