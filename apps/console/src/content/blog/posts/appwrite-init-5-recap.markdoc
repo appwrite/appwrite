@@ -30,12 +30,12 @@ Missed any of the announcements? Here's everything we shipped during Appwrite In
 
 # Everything Appwrite shipped during Init 5.0
 
-- **Day 1:** [Appwrite Analytics](https://appwrite.io/blog/post/introducing-appwrite-analytics), cookie-free analytics for websites, apps, and AI agents.
-- **Day 2:** [Appwrite Videos](https://appwrite.io/blog/post/introducing-appwrite-videos), adaptive video streaming built into your Appwrite project.
-- **Day 3:** [Appwrite Zero](https://appwrite.io/blog/post/introducing-appwrite-zero), a new way to build on Appwrite before signing up.
-- **Day 4:** [Appwrite Monitors](https://appwrite.io/blog/post/introducing-appwrite-monitors) and [Appwrite Beep](https://appwrite.io/blog/post/introducing-appwrite-beep), built-in monitoring, alerts, and a mobile app to stay on top of your projects.
-- **Day 5:** [Appwrite Reviews](https://appwrite.io/blog/post/introducing-appwrite-reviews), AI-powered code reviews for your pull requests.
-- **One more thing:** [Joins and aggregations in TablesDB](https://appwrite.io/blog/post/announcing-tablesdb-joins-and-aggregations), bringing more powerful queries to Appwrite Databases.
+- **Day 1:** [Appwrite Analytics](/post/introducing-appwrite-analytics), cookie-free analytics for websites, apps, and AI agents.
+- **Day 2:** [Appwrite Videos](/blog/post/introducing-appwrite-videos), adaptive video streaming built into your Appwrite project.
+- **Day 3:** [Appwrite Zero](/blog/post/introducing-appwrite-zero), a new way to build on Appwrite before signing up.
+- **Day 4:** [Appwrite Monitors](/blog/post/introducing-appwrite-monitors) and [Appwrite Beep](https://appwrite.io/blog/post/introducing-appwrite-beep), built-in monitoring, alerts, and a mobile app to stay on top of your projects.
+- **Day 5:** [Appwrite Reviews](/blog/post/introducing-appwrite-reviews), AI-powered code reviews for your pull requests.
+- **One more thing:** [Joins and aggregations in TablesDB](/blog/post/announcing-tablesdb-joins-and-aggregations), bringing more powerful queries to Appwrite Databases.
 
 # Day 1: Introducing Appwrite Analytics
 
@@ -53,7 +53,7 @@ Analytics works without cookies and integrates with Appwrite Auth, Sites, and Fi
 
 You can even track your own AI agents and see which models and tools they call.
 
-**Learn more:** [Introducing Appwrite Analytics for your websites, apps, and AI agents](https://appwrite.io/blog/post/introducing-appwrite-analytics)
+**Learn more:** [Introducing Appwrite Analytics for your websites, apps, and AI agents](/blog/post/introducing-appwrite-analytics)
 
 # Day 2: Bringing adaptive video streaming to Appwrite
 
@@ -69,7 +69,7 @@ Videos also supports individual access permissions and playback diagnostics, giv
 
 Whether you're building an educational platform, a content-sharing application, or adding video to an existing product, you can now manage video streaming alongside the rest of your Appwrite backend.
 
-**Learn more:** [Introducing Appwrite Videos: adaptive video streaming](https://appwrite.io/blog/post/introducing-appwrite-videos)
+**Learn more:** [Introducing Appwrite Videos: adaptive video streaming](/blog/post/introducing-appwrite-videos)
 
 # Day 3: Build first, sign up later with Appwrite Zero
 
@@ -85,7 +85,7 @@ For developers working with coding agents such as Claude Code, Codex, and Cursor
 
 A Zero project initially runs for an hour. When you're ready to keep what you've built, you can claim the project without losing your data, deployments, project ID, endpoint, or API key.
 
-**Learn more:** [Introducing Appwrite Zero](https://appwrite.io/blog/post/introducing-appwrite-zero)
+**Learn more:** [Introducing Appwrite Zero](/blog/post/introducing-appwrite-zero)
 
 # Day 4: Stay on top of your projects with Appwrite Monitors and Beep
 
@@ -105,7 +105,7 @@ Monitors lets you configure alert severity and escalation policies, receive noti
 
 Once the underlying condition recovers, the alert automatically resolves.
 
-**Learn more:** [Introducing Appwrite Monitors: usage and endpoint alerts](https://appwrite.io/blog/post/introducing-appwrite-monitors)
+**Learn more:** [Introducing Appwrite Monitors: usage and endpoint alerts](/blog/post/introducing-appwrite-monitors)
 
 ## Appwrite Beep
 
@@ -123,7 +123,7 @@ Together, Appwrite Monitors and Beep give you a way to detect issues and coordin
 
 Appwrite Beep is available on the [App Store](https://apps.apple.com/app/id6831213827) and [Google Play](https://play.google.com/store/apps/details?id=io.appwrite.beep).
 
-**Learn more:** [Meet Appwrite Beep, the mobile app for Appwrite monitors and alerts](https://appwrite.io/blog/post/introducing-appwrite-beep)
+**Learn more:** [Meet Appwrite Beep, the mobile app for Appwrite monitors and alerts](/blog/post/introducing-appwrite-beep)
 
 # Day 5: AI code reviews with Appwrite Reviews
 
@@ -141,7 +141,7 @@ You can also interact with the reviewer directly from a pull request comment to 
 
 Appwrite Reviews works with the Git providers Appwrite supports, including GitHub, GitLab, Gitea, Bitbucket, and Origin.
 
-**Learn more:** [Introducing Appwrite Reviews: AI code review for every PR](https://appwrite.io/blog/post/introducing-appwrite-reviews)
+**Learn more:** [Introducing Appwrite Reviews: AI code review for every PR](/blog/post/introducing-appwrite-reviews)
 
 # One more thing: Joins and aggregations in TablesDB
 
@@ -168,7 +168,7 @@ These capabilities work alongside existing queries and respect the permissions y
 
 From dashboards and reports to leaderboards and more complex relational reads, you can now handle more of your application's data processing directly through TablesDB.
 
-**Learn more:** [Announcing joins and aggregations in TablesDB](https://appwrite.io/blog/post/announcing-tablesdb-joins-and-aggregations)
+**Learn more:** [Announcing joins and aggregations in TablesDB](/blog/post/announcing-tablesdb-joins-and-aggregations)
 
 # Celebrating Init 5.0 with our community
 
@@ -190,8 +190,8 @@ Thank you to everyone who joined our livestreams, shared their Init tickets, ask
 
 # Start building with everything from Init 5.0
 
-You can revisit all the announcements from Appwrite Init 5.0 at [appwrite.io/init](https://appwrite.io/init).
+You can revisit all the announcements from Appwrite Init 5.0 at [appwrite.io/init](/init).
 
-Head over to [Appwrite Cloud](https://cloud.appwrite.io) to explore the latest releases, or dive into our [documentation](https://appwrite.io/docs) to get started.
+Head over to [Appwrite Cloud](https://cloud.appwrite.io) to explore the latest releases, or dive into our [documentation](/docs) to get started.
 
 We can't wait to see what you build next!
