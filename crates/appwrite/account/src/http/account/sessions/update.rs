@@ -126,10 +126,7 @@ async fn refresh(
         let identity = db
             .find_one(
                 "identities",
-                vec![
-                    Query::equal("provider", [provider]),
-                    Query::equal("providerUid", [provider_uid]),
-                ],
+                vec![Query::equal("provider", [provider]), Query::equal("providerUid", [provider_uid])],
             )
             .await?;
         if !identity.is_empty() {
