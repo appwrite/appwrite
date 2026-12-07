@@ -16,6 +16,7 @@ base64.workspace = true
 bytes.workspace = true
 flate2.workspace = true
 futures-util.workspace = true
+getrandom.workspace = true
 hex.workspace = true
 hmac.workspace = true
 http.workspace = true

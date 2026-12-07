@@ -18,6 +18,7 @@
         emailCertificates: null,
         forceHttps: null,
         opensslKey: null,
+        clickhousePassword: null,
         topology: null,
         accountName: null,
         accountEmail: null,
@@ -86,6 +87,7 @@
         const sanitizedPayload = payload ? { ...payload } : null;
         if (sanitizedPayload) {
             delete sanitizedPayload.opensslKey;
+            delete sanitizedPayload.clickhousePassword;
             delete sanitizedPayload.accountPassword;
         }
         const lock = {

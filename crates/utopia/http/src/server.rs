@@ -147,6 +147,8 @@ where
 /// its end, as a Swoole worker finishes a request whose client left. The task holds the
 /// request's place in `in_flight`, so it still counts towards `max_concurrency` and the graceful
 /// shutdown still waits for it. A handler that panics is answered with a 500 ([`failed`]).
+///
+/// With [`ServerOptions::cancel_on_disconnect`], dropping the wait cancels the task too.
 async fn detached<A>(
     app: A,
     req: hyper::Request<Incoming>,
@@ -160,8 +162,10 @@ where
     A::Response: Into<http::Response<Body>>,
     A::Future: Send + 'static,
 {
+    let cancel = options.cancel_on_disconnect;
     let task = utopia_async::spawn(async move { dispatch(app, req, remote, &options, &in_flight, &buffered).await });
-    match task.await {
+    let mut waited = Waited { task, cancel };
+    match (&mut waited.task).await {
         Ok(response) => response,
         Err(e) if e.is_panic() => {
             let panic = e.into_panic();
@@ -171,6 +175,21 @@ where
             failed()
         }
         Err(_) => closed(),
+    }
+}
+
+/// The task of a request [`detached`] waits for: aborted if the wait is dropped (its client
+/// left) and `cancel` is set, detached otherwise.
+struct Waited<T> {
+    task: utopia_async::task::JoinHandle<T>,
+    cancel: bool,
+}
+
+impl<T> Drop for Waited<T> {
+    fn drop(&mut self) {
+        if self.cancel && !self.task.is_finished() {
+            self.task.abort();
+        }
     }
 }
 

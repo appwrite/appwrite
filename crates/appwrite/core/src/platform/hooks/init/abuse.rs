@@ -107,6 +107,19 @@ pub(in crate::platform) async fn release_limit(
     }
 }
 
+/// Gives back every hit [`abuse`] counted for a request this process declined, which PHP then
+/// serves and counts against the same limits ([`crate::fallback`]).
+pub(in crate::platform) async fn give_back(context: &Context) {
+    if !context.state.config.abuse || context.state.is_shadow() {
+        return;
+    }
+    let trusted = context.is_key() || context.is_privileged();
+    let now = Timestamp::now().unix();
+    for limit in context.route.labels.abuse.iter().filter(|limit| limit.counts(trusted)) {
+        release(context, limit, now).await;
+    }
+}
+
 async fn release(context: &Context, limit: &Limit, now: i64) {
     release_limit(context.state.abuse.as_ref(), limit, &context.abuse_params, now).await;
 }

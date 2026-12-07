@@ -196,10 +196,10 @@ impl Database {
         document_key: &str,
         field: &str,
         epoch: &str,
-        document: Array,
+        document: php_std::Array,
         version: &str,
     ) -> Result<()> {
-        let entry = assoc(vec![(EPOCH, text(epoch)), (FIELD, text(field)), (VALUE, to_plain(&Value::Array(document)))]);
+        let entry = assoc(vec![(EPOCH, text(epoch)), (FIELD, text(field)), (VALUE, php_std::Value::Array(document))]);
         self.cache().save_with_lease(document_key, &entry, field, version).await?;
         Ok(())
     }

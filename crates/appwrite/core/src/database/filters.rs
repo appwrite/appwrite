@@ -872,6 +872,145 @@ pub(crate) mod tests {
         });
     }
 
+    /// Holds each sub-query find of a user until every one has been found, for at most a
+    /// few seconds: all of them are found only when they run at once.
+    struct AllAtOnce {
+        found: std::sync::atomic::AtomicUsize,
+        overlapped: std::sync::atomic::AtomicBool,
+    }
+
+    /// The collections a user's sub-queries read (`subQueryAccountKeys` reads `keys`).
+    const USER_SUB_COLLECTIONS: [&str; 7] =
+        ["authenticators", "sessions", "tokens", "challenges", "memberships", "targets", "keys"];
+
+    #[async_trait]
+    impl utopia_database::hook::Lifecycle for AllAtOnce {
+        async fn handle(&self, event: &utopia_database::event::Domain) -> Result<()> {
+            use std::sync::atomic::Ordering;
+            let utopia_database::event::Domain::DocumentFound { collection, .. } = event else { return Ok(()) };
+            if !USER_SUB_COLLECTIONS.contains(&collection.as_str()) {
+                return Ok(());
+            }
+            self.found.fetch_add(1, Ordering::SeqCst);
+            let all = utopia_async::timeout(std::time::Duration::from_secs(5), async {
+                while self.found.load(Ordering::SeqCst) < USER_SUB_COLLECTIONS.len() {
+                    utopia_async::yield_now().await;
+                }
+            })
+            .await;
+            if all.is_err() {
+                self.overlapped.store(false, Ordering::SeqCst);
+            }
+            Ok(())
+        }
+    }
+
+    /// The attributes of `users` its sub-query filters fill, with those filters.
+    const USER_SUB_QUERIES: [(&str, &str); 7] = [
+        ("authenticators", "subQueryAuthenticators"),
+        ("sessions", "subQuerySessions"),
+        ("tokens", "subQueryTokens"),
+        ("challenges", "subQueryChallenges"),
+        ("memberships", "subQueryMemberships"),
+        ("targets", "subQueryTargets"),
+        ("accountKeys", "subQueryAccountKeys"),
+    ];
+
+    /// A database with Appwrite's filters, `users` with [`USER_SUB_QUERIES`], and user `u1`,
+    /// not cached, with two documents in each collection a sub-query reads (one key).
+    async fn user_with_sub_queries() -> Database {
+        register(FILTERS_PHP);
+        let db = test_database();
+        db.set_authorization(crate::database::Databases::unchecked());
+        db.set_database("appwrite").set_namespace("_1");
+        db.create(None).await.unwrap();
+        let collection = |id: &str, attributes| {
+            utopia_database::Collection::create(id, id, attributes, vec![], None, true, Default::default()).unwrap()
+        };
+        let filtered = |key: &str, filter: &str| {
+            let mut attribute = utopia_database::Attribute::string(key, 16384);
+            attribute.filters.push(filter.to_owned());
+            attribute
+        };
+        let mut attributes = vec![utopia_database::Attribute::string("name", 128)];
+        attributes.extend(USER_SUB_QUERIES.iter().map(|(key, filter)| filtered(key, filter)));
+        db.create_collection(collection("users", attributes)).await.unwrap();
+        for owned in &USER_SUB_COLLECTIONS[..6] {
+            let attributes = vec![
+                utopia_database::Attribute::string("userInternalId", 64),
+                utopia_database::Attribute::string("name", 64),
+            ];
+            db.create_collection(collection(owned, attributes)).await.unwrap();
+        }
+        let attributes = vec![
+            utopia_database::Attribute::string("resourceType", 64),
+            utopia_database::Attribute::string("resourceInternalId", 64),
+        ];
+        db.create_collection(collection("keys", attributes)).await.unwrap();
+
+        let mut user = Document::default();
+        user.put("$id", Value::from("u1"));
+        user.put("name", Value::from("Ada"));
+        let user = db.create_document("users", user).await.unwrap();
+        let sequence = user.sequence().map(to_text).unwrap_or_default();
+        for owned in &USER_SUB_COLLECTIONS[..6] {
+            for n in 0..2 {
+                let mut document = Document::default();
+                document.put("userInternalId", Value::from(sequence.as_str()));
+                document.put("name", Value::from(format!("{owned}{n}").as_str()));
+                db.create_document(owned, document).await.unwrap();
+            }
+        }
+        let mut key = Document::default();
+        key.put("resourceType", Value::from("users"));
+        key.put("resourceInternalId", Value::from(sequence.as_str()));
+        db.create_document("keys", key).await.unwrap();
+        db.purge_cached_document("users", "u1").await.unwrap();
+        db
+    }
+
+    /// A user read from the database finds all of its sub-queries at once, and reads (and is
+    /// cached) as when each sub-query runs in its turn: the document equals the one built by
+    /// running each filter one by one, the cache entry holds that document's array copy, and
+    /// the next read, from the cache, is the same document.
+    #[test]
+    fn a_users_sub_queries_are_found_at_once() {
+        use std::sync::atomic::Ordering;
+        serial(async {
+            let db = user_with_sub_queries().await;
+
+            let hook =
+                Arc::new(AllAtOnce { found: Default::default(), overlapped: std::sync::atomic::AtomicBool::new(true) });
+            db.add_hook(utopia_database::database::Hook::lifecycle(hook.clone())).unwrap();
+            let read = db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+            assert_eq!(hook.found.load(Ordering::SeqCst), USER_SUB_COLLECTIONS.len());
+            assert!(hook.overlapped.load(Ordering::SeqCst), "a sub-query was found only after another ended");
+
+            let skipped = names(USERS_SUBQUERIES);
+            let mut one_by_one = db
+                .skip_filters(Some(skipped.as_slice()), db.get_document("users", "u1", Vec::new(), false))
+                .await
+                .unwrap();
+            for (key, filter) in USER_SUB_QUERIES {
+                let value = sub_query(&db, filter, &one_by_one).await.unwrap();
+                one_by_one.put(key, value);
+            }
+            assert_eq!(format!("{read:?}"), format!("{one_by_one:?}"));
+            assert_eq!(read.documents("sessions").unwrap_or_default().len(), 2);
+            assert_eq!(read.documents("accountKeys").unwrap_or_default().len(), 1);
+
+            let (_, document_key, field) = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
+            let entry = db.cache().load(&document_key, 86400, &field).await.unwrap();
+            let Some(php_std::Value::Array(entry)) = entry else { panic!("the user was not cached: {entry:?}") };
+            let cached = entry.get_str("document").cloned().unwrap();
+            let expected = utopia_database::value::to_plain(&Value::Array(read.array_copy()));
+            assert_eq!(php_std::igbinary::serialize(&cached), php_std::igbinary::serialize(&expected));
+
+            let again = db.get_document("users", "u1", Vec::new(), false).await.unwrap();
+            assert_eq!(format!("{again:?}"), format!("{read:?}"));
+        });
+    }
+
     fn test_database() -> Database {
         let cache = Arc::new(utopia_cache::Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
         Database::new(Arc::new(utopia_database::adapter::memory::Memory::new()), cache)

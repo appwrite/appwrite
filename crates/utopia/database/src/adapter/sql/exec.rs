@@ -108,6 +108,10 @@ pub struct Prepared {
     pub bindings: Array,
     /// The collection it reads or writes, for the profiler.
     pub collection: String,
+    /// The statement the profiler records in place of this one's, as
+    /// built (before comments and transforms): the statement it replaces
+    /// and that statement's. See [`Sql::run_select_as`].
+    pub profiled_as: Option<(String, String)>,
 }
 
 impl Prepared {
@@ -120,6 +124,7 @@ impl Prepared {
             event: None,
             bindings: Array::new(),
             collection: String::new(),
+            profiled_as: None,
         }
     }
 
@@ -451,8 +456,12 @@ impl Sql {
         let result = self.run(prepared).await;
         if let Some(profiler) = profiler {
             let result = result?;
+            let sql = match &prepared.profiled_as {
+                Some((built, profiled)) => prepared.sql.replacen(built.as_str(), profiled, 1),
+                None => prepared.sql.clone(),
+            };
             profiler.log(
-                &prepared.sql,
+                &sql,
                 prepared.bindings.clone(),
                 start.elapsed().as_secs_f64() * 1000.0,
                 &prepared.collection,
@@ -574,6 +583,29 @@ impl Sql {
             Ok::<_, Error>(prepared.all())
         };
         run.await.map_err(|e| self.process_select_exception(e, &result.query))
+    }
+
+    /// [`Sql::run_select`] for `statement`, a statement Rust runs in place of
+    /// `profiled`, the one PHP runs for the same read (a plan hint, a
+    /// deferred page): the same rows, so the profiler records `profiled`
+    /// and its values, as PHP's would.
+    pub(crate) async fn run_select_as(
+        &self,
+        statement: &Statement,
+        profiled: &Statement,
+        event: Event,
+        collection: &str,
+    ) -> Result<Vec<Array>> {
+        let run = async {
+            let mut prepared = self.execute_result(statement, Some(event), collection).await?;
+            if self.profiling() {
+                prepared.profiled_as = Some((statement.query.clone(), profiled.query.clone()));
+                prepared.bindings = profiled.bindings.iter().map(crate::value::from_query).collect();
+            }
+            self.execute(&mut prepared).await?;
+            Ok::<_, Error>(prepared.all())
+        };
+        run.await.map_err(|e| self.process_select_exception(e, &statement.query))
     }
 
     /// `setTimeout()`: fails for a timeout that is not positive. MariaDB
