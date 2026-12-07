@@ -1176,7 +1176,18 @@ export function OAuth2ProvidersSection({
         continue
       }
       const raw = (formFields[p.$id] ?? '').trim()
-      const value = toOAuth2FieldValue(getOAuth2FieldType(p), raw)
+      const type = getOAuth2FieldType(p)
+      let value = toOAuth2FieldValue(type, raw)
+      // Clearing a stored list sends [] to restore the provider default.
+      // Google has no default to restore and rejects an empty list.
+      if (
+        value === undefined &&
+        type === 'array' &&
+        initialSnapshot?.fields[p.$id] &&
+        selectedProviderId !== 'google'
+      ) {
+        value = []
+      }
       if (value !== undefined) {
         values[p.$id] = value
       } else if (wasEnabled && isOAuth2SecretParameter(p.$id)) {
