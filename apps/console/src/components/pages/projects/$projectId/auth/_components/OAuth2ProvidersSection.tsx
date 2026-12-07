@@ -778,7 +778,21 @@ function readStringField(
 ): string {
   if (!model) return ''
   const v = model[key]
+  if (Array.isArray(v)) return v.join(', ')
   return typeof v === 'string' ? v : ''
+}
+
+/**
+ * Prompt is a list on the server. Accept the catalog's JSON example as well as
+ * plain comma- or space-separated values.
+ */
+function parsePromptField(raw: string): string[] {
+  return [...raw]
+    .filter((char) => !'[]"\''.includes(char))
+    .join('')
+    .replaceAll(',', ' ')
+    .split(' ')
+    .filter((value) => value !== '')
 }
 
 function readBooleanField(
@@ -1106,7 +1120,9 @@ export function OAuth2ProvidersSection({
         continue
       }
       const raw = (formFields[p.$id] ?? '').trim()
-      if (raw) {
+      if (p.$id === 'prompt') {
+        values[p.$id] = parsePromptField(raw)
+      } else if (raw) {
         values[p.$id] = raw
       } else if (wasEnabled && isOAuth2SecretParameter(p.$id)) {
         // omit - server keeps existing secret
