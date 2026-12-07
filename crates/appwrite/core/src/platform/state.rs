@@ -111,7 +111,7 @@ impl State {
                 None => {
                     // The first database is the console's.
                     let name = if console.is_none() { "console".to_owned() } else { format!("database_{}", dsn.name) };
-                    let c = connect(dsn, &name, engine, config.db_pool_size, shadow.is_some(), &*telemetry).await?;
+                    let c = connect(dsn, &name, engine, config.db_pool_size, &*telemetry).await?;
                     by_server.insert(server, c.clone());
                     c
                 }
@@ -414,8 +414,7 @@ fn driver_config(dsn: &DatabaseDsn, engine: Engine) -> DriverConfig {
 
 /// A pool named `name` of `size` connections to `dsn`, as `app/init/registers.php` builds a
 /// `database` pool: the engine's adapter over [`driver_config`], on the DSN's
-/// database. A shadow process's connections kill a statement its cancelled request dropped
-/// ([`DriverConfig::kill_on_cancel`]). Waits up to 30 seconds for the server, answers ahead what every
+/// database. Waits up to 30 seconds for the server, answers ahead what every
 /// connection answers alike ([`Pool::warm`]), then opens the rest of the pool
 /// ([`fill`]) before the server listens.
 async fn connect(
@@ -423,10 +422,9 @@ async fn connect(
     name: &str,
     engine: Engine,
     size: usize,
-    shadow: bool,
     telemetry: &dyn Telemetry,
 ) -> Result<Connections, BootError> {
-    let config = driver_config(dsn, engine).kill_on_cancel(shadow);
+    let config = driver_config(dsn, engine);
     let database = dsn.database.clone();
     let pool = utopia_pools::Pool::with_telemetry(
         utopia_pools::Channel::new(),
