@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type UserConfig } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import viteTsConfigPaths from 'vite-tsconfig-paths'
@@ -133,7 +133,7 @@ function getTanstackStartCloudOptions() {
   }
 }
 
-export default defineConfig(async () => {
+export default defineConfig(async (): Promise<UserConfig> => {
   const isSitesBuild = process.env.FOR_SITES === 'true'
   // Source-map upload is a build-time concern, gated only on the auth token.
   // The runtime Sentry DSN is injected via runtime config (see runtime-config.ts).

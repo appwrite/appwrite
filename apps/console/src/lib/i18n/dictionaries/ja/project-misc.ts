@@ -61,7 +61,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Add your first user': '最初のユーザーを追加',
   'Add user': 'ユーザーの追加',
   'Manage users': 'ユーザーの管理',
-  'Create a team': 'チームを作成',
   'Create team': 'チームの作成',
   'Manage teams': 'チームの管理',
   'Create a database': 'データベースを作成',
@@ -225,11 +224,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Applies to': '適用先',
   'Project-wide': 'プロジェクト全体',
   'All requests': 'すべてのリクエスト',
-  more: '件',
   Deny: '拒否',
   Bypass: 'バイパス',
   'Rate limit': 'レート制限',
-  Redirect: 'リダイレクト',
   Denied: '拒否済み',
   Bypassed: 'バイパス済み',
   Passed: '通過',
@@ -251,7 +248,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Lower numbers are evaluated first.': '数値が小さいほど先に評価されます。',
   'A rule with priority 10 is stronger than one with priority 100.':
     '優先度 10 のルールは、優先度 100 のルールより先に適用されます。',
-  'Resource ID': 'リソース ID',
   'Function ID': 'Function ID',
   'Site ID': 'サイト ID',
   'Request limit': 'リクエスト上限',
@@ -273,7 +269,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Windows align to human behaviour. Allows accumulated short bursts, and refills for sustained pace.':
     'ウィンドウは人間の行動に揃えられます。蓄積された短いバーストを許可し、持続的なペースに向けて補充されます。',
   'Redirect location': 'リダイレクト先',
-  'Status code': 'ステータスコード',
   'Wrong guesses allowed': '許可する誤入力回数',
   '1 to 100 per visitor network.': '訪問者のネットワークごとに 1〜100 回。',
   'Counted over (seconds)': '集計期間 (秒)',
@@ -293,11 +288,7 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Match requests when all conditions are true.':
     'すべての条件が真のときにリクエストに一致します。',
   'Add condition': '条件を追加',
-  Attribute: '属性',
-  Operator: '演算子',
-  Value: '値',
   'Remove condition': '条件を削除',
-  'IP address': 'IP アドレス',
   'Select method': 'メソッドを選択',
   'e.g. curl/8.0': '例: curl/8.0',
   'Key, e.g. token': 'キー (例: token)',
@@ -305,7 +296,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'e.g. 203.0.113.10': '例: 203.0.113.10',
   'e.g. 203.0.113.10 or CIDR range 203.0.113.0/24':
     '例: 203.0.113.10 または CIDR 範囲 203.0.113.0/24',
-  'User agent': 'User agent',
   If: 'If',
   Then: 'Then',
   And: 'And',
@@ -387,7 +377,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Path:': 'パス:',
   'Country:': '国:',
   'Rate limit:': 'レート制限:',
-  'Rate limiting': 'レート制限',
   'OTP abuse protection': 'OTP の不正利用対策',
   'Regional compliance': '地域コンプライアンス',
   'Scraping prevention': 'スクレイピング対策',
@@ -407,7 +396,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Deny API requests from hosting provider networks.':
     'ホスティング事業者ネットワークからの API リクエストを拒否します。',
   'Add-on required': 'アドオンが必要',
-  'Premium Geo DB': 'Premium Geo DB',
   'Set a per-IP request quota for matching API traffic. Review the impact preview before tightening limits.':
     '一致する API トラフィックに IP ごとのリクエスト上限を設定します。制限を厳しくする前に影響プレビューを確認してください。',
   'Created from a scraping prevention preset. Review traffic in the impact preview before tightening limits.':
@@ -489,7 +477,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Email OTP send': 'Email OTP 送信',
   'Phone OTP verification': 'Phone OTP 検証',
   'Email OTP verification': 'Email OTP 検証',
-  Countries: '国',
   'Add a country': '国を追加',
   'Country OTP restriction': 'OTP の国別制限',
   'Creates one deny rule per selected flow. Denies traffic when the country is not in your allow list. Unresolved geo is allowed.':
@@ -945,7 +932,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'ダッシュボードに表示するパネルが決まります。後から設定で変更できます。',
   'The site you are tracking. Page paths in reports link to it.':
     '計測するサイトです。レポートのページパスはこのサイトにリンクします。',
-  'Install the SDK': 'SDK をインストール',
   'Initialize tracking': '計測を初期化',
   'Turn on automatic tracking': '自動計測を有効化',
   'Send your own events': '独自のイベントを送信',
@@ -987,7 +973,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Remove subscription': 'サブスクリプションを削除',
   'Remove query': 'クエリを削除',
   'Remove filter': 'フィルターを削除',
-  'Search messages...': 'メッセージを検索…',
   'Clear search': '検索をクリア',
   'Message direction': 'メッセージ方向',
   'Message filters': 'メッセージフィルター',
@@ -1328,7 +1313,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Appwrite MCP を uvx とプロジェクト API キーでローカル実行します。YOUR_API_KEY を置き換えてから、次をご覧ください',
   'for instructions.': '手順について。',
   'MCP server': 'MCP サーバー',
-  Install: 'インストール',
   'MCP servers': 'MCP サーバー',
   '1. Install': '1. インストール',
   'More tools in the docs': 'その他のツールはドキュメントで',
@@ -1567,8 +1551,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Functions の例: 基本的な関数、イベント駆動関数、環境変数。',
   'Auth example: a team and a user. Pass passwords through variables (see terraform.tfvars), not hard-coded strings.':
     'Auth の例: チームとユーザー。パスワードはハードコードせず、変数 (terraform.tfvars を参照) で渡してください。',
-  'Example database, table, columns, and index. Add alongside your provider configuration.':
-    'データベース、テーブル、列、インデックスの例。プロバイダー設定と一緒に追加してください。',
   'Provider docs on Terraform Registry':
     'Terraform Registry のプロバイダードキュメント',
   "Provider uses this project's endpoint and project ID. Run":
@@ -1809,6 +1791,9 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     '経時的な月間アクティブユーザー数。各ポイントはその時点の MAU スナップショットであり、その間隔の新規ユーザーではありません。プラン上限を超える MAU には追加料金が発生する場合があります。',
   'Active users period': 'アクティブユーザーの期間',
+  'Daily active': '日間',
+  'Weekly active': '週間',
+  'Monthly active': '月間',
   'Daily active users': '日間アクティブユーザー',
   'Weekly active users': '週間アクティブユーザー',
   'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
@@ -2867,7 +2852,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     'Bird の API キーは bk_ とリージョンで始まります（例: bk_eu1_）。',
   'Send transactional email through SendGrid.':
     'SendGrid 経由でトランザクションメールを送信します。',
-  Sender: '送信元',
   'Sender ID': 'Sender ID',
   'Sender Name': '送信者名',
   'Sender phone': '送信元電話番号',
@@ -3330,7 +3314,6 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   Canceled: 'キャンセル済み',
   Queued: 'キュー済み',
   Processing: '処理中',
-  Approved: '承認済み',
   Published: '公開済み',
   Rejected: '拒否済み',
   Framework: 'Framework',

@@ -19,7 +19,7 @@ export const Route = createFileRoute('/_marketing/company')({
     });
     return seo;
   },
-  loader: async ({ context }) => {
+  loader: async () => {
   },
   component: CompanyPage,
 })
