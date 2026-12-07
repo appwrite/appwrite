@@ -184,11 +184,29 @@ final class GeneratorTest extends TestCase
         ], $postgresql['services']['redis']['command']);
     }
 
+    public function testOrchestratorRequiresTheJobsSecret(): void
+    {
+        $orchestrator = $this->render()['services']['orchestrator'];
+
+        $this->assertContains('API_KEY=${_APP_JOBS_SECRET}', $orchestrator['environment'], 'The orchestrator must authenticate callers with the jobs secret');
+
+        $image = \explode('@', $orchestrator['image'])[0];
+        $separator = \strrpos($image, ':');
+
+        $this->assertNotFalse($separator, 'The orchestrator image has no tag');
+
+        $tag = \substr($image, $separator + 1);
+
+        $this->assertSame(2, \substr_count($tag, '.'), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\ctype_digit(\str_replace('.', '', $tag)), "Orchestrator tag {$tag} is not a release version");
+        $this->assertTrue(\version_compare($tag, '5.0.0', '>='), "Orchestrator {$tag} is older than 5.0.0");
+    }
+
     public function testOrchestratorAttachesOnlyTheBuildsVolume(): void
     {
-        $compose = $this->render();
+        $orchestrator = $this->render()['services']['orchestrator'];
 
-        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $compose['services']['orchestrator']['environment']);
+        $this->assertContains('ALLOWED_VOLUMES=${_APP_BUILDS_VOLUME:-appwrite-builds}', $orchestrator['environment'], 'The orchestrator must allow only the builds volume');
     }
 
     public function testPinsAnExecutorThatDeletesTempDirectoriesSafely(): void

@@ -1,14 +1,20 @@
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import {
+  AUTH_DAU_DESCRIPTION,
+  AUTH_DAU_GAUGE_METRIC,
   AUTH_DOCS_HREF,
   AUTH_MAU_DESCRIPTION,
+  AUTH_MAU_GAUGE_METRIC,
   AUTH_OTP_DESCRIPTION,
   AUTH_SIGNUPS_DESCRIPTION,
+  AUTH_WAU_DESCRIPTION,
+  AUTH_WAU_GAUGE_METRIC,
+  type AuthActiveUsersGaugeMetric,
   formatAuthMauTotal,
   formatAuthMauValue,
   formatAuthOtpTotal,
@@ -28,12 +34,44 @@ import {
 import { useRefresh } from '@/components/global/shared/RefreshContext'
 import { UsageTimeSeriesChartCard } from './_components/UsageTimeSeriesChartCard'
 import { getUsageChartLoadingProps } from '@/lib/usage/usage-chart-loading'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { useT } from '@/lib/i18n/translate'
+import { cn } from '@/lib/utils'
 
 const AUTH_USAGE_ERROR = {
   title: "Couldn't load auth usage",
   message:
     "We couldn't fetch usage data from the server. Check your connection and try again.",
 } as const
+
+const TOGGLE_ITEM_CLASS =
+  'h-full min-w-[3rem] px-3 text-[12px] font-medium text-muted-foreground hover:text-foreground data-[state=on]:bg-secondary data-[state=on]:text-secondary-foreground'
+
+const ACTIVE_USERS_PERIODS: {
+  metric: AuthActiveUsersGaugeMetric
+  label: string
+  title: string
+  description: string
+}[] = [
+  {
+    metric: AUTH_DAU_GAUGE_METRIC,
+    label: 'Daily',
+    title: 'Daily active users',
+    description: AUTH_DAU_DESCRIPTION,
+  },
+  {
+    metric: AUTH_WAU_GAUGE_METRIC,
+    label: 'Weekly',
+    title: 'Weekly active users',
+    description: AUTH_WAU_DESCRIPTION,
+  },
+  {
+    metric: AUTH_MAU_GAUGE_METRIC,
+    label: 'Monthly',
+    title: 'Monthly active users',
+    description: AUTH_MAU_DESCRIPTION,
+  },
+]
 
 type AuthSectionProps = {
   projectId: string
@@ -49,11 +87,19 @@ export function AuthSection({
   const queryClient = useQueryClient()
   const { registerRefreshHandler, unregisterRefreshHandler } = useRefresh()
 
-  const mauQuery = useProjectAuthMauChart(
+  const t = useT()
+  const [activeMetric, setActiveMetric] =
+    useState<AuthActiveUsersGaugeMetric>(AUTH_MAU_GAUGE_METRIC)
+  const activePeriod =
+    ACTIVE_USERS_PERIODS.find((period) => period.metric === activeMetric) ??
+    ACTIVE_USERS_PERIODS[2]
+
+  const activeQuery = useProjectAuthMauChart(
     projectId,
     dateRange,
     true,
     chartInterval,
+    activeMetric,
   )
   const otpQuery = useProjectAuthOtpChart(
     projectId,
@@ -85,37 +131,69 @@ export function AuthSection({
     void refetchProjectAuthUsageQueries(queryClient, projectId)
   }
 
-  const mauPoints = mauQuery.isError ? [] : (mauQuery.data?.chartPoints ?? [])
+  const activePoints = activeQuery.isError
+    ? []
+    : (activeQuery.data?.chartPoints ?? [])
   const otpPoints = otpQuery.isError ? [] : (otpQuery.data?.chartPoints ?? [])
   const signupsPoints = signupsQuery.isError
     ? []
     : (signupsQuery.data?.chartPoints ?? [])
 
-  const mauLoading = getUsageChartLoadingProps(mauQuery, mauPoints)
+  const activeLoading = getUsageChartLoadingProps(activeQuery, activePoints)
   const otpLoading = getUsageChartLoadingProps(otpQuery, otpPoints)
   const signupsLoading = getUsageChartLoadingProps(signupsQuery, signupsPoints)
 
   return (
     <div className="space-y-6">
       <UsageTimeSeriesChartCard
-        title="Monthly active users"
-        description={AUTH_MAU_DESCRIPTION}
+        title={activePeriod.title}
+        description={activePeriod.description}
         unitLabel="users"
-        chartGradientId="usage-auth-mau-gradient"
-        monitorMetric="users.mau"
-        total={getAuthMauDisplayTotal(mauPoints)}
-        changePercent={mauQuery.data?.changePercent ?? 0}
-        chartPoints={mauPoints}
-        isLoading={mauLoading.isLoading}
-        isRefreshing={mauLoading.isRefreshing}
-        isError={mauQuery.isError}
-        queryError={mauQuery.error}
+        chartGradientId="usage-auth-active-users-gradient"
+        monitorMetric={
+          activeMetric === AUTH_MAU_GAUGE_METRIC ? 'users.mau' : undefined
+        }
+        total={getAuthMauDisplayTotal(activePoints)}
+        changePercent={activeQuery.data?.changePercent ?? 0}
+        chartPoints={activePoints}
+        isLoading={activeLoading.isLoading}
+        isRefreshing={activeLoading.isRefreshing}
+        isError={activeQuery.isError}
+        queryError={activeQuery.error}
         errorTitle={AUTH_USAGE_ERROR.title}
         errorMessage={AUTH_USAGE_ERROR.message}
         formatTotal={formatAuthMauTotal}
         formatValue={formatAuthMauValue}
         onRetry={handleRetryAll}
         docsHref={AUTH_DOCS_HREF}
+        headerAction={
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={activeMetric}
+            onValueChange={(next) => {
+              if (next) setActiveMetric(next as AuthActiveUsersGaugeMetric)
+            }}
+            className="h-8 shrink-0 gap-0"
+            aria-label={t('Active users period')}
+          >
+            {ACTIVE_USERS_PERIODS.map((period, index) => (
+              <ToggleGroupItem
+                key={period.metric}
+                value={period.metric}
+                className={cn(
+                  TOGGLE_ITEM_CLASS,
+                  '!rounded-none shadow-none',
+                  index === 0 && '!rounded-s-md',
+                  index === ACTIVE_USERS_PERIODS.length - 1 && '!rounded-e-md',
+                  index !== 0 && '!border-s-0',
+                )}
+              >
+                {t(period.label)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        }
       />
 
       <UsageTimeSeriesChartCard
