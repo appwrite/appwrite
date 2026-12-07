@@ -98,6 +98,8 @@ final class GeneratorTest extends TestCase
         $this->assertArrayHasKey('appwrite-reviews', $compose['services']);
         $this->assertArrayNotHasKey('profiles', $compose['services']['appwrite-reviews']);
         $this->assertContains('HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}', $compose['services']['appwrite-reviews']['environment']);
+        $this->assertContains('host.docker.internal:host-gateway', $compose['services']['appwrite-reviews']['extra_hosts']);
     }
 
     public function testKeepsMongoInitFiles(): void

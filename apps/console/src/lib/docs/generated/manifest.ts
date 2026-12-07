@@ -371,14 +371,14 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Email delivery",
     "description": "Configure email services for your self-hosted Appwrite instance. Learn how to set up email notifications, templates, and delivery for your applications.",
     "layout": "article",
-    "readingTimeMinutes": 3
+    "readingTimeMinutes": 4
   },
   {
     "slug": "advanced/self-hosting/configuration/environment-variables",
     "title": "Environment variables",
     "description": "Customize the behavior of your self-hosted Appwrite instance to your unique needs. Customize SMTP, SMS, functions, S3 adaptor, database, and other behaiors.",
     "layout": "article",
-    "readingTimeMinutes": 30
+    "readingTimeMinutes": 31
   },
   {
     "slug": "advanced/self-hosting/configuration/functions",
@@ -392,7 +392,7 @@ export const DOCS_PAGES: DocsPageMeta[] = [
     "title": "Code reviews",
     "description": "Turn on AI code review for pull requests in your self-hosted Appwrite instance.",
     "layout": "article",
-    "readingTimeMinutes": 2
+    "readingTimeMinutes": 3
   },
   {
     "slug": "advanced/self-hosting/configuration/sites",

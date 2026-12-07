@@ -9,7 +9,7 @@ description: Turn on AI code review for pull requests in your self-hosted Appwri
 # Requirements {% #requirements %}
 
 - A Git provider connected to Appwrite, as described in [Version control](/docs/advanced/self-hosting/configuration/version-control). For GitHub, the GitHub App also needs these repository permissions: Contents and Metadata (read), Pull requests, Issues and Checks (read and write). It must subscribe to the **Pull request**, **Issue comment** and **Pull request review comment** events.
-- An API key from a model provider: OpenAI, Anthropic, xAI, Google or OpenRouter.
+- An API key from a model provider: OpenAI, Anthropic, xAI, Google or OpenRouter. Or a model you host behind an OpenAI-compatible API, such as Ollama.
 
 # Configure {% #configure %}
 
@@ -22,8 +22,17 @@ _APP_REVIEWS_AI_KEY=<your provider's API key>
 ```
 
 - `_APP_REVIEWS_SECRET` turns reviews on. The review service uses it to call Appwrite. Generate one with `openssl rand -hex 32`.
-- `_APP_REVIEWS_MODEL` is the model, as `provider:model`. The provider is one of `openai`, `anthropic`, `xai`, `google` or `openrouter`.
+- `_APP_REVIEWS_MODEL` is the model, as `provider:model`. The provider is one of `openai`, `anthropic`, `xai`, `google`, `openrouter` or `openai-compatible`.
 - `_APP_REVIEWS_AI_KEY` is that provider's API key.
+
+To use a model you host, set the provider to `openai-compatible` and its API URL in `_APP_REVIEWS_AI_BASE_URL`. The key is optional there. The review service runs in Docker, so use an address it can reach, not `localhost`:
+
+```sh
+_APP_REVIEWS_MODEL=openai-compatible:qwen3-coder
+_APP_REVIEWS_AI_BASE_URL=http://host.docker.internal:11434/v1
+```
+
+The other providers also accept `_APP_REVIEWS_AI_BASE_URL`, to go through a proxy or gateway.
 
 To double-check findings with a different model of the same provider, also set `_APP_REVIEWS_VERIFY_MODEL`.
 
