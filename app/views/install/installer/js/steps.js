@@ -32,7 +32,7 @@
         isValidPublishedPort,
         isValidHostnameInput,
         isValidPassword,
-        isValidClickHousePassword
+        isValidServicePassword
     } = Validation;
 
     const {
@@ -264,7 +264,9 @@
 
     const hydrateStep2State = (root) => {
         State.setStateIfEmpty?.('opensslKey', root.querySelector('#secret-key')?.value);
-        State.setStateIfEmpty?.('clickhousePassword', root.querySelector('#clickhouse-password')?.value);
+        root.querySelectorAll('[data-service-password]').forEach((password) => {
+            State.setStateIfEmpty?.(password.dataset.servicePassword, password.value);
+        });
     };
 
     const applyStep2State = (root) => {
@@ -272,10 +274,12 @@
         if (input && formState.opensslKey) {
             input.value = formState.opensslKey;
         }
-        const password = root.querySelector('#clickhouse-password');
-        if (password && formState.clickhousePassword) {
-            password.value = formState.clickhousePassword;
-        }
+        root.querySelectorAll('[data-service-password]').forEach((password) => {
+            const key = password.dataset.servicePassword;
+            if (formState[key]) {
+                password.value = formState[key];
+            }
+        });
     };
 
     const initStep2 = (root) => {
@@ -288,11 +292,14 @@
             formState.opensslKey = generateSecretKey?.();
             dispatchStateChange?.('opensslKey');
         }
-        const clickhousePassword = root.querySelector('#clickhouse-password');
-        if (clickhousePassword && !formState.clickhousePassword) {
-            formState.clickhousePassword = generatePassword?.();
-            dispatchStateChange?.('clickhousePassword');
-        }
+        const servicePasswords = root.querySelectorAll('[data-service-password]');
+        servicePasswords.forEach((password) => {
+            const key = password.dataset.servicePassword;
+            if (!formState[key]) {
+                formState[key] = generatePassword?.();
+                dispatchStateChange?.(key);
+            }
+        });
         applyStep2State(root);
 
         const input = root.querySelector('#secret-key');
@@ -300,22 +307,22 @@
             bindInputToState(input, 'opensslKey');
             bindErrorClear?.(input);
         }
-        if (clickhousePassword) {
-            bindInputToState(clickhousePassword, 'clickhousePassword');
-            bindErrorClear?.(clickhousePassword);
-        }
+        servicePasswords.forEach((password) => {
+            bindInputToState(password, password.dataset.servicePassword);
+            bindErrorClear?.(password);
 
-        // Enter in the password field must not submit (and reload) the page.
-        root.querySelector('[data-credentials-form]')?.addEventListener('submit', (event) => event.preventDefault());
-
-        const passwordToggle = root.querySelector('[data-password-toggle="clickhouse-password"]');
-        if (clickhousePassword && passwordToggle) {
-            passwordToggle.addEventListener('click', () => {
+            const passwordToggle = root.querySelector(`[data-password-toggle="${password.id}"]`);
+            passwordToggle?.addEventListener('click', () => {
                 const isVisible = passwordToggle.classList.toggle('is-visible');
-                clickhousePassword.type = isVisible ? 'text' : 'password';
+                password.type = isVisible ? 'text' : 'password';
                 passwordToggle.setAttribute('aria-label', isVisible ? 'Hide password' : 'Show password');
             });
-        }
+        });
+
+        // Enter in a password field must not submit (and reload) the page.
+        root.querySelectorAll('[data-credentials-form]').forEach((form) => {
+            form.addEventListener('submit', (event) => event.preventDefault());
+        });
 
         root.querySelectorAll('[data-copy-target]').forEach((copyButton) => {
             const tooltipWrapper = copyButton.closest('.tooltip-wrapper');
@@ -540,9 +547,10 @@
                     setFieldError?.(secretKey, 'Secret key must be 1-64 characters');
                     return false;
                 }
-                const clickhousePassword = root?.querySelector('#clickhouse-password');
-                if (clickhousePassword && (!clickhousePassword.value || !isValidClickHousePassword?.(clickhousePassword.value))) {
-                    setFieldError?.(clickhousePassword, 'Use 16 to 128 letters, digits, "-", "_", "." or "~"');
+                const invalidPassword = [...(root?.querySelectorAll('[data-service-password]') ?? [])]
+                    .find((password) => !password.value || !isValidServicePassword?.(password.value));
+                if (invalidPassword) {
+                    setFieldError?.(invalidPassword, 'Use 16–128 letters, digits or - _ . ~, not starting with -');
                     return false;
                 }
             }

@@ -16,12 +16,12 @@
         return value.length >= 8 && /\S/.test(value);
     };
 
-    // Mirrors Appwrite\Platform\Installer\Validator\ClickHousePassword.
-    const CLICKHOUSE_PASSWORD_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~';
-    const isValidClickHousePassword = (value) => {
+    // Mirrors Appwrite\Platform\Installer\Validator\ServicePassword.
+    const SERVICE_PASSWORD_CHARACTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~';
+    const isValidServicePassword = (value) => {
         if (!value) return true;
-        if (value.length < 16 || value.length > 128) return false;
-        return [...value].every((character) => CLICKHOUSE_PASSWORD_CHARACTERS.includes(character));
+        if (value.length < 16 || value.length > 128 || value.startsWith('-')) return false;
+        return [...value].every((character) => SERVICE_PASSWORD_CHARACTERS.includes(character));
     };
 
     const isValidIPv4 = (host) => {
@@ -152,7 +152,7 @@
         isValidPublishedPort,
         extractPort,
         isValidPassword,
-        isValidClickHousePassword,
+        isValidServicePassword,
         isValidHostnameInput,
         extractHostname,
         isLocalHost,

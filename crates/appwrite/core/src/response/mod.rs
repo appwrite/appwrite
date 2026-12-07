@@ -68,8 +68,8 @@ impl Version {
 }
 
 /// PHP's `version_compare($a, $b)`: both canonicalized (`-`, `_`, `+` and
-/// other non-alphanumerics become `.`, and a `.` separates digits from
-/// letters), then compared part by part: numbers by value, words by their
+/// other non-alphanumerics become `.`, a `.` separates digits from letters,
+/// and a trailing `.` is dropped), unless one starts with `#`, then compared part by part: numbers by value, words by their
 /// special form (`dev` < `alpha`/`a` < `beta`/`b` < `RC`/`rc` < a number <
 /// `pl`/`p`, anything else first).
 pub fn version_compare(a: &str, b: &str) -> std::cmp::Ordering {
@@ -100,6 +100,10 @@ pub fn version_compare(a: &str, b: &str) -> std::cmp::Ordering {
                 out.push(c);
             }
             last = c;
+        }
+        // An empty last part (a trailing `.`) is dropped.
+        if out.last() == Some(&b'.') {
+            out.pop();
         }
         out
     }
@@ -137,8 +141,10 @@ pub fn version_compare(a: &str, b: &str) -> std::cmp::Ordering {
             (false, true) => return Ordering::Greater,
             _ => {}
         }
-        let a = canonicalize(&String::from_utf8_lossy(a));
-        let b = canonicalize(&String::from_utf8_lossy(b));
+        // A version that starts with `#` is compared as it is.
+        let canonical =
+            |v: &[u8]| if v.first() == Some(&b'#') { v.to_vec() } else { canonicalize(&String::from_utf8_lossy(v)) };
+        let (a, b) = (canonical(a), canonical(b));
         // Each part with where it starts.
         fn parts(v: &[u8]) -> Vec<(usize, &[u8])> {
             let mut start = 0;
@@ -255,7 +261,17 @@ mod tests {
             ("10.0.0", "9.9.9", Greater),
             ("", "1.0", Less),
             ("1.9.5", "2.0.0", Less),
-            ("1.4.0.", "1.4.0", Less),
+            ("1.4.0.", "1.4.0", Equal),
+            ("2.0.0-", "2.0.0", Equal),
+            ("2.0.0+", "2.0.0", Equal),
+            ("1.9.5. ", "1.9.5", Equal),
+            ("1.9.5-.", "1.9.5", Equal),
+            ("2.0.0.1", "2.0.0", Greater),
+            (".", "1.0", Less),
+            ("#", "1.0", Less),
+            ("##-31b", "2.0.0", Less),
+            ("##+4ad", "1.4.0", Less),
+            ("#1", "1", Equal),
         ];
         for (a, b, expected) in cases {
             assert_eq!(version_compare(a, b), expected, "version_compare({a:?}, {b:?})");
@@ -272,5 +288,8 @@ mod tests {
         assert_eq!(Version::from_format("abc"), Some(Version(0, 0, 0)));
         assert_eq!(Version::from_format("2.6.0"), Some(Version(2, 5, 0)));
         assert_eq!(Version::from_format("3.0.0"), Some(Version(3, 0, 0)));
+        // A trailing separator is dropped, as PHP 8.5 does: no `V27` for a `2.0.0-` client.
+        assert_eq!(Version::from_format("2.0.0-"), Some(Version(2, 0, 0)));
+        assert_eq!(Version::from_format("1.9.5."), Some(Version(1, 9, 5)));
     }
 }

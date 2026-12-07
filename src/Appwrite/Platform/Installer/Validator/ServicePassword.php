@@ -5,13 +5,13 @@ namespace Appwrite\Platform\Installer\Validator;
 use Utopia\Validator\Validator;
 
 /**
- * A password for the bundled ClickHouse user, or empty to have one generated.
+ * A password for a bundled service (the database, ClickHouse), or empty to have one generated.
  *
- * Only URL-unreserved characters are allowed: the password is written into .env
- * and the ClickHouse DSNs, where other characters need escaping that some readers
- * of those DSNs do not undo.
+ * Only URL-unreserved characters are allowed: the password is written into .env, DSNs
+ * and unquoted healthcheck commands, where other characters need escaping that some
+ * of their readers do not undo.
  */
-class ClickHousePassword extends Validator
+class ServicePassword extends Validator
 {
     public const int MIN_LENGTH = 16;
     public const int MAX_LENGTH = 128;
@@ -19,7 +19,7 @@ class ClickHousePassword extends Validator
 
     public function getDescription(): string
     {
-        return 'Value must be empty, or ' . self::MIN_LENGTH . ' to ' . self::MAX_LENGTH . ' characters of letters, digits, "-", "_", "." and "~"';
+        return 'Value must be empty, or ' . self::MIN_LENGTH . ' to ' . self::MAX_LENGTH . ' characters of letters, digits, "-", "_", "." and "~", not starting with "-"';
     }
 
     public function isArray(): bool
@@ -47,6 +47,7 @@ class ClickHousePassword extends Validator
             return false;
         }
 
-        return \strspn($value, self::CHARACTERS) === $length;
+        // A leading "-" reads as a flag where a healthcheck passes the password as its own argument.
+        return !\str_starts_with($value, '-') && \strspn($value, self::CHARACTERS) === $length;
     }
 }

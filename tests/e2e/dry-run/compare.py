@@ -42,94 +42,12 @@ import re
 import sys
 import xml.etree.ElementTree as ElementTree
 
-# The writes of the Users and Account modules (crates/appwrite/{users,account}/src/lib.rs).
-ROUTES = [
-    ('POST', '/v1/users'),
-    ('POST', '/v1/users/argon2'),
-    ('POST', '/v1/users/bcrypt'),
-    ('POST', '/v1/users/md5'),
-    ('POST', '/v1/users/sha'),
-    ('POST', '/v1/users/phpass'),
-    ('POST', '/v1/users/scrypt'),
-    ('POST', '/v1/users/scrypt-modified'),
-    ('DELETE', '/v1/users/:userId'),
-    ('PATCH', '/v1/users/:userId/status'),
-    ('PUT', '/v1/users/:userId/labels'),
-    ('PATCH', '/v1/users/:userId/impersonator'),
-    ('PATCH', '/v1/users/:userId/name'),
-    ('PATCH', '/v1/users/:userId/password'),
-    ('PATCH', '/v1/users/:userId/email'),
-    ('PATCH', '/v1/users/:userId/phone'),
-    ('PATCH', '/v1/users/:userId/verification'),
-    ('PATCH', '/v1/users/:userId/verification/phone'),
-    ('PATCH', '/v1/users/:userId/mfa'),
-    ('PATCH', '/v1/users/:userId/prefs'),
-    ('POST', '/v1/users/:userId/targets'),
-    ('PATCH', '/v1/users/:userId/targets/:targetId'),
-    ('DELETE', '/v1/users/:userId/targets/:targetId'),
-    ('POST', '/v1/users/:userId/sessions'),
-    ('DELETE', '/v1/users/:userId/sessions/:sessionId'),
-    ('DELETE', '/v1/users/:userId/sessions'),
-    ('POST', '/v1/users/:userId/tokens'),
-    ('POST', '/v1/users/:userId/jwts'),
-    ('DELETE', '/v1/users/identities/:identityId'),
-    ('PATCH', '/v1/users/:userId/mfa/recovery-codes'),
-    ('PUT', '/v1/users/:userId/mfa/recovery-codes'),
-    ('DELETE', '/v1/users/:userId/mfa/authenticators/:type'),
-    ('PATCH', '/v1/users/:userId/passkeys/:passkeyId'),
-    ('DELETE', '/v1/users/:userId/passkeys/:passkeyId'),
-    ('DELETE', '/v1/account'),
-    ('PATCH', '/v1/account/name'),
-    ('PATCH', '/v1/account/prefs'),
-    ('PATCH', '/v1/account/status'),
-    ('DELETE', '/v1/account/sessions'),
-    ('DELETE', '/v1/account/sessions/:sessionId'),
-    ('POST', '/v1/account/jwts'),
-    ('DELETE', '/v1/account/identities/:identityId'),
-    ('PATCH', '/v1/account/mfa'),
-    ('POST', '/v1/account/mfa/recovery-codes'),
-    ('PATCH', '/v1/account/mfa/recovery-codes'),
-    ('DELETE', '/v1/account/mfa/authenticators/:type'),
-    ('PATCH', '/v1/account/passkeys/:passkeyId'),
-    ('DELETE', '/v1/account/passkeys/:passkeyId'),
-    ('POST', '/v1/account/targets/push'),
-    ('PUT', '/v1/account/targets/:targetId/push'),
-    ('DELETE', '/v1/account/targets/:targetId/push'),
-    ('POST', '/v1/account'),
-    ('POST', '/v1/account/sessions/anonymous'),
-    ('POST', '/v1/account/sessions/email'),
-    ('POST', '/v1/account/sessions/token'),
-    ('PUT', '/v1/account/sessions/magic-url'),
-    ('PUT', '/v1/account/sessions/phone'),
-    ('POST', '/v1/account/tokens/email'),
-    ('POST', '/v1/account/tokens/magic-url'),
-    ('POST', '/v1/account/tokens/phone'),
-    ('PATCH', '/v1/account/email'),
-    ('PATCH', '/v1/account/password'),
-    ('PATCH', '/v1/account/phone'),
-    ('POST', '/v1/account/verifications/email'),
-    ('PUT', '/v1/account/verifications/email'),
-    ('POST', '/v1/account/verifications/email/otp'),
-    ('PUT', '/v1/account/verifications/email/otp'),
-    ('POST', '/v1/account/verifications/phone'),
-    ('PUT', '/v1/account/verifications/phone'),
-    ('POST', '/v1/account/recovery'),
-    ('PUT', '/v1/account/recovery'),
-    ('POST', '/v1/account/recovery/otp'),
-    ('PUT', '/v1/account/recovery/otp'),
-]
-
-# Legacy paths that reach a route of ROUTES, as the route's `aliases` list them.
-ALIASES = {
-    ('POST', '/v1/account/sessions'): '/v1/account/sessions/email',
-    ('POST', '/v1/account/jwt'): '/v1/account/jwts',
-    ('POST', '/v1/account/sessions/magic-url'): '/v1/account/tokens/magic-url',
-    ('POST', '/v1/account/sessions/phone'): '/v1/account/tokens/phone',
-    ('POST', '/v1/account/verification'): '/v1/account/verifications/email',
-    ('PUT', '/v1/account/verification'): '/v1/account/verifications/email',
-    ('POST', '/v1/account/verification/phone'): '/v1/account/verifications/phone',
-    ('PUT', '/v1/account/verification/phone'): '/v1/account/verifications/phone',
-}
+# The writes of the Users and Account modules that a shadow process dry-runs, and the legacy paths
+# (`aliases`) that reach them: crates/appwrite/server/tests/dry_runs.rs fails when they differ.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'routes.json'), encoding='utf-8') as file:
+    _routes = json.load(file)
+ROUTES = [(route['method'], route['path']) for route in _routes]
+ALIASES = {(route['method'], alias): route['path'] for route in _routes for alias in route['aliases']}
 
 ID = re.compile(r'^[a-f0-9]{20}$')
 EMBEDDED_ID = re.compile(r'(?<![a-f0-9])[a-f0-9]{20}(?![a-f0-9])')

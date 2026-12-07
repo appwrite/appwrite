@@ -30,7 +30,10 @@
 //! thread of the runtime, so letting every call wait lets a burst that has
 //! every connection out take every thread, and the tasks holding the
 //! connections never run again to hand them back. [`Pool::warm`] answers the
-//! questions kept per pool ahead of the first synchronous call.
+//! questions kept per pool ahead of the first synchronous call. The answers
+//! that hang on the engine alone (whether a failure is retryable, column and
+//! index types, attribute widths and counts) come from the pinned connection
+//! or the last one checked out, without a checkout.
 //!
 //! A [`ReadWritePool`] (`Pool::read_write`) sends reads to its read pool
 //! and every other call to its write pool, and keeps reads on the write
@@ -702,6 +705,22 @@ impl<S: utopia_pools::Adapter<Pooled>> Pool<S> {
         }
     }
 
+    /// Runs a call whose answer hangs on the engine alone, not on a connection or this
+    /// handle's settings, on the pinned connection or the last one checked out, so a burst
+    /// that has every connection out does not fail it; the first call of a handle checks one
+    /// out. A [`ReadWritePool`] opens its sticky window for it as for the write it stands for.
+    fn answer<R>(&self, method: &'static str, f: impl FnOnce(&dyn Adapter) -> Result<R>) -> Result<R> {
+        let Some(adapter) = self.pin().or_else(|| lock(&self.last).clone()) else {
+            return self.delegate_sync(method, f);
+        };
+        if let Some(replica) = &self.replica
+            && Self::is_write(method, false)
+        {
+            replica.stick();
+        }
+        f(&*adapter)
+    }
+
     fn borrow_sync<R>(
         &self,
         pinned: Option<Arc<dyn Adapter>>,
@@ -944,7 +963,7 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn is_retryable(&self, failure: &Error) -> bool {
-        self.delegate_sync("isRetryable", |a| Ok(a.is_retryable(failure))).unwrap_or(false)
+        self.answer("isRetryable", |a| Ok(a.is_retryable(failure))).unwrap_or(false)
     }
 
     async fn create(&self, name: &str) -> Result<bool> {
@@ -996,15 +1015,15 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn attribute_width(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getAttributeWidth", |a| a.attribute_width(collection))
+        self.answer("getAttributeWidth", |a| a.attribute_width(collection))
     }
 
     fn count_of_attributes(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getCountOfAttributes", |a| a.count_of_attributes(collection))
+        self.answer("getCountOfAttributes", |a| a.count_of_attributes(collection))
     }
 
     fn count_of_indexes(&self, collection: &Collection) -> Result<i64> {
-        self.delegate_sync("getCountOfIndexes", |a| a.count_of_indexes(collection))
+        self.answer("getCountOfIndexes", |a| a.count_of_indexes(collection))
     }
 
     async fn create_attribute(&self, collection: &str, attribute: &Attribute) -> Result<bool> {
@@ -1040,11 +1059,11 @@ impl<S: utopia_pools::Adapter<Pooled>> Adapter for Pool<S> {
     }
 
     fn schema_index_type(&self, kind: IndexType) -> IndexType {
-        self.delegate_sync("getSchemaIndexType", |a| Ok(a.schema_index_type(kind))).unwrap_or(kind)
+        self.answer("getSchemaIndexType", |a| Ok(a.schema_index_type(kind))).unwrap_or(kind)
     }
 
     fn column_type(&self, attribute: &Attribute) -> Result<Option<String>> {
-        self.delegate_sync("getColumnType", |a| a.column_type(attribute))
+        self.answer("getColumnType", |a| a.column_type(attribute))
     }
 
     async fn create_index(

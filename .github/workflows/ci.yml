@@ -829,56 +829,59 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@4d04d5d9486b7bd6fa91e7baf45bbb4f8b9deedd # v4.0.0
 
-      - name: Build and push Appwrite
-        if: runner.environment == 'self-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          push: true
-          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.IMAGE }}-${{ github.sha }}
-          cache-from: |
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
-          # Release branches read main's cache but leave it alone.
-          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
-          target: development
-          build-args: |
-            DEBUG=false
-            TESTING=true
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
+      # The three images build at once on the one builder: each waits on its own cache import and
+      # export, and the workers' Rust compiles beside Appwrite's.
+      - parallel:
+          - name: Build and push Appwrite
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.IMAGE }}-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}
+              # Release branches read main's cache but leave it alone.
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1},mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              target: development
+              build-args: |
+                DEBUG=false
+                TESTING=true
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
 
-      - name: Build and push worker-executions
-        if: runner.environment == 'self-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-executions/Dockerfile
-          push: true
-          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-executions-${{ github.sha }}
-          cache-from: |
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-executions
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-executions
-          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
+          - name: Build and push worker-executions
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-executions/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-executions-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-executions
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-executions
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-executions,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
 
-      - name: Build and push worker-mails
-        if: runner.environment == 'self-hosted'
-        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
-        with:
-          context: .
-          file: apps/worker-mails/Dockerfile
-          push: true
-          tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-mails-${{ github.sha }}
-          cache-from: |
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-mails
-            type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-mails
-          cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
-          build-args: |
-            VERSION=dev
-            ${{ steps.rust.outputs.arguments }}
+          - name: Build and push worker-mails
+            if: runner.environment == 'self-hosted'
+            uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f # v7.1.0
+            with:
+              context: .
+              file: apps/worker-mails/Dockerfile
+              push: true
+              tags: ${{ env.GCRUNNER_REGISTRY }}/appwrite:worker-mails-${{ github.sha }}
+              cache-from: |
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:buildcache-worker-mails
+                type=registry,ref=${{ env.GCRUNNER_REGISTRY }}/appwrite:${{ env.CACHE }}-worker-mails
+              cache-to: ${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && format('type=registry,ref={0}/appwrite:{1}-worker-mails,mode=max', env.GCRUNNER_REGISTRY, env.CACHE) || '' }}
+              build-args: |
+                VERSION=dev
+                ${{ steps.rust.outputs.arguments }}
 
       # No layer cache: a fork's GitHub Actions cache can only grow the shared
       # 10 GB quota and would evict the caches main relies on.
@@ -1243,7 +1246,11 @@ jobs:
 
       - name: Pull the Rust API image
         run: |
-          docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
       - name: Start Appwrite
@@ -1377,6 +1384,28 @@ jobs:
             exit 1
           fi
 
+      # A request Rust refuses as unported is served by PHP (the fallback) and the suites pass all
+      # the same, so every refusal the Rust API logged fails here unless it is expected below.
+      - name: Verify the Rust API refused nothing as unported
+        if: ${{ !cancelled() && steps.start.outcome == 'success' }}
+        env:
+          # `route reason` lines, each a refusal the suites are expected to reach: the Account
+          # suite's OAuth2 tokens for providers Rust has no port of (appwrite_account::unported).
+          EXPECTED: |-
+            /v1/account/tokens/oauth2/:provider oauth2Provider
+        run: |
+          docker compose logs --no-log-prefix appwrite-rust \
+            | grep 'refused as not implemented' \
+            | sed -n 's/.*reason="\([^"]*\)".*route="\([^"]*\)".*/\2 \1/p' \
+            | sort | uniq -c > refused.txt || true
+          echo "Requests the Rust API refused as unported (count, route, reason):"
+          cat refused.txt
+          unexpected=$(awk '{ print $2 " " $3 }' refused.txt | grep -vxF -e "${EXPECTED}" || true)
+          if [ -n "$unexpected" ]; then
+            echo "::error::the Rust API refused requests as unported, which PHP served instead: ${unexpected//$'\n'/, }"
+            exit 1
+          fi
+
       - name: Failure logs
         if: failure()
         run: |
@@ -1418,7 +1447,11 @@ jobs:
 
       - name: Pull the Rust API image
         run: |
-          docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}"
+          for attempt in 1 2 3; do
+            docker pull --quiet "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
           docker tag "${GCRUNNER_REGISTRY_PULL}/appwrite:rust-${GITHUB_SHA}" appwrite-rust-dev
 
       - name: Start Appwrite
@@ -2214,6 +2247,7 @@ jobs:
       - database-crate
       - build-rust
       - e2e-rust
+      - e2e-rust-dry-run
       - e2e_general
       - e2e_security
       - e2e_service

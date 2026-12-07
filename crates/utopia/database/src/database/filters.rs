@@ -879,14 +879,17 @@ fn to_associative(value: Value) -> Value {
 }
 
 /// `valuesEqual()`: arrays (and `stdClass`) equal key by key in the same
-/// order, other values by `===`.
+/// order, documents by their `getArrayCopy()`, other values by `===`.
 pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
     match (value, old) {
-        (Value::Object(a), Value::Object(b)) | (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
-        }
+        (Value::Object(a), Value::Object(b)) | (Value::Array(a), Value::Array(b)) => tables_equal(a, b),
+        (Value::Ext(Ext::Document(a)), Value::Ext(Ext::Document(b))) => tables_equal(&a.array_copy(), &b.array_copy()),
         (a, b) => a.strict_eq(b),
     }
+}
+
+fn tables_equal(a: &Array, b: &Array) -> bool {
+    a.len() == b.len() && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && values_equal(va, vb))
 }
 
 // ---- The default filters (the closures of `registerDefaultFilters()`) ----
@@ -897,7 +900,7 @@ pub(crate) fn values_equal(value: &Value, old: &Value) -> bool {
 const DATABASE_PHP: &str = "/usr/src/code/vendor/utopia-php/database/src/Database/Database.php";
 
 /// The signature of a default filter whose closures start on `encode` and
-/// `decode` of `Database.php` 10.4.0.
+/// `decode` of `Database.php` 10.4.1.
 fn default_signature(encode: u32, decode: u32) -> String {
     format!("{DATABASE_PHP}:{encode}:{DATABASE_PHP}:{decode}")
 }
@@ -1087,6 +1090,27 @@ impl Filter for ObjectFilter {
 mod tests {
     use super::*;
 
+    /// Separate documents with the same attributes are equal, as in
+    /// utopia-php/database 10.4.1, at any depth; a changed attribute is not.
+    #[test]
+    fn documents_equal_by_value() {
+        let document = |json: &str| {
+            let Value::Array(a) = json_decode_assoc(json.as_bytes()) else { panic!("an array") };
+            Value::from(Document::new(a).unwrap())
+        };
+        let a = document(r#"{"$id":"child1","identifier":"a@example.com"}"#);
+        let b = document(r#"{"$id":"child1","identifier":"a@example.com"}"#);
+        let c = document(r#"{"$id":"child1","identifier":"b@example.com"}"#);
+        assert!(values_equal(&a, &b));
+        assert!(!values_equal(&a, &c));
+
+        let list = |items: Vec<Value>| {
+            Value::Array(items.into_iter().enumerate().map(|(i, v)| (ArrayKey::from(i as i64), v)).collect())
+        };
+        assert!(values_equal(&list(vec![a.clone()]), &list(vec![b])));
+        assert!(!values_equal(&list(vec![a]), &list(vec![c])));
+    }
+
     /// A value casting leaves as it is is the value casting gives; every
     /// other value is cast.
     #[test]
@@ -1145,7 +1169,7 @@ mod tests {
     }
 
     /// The default filters' signatures against the PHP source they name:
-    /// `Database.php` of utopia-php/database 10.4.0 at the path
+    /// `Database.php` of utopia-php/database 10.4.1 at the path
     /// `UTOPIA_DATABASE_PHP` names, when set. Each `self::addFilter(` of
     /// `registerDefaultFilters()` gives the start lines of its two closures.
     #[test]
