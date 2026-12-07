@@ -441,13 +441,19 @@ fn event(class: &str, a: &Args) -> R<Option<Domain>> {
                 .collect::<R<_>>()?,
         },
         "Event\\Document\\Created" => Domain::DocumentCreated { collection: c()?, document: a.document("document")? },
-        "Event\\Document\\BatchCreated" => {
-            Domain::DocumentBatchCreated { collection: c()?, count: a.int("count")?, ids: Vec::new() }
-        }
+        "Event\\Document\\BatchCreated" => Domain::DocumentBatchCreated {
+            collection: c()?,
+            count: a.int("count")?,
+            ids: Vec::new(),
+            written: Vec::new(),
+        },
         "Event\\Document\\Updated" => Domain::DocumentUpdated { collection: c()?, document: a.document("document")? },
-        "Event\\Document\\BatchUpdated" => {
-            Domain::DocumentBatchUpdated { collection: c()?, count: a.int("count")?, ids: Vec::new() }
-        }
+        "Event\\Document\\BatchUpdated" => Domain::DocumentBatchUpdated {
+            collection: c()?,
+            count: a.int("count")?,
+            ids: Vec::new(),
+            written: Vec::new(),
+        },
         "Event\\Document\\Upserted" => Domain::DocumentUpserted {
             collection: c()?,
             document: a.document("document")?,

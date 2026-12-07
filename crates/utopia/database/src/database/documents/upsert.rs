@@ -14,7 +14,7 @@ use crate::cache::Target;
 use crate::change::Change;
 use crate::document::{self, Document};
 use crate::error::{Error, Result};
-use crate::event::{Domain, Event};
+use crate::event::{Domain, Event, Written};
 use crate::operator::Operator;
 use crate::permission::PermissionType;
 use crate::query::Query;
@@ -114,7 +114,7 @@ impl Database {
         tracked: Option<&mut Vec<Document>>,
     ) -> Result<i64> {
         let given = !documents.is_empty();
-        let (created, updated, created_ids, updated_ids) = self
+        let (created, updated, created_ids, updated_ids, written) = self
             .upsert(
                 collection,
                 documents,
@@ -128,7 +128,8 @@ impl Database {
 
         let listeners = if given { self.listens(Event::DocumentsUpsert) } else { Vec::new() };
         if !listeners.is_empty() {
-            let event = Domain::document_batch_upserted_ids(collection, created, updated, created_ids, updated_ids);
+            let event =
+                Domain::document_batch_upserted_ids(collection, created, updated, created_ids, updated_ids, written);
             self.dispatch(&event, &listeners).await?;
         }
 
@@ -147,7 +148,7 @@ impl Database {
         increase: Option<&str>,
         mut tracked: Option<&mut Vec<Document>>,
         kind: Event,
-    ) -> Result<(i64, i64, Vec<String>, Vec<String>)> {
+    ) -> Result<(i64, i64, Vec<String>, Vec<String>, Vec<Written>)> {
         let mut on_next = on_next;
         let adapter = self.inner.adapter.clone();
         if adapter.upserts().is_none() {
@@ -162,7 +163,7 @@ impl Database {
         }
 
         if documents.is_empty() {
-            return Ok((0, 0, Vec::new(), Vec::new()));
+            return Ok((0, 0, Vec::new(), Vec::new(), Vec::new()));
         }
 
         let collection = self.silent(self.get_collection(collection)).await?;
@@ -173,6 +174,7 @@ impl Database {
         let mut updated = 0;
         let mut created_ids: Vec<String> = Vec::new();
         let mut updated_ids: Vec<String> = Vec::new();
+        let mut written: Vec<Written> = Vec::new();
         let mut operator_ids: Vec<String> = Vec::new();
         let mut seen_ids: Vec<String> = Vec::new();
         let has_relationships = !Database::relationship_attributes(&collection)?.is_empty();
@@ -442,6 +444,7 @@ impl Database {
             track(&batch);
 
             for (document, change) in batch.iter().zip(chunk) {
+                written.push(Written::of(document, change.old.is_empty()));
                 if change.old.is_empty() {
                     created += 1;
                     created_ids.push(document.id().to_owned());
@@ -488,7 +491,7 @@ impl Database {
             }
         }
 
-        Ok((created, updated, created_ids, updated_ids))
+        Ok((created, updated, created_ids, updated_ids, written))
     }
 
     /// The stored documents an upsert batch is compared against, by
@@ -628,5 +631,6 @@ fn upserted(collection: &str, batch: &[Document], created: &[bool], kind: Event)
         updated_ids.len() as i64,
         created_ids,
         updated_ids,
+        batch.iter().zip(created).map(|(document, created)| Written::of(document, *created)).collect(),
     )
 }
