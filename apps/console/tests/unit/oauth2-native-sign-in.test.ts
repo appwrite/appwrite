@@ -14,7 +14,9 @@ import {
   supportsNativeSignIn,
 } from '@/lib/oauth2/provider-field-requirements'
 import {
-  parseOAuth2Prompt,
+  getOAuth2FieldType,
+  parseOAuth2List,
+  toOAuth2FieldValue,
   pruneOAuth2Body,
   updateProjectOAuth2Provider,
 } from '@/lib/oauth2/update-project-oauth2'
@@ -57,21 +59,42 @@ describe('pruneOAuth2Body', () => {
   })
 })
 
-describe('parseOAuth2Prompt', () => {
+describe('parseOAuth2List', () => {
   test('reads a single value', () => {
-    expect(parseOAuth2Prompt('select_account')).toEqual(['select_account'])
+    expect(parseOAuth2List('select_account')).toEqual(['select_account'])
   })
 
   test('reads the catalog JSON example', () => {
-    expect(parseOAuth2Prompt('["select_account"]')).toEqual(['select_account'])
+    expect(parseOAuth2List('["select_account"]')).toEqual(['select_account'])
   })
 
   test('reads comma and space separated values', () => {
-    expect(parseOAuth2Prompt('login, consent')).toEqual(['login', 'consent'])
+    expect(parseOAuth2List('login, consent')).toEqual(['login', 'consent'])
   })
 
   test('sends an empty list for an empty field', () => {
-    expect(parseOAuth2Prompt('')).toEqual([])
+    expect(parseOAuth2List('')).toEqual([])
+  })
+})
+
+describe('OAuth2 field types', () => {
+  test('uses the type the server reports', () => {
+    expect(getOAuth2FieldType({ $id: 'maxAge', type: 'integer' })).toBe('integer')
+    expect(getOAuth2FieldType({ $id: 'prompt', type: 'array' })).toBe('array')
+  })
+
+  test('treats prompt as a list on servers without types', () => {
+    expect(getOAuth2FieldType({ $id: 'prompt' })).toBe('array')
+    expect(getOAuth2FieldType({ $id: 'clientId' })).toBe('string')
+  })
+
+  test('converts text to the accepted type', () => {
+    expect(toOAuth2FieldValue('integer', '3600')).toBe(3600)
+    expect(toOAuth2FieldValue('integer', '')).toBeUndefined()
+    expect(toOAuth2FieldValue('boolean', 'true')).toBe(true)
+    expect(toOAuth2FieldValue('array', 'login, consent')).toEqual(['login', 'consent'])
+    expect(toOAuth2FieldValue('array', '')).toEqual([])
+    expect(toOAuth2FieldValue('string', 'abc')).toBe('abc')
   })
 })
 
