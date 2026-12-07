@@ -27,6 +27,7 @@ import { InputTags } from '@/components/ui/input-tags'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Textarea } from '@/components/ui/textarea'
 import { BaseDrawer } from '@/components/global/shared/BaseDrawer'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -59,7 +60,10 @@ import {
 } from '@/components/ui/collapsible'
 import {
   canUpdateProjectOAuth2Provider,
-  parseOAuth2Prompt,
+  getOAuth2FieldType,
+  parseOAuth2List,
+  toOAuth2FieldValue,
+  type OAuth2CatalogField,
   type OAuth2UpdateValues,
 } from '@/lib/oauth2/update-project-oauth2'
 import {
@@ -397,6 +401,56 @@ function OAuth2ParameterField({
     validationTouched && formFieldErrors[param.$id]
       ? formFieldErrors[param.$id]
       : undefined
+  const field = param as CatalogParameter & OAuth2CatalogField
+  const fieldType = getOAuth2FieldType(field)
+  const choices = field.values ?? []
+
+  if (fieldType === 'array' && choices.length > 0) {
+    const selected = parseOAuth2List(formFields[param.$id] ?? '')
+    const toggle = (value: string, checked: boolean) =>
+      setFormFields((prev) => {
+        const current = parseOAuth2List(prev[param.$id] ?? '')
+        const next = checked
+          ? choices.filter((c) => c === value || current.includes(c))
+          : current.filter((c) => c !== value)
+        return { ...prev, [param.$id]: next.join(', ') }
+      })
+    return (
+      <div className="space-y-2">
+        <Label className="text-[12px] font-medium">
+          {param.name}
+          {showOptional ? (
+            <span className="font-normal text-muted-foreground">
+              {' '}
+              {t('(optional)')}
+            </span>
+          ) : null}
+        </Label>
+        <div className="flex flex-wrap gap-x-4 gap-y-2">
+          {choices.map((value) => (
+            <label
+              key={value}
+              className="flex items-center gap-2 text-[13px]"
+            >
+              <Checkbox
+                checked={selected.includes(value)}
+                onCheckedChange={(checked) => toggle(value, checked === true)}
+                disabled={fieldsDisabled}
+              />
+              <code>{value}</code>
+            </label>
+          ))}
+        </div>
+        {fieldError ? (
+          <p className="text-[12px] text-destructive">{fieldError}</p>
+        ) : hintOverride || param.hint ? (
+          <p className="text-[11px] text-muted-foreground">
+            {hintOverride ?? param.hint}
+          </p>
+        ) : null}
+      </div>
+    )
+  }
 
   if (isP8) {
     return (
@@ -446,7 +500,9 @@ function OAuth2ParameterField({
         placeholder={param.example || undefined}
         className={cn('text-[13px]', fieldError && 'border-destructive')}
         aria-invalid={fieldError ? true : undefined}
-        type={secretish ? 'password' : 'text'}
+        type={
+          secretish ? 'password' : fieldType === 'integer' ? 'number' : 'text'
+        }
         autoComplete="off"
         disabled={fieldsDisabled}
       />
@@ -1110,10 +1166,9 @@ export function OAuth2ProvidersSection({
         continue
       }
       const raw = (formFields[p.$id] ?? '').trim()
-      if (p.$id === 'prompt') {
-        values[p.$id] = parseOAuth2Prompt(raw)
-      } else if (raw) {
-        values[p.$id] = raw
+      const value = toOAuth2FieldValue(getOAuth2FieldType(p), raw)
+      if (value !== undefined) {
+        values[p.$id] = value
       } else if (wasEnabled && isOAuth2SecretParameter(p.$id)) {
         // omit - server keeps existing secret
       }
