@@ -1,5 +1,5 @@
 //! An edition's `account` model ([`Hooks::account_model`]): what it renders follows CE's
-//! attributes, on a read and on a write, and CE's model renders nothing more.
+//! attributes, on a read, a write and a sign-up, and CE's model renders nothing more.
 
 mod support;
 
@@ -57,6 +57,12 @@ async fn an_edition_s_account_attributes_follow_ce_s() {
     assert_eq!(written.status, 200, "{}", written.body);
     assert_eq!(keys(&written.body), order);
     assert_eq!(written.body["owner"], json!("u1"));
+
+    let account = json!({"userId": "neo", "email": "neo@example.com", "password": "correct-horse-battery"});
+    let signed_up = send_json(&edition, "POST", "/v1/account", &[], Some(&account)).await;
+    assert_eq!(signed_up.status, 201, "{}", signed_up.body);
+    assert_eq!(keys(&signed_up.body), order);
+    assert_eq!(signed_up.body["owner"], json!("neo"));
 
     let ce = serve(Arc::new(DefaultHooks)).await;
     let read = send_json(&ce, "GET", "/v1/account", &[ADA], None).await;
