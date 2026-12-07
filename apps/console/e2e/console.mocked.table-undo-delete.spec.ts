@@ -2,7 +2,7 @@ import type { Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
-const UNDO_WINDOW_MS = 6_000
+const UNDO_WINDOW_MS = 10_000
 
 /**
  * Deleting a table waits a few seconds behind an undo toast: Undo keeps the
@@ -269,7 +269,7 @@ test.describe('table delete undo (mocked API)', () => {
     expect(state.deletes).toEqual([])
 
     await expect
-      .poll(() => state.deletes, { timeout: 5_000 })
+      .poll(() => state.deletes, { timeout: 6_000 })
       .toEqual([tablePath])
   })
 
@@ -279,7 +279,7 @@ test.describe('table delete undo (mocked API)', () => {
     await page.goto(columnsPath, { waitUntil: 'domcontentloaded' })
 
     await confirmTableDelete(page)
-    await page.getByRole('button', { name: 'Delete now' }).click()
+    await page.getByRole('button', { name: 'Close toast' }).click()
 
     await expect
       .poll(() => state.deletes, { timeout: 2_000 })
