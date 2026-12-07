@@ -18,6 +18,7 @@ final class Release
     private const string CONSOLE_SUFFIX = '-self-hosted';
     private const string IMAGE = 'appwrite/appwrite';
     private const string CONSTANTS = 'app/init/constants.php';
+    private const string CRATE = 'crates/appwrite/core/src/lib.rs'; // the Rust API's copy of APP_VERSION_STABLE, from 3.0
     private const string COMPOSE = 'docker-compose.yml';
     private const string MIGRATION = 'src/Appwrite/Migration/Migration.php';
     private const array READMES = ['README.md', 'README-CN.md'];
@@ -108,6 +109,10 @@ final class Release
         $current = $this->stable();
         $this->replace(self::CONSTANTS, "const APP_VERSION_STABLE = '{$current}';", "const APP_VERSION_STABLE = '{$version}';");
         $this->out("APP_VERSION_STABLE {$current} → {$version}");
+        if (is_file(self::CRATE)) {
+            $this->replace(self::CRATE, "pub const VERSION: &str = \"{$current}\";", "pub const VERSION: &str = \"{$version}\";");
+            $this->out(self::CRATE . " VERSION {$current} → {$version}");
+        }
 
         foreach (self::READMES as $readme) {
             $count = $this->replace($readme, self::IMAGE . ":{$current}", self::IMAGE . ":{$version}");
@@ -627,6 +632,11 @@ final class Release
 
         if ($this->stable($commit) !== $version) {
             $problems[] = 'APP_VERSION_STABLE is ' . $this->stable($commit) . ", expected {$version}";
+        }
+
+        $crate = $commit === null ? is_file(self::CRATE) : $this->sh('git ls-tree --name-only ' . escapeshellarg($commit) . ' ' . escapeshellarg(self::CRATE)) !== '';
+        if ($crate && !str_contains($this->read(self::CRATE, $commit), "pub const VERSION: &str = \"{$version}\";")) {
+            $problems[] = self::CRATE . " VERSION is not {$version}";
         }
 
         foreach (self::READMES as $readme) {
