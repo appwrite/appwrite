@@ -10,6 +10,8 @@ pub struct Config {
     #[config]
     pub queue: Queue,
     #[config]
+    pub redis: Redis,
+    #[config]
     pub database: Database,
     /// Seconds a snapshot is kept: 14 days.
     #[key(
@@ -50,9 +52,49 @@ pub struct Config {
 pub struct Queue {
     #[key(env = "_APP_EXECUTIONS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-executions")]
     pub name: String,
-    /// The queue's `nats://` or `redis://` DSN: the Redis of a self-hosted install.
-    #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "queue.dsn", default = "redis://redis:6379")]
-    pub dsn: Secret<String>,
+    /// The queue's `nats://` or `redis://` DSN. Without it, the Redis of a self-hosted install.
+    #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "queue.dsn")]
+    pub dsn: Option<Secret<String>>,
+}
+
+impl Config {
+    /// `_APP_CONNECTIONS_QUEUE_EXECUTIONS`, else the `_APP_REDIS_*` server the API publishes to.
+    pub fn queue_dsn(&self) -> String {
+        match &self.queue.dsn {
+            Some(dsn) if !dsn.expose().trim().is_empty() => dsn.expose().trim().to_owned(),
+            _ => self.redis.dsn(),
+        }
+    }
+}
+
+/// The Redis server of a self-hosted install (`_APP_REDIS_*`).
+#[derive(utopia_config::Config, Debug)]
+pub struct Redis {
+    #[key(env = "_APP_REDIS_HOST", path = "redis.host", default = "redis")]
+    pub host: String,
+    #[key(env = "_APP_REDIS_PORT", path = "redis.port", Range::new(1, 65535), default = 6379)]
+    pub port: u64,
+    #[key(env = "_APP_REDIS_USER", path = "redis.user", default = "")]
+    pub user: String,
+    /// It has no place in a file.
+    #[key(env = "_APP_REDIS_PASS", default = "")]
+    pub pass: Secret<String>,
+}
+
+impl Redis {
+    /// The `redis://` URL, credentials percent-encoded so reserved characters stay in them.
+    pub fn dsn(&self) -> String {
+        let host = self.host.trim();
+        let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
+        let user = self.user.trim();
+        let pass = self.pass.expose();
+        match (user.is_empty(), pass.is_empty()) {
+            (true, true) => format!("redis://{host}:{}", self.port),
+            (true, false) => format!("redis://:{}@{host}:{}", encode(pass), self.port),
+            (false, true) => format!("redis://{}@{host}:{}", encode(user), self.port),
+            (false, false) => format!("redis://{}:{}@{host}:{}", encode(user), encode(pass), self.port),
+        }
+    }
 }
 
 /// The ClickHouse the snapshots are written to.
@@ -84,6 +126,7 @@ mod tests {
 
         assert_eq!(config.database.dsn.expose(), dsn);
         assert_eq!(config.edition, "self-hosted");
+        assert_eq!(config.queue_dsn(), "redis://redis:6379");
     }
 
     #[test]
