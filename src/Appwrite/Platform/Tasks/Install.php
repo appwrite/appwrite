@@ -47,6 +47,8 @@ class Install extends Action
     private const string PATTERN_ENV_VAR_NAME = '/^[A-Z0-9_]+$/';
     private const string PATTERN_DB_PASSWORD_VAR = '/^_APP_DB_.*_PASS$/';
     private const string USAGE_PASSWORD_VAR = '_APP_USAGE_PASS';
+    // Their defaults are the shared passwords older installs were created with: kept for upgrades, replaced on a fresh install.
+    private const array DATABASE_PASSWORD_VARS = ['_APP_DB_PASS', '_APP_DB_ROOT_PASS'];
     private const array USAGE_DSN_VARS = ['_APP_CONNECTIONS_DB_USAGE', '_APP_CONNECTIONS_DB_EXECUTIONS'];
     private const string PATTERN_SESSION_COOKIE = '/a_session_console=([^;]+)/';
 
@@ -435,7 +437,8 @@ class Install extends Action
             $defaults[$var['name']] = $default;
 
             if ($filter === 'password') {
-                if ($hasDefault) {
+                $replaceDefault = $shouldGenerateSecrets && \in_array($var['name'], self::DATABASE_PASSWORD_VARS, true);
+                if ($hasDefault && !$replaceDefault) {
                     $input[$var['name']] = $default;
                 } elseif ($shouldGenerateSecrets) {
                     /*;#+@:/?& broke DSNs locally */
@@ -1805,11 +1808,18 @@ class Install extends Action
     protected function generatePasswordValue(string $varName, Password $password): string
     {
         $value = $password->generate();
-        if ($varName !== self::USAGE_PASSWORD_VAR && !\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
+        $urlSafe = \in_array($varName, [self::USAGE_PASSWORD_VAR, ...self::DATABASE_PASSWORD_VARS], true);
+        if (!$urlSafe && !\preg_match(self::PATTERN_DB_PASSWORD_VAR, $varName)) {
             return $value;
         }
 
-        return rtrim(strtr(base64_encode(hash('sha256', $value, true)), '+/', '-_'), '=');
+        // A leading "-" reads as a flag where a healthcheck passes the password as its own argument.
+        do {
+            $encoded = rtrim(strtr(base64_encode(hash('sha256', $value, true)), '+/', '-_'), '=');
+            $value = $password->generate();
+        } while (\str_starts_with($encoded, '-'));
+
+        return $encoded;
     }
 
     protected function getComposeFileName(): string

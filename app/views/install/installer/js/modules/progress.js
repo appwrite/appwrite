@@ -411,6 +411,7 @@
             emailCertificates: normalizedEmail,
             forceHttps: formState?.forceHttps === true,
             opensslKey: (formState?.opensslKey || '').trim(),
+            databasePassword: isUpgradeMode?.() ? '' : (formState?.databasePassword || ''),
             clickhousePassword: isUpgradeMode?.() ? '' : (formState?.clickhousePassword || ''),
             accountName: (formState?.accountName || '').trim(),
             accountEmail: normalizedAccountEmail,
