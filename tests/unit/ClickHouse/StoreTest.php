@@ -25,6 +25,8 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString("readRoles Array(String),\nmethod LowCardinality(String),\ntags Array(String),\ncached UInt8,\ndocument String CODEC(ZSTD(3))", $create);
         $this->assertStringContainsString('ORDER BY (projectId, id)', $create);
         $this->assertStringNotContainsString('PARTITION BY', $create);
+        $alter = (string) $client->requests[2]->getBody();
+        $this->assertStringContainsString("ADD COLUMN IF NOT EXISTS method LowCardinality(String) AFTER readRoles,\nADD COLUMN IF NOT EXISTS tags Array(String) AFTER method,\nADD COLUMN IF NOT EXISTS cached UInt8 AFTER tags,\nADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)", $alter);
         $this->assertStringContainsString('MODIFY TTL expiresAt DELETE', (string) $client->requests[3]->getBody());
     }
 
@@ -61,6 +63,10 @@ final class StoreTest extends TestCase
         $this->assertSame('2026-08-26 10:00:00.000', $kept['expiresAt']);
         $default = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
         $this->assertSame('2026-09-08 10:00:00.000', $default['expiresAt']);
+
+        // Tombstones keep the store's retention, so a longer one would let a deleted request reappear.
+        $this->expectException(\InvalidArgumentException::class);
+        $store->append('project', $this->request(), retention: 1_209_601);
     }
 
     public function testReadRolesComeFromTheReadPermissionsOnly(): void
@@ -115,6 +121,8 @@ final class StoreTest extends TestCase
             Query::containsAll('tags', ['c']),
             Query::notContains('tags', ['d']),
             Query::equal('cached', [true]),
+            Query::exists(['tags']),
+            Query::notExists(['tags']),
         ]);
 
         $body = (string) $client->requests[0]->getBody();
@@ -122,7 +130,13 @@ final class StoreTest extends TestCase
         $this->assertStringContainsString('hasAll(tags, [{p3:String}])', $body);
         $this->assertStringContainsString('NOT hasAny(tags, [{p4:String}])', $body);
         $this->assertStringContainsString('cached IN ({p5:UInt8})', $body);
+        $this->assertStringContainsString('(notEmpty(tags))', $body);
+        $this->assertStringContainsString('(empty(tags))', $body);
         $this->assertStringNotContainsString('positionCaseSensitive', $body);
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unsupported request order attribute: tags');
+        $this->store($client)->find('project', [Query::orderAsc('tags')]);
     }
 
     public function testRefusesAnAttributeTheStoreDoesNotQuery(): void
