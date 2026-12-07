@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Unit\ClickHouse;
+
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
+use Tests\Unit\Execution\CapturingClient;
+use Utopia\Database\Document;
+use Utopia\Database\Query;
+use Utopia\Psr7\Response;
+use Utopia\Psr7\Stream;
+
+final class StoreTest extends TestCase
+{
+    public function testSetsUpTheFrameAroundTheStoreColumns(): void
+    {
+        $client = new CapturingClient();
+
+        $this->store($client)->setup();
+
+        $create = (string) $client->requests[1]->getBody();
+        $this->assertStringContainsString('CREATE TABLE IF NOT EXISTS `appwrite`.`requests`', $create);
+        $this->assertStringContainsString("readRoles Array(String),\nmethod LowCardinality(String),\ntags Array(String),\ncached UInt8,\ndocument String CODEC(ZSTD(3))", $create);
+        $this->assertStringContainsString('ORDER BY (projectId, id)', $create);
+        $this->assertStringNotContainsString('PARTITION BY', $create);
+        $this->assertStringContainsString('MODIFY TTL expiresAt DELETE', (string) $client->requests[3]->getBody());
+    }
+
+    public function testWritesBypassTheAsyncInsertBufferByDefault(): void
+    {
+        $client = new CapturingClient();
+
+        $this->store($client)->upsertMany('project', [$this->request()]);
+
+        $this->assertSame(['async_insert' => '0'], $this->settings($client->requests[0]));
+    }
+
+    public function testAsyncWritesAreBufferedWithoutWaitingForTheFlush(): void
+    {
+        $client = new CapturingClient();
+
+        $this->store($client)->append('project', $this->request(), async: true);
+
+        $this->assertSame(['async_insert' => '1', 'wait_for_async_insert' => '0'], $this->settings($client->requests[0]));
+    }
+
+    public function testWritesKeepTheStoreColumnsAndTheirRetention(): void
+    {
+        $client = new CapturingClient();
+        $store = $this->store($client);
+
+        $store->append('project', $this->request(), retention: 86_400);
+        $store->upsertMany('project', [$this->request()]);
+
+        $kept = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('GET', $kept['method']);
+        $this->assertSame(['a', 'b'], $kept['tags']);
+        $this->assertSame(1, $kept['cached']);
+        $this->assertSame('2026-08-26 10:00:00.000', $kept['expiresAt']);
+        $default = \json_decode((string) $client->requests[1]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('2026-09-08 10:00:00.000', $default['expiresAt']);
+    }
+
+    public function testReadRolesComeFromTheReadPermissionsOnly(): void
+    {
+        $client = new CapturingClient();
+        $request = $this->request();
+        $request->setAttribute('$permissions', ['read("any")', 'update("any")', 'read("user:a")', 'read("")', 'read(any)']);
+
+        $this->store($client)->append('project', $request);
+
+        $row = \json_decode((string) $client->requests[0]->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(['any', 'user:a'], $row['readRoles']);
+    }
+
+    public function testHealthCheckProbesEveryColumnTheStoreWrites(): void
+    {
+        $client = new CapturingClient([
+            $this->jsonResponse([['tables' => 1]]),
+            $this->jsonResponse([]),
+        ]);
+
+        $health = $this->store($client)->healthCheck();
+
+        $this->assertTrue($health['schemaReady']);
+        $this->assertStringContainsString('SELECT projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, expiresAt, deleted, version FROM `appwrite`.`requests` LIMIT 0', (string) $client->requests[1]->getBody());
+    }
+
+    public function testAnInvalidDatabaseNameIsRefused(): void
+    {
+        foreach (['1appwrite', 'app-write', 'app`write'] as $database) {
+            $store = new RequestStore(dsn: "http://appwrite:secret@clickhouse:8123/{$database}", client: new CapturingClient());
+
+            try {
+                $store->setup();
+                $this->fail("Database name '{$database}' was accepted");
+            } catch (\RuntimeException $error) {
+                $this->assertStringContainsString('Invalid ClickHouse identifier', $error->getMessage());
+            }
+        }
+
+        $client = new CapturingClient();
+        (new RequestStore(dsn: 'http://appwrite:secret@clickhouse:8123/_app_write2', client: $client))->setup();
+        $this->assertStringContainsString('`_app_write2`.`requests`', (string) $client->requests[1]->getBody());
+    }
+
+    public function testArrayColumnsMatchOnTheirElements(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([])]);
+
+        $this->store($client)->find('project', [
+            Query::containsAny('tags', ['a', 'b']),
+            Query::containsAll('tags', ['c']),
+            Query::notContains('tags', ['d']),
+            Query::equal('cached', [true]),
+        ]);
+
+        $body = (string) $client->requests[0]->getBody();
+        $this->assertStringContainsString('hasAny(tags, [{p1:String}, {p2:String}])', $body);
+        $this->assertStringContainsString('hasAll(tags, [{p3:String}])', $body);
+        $this->assertStringContainsString('NOT hasAny(tags, [{p4:String}])', $body);
+        $this->assertStringContainsString('cached IN ({p5:UInt8})', $body);
+        $this->assertStringNotContainsString('positionCaseSensitive', $body);
+    }
+
+    public function testRefusesAnAttributeTheStoreDoesNotQuery(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('Unsupported request query attribute: path');
+
+        $this->store(new CapturingClient())->find('project', [Query::equal('path', ['/'])]);
+    }
+
+    public function testDeleteProjectTombstonesOnlyTheProject(): void
+    {
+        $client = new CapturingClient([$this->jsonResponse([['id' => 'request']])]);
+
+        $this->store($client)->deleteProject('project');
+
+        $insert = (string) $client->requests[1]->getBody();
+        $this->assertStringContainsString('INSERT INTO `appwrite`.`requests` (projectId, id, createdAt, updatedAt, sequence, permissions, readRoles, method, tags, cached, document, expiresAt, deleted, version)', $insert);
+        $this->assertStringContainsString('WHERE source.projectId = {projectId:String} AND source.id > {after:String}', $insert);
+    }
+
+    private function store(CapturingClient $client): RequestStore
+    {
+        return new RequestStore(
+            dsn: 'http://appwrite:secret@clickhouse:8123/appwrite',
+            client: $client,
+        );
+    }
+
+    private function request(): Document
+    {
+        return new Document([
+            '$id' => 'request',
+            '$createdAt' => '2026-08-25T10:00:00.000+00:00',
+            'method' => 'GET',
+            'tags' => ['a', 'b'],
+            'cached' => true,
+        ]);
+    }
+
+    /** @return array<string, string> */
+    private function settings(RequestInterface $request): array
+    {
+        \parse_str($request->getUri()->getQuery(), $parameters);
+        unset($parameters['query']);
+
+        return $parameters;
+    }
+
+    /** @param list<array<string, mixed>> $rows */
+    private function jsonResponse(array $rows): Response
+    {
+        return new Response(200, body: new Stream(\json_encode(['data' => $rows], JSON_THROW_ON_ERROR)));
+    }
+}

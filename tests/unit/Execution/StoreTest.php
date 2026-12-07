@@ -265,7 +265,7 @@ final class StoreTest extends TestCase
         $this->assertCount(4, $client->requests);
         $lookup = (string) $client->requests[0]->getBody();
         $this->assertStringContainsString('row_number() OVER (ORDER BY id) AS position', $lookup);
-        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = executions', $lookup);
+        $this->assertStringContainsString('WHERE position % 1000 = 0 OR position = total', $lookup);
         $this->assertStringNotContainsString('document', $lookup);
         $this->assertStringNotContainsString('INSERT', $lookup);
 
