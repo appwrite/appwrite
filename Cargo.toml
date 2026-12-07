@@ -28,6 +28,7 @@ appwrite-account = { path = "crates/appwrite/account" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
 appwrite-functions = { path = "crates/appwrite/functions" }
+appwrite-sites = { path = "crates/appwrite/sites" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
 appwrite-messaging = { path = "crates/appwrite/messaging" }
