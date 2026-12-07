@@ -1225,12 +1225,17 @@ export async function fetchProjectUsageMetricSeriesOverview(
   dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
-): Promise<UsageMetricSeriesResult> {
+): Promise<UsageMetricSeriesResult & { changePercent: number }> {
   if (!projectId) {
-    return { chartPoints: [], previousChartPoints: [], topEndpoints: [] }
+    return {
+      chartPoints: [],
+      previousChartPoints: [],
+      topEndpoints: [],
+      changePercent: 0,
+    }
   }
 
-  return fetchUsageMetricSeries(
+  const series = await fetchUsageMetricSeries(
     projectId,
     metric,
     dateRange,
@@ -1239,6 +1244,14 @@ export async function fetchProjectUsageMetricSeriesOverview(
     breakdownLimit,
     options,
   )
+
+  return {
+    ...series,
+    changePercent: computeChangePercent(
+      sumUsageChartPoints(series.chartPoints),
+      sumUsageChartPoints(series.previousChartPoints),
+    ),
+  }
 }
 
 /** Fill missing interval buckets with zero so the chart spans the full date range. */
