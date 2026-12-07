@@ -52,17 +52,27 @@ pub struct Config {
 pub struct Queue {
     #[key(env = "_APP_EXECUTIONS_QUEUE_NAME", path = "queue.name", Text::new(256), default = "v1-executions")]
     pub name: String,
-    /// The queue's `nats://` or `redis://` DSN. Without it, the Redis of a self-hosted install.
+    /// The queue's `nats://` or `redis://` DSN, or the name of a connection in `_APP_CONNECTIONS_QUEUE`.
     #[key(env = "_APP_CONNECTIONS_QUEUE_EXECUTIONS", path = "queue.dsn")]
     pub dsn: Option<Secret<String>>,
+    /// Shared queue connection list (`_APP_CONNECTIONS_QUEUE`, e.g. `queue=nats://...`).
+    #[key(env = "_APP_CONNECTIONS_QUEUE", path = "connections.queue")]
+    pub fallback: Option<Secret<String>>,
 }
 
 impl Config {
-    /// `_APP_CONNECTIONS_QUEUE_EXECUTIONS`, else the `_APP_REDIS_*` server the API publishes to.
+    /// Queue DSN, as PHP resolves a worker's: `_APP_CONNECTIONS_QUEUE_EXECUTIONS` when it holds
+    /// a DSN, else the connection it names (`queue` when empty) in `_APP_CONNECTIONS_QUEUE`,
+    /// otherwise the `_APP_REDIS_*` server the API publishes to.
     pub fn queue_dsn(&self) -> String {
-        match &self.queue.dsn {
-            Some(dsn) if !dsn.expose().trim().is_empty() => dsn.expose().trim().to_owned(),
-            _ => self.redis.dsn(),
+        let own = self.queue.dsn.as_ref().map_or("", |dsn| utopia_dsn::list::unnamed(dsn.expose()));
+        if own.contains("://") {
+            return own.to_owned();
+        }
+        let name = if own.is_empty() { "queue" } else { own };
+        match self.queue.fallback.as_ref().map_or("", |list| utopia_dsn::list::named(list.expose(), name)) {
+            "" => self.redis.dsn(),
+            dsn => dsn.to_owned(),
         }
     }
 }
@@ -85,6 +95,9 @@ impl Redis {
     /// The `redis://` URL, credentials percent-encoded so reserved characters stay in them.
     pub fn dsn(&self) -> String {
         let host = self.host.trim();
+        if host.is_empty() {
+            return String::new();
+        }
         let encode = |value: &str| php_std::encoding::rawurlencode(value.as_bytes());
         let user = self.user.trim();
         let pass = self.pass.expose();
@@ -145,6 +158,20 @@ mod tests {
         ])])
         .unwrap();
         assert_eq!(explicit.queue_dsn(), "nats://nats:4222");
+
+        let list = "feed=redis://dragonfly:6379,queue=nats://nats:4222?backoff=30,120";
+        let queue = |own: &str| {
+            Config::load(&[&Environment::from_iter([
+                ("_APP_CONNECTIONS_DB_USAGE", dsn),
+                ("_APP_CONNECTIONS_QUEUE", list),
+                ("_APP_CONNECTIONS_QUEUE_EXECUTIONS", own),
+            ])])
+            .unwrap()
+            .queue_dsn()
+        };
+        assert_eq!(queue(""), "nats://nats:4222?backoff=30,120");
+        assert_eq!(queue("feed"), "redis://dragonfly:6379");
+        assert_eq!(queue("executions=nats://nats:4222?replicas=3"), "nats://nats:4222?replicas=3");
     }
 
     #[test]
