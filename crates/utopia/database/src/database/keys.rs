@@ -32,6 +32,27 @@ pub(crate) fn tenant_segment(tenant: &Value) -> String {
     if matches!(tenant, Value::Null) { String::new() } else { to_text(tenant) }
 }
 
+/// [`tenant_segment`] appended to `out`.
+fn push_tenant(out: &mut String, tenant: &Value) {
+    match tenant {
+        Value::Null => {}
+        Value::Int(id) => {
+            use std::fmt::Write;
+            let _ = write!(out, "{id}");
+        }
+        other => out.push_str(&to_text(other)),
+    }
+}
+
+/// `"<key>:<suffix>"`, allocated once.
+fn joined(key: &str, suffix: &str) -> String {
+    let mut out = String::with_capacity(key.len() + 1 + suffix.len());
+    out.push_str(key);
+    out.push(':');
+    out.push_str(suffix);
+    out
+}
+
 /// PHP's truthiness of a string id (`""` and `"0"` are falsy).
 fn truthy(id: Option<&str>) -> Option<&str> {
     id.filter(|i| !i.is_empty() && *i != "0")
@@ -57,17 +78,25 @@ impl Database {
         {
             tenant = Value::Null;
         }
-        let key = format!(
-            "{}-cache-{}:{}:{}:{}:collection:{}",
-            self.cache_name(),
-            hostname,
-            adapter.database(),
-            adapter.namespace(),
-            tenant_segment(&tenant),
-            collection
-        );
+        // `<name>-cache-<hostname>:<database>:<namespace>:<tenant>:collection:<id>`, written into
+        // one buffer: the parts are borrowed where they live rather than copied out first.
+        let mut key = String::with_capacity(128);
+        key.push_str(&self.settings().cache_name);
+        key.push_str("-cache-");
+        key.push_str(&hostname);
+        key.push(':');
+        {
+            let state = adapter.state().lock();
+            key.push_str(&state.database);
+            key.push(':');
+            key.push_str(&state.namespace);
+        }
+        key.push(':');
+        push_tenant(&mut key, &tenant);
+        key.push_str(":collection:");
+        key.push_str(collection);
         let document_key = match truthy(document) {
-            Some(id) => format!("{key}:{id}"),
+            Some(id) => joined(&key, id),
             None => String::new(),
         };
         Ok((key, document_key))
@@ -88,8 +117,9 @@ impl Database {
         if truthy(document).is_some() {
             let relationships = collection != METADATA && self.relationship_hook().is_some_and(|h| h.is_enabled());
             let exclude = self.document_excludes_filters();
-            let hash = self.with_signatures(exclude, |built, _| built.document_hash(selects, relationships));
-            hash_key = format!("{document_key}:{hash}");
+            hash_key = self.with_signatures(exclude, |built, _| {
+                joined(&document_key, built.document_hash(selects, relationships))
+            });
         }
         Ok((collection_key, document_key, hash_key))
     }
@@ -365,10 +395,9 @@ impl Signatures {
 
     /// The md5 of the selects (sorted), whether relationships resolve, and
     /// these signatures, as a document's cache hash key ends.
-    fn document_hash(&mut self, selects: &[String], relationships: bool) -> String {
-        if let Some((_, _, hash)) = self.hashes.iter().find(|(s, r, _)| *r == relationships && s.as_slice() == selects)
-        {
-            return hash.clone();
+    fn document_hash(&mut self, selects: &[String], relationships: bool) -> &str {
+        if let Some(at) = self.hashes.iter().position(|(s, r, _)| *r == relationships && s.as_slice() == selects) {
+            return &self.hashes[at].2;
         }
         let mut sorted: Array = selects.iter().map(|s| Value::Str(Str::from(s.as_str()))).collect();
         let _ = php_std::sort::sort(&mut sorted, SortFlags::Regular);
@@ -381,8 +410,8 @@ impl Signatures {
         if self.hashes.len() == HASHES_KEPT {
             self.hashes.remove(0);
         }
-        self.hashes.push((selects.to_vec(), relationships, hash.clone()));
-        hash
+        self.hashes.push((selects.to_vec(), relationships, hash));
+        &self.hashes[self.hashes.len() - 1].2
     }
 }
 
@@ -470,6 +499,44 @@ mod tests {
             let keys = db.cache_keys("users", Some("u1"), &[]).await.unwrap();
             assert_eq!(keys.0, "default-cache-:appwrite:_1:3:collection:users");
             assert_eq!(keys.2, "default-cache-:appwrite:_1:3:collection:users:u1:1184cf50bcfd03b33764241019430120");
+        });
+    }
+
+    /// The keys written into one buffer are the bytes of the `format!` they replaced, for every
+    /// tenant shape, document id and the global definition key.
+    #[test]
+    fn base_keys_are_the_formatted_keys() {
+        block_on(async {
+            let db = uncached(StubAdapter::new());
+            db.set_database("app-db").set_namespace("_ns 1!");
+            db.set_cache_name("named");
+            let tenants = [Value::Null, Value::Int(7), Value::Int(-12), Value::from("abc"), Value::from("0042")];
+            for tenant in tenants {
+                db.set_tenant(tenant);
+                for (collection, document) in [
+                    ("users", Some("u1")),
+                    ("users", None),
+                    ("users", Some("0")),
+                    ("users", Some("")),
+                    ("tab:le", Some("ID")),
+                ] {
+                    let adapter = &db.inner.adapter;
+                    let key = format!(
+                        "{}-cache-{}:{}:{}:{}:collection:{}",
+                        db.cache_name(),
+                        db.hostname().await.unwrap().unwrap_or_default(),
+                        adapter.database(),
+                        adapter.namespace(),
+                        super::tenant_segment(&adapter.tenant()),
+                        collection
+                    );
+                    let document_key = match super::truthy(document) {
+                        Some(id) => format!("{key}:{id}"),
+                        None => String::new(),
+                    };
+                    assert_eq!(db.cache_base_keys(collection, document).await.unwrap(), (key, document_key));
+                }
+            }
         });
     }
 

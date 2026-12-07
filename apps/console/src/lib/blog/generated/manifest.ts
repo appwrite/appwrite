@@ -3,6 +3,20 @@ import type { BlogPostMeta } from '../types'
 
 export const BLOG_POSTS: BlogPostMeta[] = [
   {
+    "slug": "migrate-from-plausible-to-appwrite-analytics",
+    "href": "/blog/post/migrate-from-plausible-to-appwrite-analytics",
+    "title": "How to migrate from Plausible to Appwrite Analytics",
+    "description": "Move from Plausible to Appwrite Analytics step by step. Keep cookieless visitor counting and custom events while adding bot and AI crawler visibility, signed-in user activity, and mobile tracking in the same project as your backend.",
+    "date": "2026-12-07",
+    "lastUpdated": "2026-12-07",
+    "timeToRead": 6,
+    "author": "atharva",
+    "category": "tutorials",
+    "featured": false,
+    "cover": "/images/blog/migrate-from-plausible-to-appwrite-analytics/cover.avif",
+    "hasCover": true
+  },
+  {
     "slug": "announcing-tablesdb-joins-and-aggregations",
     "href": "/blog/post/announcing-tablesdb-joins-and-aggregations",
     "title": "Announcing joins and aggregations in TablesDB",

@@ -38,7 +38,7 @@ pub use state::{Backends, BootError, State};
 use crate::Result;
 use crate::config::Config;
 use crate::database::Project;
-use crate::database::documents::User;
+use crate::database::documents::{Team, User};
 use crate::fallback::Fallback;
 use crate::queue::Broker;
 
@@ -430,6 +430,25 @@ pub trait Hooks: Send + Sync + 'static {
         &[]
     }
 
+    /// The attributes an edition's `team` model renders after CE's for `team`, in order, in
+    /// place of [`Hooks::team_attributes`]: a model whose values are computed from the team, as
+    /// Cloud renders the console's teams as organizations (`Organization`). `None`, the
+    /// default, renders [`Hooks::team_attributes`].
+    fn team_model(&self, _context: &Context, _team: &Team) -> Option<crate::response::Extension> {
+        None
+    }
+
+    /// The attributes an edition's `account` model renders after CE's for `user`, in order.
+    /// Cloud's console account (`consoleAccount`) adds the user's payment methods, which it
+    /// reads. None by default.
+    fn account_model<'a>(
+        &'a self,
+        _context: &'a Context,
+        _user: &'a User,
+    ) -> BoxFuture<'a, Result<crate::response::Extension>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
     /// Runs once the request's project is resolved, before the mode, the user, the key and
     /// every other `api` hook: the init hooks an edition registers ahead of CE's `general.php`
     /// (Cloud's region and resource blocks), whose refusal wins over CE's.
@@ -496,6 +515,13 @@ pub trait Hooks: Send + Sync + 'static {
     /// function document holds it or as its default. Cloud's `Func` model adds `emailEnabled`
     /// (default `false`). None by default.
     fn function_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
+        &[]
+    }
+
+    /// The attributes an edition's `site` model adds after CE's, each rendered as the site
+    /// document holds it or as its default. Cloud's `Site` model adds `analyticsEnabled` and
+    /// `analyticsPropertyId`. None by default.
+    fn site_attributes(&self, _context: &Context) -> &'static [crate::response::ModelAttribute] {
         &[]
     }
 
@@ -572,6 +598,14 @@ pub trait Hooks: Send + Sync + 'static {
         _config: &Config,
         _publisher: &crate::queue::Publisher,
     ) -> Vec<utopia_database::database::Hook> {
+        Vec::new()
+    }
+
+    /// The hooks added to every project database (`dbForProject`, and each database the
+    /// project keeps its collections in), after CE's, made once at boot. CE adds none. Cloud's
+    /// `Database` rewrites the queries of a few tenants' reads (`applyOverrides()`); a
+    /// [`utopia_database::database::Hook::Queries`] here does the same for the API.
+    fn project_hooks(&self, _config: &Config) -> Vec<utopia_database::database::Hook> {
         Vec::new()
     }
 }

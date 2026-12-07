@@ -89,6 +89,8 @@ pub struct Databases {
     engines: HashMap<String, Engine>,
     /// The edition's hooks on every platform database ([`Databases::with_platform_hooks`]).
     platform_hooks: Vec<Hook>,
+    /// The edition's hooks on every project database ([`Databases::with_project_hooks`]).
+    project_hooks: Vec<Hook>,
 }
 
 impl Databases {
@@ -117,6 +119,7 @@ impl Databases {
             hostnames: HashMap::new(),
             engines: HashMap::new(),
             platform_hooks: Vec::new(),
+            project_hooks: Vec::new(),
         }
     }
 
@@ -147,9 +150,21 @@ impl Databases {
         self
     }
 
+    /// Databases whose every project database has `hooks` after its own: the hooks an edition
+    /// adds to `dbForProject` and to each database a project keeps its collections in (Cloud's
+    /// per-tenant query rewrites, for one). The console project's database is the platform's,
+    /// which has the platform hooks instead.
+    pub fn with_project_hooks(mut self, hooks: Vec<Hook>) -> Self {
+        self.project_hooks = hooks;
+        self
+    }
+
     /// The databases of a shadow process: each refuses every write
-    /// ([`WriteGuard`]).
+    /// ([`WriteGuard`]), and no statement runs past [`crate::shadow::statement_timeout`].
     pub fn with_shadow(mut self, shadow: Option<Arc<Shadow>>) -> Self {
+        if shadow.is_some() {
+            self.timeout = shadow_timeout(self.timeout, crate::shadow::statement_timeout());
+        }
         self.guard = shadow.map(|shadow| Arc::new(WriteGuard::new(shadow)));
         self
     }
@@ -216,6 +231,14 @@ impl Databases {
         database.add_hook(Hook::write(Arc::new(Permissions::new())))?;
         if database.shared_tables() && !matches!(database.tenant(), Value::Null) {
             database.add_hook(Hook::write(Arc::new(Tenancy::default())))?;
+        }
+        Ok(database)
+    }
+
+    /// `database` with the edition's project hooks ([`Databases::with_project_hooks`]).
+    fn project_hooks(&self, database: Database) -> Result<Database> {
+        for hook in &self.project_hooks {
+            database.add_hook(hook.clone())?;
         }
         Ok(database)
     }
@@ -292,7 +315,7 @@ impl Databases {
             database.set_shared_tables(false).set_tenant(Value::Null);
             database.set_namespace(&format!("_{}", project.sequence));
         }
-        self.hooks(database)
+        self.project_hooks(self.hooks(database)?)
     }
 
     /// `getDatabasesDB($database)` (`Factory::tenant()`): the database a database of the
@@ -362,7 +385,7 @@ impl Databases {
         database.set_namespace("");
         database.set_cache_name(cache_name);
         database.set_replay_reads(true);
-        let database = self.hooks(database)?;
+        let database = self.project_hooks(self.hooks(database)?)?;
         database.set_drop_unknown_attributes(false);
         database.set_check_grants(true);
         database.add_hook(Hook::Relationships(Arc::new(Relationships::default())))?;
@@ -383,6 +406,13 @@ impl Databases {
     }
 }
 
+/// A shadow process's statement timeout in milliseconds: `configured`, at most `cap`. None
+/// (0) stays none: an engine without statement timeouts (SQLite) is configured without one.
+fn shadow_timeout(configured: i64, cap: std::time::Duration) -> i64 {
+    let cap = i64::try_from(cap.as_millis()).unwrap_or(i64::MAX).max(1);
+    if configured > 0 { configured.min(cap) } else { 0 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -392,11 +422,11 @@ mod tests {
     /// a connection.
     async fn databases() -> Databases {
         let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
-        databases_with(cache, "_console").await
+        databases_with(cache, "_console", std::time::Duration::from_secs(15)).await
     }
 
     /// [`databases`] over `cache`, the platform database under `platform_namespace`.
-    async fn databases_with(cache: Arc<Cache>, platform_namespace: &str) -> Databases {
+    async fn databases_with(cache: Arc<Cache>, platform_namespace: &str, timeout: std::time::Duration) -> Databases {
         use utopia_database::adapter::sql::{Engine, Sql};
         let mut pools = HashMap::new();
         for name in ["console", "database_db_main"] {
@@ -415,14 +445,37 @@ mod tests {
             Pool::new(pool.clone()).warm().await.unwrap();
             pools.insert(name.to_owned(), Connections { pool });
         }
-        Databases::new(
-            pools,
-            cache,
-            platform_namespace,
-            filters::FILTERS_PHP,
-            Vec::new(),
-            std::time::Duration::from_secs(15),
-        )
+        Databases::new(pools, cache, platform_namespace, filters::FILTERS_PHP, Vec::new(), timeout)
+    }
+
+    /// A shadow process's statements stop half a second after the API stops waiting for the
+    /// copy (`_APP_RUST_SHADOW_TIMEOUT`, 2 seconds unless set): its databases' timeout is
+    /// capped there. A live process keeps `APP_DATABASE_TIMEOUT_MILLISECONDS_API`.
+    /// Serialized with the filters' registrations ([`filters::tests::serial`]).
+    #[test]
+    fn a_shadow_process_caps_each_statement_past_the_apis_wait() {
+        use crate::shadow::Shadow;
+        use utopia_database::event::Event;
+        filters::tests::serial(async {
+            let timeout = |databases: &Databases| {
+                let database = databases.platform(Databases::unchecked()).unwrap();
+                database.adapter().timeouts().unwrap().timeout(Event::All)
+            };
+            let live = databases().await.with_shadow(None);
+            assert_eq!(timeout(&live), 15_000);
+            let shadow = databases().await.with_shadow(Some(Arc::new(Shadow::default())));
+            let cap = (crate::shadow::statement_timeout()).as_millis() as i64;
+            assert_eq!(timeout(&shadow), cap);
+            assert!(cap < 15_000);
+        });
+    }
+
+    #[test]
+    fn a_shadow_timeout_is_the_configured_one_at_most_the_cap() {
+        let cap = std::time::Duration::from_millis(2_500);
+        assert_eq!(shadow_timeout(15_000, cap), 2_500);
+        assert_eq!(shadow_timeout(1_000, cap), 1_000);
+        assert_eq!(shadow_timeout(0, cap), 0, "an engine without timeouts gets none");
     }
 
     /// A replay's rows are as PHP's MariaDB adapter stores them, so a project on a pool of
@@ -480,7 +533,9 @@ mod tests {
             let backing = Cache::from_dyn(Arc::new(utopia_cache::Memory::new()));
             let cache = Arc::new(backing.with_namespace("v2:"));
             let hostnames = HashMap::from([("console".to_owned(), "mariadb".to_owned())]);
-            let databases = databases_with(cache.clone(), "console15x").await.with_hostnames(hostnames);
+            let databases = databases_with(cache.clone(), "console15x", std::time::Duration::from_secs(15))
+                .await
+                .with_hostnames(hostnames);
             let platform = databases.platform(Databases::unchecked()).unwrap();
             assert_eq!(platform.namespace(), "console15x");
 
@@ -540,6 +595,143 @@ mod tests {
                 .unwrap();
 
             assert_eq!(*purges.0.lock().unwrap(), ["projects/p1", "keys/k1", "teams/t1"]);
+        });
+    }
+
+    /// Cloud's rewrite of one tenant's `startsWith('wamid', 'model-call:...')` + `limit(1)`
+    /// (`Database::applyOverrides()`): an order on `timestamp`, so MySQL ranges the `wamid`
+    /// index instead of walking the primary key for the default `ORDER BY _id`.
+    struct OrderModelCalls;
+
+    #[async_trait::async_trait]
+    impl utopia_database::hook::Queries for OrderModelCalls {
+        async fn rewrite(
+            &self,
+            _event: Event,
+            collection: &utopia_database::Collection,
+            mut queries: Vec<utopia_database::Query>,
+        ) -> utopia_database::Result<Vec<utopia_database::Query>> {
+            use utopia_query::Method;
+            let lookup = queries.iter().any(|q| q.method() == Method::StartsWith && q.attribute() == "wamid");
+            let single = queries
+                .iter()
+                .any(|q| q.method() == Method::Limit && matches!(q.value(), Some(php_std::Value::Int(1))));
+            if collection.id() == "messages" && lookup && single {
+                queries.push(utopia_database::Query::order_asc("timestamp", None));
+            }
+            Ok(queries)
+        }
+    }
+
+    /// The statements a database ran.
+    #[derive(Default)]
+    struct Statements(std::sync::Mutex<Vec<String>>);
+
+    impl Statements {
+        /// The reads of `messages` run since the last call, without the comments that lead them.
+        fn take_finds(&self) -> Vec<String> {
+            let mut statements = self.0.lock().unwrap();
+            let finds = statements
+                .iter()
+                .filter_map(|s| s.find("SELECT").map(|start| s[start..].to_owned()))
+                .filter(|s| s.contains("_messages`"))
+                .collect();
+            statements.clear();
+            finds
+        }
+    }
+
+    impl utopia_database::hook::Transform for Statements {
+        fn transform(&self, _event: Event, query: String) -> utopia_database::Result<String> {
+            self.0.lock().unwrap().push(query.clone());
+            Ok(query)
+        }
+    }
+
+    /// A `messages` collection on `db` whose lowest `_id` is the later of two model calls.
+    async fn seed_messages(db: &Database) {
+        use utopia_database::{Attribute, Collection, Document, Index};
+        db.create(None).await.unwrap();
+        let messages = Collection::create(
+            "messages",
+            "messages",
+            vec![Attribute::string("wamid", 255), Attribute::integer("timestamp")],
+            vec![Index::key("wamid", ["wamid"], vec![None], vec![None]).unwrap()],
+            Some(vec!["read(\"any\")".to_owned()]),
+            false,
+            utopia_database::Array::new(),
+        )
+        .unwrap();
+        db.create_collection(messages).await.unwrap();
+        for (id, wamid, timestamp) in
+            [("late", "model-call:a", 30), ("early", "model-call:b", 10), ("other", "wamid.x", 5)]
+        {
+            let mut document = Document::default();
+            document.put("$id", Value::from(id));
+            document.put("wamid", Value::from(wamid));
+            document.put("timestamp", Value::Int(timestamp));
+            db.create_document("messages", document).await.unwrap();
+        }
+    }
+
+    /// An edition's project hooks are on the project's database and on each database it keeps
+    /// its collections in, on the project's server or a dedicated one: a query hook there rewrites a read before it is planned, so the
+    /// statement orders by what the hook asked for ahead of the `_id` tie break, and the row
+    /// read is the one PHP's rewritten read returns.
+    #[test]
+    fn the_editions_project_hooks_rewrite_every_project_database_read() {
+        filters::tests::serial(async {
+            use utopia_database::adapter::sql::Sql;
+            use utopia_database::{Document, PermissionType, Query};
+            let statements = Arc::new(Statements::default());
+            // No statement timeout: SQLite has none.
+            let cache = Arc::new(Cache::from_dyn(Arc::new(utopia_cache::Memory::new())));
+            let databases =
+                databases_with(cache, "_console", std::time::Duration::ZERO).await.with_project_hooks(vec![
+                    Hook::queries(Arc::new(OrderModelCalls)),
+                    Hook::transform(statements.clone()),
+                ]);
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+
+            let db = databases.project(&project, Databases::unchecked()).unwrap();
+            seed_messages(&db).await;
+            let ids = |documents: Vec<Document>| documents.iter().map(|d| d.id().to_owned()).collect::<Vec<_>>();
+            let lookup = || vec![Query::starts_with("wamid", "model-call:"), Query::limit(1)];
+            statements.take_finds();
+
+            let unhooked = db.skip_query_hooks(db.find("messages", lookup(), PermissionType::Read)).await.unwrap();
+            assert_eq!(ids(unhooked), ["late"], "the lowest _id");
+            let sql = statements.take_finds();
+            assert_eq!(sql.len(), 1, "{sql:?}");
+            assert!(sql[0].ends_with("ORDER BY `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
+
+            let tenant =
+                databases.tenant("", &project, Databases::unchecked()).unwrap().expect("on the project's server");
+            let adapter = Sql::connect(Engine::Sqlite, utopia_database::adapter::sql::driver::Config::memory());
+            let adapter: Arc<dyn Adapter> = Arc::new(adapter.await.unwrap());
+            let dedicated = databases
+                .dedicated(adapter, Engine::Sqlite, "default", "dedicated", &project, Databases::unchecked())
+                .unwrap();
+            seed_messages(&dedicated).await;
+            statements.take_finds();
+            for db in [&db, &tenant, &dedicated] {
+                let found = db.find("messages", lookup(), PermissionType::Read).await.unwrap();
+                assert_eq!(ids(found), ["early"], "the earliest timestamp");
+                let sql = statements.take_finds();
+                assert_eq!(sql.len(), 1, "{sql:?}");
+                assert!(sql[0].contains("WHERE `wamid` LIKE ?"), "{}", sql[0]);
+                assert!(sql[0].ends_with("ORDER BY `timestamp` ASC, `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
+            }
+
+            // Any other shape is read as the caller wrote it.
+            let lookup = vec![Query::starts_with("wamid", "model-call:"), Query::limit(2)];
+            let found = db.find("messages", lookup, PermissionType::Read).await.unwrap();
+            assert_eq!(ids(found), ["late", "early"]);
+            let sql = statements.take_finds();
+            assert!(sql[0].ends_with("ORDER BY `_id` ASC LIMIT ? OFFSET ?"), "{}", sql[0]);
         });
     }
 

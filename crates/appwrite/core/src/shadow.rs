@@ -129,6 +129,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use php_std::types::Value as CacheValue;
@@ -139,7 +140,7 @@ use utopia_database::change::Change;
 use utopia_database::event::Event;
 use utopia_database::hook::{Transform, Write, WriteContext};
 use utopia_database::{Document, Kind};
-use utopia_http::Request;
+use utopia_http::{Request, ServerOptions};
 use utopia_telemetry::{Counter, Value};
 
 /// What a refusal was about.
@@ -270,6 +271,39 @@ impl Outcome {
 /// Whether a shadow process serves `method`: `GET` and `HEAD` only.
 pub fn serves(method: &str) -> bool {
     method == "GET" || method == "HEAD"
+}
+
+/// How long the API waits for a shadow copy's answer when `_APP_RUST_SHADOW_TIMEOUT` names
+/// no wait (Cloud's `Shadow\Transport::TIMEOUT`).
+const WAIT: Duration = Duration::from_secs(2);
+/// The longest wait `_APP_RUST_SHADOW_TIMEOUT` can name (`Shadow\Transport::TIMEOUT_MAX`).
+const WAIT_MAX: Duration = Duration::from_secs(30);
+/// How long a shadow statement runs past the API's wait for the copy.
+pub const STATEMENT_MARGIN: Duration = Duration::from_millis(500);
+
+/// How long the API waits for a shadow copy's answer, as `Shadow\Transport::timeout()` reads
+/// `_APP_RUST_SHADOW_TIMEOUT` (`value`): seconds above zero, at most [`WAIT_MAX`], else
+/// [`WAIT`]. The shadow process shares the API's configuration, so it reads the same value.
+pub fn wait(value: &str) -> Duration {
+    match value.trim().parse::<f64>() {
+        Ok(seconds) if seconds > 0.0 && seconds.is_finite() => {
+            Duration::from_secs_f64(seconds.min(WAIT_MAX.as_secs_f64()))
+        }
+        _ => WAIT,
+    }
+}
+
+/// The cap on each statement of a shadow process: [`STATEMENT_MARGIN`] past the API's
+/// [`wait`]. Once the API stops waiting, the answer is of no use, and a statement still
+/// running holds a customer database's connection for nobody.
+pub fn statement_timeout() -> Duration {
+    wait(&utopia_system::env_or("_APP_RUST_SHADOW_TIMEOUT", "")) + STATEMENT_MARGIN
+}
+
+/// The server options of a shadow process: a request stops when the API's copy leaves
+/// ([`ServerOptions::cancel_on_disconnect`]), its statements dropped with it.
+pub fn server_options(options: ServerOptions) -> ServerOptions {
+    ServerOptions { cancel_on_disconnect: true, ..options }
 }
 
 /// Marks a write sent to the shadow process to be run as a dry run.
@@ -1050,6 +1084,28 @@ impl utopia_cache::Adapter for ReadOnlyCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The API's wait, read as `Shadow\Transport::timeout()` reads `_APP_RUST_SHADOW_TIMEOUT`.
+    #[test]
+    fn the_apis_wait_is_read_as_php_reads_it() {
+        assert_eq!(wait(""), Duration::from_secs(2));
+        assert_eq!(wait("10"), Duration::from_secs(10));
+        assert_eq!(wait("2.5"), Duration::from_millis(2_500));
+        assert_eq!(wait("0"), Duration::from_secs(2));
+        assert_eq!(wait("-1"), Duration::from_secs(2));
+        assert_eq!(wait("soon"), Duration::from_secs(2));
+        assert_eq!(wait("90"), Duration::from_secs(30));
+        assert_eq!(wait("1e300"), Duration::from_secs(30));
+    }
+
+    #[test]
+    fn a_shadow_server_stops_a_request_whose_client_left() {
+        let live = ServerOptions::default();
+        assert!(!live.cancel_on_disconnect, "a live process runs a request to its end");
+        let shadow = server_options(ServerOptions { max_concurrency: 7, ..ServerOptions::default() });
+        assert!(shadow.cancel_on_disconnect);
+        assert_eq!(shadow.max_concurrency, 7);
+    }
 
     /// The key is PHP's `hash_hmac('sha256', 'rust-shadow', $secret)`; no secret, no key, and no
     /// request is admitted.
