@@ -114,6 +114,7 @@ class XList extends Action
             $parameters[] = \array_merge($parameter, [
                 'type' => $type,
                 'values' => $validator instanceof WhiteList ? \array_values($validator->getList()) : [],
+                'max' => $parameter['max'] ?? 0,
             ]);
         }
 

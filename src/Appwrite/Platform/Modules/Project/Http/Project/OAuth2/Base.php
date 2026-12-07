@@ -202,6 +202,7 @@ abstract class Base extends Action
                 'name' => 'Prompt',
                 'example' => \json_encode(static::getPromptDefault() ?: [$promptValues[0]]),
                 'hint' => '',
+                'max' => static::getPromptLimit(),
             ];
         }
 
