@@ -114,6 +114,8 @@ Once the underlying condition recovers, the alert automatically resolves.
 
 ## Appwrite Beep
 
+{% video project="659868b10fff07726b85" id="6b0aadf05c41fa7c2c99" title="Introducing Appwrite Beep" thumbnail="/images/blog/introducing-appwrite-beep/poster.avif" /%}
+
 We also brought Appwrite to your phone.
 
 Appwrite Beep is the Appwrite Cloud mobile app for iOS and Android, designed to help you stay informed about your projects wherever you are.
