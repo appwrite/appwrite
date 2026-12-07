@@ -5,6 +5,16 @@
         "reason": "phpass seeds its options with the time and the process id of whoever imports the hash"
     },
     {
+        "route": "POST /v1/account/mfa/authenticators/:type",
+        "field": "body.uri",
+        "reason": "the otpauth URI embeds the TOTP secret, drawn at random for each authenticator by the write and by its dry run alike"
+    },
+    {
+        "route": "POST /v1/account/sessions/oauth2/callback/:provider/:projectId",
+        "condition": "never-requested",
+        "reason": "the suites' OAuth2 flows return to the callback with a GET; the POST is for providers that answer with form_post, which no mock provider does"
+    },
+    {
         "route": "*",
         "field": "body.phrase",
         "reason": "a security phrase is drawn at random for each token, by the write and by its dry run alike"
@@ -12,7 +22,7 @@
     {
         "route": "*",
         "condition": "unmatched",
-        "reason": "writes under the dry-run paths that Rust has no route for (OAuth2, session updates, passkey sign-ins) stay on PHP alone: there is nothing to dry-run"
+        "reason": "writes under the dry-run paths that no Rust route dry-runs (passkey registration and sign-in, devices, ID-token sessions) stay on PHP alone; crates/appwrite/server/tests/dry_runs.rs keeps routes.json to every route that does"
     },
     {
         "route": "*",

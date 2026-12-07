@@ -306,6 +306,7 @@ dependencies = [
  "appwrite-teams",
  "appwrite-users",
  "mimalloc",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "utopia-async",
