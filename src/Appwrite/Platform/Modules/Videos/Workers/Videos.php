@@ -1053,6 +1053,8 @@ class Videos extends Action
                                 'progress' => (string) $percentage,
                             ])
                         );
+                        // Get video nests started renditions: drop its cached copy so a read shows this progress.
+                        $dbForProject->purgeCachedDocument('videos', $videoId);
                         $permissions = $this->currentReadPermissions($dbForProject, $videoId);
                         $this->notify(
                             $queueForRealtime,

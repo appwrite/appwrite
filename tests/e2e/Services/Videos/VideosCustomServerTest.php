@@ -1948,6 +1948,45 @@ final class VideosCustomServerTest extends Scope
     }
 
     /**
+     * Get video shows a started rendition's progress as it advances, not the
+     * value cached by the first read after the claim.
+     */
+    public function testVideoShowsStartedRenditionProgress(): void
+    {
+        $videoId = $this->createReadyVideo($this->getLargeVideoFile())['$id'];
+        // A 1080p encode of the 4K fixture runs long enough to read it twice while started.
+        $create = $this->client->call(Client::METHOD_POST, '/videos/' . $videoId . '/renditions', $this->headers(), [
+            'profileId' => $this->profile('1080p')['$id'],
+            'output' => 'hls',
+        ]);
+        $this->assertEquals(202, $create['headers']['status-code']);
+        $renditionId = $create['body']['$id'];
+
+        $nested = function () use ($videoId, $renditionId): array {
+            $video = $this->client->call(Client::METHOD_GET, '/videos/' . $videoId, $this->headers());
+            $this->assertEquals(200, $video['headers']['status-code']);
+            $renditions = \array_column($video['body']['renditions'] ?? [], null, '$id');
+            $this->assertArrayHasKey($renditionId, $renditions);
+
+            return $renditions[$renditionId];
+        };
+
+        // The first read after the claim is the one the video cache keeps.
+        $first = 0;
+        $this->assertEventually(function () use ($nested, &$first) {
+            $rendition = $nested();
+            $this->assertSame('started', $rendition['status']);
+            $first = (int) $rendition['progress'];
+        }, 120000, 250);
+
+        $this->assertEventually(function () use ($nested, $first) {
+            $rendition = $nested();
+            $this->assertSame('started', $rendition['status'], 'the encode ended before get video showed its progress move');
+            $this->assertGreaterThan($first, (int) $rendition['progress']);
+        }, 120000, 500);
+    }
+
+    /**
      * Every HLS media playlist the master names for one rendition, keyed by URI.
      *
      * @return array<string, string>
