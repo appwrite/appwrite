@@ -1245,10 +1245,16 @@ export async function fetchProjectUsageMetricSeriesOverview(
     options,
   )
 
+  const { comparisonMode } = resolveOverviewUsagePeriod(
+    dateRange,
+    interval,
+    options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS,
+  )
+
   return {
     ...series,
     changePercent: computeChangePercent(
-      sumUsageChartPoints(series.chartPoints),
+      sumUsageChartPointsForComparison(series.chartPoints, comparisonMode),
       sumUsageChartPoints(series.previousChartPoints),
     ),
   }
