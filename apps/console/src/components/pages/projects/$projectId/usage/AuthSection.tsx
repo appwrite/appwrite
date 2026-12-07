@@ -5,10 +5,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { DateRange } from 'react-day-picker'
 import type { UsageChartInterval } from '@/lib/usage/chart-interval'
 import {
+  AUTH_DAU_DESCRIPTION,
+  AUTH_DAU_GAUGE_METRIC,
   AUTH_DOCS_HREF,
   AUTH_MAU_DESCRIPTION,
   AUTH_OTP_DESCRIPTION,
   AUTH_SIGNUPS_DESCRIPTION,
+  AUTH_WAU_DESCRIPTION,
+  AUTH_WAU_GAUGE_METRIC,
   formatAuthMauTotal,
   formatAuthMauValue,
   formatAuthOtpTotal,
@@ -55,6 +59,20 @@ export function AuthSection({
     true,
     chartInterval,
   )
+  const wauQuery = useProjectAuthMauChart(
+    projectId,
+    dateRange,
+    true,
+    chartInterval,
+    AUTH_WAU_GAUGE_METRIC,
+  )
+  const dauQuery = useProjectAuthMauChart(
+    projectId,
+    dateRange,
+    true,
+    chartInterval,
+    AUTH_DAU_GAUGE_METRIC,
+  )
   const otpQuery = useProjectAuthOtpChart(
     projectId,
     dateRange,
@@ -86,12 +104,16 @@ export function AuthSection({
   }
 
   const mauPoints = mauQuery.isError ? [] : (mauQuery.data?.chartPoints ?? [])
+  const wauPoints = wauQuery.isError ? [] : (wauQuery.data?.chartPoints ?? [])
+  const dauPoints = dauQuery.isError ? [] : (dauQuery.data?.chartPoints ?? [])
   const otpPoints = otpQuery.isError ? [] : (otpQuery.data?.chartPoints ?? [])
   const signupsPoints = signupsQuery.isError
     ? []
     : (signupsQuery.data?.chartPoints ?? [])
 
   const mauLoading = getUsageChartLoadingProps(mauQuery, mauPoints)
+  const wauLoading = getUsageChartLoadingProps(wauQuery, wauPoints)
+  const dauLoading = getUsageChartLoadingProps(dauQuery, dauPoints)
   const otpLoading = getUsageChartLoadingProps(otpQuery, otpPoints)
   const signupsLoading = getUsageChartLoadingProps(signupsQuery, signupsPoints)
 
@@ -110,6 +132,46 @@ export function AuthSection({
         isRefreshing={mauLoading.isRefreshing}
         isError={mauQuery.isError}
         queryError={mauQuery.error}
+        errorTitle={AUTH_USAGE_ERROR.title}
+        errorMessage={AUTH_USAGE_ERROR.message}
+        formatTotal={formatAuthMauTotal}
+        formatValue={formatAuthMauValue}
+        onRetry={handleRetryAll}
+        docsHref={AUTH_DOCS_HREF}
+      />
+
+      <UsageTimeSeriesChartCard
+        title="Weekly active users"
+        description={AUTH_WAU_DESCRIPTION}
+        unitLabel="users"
+        chartGradientId="usage-auth-wau-gradient"
+        total={getAuthMauDisplayTotal(wauPoints)}
+        changePercent={wauQuery.data?.changePercent ?? 0}
+        chartPoints={wauPoints}
+        isLoading={wauLoading.isLoading}
+        isRefreshing={wauLoading.isRefreshing}
+        isError={wauQuery.isError}
+        queryError={wauQuery.error}
+        errorTitle={AUTH_USAGE_ERROR.title}
+        errorMessage={AUTH_USAGE_ERROR.message}
+        formatTotal={formatAuthMauTotal}
+        formatValue={formatAuthMauValue}
+        onRetry={handleRetryAll}
+        docsHref={AUTH_DOCS_HREF}
+      />
+
+      <UsageTimeSeriesChartCard
+        title="Daily active users"
+        description={AUTH_DAU_DESCRIPTION}
+        unitLabel="users"
+        chartGradientId="usage-auth-dau-gradient"
+        total={getAuthMauDisplayTotal(dauPoints)}
+        changePercent={dauQuery.data?.changePercent ?? 0}
+        chartPoints={dauPoints}
+        isLoading={dauLoading.isLoading}
+        isRefreshing={dauLoading.isRefreshing}
+        isError={dauQuery.isError}
+        queryError={dauQuery.error}
         errorTitle={AUTH_USAGE_ERROR.title}
         errorMessage={AUTH_USAGE_ERROR.message}
         formatTotal={formatAuthMauTotal}
