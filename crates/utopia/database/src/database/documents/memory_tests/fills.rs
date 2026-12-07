@@ -118,3 +118,49 @@ fn a_failed_fill_leaves_each_waiting_read_to_the_database_and_caches_nothing() {
         assert_eq!(db.get_document(MOVIES, "m1", Vec::new(), false).await.unwrap().id(), "m1");
     });
 }
+
+/// Reads `movies`/`m1` again from its own `DocumentRead` event, once.
+struct Reread {
+    db: std::sync::Mutex<Option<Database>>,
+    done: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl crate::hook::Lifecycle for Reread {
+    async fn handle(&self, event: &crate::event::Domain) -> crate::error::Result<()> {
+        if let crate::event::Domain::DocumentRead { document, .. } = event
+            && document.id() == "m1"
+            && !self.done.swap(true, Ordering::SeqCst)
+        {
+            let db = self.db.lock().unwrap().clone().unwrap();
+            assert_eq!(db.get_document(MOVIES, "m1", Vec::new(), false).await?.id(), "m1");
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn a_read_hook_reading_the_same_document_does_not_wait_on_the_fill_when_the_save_failed() {
+    block_on(async {
+        let cache = Leasable::new();
+        let db = Database::new(
+            Arc::new(crate::adapter::memory::Memory::new()),
+            Arc::new(utopia_cache::Cache::from_dyn(cache.clone())),
+        );
+        db.set_authorization(Arc::new(Authorization::new(true)));
+        db.authorization().add_role("any");
+        db.set_database("fills-reentrant").set_namespace(&format!("fills_reentrant_{}", unique()));
+        db.create(None).await.unwrap();
+        collection(&db, MOVIES, vec![Attribute::string("name", 64)], crud(), false).await;
+        db.create_document(MOVIES, doc(vec![("$id", s("m1")), ("name", s("Alien"))])).await.unwrap();
+        cache.on_save(|_, _, _| Some(Err(utopia_cache::Error::Runtime("Cache unavailable".into()))));
+        let reread = Arc::new(Reread { db: std::sync::Mutex::new(Some(db.clone())), done: AtomicBool::new(false) });
+        db.add_hook(crate::database::Hook::lifecycle(reread.clone())).unwrap();
+
+        let started = std::time::Instant::now();
+        assert_eq!(db.get_document(MOVIES, "m1", Vec::new(), false).await.unwrap().id(), "m1");
+
+        assert!(reread.done.load(Ordering::SeqCst), "the hook read the document again");
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+    });
+}
