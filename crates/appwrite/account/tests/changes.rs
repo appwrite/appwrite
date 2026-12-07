@@ -347,9 +347,9 @@ async fn a_recovery_code_resets_the_password() {
     assert_eq!(mails[0]["template"], "otp-recovery");
     let code = mails[0]["variables"]["otp"].as_str().unwrap().to_owned();
 
-    let both = json!({"tokenId": token_id, "userId": "neo", "secret": code, "password": "battery staple horse"});
-    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], both).await;
-    assert_eq!(answer.body["message"], "Pass exactly one of tokenId and userId.");
+    let renamed = json!({"userId": token_id, "secret": code, "password": "battery staple horse"});
+    let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], renamed).await;
+    assert_eq!(answer.status, 400, "{}", answer.body);
     let reset = json!({"tokenId": token_id, "secret": code, "password": "battery staple horse"});
     let answer = stack.send("PUT", "/v1/account/recovery/otp", &[], reset).await;
     assert_eq!(answer.status, 200, "{}", answer.body);

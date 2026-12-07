@@ -73,11 +73,10 @@ class Update extends Base
                 ],
                 contentType: ContentType::JSON,
             ))
-            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId|userId'], 10, everyone: true)])
-            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', true, ['dbForProject'])
+            ->label('abuse', [Limit::attempts(['projectId', 'url', 'param.tokenId'], 10, everyone: true)])
+            ->param('tokenId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Token ID: the `$id` of the token createRecoveryOTP returned.', false, ['dbForProject'])
             ->param('secret', '', new Text(256), 'Valid recovery OTP code.')
             ->param('password', '', fn ($project, $passwordsDictionary) => new PasswordFormat(new AllOf([new PasswordStrength($project->getAttribute('auths', [])['passwordStrength'] ?? []), new PasswordDictionary($passwordsDictionary, enabled: $project->getAttribute('auths', [])['passwordDictionary'] ?? false, denyList: $project->getAttribute('auths', [])['passwordDictionaryDenyList'] ?? [])], Validator::TYPE_STRING)), 'New user password. Must be between 8 and 256 chars.', false, ['project', 'passwordsDictionary'])
-            ->param('userId', '', fn (Database $dbForProject) => new UID($dbForProject->getMaxUidLength()), 'Deprecated: use tokenId. The account\'s ID, or the userId createRecoveryOTP returned.', true, ['dbForProject'], deprecated: true)
             ->inject('response')
             ->inject('user')
             ->inject('dbForProject')
@@ -98,7 +97,6 @@ class Update extends Base
         string $tokenId,
         string $secret,
         string $password,
-        string $userId,
         Response $response,
         User $user,
         Database $dbForProject,
@@ -113,13 +111,7 @@ class Update extends Base
         Realtime $queueForRealtime,
         Bus $bus,
     ): void {
-        // One handle per request, so the guess limit counts it once whichever name carries it
-        if (($userId === '') === ($tokenId === '')) {
-            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, 'Pass exactly one of tokenId and userId.');
-        }
-
-        // userId is tokenId's old name
-        [$profile, $verifiedToken] = $this->verifyToken($tokenId !== '' ? $tokenId : $userId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
+        [$profile, $verifiedToken] = $this->verifyToken($tokenId, $secret, TOKEN_TYPE_RECOVERY_OTP, [$proofForCode], $dbForProject, $authorization);
 
         // An unknown user answers like a wrong secret, so the route can't tell which accounts exist
         if (!$verifiedToken) {

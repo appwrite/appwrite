@@ -310,15 +310,9 @@ trait AccountBase
         ];
         $codeOf = fn (array $email): string => \substr($email['text'], \strpos($email['text'], 'Use OTP ') + \strlen('Use OTP '), 6);
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'tokenId' => $aliasTokenId,
-            'userId' => $userId,
-            'secret' => $codeOf($lastEmail),
-        ]);
-        $this->assertSame(400, $response['headers']['status-code'], 'One handle per request');
-
-        // Older clients send the returned userId, which is the token's ID, and still sign in to the existing account
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
+        // Older SDKs send the returned userId, which is the token's ID; the request filter renames it to tokenId
+        $legacy = \array_merge($headers, ['x-appwrite-response-format' => '2.7.2']);
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $legacy, [
             'userId' => $aliasTokenId,
             'secret' => $codeOf($lastEmail),
         ]);
@@ -346,7 +340,7 @@ trait AccountBase
         $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['tokenId' => $second, 'secret' => $firstCode]);
         $this->assertSame(401, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, ['userId' => $userId, 'secret' => $firstCode]);
+        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $legacy, ['userId' => $userId, 'secret' => $firstCode]);
         $this->assertSame(201, $response['headers']['status-code']);
         $this->assertSame($userId, $response['body']['userId']);
 

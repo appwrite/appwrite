@@ -405,7 +405,7 @@ final class AccountCustomServerTest extends Scope
          * Test for FAILURE
          */
         $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'userId' => $otp['body']['userId'],
+            'tokenId' => $otp['body']['userId'],
             'secret' => $otp['body']['secret'],
         ]);
 
