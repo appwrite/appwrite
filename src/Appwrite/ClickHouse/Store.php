@@ -254,7 +254,7 @@ abstract class Store
      */
     public function upsertMany(string $projectId, array $documents): void
     {
-        $this->write($projectId, $documents);
+        $this->writeSnapshots($projectId, $documents);
     }
 
     public function delete(string $projectId, Document $document): void
@@ -370,7 +370,7 @@ abstract class Store
      * @param int|null $retention Seconds to keep the snapshots from their
      *                            creation, instead of the store's retention.
      */
-    protected function write(string $projectId, array $documents, bool $async = false, ?int $retention = null): void
+    protected function writeSnapshots(string $projectId, array $documents, bool $async = false, ?int $retention = null): void
     {
         if ($documents === []) {
             return;

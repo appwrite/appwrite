@@ -16,7 +16,7 @@ final class RequestStore extends Store
     /** @param int|null $retention Seconds to keep the snapshot instead of the store's retention. */
     public function append(string $projectId, Document $request, bool $async = false, ?int $retention = null): void
     {
-        $this->write($projectId, [$request], $async, $retention);
+        $this->writeSnapshots($projectId, [$request], $async, $retention);
     }
 
     protected function name(): string
