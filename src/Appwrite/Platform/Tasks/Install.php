@@ -333,6 +333,12 @@ class Install extends Action
             $userInput['_APP_DB_PORT'] = 3306;
         }
 
+        $conflict = $this->findDatabaseVolumeConflict($database);
+        if ($conflict !== null) {
+            Console::error($conflict);
+            Console::exit(1);
+        }
+
         $shouldGenerateSecrets = !$existingInstallation && !$isUpgrade;
         $input = $this->prepareEnvironmentVariables($userInput, $vars, $shouldGenerateSecrets);
         $this->performInstallation($httpPort, $httpsPort, $organization, $image, $input, $noStart, null, null, $isUpgrade, migrate: $this->migrate, source: $source);
@@ -500,16 +506,38 @@ class Install extends Action
         return $input;
     }
 
-    public function hasExistingConfig(): bool
+    /**
+     * Explains why the install cannot go ahead when the chosen database's volume exists but
+     * the .env holding its passwords does not: the database only accepts the passwords it
+     * was created with, which nothing else records. Null when there is no such conflict.
+     */
+    public function findDatabaseVolumeConflict(string $database): ?string
     {
-        $isLocalInstall = $this->isLocalInstall();
-        $this->applyLocalPaths($isLocalInstall, true);
-
-        if ($this->readExistingCompose() !== '') {
-            return true;
+        // The local installer shares the development stack's Compose project and volumes.
+        if ($this->isLocalInstall() || file_exists($this->path . '/' . $this->getEnvFileName())) {
+            return null;
         }
 
-        return file_exists($this->path . '/' . $this->getEnvFileName());
+        // Compose prefixes volumes with the project, named after the install directory unless COMPOSE_PROJECT_NAME is set.
+        $project = System::getEnv('COMPOSE_PROJECT_NAME', '') ?: \basename($this->path);
+        $volume = $project . '_appwrite-' . $database;
+        $stdout = '';
+        $stderr = '';
+        $inspect = (new Command('docker'))
+            ->argument('volume')
+            ->argument('inspect')
+            ->argument($volume);
+
+        if (Console::execute($inspect, '', $stdout, $stderr) !== 0) {
+            return null;
+        }
+
+        $compose = $this->getComposeFileName();
+        $env = $this->getEnvFileName();
+
+        return 'Found the database volume "' . $volume . '" from an earlier install, but not the ' . $env . ' that holds its passwords.'
+            . ' Its database only accepts the passwords it was created with.'
+            . ' Restore the earlier ' . $compose . ' and ' . $env . ' to keep that data, or remove the volume with "docker volume rm ' . $volume . '" to start fresh.';
     }
 
     private function updateProgress(?callable $progress, string $step, string $status, array $messages = [], array $details = [], ?string $messageOverride = null): void

@@ -124,7 +124,8 @@ abstract class Store
      * Query attributes the store filters and orders on, beyond `$id`,
      * `$createdAt`, `$updatedAt` and `$sequence`: the column and its query
      * parameter type (`String`, `Int32`, `UInt8`, `UInt64`, `Float64`,
-     * `DateTime`, or `Array(String)` for the contains methods).
+     * `DateTime`, or `Array(String)` for the contains and exists methods,
+     * never for an order).
      *
      * @return array<string, array{0: string, 1: string}>
      */
@@ -184,15 +185,17 @@ abstract class Store
             ORDER BY ({$key})
             SQL);
 
-        // Tables created before rows expired get the column, with a default
-        // for the rows they already hold.
+        // A table created before a column joined the schema gets it, and
+        // expiresAt a default for the rows it already holds.
         $retention = \max(0, $this->retention);
-        $this->query(<<<SQL
-            ALTER TABLE {$table}
-            ADD COLUMN IF NOT EXISTS expiresAt DateTime64(6)
-            DEFAULT parseDateTime64BestEffort(createdAt) + INTERVAL {$retention} SECOND
-            AFTER document
-            SQL);
+        $additions = [];
+        $previous = \array_key_last(self::HEAD);
+        foreach ($this->schema() as $column => $type) {
+            $additions[] = "ADD COLUMN IF NOT EXISTS {$column} {$type} AFTER {$previous}";
+            $previous = $column;
+        }
+        $additions[] = "ADD COLUMN IF NOT EXISTS expiresAt DateTime64(6) DEFAULT parseDateTime64BestEffort(createdAt) + INTERVAL {$retention} SECOND AFTER document";
+        $this->query("ALTER TABLE {$table}\n" . \implode(",\n", $additions));
         if ($retention > 0) {
             $this->query(<<<SQL
                 ALTER TABLE {$table}
@@ -303,15 +306,16 @@ abstract class Store
             $filters[] = \substr($permission, 5);
         }
 
+        // The order first: it refuses the array columns a cursor cannot compare.
+        $before = $cursor?->getMethod() === QueryMethod::CursorBefore;
+        $orderSql = $this->orderSql($order, $before);
+
         if ($cursor instanceof Query) {
             $cursorSql = $this->cursorSql($cursor, $order, $params);
             if ($cursorSql !== '') {
                 $filters[] = $cursorSql;
             }
         }
-
-        $before = $cursor?->getMethod() === QueryMethod::CursorBefore;
-        $orderSql = $this->orderSql($order, $before);
         $builder = $this->builder()
             ->from('__latest__')
             ->select(['document'])
@@ -370,9 +374,17 @@ abstract class Store
      * @param array<Document> $documents
      * @param int|null $retention Seconds to keep the snapshots from their
      *                            creation, instead of the store's retention.
+     *                            At most the store's, which tombstones keep,
+     *                            so a deleted document never outlives its
+     *                            tombstone. Every snapshot of a document needs
+     *                            the same one, or an older one outlives it.
      */
     protected function writeSnapshots(string $projectId, array $documents, bool $async = false, ?int $retention = null): void
     {
+        if ($retention !== null && ($this->retention <= 0 || $retention > $this->retention)) {
+            throw new \InvalidArgumentException("A {$this->noun()} retention of {$retention} seconds needs a store retention at least as long, not {$this->retention}");
+        }
+
         if ($documents === []) {
             return;
         }
@@ -682,8 +694,11 @@ abstract class Store
         if ($method === QueryMethod::Exists || $method === QueryMethod::NotExists) {
             $parts = [];
             foreach ($query->getValues() as $attribute) {
-                [$column] = $this->column((string) $attribute);
-                $parts[] = $column . ($method === QueryMethod::Exists ? " != ''" : " = ''");
+                [$column, $type] = $this->column((string) $attribute);
+                $exists = $method === QueryMethod::Exists;
+                $parts[] = \str_starts_with($type, 'Array(')
+                    ? ($exists ? "notEmpty({$column})" : "empty({$column})")
+                    : $column . ($exists ? " != ''" : " = ''");
             }
             if ($parts === []) {
                 throw new \InvalidArgumentException("Empty {$this->noun()} exists query");
@@ -782,7 +797,10 @@ abstract class Store
                 $parts[] = 'rand()';
                 continue;
             }
-            [$column] = $this->column($query->getAttribute());
+            [$column, $type] = $this->column($query->getAttribute());
+            if (\str_starts_with($type, 'Array(')) {
+                throw new \InvalidArgumentException("Unsupported {$this->noun()} order attribute: {$query->getAttribute()}");
+            }
             $ascending = $query->getMethod() === QueryMethod::OrderAsc;
             if ($before) {
                 $ascending = !$ascending;

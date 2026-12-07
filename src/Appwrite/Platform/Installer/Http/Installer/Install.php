@@ -125,7 +125,7 @@ class Install extends Action
             $opensslKey = '';
         }
 
-        // Upgrades keep the installed passwords: the services apply them only when their volumes are created.
+        // Upgrades keep the installed passwords: the databases apply them only when their volumes are created, and the DSNs carry ClickHouse's.
         if ($config->isUpgrade()) {
             $databasePassword = '';
             $clickhousePassword = '';
@@ -333,7 +333,15 @@ class Install extends Action
             }
 
             $vars = $config->getVars();
-            $shouldGenerateSecrets = !$installer->hasExistingConfig() && !$config->isUpgrade();
+            $conflict = $installer->findDatabaseVolumeConflict($payloadInput['_APP_DB_ADAPTER']);
+            if ($conflict !== null) {
+                $state->updateGlobalLock($installId, Server::STATUS_ERROR);
+                $this->sendBadRequest($response, $swooleResponse, $wantsStream, $conflict);
+                return;
+            }
+
+            // The config is read when the installer starts, so files found now were written by an earlier attempt of this install.
+            $shouldGenerateSecrets = !$config->isUpgrade();
             $envVars = $installer->prepareEnvironmentVariables($payloadInput, $vars, $shouldGenerateSecrets);
 
             $state->writeProgressFile($installId, [

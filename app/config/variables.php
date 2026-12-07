@@ -2210,7 +2210,7 @@ return [
             ],
             [
                 'name' => '_APP_USAGE_PASS',
-                'description' => 'Password of the bundled ClickHouse appwrite user, applied only when its volume is first created. The installer generates a random one, or uses the one you choose, and writes it into _APP_CONNECTIONS_DB_USAGE and _APP_CONNECTIONS_DB_EXECUTIONS. On an existing volume, rotate the ClickHouse user with ALTER USER before updating this value and both DSNs.',
+                'description' => 'Password of the bundled ClickHouse appwrite user. The installer generates a random one, or uses the one you choose, and writes it into _APP_CONNECTIONS_DB_USAGE and _APP_CONNECTIONS_DB_EXECUTIONS. ClickHouse applies it on every start, so to rotate it change this value and both DSNs, then restart.',
                 'introduction' => '',
                 'default' => '',
                 'required' => false,

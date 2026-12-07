@@ -1808,6 +1808,13 @@ export const jaProjectMiscDictionary: Record<string, string> = {
   'Input and output tokens': '入力と出力のトークン',
   'Rolling monthly active user count over time. Each point is the MAU snapshot at that moment, not new users in that interval. MAU beyond your plan limit may incur additional charges.':
     '経時的な月間アクティブユーザー数。各ポイントはその時点の MAU スナップショットであり、その間隔の新規ユーザーではありません。プラン上限を超える MAU には追加料金が発生する場合があります。',
+  'Active users period': 'アクティブユーザーの期間',
+  'Daily active users': '日間アクティブユーザー',
+  'Weekly active users': '週間アクティブユーザー',
+  'Rolling weekly active user count over time. Each point is the count of users active since the start of the day 7 days earlier, not new users in that interval.':
+    '経時的な週間アクティブユーザー数。各ポイントは 7 日前の日の始まり以降にアクティブだったユーザー数であり、その間隔の新規ユーザーではありません。',
+  'Daily active user count over time. Each point is the count of users active since the start of the previous day, not new users in that interval.':
+    '経時的な日間アクティブユーザー数。各ポイントは前日の始まり以降にアクティブだったユーザー数であり、その間隔の新規ユーザーではありません。',
   'Phone OTP verification attempts during the selected period. Each SMS or voice OTP sent counts toward your plan limit.':
     '選択期間中の電話 OTP 検証試行。送信された各 SMS または音声 OTP がプラン上限にカウントされます。',
   'New user registrations during the selected period. Net growth in total registered users (account deletions reduce this count).':
@@ -2112,8 +2119,8 @@ export const jaProjectMiscDictionary: Record<string, string> = {
     '読み取り、書き込み、リソース数を含むデータベース操作。',
   'WebSocket connections, messages sent, and bandwidth for live data synchronization.':
     'ライブデータ同期のための WebSocket 接続、送信メッセージ、帯域幅。',
-  'Authentication metrics including monthly active users, phone OTP usage, and sign-up activity.':
-    '月間アクティブユーザー、電話 OTP 使用量、サインアップアクティビティを含む認証メトリクス。',
+  'Authentication metrics including daily, weekly and monthly active users, phone OTP usage, and sign-up activity.':
+    '日間・週間・月間アクティブユーザー、電話 OTP 使用量、サインアップアクティビティを含む認証メトリクス。',
   'Combined function and site executions plus compute time across your project.':
     'プロジェクト全体の関数とサイトの実行とコンピュート時間の合計。',
   'Function executions and compute time during the selected period.':
