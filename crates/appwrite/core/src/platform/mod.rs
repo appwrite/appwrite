@@ -761,7 +761,7 @@ impl Platform {
             supported: Vec::new(),
         };
         let fallback = match &state.config.fallback {
-            Some(endpoint) if !state.is_shadow() => Some(Arc::new(Fallback::new(endpoint))),
+            Some(endpoint) if !state.is_shadow() => Some(Arc::new(Fallback::new(endpoint, state.fallback.clone()))),
             _ => None,
         };
         ServiceBuilder::new()

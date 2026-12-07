@@ -18,8 +18,8 @@ use super::{BoxFuture, State};
 use crate::fallback::Fallback;
 use crate::telemetry::{self, HttpInstruments, Matched, Served};
 
-/// Has the PHP API serve a read the inner service declined ([`crate::fallback`]); without a
-/// fallback, and for any other request, the refusal is the answer.
+/// Has the PHP API serve a request the inner service declined ([`crate::fallback`]); without a
+/// fallback the refusal is the answer.
 #[derive(Clone)]
 pub(super) struct FallbackLayer {
     fallback: Option<Arc<Fallback>>,
@@ -59,7 +59,7 @@ where
     }
 
     fn call(&mut self, request: Request) -> Self::Future {
-        let Some(fallback) = self.fallback.clone().filter(|_| Fallback::forwards(&request)) else {
+        let Some(fallback) = self.fallback.clone() else {
             return Either::Left(self.inner.call(request));
         };
         let start = Instant::now();
