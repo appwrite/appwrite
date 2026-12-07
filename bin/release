@@ -29,6 +29,16 @@ final class Release
      */
     private const array INTERNAL = [
         '_APP_MQTT_WS_PORT', // broker's internal listener; Traefik routes to it by number
+        '_APP_REGION', // Cloud region label on spans and metrics
+        '_APP_LOGGING_SERVICE_IDENTIFIER', // server name on Sentry events; the container hostname by default
+        '_APP_TELEMETRY_ENDPOINT_METRICS', // Cloud's metrics exporter
+        '_APP_CONNECTIONS_CACHE', // Cloud's connection lists; self-hosted falls back to _APP_REDIS_*
+        '_APP_CONNECTIONS_QUEUE',
+        '_APP_CONNECTIONS_QUEUE_MAILS',
+        '_APP_CONNECTIONS_QUEUE_EXECUTIONS',
+        '_APP_MAILS_QUEUE_NAME', // queue name shared by the API and the mails worker
+        '_APP_RUST_ASSETS', // paths inside the image
+        '_APP_MAILS_TEMPLATES_DIR',
     ];
 
     /**
