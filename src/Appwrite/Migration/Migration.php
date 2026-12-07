@@ -184,9 +184,10 @@ abstract class Migration
      * Iterates through every document.
      *
      * @param callable $callback
+     * @param array<string> $collections Only these collections; empty for every collection.
      * @throws Exception
      */
-    public function forEachDocument(callable $callback): void
+    public function forEachDocument(callable $callback, array $collections = []): void
     {
         $projectInternalId = $this->project->getSequence();
 
@@ -198,6 +199,10 @@ abstract class Migration
         foreach ($collections as $collection) {
             // Only migrate top-level collections
             if ($collection['$collection'] !== Database::METADATA) {
+                continue;
+            }
+
+            if ($collections !== [] && !\in_array($collection['$id'], $collections, true)) {
                 continue;
             }
 
