@@ -186,7 +186,10 @@ fn independent_decodes_beside_the_caller_take_the_free_branches_only() {
             bounded.store(0, Ordering::SeqCst);
             let read = read_bounded("readsBounded", &AtomicBool::new(false), &more, branches, held).await.unwrap();
             assert_eq!(bounded.load(Ordering::SeqCst), most, "{branches} branches, {held} held");
-            assert_eq!(unstamped(read).replace("readsBounded", ""), unstamped(sequential.clone()).replace("readsBoundedAlone", ""));
+            assert_eq!(
+                unstamped(read).replace("readsBounded", ""),
+                unstamped(sequential.clone()).replace("readsBoundedAlone", "")
+            );
         }
         assert_eq!(alone.load(Ordering::SeqCst), 1);
     });

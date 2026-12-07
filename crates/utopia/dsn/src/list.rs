@@ -67,7 +67,10 @@ mod tests {
             "feed=redis://dragonfly:6379,queue=nats://nats.cloud:4222?replicas=3&backoff=30,120,600&maxAckPending=12";
         assert_eq!(named(list, "queue"), "nats://nats.cloud:4222?replicas=3&backoff=30,120,600&maxAckPending=12");
         assert_eq!(named(list, "feed"), "redis://dragonfly:6379");
-        assert_eq!(named("nats://nats:4222?backoff=30,120, redis://redis:6379", "queue"), "nats://nats:4222?backoff=30,120");
+        assert_eq!(
+            named("nats://nats:4222?backoff=30,120, redis://redis:6379", "queue"),
+            "nats://nats:4222?backoff=30,120"
+        );
         assert_eq!(named(" , ", "queue"), "");
         assert_eq!(named("", "queue"), "");
     }
