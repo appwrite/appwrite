@@ -145,7 +145,7 @@ final class Release
             $this->warn($problem);
         }
 
-        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES])));
+        $this->sh('git add ' . implode(' ', array_map(escapeshellarg(...), [self::CONSTANTS, self::COMPOSE, self::MIGRATION, ...self::READMES, ...(is_file(self::CRATE) ? [self::CRATE] : [])])));
         $this->sh('git commit --quiet -m ' . escapeshellarg($this->title($version)));
 
         $draft = $this->draft($version);
