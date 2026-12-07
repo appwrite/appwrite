@@ -682,6 +682,8 @@ struct Routes {
     paths: Vec<(Method, &'static str)>,
     /// The routes `_APP_RUST_ROUTES_DISABLED` switches off, by method and path.
     disabled: HashSet<(Method, &'static str)>,
+    /// The `_APP_RUST_ROUTES_DISABLED` entries no module or route registered so far matches.
+    unmatched: Vec<String>,
 }
 
 impl Routes {
@@ -690,17 +692,14 @@ impl Routes {
     }
 }
 
-/// Whether `entries` (`_APP_RUST_ROUTES_DISABLED`) switch off `route` of `module`: by the module's
-/// name, or by `METHOD path` with the route's path or one of its aliases.
-fn switched_off(entries: &[String], module: &str, route: &Route) -> bool {
-    entries.iter().any(|entry| {
-        entry.eq_ignore_ascii_case(module)
-            || entry.split_once(' ').is_some_and(|(method, path)| {
-                let path = path.trim();
-                method.eq_ignore_ascii_case(route.method.as_str())
-                    && (path == route.path || route.aliases.contains(&path))
-            })
-    })
+/// Whether `entry` (of `_APP_RUST_ROUTES_DISABLED`) switches off `route` of `module`: by the
+/// module's name, or by `METHOD path` with the route's path or one of its aliases.
+fn switches_off(entry: &str, module: &str, route: &Route) -> bool {
+    entry.eq_ignore_ascii_case(module)
+        || entry.split_once(' ').is_some_and(|(method, path)| {
+            let path = path.trim();
+            method.eq_ignore_ascii_case(route.method.as_str()) && (path == route.path || route.aliases.contains(&path))
+        })
 }
 
 impl Platform {
@@ -710,6 +709,7 @@ impl Platform {
             wildcard: Arc::new(hooks::wildcard::wildcard_route()),
             paths: Vec::new(),
             disabled: HashSet::new(),
+            unmatched: state.config.routes_disabled.clone(),
         };
         Self { state, routes: Arc::new(routes) }
     }
@@ -722,9 +722,11 @@ impl Platform {
     pub fn module(mut self, module: &dyn Module) -> Self {
         let routes = Arc::get_mut(&mut self.routes).expect("modules are registered before the platform is cloned");
         for route in module.routes() {
-            if switched_off(&self.state.config.routes_disabled, module.name(), &route) {
+            let entries = &self.state.config.routes_disabled;
+            if entries.iter().any(|entry| switches_off(entry, module.name(), &route)) {
                 tracing::info!(method = %route.method, path = route.path, "route switched off");
                 routes.disabled.insert((route.method.clone(), route.path));
+                routes.unmatched.retain(|entry| !switches_off(entry, module.name(), &route));
             }
             let route = Arc::new(route);
             for path in std::iter::once(route.path).chain(route.aliases.iter().copied()) {
@@ -754,6 +756,9 @@ impl Platform {
         self,
     ) -> impl Service<Request, Response = Response, Error = Infallible, Future: Send + 'static> + Clone + Send + 'static
     {
+        for entry in &self.routes.unmatched {
+            tracing::warn!(entry, "_APP_RUST_ROUTES_DISABLED names no module or route");
+        }
         let state = self.state.clone();
         let compression = Compression {
             enabled: state.config.compression && !state.is_shadow(),
