@@ -278,7 +278,6 @@ async fn a_route_php_keeps_is_not_served() {
         ("PATCH", "/v1/account/sessions/current"),
         ("DELETE", "/v1/account/devices/current"),
         ("POST", "/v1/account/passkeys"),
-        ("PUT", "/v1/account/mfa/authenticators/totp"),
     ] {
         let answer = send(&platform, method, target, &[ADA]).await;
         assert_eq!(answer.status, 404, "{method} {target}");

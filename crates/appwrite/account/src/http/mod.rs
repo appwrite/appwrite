@@ -29,6 +29,10 @@ pub const ROUTES: &[Route] = &[
     account::mfa::recovery_codes::create::ROUTE,
     account::mfa::recovery_codes::update::ROUTE,
     account::mfa::authenticators::delete::ROUTE,
+    account::mfa::authenticators::create::ROUTE,
+    account::mfa::authenticators::update::ROUTE,
+    account::mfa::challenges::create::ROUTE,
+    account::mfa::challenges::update::ROUTE,
     // Passkeys
     account::passkeys::list::ROUTE,
     account::passkeys::get::ROUTE,

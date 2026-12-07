@@ -404,9 +404,6 @@ mod tests {
             ("DELETE", "/v1/account/devices/:deviceId"),
             ("POST", "/v1/account/passkeys"),
             ("PUT", "/v1/account/passkeys/:passkeyId/verification"),
-            ("POST", "/v1/account/mfa/authenticators/:type"),
-            ("PUT", "/v1/account/mfa/authenticators/:type"),
-            ("POST", "/v1/account/mfa/challenges"),
             ("POST", "/v1/account/targets/:targetId/push"),
             ("PUT", "/v1/account/targets/push"),
         ] {
@@ -418,6 +415,8 @@ mod tests {
         assert!(rule.routes("PATCH", "/v1/account/email"));
         assert!(rule.routes("POST", "/v1/account/recovery/otp"));
         assert!(rule.routes("PUT", "/v1/account/verifications/phone"));
+        assert!(rule.routes("POST", "/v1/account/mfa/authenticators/totp"));
+        assert!(rule.routes("PUT", "/v1/account/mfa/challenges"));
         assert!(rule.routes("DELETE", "/v1/account"));
         assert!(rule.routes("DELETE", "/v1/account/sessions"));
         assert!(rule.routes("DELETE", "/v1/account/sessions/:sessionId"));
