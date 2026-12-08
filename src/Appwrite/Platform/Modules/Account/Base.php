@@ -16,6 +16,7 @@ use Appwrite\Extend\Exception;
 use Appwrite\Geo\Geo;
 use Appwrite\Messaging\Adapter\Mqtt;
 use Appwrite\Platform\Action;
+use Appwrite\Utopia\Database\Documents\Project;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
@@ -67,6 +68,10 @@ abstract class Base extends Action
      */
     protected function getOAuth2CallbackPath(string $provider, Document $project): string
     {
+        if ($project instanceof Project) {
+            return $project->getOAuth2CallbackPath($provider);
+        }
+
         return '/v1/account/sessions/oauth2/callback/' . $provider . '/' . $project->getId();
     }
 
