@@ -1,4 +1,4 @@
-import type { Page, Route } from '@playwright/test'
+import type { Locator, Page, Route } from '@playwright/test'
 import type { Models } from '@appwrite.io/console'
 import { expect, test } from './fixtures'
 
@@ -198,6 +198,8 @@ const SHIPPED = {
   $createdAt: SENT_AT,
   $updatedAt: SENT_AT,
   deliveredAt: SENT_AT,
+  // The services it went out through, as SHIPPED_TOTALS records them.
+  providers: ['fcm', 'apns'],
   topics: [TOPICS[1].$id],
   users: [ALICE],
   targets: [TARGETS[1].$id],
@@ -229,33 +231,39 @@ function shippedPoints(metric: string) {
  * A push with data and no title or body, as an app sends one to run its own
  * code on Android: devices don't show it, the app does.
  */
-const DATA_ONLY = message(
-  6,
-  'push',
-  'sent',
-  {
-    data: {
-      type: 'changelog',
-      slug: '2026-10-27',
-      title: 'Introducing Appwrite Reviews',
-      message: 'AI code review for the pull requests in your repositories.',
+const DATA_ONLY = {
+  ...message(
+    6,
+    'push',
+    'sent',
+    {
+      data: {
+        type: 'changelog',
+        slug: '2026-10-27',
+        title: 'Introducing Appwrite Reviews',
+        message: 'AI code review for the pull requests in your repositories.',
+      },
+      priority: 'normal',
     },
-    priority: 'normal',
-  },
-  108,
-)
+    108,
+  ),
+  providers: ['fcm'],
+}
 
 /** A data-only push that only tells the app to act, with nothing to show. */
-const SYNC = message(
-  7,
-  'push',
-  'sent',
-  {
-    data: { type: 'sync', orderId: 'A-1042', version: '3', force: 'true' },
-    priority: 'high',
-  },
-  40,
-)
+const SYNC = {
+  ...message(
+    7,
+    'push',
+    'sent',
+    {
+      data: { type: 'sync', orderId: 'A-1042', version: '3', force: 'true' },
+      priority: 'high',
+    },
+    40,
+  ),
+  providers: ['apns'],
+}
 
 /** Newest first, as the messages list orders them. */
 const MESSAGES = [
@@ -544,6 +552,14 @@ function card(page: Page, title: string, chrome = 'rounded-xl') {
     .locator(`xpath=ancestor::div[contains(@class, "${chrome}")][1]`)
 }
 
+/** The provider icons in the row that shows `text`, if any. */
+function providersOf(scope: Page | Locator, text: string) {
+  return scope
+    .getByRole('row')
+    .filter({ hasText: text })
+    .getByRole('group', { name: 'Providers' })
+}
+
 test.describe('messaging overview (mocked API)', () => {
   test.beforeEach(async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -563,6 +579,18 @@ test.describe('messaging overview (mocked API)', () => {
     await expect(recent.getByText('Your October invoice')).toBeVisible()
     await expect(recent.getByText('Welcome to Acme Docs')).toHaveCount(0)
     await expect(recent.getByText('1.8K')).toBeVisible()
+
+    // Each row names the services it went out through, when the server says.
+    const shipped = providersOf(recent, 'Your order has shipped')
+    await expect(
+      shipped.getByRole('img', { name: 'Firebase Cloud Messaging' }),
+    ).toBeVisible()
+    await expect(
+      shipped.getByRole('img', { name: 'Apple Push Notifications' }),
+    ).toBeVisible()
+    await expect(
+      providersOf(recent, 'Your sign-in code is 481 902'),
+    ).toHaveCount(0)
 
     // Creating a message starts from the card, not an empty page toolbar.
     const create = page.getByRole('button', { name: 'Create message' })
@@ -619,6 +647,21 @@ test.describe('messaging overview (mocked API)', () => {
     ).toBeVisible()
     await expect(dataOnly.getByText('type, orderId, version, +1')).toBeVisible()
     await expect(page.getByText('No content')).toHaveCount(0)
+
+    // Each push names the service it went out through, so APNs and FCM read apart.
+    await expect(
+      providersOf(page, 'Introducing Appwrite Reviews').getByRole('img', {
+        name: 'Firebase Cloud Messaging',
+      }),
+    ).toBeVisible()
+    await expect(
+      providersOf(page, 'type, orderId, version, +1').getByRole('img', {
+        name: 'Apple Push Notifications',
+      }),
+    ).toBeVisible()
+    // Older messages don't say, and show nothing in its place.
+    await expect(providersOf(page, 'Welcome to Acme Docs')).toHaveCount(0)
+    await expect(providersOf(page, 'Product update: November')).toHaveCount(0)
     await attachScreenshot(page, 'messaging-messages')
   })
 
@@ -679,6 +722,9 @@ test.describe('messaging overview (mocked API)', () => {
     await expect(
       content.getByText('Track it from your orders page.'),
     ).toBeVisible()
+    const delivered = content.getByRole('group', { name: 'Providers' })
+    await expect(delivered.getByText('Firebase Cloud Messaging')).toBeVisible()
+    await expect(delivered.getByText('Apple Push Notifications')).toBeVisible()
     await expect(content.getByText('High', { exact: true })).toBeVisible()
     await expect(content.getByText('A-1042')).toBeVisible()
 
