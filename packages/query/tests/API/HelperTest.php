@@ -691,8 +691,8 @@ class HelperTest extends TestCase
         $this->assertCount(2, $result);
         $limits = array_filter($result, fn (Query $q): bool => $q->getMethod() === Method::Limit);
         $offsets = array_filter($result, fn (Query $q): bool => $q->getMethod() === Method::Offset);
-        $this->assertSame(50, array_values($limits)[0]->getValue());
-        $this->assertSame(100, array_values($offsets)[0]->getValue());
+        $this->assertSame(50, array_first($limits)->getValue());
+        $this->assertSame(100, array_first($offsets)->getValue());
     }
 
     public function testMergeCursorTypesIndependent(): void
