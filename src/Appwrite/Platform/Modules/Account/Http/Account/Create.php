@@ -79,6 +79,7 @@ class Create extends Action
             ->param('name', '', new Text(128), 'User name. Max length: 128 chars.', true)
             ->inject('request')
             ->inject('response')
+            ->inject('user')
             ->inject('project')
             ->inject('dbForProject')
             ->inject('authorization')
@@ -96,6 +97,7 @@ class Create extends Action
         ?string $name,
         Request $request,
         Response $response,
+        Document $user,
         Document $project,
         Database $dbForProject,
         Authorization $authorization,
@@ -198,7 +200,7 @@ class Create extends Action
         }
 
         $userId = $userId == 'unique()' ? Id::unique() : $userId;
-        $user = new Document([
+        $account = new Document([
             '$id' => $userId,
             '$permissions' => [
                 Permission::read(Role::any()),
@@ -232,43 +234,49 @@ class Create extends Action
             'passwordPwned' => $passwordPwned,
         ]);
 
-        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
+        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$account, true]);
 
         try {
-            $user = $authorization->skip(fn () => $dbForProject->createDocument('users', $user));
+            $account = $authorization->skip(fn () => $dbForProject->createDocument('users', $account));
             try {
                 $target = $authorization->skip(fn () => $dbForProject->createDocument('targets', new Document([
                     '$permissions' => [
-                        Permission::read(Role::user($user->getId())),
-                        Permission::update(Role::user($user->getId())),
-                        Permission::delete(Role::user($user->getId())),
+                        Permission::read(Role::user($account->getId())),
+                        Permission::update(Role::user($account->getId())),
+                        Permission::delete(Role::user($account->getId())),
                     ],
-                    'userId' => $user->getId(),
-                    'userInternalId' => $user->getSequence(),
+                    'userId' => $account->getId(),
+                    'userInternalId' => $account->getSequence(),
                     'providerType' => MESSAGE_TYPE_EMAIL,
                     'identifier' => $email,
                 ])));
-                $user->setAttribute('targets', [...$user->getAttribute('targets', []), $target]);
+                $account->setAttribute('targets', [...$account->getAttribute('targets', []), $target]);
             } catch (Duplicate) {
                 $existingTarget = $dbForProject->findOne('targets', [
                     Query::equal('identifier', [$email]),
                 ]);
                 if (!$existingTarget->isEmpty()) {
-                    $user->setAttribute('targets', $existingTarget, SetType::Append);
+                    $account->setAttribute('targets', $existingTarget, SetType::Append);
                 }
             }
 
-            $dbForProject->purgeCachedDocument('users', $user->getId());
+            $dbForProject->purgeCachedDocument('users', $account->getId());
         } catch (Duplicate) {
             throw new Exception(Exception::USER_ALREADY_EXISTS);
         }
 
+        // Shutdown hooks (audits) read the injected user: replace the caller's attributes with the new account's
+        foreach (\array_keys($user->getArrayCopy()) as $key) {
+            $user->removeAttribute($key);
+        }
+        $user->setAttributes($account->getArrayCopy());
+
         $authorization->removeRole(Role::guests()->toString());
-        $authorization->addRole(Role::user($user->getId())->toString());
+        $authorization->addRole(Role::user($account->getId())->toString());
         $authorization->addRole(Role::users()->toString());
 
         $response
             ->setStatusCode(Response::STATUS_CODE_CREATED)
-            ->dynamic($user, Response::MODEL_ACCOUNT);
+            ->dynamic($account, Response::MODEL_ACCOUNT);
     }
 }
