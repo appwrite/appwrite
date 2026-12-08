@@ -172,6 +172,30 @@ trait RelationshipIndexes
         $this->relationshipIndexWaitForPrune($databaseId, $linesId, 'order', 'order_key');
     }
 
+    public function testDeleteSelfReferencingRelationshipRemovesItsIndex(): void
+    {
+        $this->relationshipIndexSkipUnlessSupported();
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $peopleId = $this->relationshipIndexCreateContainer($databaseId, 'People');
+
+        $this->relationshipIndexCreateRelationship($databaseId, $peopleId, $peopleId, RelationshipType::OneToOne, 'partner', 'partnerOf');
+
+        $this->waitForAttribute($databaseId, $peopleId, 'partner');
+        $this->waitForAttribute($databaseId, $peopleId, 'partnerOf');
+
+        $index = $this->relationshipIndexCreateIndex($databaseId, $peopleId, 'partner_index', IndexType::Key, ['partner', 'partnerOf']);
+        $this->assertSame(202, $index['headers']['status-code'], 'both sides of a self-referencing two-way one-to-one relationship store a column to index: ' . ($index['body']['message'] ?? ''));
+        $this->waitForIndex($databaseId, $peopleId, 'partner_index');
+
+        $partner = $this->client->call(Client::METHOD_DELETE, $this->getSchemaUrl($databaseId, $peopleId, '', 'partner'), $this->getServerHeaders());
+        $this->assertSame(204, $partner['headers']['status-code'], 'the self-referencing relationship is deleted from its parent side');
+        $this->relationshipIndexWaitForPrune($databaseId, $peopleId, 'partner', 'partner_index');
+
+        $partnerOf = $this->client->call(Client::METHOD_GET, $this->getSchemaUrl($databaseId, $peopleId, '', 'partnerOf'), $this->getServerHeaders());
+        $this->assertSame(404, $partnerOf['headers']['status-code'], 'the two-way side partnerOf is removed with its parent');
+    }
+
     private function relationshipIndexWaitForPrune(string $databaseId, string $containerId, string $key, string $indexKey): void
     {
         $this->assertEventually(function () use ($databaseId, $containerId, $key, $indexKey): void {
