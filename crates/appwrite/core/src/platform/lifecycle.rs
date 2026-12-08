@@ -26,7 +26,7 @@ use super::hooks::resources::{self, hostnames};
 use super::hooks::{error, shutdown};
 use super::{Credential, Group, Platform, ProjectPhase, Route, layers};
 use crate::shadow::{DryRun, Outcome};
-use crate::telemetry::Matched;
+use crate::telemetry::{Matched, UserSize};
 use crate::unported::{self, Disabled, Reason};
 use crate::{Result, network};
 
@@ -92,7 +92,7 @@ fn disabled(state: &super::State, route: &Route) -> Response {
     let mut response =
         refusal(state, &crate::Error::with_message(crate::ErrorType::GeneralNotImplemented, reason.message()));
     response.set(unported::HEADER, reason.name());
-    response.extensions_mut().insert(Matched { route: Some(route.path), project: String::new() });
+    response.extensions_mut().insert(Matched { route: Some(route.path), ..Matched::default() });
     response
 }
 
@@ -215,6 +215,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
             .then_some(context.route.path),
         project: context.project.id.clone(),
+        user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
     };
     let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);
