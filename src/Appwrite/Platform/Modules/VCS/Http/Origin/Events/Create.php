@@ -11,6 +11,7 @@ use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Appwrite\Vcs\DeliveryClaim;
 use Appwrite\Vcs\DeliveryClaims;
+use Appwrite\Vcs\DeliveryRepositories;
 use Appwrite\Vcs\Factory as VcsFactory;
 use Appwrite\Vcs\InstallationTokens;
 use Appwrite\Vcs\SigningKeys;
@@ -393,46 +394,6 @@ class Create extends Action
         } while ($installationCursor !== null);
     }
 
-    /**
-     * Repositories with this provider repository id that are connected through the installation that sent the delivery.
-     *
-     * @param array<Query> $queries
-     * @return array<Document>
-     */
-    private function findRepositories(string $providerRepositoryId, string $providerInstallationId, array $queries, Database $dbForPlatform, Authorization $authorization): array
-    {
-        $found = [];
-        $cursor = null;
-
-        do {
-            $page = $authorization->skip(fn () => $dbForPlatform->find('repositories', [
-                Query::equal('providerRepositoryId', [$providerRepositoryId]),
-                ...$queries,
-                Query::limit(100),
-                ...($cursor === null ? [] : [Query::cursorAfter($cursor)]),
-            ]));
-
-            $installationIds = \array_values(\array_unique(\array_filter(\array_map(fn (Document $repository) => $repository->getAttribute('installationId', ''), $page))));
-            $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
-                Query::equal('$id', $installationIds),
-                Query::equal('provider', ['origin']),
-                Query::equal('providerInstallationId', [$providerInstallationId]),
-                Query::limit(\count($installationIds)),
-            ]));
-            $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
-
-            foreach ($page as $repository) {
-                if (\in_array($repository->getAttribute('installationId', ''), $installationIds, true)) {
-                    $found[] = $repository;
-                }
-            }
-
-            $cursor = \count($page) === 100 ? $page[\array_key_last($page)] : null;
-        } while ($cursor !== null && \count($found) < 100);
-
-        return \array_slice($found, 0, 100);
-    }
-
     private function isProjectInCurrentRegion(Document $project): bool
     {
         try {
@@ -488,7 +449,7 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [], $dbForPlatform, $authorization);
+        $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -594,7 +555,7 @@ class Create extends Action
                 return;
             }
 
-            $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = (new DeliveryRepositories($dbForPlatform, $authorization, 'origin'))->connected($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')]);
 
             // A delivery for a repository nothing deploys from needs no token
             if (empty($repositories)) {
