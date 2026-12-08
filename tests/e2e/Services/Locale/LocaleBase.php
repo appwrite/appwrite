@@ -215,6 +215,10 @@ trait LocaleBase
         $this->assertEquals($response['body']['languages'][186]['name'], 'Zulu');
         $this->assertEquals($response['body']['languages'][186]['nativeName'], 'isiZulu');
 
+        $sign = $response['body']['languages'][\array_search('sgn', \array_column($response['body']['languages'], 'code'), true)];
+        $this->assertEquals('Sign Languages', $sign['name']);
+        $this->assertEquals('Sign Languages', $sign['nativeName']);
+
         /**
          * Test for FAILURE
          */
