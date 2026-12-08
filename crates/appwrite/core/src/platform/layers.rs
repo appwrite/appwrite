@@ -314,8 +314,8 @@ where
             };
             http.ended(&served);
             drop(active);
-            let project = matched.as_ref().map(|m| m.project.as_str()).unwrap_or("");
-            telemetry::log_if_slow(slow, &served, project, &pools);
+            let matched = matched.unwrap_or_default();
+            telemetry::log_if_slow(slow, &served, &matched.project, &matched.user, &pools);
             Ok(response)
         })
     }
@@ -444,7 +444,7 @@ mod tests {
             Box::pin(async move {
                 let mut response = Response::with_body(http::StatusCode::METHOD_NOT_ALLOWED, "application/json", "{}");
                 response.add_header(crate::fallback::HEADER, reason);
-                response.extensions_mut().insert(Matched { route: Some("/v1/users"), project: String::new() });
+                response.extensions_mut().insert(Matched { route: Some("/v1/users"), ..Matched::default() });
                 Ok(response)
             })
         }

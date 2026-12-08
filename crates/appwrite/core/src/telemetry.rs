@@ -44,11 +44,23 @@ pub struct HttpInstruments {
 }
 
 /// Left in the response's extensions by the lifecycle for the metrics layer.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Matched {
     /// `None` when no route matched: utopia-php/http then records no `http.route`.
     pub route: Option<&'static str>,
     pub project: String,
+    /// The request's user, for the slow-request log.
+    pub user: UserSize,
+}
+
+/// A request's user as the slow-request log names it: its ID and how many
+/// sub-query documents its cached document holds. Never their values.
+#[derive(Clone, Default)]
+pub struct UserSize {
+    pub id: String,
+    pub sessions: usize,
+    pub targets: usize,
+    pub memberships: usize,
 }
 
 pub struct Served<'a> {
@@ -111,7 +123,13 @@ fn active<'a>(method: &'a str, scheme: &'a str) -> [(&'static str, Value<'a>); 2
     [("http.request.method", Value::from(method)), ("url.scheme", Value::from(scheme))]
 }
 
-pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pools: &utopia_pools::Timings) {
+pub fn log_if_slow(
+    threshold: Duration,
+    served: &Served<'_>,
+    project: &str,
+    user: &UserSize,
+    pools: &utopia_pools::Timings,
+) {
     if threshold.is_zero() || served.duration <= threshold {
         return;
     }
@@ -124,6 +142,10 @@ pub fn log_if_slow(threshold: Duration, served: &Served<'_>, project: &str, pool
         method = served.method,
         route = served.route.unwrap_or(""),
         project,
+        user = user.id,
+        user_sessions = user.sessions,
+        user_targets = user.targets,
+        user_memberships = user.memberships,
         status = served.status,
         total_ms = millis(total),
         pool_wait_ms = millis(wait),
