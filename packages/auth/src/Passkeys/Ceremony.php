@@ -60,7 +60,7 @@ class Ceremony
 
         $attestation = new AttestationStatementSupportManager();
 
-        $this->serializer = (new WebauthnSerializerFactory($attestation))->create();
+        $this->serializer = new WebauthnSerializerFactory($attestation)->create();
 
         $this->steps = new CeremonyStepManagerFactory();
         $this->steps->setAttestationStatementSupportManager($attestation);
