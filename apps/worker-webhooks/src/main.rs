@@ -404,6 +404,7 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
         let user_agent = self.config.user_agent();
 
         let mut errors: Vec<String> = Vec::new();
+        let mut worker_errors: Vec<String> = Vec::new();
         let mut delivered: Vec<String> = Vec::new();
 
         for webhook in &webhooks {
@@ -415,6 +416,10 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             }
             if redelivery.was_handled(&webhook.id, &message_span).await {
                 message_span.set("webhooks.skipped_delivered", webhook.id.as_str());
+                continue;
+            }
+            if let Some(err) = &webhook.http_pass_error {
+                worker_errors.push(format!("decrypt httpPass for webhook {}: {err}", webhook.id));
                 continue;
             }
 
@@ -441,12 +446,16 @@ impl<S: PlatformStore, E: EventSink> WebhookRunner<S, E> {
             }
         }
 
-        if errors.is_empty() {
+        if worker_errors.is_empty() && errors.is_empty() {
             message_span.finish();
             return Ok(());
         }
 
         redelivery.record(&delivered, &message_span).await;
+        if !worker_errors.is_empty() {
+            worker_errors.extend(errors);
+            return finish_retry(message_span, "Worker", worker_errors.join(" / \n\n"));
+        }
         let combined = errors.join(" / \n\n");
         finish_retry(message_span, WEBHOOK_DELIVERY_FAILED, combined)
     }
@@ -739,6 +748,7 @@ mod tests {
                 url: url.clone(),
                 http_user: "alice".into(),
                 http_pass: "secret".into(),
+                http_pass_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "sig-key-123".into(),
@@ -822,6 +832,7 @@ mod tests {
                     url: ok_url,
                     http_user: String::new(),
                     http_pass: String::new(),
+                    http_pass_error: None,
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k1".into(),
@@ -835,6 +846,7 @@ mod tests {
                     url: fail_url,
                     http_user: String::new(),
                     http_pass: String::new(),
+                    http_pass_error: None,
                     security: false,
                     events: vec!["users.*.create".into()],
                     signature_key: "k2".into(),
@@ -903,6 +915,7 @@ mod tests {
                 url,
                 http_user: String::new(),
                 http_pass: String::new(),
+                http_pass_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -973,6 +986,7 @@ mod tests {
                 url: url.clone(),
                 http_user: String::new(),
                 http_pass: String::new(),
+                http_pass_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1054,6 +1068,7 @@ mod tests {
                 url: format!("http://127.0.0.1:{}/big", addr.port()),
                 http_user: String::new(),
                 http_pass: String::new(),
+                http_pass_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1100,6 +1115,7 @@ mod tests {
                 url,
                 http_user: String::new(),
                 http_pass: String::new(),
+                http_pass_error: None,
                 security: false,
                 events: vec!["users.*.create".into()],
                 signature_key: "k".into(),
@@ -1125,5 +1141,92 @@ mod tests {
         runner.process("pid-nou", 0, &msg).await.expect("delivery succeeds");
         assert_eq!(received.lock().unwrap().len(), 1);
         assert!(events.usage.lock().unwrap().is_empty(), "must not publish usage when _APP_USAGE_STATS=disabled");
+    }
+
+    #[tokio::test]
+    async fn undecryptable_webhook_does_not_block_sibling_webhooks() {
+        let (bad_url, bad_received) = spawn_http_mock("200 OK", "ok").await;
+        let (good_url, good_received) = spawn_http_mock("200 OK", "ok").await;
+
+        let store = Arc::new(MockStore::default());
+        store.projects.lock().unwrap().insert(
+            "proj-iso".into(),
+            ProjectRecord {
+                id: "proj-iso".into(),
+                sequence: "15".into(),
+                name: "Iso".into(),
+                team_internal_id: String::new(),
+                region: "fra".into(),
+                database: "console".into(),
+            },
+        );
+        store.webhooks.lock().unwrap().insert(
+            "15".into(),
+            vec![
+                WebhookRecord {
+                    id: "wh-bad".into(),
+                    sequence: "1".into(),
+                    name: "BadKey".into(),
+                    url: bad_url,
+                    http_user: "alice".into(),
+                    http_pass: String::new(),
+                    http_pass_error: Some("missing key version 9".into()),
+                    security: false,
+                    events: vec!["users.*.create".into()],
+                    signature_key: "k1".into(),
+                    enabled: true,
+                    attempts: 0,
+                },
+                WebhookRecord {
+                    id: "wh-good".into(),
+                    sequence: "2".into(),
+                    name: "Good".into(),
+                    url: good_url,
+                    http_user: String::new(),
+                    http_pass: String::new(),
+                    http_pass_error: None,
+                    security: false,
+                    events: vec!["users.*.create".into()],
+                    signature_key: "k2".into(),
+                    enabled: true,
+                    attempts: 0,
+                },
+            ],
+        );
+
+        let events = Arc::new(MockEvents::default());
+        let config = test_config(true, "10");
+        let destinations = Arc::new(config.destinations().unwrap());
+        let runner = WebhookRunner {
+            config,
+            destinations,
+            store: store.clone(),
+            events: events.clone(),
+            cache: Some(Arc::new(Cache::from_dyn(Arc::new(Memory::new())))),
+        };
+
+        let msg = json!({
+            "eventId": "evt-iso",
+            "events": ["users.*.create"],
+            "project": { "$id": "proj-iso", "$sequence": "15" },
+            "payload": {}
+        });
+
+        // Attempt 0: sibling delivers, bad webhook is never dialed nor counted as receiver failure, message retries
+        assert!(runner.process("pid-iso-1", 0, &msg).await.is_err());
+        assert_eq!(good_received.lock().unwrap().len(), 1, "healthy sibling webhook must still be delivered");
+        assert_eq!(bad_received.lock().unwrap().len(), 0, "undecryptable webhook must not be dialed");
+        assert_eq!(store.webhooks.lock().unwrap()["15"][0].attempts, 0, "bad key must not increment receiver attempts");
+
+        // Attempt 1 after key is restored: good webhook is skipped via redelivery cache, bad webhook delivers
+        {
+            let mut map = store.webhooks.lock().unwrap();
+            let wh = &mut map.get_mut("15").unwrap()[0];
+            wh.http_pass = "fixed".into();
+            wh.http_pass_error = None;
+        }
+        runner.process("pid-iso-2", 1, &msg).await.expect("retry delivers previously blocked webhook only");
+        assert_eq!(good_received.lock().unwrap().len(), 1, "healthy sibling must not be redelivered");
+        assert_eq!(bad_received.lock().unwrap().len(), 1);
     }
 }

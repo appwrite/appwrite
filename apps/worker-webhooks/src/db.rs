@@ -100,7 +100,7 @@ impl PlatformDb {
                 );
                 let rows: Vec<MysqlRow> =
                     conn.exec(sql, (project_internal_id,)).await.map_err(|e| format!("mysql list_webhooks: {e}"))?;
-                rows.into_iter().map(|r| webhook_from_mysql(r, &self.keys)).collect::<Result<Vec<_>, _>>()?
+                rows.into_iter().map(|r| webhook_from_mysql(r, &self.keys)).collect()
             }
             SqlBackend::Postgres { .. } => {
                 let sql = format!(
@@ -109,7 +109,7 @@ impl PlatformDb {
                        FROM "{table}" WHERE "projectInternalId" = $1 LIMIT {LIMIT_SUBQUERY}"#
                 );
                 let rows = self.backend.pg_query(&sql, &[&project_internal_id]).await?;
-                rows.into_iter().map(|r| webhook_from_pg(r, &self.keys)).collect::<Result<Vec<_>, _>>()?
+                rows.into_iter().map(|r| webhook_from_pg(r, &self.keys)).collect()
             }
         };
         Ok(rows)
@@ -492,44 +492,48 @@ fn project_from_pg(row: PgRow) -> ProjectRecord {
     }
 }
 
-fn webhook_from_mysql(row: MysqlRow, keys: &OpenSslKeys) -> Result<WebhookRecord, String> {
-    let id = mysql_str(&row, "_uid");
+fn webhook_from_mysql(row: MysqlRow, keys: &OpenSslKeys) -> WebhookRecord {
     let raw_pass = mysql_str(&row, "httpPass");
-    let http_pass =
-        decrypt_openssl_value(&raw_pass, keys).map_err(|e| format!("decrypt httpPass for webhook {id}: {e}"))?;
-    Ok(WebhookRecord {
-        id,
+    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
+        Ok(plain) => (plain, None),
+        Err(err) => (String::new(), Some(err)),
+    };
+    WebhookRecord {
+        id: mysql_str(&row, "_uid"),
         sequence: mysql_i64(&row, "_id").to_string(),
         name: mysql_str(&row, "name"),
         url: mysql_str(&row, "url"),
         http_user: mysql_str(&row, "httpUser"),
         http_pass,
+        http_pass_error,
         security: mysql_bool(&row, "security"),
         events: parse_events_array(&mysql_str(&row, "events")),
         signature_key: mysql_str(&row, "signatureKey"),
         enabled: mysql_bool(&row, "enabled"),
         attempts: mysql_i64(&row, "attempts"),
-    })
+    }
 }
 
-fn webhook_from_pg(row: PgRow, keys: &OpenSslKeys) -> Result<WebhookRecord, String> {
-    let id = pg_str(&row, "_uid");
+fn webhook_from_pg(row: PgRow, keys: &OpenSslKeys) -> WebhookRecord {
     let raw_pass = pg_str(&row, "httpPass");
-    let http_pass =
-        decrypt_openssl_value(&raw_pass, keys).map_err(|e| format!("decrypt httpPass for webhook {id}: {e}"))?;
-    Ok(WebhookRecord {
-        id,
+    let (http_pass, http_pass_error) = match decrypt_openssl_value(&raw_pass, keys) {
+        Ok(plain) => (plain, None),
+        Err(err) => (String::new(), Some(err)),
+    };
+    WebhookRecord {
+        id: pg_str(&row, "_uid"),
         sequence: pg_i64(&row, "_id").to_string(),
         name: pg_str(&row, "name"),
         url: pg_str(&row, "url"),
         http_user: pg_str(&row, "httpUser"),
         http_pass,
+        http_pass_error,
         security: pg_bool(&row, "security"),
         events: parse_events_array(&pg_str(&row, "events")),
         signature_key: pg_str(&row, "signatureKey"),
         enabled: pg_bool(&row, "enabled"),
         attempts: pg_i64(&row, "attempts"),
-    })
+    }
 }
 
 fn parse_events_array(raw: &str) -> Vec<String> {
