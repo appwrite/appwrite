@@ -31,8 +31,8 @@ export async function getCoverLucideIconNode(
   iconName: string,
 ): Promise<CoverLucideIconNode | null> {
   const dynamicIconImports = await getDynamicIconImports()
+  if (!Object.hasOwn(dynamicIconImports, iconName)) return null
   const loader = dynamicIconImports[iconName]
-  if (!loader) return null
 
   const mod = await loader()
   return mod.__iconNode?.length ? mod.__iconNode : null
