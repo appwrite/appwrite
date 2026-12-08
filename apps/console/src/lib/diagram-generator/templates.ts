@@ -1,6 +1,4 @@
 import {
-  DIAGRAM_NODE_DEFAULTS,
-  DIAGRAM_NODE_KIND_LABELS,
   DIAGRAM_SNAP_GRID,
   DEFAULT_DIAGRAM_ICON,
 } from '@/lib/diagram-generator/constants'
@@ -11,7 +9,6 @@ import type {
   DiagramTemplateId,
 } from '@/lib/diagram-generator/types'
 import { createAppwriteArchitectureDiagram } from '@/lib/diagram-generator/appwrite-architecture-template'
-import { getDefaultDiagramEdgeAppearance } from '@/lib/diagram-generator/edge-appearance'
 import type { DiagramEdgeAppearance } from '@/lib/diagram-generator/edge-appearance'
 import { formatCoverLucideIconValue } from '@/lib/cover-generator/lucide-icon-utils'
 

@@ -714,6 +714,24 @@ fn cache_keys_follow_the_codecs_of_a_handle() {
 }
 
 #[test]
+fn cache_keys_follow_filters_registered_after_a_read() {
+    let _filters = super::fixtures::global_filters();
+    block_on(async {
+        let db = types(None, Vec::new());
+        let registry = Arc::new(RwLock::new(Registry::new()));
+        db.set_filters(registry.clone());
+        let before = hash(&db).await;
+        registry.write().unwrap().register(Arc::new(Reversed("reversedLater"))).unwrap();
+        let after = hash(&db).await;
+        assert_ne!(after, before);
+        let name = "globalLater";
+        Database::add_filter(name, Arc::new(Global));
+        let _restore = super::Finally::new(|| super::filters::remove_global_filter(name));
+        assert_ne!(hash(&db).await, after);
+    });
+}
+
+#[test]
 fn set_filters_replaces_the_constructor_filters() {
     let _filters = super::fixtures::global_filters();
     block_on(async {

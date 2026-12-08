@@ -116,18 +116,6 @@ pub struct Phone {
     pub allow_empty: bool,
 }
 
-impl Phone {
-    /// `^\+[1-9]\d{6,14}$` (PCRE `$` also matches before a final newline).
-    pub fn format_ok(value: &str) -> bool {
-        let v = value.strip_suffix('\n').unwrap_or(value);
-        let bytes = v.as_bytes();
-        if bytes.len() < 8 || bytes.len() > 16 || bytes[0] != b'+' {
-            return false;
-        }
-        (b'1'..=b'9').contains(&bytes[1]) && bytes[2..].iter().all(u8::is_ascii_digit)
-    }
-}
-
 impl Validator for Phone {
     fn description(&self) -> String {
         "Phone number must start with a '+' can have a maximum of fifteen digits.".to_owned()
@@ -140,7 +128,7 @@ impl Validator for Phone {
         if self.allow_empty && s.is_empty() {
             return true;
         }
-        Self::format_ok(s) && calling_code(s).is_some()
+        utopia_validators::phone(s.as_bytes()) && calling_code(s).is_some()
     }
 }
 

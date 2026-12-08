@@ -37,6 +37,7 @@ import {
 } from '@/lib/usage/breakdown-limits'
 import { isUsageProjectResourceType } from '@/lib/usage/usage-resource-filters'
 import { isScreenshotModeActive } from '@/lib/screenshot-mode'
+import { assertProjectUsageReadable } from '@/lib/usage/paused-projects'
 
 export type { UsageChartInterval } from '@/lib/usage/chart-interval'
 export {
@@ -529,8 +530,8 @@ export function resolveOverviewUsagePeriod(
         applyApiBuffer: true,
       })
     : rawBounds
-  let effectiveFrom = bounded.from
-  let to = bounded.to
+  const effectiveFrom = bounded.from
+  const to = bounded.to
   const calendarRange = isFullCalendarDayRange(effectiveFrom, to)
 
   let previousFrom: Date
@@ -1224,12 +1225,17 @@ export async function fetchProjectUsageMetricSeriesOverview(
   dimensions: readonly UsageEventApiDimension[] = TOP_ENDPOINTS_DIMENSIONS,
   breakdownLimit = OVERVIEW_ENDPOINT_BREAKDOWN_LIMIT,
   options?: FetchUsageOverviewOptions,
-): Promise<UsageMetricSeriesResult> {
+): Promise<UsageMetricSeriesResult & { changePercent: number }> {
   if (!projectId) {
-    return { chartPoints: [], previousChartPoints: [], topEndpoints: [] }
+    return {
+      chartPoints: [],
+      previousChartPoints: [],
+      topEndpoints: [],
+      changePercent: 0,
+    }
   }
 
-  return fetchUsageMetricSeries(
+  const series = await fetchUsageMetricSeries(
     projectId,
     metric,
     dateRange,
@@ -1238,6 +1244,20 @@ export async function fetchProjectUsageMetricSeriesOverview(
     breakdownLimit,
     options,
   )
+
+  const { comparisonMode } = resolveOverviewUsagePeriod(
+    dateRange,
+    interval,
+    options?.logRetentionHours ?? DEFAULT_USAGE_LOG_RETENTION_HOURS,
+  )
+
+  return {
+    ...series,
+    changePercent: computeChangePercent(
+      sumUsageChartPointsForComparison(series.chartPoints, comparisonMode),
+      sumUsageChartPoints(series.previousChartPoints),
+    ),
+  }
 }
 
 /** Fill missing interval buckets with zero so the chart spans the full date range. */
@@ -1412,6 +1432,7 @@ async function listUsageEventGroupsByMetric(
   if (params.metrics.length === 0) {
     return new Map()
   }
+  assertProjectUsageReadable(projectId)
 
   const projectSdk = sdk.forProject(projectId)
   const queries = buildUsageResourceFilterQueries({

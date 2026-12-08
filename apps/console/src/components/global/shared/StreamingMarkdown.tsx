@@ -201,7 +201,6 @@ export function StreamingMarkdown({
             }
 
             if (deferCodeBlocks) {
-              const language = resolveMarkdownCodeLanguage(className)
               return (
                 <div
                   dir="ltr"
