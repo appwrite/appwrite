@@ -187,6 +187,14 @@ class Jobs extends Action
             return;
         }
 
+        // The project was deleted after the callback was queued, and its deployments with it.
+        if ($project->isEmpty()) {
+            Span::add('project.id', $event->project->getId());
+            Span::add('deployment.id', $deploymentId);
+            Span::add('skipped', 'deleted');
+            return;
+        }
+
         $callback = CallbackEvent::tryFrom($event->event);
         if ($callback === CallbackEvent::Log) {
             try {
@@ -238,6 +246,13 @@ class Jobs extends Action
                 CallbackEvent::Complete => $this->onComplete($dbForProject, $dbForPlatform, $project, $deployment, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $deviceForFunctions, $deviceForSites, $vcsFactory, $cache, $platform, $plan, $bus),
                 default => $this->onCallback($event->event, $dbForProject, $dbForPlatform, $project, $deployment, $event->data, $usage, $publisherForUsage, $publisherForScreenshots, $deviceForBuilds, $vcsFactory, $cache, $platform, $plan, $bus),
             };
+
+            // Deleted while the callback ran: there is nothing left to finalize or announce.
+            if ($deployment->isEmpty()) {
+                Span::add('deployment.id', $deploymentId);
+                Span::add('skipped', 'deleted');
+                return;
+            }
 
             if ($outputAvailable === false) {
                 // onComplete may already have finalized via an output callback
