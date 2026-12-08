@@ -178,6 +178,7 @@ dependencies = [
  "libc",
  "lru 0.19.2",
  "md-5 0.10.6",
+ "mimalloc",
  "pprof",
  "rustls",
  "serde",
@@ -309,9 +310,6 @@ dependencies = [
  "mimalloc",
  "serde_json",
  "tracing",
- "tracing-subscriber",
- "utopia-async",
- "utopia-http",
 ]
 
 [[package]]
@@ -400,6 +398,19 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
 ]
 
 [[package]]

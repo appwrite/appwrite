@@ -26,21 +26,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use opentelemetry::KeyValue;
-use opentelemetry_otlp::{MetricExporter, WithExportConfig};
-use opentelemetry_sdk::Resource;
-use opentelemetry_sdk::metrics::{PeriodicReader, SdkMeterProvider};
 use serde_json::Value;
-use utopia_config::{Config as _, Environment, Errors, File, Yaml};
-use utopia_dsn::Dsn;
 use utopia_emails::{
     Attachment, DeliveryStatus, Mail, Mailer as UtopiaMailer, NoUnsubscribe, Recipient, ResendConfig, ResendTransport,
     SendError, SendOutcome, SmtpConfig, SmtpTransport, TemplateRegistry, Transport,
 };
 use utopia_queue::{self as queue, Consume, Delivery, Worker};
 use utopia_smtp::{HostValidator, PublicHostname};
-use utopia_span::exporter::SentryField;
-use utopia_span::{Exporter, Failure, Level, Sentry, Span, Stdout};
+use utopia_span::{Failure, Level, Span, Stdout};
 
 use crate::breaker::{BreakerStore, GuardedSend, SmtpBreaker};
 use crate::config::Config;
@@ -53,7 +46,7 @@ const X_MAILER: &str = "Appwrite Mailer";
 const SENTRY_FLUSH: Duration = Duration::from_secs(2);
 
 fn main() -> ExitCode {
-    let config = match load() {
+    let config: Config = match appwrite_worker::load() {
         Ok(config) => config,
         Err(errors) => {
             Span::set_exporters(vec![Arc::new(Stdout::new())]);
@@ -63,12 +56,11 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    Span::set_exporters(exporters(&config));
+    Span::set_exporters(appwrite_worker::exporters(&config.worker));
     let start = span(&config, "process.start");
 
-    // Outside the runtime: the exporter's blocking HTTP client runs its own.
-    let meters = match meters(&config) {
+    // Outside the runtime: the exporter runs its own.
+    let meters = match appwrite_worker::meters(&config.worker, "mails") {
         Ok(meters) => meters,
         Err(error) => {
             start.finish_with(None, Some(error));
@@ -124,102 +116,9 @@ fn main() -> ExitCode {
     code
 }
 
-/// The configuration: the environment, over the YAML file named as the first argument, if any.
-fn load() -> Result<Config, Errors> {
-    let environment = Environment::new();
-    match std::env::args_os().nth(1) {
-        Some(path) => Config::load(&[&File::new(path, Yaml), &environment]),
-        None => Config::load(&[&environment]),
-    }
-}
-
-/// The meter provider utopia-queue and utopia-emails record into, exporting as `app/worker.php`:
-/// OTLP over HTTP once a minute, as service `mails` in namespace `_APP_EDITION`.
-fn meters(config: &Config) -> Result<Option<SdkMeterProvider>, Failure> {
-    let Some(endpoint) = config.metrics.clone() else {
-        return Ok(None);
-    };
-    let exporter = MetricExporter::builder()
-        .with_http()
-        .with_endpoint(endpoint)
-        .build()
-        .map_err(|error| Failure::from_error(&error))?;
-    let mut resource = Resource::builder_empty()
-        .with_service_name("mails")
-        .with_attribute(KeyValue::new("service.namespace", config.edition.clone()));
-    if let Some(host) = config.hostname.clone() {
-        resource = resource.with_attribute(KeyValue::new("service.instance.id", host));
-    }
-    let meters = SdkMeterProvider::builder()
-        .with_resource(resource.build())
-        .with_reader(PeriodicReader::builder(exporter).with_interval(Duration::from_secs(60)).build())
-        .build();
-    opentelemetry::global::set_meter_provider(meters.clone());
-    Ok(Some(meters))
-}
-
+/// A span with what every span of this worker carries.
 fn span(config: &Config, action: &str) -> Span {
-    let span = Span::new(action);
-    span.set("queue.name", config.queue.name.as_str());
-    if let Some(region) = &config.region {
-        span.set("region", region.as_str());
-    }
-    span
-}
-
-/// A `worker.*` span is written only when it failed, is not `info`, or is a retry. Every other
-/// span, such as `process.start`, is written.
-fn sample(span: &Span) -> bool {
-    if span.error().is_some() || !span.action().starts_with("worker.") {
-        return true;
-    }
-    span.get("level").as_str() != Some("info") || span.get("message.attempt").to_number() > 1.0
-}
-
-/// Stdout plus Sentry when `_APP_LOGGING_CONFIG` holds a valid `sentry://PROJECT_ID:KEY@HOST/` DSN,
-/// matching `app/init/span.php`.
-fn exporters(config: &Config) -> Vec<Arc<dyn Exporter>> {
-    let mut exporters: Vec<Arc<dyn Exporter>> = vec![Arc::new(Stdout::new().sampler(sample))];
-    if let Some(sentry) = sentry(config) {
-        exporters.push(Arc::new(sentry));
-    }
-    exporters
-}
-
-fn sentry(config: &Config) -> Option<Sentry> {
-    let raw = config.logging.as_ref()?.expose();
-    match parse_sentry_dsn(raw).and_then(|dsn| Sentry::new(&dsn).map_err(|error| error.to_string())) {
-        Ok(mut sentry) => {
-            let environment = if config.environment == "production" { "production" } else { "staging" };
-            sentry = sentry.environment(environment).release(config.version.clone()).classifier(|key| match key {
-                "region" | "project.id" | "project.region" | "mail.template" | "mail.smtp_type" => SentryField::Tag,
-                _ => SentryField::Context,
-            });
-            if let Some(server) = config.service_identifier.as_ref().or(config.hostname.as_ref()) {
-                sentry = sentry.server_name(server.clone());
-            }
-            Some(sentry)
-        }
-        Err(error) => {
-            eprintln!("Invalid _APP_LOGGING_CONFIG, error reporting is disabled: {error}");
-            None
-        }
-    }
-}
-
-fn parse_sentry_dsn(raw: &str) -> Result<String, String> {
-    let dsn = Dsn::parse(raw).map_err(|error| error.to_string())?;
-    if dsn.scheme() != "sentry" {
-        return Err("Only the sentry:// scheme is supported".to_string());
-    }
-    let project = String::from_utf8_lossy(dsn.user().unwrap_or_default());
-    let key = String::from_utf8_lossy(dsn.password().unwrap_or_default());
-    let host = dsn.host();
-    if project.is_empty() || key.is_empty() || host.is_empty() {
-        return Err("Invalid Sentry DSN: must include project ID, key, and host".to_string());
-    }
-    let port = dsn.port().map_or_else(String::new, |port| format!(":{port}"));
-    Ok(format!("https://{key}@{host}{port}/{project}"))
+    appwrite_worker::span(&config.worker, config.queue.name.as_str(), action)
 }
 
 async fn connect(config: Config) -> Result<(MailRunner, Worker), Failure> {
@@ -696,6 +595,7 @@ mod tests {
     use tokio::sync::Mutex;
     use utopia_circuit_breaker::{SharedTable, Table};
     use utopia_client::{IpRange, PublicInternet};
+    use utopia_config::{Config as _, Environment};
     use utopia_smtp::RecursiveLookup;
 
     use super::*;
@@ -1183,70 +1083,5 @@ mod tests {
         ));
         runner.process("p2", 1, false, &payload).await.unwrap();
         assert_eq!(err_reqs.lock().await.len(), 1);
-    }
-
-    #[test]
-    fn worker_spans_sample_errors_non_info_and_retries_only() {
-        let ok = Span::new(ACTION);
-        ok.set("level", "info").set("message.attempt", 1).set("span.duration", 60.0);
-        assert!(!sample(&ok));
-
-        let retry = Span::new(ACTION);
-        retry.set("level", "info").set("message.attempt", 2);
-        assert!(sample(&retry));
-
-        let warn = Span::new(ACTION);
-        warn.set("level", "warn").set("message.attempt", 1);
-        assert!(sample(&warn));
-
-        let failed = Span::new(ACTION);
-        failed.set("level", "info").set_error(Failure::new("Error", "boom"));
-        assert!(sample(&failed));
-
-        let start = Span::new("process.start");
-        start.set("level", "info");
-        assert!(sample(&start));
-    }
-
-    #[test]
-    fn sentry_exporter_converts_appwrite_dsn_and_tags_errors() {
-        let config = Config::load(&[&Environment::from_iter([
-            ("_APP_LOGGING_CONFIG", "sentry://42:pub_key@o0.ingest.sentry.io/"),
-            ("_APP_ENV", "production"),
-            ("_APP_VERSION", "1.53.252"),
-            ("_APP_REGION", "fra"),
-            ("HOSTNAME", "worker-mails-abc"),
-        ])])
-        .unwrap();
-
-        let sentry = sentry(&config).expect("valid sentry:// DSN enables Sentry");
-        let failed = span(&config, ACTION);
-        failed.set("project.id", "p1");
-        failed.set("mail.template", "verification");
-        failed.set("mail.smtp_type", "cloud");
-        failed.finish_with(None, Some(Failure::new("Mail", "SMTP 500: backend error")));
-
-        let request = sentry.request(&failed).expect("error span builds a Sentry envelope");
-        assert_eq!(request.url, "https://o0.ingest.sentry.io/api/42/envelope/");
-        assert!(request.headers.iter().any(|(k, v)| *k == "X-Sentry-Auth" && v.contains("sentry_key=pub_key")));
-        let body = String::from_utf8(request.body).unwrap();
-        let event: Value = serde_json::from_str(body.lines().nth(2).unwrap()).unwrap();
-        assert_eq!(event["environment"], "production");
-        assert_eq!(event["release"], "1.53.252");
-        assert_eq!(event["server_name"], "worker-mails-abc");
-        assert_eq!(event["transaction"], ACTION);
-        assert_eq!(event["tags"]["region"], "fra");
-        assert_eq!(event["tags"]["project.id"], "p1");
-        assert_eq!(event["tags"]["mail.template"], "verification");
-        assert_eq!(event["tags"]["mail.smtp_type"], "cloud");
-        assert_eq!(event["contexts"]["custom"]["queue.name"], "v1-mails");
-    }
-
-    #[test]
-    fn invalid_logging_config_disables_sentry_instead_of_failing() {
-        for bad in ["https://key@sentry.io/42", "sentry://onlyhost", "sentry://42@sentry.io/"] {
-            let config = Config::load(&[&Environment::from_iter([("_APP_LOGGING_CONFIG", bad)])]).unwrap();
-            assert!(sentry(&config).is_none(), "{bad}");
-        }
     }
 }

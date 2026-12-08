@@ -45,6 +45,7 @@ utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.
 utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
 utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
+utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }

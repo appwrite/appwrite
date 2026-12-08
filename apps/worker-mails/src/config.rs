@@ -33,30 +33,9 @@ pub struct Config {
     /// Maximum concurrent mail deliveries (`_APP_WORKER_MAX_COROUTINES`).
     #[key(env = "_APP_WORKER_MAX_COROUTINES", path = "worker.concurrency", Range::new(1, 512), default = 1)]
     pub concurrency: u64,
-    /// Where utopia-queue and messaging metrics are exported. Without it they are not.
-    #[key(env = "_APP_TELEMETRY_ENDPOINT_METRICS", path = "telemetry.metrics")]
-    pub metrics: Option<String>,
-    /// The pod, the metrics' `service.instance.id`.
-    #[key(env = "HOSTNAME")]
-    pub hostname: Option<String>,
-    /// The spans' `region`.
-    #[key(env = "_APP_REGION", path = "region")]
-    pub region: Option<String>,
-    /// The metrics' `service.namespace`: `cloud` on Appwrite Cloud, `self-hosted` otherwise.
-    #[key(env = "_APP_EDITION", path = "edition", default = "self-hosted")]
-    pub edition: String,
-    /// Sentry DSN in Appwrite's `sentry://PROJECT_ID:KEY@HOST/` format. Without it, errors go to stdout only.
-    #[key(env = "_APP_LOGGING_CONFIG", path = "logging.config")]
-    pub logging: Option<Secret<String>>,
-    /// Appwrite environment (`production`, `staging`, `development`), mapped to Sentry's `environment`.
-    #[key(env = "_APP_ENV", path = "env", default = "development")]
-    pub environment: String,
-    /// Release version tagged on Sentry events.
-    #[key(env = "_APP_VERSION", path = "version", default = "UNKNOWN")]
-    pub version: String,
-    /// Server name tagged on Sentry events; falls back to `HOSTNAME`.
-    #[key(env = "_APP_LOGGING_SERVICE_IDENTIFIER", path = "logging.service_identifier")]
-    pub service_identifier: Option<String>,
+    /// What every worker is configured with: metrics, spans and error reporting.
+    #[config]
+    pub worker: appwrite_worker::Config,
 }
 
 impl Config {
