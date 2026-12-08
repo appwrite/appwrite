@@ -1,6 +1,8 @@
 //! The scheduler's configuration: what it reads from the environment, as the PHP scheduler of an
 //! install names it, and from the YAML file it is started with, if any.
 
+use std::time::Duration;
+
 use utopia_config::Secret;
 use utopia_validators::{Range, Text};
 
@@ -54,7 +56,7 @@ impl Config {
         self.worker.region.as_deref().filter(|region| !region.is_empty()).unwrap_or("default")
     }
 
-    /// Queue DSN, as PHP resolves the maintenance publisher's: `_APP_CONNECTIONS_QUEUE_MAINTENANCE`
+    /// Queue DSN, as Appwrite Cloud resolves the maintenance publisher's: `_APP_CONNECTIONS_QUEUE_MAINTENANCE`
     /// when it holds a DSN, else the connection it names (`queue` when empty) in
     /// `_APP_CONNECTIONS_QUEUE`, otherwise the `_APP_REDIS_*` server.
     pub fn queue_dsn(&self) -> String {
@@ -77,6 +79,20 @@ impl Config {
             dsn => dsn.to_owned(),
         }
     }
+
+    /// How long the claim's Redis may take to connect and to reply: the lock DSN's `connectTimeout`
+    /// and `readTimeout` in seconds, as the PHP `lock` pool reads them, otherwise
+    /// `_APP_REDIS_TIMEOUT`. A value that is not a positive number falls back too.
+    pub fn lock_timeouts(&self) -> (Duration, Duration) {
+        let fallback = Duration::from_secs(self.redis.timeout);
+        let dsn = utopia_dsn::Dsn::parse(&self.lock_dsn()).ok();
+        let seconds = |key: &str| {
+            let value = dsn.as_ref()?.param(key).ok()??;
+            let seconds: f64 = std::str::from_utf8(value).ok()?.parse().ok()?;
+            (seconds.is_finite() && seconds > 0.0).then(|| Duration::from_secs_f64(seconds))
+        };
+        (seconds("connectTimeout").unwrap_or(fallback), seconds("readTimeout").unwrap_or(fallback))
+    }
 }
 
 /// The Redis server of a self-hosted install (`_APP_REDIS_*`).
@@ -91,6 +107,9 @@ pub struct Redis {
     /// It has no place in a file.
     #[key(env = "_APP_REDIS_PASS", default = "")]
     pub pass: Secret<String>,
+    /// Seconds a connect or a reply may take, unless the lock DSN sets its own.
+    #[key(env = "_APP_REDIS_TIMEOUT", path = "redis.timeout", Range::new(1, 3600), default = 3)]
+    pub timeout: u64,
 }
 
 impl Redis {
@@ -114,6 +133,8 @@ impl Redis {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use utopia_config::{Config as _, Environment};
 
     use super::Config;
@@ -179,5 +200,17 @@ mod tests {
             let errors = Config::load(&[&Environment::from_iter([("_APP_MAINTENANCE_INACTIVE_INTERVAL", period)])]);
             assert!(errors.unwrap_err().to_string().contains("_APP_MAINTENANCE_INACTIVE_INTERVAL"), "{period}");
         }
+    }
+
+    #[test]
+    fn the_lock_timeouts_come_from_the_dsn_or_the_redis_timeout() {
+        let config = load([]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_secs(3), Duration::from_secs(3)));
+
+        let config = load([
+            ("_APP_REDIS_TIMEOUT", "5"),
+            ("_APP_CONNECTIONS_LOCKS", "lock=redis://locks:6379?readTimeout=0.5&connectTimeout=0"),
+        ]);
+        assert_eq!(config.lock_timeouts(), (Duration::from_secs(5), Duration::from_millis(500)));
     }
 }

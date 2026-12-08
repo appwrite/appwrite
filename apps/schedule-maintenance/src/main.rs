@@ -23,7 +23,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use redis::aio::ConnectionManager;
+use redis::aio::ConnectionManagerConfig;
 use utopia_queue::Publisher;
 use utopia_schedule::{Options, RedisStore, Scheduler, SystemClock};
 use utopia_span::{Failure, Span, Stdout};
@@ -134,7 +134,10 @@ async fn connect(config: &Config, telemetry: &dyn Telemetry) -> Result<(Loop, Pu
     let failure = |error: &dyn std::error::Error| Failure::from_error(error);
 
     let redis = redis::Client::open(config.lock_dsn()).map_err(|error| failure(&error))?;
-    let redis = ConnectionManager::new(redis).await.map_err(|error| failure(&error))?;
+    let (connect, reply) = config.lock_timeouts();
+    let timeouts =
+        ConnectionManagerConfig::new().set_connection_timeout(Some(connect)).set_response_timeout(Some(reply));
+    let redis = redis.get_connection_manager_with_config(timeouts).await.map_err(|error| failure(&error))?;
     let store = RedisStore::new(redis, format!("{KEY}{}", config.region()));
     let publisher = Publisher::connect(&config.queue_dsn()).await.map_err(|error| failure(&error))?;
 

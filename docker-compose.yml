@@ -1424,7 +1424,8 @@ services:
       - _APP_DATABASE_SHARED_TABLES
 
   # The inactive cohort's maintenance scheduler in Rust. It shares the claim of the PHP scheduler's
-  # inactive loop, so beside it one of the two publishes and the other stands by.
+  # inactive loop, so beside it one of the two publishes and the other stands by. It gets only the
+  # variables the PHP scheduler gets, so the two agree on the region, the claim and the queue.
   appwrite-schedule-maintenance:
     profiles:
       - schedule-maintenance
@@ -1444,15 +1445,11 @@ services:
       - _APP_ENV
       - _APP_VERSION
       - _APP_EDITION
-      - _APP_REGION
       - _APP_LOGGING_CONFIG
       - _APP_LOGGING_SERVICE_IDENTIFIER
       - _APP_MEMORY_LIMIT
       - _APP_MAINTENANCE_INACTIVE_INTERVAL
       - _APP_MAINTENANCE_QUEUE_NAME
-      - _APP_CONNECTIONS_QUEUE
-      - _APP_CONNECTIONS_QUEUE_MAINTENANCE
-      - _APP_CONNECTIONS_LOCKS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
