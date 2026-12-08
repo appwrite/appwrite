@@ -248,15 +248,17 @@ async fn an_email_code_signs_in_and_claims_the_account() {
     assert_eq!(stack.audits().await, [("session.create".to_owned(), "user/otp".to_owned(), String::new())]);
     stack.events().await;
 
-    // FAILURE: a wrong code, and `userId` from a client that sends no older response format.
+    // FAILURE: a wrong code, whether the client names the token `tokenId` or `userId`.
     let wrong = json!({"tokenId": token_id, "secret": "000000"});
     assert_eq!(
         refused(&stack.send("POST", "/v1/account/sessions/token", &[], wrong).await),
         (401, "user_invalid_token")
     );
-    let renamed = json!({"userId": token_id, "secret": code});
-    let answer = stack.send("POST", "/v1/account/sessions/token", &[], renamed).await;
-    assert_eq!(refused(&answer), (400, "general_argument_invalid"));
+    let renamed = json!({"userId": token_id, "secret": "000000"});
+    assert_eq!(
+        refused(&stack.send("POST", "/v1/account/sessions/token", &[], renamed).await),
+        (401, "user_invalid_token")
+    );
 
     let redeem = json!({"tokenId": token_id, "secret": code});
     let answer = stack.send("POST", "/v1/account/sessions/token", &[], redeem.clone()).await;
