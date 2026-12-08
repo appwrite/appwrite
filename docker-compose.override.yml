@@ -221,16 +221,8 @@ services:
   appwrite-worker-functions:
     build:
       context: .
-      target: development
-      args:
-        DEBUG: false
-        TESTING: true
-        VERSION: dev
-    image: appwrite-dev
-    volumes:
-      - ./app:/usr/src/code/app
-      - ./src:/usr/src/code/src
-      - ./packages:/usr/src/code/packages
+      dockerfile: apps/worker-functions/Dockerfile
+    image: appwrite-worker-functions-dev
   appwrite-worker-maintenance:
     build:
       context: .
