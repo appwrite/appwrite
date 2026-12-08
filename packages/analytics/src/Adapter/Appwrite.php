@@ -95,7 +95,7 @@ class Appwrite extends Adapter
             $params['referrer'] = (string) $props['referrer'];
         }
 
-        if (! empty($props['screenWidth']) && is_numeric($props['screenWidth'])) {
+        if (isset($props['screenWidth']) && is_numeric($props['screenWidth'])) {
             $params['screenWidth'] = (int) $props['screenWidth'];
         }
 
