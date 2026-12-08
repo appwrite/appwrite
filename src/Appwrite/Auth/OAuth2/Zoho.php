@@ -144,11 +144,7 @@ class Zoho extends OAuth2
      */
     public function isEmailVerified(string $accessToken): bool
     {
-        if ($this->user['email_verified'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($this->user['email_verified'] ?? null);
     }
 
     /**

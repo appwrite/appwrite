@@ -133,11 +133,7 @@ class Bitbucket extends OAuth2
     {
         $user = $this->getUser($accessToken);
 
-        if ($user['is_confirmed'] ?? false) {
-            return true;
-        }
-
-        return false;
+        return $this->isTrue($user['is_confirmed'] ?? null);
     }
 
     /**
