@@ -3945,11 +3945,13 @@ final class SitesCustomServerTest extends Scope
         \unlink($tarPath);
 
         $this->assertEquals(202, $deployment['headers']['status-code']);
+        $deploymentId = $deployment['body']['$id'];
+        $this->waitDeploymentReady($siteId, $deploymentId);
 
-        $response = $this->getDeploymentDownload($siteId, $deployment['body']['$id'], 'source');
+        $response = $this->getDeploymentDownload($siteId, $deploymentId, 'source');
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('application/x-tar', $response['headers']['content-type']);
-        $this->assertEquals('attachment; filename="' . $deployment['body']['$id'] . '-source.tar"', $response['headers']['content-disposition']);
+        $this->assertEquals('attachment; filename="' . $deploymentId . '-source.tar"', $response['headers']['content-disposition']);
 
         $this->cleanupSite($siteId);
     }

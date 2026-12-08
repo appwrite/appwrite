@@ -967,18 +967,15 @@ final class FunctionsConsoleClientTest extends Scope
             ->option('-C', \realpath(__DIR__ . '/../../../resources/functions/basic'))
             ->argument('.'), '', $this->stdout, $this->stderr);
 
-        $deployment = $this->createDeployment($functionId, [
+        $deploymentId = $this->setupDeployment($functionId, [
             'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
-            'activate' => 'false',
         ]);
         \unlink($tarPath);
 
-        $this->assertEquals(202, $deployment['headers']['status-code']);
-
-        $response = $this->getDeploymentDownload($functionId, $deployment['body']['$id'], 'source');
+        $response = $this->getDeploymentDownload($functionId, $deploymentId, 'source');
         $this->assertEquals(200, $response['headers']['status-code']);
         $this->assertEquals('application/x-tar', $response['headers']['content-type']);
-        $this->assertEquals('attachment; filename="' . $deployment['body']['$id'] . '-source.tar"', $response['headers']['content-disposition']);
+        $this->assertEquals('attachment; filename="' . $deploymentId . '-source.tar"', $response['headers']['content-disposition']);
 
         $this->cleanupFunction($functionId);
     }
