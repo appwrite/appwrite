@@ -280,7 +280,7 @@ class Jobs extends Action
                 $failure = new PermanentFailure("Build artifact '{$artifact->artifactId}' failed: " . ($artifact->error->message ?? 'no error reported'), 500);
             }
 
-            if ($event->id !== '' && $cache->save($key, true) === false) {
+            if ($event->id !== '' && $cache->save($key, true, ttl: self::DEDUPE_TTL) === false) {
                 throw new \RuntimeException('Failed to record processed build callback.');
             }
         };
@@ -469,7 +469,7 @@ class Jobs extends Action
                 // A refused marker rolls back the append. Realtime runs after commit.
                 foreach ($events as $id) {
                     $marker = 'jobs-event-' . $project->getSequence() . '-' . $id;
-                    if ($cache->save($marker, true) === false) {
+                    if ($cache->save($marker, true, ttl: self::DEDUPE_TTL) === false) {
                         throw new \RuntimeException('Failed to record build log callback.');
                     }
                     $marked[] = $marker;

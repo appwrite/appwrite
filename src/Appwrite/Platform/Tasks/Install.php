@@ -322,16 +322,6 @@ class Install extends Action
         }
         $userInput['_APP_DB_ADAPTER'] = $userInput['_APP_DB_ADAPTER'] ?? $database;
         $database = $userInput['_APP_DB_ADAPTER'];
-        if ($database === 'postgresql') {
-            $userInput['_APP_DB_HOST'] = 'postgresql';
-            $userInput['_APP_DB_PORT'] = 5432;
-        } elseif ($database === 'mongodb') {
-            $userInput['_APP_DB_HOST'] = 'mongodb';
-            $userInput['_APP_DB_PORT'] = 27017;
-        } elseif ($database === 'mariadb') {
-            $userInput['_APP_DB_HOST'] = 'mariadb';
-            $userInput['_APP_DB_PORT'] = 3306;
-        }
 
         $conflict = $this->findDatabaseVolumeConflict($database);
         if ($conflict !== null) {
@@ -490,8 +480,13 @@ class Install extends Action
         // Multiline values (e.g. GitHub App PEM private keys) are allowed; env.phtml
         // encodes them as escaped single-line double-quoted assignments.
 
-        // Set database-specific connection details
+        // Point at the bundled database container, unless the host is an external database kept from the existing .env
         $database = $input['_APP_DB_ADAPTER'] ?? 'postgresql';
+        $host = (string) ($input['_APP_DB_HOST'] ?? '');
+        if ($host !== '' && !\in_array($host, ['mongodb', 'mariadb', 'postgresql'], true)) {
+            return $input;
+        }
+
         if ($database === 'mongodb') {
             $input['_APP_DB_HOST'] = 'mongodb';
             $input['_APP_DB_PORT'] = 27017;
