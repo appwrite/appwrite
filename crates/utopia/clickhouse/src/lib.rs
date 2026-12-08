@@ -269,9 +269,14 @@ impl Client {
     /// The response is held until the statement ends (`wait_end_of_query=1`), so one that fails
     /// part-way is an error and not a short result. So is a response that is cut off.
     pub async fn execute(&self, sql: &str, rows: Option<Bytes>, settings: &[(&str, &str)]) -> Result<Bytes> {
-        let mut params: Vec<(&str, &str)> = vec![("wait_end_of_query", "1")];
-        params.extend(self.settings.iter().map(|(key, value)| (key.as_str(), value.as_str())));
-        params.extend(settings);
+        let mut params: Vec<(&str, &str)> = self
+            .settings
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .chain(settings.iter().copied())
+            .filter(|(key, _)| *key != "wait_end_of_query")
+            .collect();
+        params.push(("wait_end_of_query", "1"));
         let body = match rows {
             Some(rows) => {
                 params.push(("query", sql));
@@ -599,6 +604,19 @@ mod tests {
         assert_eq!(requests.len(), 1, "a failed insert was sent again");
         assert!(requests[0].contains("session_id=s1&session_check=1"), "{}", requests[0]);
         assert!(requests[0].ends_with("{\"a\":1}\n"), "{}", requests[0]);
+    }
+
+    #[tokio::test]
+    async fn execute_keeps_waiting_for_the_end_of_the_statement() {
+        let (port, requests) = server(&[200]).await;
+        let client = Client::from_dsn(&format!("clickhouse://127.0.0.1:{port}")).unwrap();
+
+        client.execute("SELECT 1", None, &[("wait_end_of_query", "0")]).await.unwrap();
+
+        let requests = requests.lock().unwrap();
+        let line = requests[0].lines().next().unwrap();
+        assert!(line.contains("wait_end_of_query=1"), "{line}");
+        assert!(!line.contains("wait_end_of_query=0"), "a caller turned off the wait: {line}");
     }
 
     #[tokio::test]
