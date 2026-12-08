@@ -7,6 +7,7 @@ import {
 } from 'react'
 import { Ghost } from 'lucide-react'
 
+import { withAdminMode } from '@/lib/appwrite/admin-resource-url'
 import { sdk } from '@/lib/appwrite/sdk'
 import { useAvatarEmailHash } from '@/lib/avatar-email-hash'
 import { getConsoleAccountFromSingleton } from '@/lib/console-account-get'
@@ -354,7 +355,11 @@ export function TeamAvatar({
       width: pixels,
       height: pixels,
     })
-    return withTeamPhotoVersion(url, version)
+    // A project's team photo needs `teams.read`, which the console session has only in admin mode
+    return withTeamPhotoVersion(
+      trimmedProjectId ? withAdminMode(url) : url,
+      version,
+    )
   }, [teamId, trimmedProjectId, pixels, version])
   const [failedSrc, setFailedSrc] = useState<string | null>(null)
 
