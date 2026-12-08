@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5babdc6e602c59591f549b8d9911fae2",
+    "content-hash": "45bce1d992ddda0bc112bf462de7a63d",
     "packages": [
         {
             "name": "adhocore/jwt",
@@ -69,16 +69,16 @@
         },
         {
             "name": "appwrite/appwrite",
-            "version": "32.3.0",
+            "version": "34.0.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/appwrite/sdk-for-php.git",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c"
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
-                "reference": "2ed11392c3759c5f7df415ede8296b5b75ff7f9c",
+                "url": "https://api.github.com/repos/appwrite/sdk-for-php/zipball/79c01aa36a6ba5aeba3d3648945550021b17a5d9",
+                "reference": "79c01aa36a6ba5aeba3d3648945550021b17a5d9",
                 "shasum": ""
             },
             "require": {
@@ -111,10 +111,11 @@
             "support": {
                 "email": "team@appwrite.io",
                 "issues": "https://github.com/appwrite/sdk-for-php/issues",
-                "source": "https://github.com/appwrite/sdk-for-php/tree/32.3.0",
+                "source": "https://github.com/appwrite/sdk-for-php/tree/34.0.0",
                 "url": "https://appwrite.io/support"
             },
-            "time": "2026-11-11T13:02:34+00:00"
+            "time": "2026-12-08T16:33:29+00:00",
+            "published-time": "2026-12-08T16:33:52+00:00"
         },
         {
             "name": "appwrite/php-clamav",
