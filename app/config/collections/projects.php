@@ -609,10 +609,10 @@ return [
     ],
 
     // DRM accounts a project connects, one row per provider type.
-    'videosProviders' => [
+    'videosDrmProviders' => [
         '$collection' => Id::custom(Database::METADATA),
-        '$id' => Id::custom('videosProviders'),
-        'name' => 'Videos Providers',
+        '$id' => Id::custom('videosDrmProviders'),
+        'name' => 'Videos DRM Providers',
         'attributes' => [
             Attribute::string(key: 'name', size: 128),
             // The adapter this row configures: widevine, playready, fairplay or clearkey.
@@ -633,10 +633,10 @@ return [
 
     // Content keys of protected videos. Kept apart from videos and renditions, whose
     // documents travel whole through the queue and realtime.
-    'videosKeys' => [
+    'videosDrmKeys' => [
         '$collection' => Id::custom(Database::METADATA),
-        '$id' => Id::custom('videosKeys'),
-        'name' => 'Videos Keys',
+        '$id' => Id::custom('videosDrmKeys'),
+        'name' => 'Videos DRM Keys',
         'attributes' => [
             Attribute::string(key: 'videoId', required: true),
             Attribute::string(key: 'videoInternalId', required: true),

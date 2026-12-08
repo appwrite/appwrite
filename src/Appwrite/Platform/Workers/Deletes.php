@@ -2602,7 +2602,7 @@ class Deletes extends Action
         // protected video has keys, which keeps a project whose migration has
         // not added the collection yet off it.
         if ($document->getAttribute('protection', VideosBase::PROTECTION_NONE) === VideosBase::PROTECTION_DRM) {
-            VideosBase::deleteMatchingDocuments($dbForProject, 'videosKeys', [
+            VideosBase::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
                 Query::equal('videoInternalId', [$videoInternalId]),
             ]);
         }

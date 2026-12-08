@@ -15,7 +15,7 @@ use Utopia\Video\Protection;
 use Utopia\Video\Transport;
 
 /**
- * One of a project's video DRM providers: a row of `videosProviders`.
+ * One of a project's video DRM providers: a row of `videosDrmProviders`.
  *
  * The row keeps its secrets apart from its settings. `credentials`, encrypted
  * at rest, holds what is never read back: signing keys, seeds, private keys.

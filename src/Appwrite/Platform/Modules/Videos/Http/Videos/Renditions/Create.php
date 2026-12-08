@@ -217,7 +217,7 @@ class Create extends Base
      */
     private function assertLicensable(Database $dbForProject, Authorization $authorization, string $scheme): void
     {
-        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
             Query::equal('enabled', [true]),
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));

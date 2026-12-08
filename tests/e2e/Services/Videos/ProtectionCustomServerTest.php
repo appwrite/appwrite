@@ -285,7 +285,7 @@ final class ProtectionCustomServerTest extends Scope
 
             $authorization->skip(function () use ($factory, $videoId, &$count): void {
                 $dbForProject = $factory->project($factory->platform()->getDocument('projects', $this->getProject()['$id']));
-                $count = $dbForProject->count('videosKeys', [Query::equal('videoId', [$videoId])]);
+                $count = $dbForProject->count('videosDrmKeys', [Query::equal('videoId', [$videoId])]);
             });
         };
 

@@ -87,7 +87,7 @@ class XList extends Action
             }
 
             $providerId = $cursor->getValue();
-            $cursorDocument = $authorization->skip(fn () => $dbForProject->getDocument('videosProviders', $providerId));
+            $cursorDocument = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
 
             if ($cursorDocument->isEmpty()) {
                 throw new Exception(Exception::GENERAL_CURSOR_NOT_FOUND, "Provider '{$providerId}' for the 'cursor' value not found.");
@@ -99,8 +99,8 @@ class XList extends Action
         $filterQueries = Query::groupByType($queries)->filters;
 
         try {
-            $providers = $authorization->skip(fn () => $dbForProject->find('videosProviders', $queries));
-            $total = $includeTotal ? $authorization->skip(fn () => $dbForProject->count('videosProviders', $filterQueries, APP_LIMIT_COUNT)) : 0;
+            $providers = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', $queries));
+            $total = $includeTotal ? $authorization->skip(fn () => $dbForProject->count('videosDrmProviders', $filterQueries, APP_LIMIT_COUNT)) : 0;
         } catch (OrderException $e) {
             throw new Exception(Exception::DATABASE_QUERY_ORDER_NULL, "The order attribute '{$e->getAttribute()}' had a null value. Cursor pagination requires all documents order attribute values are non-null.");
         } catch (QueryException $e) {

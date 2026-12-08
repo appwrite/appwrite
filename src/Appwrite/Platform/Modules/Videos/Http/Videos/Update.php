@@ -148,7 +148,7 @@ class Update extends Base
 
             // Back in the clear, the keys protect nothing and are destroyed.
             if ($previous === self::PROTECTION_DRM) {
-                $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosKeys', [
+                $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
                     Query::equal('videoInternalId', [$current->getSequence()]),
                 ]));
             }

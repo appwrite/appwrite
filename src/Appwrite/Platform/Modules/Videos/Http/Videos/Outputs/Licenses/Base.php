@@ -141,7 +141,7 @@ abstract class Base extends VideosAction
             throw new Exception(Exception::VIDEO_KEY_NOT_FOUND);
         }
 
-        $row = $authorization->skip(fn () => $dbForProject->findOne('videosKeys', [
+        $row = $authorization->skip(fn () => $dbForProject->findOne('videosDrmKeys', [
             Query::equal('videoInternalId', [$video->getSequence()]),
             Query::equal('scheme', [$scheme]),
         ]));
@@ -174,7 +174,7 @@ abstract class Base extends VideosAction
      */
     private function provider(string $system, Database $dbForProject, Authorization $authorization): Provider
     {
-        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
             Query::equal('enabled', [true]),
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));

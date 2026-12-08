@@ -69,13 +69,13 @@ class Delete extends Action
         Authorization $authorization,
         Event $queueForEvents
     ): void {
-        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosProviders', $providerId));
+        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
 
         if ($provider->isEmpty()) {
             throw new Exception(Exception::VIDEO_PROVIDER_NOT_FOUND);
         }
 
-        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosProviders', $provider->getId()));
+        $deleted = $authorization->skip(fn () => $dbForProject->deleteDocument('videosDrmProviders', $provider->getId()));
 
         if (!$deleted) {
             throw new Exception(Exception::GENERAL_SERVER_ERROR, 'Failed to remove video provider from DB');

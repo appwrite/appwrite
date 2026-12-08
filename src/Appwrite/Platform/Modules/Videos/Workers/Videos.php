@@ -2413,7 +2413,7 @@ class Videos extends Action
      */
     private function protection(Database $dbForProject, Document $video, string $scheme, Client $clientForVideos): array
     {
-        $find = fn () => $dbForProject->findOne('videosKeys', [
+        $find = fn () => $dbForProject->findOne('videosDrmKeys', [
             Query::equal('videoInternalId', [$video->getSequence()]),
             Query::equal('scheme', [$scheme]),
         ]);
@@ -2422,7 +2422,7 @@ class Videos extends Action
 
         if ($row->isEmpty()) {
             $issuer = null;
-            $enabled = $dbForProject->find('videosProviders', [
+            $enabled = $dbForProject->find('videosDrmProviders', [
                 Query::equal('enabled', [true]),
                 Query::limit(APP_LIMIT_SUBQUERY),
             ]);
@@ -2439,7 +2439,7 @@ class Videos extends Action
                 : (new Provider($issuer))->adapter(new Transport($clientForVideos))->key($video->getId(), $scheme);
 
             try {
-                $row = $dbForProject->createDocument('videosKeys', new Document([
+                $row = $dbForProject->createDocument('videosDrmKeys', new Document([
                     '$id' => Id::unique(),
                     'videoId' => $video->getId(),
                     'videoInternalId' => $video->getSequence(),

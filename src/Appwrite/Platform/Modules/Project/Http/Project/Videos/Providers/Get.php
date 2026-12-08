@@ -58,7 +58,7 @@ class Get extends Action
         Database $dbForProject,
         Authorization $authorization
     ): void {
-        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosProviders', $providerId));
+        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
 
         if ($provider->isEmpty()) {
             throw new Exception(Exception::VIDEO_PROVIDER_NOT_FOUND);

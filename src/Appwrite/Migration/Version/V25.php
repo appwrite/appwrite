@@ -615,8 +615,8 @@ class V25 extends Migration
                 case 'videosProfiles':
                 case 'videosCaptions':
                 case 'videosCaptionsSegments':
-                case 'videosProviders':
-                case 'videosKeys':
+                case 'videosDrmProviders':
+                case 'videosDrmKeys':
                 case 'reviews':
                 case 'reviewFindings':
                 case 'reviewEvents':

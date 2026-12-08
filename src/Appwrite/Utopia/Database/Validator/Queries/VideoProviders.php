@@ -17,6 +17,6 @@ class VideoProviders extends Base
      */
     public function __construct()
     {
-        parent::__construct('videosProviders', self::ALLOWED_ATTRIBUTES);
+        parent::__construct('videosDrmProviders', self::ALLOWED_ATTRIBUTES);
     }
 }

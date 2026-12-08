@@ -52,7 +52,7 @@ abstract class Base extends Action
 
         // One account per type. Asked before the enable rules, which would
         // otherwise report the second account as a conflict with the first.
-        $existing = $authorization->skip(fn () => $dbForProject->findOne('videosProviders', [
+        $existing = $authorization->skip(fn () => $dbForProject->findOne('videosDrmProviders', [
             Query::equal('provider', [$type]),
         ]));
 
@@ -75,7 +75,7 @@ abstract class Base extends Action
         $this->assertSavable($document, $dbForProject, $authorization, $clientForVideos);
 
         try {
-            $provider = $authorization->skip(fn () => $dbForProject->createDocument('videosProviders', $document));
+            $provider = $authorization->skip(fn () => $dbForProject->createDocument('videosDrmProviders', $document));
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_PROVIDER_ALREADY_EXISTS);
         }
@@ -109,7 +109,7 @@ abstract class Base extends Action
         Event $queueForEvents,
         Client $clientForVideos,
     ): void {
-        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosProviders', $providerId));
+        $provider = $authorization->skip(fn () => $dbForProject->getDocument('videosDrmProviders', $providerId));
 
         if ($provider->isEmpty()) {
             throw new Exception(Exception::VIDEO_PROVIDER_NOT_FOUND);
@@ -152,7 +152,7 @@ abstract class Base extends Action
 
         $this->assertSavable(new Document(\array_merge($provider->getArrayCopy(), $updates)), $dbForProject, $authorization, $clientForVideos);
 
-        $provider = $authorization->skip(fn () => $dbForProject->updateDocument('videosProviders', $provider->getId(), new Document($updates)));
+        $provider = $authorization->skip(fn () => $dbForProject->updateDocument('videosDrmProviders', $provider->getId(), new Document($updates)));
 
         $queueForEvents
             ->setParam('projectId', $project->getId())
@@ -212,7 +212,7 @@ abstract class Base extends Action
             return;
         }
 
-        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
             Query::equal('enabled', [true]),
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));

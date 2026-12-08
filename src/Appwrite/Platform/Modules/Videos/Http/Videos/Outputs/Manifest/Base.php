@@ -125,7 +125,7 @@ abstract class Base extends VideosAction
         string $output,
         array $named
     ): array {
-        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosDrmProviders', [
             Query::equal('enabled', [true]),
             Query::limit(APP_LIMIT_SUBQUERY),
         ]));
