@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\E2E\Services\Account;
 
 use Appwrite\Extend\Exception;
+use Appwrite\OpenSSL\OpenSSL;
 use Appwrite\Tests\Retry;
 use Swoole\Coroutine;
 use Tests\E2E\Client;
@@ -17,6 +18,7 @@ use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
+use Utopia\System\System;
 
 use function sleep;
 use function Swoole\Coroutine\run;
@@ -3739,6 +3741,60 @@ final class AccountCustomClientTest extends Scope
                 $this->assertEquals($account, $response['body']['providerUid']);
                 $this->assertEquals('canonical-' . $account, $response['body']['providerAccessToken']);
             }
+        } finally {
+            $this->updateMockProvider(true);
+        }
+    }
+
+    public function testCreateOAuth2SessionWithLegacySecret(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $sessionCookieKey = 'a_session_' . $projectId;
+
+        // Before 1.9 each provider secret was stored encrypted on its own, which the API can no longer write
+        $iv = OpenSSL::randomPseudoBytes(OpenSSL::cipherIVLength(OpenSSL::CIPHER_AES_128_GCM));
+        $tag = null;
+        $secret = [
+            'data' => OpenSSL::encrypt('123456', OpenSSL::CIPHER_AES_128_GCM, System::getEnv('_APP_OPENSSL_KEY_V1'), 0, $iv, $tag),
+            'method' => OpenSSL::CIPHER_AES_128_GCM,
+            'iv' => \bin2hex($iv),
+            'tag' => \bin2hex($tag),
+            'version' => '1',
+        ];
+
+        $this->updateMockProvider(true);
+
+        try {
+            $store = function () use ($projectId, $secret): void {
+                global $register;
+                $authorization = new Authorization();
+                $dbForPlatform = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization)->platform();
+
+                $authorization->skip(function () use ($dbForPlatform, $projectId, $secret): void {
+                    $providers = $dbForPlatform->getDocument('projects', $projectId)->getAttribute('oAuthProviders', []);
+                    $providers['mockSecret'] = $secret;
+                    $dbForPlatform->updateDocument('projects', $projectId, new Document(['oAuthProviders' => $providers]));
+                });
+            };
+
+            if (Coroutine::getCid() >= 0) {
+                $store();
+            } else {
+                run($store);
+            }
+
+            // The mock provider only issues tokens for the decrypted secret
+            $response = $this->followMockOAuth2Flow('/account/sessions/oauth2/mock');
+            $this->assertStringStartsWith('http://localhost/v1/mock/tests/general/oauth2/success', $response['headers']['location']);
+            $this->assertArrayHasKey($sessionCookieKey, $response['cookies']);
+
+            $response = $this->client->call(Client::METHOD_GET, '/account/sessions/current', [
+                'x-appwrite-project' => $projectId,
+                'cookie' => $sessionCookieKey . '=' . $response['cookies'][$sessionCookieKey],
+            ]);
+
+            $this->assertEquals(200, $response['headers']['status-code']);
+            $this->assertEquals('mock', $response['body']['provider']);
         } finally {
             $this->updateMockProvider(true);
         }
