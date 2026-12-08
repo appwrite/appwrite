@@ -13,7 +13,7 @@ faqs:
   - question: "What is Appwrite Init?"
     answer: "Init is Appwrite's launch week. Over five days the team ships a new product or feature every day, goes live to walk through it, and runs community sessions, Q&As, and giveaways on Discord alongside the launches."
   - question: "When did Appwrite Init 5.0 take place?"
-    answer: "Appwrite Init 5.0 ran from November 30 to December 5, 2026, with one launch each weekday and a bonus announcement on Saturday, December 5."
+    answer: "Appwrite Init 5.0 ran from November 30 to December 5, 2026, with launches every weekday and a bonus announcement on Saturday, December 5."
   - question: "What did Appwrite ship during Init 5.0?"
     answer: "[Appwrite Analytics](/blog/post/introducing-appwrite-analytics) on Day 1, [Appwrite Videos](/blog/post/introducing-appwrite-videos) on Day 2, [Appwrite Zero](/blog/post/introducing-appwrite-zero) on Day 3, [Appwrite Monitors](/blog/post/introducing-appwrite-monitors) and the [Appwrite Beep](/blog/post/introducing-appwrite-beep) mobile app on Day 4, [Appwrite Reviews](/blog/post/introducing-appwrite-reviews) on Day 5, and [joins and aggregations in TablesDB](/blog/post/announcing-tablesdb-joins-and-aggregations) as one more thing."
   - question: "Do I need an Appwrite account to use Appwrite Zero?"
@@ -22,7 +22,7 @@ faqs:
     answer: "Appwrite Beep is available for iOS on the [App Store](https://apps.apple.com/app/id6831213827) and for Android on [Google Play](https://play.google.com/store/apps/details?id=io.appwrite.beep)."
 ---
 
-Five days, five new products, and one more surprise! Appwrite Init 5.0 is officially a wrap. From November 30 to December 5, we introduced new products and features to make building, shipping, and managing applications with Appwrite even easier.
+Five days, six launches, and one more surprise! Appwrite Init 5.0 is officially a wrap. From November 30 to December 5, we introduced new products and features to make building, shipping, and managing applications with Appwrite even easier.
 
 From live product walkthroughs and community Q&As to exclusive giveaways, it's been an exciting week for all of us at Appwrite.
 
@@ -30,7 +30,7 @@ Missed any of the announcements? Here's everything we shipped during Appwrite In
 
 # Everything Appwrite shipped during Init 5.0
 
-- **Day 1:** [Appwrite Analytics](/post/introducing-appwrite-analytics), cookie-free analytics for websites, apps, and AI agents.
+- **Day 1:** [Appwrite Analytics](/blog/post/introducing-appwrite-analytics), cookie-free analytics for websites, apps, and AI agents.
 - **Day 2:** [Appwrite Videos](/blog/post/introducing-appwrite-videos), adaptive video streaming built into your Appwrite project.
 - **Day 3:** [Appwrite Zero](/blog/post/introducing-appwrite-zero), a new way to build on Appwrite before signing up.
 - **Day 4:** [Appwrite Monitors](/blog/post/introducing-appwrite-monitors) and [Appwrite Beep](https://appwrite.io/blog/post/introducing-appwrite-beep), built-in monitoring, alerts, and a mobile app to stay on top of your projects.
@@ -184,7 +184,7 @@ Thank you to everyone who made time to join us, whether you were there for every
 
 # That's a wrap on Appwrite Init 5.0
 
-Five days, five new products, and one more surprise. It's been an incredible week, and we couldn't have asked for a better community to share it with.
+Five days, six launches, and one more surprise. It's been an incredible week, and we couldn't have asked for a better community to share it with.
 
 Thank you to everyone who joined our livestreams, shared their Init tickets, asked questions, and gave us feedback throughout the week. Your support and excitement are what make Init special.
 
