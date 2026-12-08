@@ -15,7 +15,6 @@
 //! `schedule.maintenance.error` for a run that ended on a failure.
 
 mod config;
-mod cycle;
 mod dispatch;
 
 use std::pin::pin;
@@ -30,8 +29,7 @@ use utopia_span::{Failure, Span, Stdout};
 use utopia_telemetry::{NoTelemetry, OpenTelemetry, Telemetry};
 
 use crate::config::Config;
-use crate::cycle::Cycle;
-use crate::dispatch::{Dispatcher, Slots};
+use crate::dispatch::{Cycle, Dispatcher, Slots};
 
 /// What the process is called: its metrics' `service.name`.
 const SERVICE: &str = "schedule-maintenance";
@@ -58,51 +56,41 @@ fn main() -> ExitCode {
     };
     Span::set_exporters(appwrite_worker::exporters(&config.worker));
     let start = span(&config, "process.start");
-    let telemetry = match telemetry(&config) {
-        Ok(telemetry) => telemetry,
-        Err(error) => {
-            start.finish_with(None, Some(Failure::from_error(&error)));
-            Span::flush(SENTRY_FLUSH);
-            return ExitCode::FAILURE;
+    let code = match serve(&config, &start) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            start.finish_with(None, Some(failure));
+            ExitCode::FAILURE
         }
     };
-    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
-        Ok(runtime) => runtime,
-        Err(error) => {
-            start.finish_with(None, Some(Failure::from_error(&error)));
-            Span::flush(SENTRY_FLUSH);
-            return ExitCode::FAILURE;
-        }
-    };
-    let code = runtime.block_on(async {
-        let stop = match utopia_queue::shutdown() {
-            Ok(stop) => stop,
-            Err(error) => {
-                start.finish_with(None, Some(Failure::from_error(&error)));
-                return ExitCode::FAILURE;
-            }
-        };
+    Span::flush(SENTRY_FLUSH);
+    code
+}
+
+/// Connects, finishes `start`, and publishes until the process is told to stop. An error is what
+/// kept the scheduler from starting.
+fn serve(config: &Config, start: &Span) -> Result<(), Failure> {
+    let telemetry = telemetry(config).map_err(|error| Failure::from_error(&error))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Failure::from_error(&error))?;
+    let served = runtime.block_on(async {
+        let stop = utopia_queue::shutdown().map_err(|error| Failure::from_error(&error))?;
+        let cycle = Cycle::new(config.period);
         let metrics: &dyn Telemetry = telemetry.as_ref().map_or(&NoTelemetry, |telemetry| telemetry);
-        match connect(&config, metrics).await {
-            Ok((scheduler, publisher)) => {
-                start.finish();
-                run(&config, scheduler, &publisher, stop).await;
-                span(&config, "process.stop").finish();
-                ExitCode::SUCCESS
-            }
-            Err(error) => {
-                start.finish_with(None, Some(error));
-                ExitCode::FAILURE
-            }
-        }
+        let (scheduler, publisher) = connect(config, cycle, metrics).await?;
+        start.finish();
+        run(config, scheduler, Dispatcher::new(cycle, config.region()), &publisher, stop).await;
+        span(config, "process.stop").finish();
+        Ok(())
     });
     drop(runtime);
     // Exports what was recorded since the last minute's export.
     if let Some(telemetry) = telemetry {
         telemetry.shutdown();
     }
-    Span::flush(SENTRY_FLUSH);
-    code
+    served
 }
 
 /// A span with what every span of this scheduler carries.
@@ -130,7 +118,7 @@ fn token(config: &Config) -> String {
     format!("{}:{}:{random}", config.worker.hostname.as_deref().unwrap_or("localhost"), std::process::id())
 }
 
-async fn connect(config: &Config, telemetry: &dyn Telemetry) -> Result<(Loop, Publisher), Failure> {
+async fn connect(config: &Config, cycle: Cycle, telemetry: &dyn Telemetry) -> Result<(Loop, Publisher), Failure> {
     let failure = |error: &dyn std::error::Error| Failure::from_error(error);
 
     let redis = redis::Client::open(config.lock_dsn()).map_err(|error| failure(&error))?;
@@ -144,7 +132,6 @@ async fn connect(config: &Config, telemetry: &dyn Telemetry) -> Result<(Loop, Pu
     // Moments missed while no replica could publish are caught up for a whole cycle: each one is
     // a slot that would otherwise wait for its next turn. The worker drops a moment a newer one
     // for its slot has superseded.
-    let cycle = Cycle::new(config.period);
     let options =
         Options { recover: Some(cycle.length()), lease: Some(LEASE), token: Some(token(config)), ..Options::default() };
     let scheduler = Scheduler::new(Slots(cycle), store, SystemClock, options).map_err(|error| failure(&error))?;
@@ -154,8 +141,13 @@ async fn connect(config: &Config, telemetry: &dyn Telemetry) -> Result<(Loop, Pu
 /// Publishes the due slots until `stop`. A run that fails (Redis or the queue is unreachable) is
 /// tried again after [`BACKOFF`]; the scheduler keeps its token, so it does not sit out its own
 /// stale claim.
-async fn run(config: &Config, mut scheduler: Loop, publisher: &Publisher, stop: impl Future<Output = ()>) {
-    let mut dispatcher = Dispatcher::new(Cycle::new(config.period), config.region());
+async fn run(
+    config: &Config,
+    mut scheduler: Loop,
+    mut dispatcher: Dispatcher,
+    publisher: &Publisher,
+    stop: impl Future<Output = ()>,
+) {
     let queue = config.queue.name.as_str();
     let publish = async |message| {
         publisher.publish(queue, &message).await?;
