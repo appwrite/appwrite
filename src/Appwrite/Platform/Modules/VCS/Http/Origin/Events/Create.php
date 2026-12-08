@@ -394,12 +394,12 @@ class Create extends Action
     }
 
     /**
-     * Repositories with this provider repository id that are connected through an installation of this provider.
+     * Repositories with this provider repository id that are connected through the installation that sent the delivery.
      *
      * @param array<Query> $queries
      * @return array<Document>
      */
-    private function findRepositories(string $providerRepositoryId, array $queries, Database $dbForPlatform, Authorization $authorization): array
+    private function findRepositories(string $providerRepositoryId, string $providerInstallationId, array $queries, Database $dbForPlatform, Authorization $authorization): array
     {
         $found = [];
         $cursor = null;
@@ -416,6 +416,7 @@ class Create extends Action
             $installations = empty($installationIds) ? [] : $authorization->skip(fn () => $dbForPlatform->find('installations', [
                 Query::equal('$id', $installationIds),
                 Query::equal('provider', ['origin']),
+                Query::equal('providerInstallationId', [$providerInstallationId]),
                 Query::limit(\count($installationIds)),
             ]));
             $installationIds = \array_map(fn (Document $installation) => $installation->getId(), $installations);
@@ -487,7 +488,7 @@ class Create extends Action
         }
 
         // Find associated repositories
-        $repositories = $this->findRepositories($providerRepositoryId, [], $dbForPlatform, $authorization);
+        $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [], $dbForPlatform, $authorization);
 
         // A delivery for a repository nothing deploys from needs no token
         if (empty($repositories)) {
@@ -593,7 +594,7 @@ class Create extends Action
                 return;
             }
 
-            $repositories = $this->findRepositories($providerRepositoryId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
+            $repositories = $this->findRepositories($providerRepositoryId, $providerInstallationId, [Query::orderDesc('$createdAt')], $dbForPlatform, $authorization);
 
             // A delivery for a repository nothing deploys from needs no token
             if (empty($repositories)) {
