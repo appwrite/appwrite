@@ -14,7 +14,7 @@ publish.workspace = true
 object = ["dep:serde_json", "dep:thiserror"]
 
 [dependencies]
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 serde_json = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 

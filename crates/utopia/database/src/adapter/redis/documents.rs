@@ -23,19 +23,12 @@ fn empty(value: Option<&Value>) -> bool {
     value.is_none_or(|v| !v.truthy())
 }
 
-/// PHP's `array_merge($a, $b)`: string keys of `b` replace those of `a`,
-/// integer keys are appended and renumbered.
-pub(super) fn array_merge(a: Array, b: Array) -> Array {
-    let mut out = Array::with_capacity(a.len() + b.len());
-    for (k, v) in a.into_iter().chain(b) {
-        match k.as_ref() {
-            KeyRef::Int(_) => {
-                let _ = out.push(v);
-            }
-            KeyRef::Str(_) => {
-                out.set(k, v);
-            }
-        }
+/// PHP's `array_replace($a, $b)`: every key of `b` replaces `a`'s, an
+/// all-digit attribute's integer key included.
+pub(super) fn array_replace(a: Array, b: Array) -> Array {
+    let mut out = a;
+    for (k, v) in b {
+        out.set(k, v);
     }
     out
 }
@@ -215,7 +208,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
             }
             let existing_copy = existing.array_copy();
             let resolved = self.apply_operators(document.array_copy(), &existing_copy)?;
-            let mut merged = array_merge(existing_copy, resolved);
+            let mut merged = array_replace(existing_copy, resolved);
             merged.set(document::ID.into(), string(new_id.as_str()));
             let merged = Document::new(merged)?;
             self.enforce_unique(&col, &merged, Some(id)).await?;
@@ -376,7 +369,7 @@ impl<C: ConnectionLike + Clone + Send + Sync + 'static> Redis<C> {
                 let existing = surface_using(&keys, Self::decode(&payload)?);
                 let existing_copy = existing.array_copy();
                 let resolved = self.apply_operators(document.array_copy(), &existing_copy)?;
-                let mut merged = array_merge(existing_copy, resolved);
+                let mut merged = array_replace(existing_copy, resolved);
                 merged.set(document::ID.into(), string(id.as_str()));
                 if !attribute.is_empty() {
                     let number = |v: Option<&Value>| super::operators::numeric_or_zero(v.unwrap_or(&Value::Null));

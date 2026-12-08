@@ -6,6 +6,7 @@
 mod page;
 
 use http::StatusCode;
+use php_std::json::Flags;
 use serde_json::Value;
 use utopia_http::Response;
 
@@ -16,14 +17,12 @@ use crate::platform::context::Context;
 use crate::response::ErrorModel;
 
 /// The response of an error the request failed with.
-pub(in crate::platform) fn error(ctx: &Context, error: Error) -> Response {
-    let state = &ctx.state;
+pub(in crate::platform) fn error(context: &Context, error: Error) -> Response {
+    let state = &context.state;
     // Routes labelled `error` show browsers the error page; SDKs send
     // `accept: text/html` too, so only requests without `x-sdk-name`.
-    if ctx.route.labels.error_page && ctx.request.header_or_empty("x-sdk-name").is_empty() {
-        if error.status() >= 500 {
-            tracing::error!(error = %error, location = %error.location, "request failed");
-        }
+    if context.route.labels.error_page && context.request.header_or_empty("x-sdk-name").is_empty() {
+        failed(state, Some(context), &error);
         let url = if state.config.development {
             format!("{}://localhost", state.config.link_scheme)
         } else {
@@ -31,7 +30,7 @@ pub(in crate::platform) fn error(ctx: &Context, error: Error) -> Response {
             format!("{}://{host}", state.config.link_scheme)
         };
         let html = page::render(
-            &ctx.project.name,
+            &context.project.name,
             error.public_message(),
             error.kind.name(),
             error.status(),
@@ -44,16 +43,31 @@ pub(in crate::platform) fn error(ctx: &Context, error: Error) -> Response {
             html,
         )
     } else {
-        error_response(state, &error)
+        failed(state, Some(context), &error);
+        json(state, &error)
     }
 }
 
 /// Error JSON (`general.php` error hook).
 pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Response {
-    let status = error.status();
-    if status >= 500 {
-        tracing::error!(error = %error, location = %error.location, "request failed");
+    failed(state, None, error);
+    json(state, error)
+}
+
+/// Logs and reports a server error ([`crate::span`]); a client error is neither.
+fn failed(state: &State, context: Option<&Context>, error: &Error) {
+    if error.status() >= 500 {
+        if crate::span::carries_stored_rows(context) {
+            tracing::error!(error = error.kind.name(), location = %error.location, "request failed");
+        } else {
+            tracing::error!(error = %error, location = %error.location, "request failed");
+        }
+        crate::span::report(state, context, error);
     }
+}
+
+fn json(state: &State, error: &Error) -> Response {
+    let status = error.status();
     let model = ErrorModel {
         message: error.public_message(),
         code: status,
@@ -63,6 +77,6 @@ pub(in crate::platform) fn error_response(state: &State, error: &Error) -> Respo
     };
     Response::json_bytes(
         StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-        crate::json::to_vec(&model),
+        php_std::json::to_vec(&model, Flags::UNESCAPED_UNICODE).unwrap_or_else(|_| b"{}".to_vec()),
     )
 }

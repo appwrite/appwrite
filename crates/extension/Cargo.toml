@@ -20,7 +20,7 @@ indexmap.workspace = true
 mimalloc.workspace = true
 # Not the default `ravif`: libheif writes AVIF as ImageMagick does, and rav1e
 # would bring its thread pool (rayon) into a process that forks.
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter", "hash", "yaml"] }
 stacker.workspace = true
 psm.workspace = true
 libc.workspace = true

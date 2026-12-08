@@ -122,7 +122,6 @@ export function ManualUploadView() {
     if (siteName && !domainEditedRef.current) {
       setDomain(generateDomain(siteName))
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [siteName, generateDomain])
 
   const handleFileSelect = (files: FileList | null) => {
