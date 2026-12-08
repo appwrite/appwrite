@@ -196,6 +196,18 @@ describe('console WAF rule requests', () => {
     })
   })
 
+  test('list stops at the total when the last page is full', async () => {
+    const rules = Array.from({ length: 100 }, (_, index) =>
+      storedRule({ $id: `rule-${index}`, priority: index }),
+    )
+    respond = async () => json({ total: rules.length, rules })
+
+    const list = await fetchConsoleWafRules()
+
+    expect(list.rules).toHaveLength(100)
+    expect(sent).toHaveLength(1)
+  })
+
   test('create sends the rate-limit fields to the rate-limit endpoint', async () => {
     respond = async () => json(rateLimitRule(), 201)
 

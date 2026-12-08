@@ -1071,7 +1071,10 @@ export async function fetchConsoleWafRules(): Promise<Models.WafRuleList> {
       total: true,
     })
     rules.push(...page.rules)
-    if (page.rules.length < CONSOLE_WAF_RULES_PAGE_SIZE) {
+    if (
+      page.rules.length < CONSOLE_WAF_RULES_PAGE_SIZE ||
+      rules.length >= page.total
+    ) {
       return { total: rules.length, rules }
     }
   }
