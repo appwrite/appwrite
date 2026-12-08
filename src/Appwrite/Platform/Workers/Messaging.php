@@ -151,14 +151,17 @@ class Messaging extends Action
                 // reading; the underscore prefix is unreachable, as a bucket ID may not start with one.
                 $attachmentsPath = $this->getLocalDevice($project)->getPath('_attachments/' . Id::unique());
 
+                // Providers a batch ran through, kept when a later page throws.
+                $used = [];
+
                 try {
                     if ($message->isEmpty()) {
                         throw new \Exception('Message not found: ' . $messageId);
                     }
 
-                    $this->sendExternalMessage($dbForProject, $message, $deviceForFiles, $project, $publisherForUsage, $attachmentsPath);
+                    $this->sendExternalMessage($dbForProject, $message, $deviceForFiles, $project, $publisherForUsage, $attachmentsPath, $used);
                 } catch (\Throwable $e) {
-                    $this->markFailed($dbForProject, $messageId, $e);
+                    $this->markFailed($dbForProject, $messageId, $e, $this->getProviderNames($used));
 
                     throw $e;
                 } finally {
@@ -181,8 +184,10 @@ class Messaging extends Action
     /**
      * Record a failure for a job that died before writing a terminal status. A failed job is dead-lettered
      * rather than redelivered, so a message left processing stays that way for good.
+     *
+     * @param array<string> $providers Names of the providers a batch already ran through, kept so a partial send still lists them.
      */
-    private function markFailed(Database $dbForProject, string $messageId, \Throwable $error): void
+    private function markFailed(Database $dbForProject, string $messageId, \Throwable $error, array $providers): void
     {
         try {
             $message = $dbForProject->getDocument('messages', $messageId);
@@ -191,22 +196,31 @@ class Messaging extends Action
                 return;
             }
 
-            $dbForProject->updateDocument('messages', $messageId, new Document([
+            $update = [
                 'status' => MessageStatus::FAILED,
                 'deliveryErrors' => [$error->getMessage()],
-            ]));
+            ];
+            if ($providers !== []) {
+                $update['providers'] = $providers;
+            }
+
+            $dbForProject->updateDocument('messages', $messageId, new Document($update));
         } catch (\Throwable) {
             // Never mask the original failure, which the caller rethrows.
         }
     }
 
+    /**
+     * @param array<string, Document> $used Filled with the providers a batch ran through, for the message search and providers; $providers below is only a lookup cache.
+     */
     private function sendExternalMessage(
         Database $dbForProject,
         Document $message,
         Device $deviceForFiles,
         Document $project,
         UsagePublisher $publisherForUsage,
-        string $attachmentsPath
+        string $attachmentsPath,
+        array &$used
     ): void {
         $status = $dbForProject->withTransaction(function () use ($dbForProject, $message): string {
             $current = $dbForProject->getDocument('messages', $message->getId(), forUpdate: true);
@@ -277,9 +291,6 @@ class Messaging extends Action
         $wakeSignals = 0;
         $deliveryErrors = [];
         $hasRecipients = false;
-
-        // Providers a batch actually ran through, for the message search; $providers is only a lookup cache.
-        $used = [];
 
         // Topics already published over Appwrite push, so a topic is sent once per message, not once per page.
         $appwriteTopics = [];
@@ -496,11 +507,7 @@ class Messaging extends Action
             $message->setAttribute('search', "{$message->getAttribute('search')} {$provider->getAttribute('name')} {$provider->getAttribute('provider')} {$provider->getAttribute('type')}");
         }
 
-        // Provider names, not ids: an id can point at a provider deleted since.
-        $names = \array_values(\array_unique(\array_map(
-            fn (Document $provider) => $provider->getAttribute('provider'),
-            \array_values($used)
-        )));
+        $names = $this->getProviderNames($used);
 
         Span::add('message.providers', \implode(',', $names));
 
@@ -515,6 +522,20 @@ class Messaging extends Action
             'deliveredAt' => $message->getAttribute('deliveredAt'),
             'providers' => $names,
         ]));
+    }
+
+    /**
+     * Unique names of the providers used. Names, not ids: an id can point at a provider deleted since.
+     *
+     * @param array<string, Document> $used
+     * @return array<string>
+     */
+    private function getProviderNames(array $used): array
+    {
+        return \array_values(\array_unique(\array_map(
+            fn (Document $provider) => $provider->getAttribute('provider'),
+            \array_values($used)
+        )));
     }
 
     /**
