@@ -137,7 +137,16 @@ pub fn with_query(url: &str, extra: &[(&str, &str)]) -> String {
     }
     if let Some(fragment) = fragment {
         out.push('#');
-        out.push_str(&fragment);
+        // Hash routers (https://example.com/#/recovery) read params from the fragment's own query
+        match fragment.starts_with('/') {
+            true => {
+                let (route, query) = fragment.split_once('?').unwrap_or((&fragment, ""));
+                out.push_str(route);
+                out.push('?');
+                out.push_str(&merge_query(query, extra));
+            }
+            false => out.push_str(&fragment),
+        }
     }
     out
 }
@@ -199,5 +208,14 @@ mod tests {
             "http://localhost?membershipId=m+1&teamName=A%26B"
         );
         assert_eq!(with_query("https://x.io:8080/p?a=1#f", &[("a", "2"), ("b", "3")]), "https://x.io:8080/p?a=2&b=3#f");
+    }
+
+    #[test]
+    fn merges_a_hash_route_query() {
+        assert_eq!(with_query("https://x.io/#/recovery", &[("b", "2")]), "https://x.io/?b=2#/recovery?b=2");
+        assert_eq!(
+            with_query("https://x.io/?a=1#/recovery?c=3", &[("b", "2")]),
+            "https://x.io/?a=1&b=2#/recovery?c=3&b=2"
+        );
     }
 }
