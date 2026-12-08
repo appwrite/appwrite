@@ -79,7 +79,6 @@ class Create extends Action
             ->param('name', '', new Text(128), 'User name. Max length: 128 chars.', true)
             ->inject('request')
             ->inject('response')
-            ->inject('user')
             ->inject('project')
             ->inject('dbForProject')
             ->inject('authorization')
@@ -97,7 +96,6 @@ class Create extends Action
         ?string $name,
         Request $request,
         Response $response,
-        Document $user,
         Document $project,
         Database $dbForProject,
         Authorization $authorization,
@@ -159,8 +157,6 @@ class Create extends Action
             throw new Exception(Exception::USER_PASSWORD_PWNED);
         }
 
-        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
-
         $passwordHistory = $project->getAttribute('auths', [])['passwordHistory'] ?? 0;
         $hash = $proofForPassword->hash($password);
         $emailMetadata = [
@@ -201,43 +197,44 @@ class Create extends Action
             throw new Exception(Exception::USER_EMAIL_NOT_CORPORATE);
         }
 
-        try {
-            $userId = $userId == 'unique()' ? Id::unique() : $userId;
-            $user->setAttributes([
-                '$id' => $userId,
-                '$permissions' => [
-                    Permission::read(Role::any()),
-                    Permission::update(Role::user($userId)),
-                    Permission::delete(Role::user($userId)),
-                ],
-                'email' => $email,
-                'emailVerification' => false,
-                'status' => true,
-                'password' => $hash,
-                'passwordHistory' => $passwordHistory > 0 ? [$hash] : [],
-                'passwordUpdate' => DateTime::now(),
-                'hash' => $proofForPassword->getHash()->getName(),
-                'hashOptions' => $proofForPassword->getHash()->getOptions(),
-                'registration' => DateTime::now(),
-                'reset' => false,
-                'name' => $name,
-                'mfa' => false,
-                'prefs' => new \stdClass(),
-                'sessions' => null,
-                'tokens' => null,
-                'memberships' => null,
-                'authenticators' => null,
-                'search' => implode(' ', [$userId, $email, $name]),
-                'accessedAt' => DateTime::now(),
-                'emailCanonical' => $emailMetadata['emailCanonical'],
-                'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
-                'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
-                'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
-                'emailIsFree' => $emailMetadata['emailIsFree'],
-                'passwordPwned' => $passwordPwned,
-            ]);
+        $userId = $userId == 'unique()' ? Id::unique() : $userId;
+        $user = new Document([
+            '$id' => $userId,
+            '$permissions' => [
+                Permission::read(Role::any()),
+                Permission::update(Role::user($userId)),
+                Permission::delete(Role::user($userId)),
+            ],
+            'email' => $email,
+            'emailVerification' => false,
+            'status' => true,
+            'password' => $hash,
+            'passwordHistory' => $passwordHistory > 0 ? [$hash] : [],
+            'passwordUpdate' => DateTime::now(),
+            'hash' => $proofForPassword->getHash()->getName(),
+            'hashOptions' => $proofForPassword->getHash()->getOptions(),
+            'registration' => DateTime::now(),
+            'reset' => false,
+            'name' => $name,
+            'mfa' => false,
+            'prefs' => new \stdClass(),
+            'sessions' => null,
+            'tokens' => null,
+            'memberships' => null,
+            'authenticators' => null,
+            'search' => implode(' ', [$userId, $email, $name]),
+            'accessedAt' => DateTime::now(),
+            'emailCanonical' => $emailMetadata['emailCanonical'],
+            'emailIsCanonical' => $emailMetadata['emailIsCanonical'],
+            'emailIsCorporate' => $emailMetadata['emailIsCorporate'],
+            'emailIsDisposable' => $emailMetadata['emailIsDisposable'],
+            'emailIsFree' => $emailMetadata['emailIsFree'],
+            'passwordPwned' => $passwordPwned,
+        ]);
 
-            $user->removeAttribute('$sequence');
+        $hooks->trigger('passwordValidator', [$dbForProject, $project, $password, &$user, true]);
+
+        try {
             $user = $authorization->skip(fn () => $dbForProject->createDocument('users', $user));
             try {
                 $target = $authorization->skip(fn () => $dbForProject->createDocument('targets', new Document([
