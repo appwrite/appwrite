@@ -129,6 +129,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-builds:/storage/builds:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
     depends_on:
       - redis
       - \${_APP_DB_HOST:-postgresql}
@@ -324,7 +325,28 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - _APP_GEO_ENDPOINT
       - _APP_PWNED_PASSWORDS_DSN
       - _APP_LIMIT_DATABASE_BATCH
-      - _APP_EMBEDDING`,
+      - _APP_EMBEDDING
+      - _APP_DISTRIBUTION
+      - _APP_DISTRIBUTION_APPLE_ENDPOINT
+      - _APP_DISTRIBUTION_GOOGLE_ENDPOINT
+      - _APP_DISTRIBUTION_JOBS_HOST
+      - _APP_DISTRIBUTION_JOBS_SECRET
+      - _APP_DISTRIBUTION_SIGNING_JOBS_HOST
+      - _APP_DISTRIBUTION_SIGNING_JOBS_SECRET
+      - _APP_DISTRIBUTION_CALLBACK_SECRET
+      - _APP_DISTRIBUTION_SIGNING_CALLBACK_SECRET
+      - _APP_DISTRIBUTION_IMAGE_ANDROID
+      - _APP_DISTRIBUTION_IMAGE_TOOLS
+      - _APP_DISTRIBUTION_BUILD_TIMEOUT
+      - _APP_DISTRIBUTION_BUILD_SPECIFICATION
+      - _APP_DISTRIBUTION_SIZE_LIMIT
+      - _APP_DISTRIBUTION_LOGS_LIMIT
+      - _APP_DISTRIBUTION_ARTIFACT_RETENTION
+      - _APP_DISTRIBUTION_VOLUME
+      - _APP_DISTRIBUTION_RUNNER_SECRET
+      - _APP_DISTRIBUTION_IOS_SIGNING
+      - _APP_DISTRIBUTION_BUILDS_QUEUE_NAME
+      - _APP_DISTRIBUTION_SUBMISSIONS_QUEUE_NAME`,
   },
   {
     name: 'appwrite-console',
@@ -517,6 +539,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -758,6 +781,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -936,6 +960,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -1114,6 +1139,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-config:/storage/config:rw
       - appwrite-imports:/storage/imports:rw
     extra_hosts:
@@ -1570,6 +1596,7 @@ export const COMPOSE_SERVICES: Array<{ name: string; block: string }> = [
       - appwrite-certificates:/storage/certificates:rw
       - appwrite-videos:/storage/videos:rw
       - appwrite-videos-tmp:/storage/videos-tmp:rw
+      - appwrite-distribution:/storage/distribution:rw
       - appwrite-imports:/storage/imports:rw
     environment:
       - _APP_ENV
@@ -3030,6 +3057,11 @@ export const COMPOSE_VOLUMES: Array<{ name: string; block: string }> = [
   },
   { name: 'appwrite-videos-tmp', block: '  appwrite-videos-tmp: null' },
   {
+    name: 'appwrite-distribution',
+    block: `  appwrite-distribution:
+    name: appwrite-distribution`,
+  },
+  {
     name: 'openruntimes-node-modules-cache',
     block: '  openruntimes-node-modules-cache: null',
   },
@@ -3203,6 +3235,27 @@ _APP_MAINTENANCE_RETENTION_SCHEDULES=86400
 _APP_MAINTENANCE_RETENTION_RENDITION=43200
 _APP_VIDEOS_ENCODE_TIMEOUT=21600
 _APP_VIDEOS_THREADS=4
+_APP_DISTRIBUTION=disabled
+_APP_DISTRIBUTION_JOBS_HOST=
+_APP_DISTRIBUTION_JOBS_SECRET=
+_APP_DISTRIBUTION_SIGNING_JOBS_HOST=
+_APP_DISTRIBUTION_SIGNING_JOBS_SECRET=
+_APP_DISTRIBUTION_CALLBACK_SECRET=
+_APP_DISTRIBUTION_SIGNING_CALLBACK_SECRET=
+_APP_DISTRIBUTION_IMAGE_ANDROID=appwrite/distribution-android:1.0.0
+_APP_DISTRIBUTION_IMAGE_TOOLS=appwrite/distribution-tools:1.0.0
+_APP_DISTRIBUTION_BUILD_TIMEOUT=3600
+_APP_DISTRIBUTION_BUILD_SPECIFICATION=d-4vcpu-8gb
+_APP_DISTRIBUTION_SIZE_LIMIT=4000000000
+_APP_DISTRIBUTION_LOGS_LIMIT=50000000
+_APP_DISTRIBUTION_ARTIFACT_RETENTION=7776000
+_APP_DISTRIBUTION_VOLUME=appwrite-distribution
+_APP_DISTRIBUTION_RUNNER_SECRET=
+_APP_DISTRIBUTION_IOS_SIGNING=inject
+_APP_DISTRIBUTION_APPLE_ENDPOINT=
+_APP_DISTRIBUTION_GOOGLE_ENDPOINT=
+_APP_DISTRIBUTION_BUILDS_QUEUE_NAME=v1-distribution-builds
+_APP_DISTRIBUTION_SUBMISSIONS_QUEUE_NAME=v1-distribution-submissions
 _APP_MAINTENANCE_RETENTION_ALERTS=7776000
 _APP_USAGE_STATS=enabled
 _APP_USAGE_PASS=appwrite
