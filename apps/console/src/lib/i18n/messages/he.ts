@@ -91,6 +91,7 @@ export const heCatalog: EnCatalog = {
         admin: 'ניהול',
         cache: 'Cache',
         blocks: 'Blocks',
+        wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'התחזות',
       },

@@ -15,6 +15,7 @@ const NON_INDEXABLE_EXACT_PATHS = new Set([
   '/comps',
   '/blocks',
   '/cache',
+  '/waf-rules',
 ])
 
 const NON_INDEXABLE_PREFIXES = [

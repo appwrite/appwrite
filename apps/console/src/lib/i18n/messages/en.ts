@@ -82,6 +82,7 @@ export const enCatalog = {
         admin: 'Admin',
         cache: 'Cache',
         blocks: 'Blocks',
+        wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'Impersonate',
       },

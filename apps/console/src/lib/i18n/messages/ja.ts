@@ -92,6 +92,7 @@ export const jaCatalog: EnCatalog = {
         admin: '管理',
         cache: 'Cache',
         blocks: 'Blocks',
+        wafRules: 'WAF rules',
         generator: 'Generator',
         impersonate: 'なりすまし',
       },
