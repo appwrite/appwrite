@@ -1,3 +1,4 @@
+import type { Models } from '@appwrite.io/console'
 import {
   generateMockUsageData,
   type UsageCategory,
@@ -21,12 +22,18 @@ import {
   buildAvatarsUsageCategoryMetrics,
   MESSAGING_USAGE_CATEGORY,
   buildMessagingUsageCategoryMetrics,
+  APPS_USAGE_CATEGORY,
+  buildAppsUsageCategoryMetrics,
   WEBHOOKS_USAGE_CATEGORY,
   buildWebhooksUsageCategoryMetrics,
   STORAGE_USAGE_CATEGORY,
   buildStorageUsageCategoryMetrics,
   REQUESTS_USAGE_CATEGORY,
   buildRequestsUsageCategoryMetrics,
+  VIDEOS_USAGE_CATEGORY,
+  buildVideosUsageCategoryMetrics,
+  AI_USAGE_CATEGORY,
+  buildAIUsageCategoryMetrics,
 } from './usage-live-categories'
 
 export const DEFAULT_USAGE_CATEGORY_ID = 'requests'
@@ -57,11 +64,14 @@ export const USAGE_NAV_GROUPS: readonly UsageNavGroupConfig[] = [
     label: 'Products',
     categoryIds: [
       'auth',
+      'apps',
       'databases',
       'storage',
       'functions',
       'messaging',
       'sites',
+      'videos',
+      'ai',
       'avatars',
     ],
   },
@@ -71,10 +81,38 @@ export type UsageNavGroup = UsageNavGroupConfig & {
   categories: UsageCategory[]
 }
 
+export type UsageNavOptions = {
+  /** Videos is a flagged product; its category shows only while enabled. */
+  videos?: boolean
+  /** AI shows only on plans with the AI service; see `planSupportsAI`. */
+  ai?: boolean
+}
+
+/**
+ * TEMPORARY: the AI service is only on some plans for now, which report
+ * `supportsAI`. Once AI is on every plan, remove this
+ * check with its two callers: the `ai` nav option set in Layout.tsx, and the
+ * guard in the usage category route.
+ */
+export function planSupportsAI(
+  plan: Models.BillingPlan | null | undefined,
+): boolean {
+  // Read as optional: the Console SDK's plan model does not have the flag yet.
+  return (
+    (plan as (Models.BillingPlan & { supportsAI?: boolean }) | null | undefined)
+      ?.supportsAI === true
+  )
+}
+
 export function getUsageNavGroups(
   plan: 'free' | 'pro' | 'custom' = 'pro',
+  options: UsageNavOptions = {},
 ): UsageNavGroup[] {
-  const categories = getUsageCategories(plan)
+  const categories = getUsageCategories(plan).filter(
+    (category) =>
+      (category.id !== 'videos' || options.videos === true) &&
+      (category.id !== 'ai' || options.ai === true),
+  )
   const categoryById = new Map(categories.map((category) => [category.id, category]))
 
   return USAGE_NAV_GROUPS.map((group) => ({
@@ -278,21 +316,62 @@ export function insertStorageCategory(
   )
 }
 
+export function insertAppsCategory(
+  categories: UsageCategory[],
+): UsageCategory[] {
+  const appsCategory: UsageCategory = {
+    ...APPS_USAGE_CATEGORY,
+    metrics: buildAppsUsageCategoryMetrics(),
+  }
+
+  return [
+    ...categories.filter((category) => category.id !== 'apps'),
+    appsCategory,
+  ]
+}
+
+export function insertVideosCategory(
+  categories: UsageCategory[],
+): UsageCategory[] {
+  const videosCategory: UsageCategory = {
+    ...VIDEOS_USAGE_CATEGORY,
+    metrics: buildVideosUsageCategoryMetrics(),
+  }
+
+  return [
+    ...categories.filter((category) => category.id !== 'videos'),
+    videosCategory,
+  ]
+}
+
+export function insertAICategory(categories: UsageCategory[]): UsageCategory[] {
+  const aiCategory: UsageCategory = {
+    ...AI_USAGE_CATEGORY,
+    metrics: buildAIUsageCategoryMetrics(),
+  }
+
+  return [...categories.filter((category) => category.id !== 'ai'), aiCategory]
+}
+
 export function getUsageCategories(
   plan: 'free' | 'pro' | 'custom' = 'pro',
 ): UsageCategory[] {
   const usageData = generateMockUsageData(plan)
-  return insertStorageCategory(
-    insertWebhooksCategory(
-      insertMessagingCategory(
-        insertAvatarsCategory(
-          insertAuthCategory(
-            insertSitesCategory(
-              insertFunctionsCategory(
-                insertComputeCategory(
-                  insertRealtimeCategory(
-                    insertDatabasesCategory(
-                      insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+  const categories = insertAppsCategory(
+    insertVideosCategory(
+      insertStorageCategory(
+        insertWebhooksCategory(
+          insertMessagingCategory(
+            insertAvatarsCategory(
+              insertAuthCategory(
+                insertSitesCategory(
+                  insertFunctionsCategory(
+                    insertComputeCategory(
+                      insertRealtimeCategory(
+                        insertDatabasesCategory(
+                          insertBandwidthCategory(insertRequestsCategory(usageData.categories)),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -303,6 +382,7 @@ export function getUsageCategories(
       ),
     ),
   )
+  return insertAICategory(categories)
 }
 
 export function findUsageCategory(

@@ -137,11 +137,12 @@ describe('VerifyDomainContent CAA record', () => {
 })
 
 describe('VerifyDomainContent apex domain', () => {
-  test('opens on the A record, not a CNAME on @', async () => {
+  test('offers an ALIAS to the CNAME target, not an A record', async () => {
     a = '1.2.3.4'
     const view = await renderContent('api', 'custom.com')
-    expect(view.queryAllByText('1.2.3.4').length).toBeGreaterThan(0)
-    expect(view.queryAllByText('target.example.com')).toHaveLength(0)
+    expect(view.queryAllByText('ALIAS or ANAME').length).toBeGreaterThan(0)
+    expect(view.queryAllByText('target.example.com').length).toBeGreaterThan(0)
+    expect(view.queryAllByText('1.2.3.4')).toHaveLength(0)
   })
 
   test('offers no A record for a site on the edge network, which it does not serve', async () => {
@@ -150,5 +151,78 @@ describe('VerifyDomainContent apex domain', () => {
     const view = await renderContent('site', 'custom.com')
     expect(view.queryAllByText('1.2.3.4')).toHaveLength(0)
     expect(view.queryAllByText('appwrite.network').length).toBeGreaterThan(0)
+  })
+})
+
+describe('VerifyDomainContent contested domain', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000
+
+  function check(
+    type: string,
+    status: string,
+    expected: string,
+    required: boolean,
+  ): Models.ProxyRuleRecord {
+    return {
+      $id: type,
+      $createdAt: '',
+      $updatedAt: '',
+      type,
+      name: 'app.custom.com',
+      expected,
+      current: [],
+      regions: [],
+      status,
+      message: '',
+      required,
+    }
+  }
+
+  function renderRule(ageMs: number, txt: Models.ProxyRuleRecord) {
+    const rule = {
+      domain: 'app.custom.com',
+      status: 'created',
+      $createdAt: new Date(Date.now() - ageMs).toISOString(),
+      $updatedAt: new Date().toISOString(),
+      records: [check('CNAME', 'verified', 'target.example.com', false), txt],
+    } as unknown as Models.ProxyRule
+    return import(verifyDomainContentPath).then(({ VerifyDomainContent }) =>
+      render(createElement(VerifyDomainContent, { rule, resourceType: 'api' })),
+    )
+  }
+
+  test('asks the holder for the TXT record at _appwrite with its project ID', async () => {
+    const view = await renderRule(
+      DAY_MS,
+      check('TXT', 'missing', 'holder-project', true),
+    )
+    expect(view.queryAllByText('_appwrite.app').length).toBeGreaterThan(0)
+    expect(view.queryAllByText('holder-project').length).toBeGreaterThan(0)
+    expect(view.queryAllByText('Prove you own the domain')).toHaveLength(1)
+    const banner = view.getByText(/Another project tried to add this domain/)
+    expect(banner.textContent).toContain('_appwrite.app.custom.com')
+    expect(banner.textContent).not.toContain('more than 3 days')
+    expect(view.queryAllByText(/Appwrite will issue the SSL/)).toHaveLength(0)
+  })
+
+  test('tells the holder of an older rule that only verifying again checks it', async () => {
+    const view = await renderRule(
+      4 * DAY_MS,
+      check('TXT', 'missing', 'holder-project', true),
+    )
+    expect(
+      view.getByText(/Another project tried to add this domain/).textContent,
+    ).toContain('no longer checks it automatically')
+  })
+
+  test('shows the proven TXT record without asking for it again', async () => {
+    const view = await renderRule(
+      DAY_MS,
+      check('TXT', 'verified', 'holder-project', false),
+    )
+    expect(view.queryAllByText('Prove you own the domain')).toHaveLength(1)
+    expect(
+      view.queryAllByText(/Another project tried to add this domain/),
+    ).toHaveLength(0)
   })
 })

@@ -151,6 +151,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Backup policies have been created': 'バックアップポリシーを作成しました',
   'Backup policies': 'バックアップポリシー',
   'backup policies': 'バックアップポリシー',
+  'backup policy': 'バックアップポリシー',
   'Backup policy has been deleted': 'バックアップポリシーを削除しました',
   'Backups already taken by this policy are kept until their retention expires.': 'このポリシーで既に取得されたバックアップは、保持期間が満了するまで保持されます。',
   'backup selected': 'バックアップを選択',
@@ -204,7 +205,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Constraints': '制約',
   'Column updated successfully': '列を更新しました',
   'Columns': '列',
-  'columns': '列',
   'Combined ingress and egress.': '受信と送信の合計。',
   'Combined read and write throughput for instance storage.': 'インスタンスストレージの読み取りと書き込みの合計スループット。',
   'Coming soon': '近日公開',
@@ -470,7 +470,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Exact decimal number': '正確な小数',
   'True or false': 'true または false',
   'Calendar date': '日付',
-  'Time of day': '時刻',
   'Time with time zone': 'タイムゾーン付き時刻',
   'Date and time': '日時',
   'Date and time with time zone': 'タイムゾーン付き日時',
@@ -497,7 +496,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Delete Database': 'データベースの削除',
   'Delete database': 'データベースの削除',
   'Delete Databases': 'データベースの削除',
-  'Delete documents': 'ドキュメントの削除',
   'Delete index': 'インデックスの削除',
   'Delete policy': 'ポリシーの削除',
   'Delete row': '行の削除',
@@ -517,7 +515,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Display names have been updated': '表示名を更新しました',
   'Docs': 'ドキュメント',
   'Document data must be a JSON object': 'ドキュメントデータは JSON オブジェクトである必要があります',
-  'Document ID': 'ドキュメント ID',
   'Document level security': 'ドキュメントレベルセキュリティ',
   'Document permissions will be ignored.': 'ドキュメント権限は無視されます。',
   'Document-based databases with flexible schemas and dedicated compute.': '柔軟なスキーマと専用コンピュートを備えたドキュメントベースのデータベース。',
@@ -622,14 +619,12 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database provisioning failed or timed out. Try again in a moment.':
     'データベースのプロビジョニングに失敗したか、タイムアウトしました。しばらくしてから再試行してください。',
   'Failed to create schema': 'スキーマの作成に失敗しました',
-  'Failed to create table': 'テーブルの作成に失敗しました',
   'Failed to delete backup': 'バックアップの削除に失敗しました',
   'Failed to delete backup policy': 'バックアップポリシーの削除に失敗しました',
   'Failed to delete backups': 'バックアップの削除に失敗しました',
   'Failed to delete databases': 'データベースの削除に失敗しました',
   'Failed to delete row': '行の削除に失敗しました',
   'Failed to delete table': 'テーブルの削除に失敗しました',
-  'Failed to duplicate row': '行の複製に失敗しました',
   'Failed to export SVG': 'SVG のエクスポートに失敗しました',
   'Failed to load connections': '接続の読み込みに失敗しました',
   'Failed to load credentials': '認証情報の読み込みに失敗しました',
@@ -675,7 +670,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Hourly': '毎時',
   'ID': 'ID',
   'ID copied to clipboard': 'ID をクリップボードにコピーしました',
-  'Idle in transaction': 'トランザクション内アイドル',
   'If document security is disabled, users can access documents': 'ドキュメントセキュリティが無効の場合、ユーザーはドキュメントにアクセスできます',
   'If row security is disabled, users can access rows': '行セキュリティが無効の場合、ユーザーは行にアクセスできます',
   'Import': 'インポート',
@@ -724,17 +718,13 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Loading database...': 'データベースを読み込み中...',
   'Loading databases...': 'データベースを読み込み中...',
   'Loading dedicated databases...': '専用データベースを読み込み中...',
-  'Loading documents…': 'ドキュメントを読み込み中…',
   'Loading files…': 'ファイルを読み込み中…',
   'Loading indexes…': 'インデックスを読み込み中…',
   'Loading policies...': 'ポリシーを読み込み中...',
-  'Loading rows…': '行を読み込み中…',
-  'Loading schema...': 'スキーマを読み込み中...',
   'Loading schemas…': 'スキーマを読み込み中…',
   'Loading specifications…': '仕様を読み込み中…',
   'Loading structure…': '構造を読み込み中…',
   'Loading table activity...': 'テーブルアクティビティを読み込み中...',
-  'Loading tables…': 'テーブルを読み込み中…',
   'Loading...': '読み込み中...',
   'Loading…': '読み込み中…',
   'Local file': 'ローカルファイル',
@@ -853,11 +843,8 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Select row': '行を選択',
   'rows selected': '行を選択',
   'documents selected': 'ドキュメントを選択',
-  'Row updated successfully': '行を更新しました',
-  'Row created successfully': '行を作成しました',
   'Document updated successfully': 'ドキュメントを更新しました',
   'Document created successfully': 'ドキュメントを作成しました',
-  'Row duplicated': '行を複製しました',
   'Document duplicated': 'ドキュメントを複製しました',
   'Failed to update row': '行の更新に失敗しました',
   'Failed to create row': '行の作成に失敗しました',
@@ -866,7 +853,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Failed to update document': 'ドキュメントの更新に失敗しました',
   'Failed to create document': 'ドキュメントの作成に失敗しました',
   'Failed to duplicate document': 'ドキュメントの複製に失敗しました',
-  'Failed to delete documents': 'ドキュメントの削除に失敗しました',
   'table': 'テーブル',
   'tables': 'テーブル',
   'row': '行',
@@ -877,7 +863,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'documents': 'ドキュメント',
   'columns': '列',
   'attributes': '属性',
-  'Update row': '行の更新',
   'Update document': 'ドキュメントの更新',
   'Row ID': '行 ID',
   'Document ID': 'ドキュメント ID',
@@ -931,7 +916,7 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'One Relation column within this table': 'このテーブル内の 1 つのリレーション列',
   'One Relation column within this table and another within the related table': 'このテーブル内の 1 つのリレーション列と、関連テーブル内の別のリレーション列',
   'One-way relationship': '一方向リレーション',
-  'Only applicable to string and varchar columns': 'string 列と varchar 列にのみ適用可能',
+  'Only applicable to string, varchar and text columns': 'string 列と varchar 列にのみ適用可能',
   'Only CSV files can be imported': 'インポートできるのは CSV ファイルのみです',
   'only if they have collection permissions': 'コレクション権限を持っている場合のみ',
   'only if they have table permissions': 'テーブル権限を持っている場合のみ',
@@ -1143,7 +1128,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Selected:': '選択:',
   'Sequential scans': 'シーケンシャルスキャン',
   'Serverless': 'Serverless',
-  'Session': 'セッション',
   'Session signals': 'セッションシグナル',
   'Set to NULL': 'NULL に設定',
   'Settings': '設定',
@@ -1165,7 +1149,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Specifications': '仕様',
   'Rename query tab': 'クエリタブの名前を変更',
   'SQL editor': 'SQL エディター',
-  'Expression': '式',
   'Expression': '式',
   'Stored as data. Quotes and escaping are applied for you.':
     'データとして保存されます。引用符とエスケープは自動で適用されます。',
@@ -1403,8 +1386,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Connection string': '接続文字列',
   'Host flags': 'ホストフラグ',
   'Commands': 'コマンド',
-  'Failed to update database name': 'データベース名の更新に失敗しました',
-  'Failed to delete database': 'データベースの削除に失敗しました',
   'Failed to load schema visualizer': 'スキーマビジュアライザーの読み込みに失敗しました',
   'Failed to update permissions': '権限の更新に失敗しました',
   'Failed to update security': 'セキュリティの更新に失敗しました',
@@ -1567,8 +1548,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Database is pausing': 'データベースを一時停止しています',
   'Database is resuming': 'データベースを再開しています',
   'Database is deleting': 'データベースを削除しています',
-  'A database upgrade is in progress. Some operations may be temporarily unavailable.':
-    'データベースのアップグレード進行中です。一部の操作は一時的に利用できない場合があります。',
   'A database migration is in progress. Some operations may be temporarily unavailable.':
     'データベースの移行進行中です。一部の操作は一時的に利用できない場合があります。',
   'Starting dedicated migration': '専用コンピュートへの移行を開始しています',
@@ -1740,7 +1719,6 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Cluster topology': 'クラスタトポロジ',
   Proxy: 'プロキシ',
   'Primary instance': 'プライマリインスタンス',
-  Primary: 'プライマリ',
   'Read replica': '読み取りレプリカ',
   Replica: 'レプリカ',
   'A single primary handles reads and writes. Add replicas to scale read traffic and improve failover.':
@@ -2219,4 +2197,58 @@ export const jaDatabasesDictionary: Record<string, string> = {
   'Keep this database safe': 'このデータベースを安全に保つ',
   'Back up on a schedule, keep copies for as long as you need, and restore any of them when something goes wrong.':
     'スケジュールに沿ってバックアップし、必要な期間だけコピーを保持して、問題が起きたときにはいつでも復元できます。',
+  'This database runs the latest supported version.':
+    'このデータベースはサポートされている最新バージョンで稼働しています。',
+  'Upgrade to {version}':
+    '{version} にアップグレード',
+  'Upgrade to {version} started':
+    '{version} へのアップグレードを開始しました',
+  'Failed to start the upgrade':
+    'アップグレードを開始できませんでした',
+  'A version upgrade is in progress. Your database stays online while it runs.':
+    'バージョンのアップグレードを実行中です。実行中もデータベースはオンラインのままです。',
+  'Upgrade to a newer {engine} version. Upgrades run online while your database keeps serving traffic. Downgrades are not supported.':
+    '{engine} の新しいバージョンにアップグレードします。アップグレードはオンラインで実行され、データベースはトラフィックを処理し続けます。ダウングレードはできません。',
+  'A new instance is created on the target version and your data is copied over while the database stays online. Traffic switches over once it has caught up.':
+    '対象バージョンで新しいインスタンスが作成され、データベースがオンラインのままデータがコピーされます。同期が完了するとトラフィックが切り替わります。',
+  'At cutover, writes pause for a moment and open connections are closed, so your app needs to reconnect.':
+    '切り替え時に書き込みが一時的に停止し、開いている接続は閉じられるため、アプリの再接続が必要です。',
+  'Check that your installed extensions support the target version.':
+    'インストール済みの拡張機能が対象バージョンに対応しているか確認してください。',
+  'You cannot downgrade afterwards.':
+    'アップグレード後にダウングレードすることはできません。',
+  'Database safeguards':
+    'データベースの保護',
+  'This database is not fully protected':
+    'このデータベースは十分に保護されていません',
+  'No read replicas, so a primary failure takes it offline.':
+    '読み取りレプリカがないため、プライマリに障害が起きるとオフラインになります。',
+  'Point-in-time recovery is off.':
+    'ポイントインタイムリカバリが無効です。',
+  'No scheduled backups.':
+    'スケジュールされたバックアップがありません。',
+  'Add replicas':
+    'レプリカを追加',
+  'Add daily backup':
+    '日次バックアップを追加',
+  'Add read replicas':
+    '読み取りレプリカの追加',
+  'Replicas keep a copy of this database on separate nodes. One takes over if the primary fails, and they serve read traffic.':
+    'レプリカは、このデータベースのコピーを別のノードに保持します。プライマリに障害が起きるとレプリカが引き継ぎ、読み取りトラフィックも処理します。',
+  'Price per replica':
+    'レプリカあたりの料金',
+  'Additional cost':
+    '追加料金',
+  'Enable point-in-time recovery':
+    'ポイントインタイムリカバリの有効化',
+  'Add a daily backup policy':
+    '日次バックアップポリシーの追加',
+  'Back up this database every day at 02:00 UTC and keep each backup for 7 days.':
+    'このデータベースを毎日 02:00 UTC にバックアップし、各バックアップを 7 日間保持します。',
+  'Daily backup policy created':
+    '日次バックアップポリシーを作成しました',
+  'Some dedicated databases are not fully protected':
+    '一部の専用データベースが十分に保護されていません',
+  'They have no read replicas or no point-in-time recovery. Open a database to add them.':
+    '読み取りレプリカまたはポイントインタイムリカバリがありません。データベースを開いて追加してください。',
 }

@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig, type UserConfig } from 'vite'
 import { tanstackStart } from '@tanstack/react-start/plugin/vite'
 import viteReact from '@vitejs/plugin-react'
 import viteTsConfigPaths from 'vite-tsconfig-paths'
@@ -95,6 +95,31 @@ function getTanstackStartSitesOptions() {
   }
 }
 
+/**
+ * Marketing and docs loaders read content (blog, changelog, integrations,
+ * docs manifests). Left in the route file, that content loads with the route
+ * tree on every page, console pages included, so it ships in the chunk with
+ * the route's component. Console loaders stay in the route tree, where they
+ * start fetching the moment a link is clicked. `/` stays too: its loader sends
+ * signed-in users to the console and must not wait on the homepage chunk.
+ */
+function splitContentRouteLoaders({
+  routeId,
+}: {
+  routeId: string
+}):
+  | Array<
+      Array<'loader' | 'component' | 'errorComponent' | 'notFoundComponent'>
+    >
+  | undefined {
+  const isContentRoute =
+    (routeId.startsWith('/_marketing/') && routeId !== '/_marketing/') ||
+    routeId === '/docs' ||
+    routeId.startsWith('/docs/')
+  if (!isContentRoute) return undefined
+  return [['loader', 'component'], ['errorComponent'], ['notFoundComponent']]
+}
+
 function getTanstackStartCloudOptions() {
   return {
     prerender: {
@@ -108,7 +133,7 @@ function getTanstackStartCloudOptions() {
   }
 }
 
-export default defineConfig(async () => {
+export default defineConfig(async (): Promise<UserConfig> => {
   const isSitesBuild = process.env.FOR_SITES === 'true'
   // Source-map upload is a build-time concern, gated only on the auth token.
   // The runtime Sentry DSN is injected via runtime config (see runtime-config.ts).
@@ -134,7 +159,10 @@ export default defineConfig(async () => {
       }),
       tailwindcss(),
       tanstackStart({
-        router: { basepath: '/' },
+        router: {
+          basepath: '/',
+          codeSplittingOptions: { splitBehavior: splitContentRouteLoaders },
+        },
         ...(isSitesBuild
           ? getTanstackStartSitesOptions()
           : getTanstackStartCloudOptions()),

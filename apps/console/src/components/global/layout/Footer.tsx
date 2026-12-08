@@ -1,4 +1,9 @@
-import { Settings2, ShieldCheck } from 'lucide-react'
+import {
+  ArrowUpRight,
+  ExternalLink,
+  Settings2,
+  ShieldCheck,
+} from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   Accordion,
@@ -6,6 +11,11 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from '@/components/ui/accordion'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useIsLegacyTheme } from '@/hooks/use-is-legacy-theme'
 import { useOptionalCookieConsent } from '@/components/global/providers/CookieConsent'
@@ -52,6 +62,8 @@ type FooterLink = {
   external?: boolean
   analyticsAction?: AnalyticsActionId
   isNew?: boolean
+  /** Shows an arrow marking a link that opens another site in a new window. */
+  arrow?: boolean
 }
 
 type ExpandedFooterGroup = {
@@ -62,6 +74,34 @@ type ExpandedFooterGroup = {
 type ConsoleFooterProps = {
   expanded?: boolean
 }
+
+type YoutubeChannel = {
+  name: string
+  handle: string
+  href: string
+  logo: string
+}
+
+const YOUTUBE_CHANNELS: readonly YoutubeChannel[] = [
+  {
+    name: 'Appwrite',
+    handle: '@appwrite',
+    href: 'https://www.youtube.com/@appwrite?sub_confirmation=1', // pragma: allowlist secret
+    logo: '/images/youtube/appwrite.webp',
+  },
+  {
+    name: 'Learn Postgres',
+    handle: '@LearnPostgres',
+    href: 'https://www.youtube.com/@LearnPostgres?sub_confirmation=1', // pragma: allowlist secret
+    logo: '/images/youtube/learn-postgres.webp',
+  },
+  {
+    name: 'Learn Auth',
+    handle: '@LearnAuth',
+    href: 'https://www.youtube.com/@LearnAuth?sub_confirmation=1', // pragma: allowlist secret
+    logo: '/images/youtube/learn-auth.webp',
+  },
+]
 
 function docsFooterLink(
   label: string,
@@ -135,227 +175,528 @@ function marketingProductFooterLink(
 function getExpandedFooterGroups(
   marketing: boolean,
   footerCopy: ReturnType<typeof useI18n>['catalog']['app']['footer'],
-  options: { agent: boolean; isCloud: boolean; analytics: boolean },
-): readonly ExpandedFooterGroup[] {
-  const { agent, isCloud, analytics } = options
-  return [
-  {
-    title: footerCopy.groups.quickStarts,
-    links: [
-      docsFooterLink(footerCopy.expanded.quickStarts.web, '/docs/quick-starts/web', marketing),
-      docsFooterLink(
-        footerCopy.expanded.quickStarts.tanstackStart,
-        '/docs/quick-starts/tanstack-start',
-        marketing,
-      ),
-      docsFooterLink(footerCopy.expanded.quickStarts.nextjs, '/docs/quick-starts/nextjs', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.react, '/docs/quick-starts/react', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.vue, '/docs/quick-starts/vue', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.nuxt, '/docs/quick-starts/nuxt', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.svelteKit, '/docs/quick-starts/sveltekit', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.refine, '/docs/quick-starts/refine', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.angular, '/docs/quick-starts/angular', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.reactNative, '/docs/quick-starts/react-native', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.flutter, '/docs/quick-starts/flutter', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.apple, '/docs/quick-starts/apple', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.android, '/docs/quick-starts/android', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.qwik, '/docs/quick-starts/qwik', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.solid, '/docs/quick-starts/solid', marketing),
-      docsFooterLink(footerCopy.expanded.quickStarts.astro, '/docs/quick-starts/astro', marketing),
-    ],
+  options: {
+    agent: boolean
+    isCloud: boolean
+    analytics: boolean
+    videos: boolean
+    zero: boolean
+    monitors: boolean
+    beep: boolean
   },
-  {
-    title: footerCopy.groups.products,
-    links: [
-      productFooterLink(footerCopy.expanded.products.auth, '/products/auth', marketing, 'auth'),
-      productFooterLink(footerCopy.expanded.products.databases, '/products/databases', marketing, 'databases'),
-      productFooterLink(
-        footerCopy.expanded.products.postgresql,
-        '/products/postgres',
-        marketing,
-        'postgres',
-      ),
-      productFooterLink(footerCopy.expanded.products.storage, '/products/storage', marketing, 'storage'),
-      productFooterLink(footerCopy.expanded.products.functions, '/products/functions', marketing, 'functions'),
-      productFooterLink(footerCopy.expanded.products.messaging, '/products/messaging', marketing, 'messaging'),
-      productFooterLink(
-        footerCopy.expanded.products.realtime,
-        '/products/realtime',
-        marketing,
-        'realtime',
-      ),
-      ...(agent
-        ? [
-            {
-              ...docsFooterLink(
-                footerCopy.expanded.products.agent,
-                '/docs/products/agent',
+): readonly ExpandedFooterGroup[] {
+  const { agent, isCloud, analytics, videos, zero, monitors, beep } = options
+  return [
+    {
+      title: footerCopy.groups.quickStarts,
+      links: [
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.web,
+          '/docs/quick-starts/web',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.tanstackStart,
+          '/docs/quick-starts/tanstack-start',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.nextjs,
+          '/docs/quick-starts/nextjs',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.react,
+          '/docs/quick-starts/react',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.vue,
+          '/docs/quick-starts/vue',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.nuxt,
+          '/docs/quick-starts/nuxt',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.svelteKit,
+          '/docs/quick-starts/sveltekit',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.refine,
+          '/docs/quick-starts/refine',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.angular,
+          '/docs/quick-starts/angular',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.reactNative,
+          '/docs/quick-starts/react-native',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.flutter,
+          '/docs/quick-starts/flutter',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.apple,
+          '/docs/quick-starts/apple',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.android,
+          '/docs/quick-starts/android',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.qwik,
+          '/docs/quick-starts/qwik',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.solid,
+          '/docs/quick-starts/solid',
+          marketing,
+        ),
+        docsFooterLink(
+          footerCopy.expanded.quickStarts.astro,
+          '/docs/quick-starts/astro',
+          marketing,
+        ),
+      ],
+    },
+    {
+      title: footerCopy.groups.products,
+      links: [
+        productFooterLink(
+          footerCopy.expanded.products.auth,
+          '/products/auth',
+          marketing,
+          'auth',
+        ),
+        productFooterLink(
+          footerCopy.expanded.products.databases,
+          '/products/databases',
+          marketing,
+          'databases',
+        ),
+        productFooterLink(
+          footerCopy.expanded.products.postgresql,
+          '/products/postgres',
+          marketing,
+          'postgres',
+        ),
+        productFooterLink(
+          footerCopy.expanded.products.storage,
+          '/products/storage',
+          marketing,
+          'storage',
+        ),
+        productFooterLink(
+          footerCopy.expanded.products.functions,
+          '/products/functions',
+          marketing,
+          'functions',
+        ),
+        productFooterLink(
+          footerCopy.expanded.products.messaging,
+          '/products/messaging',
+          marketing,
+          'messaging',
+        ),
+        // Videos stays out until its flag is on, as in the header's Products menu.
+        ...(videos
+          ? [
+              productFooterLink(
+                footerCopy.expanded.products.videos,
+                '/products/videos',
+                marketing,
+                'videos',
+              ),
+            ]
+          : []),
+        productFooterLink(
+          footerCopy.expanded.products.realtime,
+          '/products/realtime',
+          marketing,
+          'realtime',
+        ),
+        ...(agent
+          ? [
+              {
+                ...docsFooterLink(
+                  footerCopy.expanded.products.agent,
+                  '/docs/products/agent',
+                  marketing,
+                ),
+                analyticsAction: getMarketingProductAnalyticsAction('agent'),
+                isNew: isProductNavItemNew('agent'),
+              } satisfies FooterLink,
+            ]
+          : []),
+        ...(zero
+          ? [
+              productFooterLink(
+                footerCopy.expanded.products.zero,
+                '/zero',
+                marketing,
+                'zero',
+              ),
+            ]
+          : []),
+        productFooterLink(
+          footerCopy.expanded.products.hosting,
+          '/products/sites',
+          marketing,
+          'sites',
+        ),
+        ...(marketing || isCloud
+          ? [
+              marketingProductFooterLink(
+                footerCopy.expanded.products.domains,
+                '/domains',
+                marketing,
+                'domains',
+              ),
+            ]
+          : []),
+        docsFooterLink(
+          footerCopy.expanded.products.network,
+          '/docs/products/network',
+          marketing,
+        ),
+        ...(marketing || isCloud
+          ? [
+              // Links only: the page itself stays reachable while the flag is off.
+              ...(analytics
+                ? [
+                    productFooterLink(
+                      footerCopy.expanded.products.analytics,
+                      '/products/analytics',
+                      marketing,
+                      'analytics',
+                    ),
+                  ]
+                : []),
+              // Monitors, Beep, and Reviews stay out until launch, as in the header's Products menu.
+              ...(monitors
+                ? [
+                    productFooterLink(
+                      footerCopy.expanded.products.monitors,
+                      '/products/monitors',
+                      marketing,
+                      'monitors',
+                    ),
+                  ]
+                : []),
+              ...(beep
+                ? [
+                    productFooterLink(
+                      footerCopy.expanded.products.beep,
+                      '/products/beep',
+                      marketing,
+                      'beep',
+                    ),
+                  ]
+                : []),
+              productFooterLink(
+                footerCopy.expanded.products.firewall,
+                '/products/firewall',
+                marketing,
+                'firewall',
+              ),
+              productFooterLink(
+                footerCopy.expanded.products.reviews,
+                '/products/reviews',
+                marketing,
+                'reviews',
+              ),
+            ]
+          : []),
+        {
+          label: footerCopy.expanded.products.mcp1,
+          href: 'https://mcp1.com/?utm_source=appwrite&utm_medium=footer',
+          external: true,
+          arrow: true,
+        },
+      ],
+    },
+    {
+      title: footerCopy.groups.learn,
+      links: [
+        {
+          label: footerCopy.expanded.learn.blog,
+          href: getBlogPageUrl('/blog', marketing),
+          external: isBlogPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.docs,
+          href: getMarketingPageUrl('/docs', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.integrations,
+          href: getMarketingPageUrl('/integrations', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.community,
+          href: getMarketingPageUrl('/community', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.init,
+          href: '/init',
+          external: false,
+        },
+        {
+          label: footerCopy.expanded.learn.threads,
+          href: getMarketingPageUrl('/threads', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.changelog,
+          href: getMarketingPageUrl('/changelog', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.learn.roadmap,
+          href: 'https://github.com/appwrite/appwrite/projects',
+          external: true,
+        }, // pragma: allowlist secret
+        {
+          label: footerCopy.expanded.learn.sourceCode,
+          href: 'https://github.com/appwrite/appwrite',
+          external: true,
+        }, // pragma: allowlist secret
+        {
+          label: footerCopy.expanded.learn.arena,
+          href: 'https://arena.appwrite.io/',
+          external: true,
+        }, // pragma: allowlist secret
+        {
+          label: footerCopy.expanded.learn.techNews,
+          href: 'https://refetch.io/',
+          external: true,
+        },
+      ],
+    },
+    {
+      title: footerCopy.groups.programs,
+      links: [
+        {
+          label: footerCopy.expanded.programs.startups,
+          href: getMarketingPageUrl('/startups', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.agencies,
+          href: getMarketingPageUrl('/agencies', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.innovationTeams,
+          href: getMarketingPageUrl('/innovation-teams', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.enterprise,
+          href: getMarketingPageUrl('/enterprise', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.education,
+          href: getMarketingPageUrl('/education', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.partners,
+          href: getMarketingPageUrl('/partners', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.programs.affiliates,
+          href: getMarketingPageUrl('/affiliates', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+      ],
+    },
+    {
+      title: footerCopy.groups.about,
+      links: [
+        {
+          label: footerCopy.expanded.about.company,
+          href: getMarketingPageUrl('/company', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.about.pricing,
+          href: getMarketingPageUrl('/pricing', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.about.careers,
+          href: `${getMarketingPageUrl('/company', marketing)}#careers`,
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.links.store,
+          href: 'https://store.appwrite.io/',
+          external: true,
+        }, // pragma: allowlist secret
+        {
+          label: footerCopy.expanded.about.contactUs,
+          href: getMarketingPageUrl('/enterprise', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        {
+          label: footerCopy.expanded.about.assets,
+          href: getMarketingPageUrl('/assets', marketing),
+          external: isMarketingPageExternal(marketing),
+        },
+        docsFooterLink(
+          footerCopy.expanded.about.security,
+          '/docs/advanced/security',
+          marketing,
+        ),
+      ],
+    },
+    {
+      title: footerCopy.groups.compare,
+      links: [
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsSupabase,
+          'supabase',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsFirebase,
+          'firebase',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsNeon,
+          'neon',
+          marketing,
+        ),
+        productFooterLink(
+          footerCopy.expanded.compare.postgresqlHosting,
+          '/products/postgres',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsVercel,
+          'vercel',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsNetlify,
+          'netlify',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsCloudinary,
+          'cloudinary',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsAuth0,
+          'auth0',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsConvex,
+          'convex',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsClerk,
+          'clerk',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsAmplify,
+          'amplify',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsPlanetScale,
+          'planetscale',
+          marketing,
+        ),
+        ...(analytics
+          ? [
+              comparisonFooterLink(
+                footerCopy.expanded.compare.vsPostHog,
+                'posthog',
                 marketing,
               ),
-              analyticsAction: getMarketingProductAnalyticsAction('agent'),
-              isNew: isProductNavItemNew('agent'),
-            } satisfies FooterLink,
-          ]
-        : []),
-      productFooterLink(footerCopy.expanded.products.hosting, '/products/sites', marketing, 'sites'),
-      ...(marketing || isCloud
-        ? [
-            marketingProductFooterLink(
-              footerCopy.expanded.products.domains,
-              '/domains',
-              marketing,
-              'domains',
-            ),
-          ]
-        : []),
-      docsFooterLink(footerCopy.expanded.products.network, '/docs/products/network', marketing),
-      ...(marketing || isCloud
-        ? [
-            // Links only: the page itself stays reachable while the flag is off.
-            ...(analytics
-              ? [
-                  productFooterLink(
-                    footerCopy.expanded.products.analytics,
-                    '/products/analytics',
-                    marketing,
-                    'analytics',
-                  ),
-                ]
-              : []),
-            productFooterLink(
-              footerCopy.expanded.products.firewall,
-              '/products/firewall',
-              marketing,
-              'firewall',
-            ),
-          ]
-        : []),
-    ],
-  },
-  {
-    title: footerCopy.groups.learn,
-    links: [
-      { label: footerCopy.expanded.learn.blog, href: getBlogPageUrl('/blog', marketing), external: isBlogPageExternal(marketing) },
-      {
-        label: footerCopy.expanded.learn.docs,
-        href: getMarketingPageUrl('/docs', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      { label: footerCopy.expanded.learn.integrations, href: getMarketingPageUrl('/integrations', marketing), external: isMarketingPageExternal(marketing) },
-      { label: footerCopy.expanded.learn.community, href: getMarketingPageUrl('/community', marketing), external: isMarketingPageExternal(marketing) },
-      { label: footerCopy.expanded.learn.init, href: '/init', external: false },
-      { label: footerCopy.expanded.learn.threads, href: getMarketingPageUrl('/threads', marketing), external: isMarketingPageExternal(marketing) },
-      { label: footerCopy.expanded.learn.changelog, href: getMarketingPageUrl('/changelog', marketing), external: isMarketingPageExternal(marketing) },
-      { label: footerCopy.expanded.learn.roadmap, href: 'https://github.com/appwrite/appwrite/projects', external: true }, // pragma: allowlist secret
-      { label: footerCopy.expanded.learn.sourceCode, href: 'https://github.com/appwrite/appwrite', external: true }, // pragma: allowlist secret
-      { label: footerCopy.expanded.learn.arena, href: 'https://arena.appwrite.io/', external: true }, // pragma: allowlist secret
-      { label: footerCopy.expanded.learn.techNews, href: 'https://refetch.io/', external: true },
-    ],
-  },
-  {
-    title: footerCopy.groups.programs,
-    links: [
-      {
-        label: footerCopy.expanded.programs.startups,
-        href: getMarketingPageUrl('/startups', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.agencies,
-        href: getMarketingPageUrl('/agencies', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.innovationTeams,
-        href: getMarketingPageUrl('/innovation-teams', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.enterprise,
-        href: getMarketingPageUrl('/enterprise', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.education,
-        href: getMarketingPageUrl('/education', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.partners,
-        href: getMarketingPageUrl('/partners', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.programs.affiliates,
-        href: getMarketingPageUrl('/affiliates', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-    ],
-  },
-  {
-    title: footerCopy.groups.about,
-    links: [
-      {
-        label: footerCopy.expanded.about.company,
-        href: getMarketingPageUrl('/company', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.about.pricing,
-        href: getMarketingPageUrl('/pricing', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.about.careers,
-        href: `${getMarketingPageUrl('/company', marketing)}#careers`,
-        external: isMarketingPageExternal(marketing),
-      },
-      { label: footerCopy.links.store, href: 'https://store.appwrite.io/', external: true }, // pragma: allowlist secret
-      {
-        label: footerCopy.expanded.about.contactUs,
-        href: getMarketingPageUrl('/enterprise', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      {
-        label: footerCopy.expanded.about.assets,
-        href: getMarketingPageUrl('/assets', marketing),
-        external: isMarketingPageExternal(marketing),
-      },
-      docsFooterLink(footerCopy.expanded.about.security, '/docs/advanced/security', marketing),
-    ],
-  },
-  {
-    title: footerCopy.groups.compare,
-    links: [
-      comparisonFooterLink(footerCopy.expanded.compare.vsSupabase, 'supabase', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsFirebase, 'firebase', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsNeon, 'neon', marketing),
-      productFooterLink(
-        footerCopy.expanded.compare.postgresqlHosting,
-        '/products/postgres',
-        marketing,
-      ),
-      comparisonFooterLink(footerCopy.expanded.compare.vsVercel, 'vercel', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsNetlify, 'netlify', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsCloudinary, 'cloudinary', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsAuth0, 'auth0', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsConvex, 'convex', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsClerk, 'clerk', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsAmplify, 'amplify', marketing),
-      comparisonFooterLink(footerCopy.expanded.compare.vsPlanetScale, 'planetscale', marketing),
-      ...(analytics
-        ? [
-            comparisonFooterLink(footerCopy.expanded.compare.vsPostHog, 'posthog', marketing),
-            comparisonFooterLink(footerCopy.expanded.compare.vsPlausible, 'plausible', marketing),
-          ]
-        : []),
-      blogFooterLink(footerCopy.expanded.compare.nextjsHosting, 'free-nextjs-hosting', marketing),
-      blogFooterLink(footerCopy.expanded.compare.reactHosting, 'free-react-hosting', marketing),
-      blogFooterLink(footerCopy.expanded.compare.vueHosting, 'free-vuejs-hosting', marketing),
-      blogFooterLink(footerCopy.expanded.compare.baas, 'backend-as-a-service', marketing),
-    ],
-  },
-] as const
+              comparisonFooterLink(
+                footerCopy.expanded.compare.vsPlausible,
+                'plausible',
+                marketing,
+              ),
+            ]
+          : []),
+        ...(videos
+          ? [
+              comparisonFooterLink(
+                footerCopy.expanded.compare.vsMux,
+                'mux',
+                marketing,
+              ),
+            ]
+          : []),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsCodeRabbit,
+          'coderabbit',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsCopilot,
+          'copilot',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsBugbot,
+          'bugbot',
+          marketing,
+        ),
+        comparisonFooterLink(
+          footerCopy.expanded.compare.vsGreptile,
+          'greptile',
+          marketing,
+        ),
+        blogFooterLink(
+          footerCopy.expanded.compare.nextjsHosting,
+          'free-nextjs-hosting',
+          marketing,
+        ),
+        blogFooterLink(
+          footerCopy.expanded.compare.reactHosting,
+          'free-react-hosting',
+          marketing,
+        ),
+        blogFooterLink(
+          footerCopy.expanded.compare.vueHosting,
+          'free-vuejs-hosting',
+          marketing,
+        ),
+        blogFooterLink(
+          footerCopy.expanded.compare.baas,
+          'backend-as-a-service',
+          marketing,
+        ),
+      ],
+    },
+  ] as const
 }
 
 function FooterGroupLinks({
@@ -380,6 +721,12 @@ function FooterGroupLinks({
             className="link-unstyled inline-flex items-center gap-1.5 text-[13px] leading-5 text-muted-foreground transition-colors hover:text-foreground"
           >
             {link.label}
+            {link.arrow ? (
+              <ArrowUpRight
+                className="-ms-0.5 size-3 shrink-0 rtl:-scale-x-100"
+                aria-hidden
+              />
+            ) : null}
             {link.isNew ? <ProductNewBadge label={newLabel} /> : null}
           </a>
         </li>
@@ -418,7 +765,15 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
   const expandedFooterGroups = getExpandedFooterGroups(
     localMarketing,
     footerCopy,
-    { agent: features.agent, isCloud, analytics: features.analytics },
+    {
+      agent: features.agent,
+      isCloud,
+      analytics: features.analytics,
+      videos: features.videos,
+      zero: features.zero,
+      monitors: features.alerts,
+      beep: features.beep,
+    },
   )
 
   const resourceLinks = [
@@ -427,7 +782,11 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
       href: getMarketingPageUrl('/docs', localMarketing),
       external: isMarketingPageExternal(localMarketing),
     },
-    { label: footerCopy.links.store, href: 'https://store.appwrite.io/', external: true }, // pragma: allowlist secret
+    {
+      label: footerCopy.links.store,
+      href: 'https://store.appwrite.io/',
+      external: true,
+    }, // pragma: allowlist secret
     ...(cloudStatusEnabled
       ? [
           {
@@ -448,11 +807,16 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
       href: 'https://github.com/appwrite', // pragma: allowlist secret
       icon: '/icons/github.svg',
     },
-    { label: footerCopy.social.x, href: 'https://x.com/appwrite', icon: '/icons/x.svg' }, // pragma: allowlist secret
+    {
+      label: footerCopy.social.x,
+      href: 'https://x.com/appwrite',
+      icon: '/icons/x.svg',
+    }, // pragma: allowlist secret
     {
       label: footerCopy.social.youtube,
       href: 'https://youtube.com/@appwrite', // pragma: allowlist secret
       icon: '/icons/youtube.svg',
+      channels: YOUTUBE_CHANNELS,
     },
     {
       label: footerCopy.social.linkedIn,
@@ -511,7 +875,9 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
             )}
           </div>
 
-          <div className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorMd)} />
+          <div
+            className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorMd)}
+          />
 
           <nav className="flex shrink-0 items-center">
             {resourceLinks.map((link, index) => (
@@ -526,30 +892,90 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
                   {link.label}
                 </a>
                 {index < resourceLinks.length - 1 && (
-                  <span className={cn('text-border', footerShowLegalDot)}>·</span>
+                  <span className={cn('text-border', footerShowLegalDot)}>
+                    ·
+                  </span>
                 )}
               </div>
             ))}
           </nav>
 
-          <div className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorLg)} />
+          <div
+            className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorLg)}
+          />
 
-          <div className={cn('shrink-0 items-center gap-1', footerShowSocialIcons)}>
-            {socialLinks.map((social) => (
-              <a
-                key={social.label}
-                href={social.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                aria-label={social.label}
-              >
-                <span
-                  className="h-4 w-4 bg-current"
-                  style={getSocialIconMaskStyle(social.icon)}
-                />
-              </a>
-            ))}
+          <div
+            className={cn('shrink-0 items-center gap-1', footerShowSocialIcons)}
+          >
+            {socialLinks.map((social) =>
+              social.channels ? (
+                <Popover key={social.label}>
+                  <PopoverTrigger asChild>
+                    <button
+                      type="button"
+                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground data-[state=open]:bg-accent data-[state=open]:text-foreground"
+                      aria-label={social.label}
+                    >
+                      <span
+                        className="h-4 w-4 bg-current"
+                        style={getSocialIconMaskStyle(social.icon)}
+                      />
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="start" className="w-64 p-1">
+                    <p className="px-2 pb-1 pt-1.5 text-[12px] font-medium text-muted-foreground">
+                      {footerCopy.social.youtubeChannels}
+                    </p>
+                    <ul>
+                      {social.channels.map((channel) => (
+                        <li key={channel.href}>
+                          <a
+                            href={channel.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="link-unstyled flex items-center gap-2.5 rounded-sm px-2 py-1.5 transition-colors hover:bg-accent"
+                          >
+                            <img
+                              src={channel.logo}
+                              alt=""
+                              width={32}
+                              height={32}
+                              className="h-8 w-8 shrink-0 rounded-full"
+                            />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-medium text-foreground">
+                                {channel.name}
+                              </span>
+                              <span className="block truncate text-[12px] text-muted-foreground">
+                                <bdi dir="ltr">{channel.handle}</bdi>
+                              </span>
+                            </span>
+                            <ExternalLink
+                              className="h-3.5 w-3.5 shrink-0 text-muted-foreground"
+                              aria-hidden
+                            />
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </PopoverContent>
+                </Popover>
+              ) : (
+                <a
+                  key={social.label}
+                  href={social.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  aria-label={social.label}
+                >
+                  <span
+                    className="h-4 w-4 bg-current"
+                    style={getSocialIconMaskStyle(social.icon)}
+                  />
+                </a>
+              ),
+            )}
           </div>
         </div>
 
@@ -574,7 +1000,9 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
             </span>
           </a>
 
-          <div className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorLg)} />
+          <div
+            className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorLg)}
+          />
 
           <nav className={cn('items-center', footerShowLegalLinks)}>
             {legalLinks.map((link, index) => (
@@ -605,7 +1033,9 @@ export function ConsoleFooter({ expanded = false }: ConsoleFooterProps) {
             ))}
           </nav>
 
-          <div className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorMd)} />
+          <div
+            className={cn('h-4 w-px shrink-0 bg-border', footerShowSeparatorMd)}
+          />
 
           <span className="whitespace-nowrap py-1.5 pe-0 ps-2.5 text-[13px] text-muted-foreground">
             © {currentYear} {footerCopy.links.copyrightBrand}

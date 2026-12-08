@@ -29,6 +29,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useDatabaseMonitorChartFilters } from '@/hooks/use-database-monitor-chart-filters'
+import type { MonitorResource } from '@/components/pages/projects/$projectId/usage/_components/UsageChartThreshold'
 import { cn } from '@/lib/utils'
 import { getErrorMessage } from '@/lib/utils/error-formatting'
 import {
@@ -208,8 +209,13 @@ type MonitorProps = {
   databaseId: string
 }
 
+/** The write series the Disk IOPS chart draws beside reads. */
+const IOPS_WRITE = ['dedicatedDatabases.iopsWrite'] as const
+
 export function View({ projectId, databaseId }: MonitorProps) {
   const t = useT()
+  // Monitors on these charts watch the instance, read on its busiest node.
+  const instance: MonitorResource = { type: 'dedicatedDatabase', id: databaseId }
   const { project } = useProject(projectId)
   const { plan: organizationPlan } = useOrganizationPlan(project?.teamId)
   const {
@@ -856,6 +862,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="cpu"
+                    monitorMetric="dedicatedDatabases.cpu"
+                    monitorResource={instance}
                     title={t('CPU')}
                     description={t(DEDICATED_DATABASE_CPU_DESCRIPTION)}
                     unit=""
@@ -874,6 +882,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="memory"
+                    monitorMetric="dedicatedDatabases.memory"
+                    monitorResource={instance}
                     title={t('Memory')}
                     description={t(DEDICATED_DATABASE_MEMORY_DESCRIPTION)}
                     unit=""
@@ -892,6 +902,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="qps"
+                    monitorMetric="dedicatedDatabases.qps"
+                    monitorResource={instance}
                     title={t('Queries per second')}
                     description={t(DEDICATED_DATABASE_QPS_DESCRIPTION)}
                     unit="qps"
@@ -907,6 +919,9 @@ export function View({ projectId, databaseId }: MonitorProps) {
 
                   <PostgresMetricChart
                     id="iops"
+                    monitorMetric="dedicatedDatabases.iopsRead"
+                    monitorAlternatives={IOPS_WRITE}
+                    monitorResource={instance}
                     title={t('Disk IOPS')}
                     description={t(DEDICATED_DATABASE_IOPS_DESCRIPTION)}
                     unit="iops"
@@ -980,6 +995,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="connections"
+                    monitorMetric="dedicatedDatabases.connections"
+                    monitorResource={instance}
                     title={t('Connections')}
                     description={t(DEDICATED_DATABASE_CONNECTIONS_DESCRIPTION)}
                     unit="connections"
@@ -1057,6 +1074,8 @@ export function View({ projectId, databaseId }: MonitorProps) {
                 <div className="space-y-6">
                   <PostgresMetricChart
                     id="storage"
+                    monitorMetric="dedicatedDatabases.storage"
+                    monitorResource={instance}
                     title={t('Storage')}
                     description={t(DEDICATED_DATABASE_STORAGE_DESCRIPTION)}
                     unit=""

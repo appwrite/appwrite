@@ -1871,6 +1871,11 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertStringContainsStringIgnoringCase('working correctly', $email1['html']);
         $this->assertStringContainsStringIgnoringCase('251 Little Falls Drive', $email1['text']);
         $this->assertStringContainsStringIgnoringCase('251 Little Falls Drive', $email1['html']);
+        $this->assertStringContainsString(APP_EMAIL_LOGO_URL, (string) $email1['html']);
+        $this->assertStringContainsString('images/mails/social/github.png', (string) $email1['html']);
+        // Bodies set light-mode colours inline, so the template must not ship a dark palette of its own
+        $this->assertStringContainsString('<meta name="color-scheme" content="light">', (string) $email1['html']);
+        $this->assertStringNotContainsString('prefers-color-scheme', (string) $email1['html']);
         $this->assertEquals('custommailer@appwrite.io', $email2['from'][0]['address']);
 
         $response = $this->client->call(Client::METHOD_POST, '/projects/' . $id . '/smtp/tests', array_merge([
@@ -7243,7 +7248,8 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        // The emailed link carries the account's ID; the response does not reveal it
+        $userId = $this->getUser()['$id'];
 
         $userEmail = $this->getUser()['email'];
 
@@ -7277,7 +7283,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url) {
             $this->assertStringContainsString(\htmlspecialchars($url, ENT_QUOTES, 'UTF-8'), (string) ($email['html'] ?? ''));
@@ -7309,7 +7315,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url, $userId) {
             $this->assertStringContainsString($url . '?userId=' . $userId, (string) ($email['html'] ?? ''));
@@ -7341,7 +7347,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) use ($url, $userId) {
             $this->assertStringContainsString($url . '?userId=' . $userId, (string) ($email['html'] ?? ''));
@@ -7373,7 +7379,7 @@ final class ProjectsConsoleClientTest extends Scope
         $this->assertEquals(201, $response['headers']['status-code']);
         $this->assertNotEmpty($response['body']['userId']);
 
-        $userId = $response['body']['userId'];
+        $userId = $this->getUser()['$id'];
 
         $lastEmail = $this->getLastEmailByAddress($userEmail, function ($email) {
             $this->assertStringContainsString('INJECTED&lt;/h1&gt;', (string) ($email['html'] ?? ''));

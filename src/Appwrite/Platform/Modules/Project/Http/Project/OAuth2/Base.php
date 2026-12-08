@@ -165,7 +165,9 @@ abstract class Base extends Action
      * Default shape: clientId + clientSecret. Providers that take additional
      * fields (Apple, Auth0, Authentik, Gitlab, Microsoft, Oidc, Okta)
      * override this method to add or replace entries. Each parameter is an
-     * associative array with keys `$id`, `name`, `example`, `hint`.
+     * associative array with keys `$id`, `name`, `example`, `hint`. Each
+     * `$id` must be a param of this update endpoint: the console catalog
+     * adds `type` and `values` from that param's validator.
      *
      * @return array<int, array<string, string>>
      */
@@ -387,6 +389,21 @@ abstract class Base extends Action
             'salesforce' => Salesforce\Update::class,
             'yahoo' => Yahoo\Update::class,
             'huggingface' => HuggingFace\Update::class,
+            'instagram' => Instagram\Update::class,
+            'patreon' => Patreon\Update::class,
+            'strava' => Strava\Update::class,
+            'vk' => VK\Update::class,
+            'netlify' => Netlify\Update::class,
+            'clerk' => Clerk\Update::class,
+            'supabase' => Supabase\Update::class,
+            'railway' => Railway\Update::class,
+            'reddit' => Reddit\Update::class,
+            'vercel' => Vercel\Update::class,
+            'atlassian' => Atlassian\Update::class,
+            'line' => Line\Update::class,
+            'linear' => Linear\Update::class,
+            'roblox' => Roblox\Update::class,
+            'workos' => WorkOS\Update::class,
             'linkedin' => Linkedin\Update::class,
             'disqus' => Disqus\Update::class,
             'amazon' => Amazon\Update::class,
@@ -407,9 +424,11 @@ abstract class Base extends Action
             'kick' => Kick\Update::class,
             'kakao' => Kakao\Update::class,
             'tiktok' => TikTok\Update::class,
+            'naver' => Naver\Update::class,
             'apple' => Apple\Update::class,
             'microsoft' => Microsoft\Update::class,
             'resend' => Resend\Update::class,
+            'bird' => Bird\Update::class,
             'vipps' => Vipps\Update::class,
             'vippsSandbox' => VippsSandbox\Update::class,
         ];

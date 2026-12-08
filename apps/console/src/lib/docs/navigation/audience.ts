@@ -4,6 +4,13 @@ import {
   isAnalyticsDocsEnabled,
   isAnalyticsDocsHref,
 } from '../analytics-docs-feature'
+import {
+  isMonitorsDocsEnabled,
+  isMonitorsDocsHref,
+} from '../monitors-docs-feature'
+import { isVideosDocsEnabled, isVideosDocsHref } from '../videos-docs-feature'
+import { isBeepDocsEnabled, isBeepDocsHref } from '../beep-docs-feature'
+import { isZeroDocsEnabled, isZeroDocsHref } from '../zero-docs-feature'
 import { DOCS_GLOBAL_NAV } from './global'
 import { DOCS_PARTNERS_GLOBAL_NAV } from './partners'
 
@@ -58,6 +65,18 @@ export function getDocsGlobalNav(audience: DocsAudience): DocsNavTree {
   }
   if (!isAnalyticsDocsEnabled()) {
     navigation = withoutHref(navigation, isAnalyticsDocsHref)
+  }
+  if (!isVideosDocsEnabled()) {
+    navigation = withoutHref(navigation, isVideosDocsHref)
+  }
+  if (!isMonitorsDocsEnabled()) {
+    navigation = withoutHref(navigation, isMonitorsDocsHref)
+  }
+  if (!isBeepDocsEnabled()) {
+    navigation = withoutHref(navigation, isBeepDocsHref)
+  }
+  if (!isZeroDocsEnabled()) {
+    navigation = withoutHref(navigation, isZeroDocsHref)
   }
   return navigation
 }

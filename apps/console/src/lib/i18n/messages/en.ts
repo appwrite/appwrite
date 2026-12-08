@@ -110,6 +110,7 @@ export const enCatalog = {
         github: 'GitHub',
         x: 'X',
         youtube: 'YouTube',
+        youtubeChannels: 'YouTube channels',
         linkedIn: 'LinkedIn',
         instagram: 'Instagram',
         discord: 'Discord',
@@ -141,13 +142,19 @@ export const enCatalog = {
           storage: 'Storage',
           functions: 'Functions',
           messaging: 'Messaging',
+          videos: 'Videos',
           realtime: 'Realtime',
           agent: 'Agent',
+          zero: 'Zero',
           hosting: 'Hosting',
           domains: 'Domains',
           network: 'Network',
           analytics: 'Analytics',
+          monitors: 'Monitors',
+          beep: 'Beep',
           firewall: 'Firewall',
+          reviews: 'Reviews',
+          mcp1: 'MCP1',
         },
         learn: {
           blog: 'Blog',
@@ -194,6 +201,11 @@ export const enCatalog = {
           vsPlanetScale: 'Appwrite vs. PlanetScale', // pragma: allowlist secret
           vsPostHog: 'Appwrite vs. PostHog', // pragma: allowlist secret
           vsPlausible: 'Appwrite vs. Plausible', // pragma: allowlist secret
+          vsMux: 'Appwrite vs. Mux', // pragma: allowlist secret
+          vsCodeRabbit: 'Appwrite vs. CodeRabbit', // pragma: allowlist secret
+          vsCopilot: 'Appwrite vs. GitHub Copilot', // pragma: allowlist secret
+          vsBugbot: 'Appwrite vs. Cursor Bugbot', // pragma: allowlist secret
+          vsGreptile: 'Appwrite vs. Greptile', // pragma: allowlist secret
           nextjsHosting: 'Next.js hosting',
           reactHosting: 'React hosting',
           vueHosting: 'Vue.js hosting',
@@ -227,8 +239,10 @@ export const enCatalog = {
         activity: 'Activity',
         logs: 'Logs',
         usage: 'Usage',
+        monitors: 'Monitors',
         analytics: 'Analytics',
         errors: 'Errors',
+        firewall: 'Firewall',
         advisor: 'Advisor',
         settings: 'Settings',
       },
@@ -279,12 +293,12 @@ export const enCatalog = {
     home: {
       seoDescription:
         'Appwrite is an open-source developer platform with Auth, Databases, Storage, Functions, Messaging, and Sites. The open-source cloud for agents and developers.', // pragma: allowlist secret
-      announcementNew: 'Breaking',
-      announcementText: "We're thrilled to announce Appwrite 2.0",
+      announcementNew: 'Init 5',
+      announcementText: 'Joins and aggregations in TablesDB',
       heroTitleLineOne: 'The open-source cloud for',
       heroTitleLineTwo: 'agents & devs',
       heroDescriptionLineOne:
-        'Appwrite is an MCP & agent-first, OSS platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
+        'Appwrite is an MCP & agent-first, cloud platform for building and scaling apps at the speed of thought.', // pragma: allowlist secret
       heroDescriptionLineTwo:
         'Give your agents Auth, DBs, Storage, Functions, Messaging, Realtime, and Hosting - all in one place.',
       heroPreviewWorkspace: 'Appwrite', // pragma: allowlist secret
@@ -294,12 +308,7 @@ export const enCatalog = {
         'Appwrite console overview with usage charts, apps, and API keys', // pragma: allowlist secret
       startProject: 'Start project',
       viewDocs: 'View docs',
-      mcpIncluded: 'MCP included',
       toolsHeading: 'Optimized for the frameworks, languages and agents you love',
-      productsHeadingLineOne: 'All the services you need',
-      productsHeadingLineTwo: 'in one platform',
-      productsDescription:
-        'Build with modular products that feel unified from the first prototype to production scale.',
       securityHeading: 'Embedded security across every layer of the architecture',
       securityDescription:
         'With a security-first approach, Appwrite helps keep products and users safe by default, making it easier to adhere to strict safety policies.', // pragma: allowlist secret
@@ -344,7 +353,32 @@ export const enCatalog = {
           'Protect apps with traffic rules, abuse controls, and edge security for every project.',
         realtimeDescription:
           'Subscribe and react to events across your project as they happen.',
-        firewallNewLabel: 'New',
+      },
+      productBoard: {
+        headingLineOne: 'Everything else',
+        headingLineTwo: 'is a subset',
+        description:
+          'From the first table to the 3 a.m. alert, every product is built into one platform. One console, one bill, nothing to stitch together.',
+        newLabel: 'New',
+        videosTitle: 'Videos',
+        domainsTitle: 'Domains',
+        analyticsTitle: 'Analytics',
+        monitorsTitle: 'Monitors',
+        reviewsTitle: 'Reviews',
+        videosDescription:
+          'Upload once and stream adaptive HLS, DASH, and CMAF with subtitles, through a player you embed anywhere.',
+        domainsDescription:
+          'Search, buy, and transfer domains in 160+ TLDs, with Appwrite DNS and certificates issued for you.',
+        analyticsDescription:
+          'Cookieless analytics built into your Sites and Auth. Follow each signed-in user by name, page by page and event by event, with bots and AI agents labeled too.',
+        monitorsDescription:
+          'Alerts on usage thresholds and failing endpoints. Get them on your phone with Beep, by email, or by webhook.',
+        reviewsDescription:
+          'AI code review on every pull request from GitHub, GitLab, Gitea, and Bitbucket, next to your deploys.',
+      },
+      agentZero: {
+        question: 'Are you an agent?',
+        action: 'Start with zero login',
       },
       securityItems: {
         ddosTitle: 'DDoS protection',
@@ -378,6 +412,8 @@ export const enCatalog = {
         startBuilding: 'Start building',
         viewDocs: 'View docs',
         viewPricing: 'View pricing',
+        appStore: 'Download on the App Store',
+        googlePlay: 'Get it on Google Play',
       },
       productNames: {
         auth: 'Auth',
@@ -386,10 +422,14 @@ export const enCatalog = {
         storage: 'Storage',
         functions: 'Functions',
         messaging: 'Messaging',
+        videos: 'Videos',
         realtime: 'Realtime',
         sites: 'Sites',
         analytics: 'Analytics',
+        monitors: 'Monitors',
+        beep: 'Beep',
         firewall: 'Firewall',
+        reviews: 'Reviews',
       },
       explore: {
         title: 'Explore Appwrite', // pragma: allowlist secret
@@ -414,16 +454,21 @@ export const enCatalog = {
           storageTagline: 'Upload, transform, and deliver files on CDN.',
           functionsTagline: 'APIs, cron jobs, and event handlers at scale.',
           messagingTagline: 'Email, SMS, and push with topics and targets.',
+          videosTagline: 'Adaptive HLS, DASH, and CMAF streams with subtitles.',
           sitesTagline: 'Static, SSR, and CSR deploys from Git.',
           realtimeName: 'Realtime',
           realtimeTagline: 'Live events, channels, and presence.',
           agentName: 'Agent',
           agentTagline: 'Chat to inspect your project and take approved actions.',
+          zeroTagline: 'A real project for you or your agent, no signup.',
           domainsName: 'Domains',
           domainsTagline: 'Search, buy, transfer, and manage domains.',
-          analyticsTagline: 'Cookieless web and app analytics, bots and AI included.',
+          analyticsTagline: 'Cookieless analytics built into your Sites and Auth.',
+          monitorsTagline: 'Alerts on usage thresholds and failing endpoints.',
+          beepTagline: 'Alerts and usage from every project, on your phone.',
           firewallName: 'Firewall',
           firewallTagline: 'Project rules to deny, rate limit, and redirect traffic.',
+          reviewsTagline: 'AI code review on every pull request, next to your deploys.',
           advisorName: 'Advisor',
           advisorTagline: 'Security and performance insights.',
         },

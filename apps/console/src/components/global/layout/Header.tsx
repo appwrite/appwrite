@@ -43,9 +43,12 @@ import {
   isOptionalAuthPage,
 } from '@/components/global/auth/RequireAuth'
 import { applyScreenshotModeAccount } from '@/lib/screenshot-mode'
+import { useScreenshotMode } from '@/components/global/providers/ScreenshotMode'
 import { getConsoleAccountUnauthenticatedError } from '@/lib/console-account-cache'
 import { getConsoleAccountQueryRevision } from '@/lib/console-impersonation'
 import { organizationsQueryOptions } from '@/lib/react-query/hooks/organizations'
+import { consoleTeamQueryOptions } from '@/lib/react-query/hooks/teams'
+import { isSSORequiredError } from '@/lib/sso-required'
 import {
   getConsoleAccountFromCache,
   getConsoleAccountSync,
@@ -68,7 +71,16 @@ import {
   canWriteTopics,
   canWriteRules,
   canShowOrgDomainsTab,
+  canShowOrgBillingNav,
 } from '@/lib/console-access-checks'
+import { useAnalytics } from '@/hooks/use-analytics'
+import {
+  UPGRADE_ENTRY_TEST,
+  claimAbTestExposure,
+  useAbTestVariant,
+} from '@/lib/ab-tests'
+import { getUpgradeEntryPoints } from '@/lib/billing/upgrade-analytics'
+import { getPlanNameFromTier } from '@/lib/utils/plan-filter'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -97,10 +109,10 @@ import { SupportPopover } from '@/components/global/shared/SupportPopover'
 import { FeedbackPopover } from '@/components/global/shared/FeedbackPopover'
 import { ExperimentsPopover } from '@/components/global/shared/ExperimentsPopover'
 import { NotificationCenterPopover } from '@/components/global/shared/NotificationCenterPopover'
-import { hasQualityLabel } from '@/lib/experiments'
+import { EXPERIMENTS, hasQualityLabel } from '@/lib/experiments'
 import { useAgentChat } from '@/components/global/providers/AgentChat'
 import { isAgentPagePath } from '@/lib/assistant/agent-paths'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { useOrganizationPlan } from '@/lib/react-query/hooks'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useDebugOverrides } from '@/lib/debug-overrides'
@@ -140,6 +152,8 @@ import {
   MarketingSolutionsNavPopover,
 } from '@/components/pages/marketing/MarketingSolutionsNavMenu'
 import { MarketingGitHubStarsLink } from '@/components/pages/marketing/MarketingGitHubStarsLink'
+import { InitWordmark } from '@/components/pages/init/_components/InitWordmark'
+import { isInitSurfaceEnabled } from '@/lib/init/init-surface'
 import { useI18n } from '@/lib/i18n'
 import { useT } from '@/lib/i18n/translate'
 import { useIsZeroAccount } from '@/hooks/use-zero-account'
@@ -389,6 +403,27 @@ function MarketingMobileNavLink({
   )
 }
 
+/** Init week wordmark linking to `/init`; sits before the GitHub stars link. */
+function MarketingInitLink({ mobile = false }: { mobile?: boolean }) {
+  const link = (
+    <Link
+      to="/init"
+      aria-label="Appwrite Init"
+      {...analyticsAttrs('marketing-nav-init')}
+      className={
+        mobile
+          ? 'link-unstyled flex h-10 w-full items-center justify-start rounded-md px-3 text-foreground transition-colors hover:bg-accent'
+          : cn(MARKETING_NAV_LINK_CLASS, 'text-foreground')
+      }
+      activeProps={{ className: MARKETING_NAV_LINK_ACTIVE_CLASS }}
+    >
+      <InitWordmark className="h-3.5" />
+    </Link>
+  )
+
+  return mobile ? <SheetClose asChild>{link}</SheetClose> : link
+}
+
 interface ConsoleHeaderProps {
   onMenuClick?: () => void
   className?: string
@@ -495,6 +530,14 @@ export function ConsoleHeader({
       ? orgId
       : undefined
     : orgId
+  // The last organization may require single sign-on that this session did
+  // not come from: go back to the Console home instead, which opens one the
+  // person can use.
+  const { error: backOrganizationError } = useQuery({
+    ...consoleTeamQueryOptions(orgId),
+    enabled: shouldValidateBackOrganizationLink,
+  })
+  const backOrganizationRefused = isSSORequiredError(backOrganizationError)
   const { features, isCloud } = useConsoleProfile()
   const { catalog } = useI18n()
   const headerCopy = catalog.app.header
@@ -654,6 +697,28 @@ export function ConsoleHeader({
     isPlanFetched &&
     selfService &&
     (organizationPlan?.price ?? 0) === 0
+  // The upgrade experiment tests the plan usage column on the projects list
+  // against this button, for Free organizations whose members see billing.
+  const upgradeVariant = useAbTestVariant(UPGRADE_ENTRY_TEST, accountId)
+  const inUpgradeExperiment =
+    !!showUpgradeButton &&
+    !!accountId &&
+    getPlanNameFromTier(organizationPlan?.$id) === 'free' &&
+    organizationPlan?.usagePerProject !== true &&
+    canShowOrgBillingNav(access, features)
+  const showHeaderUpgrade =
+    showUpgradeButton &&
+    (!inUpgradeExperiment || getUpgradeEntryPoints(upgradeVariant).header)
+  const { track } = useAnalytics()
+  useEffect(() => {
+    if (!inUpgradeExperiment || !claimAbTestExposure(UPGRADE_ENTRY_TEST)) return
+    // Plausible groups custom events by `action`, not by name.
+    track('Experiment Exposed', {
+      action: 'experiment-exposed',
+      experiment: UPGRADE_ENTRY_TEST.id,
+      variant: upgradeVariant,
+    })
+  }, [inUpgradeExperiment, upgradeVariant, track])
   const showChangelogBadge = useChangelogNavBadge()
   const showOrgDomainsLink = Boolean(
     orgId && canShowOrgDomainsTab(access, features),
@@ -674,7 +739,11 @@ export function ConsoleHeader({
     pathname: location.pathname,
     showMarketingNav,
   })
-  const showExperiments = hasQualityLabel(headerAccount?.labels)
+  const { isScreenshotModeActive } = useScreenshotMode()
+  const showExperiments =
+    !isScreenshotModeActive &&
+    EXPERIMENTS.length > 0 &&
+    hasQualityLabel(headerAccount?.labels)
   const showCenterSearch = centerSearch && !hideSearch && !preLaunch
   const showRightSearch = !hideSearch && !centerSearch && !preLaunch
   const { modKey: searchModKey, isMac } = usePlatform()
@@ -768,6 +837,7 @@ export function ConsoleHeader({
                       />
                     ),
                   )}
+                  {isInitSurfaceEnabled() ? <MarketingInitLink mobile /> : null}
                   <MarketingGitHubStarsLink mobile />
                 </nav>
               </SheetContent>
@@ -878,13 +948,20 @@ export function ConsoleHeader({
               size="sm"
               className="hidden h-9 shrink-0 gap-1.5 px-2.5 text-[13px] @[850px]:inline-flex"
             >
-              <Link
-                to="/organizations/$orgId"
-                params={{ orgId: backToOrganizationOrgId }}
-              >
-                <ArrowLeft className="h-4 w-4" />
-                {headerCopy.actions.backToOrganization}
-              </Link>
+              {backOrganizationRefused ? (
+                <Link to="/">
+                  <ArrowLeft className="h-4 w-4" />
+                  {headerCopy.actions.backToOrganization}
+                </Link>
+              ) : (
+                <Link
+                  to="/organizations/$orgId"
+                  params={{ orgId: backToOrganizationOrgId }}
+                >
+                  <ArrowLeft className="h-4 w-4" />
+                  {headerCopy.actions.backToOrganization}
+                </Link>
+              )}
             </Button>
           ) : null}
 
@@ -1130,7 +1207,7 @@ export function ConsoleHeader({
                               {...analyticsAttrs('create-user')}
                               onClick={() => {
                                 navigate({
-                                  to: '/projects/$projectId/auth',
+                                  to: '/projects/$projectId/auth/users',
                                   params: { projectId },
                                   search: { create: 'user' } as Record<
                                     string,
@@ -1386,6 +1463,7 @@ export function ConsoleHeader({
                   />
                 ),
               )}
+              {isInitSurfaceEnabled() ? <MarketingInitLink /> : null}
               <MarketingGitHubStarsLink />
             </nav>
           </div>
@@ -1672,7 +1750,7 @@ export function ConsoleHeader({
               )}
 
               {/* Divider before Upgrade Button - hidden on small containers */}
-              {showUpgradeButton && (
+              {showHeaderUpgrade && (
                 <div
                   className={cn(
                     'mx-1 hidden h-5 w-px shrink-0 bg-border @[640px]:mx-2',
@@ -1682,7 +1760,7 @@ export function ConsoleHeader({
               )}
 
               {/* Upgrade Button - hidden on small containers; only when plan cost is 0 */}
-              {showUpgradeButton && (
+              {showHeaderUpgrade && (
                 <div
                   className={cn(
                     'hidden shrink-0 rounded-md focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-1 focus-within:ring-offset-background',
@@ -1699,7 +1777,7 @@ export function ConsoleHeader({
                       <Link
                         to="/upgrade"
                         search={{ orgId }}
-                        {...analyticsAttrs('upgrade-clicked')}
+                        {...analyticsAttrs('header-upgrade')}
                       >
                         <ArrowUpCircle className="h-4 w-4" />
                         {headerCopy.actions.upgrade}
@@ -1851,7 +1929,7 @@ export function ConsoleHeader({
                       <p className="text-[11px] text-muted-foreground mb-1.5">
                         {headerCopy.accountMenu.accountStatus}
                       </p>
-                      <ul className="space-y-1.5">
+                      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                         <li className="flex items-center gap-2">
                           <span className="flex h-3.5 w-3.5 items-center justify-center">
                             <span
@@ -1931,6 +2009,29 @@ export function ConsoleHeader({
                       </div>
                     )}
                   </div>
+
+                  {/* Same rule as the header Upgrade button; this one stays
+                      reachable when the header hides it on narrow screens. */}
+                  {showHeaderUpgrade && (
+                    <div className="px-2 pb-2 pt-1">
+                      <DropdownMenuItem
+                        asChild
+                        className={cn(
+                          buttonVariants({ variant: 'brandCta' }),
+                          'h-9 w-full text-[13px] font-semibold hover:opacity-90 focus:bg-[var(--brand-cta)] focus:text-[var(--brand-cta-foreground)]',
+                        )}
+                      >
+                        <Link
+                          to="/upgrade"
+                          search={{ orgId }}
+                          {...analyticsAttrs('account-menu-upgrade')}
+                        >
+                          <ArrowUpCircle className="h-4 w-4 text-current" />
+                          <span>{headerCopy.actions.upgrade}</span>
+                        </Link>
+                      </DropdownMenuItem>
+                    </div>
+                  )}
 
                   {preLaunch ? null : (
                     <>

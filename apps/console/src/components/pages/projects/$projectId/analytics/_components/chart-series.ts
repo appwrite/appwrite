@@ -143,6 +143,60 @@ export function buildAnalyticsChartPoints(
   return points
 }
 
+/**
+ * Group notes by the chart bucket their date falls in, keyed by bucket index,
+ * so notes in one bucket share a marker. Notes outside the grid are dropped.
+ */
+export function groupAnnotationsByBucket<T extends { date: string }>(
+  points: readonly AnalyticsChartPoint[],
+  annotations: readonly T[],
+  interval: AnalyticsChartInterval,
+): Map<number, T[]> {
+  const groups = new Map<number, T[]>()
+  if (points.length === 0) return groups
+  const first = points[0].day.getTime()
+  // Calendar step, not elapsed time: a DST day is 23 or 25 hours long.
+  const end = nextBucket(points[points.length - 1].day, interval).getTime()
+  for (const annotation of annotations) {
+    const time = new Date(annotation.date).getTime()
+    if (Number.isNaN(time) || time < first || time >= end) continue
+    let index = points.length - 1
+    while (index > 0 && points[index].day.getTime() > time) index--
+    groups.set(index, [...(groups.get(index) ?? []), annotation])
+  }
+  return groups
+}
+
+/**
+ * Group instants by the bucket the API series counts them in: floored to the
+ * UTC hour (the API's bucket) and then mapped through `bucketKey` like the
+ * series, so neither a local day nor a half-hour zone moves them. Instants
+ * before the range start or off the grid are dropped: the first bucket can
+ * begin before the range does.
+ */
+export function groupByApiBucket<T extends { date: string }>(
+  points: readonly AnalyticsChartPoint[],
+  items: readonly T[],
+  interval: AnalyticsChartInterval,
+  startAt: string,
+): Map<number, T[]> {
+  const start = new Date(startAt).getTime()
+  const indexes = new Map(
+    points.map((point, index) => [point.day.getTime(), index]),
+  )
+  const groups = new Map<number, T[]>()
+  for (const item of items) {
+    const instant = item.date ? new Date(item.date) : null
+    if (!instant || !(instant.getTime() >= start)) continue
+    instant.setUTCMinutes(0, 0, 0)
+    const key = bucketKey(instant.toISOString(), interval)
+    const index = key == null ? undefined : indexes.get(key)
+    if (index === undefined) continue
+    groups.set(index, [...(groups.get(index) ?? []), item])
+  }
+  return groups
+}
+
 /** A time window to read the flat aggregate for, anchored at a chart bucket. */
 export type AnalyticsBucketWindow = {
   /** Index of the first chart bucket the window covers. */

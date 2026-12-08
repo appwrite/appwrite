@@ -447,6 +447,79 @@ final class SitesCustomServerTest extends Scope
         $this->cleanupSite($siteId);
     }
 
+    public function testVariablesIsolatedFromFunction(): void
+    {
+        $project = $this->getProject(true);
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $project['$id'],
+            'x-appwrite-key' => $project['apiKey'],
+        ];
+
+        $function = $this->client->call(Client::METHOD_POST, '/functions', $headers, [
+            'functionId' => Id::unique(),
+            'name' => 'Isolated Function',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+        $this->assertSame(201, $function['headers']['status-code']);
+        $functionId = $function['body']['$id'];
+
+        $site = $this->client->call(Client::METHOD_POST, '/sites', $headers, [
+            'siteId' => Id::unique(),
+            'name' => 'Isolated Site',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'outputDirectory' => './',
+            'fallbackFile' => '',
+        ]);
+        $this->assertSame(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'];
+
+        $functionVariable = $this->client->call(Client::METHOD_POST, '/functions/' . $functionId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'FUNCTION_ONLY',
+            'value' => 'function-value',
+        ]);
+        $this->assertSame(201, $functionVariable['headers']['status-code']);
+
+        $siteVariable = $this->client->call(Client::METHOD_POST, '/sites/' . $siteId . '/variables', $headers, [
+            'variableId' => Id::unique(),
+            'key' => 'SITE_ONLY',
+            'value' => 'site-value',
+        ]);
+        $this->assertSame(201, $siteVariable['headers']['status-code']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $site = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId, $headers);
+        $this->assertSame(200, $site['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($site['body']['vars'], 'key'), 'Site get returned variables of another resource');
+
+        $function = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId, $headers);
+        $this->assertSame(200, $function['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($function['body']['vars'], 'key'), 'Function get returned variables of another resource');
+
+        $variables = $this->client->call(Client::METHOD_GET, '/sites/' . $siteId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['SITE_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $variables = $this->client->call(Client::METHOD_GET, '/functions/' . $functionId . '/variables', $headers);
+        $this->assertSame(200, $variables['headers']['status-code']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($variables['body']['variables'], 'key'));
+
+        $sites = $this->client->call(Client::METHOD_GET, '/sites', $headers);
+        $this->assertSame(200, $sites['headers']['status-code']);
+        $this->assertSame(1, $sites['body']['total']);
+        $this->assertSame(['SITE_ONLY'], \array_column($sites['body']['sites'][0]['vars'], 'key'), 'Site list leaked a function variable or dropped its own');
+
+        $functions = $this->client->call(Client::METHOD_GET, '/functions', $headers);
+        $this->assertSame(200, $functions['headers']['status-code']);
+        $this->assertSame(1, $functions['body']['total']);
+        $this->assertSame(['FUNCTION_ONLY'], \array_column($functions['body']['functions'][0]['vars'], 'key'), 'Function list leaked a site variable or dropped its own');
+    }
+
     public function testVariables(): void
     {
         $site = $this->createSite([
@@ -1537,6 +1610,76 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals(400, $site['headers']['status-code']);
         $this->assertSame('general_argument_invalid', $site['body']['type']);
+
+        $this->cleanupSite($siteId);
+    }
+
+    public function testUpdateSitePreservesOmittedSettings(): void
+    {
+        $site = $this->createSite([
+            'siteId' => Id::unique(),
+            'name' => 'Site Settings Test',
+            'framework' => 'other',
+            'buildRuntime' => 'node-22',
+            'enabled' => false,
+            'logging' => false,
+            'timeout' => 20,
+            'installCommand' => 'npm install',
+            'buildCommand' => 'npm run build',
+            'startCommand' => 'npm start',
+            'outputDirectory' => './dist',
+            'adapter' => 'static',
+            'fallbackFile' => '404.html',
+            'deploymentRetention' => 14,
+        ]);
+
+        $this->assertEquals(201, $site['headers']['status-code']);
+        $siteId = $site['body']['$id'] ?? '';
+        $this->assertFalse($site['body']['enabled']);
+        $this->assertFalse($site['body']['logging']);
+        $this->assertEquals(20, $site['body']['timeout']);
+        $this->assertEquals('npm install', $site['body']['installCommand']);
+        $this->assertEquals('npm run build', $site['body']['buildCommand']);
+        $this->assertEquals('npm start', $site['body']['startCommand']);
+        $this->assertEquals('./dist', $site['body']['outputDirectory']);
+        $this->assertEquals('static', $site['body']['adapter']);
+        $this->assertEquals('404.html', $site['body']['fallbackFile']);
+        $this->assertEquals(14, $site['body']['deploymentRetention']);
+
+        // Perform a partial PUT update omitting those fields
+        $updated = $this->updateSite([
+            '$id' => $siteId,
+            'name' => 'Site Settings Updated',
+            'framework' => 'other',
+        ]);
+
+        $this->assertEquals(200, $updated['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $updated['body']['name']);
+        $this->assertFalse($updated['body']['enabled']);
+        $this->assertFalse($updated['body']['logging']);
+        $this->assertEquals(20, $updated['body']['timeout']);
+        $this->assertEquals('npm install', $updated['body']['installCommand']);
+        $this->assertEquals('npm run build', $updated['body']['buildCommand']);
+        $this->assertEquals('npm start', $updated['body']['startCommand']);
+        $this->assertEquals('./dist', $updated['body']['outputDirectory']);
+        $this->assertEquals('static', $updated['body']['adapter']);
+        $this->assertEquals('404.html', $updated['body']['fallbackFile']);
+        $this->assertEquals(14, $updated['body']['deploymentRetention']);
+
+        // Assert values are preserved in the database
+        $fetched = $this->getSite($siteId);
+        $this->assertEquals(200, $fetched['headers']['status-code']);
+        $this->assertEquals('Site Settings Updated', $fetched['body']['name']);
+        $this->assertFalse($fetched['body']['enabled']);
+        $this->assertFalse($fetched['body']['logging']);
+        $this->assertEquals(20, $fetched['body']['timeout']);
+        $this->assertEquals('npm install', $fetched['body']['installCommand']);
+        $this->assertEquals('npm run build', $fetched['body']['buildCommand']);
+        $this->assertEquals('npm start', $fetched['body']['startCommand']);
+        $this->assertEquals('./dist', $fetched['body']['outputDirectory']);
+        $this->assertEquals('static', $fetched['body']['adapter']);
+        $this->assertEquals('404.html', $fetched['body']['fallbackFile']);
+        $this->assertEquals(14, $fetched['body']['deploymentRetention']);
 
         $this->cleanupSite($siteId);
     }
@@ -4831,11 +4974,11 @@ final class SitesCustomServerTest extends Scope
             'framework' => 'other',
         ]);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         $response = $this->getSite($siteIdToUpdate);
         $this->assertSame(200, $response['headers']['status-code']);
-        $this->assertSame(0, $response['body']['deploymentRetention']);
+        $this->assertSame(90, $response['body']['deploymentRetention']);
 
         // Failed update flow
         $response = $this->updateSite([

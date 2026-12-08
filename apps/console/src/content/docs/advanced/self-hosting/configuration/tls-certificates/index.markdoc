@@ -11,6 +11,16 @@ Appwrite uses Let's Encrypt to auto-generate TLS certificates for your Appwrite 
 3. You need to ensure you have a valid email address set on `_APP_SYSTEM_SECURITY_EMAIL_ADDRESS`. The default setup comes with `certs@appwrite.io` as the default value. While this address will work, it's recommended to change it to your own email.
 4. Currently, Appwrite is using the [ACME](https://letsencrypt.org/docs/client-options/) HTTP challenge to issue an TLS certificate. This forces us to generate certificates for port 443 when the challenge itself is performed on port 80. At this point, other ports will not work. To overcome this limit, you can set Appwrite on a separate sub-domain or use your own certificate or proxy server in front of Appwrite.
 
+# Behind a reverse proxy {% #reverse-proxy %}
+
+If a reverse proxy in front of Appwrite terminates TLS, such as Traefik, Caddy, Nginx Proxy Manager or Cloudflare, let the proxy issue the certificates and set this in your `.env` file:
+
+```sh
+_APP_CERTIFICATES_PROVIDER=external
+```
+
+With `external`, Appwrite verifies the main domain, custom domains, and function and site domains by their DNS records alone. It never runs Certbot or sends certificate failure emails, so the rest of this page doesn't apply. The default value, `letsencrypt`, issues certificates with Let's Encrypt as described above.
+
 # Debugging  {% #debugging %}
 
 If you're still struggling with your certificates, check the certificates worker log. The container name depends on your [worker topology](/docs/advanced/self-hosting/configuration/topologies).
@@ -47,6 +57,12 @@ If you want to generate a certificate for a specific domain, pass it as a parame
 ```bash
 docker compose exec appwrite ssl domain="api.myapp.com"
 ```
+
+# Custom domains used by another project {% #domain-used-by-another-project %}
+
+A custom domain gets a certificate once it is verified.
+
+{% partial file="contested-domain.md" /%}
 
 # Development and localhost {% #development-and-localhost %}
 

@@ -5,6 +5,9 @@ Deployable applications that live in this repository but are not part of the PHP
 | App                | What it is                                                 | Image          |
 | ------------------ | ---------------------------------------------------------- | -------------- |
 | [console](console) | The Appwrite Console and appwrite.io, Bun + TanStack Start | `appwrite/new` |
+| [utopia/docs](utopia/docs) | API documentation of the Rust Utopia crates, Bun + TanStack Start | local tool |
+| [worker-executions](worker-executions) | The `v1-executions` queue worker for NATS installations, Rust | `appwrite/appwrite:<version>-worker-executions` |
+| [worker-mails](worker-mails) | The `v1-mails` queue worker (template rendering + SMTP), Rust | `appwrite/appwrite:<version>-worker-mails` |
 
 ## Apps, packages, and app
 

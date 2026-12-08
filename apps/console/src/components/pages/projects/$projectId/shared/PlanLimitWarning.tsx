@@ -6,6 +6,7 @@ import { ContactSalesLink } from '@/components/global/shared/ContactSalesLink'
 import type { SalesSource } from '@/lib/sales/contact-sales'
 import { cn } from '@/lib/utils'
 import { useT } from '@/lib/i18n/translate'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 interface PlanLimitWarningProps {
   /** The current count of resources */
@@ -14,8 +15,10 @@ interface PlanLimitWarningProps {
   limit: number | bigint | null | undefined
   /** The plan name */
   planName?: string
-  /** The resource name (e.g., "databases", "buckets", "functions") */
+  /** Plural resource name (e.g., "databases", "buckets", "functions") */
   resourceName: string
+  /** Singular resource name (e.g., "database", "bucket", "function") */
+  resourceNameSingular: string
   /** The organization ID for the upgrade link */
   orgId: string | null | undefined
   /** When true, the alert content spans the full viewport width. */
@@ -29,6 +32,7 @@ export function PlanLimitWarning({
   limit,
   planName = 'plan',
   resourceName,
+  resourceNameSingular,
   orgId,
   fullWidth = true,
   salesSource,
@@ -55,6 +59,8 @@ export function PlanLimitWarning({
   }
 
   const remaining = Math.max(0, limitNumber - currentCount)
+  const resourceLabel =
+    limitNumber !== 1 ? t(resourceName) : t(resourceNameSingular)
 
   const capacityLink = salesSource ? (
     <ContactSalesLink
@@ -70,6 +76,11 @@ export function PlanLimitWarning({
         to="/upgrade"
         search={{ orgId }}
         className="font-medium underline hover:no-underline"
+        {...analyticsAttrs(
+          isAtLimit
+            ? 'resource-limit-reached-link-upgrade'
+            : 'resource-limit-approaching-link-upgrade',
+        )}
       >
         {t('Upgrade')}
       </Link>
@@ -90,25 +101,22 @@ export function PlanLimitWarning({
             <div className="flex-1 min-w-0">
               <AlertTitle className="text-[13px] font-medium text-amber-600 dark:text-amber-400">
                 {isAtLimit
-                  ? `${t("You've reached the limit of")} ${limitNumber} ${t(resourceName)}`
-                  : `${t('Approaching the limit for')} ${t(resourceName)}`}
+                  ? `${t("You've reached the limit of")} ${limitNumber} ${resourceLabel}`
+                  : `${t('Approaching the limit for')} ${resourceLabel}`}
               </AlertTitle>
               <AlertDescription className="text-[12px] text-amber-600/80 dark:text-amber-400/80">
                 <span className="inline">
                   {isAtLimit ? (
                     <>
                       {t('Your plan')} ({planName}) {t('includes up to')}{' '}
-                      {limitNumber} {t(resourceName)}.{' '}
-                      {capacityLink}{' '}
+                      {limitNumber} {resourceLabel}. {capacityLink}{' '}
                       {t('to unlock more capacity.')}
                     </>
                   ) : (
                     <>
                       {t('Your plan')} ({planName}) {t('includes up to')}{' '}
-                      {limitNumber} {t(resourceName)}. {t('Remaining:')}{' '}
-                      {remaining}
-                      .{' '}
-                      {capacityLink}{' '}
+                      {limitNumber} {resourceLabel}. {t('Remaining:')}{' '}
+                      {remaining}. {capacityLink}{' '}
                       {t('to unlock more capacity.')}
                     </>
                   )}
@@ -121,7 +129,11 @@ export function PlanLimitWarning({
                 size="sm"
                 className="h-8 shrink-0 bg-amber-500 px-3 text-[12px] font-medium text-amber-950 hover:bg-amber-400 dark:bg-amber-500 dark:text-amber-950 dark:hover:bg-amber-400"
               >
-                <Link to="/upgrade" search={{ orgId }}>
+                <Link
+                  to="/upgrade"
+                  search={{ orgId }}
+                  {...analyticsAttrs('resource-limit-upgrade')}
+                >
                   {t('Upgrade')}
                 </Link>
               </Button>

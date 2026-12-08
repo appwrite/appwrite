@@ -23,7 +23,7 @@ docker run -it --rm \
     --volume /var/run/docker.sock:/var/run/docker.sock \
     --volume "$(pwd)"/appwrite:/usr/src/code/appwrite:rw \
     --entrypoint="install" \
-    appwrite/appwrite:2.7.1 \
+    appwrite/appwrite:2.7.2 \
     --database=postgresql
 ```
 {% /tabsitem %}
@@ -34,7 +34,7 @@ docker run -it --rm ^
     --volume //var/run/docker.sock:/var/run/docker.sock ^
     --volume "%cd%"/appwrite:/usr/src/code/appwrite:rw ^
     --entrypoint="install" ^
-    appwrite/appwrite:2.7.1 ^
+    appwrite/appwrite:2.7.2 ^
     --database=postgresql
 ```
 {% /tabsitem %}
@@ -45,7 +45,7 @@ docker run -it --rm `
     --volume /var/run/docker.sock:/var/run/docker.sock `
     --volume ${pwd}/appwrite:/usr/src/code/appwrite:rw `
     --entrypoint="install" `
-    appwrite/appwrite:2.7.1 `
+    appwrite/appwrite:2.7.2 `
     --database=postgresql
 ```
 {% /tabsitem %}
@@ -75,7 +75,7 @@ MariaDB is a relational SQL database. It was the default database in Appwrite ve
 
 MongoDB is a document-based database and was the default in Appwrite 1.9. The installer configures it as a replica set (`rs0`) and places two helper files that the container needs next to `docker-compose.yml`: `mongo-init.js` and `mongo-entrypoint.sh`.
 
-- **Docker image:** `mongo:8.2.5`
+- **Docker image:** `mongo:8.3.17`
 - **Container name:** `appwrite-mongodb`
 - **Default port:** `27017`
 

@@ -7,7 +7,6 @@
 
 import type { ReactElement } from 'react'
 import type { Models } from '@appwrite.io/console'
-import type { ConsoleProfileFeatures } from '@/lib/console-profiles'
 
 export function GitHubIcon({ className }: { className?: string }) {
   return (
@@ -108,6 +107,16 @@ export const vcsInlineProviderIconClassName = 'size-5 shrink-0'
 /** Provider connect buttons on VCS cards. */
 export const vcsProviderButtonIconClassName = 'size-4'
 
+/**
+ * Columns for a grid of provider connect buttons, so no row is left with a
+ * lone button for as long as two or three columns can avoid it: one row up to
+ * three providers, a 2x2 block for four, rows of three after that.
+ */
+export function getVcsProviderColumns(count: number): 1 | 2 | 3 {
+  if (count <= 1) return 1
+  return count === 2 || count === 4 ? 2 : 3
+}
+
 /** Provider-neutral Git mark for empty states and auth flows (not a host logo). */
 export { GitBranch as GitIcon } from 'lucide-react'
 
@@ -173,21 +182,6 @@ export const VCS_PROVIDERS: Record<VcsProviderId, VcsProviderMeta> = {
 /** Fallback provider for display when a value is unknown or legacy. */
 export const DEFAULT_VCS_OAUTH_PROVIDER: VcsProviderId = 'github'
 
-type VcsConnectFlag = keyof Pick<ConsoleProfileFeatures, 'extraVcsOAuth'>
-
-/**
- * The profile flag each provider's Git connect sits behind, or null when it is
- * always available. A new provider has to pick one.
- */
-const VCS_CONNECT_FLAGS: Record<VcsProviderId, VcsConnectFlag | null> = {
-  github: null,
-  entire: null,
-  origin: 'extraVcsOAuth',
-  gitlab: null,
-  bitbucket: null,
-  gitea: null,
-}
-
 /**
  * Connect/authorize providers shown in Git installation UI: the ones the
  * server has configured (`_APP_VCS_PROVIDERS`), since authorizing any other
@@ -195,16 +189,11 @@ const VCS_CONNECT_FLAGS: Record<VcsProviderId, VcsConnectFlag | null> = {
  * OAuth connect actions are filtered.
  */
 export function getVisibleVcsOAuthProviders(
-  features: Pick<ConsoleProfileFeatures, VcsConnectFlag>,
   configuredProviders: string[] | undefined,
 ): VcsProviderMeta[] {
-  return Object.values(VCS_PROVIDERS).filter((provider) => {
-    const flag = VCS_CONNECT_FLAGS[provider.id]
-    return (
-      (flag === null || features[flag]) &&
-      vcsProviderHasCapability(provider.id, configuredProviders)
-    )
-  })
+  return Object.values(VCS_PROVIDERS).filter((provider) =>
+    vcsProviderHasCapability(provider.id, configuredProviders),
+  )
 }
 
 /**
@@ -258,6 +247,18 @@ export function entireOwnerPath(owner: string): string {
  * entire.com. Compares the parsed host, so a URL that only mentions Entire in
  * its path or another host is not one.
  */
+/** Whether the URL's host is one of `hosts` or a subdomain of one. */
+export function isRepositoryHost(url: string, ...hosts: string[]): boolean {
+  try {
+    const { hostname } = new URL(url)
+    return hosts.some(
+      (host) => hostname === host || hostname.endsWith(`.${host}`),
+    )
+  } catch {
+    return false
+  }
+}
+
 export function isEntireRepositoryUrl(url: string): boolean {
   try {
     return ['entire.com', 'entire.io'].includes(new URL(url).hostname)
@@ -337,6 +338,316 @@ export function getProviderPullRequestUrl(params: {
     default:
       return null
   }
+}
+
+/**
+ * Build a provider web URL for a repository. Returns null when the provider is
+ * unknown, its host is not known here (Gitea without `organizationUrl`), or a
+ * path piece is missing, so callers leave the link out instead of inventing a
+ * GitHub URL. A self-hosted GitLab, Gitea or Bitbucket is reached through the
+ * installation's `organizationUrl`.
+ */
+export function getProviderRepositoryUrl(params: {
+  provider?: string
+  organizationUrl?: string
+  /** The installation's organization, which `organizationUrl` ends with. */
+  installationOrganization?: string
+  organization?: string
+  repositoryName?: string
+}): string | null {
+  const meta = getKnownVcsProvider(params.provider)
+  const organization = params.organization?.trim()
+  const repositoryName = params.repositoryName?.trim()
+  if (!meta || !organization || !repositoryName) return null
+
+  const path = `${encodeVcsPath(organization)}/${encodeVcsPath(repositoryName)}`
+  switch (meta.id) {
+    case 'gitlab':
+    case 'gitea':
+    case 'bitbucket': {
+      const root = providerWebRoot(
+        meta.id,
+        params.installationOrganization ?? organization,
+        params.organizationUrl,
+      )
+      return root ? `${root}/${path}` : null
+    }
+    default:
+      return `${meta.baseUrl(encodeVcsPath(organization))}/${encodeVcsPath(repositoryName)}`
+  }
+}
+
+/** Public hosts of the providers that can also be self-hosted. */
+const PUBLIC_WEB_ROOTS: Partial<Record<VcsProviderId, string>> = {
+  gitlab: 'https://gitlab.com',
+  bitbucket: 'https://bitbucket.org',
+}
+
+/**
+ * The web root of a GitLab, Gitea or Bitbucket instance. Read from the
+ * installation's `organizationUrl`, which the server builds from its
+ * configured host, keeping a path the instance is served under
+ * (https://example.com/gitlab) and dropping the installation's organization
+ * the URL ends with. Without it, the provider's public host, and null for Gitea, which has
+ * none.
+ */
+function providerWebRoot(
+  provider: VcsProviderId,
+  organization: string | undefined,
+  organizationUrl: string | undefined,
+): string | null {
+  // An older server sends no field; an empty one means the provider is no
+  // longer configured there, so there is no host to link to.
+  if (organizationUrl === undefined) return PUBLIC_WEB_ROOTS[provider] ?? null
+  if (!organizationUrl) return null
+  try {
+    const url = new URL(organizationUrl)
+    let base = url.pathname
+    while (base.endsWith('/')) base = base.slice(0, -1)
+    const tail = organization ? `/${encodeVcsPath(organization)}` : ''
+    return tail && base.toLowerCase().endsWith(tail.toLowerCase())
+      ? url.origin + base.slice(0, -tail.length)
+      : url.origin
+  } catch {
+    return null
+  }
+}
+
+/** The providers code review runs on (`Appwrite\Reviews\Provider`). */
+export const REVIEW_VCS_PROVIDERS: readonly VcsProviderId[] = [
+  'github',
+  'gitlab',
+  'gitea',
+  'bitbucket',
+  'origin',
+]
+
+/** Where a pull request and what a review of it points at live on the provider. */
+export interface ProviderReviewUrls {
+  repository: string
+  pullRequest: string
+  /** The posted review, or the pull request where there is none to link to. */
+  review: string
+  commit: (hash: string) => string
+  /** Two commits compared, or null where the provider has no such page. */
+  compare: (base: string, head: string) => string | null
+  /** A file at a commit, scrolled to its lines where the provider can. */
+  file: (
+    hash: string,
+    path: string,
+    startLine: number,
+    endLine: number,
+  ) => string
+  /** A review comment, or null where the provider has no anchor for one. */
+  comment: (commentId: string) => string | null
+}
+
+/**
+ * Build the links of a review on its provider, or null when the provider is
+ * unknown, its host is not known here, or a path piece is missing. A
+ * self-hosted GitLab or Gitea is reached through the installation's
+ * `organizationUrl`, which the server builds from its configured host.
+ */
+export function getProviderReviewUrls(params: {
+  provider?: string
+  organizationUrl?: string
+  /** The installation's organization, which `organizationUrl` ends with. */
+  installationOrganization?: string
+  organization?: string
+  repositoryName?: string
+  pullRequestId?: string
+  reviewId?: string
+}): ProviderReviewUrls | null {
+  const meta = getKnownVcsProvider(params.provider)
+  const organization = params.organization?.trim()
+  const repositoryName = params.repositoryName?.trim()
+  const pullRequestId = params.pullRequestId?.trim()
+  if (!meta || !organization || !repositoryName || !pullRequestId) return null
+
+  const path = `${encodeVcsPath(organization)}/${encodeVcsPath(repositoryName)}`
+  const id = encodeURIComponent(pullRequestId)
+  const reviewId = params.reviewId ? encodeURIComponent(params.reviewId) : ''
+  const filePath = (value: string) => encodeVcsPath(value)
+
+  switch (meta.id) {
+    case 'github': {
+      const repository = `https://github.com/${path}`
+      const pullRequest = `${repository}/pull/${id}`
+      return {
+        repository,
+        pullRequest,
+        review: reviewId
+          ? `${pullRequest}#pullrequestreview-${reviewId}`
+          : pullRequest,
+        commit: (hash) => `${repository}/commit/${hash}`,
+        compare: (base, head) => `${repository}/compare/${base}...${head}`,
+        file: (hash, file, start, end) =>
+          `${repository}/blob/${hash}/${filePath(file)}#L${start}${end !== start ? `-L${end}` : ''}`,
+        comment: (commentId) =>
+          `${pullRequest}#discussion_r${encodeURIComponent(commentId)}`,
+      }
+    }
+    case 'gitlab': {
+      const base = providerWebRoot(
+        'gitlab',
+        params.installationOrganization ?? organization,
+        params.organizationUrl,
+      )
+      if (!base) return null
+      const repository = `${base}/${path}`
+      const pullRequest = `${repository}/-/merge_requests/${id}`
+      return {
+        repository,
+        pullRequest,
+        review: pullRequest,
+        commit: (hash) => `${repository}/-/commit/${hash}`,
+        compare: (base, head) => `${repository}/-/compare/${base}...${head}`,
+        file: (hash, file, start, end) =>
+          `${repository}/-/blob/${hash}/${filePath(file)}#L${start}${end !== start ? `-${end}` : ''}`,
+        // A finding's thread is a discussion, which has no anchor of its own
+        comment: () => null,
+      }
+    }
+    case 'gitea': {
+      const base = providerWebRoot(
+        'gitea',
+        params.installationOrganization ?? organization,
+        params.organizationUrl,
+      )
+      if (!base) return null
+      const repository = `${base}/${path}`
+      const pullRequest = `${repository}/pulls/${id}`
+      return {
+        repository,
+        pullRequest,
+        review: pullRequest,
+        commit: (hash) => `${repository}/commit/${hash}`,
+        compare: (base, head) => `${repository}/compare/${base}...${head}`,
+        file: (hash, file, start, end) =>
+          `${repository}/src/commit/${hash}/${filePath(file)}#L${start}${end !== start ? `-L${end}` : ''}`,
+        comment: (commentId) =>
+          `${pullRequest}/files#issuecomment-${encodeURIComponent(commentId)}`,
+      }
+    }
+    case 'bitbucket': {
+      const base = providerWebRoot(
+        'bitbucket',
+        params.installationOrganization ?? organization,
+        params.organizationUrl,
+      )
+      if (!base) return null
+      const repository = `${base}/${path}`
+      const pullRequest = `${repository}/pull-requests/${id}`
+      return {
+        repository,
+        pullRequest,
+        review: pullRequest,
+        commit: (hash) => `${repository}/commits/${hash}`,
+        compare: () => null,
+        file: (hash, file, start, end) =>
+          `${repository}/src/${hash}/${filePath(file)}#lines-${start}${end !== start ? `:${end}` : ''}`,
+        comment: (commentId) =>
+          `${pullRequest}#comment-${encodeURIComponent(commentId)}`,
+      }
+    }
+    case 'origin': {
+      const repository = `https://cursor.com/codebase/${path}`
+      const pullRequest = `${repository}/pull/${id}`
+      return {
+        repository,
+        pullRequest,
+        review: pullRequest,
+        commit: (hash) => `${repository}/commit/${hash}`,
+        compare: () => null,
+        file: (hash, file) => `${repository}/blob/${hash}/${filePath(file)}`,
+        comment: () => null,
+      }
+    }
+    default:
+      return null
+  }
+}
+
+/** Where a pull request author's profile and avatar live on the provider. */
+export interface ProviderProfileUrls {
+  /** The provider's name, for "Open profile on" labels. */
+  label: string
+  /** A user's or app's profile, or null where the provider has no page for a login. */
+  profile: (login: string) => string | null
+  /** A user's avatar, or null where the provider serves none by login. */
+  avatar: (login: string) => string | null
+}
+
+/** GitHub suffixes an app's login, such as `renovate[bot]`. */
+export const GITHUB_BOT_SUFFIX = '[bot]'
+
+/**
+ * Build the profile links of a review provider's users, or null where the
+ * provider is unknown or its host is not known here. Bitbucket and Origin
+ * name an author by a nickname or ID that no profile page is addressed by, so
+ * their authors are shown without links.
+ */
+export function getProviderProfileUrls(params: {
+  provider?: string
+  organizationUrl?: string
+  organization?: string
+}): ProviderProfileUrls | null {
+  const meta = getKnownVcsProvider(params.provider)
+  if (!meta) return null
+  const none = () => null
+
+  switch (meta.id) {
+    case 'github':
+      return {
+        label: meta.label,
+        profile: (login) =>
+          login.endsWith(GITHUB_BOT_SUFFIX)
+            ? `https://github.com/apps/${encodeURIComponent(login.slice(0, -GITHUB_BOT_SUFFIX.length))}`
+            : `https://github.com/${encodeURIComponent(login)}`,
+        avatar: (login) =>
+          login.endsWith(GITHUB_BOT_SUFFIX)
+            ? null
+            : `https://github.com/${encodeURIComponent(login)}.png?size=48`,
+      }
+    case 'gitlab': {
+      const root = providerWebRoot(
+        'gitlab',
+        params.organization,
+        params.organizationUrl,
+      )
+      if (!root) return null
+      return {
+        label: meta.label,
+        profile: (login) => `${root}/${encodeURIComponent(login)}`,
+        // GitLab serves avatars by user ID only
+        avatar: none,
+      }
+    }
+    case 'gitea': {
+      const root = providerWebRoot(
+        'gitea',
+        params.organization,
+        params.organizationUrl,
+      )
+      if (!root) return null
+      return {
+        label: meta.label,
+        profile: (login) => `${root}/${encodeURIComponent(login)}`,
+        avatar: (login) =>
+          `${root}/user/avatar/${encodeURIComponent(login)}/48`,
+      }
+    }
+    case 'bitbucket':
+    case 'origin':
+      return { label: meta.label, profile: none, avatar: none }
+    default:
+      return null
+  }
+}
+
+export function isReviewVcsProvider(provider?: string): boolean {
+  const id = getKnownVcsProvider(provider)?.id
+  return !!id && REVIEW_VCS_PROVIDERS.includes(id)
 }
 
 /**

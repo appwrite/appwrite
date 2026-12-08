@@ -1,0 +1,57 @@
+[package]
+name = "utopia-emails"
+description = "Email addresses parsed, validated and canonicalized, optional free/disposable domain lists, and async mail sending with mandatory unsubscribe policy enforcement (SMTP, Resend, Mailgun, SendGrid, Mock)."
+version = "0.1.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Free and disposable domain lists enabled by default for backwards compatibility
+# (`utopia-extension`). Senders that do not need the domain lists can opt out via
+# `default-features = false, features = ["mail"]`.
+default = ["lists"]
+# Embedded free and disposable domain lists (`Lists`, `DomainList`).
+lists = []
+# Address parsing with domain classification and request validators.
+service = ["lists", "dep:utopia-domains", "dep:utopia-validators"]
+# Async mail delivery (`Mail`, `Mailer`, `Transport`, `Unsubscribe`, SMTP/Resend/Mailgun/SendGrid/Mock).
+mail = [
+    "dep:async-trait",
+    "dep:base64",
+    "dep:bytes",
+    "dep:hmac",
+    "dep:sha2",
+    "dep:tokio",
+    "dep:utopia-client",
+    "dep:utopia-smtp",
+]
+# Record OpenTelemetry `messaging.send` counters in `Mailer` (implies `mail`).
+telemetry = ["mail", "dep:opentelemetry"]
+
+[dependencies]
+php-std = { workspace = true, features = ["filter"] }
+serde_json.workspace = true
+thiserror.workspace = true
+
+utopia-domains = { workspace = true, optional = true }
+utopia-validators = { workspace = true, optional = true, features = ["object"] }
+
+async-trait = { workspace = true, optional = true }
+base64 = { workspace = true, optional = true }
+bytes = { workspace = true, optional = true }
+hmac = { workspace = true, optional = true }
+opentelemetry = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["time"], optional = true }
+utopia-client = { workspace = true, optional = true }
+utopia-smtp = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+
+[package.metadata.utopia]
+category = "messaging"
+php-sync = "7b0d70bc62"

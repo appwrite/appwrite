@@ -16,6 +16,7 @@ use Utopia\Cdn\Certificates\Status;
 use Utopia\Database\Database;
 use Utopia\Database\DateTime;
 use Utopia\Database\Document;
+use Utopia\Database\Exception\Conflict;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Scope\HTTP;
@@ -23,6 +24,8 @@ use Utopia\Platform\Scope\HTTP;
 class Update extends Action
 {
     use HTTP;
+
+    private const int RENEWAL_COOLDOWN = 15 * 60;
 
     public static function getName()
     {
@@ -49,6 +52,8 @@ class Update extends Action
                 name: 'updateRuleStatus',
                 description: <<<EOT
                 If not succeeded yet, retry verification process of a proxy rule domain. This endpoint triggers domain verification by checking DNS records. If verification is successful, a TLS certificate will be automatically provisioned for the domain asynchronously in the background. A verified rule whose certificate renewal failed or is blocked, or whose certificate expired, is checked the same way, and its certificate renewed in the background.
+
+                A domain may also be assigned to a project with a TXT record at `_appwrite.<domain>` holding the project ID. The record is optional until another project tries to add the domain: from then on, an unverified rule verifies only once the record holds this project's ID, as listed in the rule's records. A domain assigned to another project never verifies here, and publishing the record lets this project claim a domain another one holds.
                 EOT,
                 auth: [AuthType::ADMIN, AuthType::KEY],
                 responses: [
@@ -92,8 +97,13 @@ class Update extends Action
 
         // A verified rule whose renewal failed or is blocked, or whose certificate expired, is checked again.
         // Maintenance stops after 5 failed attempts, so once DNS is fixed nothing else would renew it.
+        // This request and the worker both update the certificate, so renewals are at most one per cooldown after the last queue, run or result.
         $renewal = $rule->getAttribute('status') === RULE_STATUS_VERIFIED
             && (\in_array($certificate->getAttribute('status'), [Status::FAILED, Status::BLOCKED], true) || (!empty($expireDate) && \strtotime($expireDate) <= \time()));
+
+        if ($renewal && \strtotime($certificate->getUpdatedAt() ?? '@0') > \time() - self::RENEWAL_COOLDOWN) {
+            throw new Exception(Exception::GENERAL_RATE_LIMIT_EXCEEDED, 'A certificate renewal for this rule was requested in the last 15 minutes. Try again later.');
+        }
 
         // If rule is already verified or in certificate generation state, don't queue for verification again
         if (!$renewal && ($rule->getAttribute('status') === RULE_STATUS_VERIFIED || $rule->getAttribute('status') === RULE_STATUS_CERTIFICATE_GENERATING)) {
@@ -105,16 +115,50 @@ class Update extends Action
             return;
         }
 
+        $claimed = true;
+        $read = $rule;
+
         try {
             // Appwrite-owned subdomains ride a wildcard record, so the worker never checks their DNS either
-            if ($rule->getAttribute('owner') !== 'Appwrite') {
-                $this->verifyRule($rule);
+            if ($rule->getAttribute('owner') !== RULE_OWNER_APPWRITE) {
+                try {
+                    $this->verifyRule($read, $dbForPlatform, $authorization);
+                } finally {
+                    // The checks are stored whether or not the domain passed
+                    $rule = $authorization->skip(fn () => $this->updateRecords($read, $dbForPlatform));
+                }
             }
             // Reset logs and status for the rule. A renewal stays verified: its current certificate keeps serving.
-            $rule = $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
+            $changes = new Document([
                 'logs' => '',
                 'status' => $renewal ? RULE_STATUS_VERIFIED : RULE_STATUS_CERTIFICATE_GENERATING,
-            ])));
+            ]);
+            $promoted = $renewal
+                ? $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $read->getId(), $changes))
+                : $authorization->skip(fn () => $this->transitionRule($read, $read->getAttribute('status'), $changes, $dbForPlatform, $authorization));
+
+            if ($promoted === null) {
+                $rule = $authorization->skip(function () use ($dbForPlatform, $read): Document {
+                    $dbForPlatform->purgeCachedDocument('rules', $read->getId());
+
+                    return $dbForPlatform->getDocument('rules', $read->getId());
+                });
+
+                if ($this->needsOwnershipProof($rule, $dbForPlatform, $authorization)) {
+                    throw new Exception(Exception::RULE_VERIFICATION_FAILED, $this->contestMessage($rule->getAttribute('domain', ''), $rule->getAttribute('projectId', '')));
+                }
+
+                $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
+
+                $rule->setAttribute('renewAt', $certificate->getAttribute('renewDate', ''));
+                $rule->setAttribute('expireAt', $certificate->getAttribute('expireDate', ''));
+                $rule->setAttribute('certificateStatus', $certificate->getAttribute('status', ''));
+
+                $response->dynamic($rule, Response::MODEL_PROXY_RULE);
+                return;
+            }
+
+            $rule = $promoted;
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
 
             $certificateId = $rule->getAttribute('certificateId', '');
@@ -128,10 +172,16 @@ class Update extends Action
                 if (!$renewal) {
                     $reset->setAttribute('status', '');
                 }
-                $certificate = $authorization->skip(fn () => $dbForPlatform->updateDocument('certificates', $certificateId, $reset));
+                // A renewal claims the certificate as read, so a concurrent request that read it too conflicts and queues nothing
+                $readAt = $renewal ? new \DateTime($certificate->getUpdatedAt()) : null;
+                try {
+                    $certificate = $authorization->skip(fn () => $dbForPlatform->withRequestTimestamp($readAt, fn () => $dbForPlatform->updateDocument('certificates', $certificateId, $reset)));
+                } catch (Conflict) {
+                    $claimed = false;
+                }
             }
-        } catch (Exception $err) {
-            $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
+        } catch (\Throwable $err) {
+            $rule = $authorization->skip(fn () => $dbForPlatform->updateDocument('rules', $rule->getId(), new Document([
                 '$updatedAt' => DateTime::now(),
             ])));
             $bus->dispatch(new RuleUpdated($rule->getArrayCopy()));
@@ -140,14 +190,16 @@ class Update extends Action
 
         // Issue a TLS certificate when DNS verification is successful. The worker
         // does not verify DNS again: verifyRule() above just did.
-        $publisherForCertificates->enqueue(new \Appwrite\Event\Message\Certificate(
-            project: $project,
-            domain: new Document([
-                'domain' => $rule->getAttribute('domain'),
-                'domainType' => $rule->getAttribute('deploymentResourceType', $rule->getAttribute('type')),
-            ]),
-            skipDomainValidation: true,
-        ));
+        if ($claimed) {
+            $publisherForCertificates->enqueue(new \Appwrite\Event\Message\Certificate(
+                project: $project,
+                domain: new Document([
+                    'domain' => $rule->getAttribute('domain'),
+                    'domainType' => $rule->getAttribute('deploymentResourceType', $rule->getAttribute('type')),
+                ]),
+                skipDomainValidation: true,
+            ));
+        }
 
         $rule->setAttribute('renewAt', $certificate->getAttribute('renewDate', ''));
         $rule->setAttribute('expireAt', $certificate->getAttribute('expireDate', ''));

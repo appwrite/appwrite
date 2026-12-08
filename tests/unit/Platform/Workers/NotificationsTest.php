@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Platform\Workers;
 
-use Ahc\Jwt\JWT;
 use Appwrite\Network\Validator\PublicHostname;
 use Appwrite\Platform\Workers\Notifications;
 use PHPUnit\Framework\TestCase;
@@ -18,6 +17,7 @@ use Utopia\Database\Adapter\Memory;
 use Utopia\Database\Attribute;
 use Utopia\Database\Collection;
 use Utopia\Database\Database;
+use Utopia\Database\DateTime;
 use Utopia\Database\Document;
 use Utopia\Database\Index;
 use Utopia\Database\Permission;
@@ -193,6 +193,8 @@ final class NotificationsTest extends TestCase
 
         $this->database->create();
         $this->database->createCollection(Collection::create(id: 'notifications', permissions: [Permission::create(Role::any()), Permission::read(Role::any()), Permission::update(Role::any()), Permission::delete(Role::any())], documentSecurity: false));
+        $this->database->createCollection(Collection::create(id: 'monitorAlerts', permissions: [Permission::create(Role::any()), Permission::read(Role::any())], documentSecurity: false));
+        $this->database->createAttribute('monitorAlerts', Attribute::datetime(key: 'acknowledgedAt'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'messageId'));
         $this->database->createAttribute('notifications', Attribute::string(key: 'recipientHash', size: 64, required: true));
         $this->database->createAttribute('notifications', Attribute::string(key: 'type', size: 64, default: 'info'));
@@ -210,6 +212,10 @@ final class NotificationsTest extends TestCase
         $this->database->createAttribute('notifications', Attribute::boolean(key: 'read', default: false));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'firstSeen'));
         $this->database->createAttribute('notifications', Attribute::datetime(key: 'lastSeen'));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'teamId'));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'subjectType', size: 64, default: ''));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'subjectId', default: ''));
+        $this->database->createAttribute('notifications', Attribute::string(key: 'status', size: 16, default: ''));
 
         // Mirror the production `_key_recipient` UNIQUE composite index so the
         // duplicate-handling branch in persistAlert (catch DuplicateException ->
@@ -705,13 +711,12 @@ final class NotificationsTest extends TestCase
         $this->assertSame('project-internal-x', $rows[0]->getAttribute('parentResourceInternalId'));
     }
 
-    public function testTrackingLogoInjectedIntoEmailHtml(): void
+    public function testEmailCarriesNoTrackingLogo(): void
     {
         $spy = new SpyEmailAdapter();
         $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
 
-        // Force the cloud SMTP branch (project has no smtp config) and
-        // provide the tracking secret so injectTrackingLogo actually runs.
+        // Force the cloud SMTP branch (project has no smtp config), with the tracking secret set.
         $previousSmtpHost = \getenv('_APP_SMTP_HOST');
         $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
         $previousDomain = \getenv('_APP_DOMAIN');
@@ -744,77 +749,7 @@ final class NotificationsTest extends TestCase
 
         $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
 
-        $body = $spy->captured->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo <img> must be present');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-        $this->assertStringContainsString('alt="Appwrite logo"', $body);
-        $this->assertStringContainsString('width="120"', $body);
-        $this->assertStringContainsString('height="28"', $body);
-        $this->assertStringNotContainsString('display:none', $body);
-        $this->assertStringContainsString('http://api.example.test/v1/notifications/logos/appwrite?jwt=', \html_entity_decode($body));
-        $this->assertStringNotContainsString('console.example.test/v1/notifications/logos/appwrite', \html_entity_decode($body));
-
-        \preg_match('/logos\/appwrite\?jwt=([^"&]+)/', \html_entity_decode($body), $matches);
-        $this->assertNotEmpty($matches[1] ?? '');
-
-        $claims = (new JWT('test-key-32bytes-min-aaaaaaaaaaaaaa', 'HS256', NOTIFICATION_TRACKING_JWT_TTL, 0))
-            ->decode(\urldecode($matches[1]));
-        $this->assertSame(\md5('logo-key'), $claims['messageId'] ?? null);
-        $this->assertSame(NOTIFICATION_TYPE_EMAIL, $claims['channel'] ?? null);
-        $this->assertSame($this->recipientHash(
-            NOTIFICATION_TYPE_EMAIL,
-            'user@example.test',
-            RESOURCE_TYPE_USERS,
-            'user-7',
-            'user-7-internal',
-        ), $claims['recipientHash'] ?? null);
-        $this->assertSame('project-x', $claims['projectId'] ?? null);
-        $this->assertSame('project-internal-x', $claims['projectInternalId'] ?? null);
-        $this->assertSame('notification_track', $claims['purpose'] ?? null);
-        $this->assertArrayNotHasKey('alertId', $claims);
-
-        // The logo must sit BEFORE the last </body>.
-        $lastBodyClose = \strripos($body, '</body>');
-        $logoPosition = \strripos($body, '<img src=');
-        $this->assertNotFalse($lastBodyClose, 'rendered email must include a closing </body>');
-        $this->assertNotFalse($logoPosition);
-        $this->assertLessThan($lastBodyClose, $logoPosition, 'logo must be spliced before the final </body>');
-    }
-
-    public function testTrackingLogoDoesNotUseOpenSslKeyFallback(): void
-    {
-        $spy = new SpyEmailAdapter();
-        $this->registry->set('smtp', static fn () => new Pool(new Stack(), 'smtp', 1, static fn () => $spy, 1.0));
-
-        $previousSmtpHost = \getenv('_APP_SMTP_HOST');
-        $previousTrackingSecret = \getenv('_APP_NOTIFICATIONS_TRACKING_SECRET');
-        $previousOpenSslKey = \getenv('_APP_OPENSSL_KEY_V1');
-        \putenv('_APP_SMTP_HOST=spy.smtp.test');
-        \putenv('_APP_NOTIFICATIONS_TRACKING_SECRET=');
-        \putenv('_APP_OPENSSL_KEY_V1=openssl-key-must-not-sign-tracking');
-
-        try {
-            $worker = new Notifications();
-
-            $payload = [
-                'project' => ['$id' => 'project-x'],
-                'recipients' => [
-                    $this->userRecipient('user@example.test', NOTIFICATION_TYPE_EMAIL, 'user-8'),
-                ],
-                'subject' => 'Heads up',
-                'body' => 'plain body',
-                'deduplicationKey' => 'logo-key-no-tracking-secret',
-            ];
-
-            $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
-        } finally {
-            \putenv($previousSmtpHost === false ? '_APP_SMTP_HOST' : '_APP_SMTP_HOST=' . $previousSmtpHost);
-            \putenv($previousTrackingSecret === false ? '_APP_NOTIFICATIONS_TRACKING_SECRET' : '_APP_NOTIFICATIONS_TRACKING_SECRET=' . $previousTrackingSecret);
-            \putenv($previousOpenSslKey === false ? '_APP_OPENSSL_KEY_V1' : '_APP_OPENSSL_KEY_V1=' . $previousOpenSslKey);
-        }
-
-        $this->assertInstanceOf(\Utopia\Messaging\Messages\Email::class, $spy->captured, 'SpyEmailAdapter must capture exactly one EmailMessage');
-        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite?jwt=', $spy->captured->getContent());
+        $this->assertStringNotContainsString('/v1/notifications/logos/appwrite', $spy->captured->getContent());
     }
 
     public function testPersistAlertReturnsAlertIdAndStoresResource(): void
@@ -1035,16 +970,6 @@ final class NotificationsTest extends TestCase
         $this->assertSame('happy@example.test', $message->getTo()[0]['email'] ?? '');
         $this->assertSame('Welcome aboard', $message->getSubject());
 
-        $body = $message->getContent();
-        $this->assertStringContainsString('<img src=', $body, 'tracking logo must be injected');
-        $this->assertStringContainsString('/v1/notifications/logos/appwrite?jwt=', $body);
-
-        $closing = \strripos($body, '</body>');
-        $logo = \strripos($body, '<img src=');
-        $this->assertNotFalse($closing);
-        $this->assertNotFalse($logo);
-        $this->assertLessThan($closing, $logo, 'logo must precede the closing </body>');
-
         $this->assertSame(1, $worker->persistAlertCalls, 'email channel must persist exactly once after a successful send');
         $messageId = \md5('happy-email');
         $rows = $this->database->find('notifications', [
@@ -1150,6 +1075,67 @@ final class NotificationsTest extends TestCase
         $this->assertSame(0, $worker->persistAlertCalls, 'console channel must NOT trigger action-loop persistAlert');
     }
 
+    public function testConsoleChannelNamesTheMonitorAlertItsPushCarries(): void
+    {
+        $worker = new CountingPersistAlertNotifications();
+
+        $payload = [
+            'project' => ['$id' => 'project-x'],
+            'recipients' => [
+                $this->userRecipient('user-alert', NOTIFICATION_TYPE_CONSOLE, 'user-alert'),
+            ],
+            'subject' => '[Firing] Egress',
+            'preview' => 'Outbound bandwidth reached 2 GB.',
+            'deduplicationKey' => 'console-alert',
+            'push' => [
+                'title' => '[Critical] Egress on Production',
+                'data' => [
+                    'type' => 'alert',
+                    'severity' => 'critical',
+                    'status' => 'firing',
+                    'alertId' => 'alert-1',
+                    'monitorId' => 'monitor-1',
+                    'organizationId' => 'team-1',
+                    'projectId' => 'project-x',
+                    'url' => 'https://console.test/project-x/alerts?alert=alert-1',
+                    'unsubscribeToken' => 'token',
+                ],
+            ],
+        ];
+
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications');
+        $this->assertCount(1, $rows);
+        $this->assertSame('critical', $rows[0]->getAttribute('type'), 'the alert\'s severity is the notification\'s type');
+        $this->assertSame('team-1', $rows[0]->getAttribute('teamId'));
+        $this->assertSame(RESOURCE_TYPE_ALERTS, $rows[0]->getAttribute('subjectType'));
+        $this->assertSame('alert-1', $rows[0]->getAttribute('subjectId'));
+        $this->assertSame('firing', $rows[0]->getAttribute('status'));
+
+        // A firing notice delivered after a member acknowledged the alert shows it acknowledged.
+        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-2', 'acknowledgedAt' => DateTime::now()]));
+        $payload['deduplicationKey'] = 'console-alert-acknowledged';
+        $payload['push']['data']['alertId'] = 'alert-2';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $rows = $this->database->find('notifications', [Query::equal('subjectId', ['alert-2'])]);
+        $this->assertCount(1, $rows);
+        $this->assertSame('acknowledged', $rows[0]->getAttribute('status'));
+
+        // A notice that read the alert before a member acknowledged it does not set the notification back to firing.
+        $this->database->createDocument('monitorAlerts', new Document(['$id' => 'alert-3', 'acknowledgedAt' => null]));
+        $payload['push']['data']['alertId'] = 'alert-3';
+        $payload['deduplicationKey'] = 'console-alert-stale-first';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+        $acknowledged = $this->database->find('notifications', [Query::equal('subjectId', ['alert-3'])])[0];
+        $this->database->updateDocument('notifications', $acknowledged->getId(), new Document(['status' => 'acknowledged']));
+        $payload['deduplicationKey'] = 'console-alert-stale-second';
+        $worker->action($this->buildMessage($payload), $this->project, $this->registry, $this->database, $this->platform, $this->clientForWebhooks, $this->publicHostname, $this->telemetry);
+
+        $this->assertSame('acknowledged', $this->database->getDocument('notifications', $acknowledged->getId())->getAttribute('status'));
+    }
+
     public function testConsoleChannelUsesPreviewBodyInsteadOfRenderedEmailHtml(): void
     {
         $worker = new CountingPersistAlertNotifications();
@@ -1172,6 +1158,11 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame('Webhook orders paused', $rows[0]->getAttribute('title'));
         $this->assertSame('Plain alert for orders.', $rows[0]->getAttribute('body'));
+        // Not about a monitor alert.
+        $this->assertSame('info', $rows[0]->getAttribute('type'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectType'));
+        $this->assertSame('', $rows[0]->getAttribute('subjectId'));
+        $this->assertSame('', $rows[0]->getAttribute('status'));
         $this->assertStringNotContainsString('<!DOCTYPE html>', $rows[0]->getAttribute('body'));
     }
 
@@ -1337,5 +1328,30 @@ final class NotificationsTest extends TestCase
         $this->assertCount(1, $rows);
         $this->assertSame(NOTIFICATION_TYPE_WEBHOOK, $rows[0]->getAttribute('channel'));
         $this->assertFalse($rows[0]->getAttribute('read'));
+    }
+
+    public function testSnoozeHoldsBackPushesUntilItEnds(): void
+    {
+        $now = new \DateTimeImmutable('2026-11-15T12:00:00Z');
+        $later = '2026-11-15T13:00:00.000Z';
+        $earlier = '2026-11-15T11:00:00.000Z';
+
+        // An organization's snooze, or one for every organization, holds back pushes until it ends.
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['*' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => $earlier, '*' => $later]], 'org', $now));
+        $this->assertTrue(Notifications::isSnoozed(['snoozes' => ['org' => '2026-11-15T18:30:00+05:30']], 'org', $now));
+
+        // Another organization's snooze, an ended one, and no snooze let them through.
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['other' => $later]], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['org' => $earlier]], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => ['org' => '2026-11-15T12:00:00Z']], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed([], 'org', $now));
+        $this->assertFalse(Notifications::isSnoozed(['snoozes' => [$later]], '', $now));
+
+        // Prefs are user-written: anything that is not a date and time reads as no snooze.
+        foreach ([null, true, 42, $later, ['org' => 42], ['org' => 'soon'], ['org' => '+1 day'], ['org' => 'tomorrow'], ['org' => '2026-11-15T11:00:00Z +10 years'], ['org' => '2026-11-15T13:00:00'], ['org' => [$later]]] as $snoozes) {
+            $this->assertFalse(Notifications::isSnoozed(['snoozes' => $snoozes], 'org', $now), \json_encode($snoozes));
+        }
     }
 }

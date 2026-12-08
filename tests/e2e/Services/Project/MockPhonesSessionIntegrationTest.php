@@ -55,12 +55,12 @@ final class MockPhonesSessionIntegrationTest extends Scope
         $this->assertSame($otpB, $mockB['body']['otp']);
 
         // Step 2 (Phone A): sign-in flow that also creates the user (userId = unique()).
+        $userIdA = Id::unique();
         $tokenA = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', $clientHeaders, [
-            'userId' => Id::unique(),
+            'userId' => $userIdA,
             'phone' => $phoneA,
         ]);
         $this->assertSame(201, $tokenA['headers']['status-code']);
-        $userIdA = $tokenA['body']['userId'];
         $this->assertNotEmpty($userIdA);
 
         // Arbitrary wrong OTP must be rejected.
@@ -109,7 +109,8 @@ final class MockPhonesSessionIntegrationTest extends Scope
             'phone' => $phoneB,
         ]);
         $this->assertSame(201, $tokenB['headers']['status-code']);
-        $this->assertSame($userIdB, $tokenB['body']['userId']);
+        // An existing account's token carries the token's ID, never the account's
+        $this->assertSame($tokenB['body']['$id'], $tokenB['body']['userId']);
 
         // Arbitrary wrong OTP must be rejected.
         $wrongB = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $clientHeaders, [
@@ -186,13 +187,13 @@ final class MockPhonesSessionIntegrationTest extends Scope
         /**
          * Test for SUCCESS
          */
+        $userId = Id::unique();
         $token = $this->client->call(Client::METHOD_POST, '/account/tokens/phone', $sessionsHeaders, [
-            'userId' => Id::unique(),
+            'userId' => $userId,
             'phone' => $phone,
         ]);
         $this->assertSame(201, $token['headers']['status-code']);
         $this->assertSame('', $token['body']['secret']);
-        $userId = $token['body']['userId'];
 
         // The phone owner still signs in with the code delivered to the phone.
         $session = $this->client->call(Client::METHOD_PUT, '/account/sessions/phone', $clientHeaders, [

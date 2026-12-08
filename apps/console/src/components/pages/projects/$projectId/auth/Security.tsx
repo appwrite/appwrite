@@ -52,7 +52,7 @@ import {
 import { useT } from '@/lib/i18n/translate'
 import { DocsRouteLink } from '@/components/pages/docs/DocsRouteLink'
 
-const SESSION_LENGTH_UNITS: TimeUnit[] = [
+export const SESSION_LENGTH_UNITS: TimeUnit[] = [
   'weeks',
   'days',
   'hours',
@@ -1407,6 +1407,7 @@ export function MockPhoneNumbersCard({
       <UpgradeCurtain
         isLocked={!supportsMockNumbers}
         orgId={orgId}
+        analytics="mock-numbers-upgrade"
         message={t(
           'Mock phone numbers are available on Appwrite Cloud Pro and higher plans.', // pragma: allowlist secret
         )}

@@ -15,6 +15,7 @@ import { ProductToneBackdrop } from '@/components/pages/products/_components/Pro
 import { useRevealOnScroll } from '@/components/pages/products/_components/useRevealOnScroll'
 import { Button } from '@/components/ui/button'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
+import { isAlternativeReleased } from '@/lib/alternatives/availability'
 import { getAlternativeContent } from '@/lib/alternatives/content'
 import {
   ALTERNATIVE_IDS,
@@ -182,7 +183,7 @@ export function ComparisonEyebrow({
       )}
     >
       {children}
-      <span className="text-[var(--brand-cta)]">_</span>
+      <span aria-hidden="true" className="heading-cursor" />
     </p>
   )
 }
@@ -209,12 +210,14 @@ export function ComparisonHeading({
       {eyebrow ? <ComparisonEyebrow className="mb-4">{t(eyebrow)}</ComparisonEyebrow> : null}
       <h2
         className={cn(
-          'font-aeonik-pro text-balance font-normal leading-[1.02] tracking-tight text-foreground',
+          'font-aeonik-pro text-balance font-normal tracking-tight text-foreground',
           size === 'lg' ? 'text-[28px] sm:text-[36px] lg:text-[44px]' : 'text-[24px] sm:text-[28px] lg:text-[32px]',
+          // After the sizes: tailwind-merge drops a line height that comes before a font size.
+          'leading-[1.02]',
         )}
       >
         {t(title)}
-        <span className="text-[var(--brand-cta)]">_</span>
+        <span aria-hidden="true" className="heading-cursor" />
       </h2>
       {description ? (
         <p
@@ -230,7 +233,7 @@ export function ComparisonHeading({
   )
 }
 
-/** Hero title with the brand underscore. Pass `accent` to tint the trailing words. */
+/** Hero title with the brand underscore. `accent` is the trailing phrase, set in the same ink. */
 export function ComparisonHeroTitle({
   title,
   accent,
@@ -252,17 +255,12 @@ export function ComparisonHeroTitle({
       {accent ? (
         <>
           {' '}
-          <span className="text-gradient-brand">
-            {t(accent)}
-            <span className="text-[var(--brand-cta)]">_</span>
-          </span>
+          {t(accent)}
         </>
       ) : (
-        <>
-          {'\u00A0'}
-          <span className="text-[var(--brand-cta)]">_</span>
-        </>
+        '\u00A0'
       )}
+      <span aria-hidden="true" className="heading-cursor" />
     </h1>
   )
 }
@@ -519,7 +517,7 @@ export function ComparisonTableSection({
             size="md"
           />
           <p className="mt-6 text-[12px] leading-5 text-muted-foreground">
-            {t(`Checked against public pricing and documentation in ${ALTERNATIVES_VERIFIED_ON}.`)}
+            {t(`Checked against public pricing and documentation in ${meta.verifiedOn ?? ALTERNATIVES_VERIFIED_ON}.`)}
           </p>
         </div>
         <div className="-mx-4 min-w-0 overflow-x-auto px-4 sm:mx-0 sm:overflow-visible sm:px-0">
@@ -631,11 +629,14 @@ export function ComparisonFaq({ id }: { id: AlternativeId }) {
 export function OtherComparisons({ current }: { current: AlternativeId }) {
   const t = useT()
   const { features } = useConsoleProfile()
-  // Analytics comparisons are reachable directly but stay unlisted until the flag is on.
+  // Product-specific comparisons are reachable directly but stay unlisted
+  // until that product's flag is on.
   const others = ALTERNATIVE_IDS.filter(
     (id) =>
       id !== current &&
-      (features.analytics || ALTERNATIVE_REGISTRY[id].focusProduct !== 'analytics'),
+      (features.analytics || ALTERNATIVE_REGISTRY[id].focusProduct !== 'analytics') &&
+      (features.videos || ALTERNATIVE_REGISTRY[id].focusProduct !== 'videos') &&
+      isAlternativeReleased(id, features),
   )
   return (
     <ComparisonSection bordered={false}>
@@ -718,7 +719,7 @@ export function ComparisonCta({
           </div>
           <h2 className="mx-auto mt-6 max-w-2xl text-balance font-aeonik-pro text-[28px] font-normal leading-[1.08] tracking-tight text-foreground sm:mt-7 sm:text-[36px] sm:leading-none lg:text-[44px]">
             {t(title)}
-            <span className="text-[var(--brand-cta)]">_</span>
+            <span aria-hidden="true" className="heading-cursor" />
           </h2>
           <p className="mx-auto mt-4 max-w-xl text-[15px] leading-7 text-muted-foreground">{t(description)}</p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2">

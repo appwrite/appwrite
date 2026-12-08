@@ -24,10 +24,7 @@ import {
   OVERVIEW_CHART_HEIGHT,
   overviewChartPanelErrorClass,
 } from '../../overview/chart-panel'
-import {
-  USAGE_CHART_MARGIN,
-  USAGE_CHART_RESPONSIVE_CONTAINER_PROPS,
-} from '@/lib/usage/chart-layout'
+import { USAGE_CHART_RESPONSIVE_CONTAINER_PROPS } from '@/lib/usage/chart-layout'
 import {
   UsageChartXAxis,
   UsageChartYAxis,
@@ -51,6 +48,13 @@ import { CHART_ANIMATION_DISABLED } from '@/lib/usage/chart-animation'
 import { UsageMetricCardFooter, UsageMetricCardShell } from './UsageMetricCard'
 import { UsageChartBrushReferenceArea } from './UsageChartBrushReferenceArea'
 import { UsageChartRefreshingOverlay } from './UsageChartRefreshingOverlay'
+import {
+  UsageChartThresholdHandle,
+  UsageChartThresholdLine,
+  useUsageChartThreshold,
+  type MonitorResource,
+} from './UsageChartThreshold'
+import type { AlertMetric } from '@/lib/appwrite/monitors'
 
 const usageMetricHeaderClass =
   'mt-2 min-h-[52px] flex flex-wrap items-baseline gap-x-2 gap-y-1'
@@ -100,6 +104,8 @@ type UsageTimeSeriesChartCardProps = {
   chartGradientId: string
   total: number
   changePercent: number
+  /** What `changePercent` compares against. */
+  changeComparison?: string
   chartPoints: { date: string; day: Date; total: number }[]
   isLoading: boolean
   isRefreshing?: boolean
@@ -123,6 +129,15 @@ type UsageTimeSeriesChartCardProps = {
   onDateRangeChange?: (dateRange: DateRange | undefined) => void
   /** Shown when the chart has no points for the selected range (not loading/error). */
   emptyMessage?: string
+  /**
+   * Monitor metric this chart plots; draws a threshold that opens Create
+   * monitor where the page allows it.
+   */
+  monitorMetric?: AlertMetric
+  /** What that monitor watches; the whole project when not given. */
+  monitorResource?: MonitorResource
+  /** Control shown at the right of the header, such as a metric switch. */
+  headerAction?: ReactNode
 }
 
 export function UsageTimeSeriesChartCard({
@@ -132,6 +147,7 @@ export function UsageTimeSeriesChartCard({
   chartGradientId,
   total,
   changePercent,
+  changeComparison = 'vs previous period',
   chartPoints,
   isLoading,
   isRefreshing = false,
@@ -151,6 +167,9 @@ export function UsageTimeSeriesChartCard({
   chartInterval: chartIntervalProp,
   onDateRangeChange: onDateRangeChangeProp,
   emptyMessage = 'No data for this date range',
+  monitorMetric,
+  monitorResource,
+  headerAction,
 }: UsageTimeSeriesChartCardProps) {
   const t = useT()
   const usageFilters = useOptionalUsageFilters()
@@ -211,10 +230,17 @@ export function UsageTimeSeriesChartCard({
       : changePercent < 0
         ? `${changePercent}%`
         : '0%'
+  const threshold = useUsageChartThreshold({
+    metric: monitorMetric,
+    resource: monitorResource,
+    points: chartData,
+    chartInterval,
+  })
   const chartAxisMax = useMemo(() => getChartSeriesMax(chartData), [chartData])
+  const axisMax = threshold.axisMax ?? chartAxisMax
   const yAxisTickFormatter = useMemo(
-    () => createUsageChartAxisTickFormatter(axisFormat, chartAxisMax),
-    [axisFormat, chartAxisMax],
+    () => createUsageChartAxisTickFormatter(axisFormat, axisMax),
+    [axisFormat, axisMax],
   )
 
   const chartContent = (
@@ -255,14 +281,14 @@ export function UsageTimeSeriesChartCard({
                         changePercent === 0 && 'text-muted-foreground',
                       )}
                     >
-                      {changeLabel} {t('vs previous period')}
+                      {changeLabel} {t(changeComparison)}
                     </span>
                   ) : (
                     <span
                       className="invisible text-[12px] font-medium tabular-nums"
                       aria-hidden
                     >
-                      0% {t('vs previous period')}
+                      0% {t(changeComparison)}
                     </span>
                   )}
                 </>
@@ -270,6 +296,7 @@ export function UsageTimeSeriesChartCard({
             )}
           </div>
         </div>
+        {headerAction}
       </div>
 
       <div className="flex flex-1 flex-col p-4">
@@ -323,7 +350,7 @@ export function UsageTimeSeriesChartCard({
                 <ResponsiveContainer {...USAGE_CHART_RESPONSIVE_CONTAINER_PROPS}>
                   <AreaChart
                     data={chartData}
-                    margin={USAGE_CHART_MARGIN}
+                    margin={threshold.margin}
                     {...chartProps}
                   >
                     <defs>
@@ -348,7 +375,7 @@ export function UsageTimeSeriesChartCard({
                     </defs>
                     <CartesianGrid
                       strokeDasharray="3 3"
-                      stroke="hsl(var(--border))"
+                      stroke="var(--border)"
                       vertical={false}
                     />
                     <UsageChartXAxis
@@ -356,7 +383,10 @@ export function UsageTimeSeriesChartCard({
                       dateRange={dateRange}
                       chartInterval={chartInterval}
                     />
-                    <UsageChartYAxis tickFormatter={yAxisTickFormatter} />
+                    <UsageChartYAxis
+                      tickFormatter={yAxisTickFormatter}
+                      {...threshold.yAxis}
+                    />
                     <Tooltip
                       isAnimationActive={false}
                       cursor={!isSelecting}
@@ -396,9 +426,13 @@ export function UsageTimeSeriesChartCard({
                       left={brushLeft}
                       right={brushRight}
                     />
+                    {threshold.enabled ? (
+                      <UsageChartThresholdLine threshold={threshold} />
+                    ) : null}
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
+              <UsageChartThresholdHandle threshold={threshold} />
             </UsageChartRefreshingOverlay>
           </UsageChartArea>
         )}

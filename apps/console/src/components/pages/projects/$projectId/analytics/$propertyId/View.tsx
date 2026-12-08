@@ -26,8 +26,10 @@ import {
   useAnalyticsEvents,
   useAnalyticsProperty,
   useAnalyticsLinkedSite,
+  useAnalyticsReleases,
   useAnalyticsStats,
   getLast24HoursAnalyticsRange,
+  ANALYTICS_APP_VERSION_PROP,
   useOrganizationScopes,
   useRefreshAnalyticsProperty,
   useProject,
@@ -42,7 +44,10 @@ import {
 } from '@/lib/usage/usage-date-range-presets'
 import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useAnalyticsChartPrefs } from '@/hooks/use-analytics-chart-prefs'
-import { canWriteRules } from '@/lib/console-access-checks'
+import {
+  canCreateAnalyticsProperty,
+  canWriteRules,
+} from '@/lib/console-access-checks'
 import { isCloudProfile } from '@/lib/console-profiles'
 import { AnalyticsOverview } from '../_components/AnalyticsOverview'
 import {
@@ -51,6 +56,8 @@ import {
   usePropertyTabs,
 } from '../_components/PropertyHeader'
 import { ExportMenu } from '../_components/ExportMenu'
+import { InstallsPanel } from '../_components/InstallsPanel'
+import { PushPanel } from '../_components/PushPanel'
 import type { AnalyticsChartMetric } from '../_components/AnalyticsOverview'
 import {
   BotsPanel,
@@ -65,6 +72,8 @@ import {
   useShowUsersPanel,
 } from '../_components/DimensionPanels'
 import { EventsPanel } from '../_components/EventsPanel'
+import { ReleasesPanel } from '../_components/ReleasesPanel'
+import { VersionFilter } from '../_components/VersionFilter'
 import { TrafficSplit } from '../_components/TrafficSplit'
 import { CompareControl, compareModeLabel } from '../_components/CompareControl'
 import {
@@ -75,6 +84,7 @@ import {
 import {
   analyticsFilterColumns,
   analyticsFiltersFromMap,
+  analyticsPropFilterAttribute,
   equalFilterEntry,
   trafficKindFilterEntry,
   trafficKindOfFilterKey,
@@ -120,9 +130,22 @@ type DimensionPanel =
   | 'users'
   | 'eventProps'
   | 'models'
+  | 'installs'
+  | 'push'
+  | 'releases'
+
+const HUMANS_ONLY = trafficKindFilterEntry('human')
+const MOBILE_DEFAULT_FILTER_QUERY = mapToQueryParam(
+  new Map([[HUMANS_ONLY.key, HUMANS_ONLY.query]]),
+)
+const NO_FILTERS_QUERY = encodeURIComponent('[]')
+const VERSION_ATTRIBUTE = analyticsPropFilterAttribute(
+  ANALYTICS_APP_VERSION_PROP,
+)
 
 // Overview, custom events, users and event properties apply to every type. Mobile
-// apps have no referrers or crawlers; agents only send their own events.
+// apps have no referrers or crawlers, but do have test devices; agents only
+// send their own events.
 const PANELS_BY_TYPE: Record<
   AnalyticsPropertyType,
   ReadonlySet<DimensionPanel>
@@ -138,6 +161,10 @@ const PANELS_BY_TYPE: Record<
     'eventProps',
   ]),
   [AnalyticsPropertyType.Mobile]: new Set([
+    'installs',
+    'split',
+    'push',
+    'releases',
     'pages',
     'locations',
     'technology',
@@ -179,24 +206,41 @@ export function View({
   )
   const [filtersOpen, setFiltersOpen] = useState(false)
 
+  const { property: propertyFromHook, isLoading: propertyLoading } =
+    useAnalyticsProperty(projectId, propertyId)
+  const property = propertyFromHook ?? initialData?.property
+  const resolvedType = propertyType(property)
+  const isMobile = resolvedType === AnalyticsPropertyType.Mobile
+
   // ── Filters ──
   // Same model as Usage: a FilterMap encoded in the URL. Clicking a row in
   // any card adds an `equal` filter; the popover edits the rest.
+  // Play tests every app upload on cloud devices, so apps open on humans only;
+  // an explicit empty list in the URL is the user turning that off.
+  const effectiveFilterQuery =
+    filterQuery ?? (isMobile ? MOBILE_DEFAULT_FILTER_QUERY : undefined)
   const filterMap = useMemo(
-    () => sanitizeAnalyticsFilterMap(queryParamToMap(filterQuery)),
-    [filterQuery],
+    () => sanitizeAnalyticsFilterMap(queryParamToMap(effectiveFilterQuery)),
+    [effectiveFilterQuery],
   )
   const filters = useMemo(() => analyticsFiltersFromMap(filterMap), [filterMap])
-  const filterColumns = useMemo(() => analyticsFilterColumns(filters), [filters])
+  const filterColumns = useMemo(
+    () => analyticsFilterColumns(filters),
+    [filters],
+  )
 
   const commitFilterMap = useCallback(
     (next: FilterMap) => {
       const sanitized = sanitizeAnalyticsFilterMap(next)
       onFilterQueryChange?.(
-        sanitized.size > 0 ? mapToQueryParam(sanitized) : undefined,
+        sanitized.size > 0
+          ? mapToQueryParam(sanitized)
+          : isMobile
+            ? NO_FILTERS_QUERY
+            : undefined,
       )
     },
-    [onFilterQueryChange],
+    [onFilterQueryChange, isMobile],
   )
 
   const filtersContext = useMemo((): AnalyticsFiltersContextValue => {
@@ -268,11 +312,11 @@ export function View({
         next.delete(key)
         commitFilterMap(next)
       },
-      onClearAllFilters: () => onFilterQueryChange?.(undefined),
+      onClearAllFilters: () => commitFilterMap(new Map()),
       onApplySavedFilterQuery: (queryParam) =>
         commitFilterMap(queryParamToMap(queryParam)),
     }
-  }, [filterMap, filters, commitFilterMap, onFilterQueryChange])
+  }, [filterMap, filters, commitFilterMap])
   const [activeSeries, setActiveSeries] =
     useState<AnalyticsChartMetric>('visitors')
 
@@ -286,9 +330,6 @@ export function View({
   //
   // "All time" starts on the day the property was created. The loader resolves
   // a saved "All time" with the same date, so first-paint query keys match.
-  const { property: propertyFromHook, isLoading: propertyLoading } =
-    useAnalyticsProperty(projectId, propertyId)
-  const property = propertyFromHook ?? initialData?.property
   const propertyCreatedAt = property?.$createdAt
   const presetContext = useMemo(
     () => ({
@@ -341,12 +382,62 @@ export function View({
     { projectId, propertyId, range },
     filters,
   )
-  const resolvedType = propertyType(property)
   const panels = PANELS_BY_TYPE[resolvedType]
   const modelTabs = useModelTabs(
     { projectId, propertyId, range },
     filters,
     panels.has('models'),
+  )
+
+  // ── Releases (mobile) ──
+  // Without the version filter itself, or picking a version would hide the rest.
+  const releaseFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute !== VERSION_ATTRIBUTE),
+    [filters],
+  )
+  const filteredVersion =
+    [...filterMap.keys()]
+      .filter((key) => key.c === VERSION_ATTRIBUTE && key.o === 'equal')
+      .map((key) => String(key.v))[0] ?? null
+  const { releases, isLoading: releasesLoading } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    range,
+    releaseFilters,
+    panels.has('releases'),
+  )
+  // Read back to the property's creation, so a version shipped before the
+  // range keeps its first-seen date and its place in the release order. Only the
+  // humans filter (which drops test devices) applies: a country or screen filter
+  // would otherwise reorder releases and move their markers.
+  const historyFilters = useMemo(
+    () => filters.filter((filter) => filter.attribute === 'trafficType'),
+    [filters],
+  )
+  const historyRange = useMemo(
+    () => ({
+      startAt:
+        propertyCreatedAt &&
+        new Date(propertyCreatedAt).getTime() <
+          new Date(range.startAt).getTime()
+          ? new Date(propertyCreatedAt).toISOString()
+          : range.startAt,
+      endAt: range.endAt,
+    }),
+    [propertyCreatedAt, range],
+  )
+  const { releases: releaseHistory } = useAnalyticsReleases(
+    projectId,
+    propertyId,
+    historyRange,
+    historyFilters,
+    panels.has('releases'),
+  )
+  const { stats: releaseStats } = useAnalyticsStats(
+    projectId,
+    panels.has('releases') ? propertyId : null,
+    range,
+    releaseFilters,
   )
 
   // Hourly buckets are capped at 31 days and daily buckets need more than a
@@ -495,9 +586,31 @@ export function View({
     return []
   }, [eventsFromHook, isDefaultRange, initialData])
 
+  // Custom events close the page on web and mobile alike: a new site or app
+  // has none yet, and the empty state carries the how-to CTA, while the
+  // automatic cards above have data from the first visit or install.
+  const eventsPanel = (
+    <div className="lg:col-span-2">
+      <EventsPanel
+        projectId={projectId}
+        propertyId={propertyId}
+        range={range}
+        events={events}
+        isLoading={eventsLoading}
+        property={property}
+        onOpenSetup={() => setInstallOpen(true)}
+      />
+    </div>
+  )
+
   const breakdownCount = [...panels].filter(
     (panel) =>
-      panel !== 'users' && panel !== 'eventProps' && panel !== 'models',
+      panel !== 'users' &&
+      panel !== 'eventProps' &&
+      panel !== 'models' &&
+      panel !== 'installs' &&
+      panel !== 'push' &&
+      panel !== 'releases',
   ).length
 
   if (!property && !propertyLoading) {
@@ -562,6 +675,11 @@ export function View({
                 onApplyQuery={filtersContext.onApplySavedFilterQuery}
                 teamId={project?.teamId}
               />
+            }
+            rightContent={
+              panels.has('releases') ? (
+                <VersionFilter releases={releaseHistory} />
+              ) : undefined
             }
             beforeRefreshButtons={
               <>
@@ -658,6 +776,8 @@ export function View({
               onRefresh={handleRefresh}
               showUsers={showUsersPanel}
               type={resolvedType}
+              canAnnotate={canCreateAnalyticsProperty(access, features)}
+              releases={panels.has('releases') ? releaseHistory : undefined}
             />
 
             <div className="mx-auto w-full max-w-7xl space-y-4 px-4 py-6 sm:px-6">
@@ -665,6 +785,38 @@ export function View({
                 of its visible tab, and every card has a fixed body height
                 so switching tabs never shifts the grid. */}
               <div className="grid gap-4 lg:grid-cols-2">
+                {/* App lifecycle and push engagement, side by side: two
+                  different stories from the mobile SDK's automatic events. */}
+                {panels.has('installs') ? (
+                  <InstallsPanel
+                    projectId={projectId}
+                    propertyId={propertyId}
+                    range={range}
+                    interval={resolvedInterval}
+                    comparisonRange={comparisonRange ?? null}
+                    onOpenSetup={() => setInstallOpen(true)}
+                  />
+                ) : null}
+                {panels.has('push') ? (
+                  <PushPanel
+                    projectId={projectId}
+                    propertyId={propertyId}
+                    range={range}
+                    interval={resolvedInterval}
+                    comparisonRange={comparisonRange ?? null}
+                  />
+                ) : null}
+                {panels.has('releases') ? (
+                  <div className="lg:col-span-2">
+                    <ReleasesPanel
+                      releases={releases}
+                      history={releaseHistory}
+                      activeUsers={releaseStats?.visitors}
+                      isLoading={releasesLoading}
+                      filteredVersion={filteredVersion}
+                    />
+                  </div>
+                ) : null}
                 {/* Channels, referrers and UTM campaigns in one card. */}
                 {panels.has('sources') ? (
                   <TrafficSourcesPanel
@@ -696,6 +848,7 @@ export function View({
                     projectId={projectId}
                     propertyId={propertyId}
                     range={range}
+                    type={resolvedType}
                   />
                 ) : null}
                 {panels.has('technology') ? (
@@ -753,20 +906,7 @@ export function View({
                     />
                   </div>
                 ) : null}
-                {/* Custom events close the page at full width: it's the card
-                  most specific to the product, and its empty state carries
-                  the how-to CTA. */}
-                <div className="lg:col-span-2">
-                  <EventsPanel
-                    projectId={projectId}
-                    propertyId={propertyId}
-                    range={range}
-                    events={events}
-                    isLoading={eventsLoading}
-                    property={property}
-                    onOpenSetup={() => setInstallOpen(true)}
-                  />
-                </div>
+                {eventsPanel}
               </div>
             </div>
           </div>
