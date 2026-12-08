@@ -1058,6 +1058,7 @@ services:
       - _APP_DISTRIBUTION_JOBS_SECRET
       - _APP_DISTRIBUTION_SIGNING_JOBS_HOST
       - _APP_DISTRIBUTION_SIGNING_JOBS_SECRET
+      - _APP_DISTRIBUTION_IMAGE_ANDROID
   appwrite-worker-databases:
     profiles:
       - separate
