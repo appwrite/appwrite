@@ -7,11 +7,13 @@ namespace Tests\E2E\Services\Functions;
 use Appwrite\Deployment\Deployments;
 use Appwrite\Event\Event;
 use Appwrite\Extend\Exception;
+use Appwrite\Locking\Locks;
 use Appwrite\Platform\Modules\Compute\Specification;
 use Appwrite\Tests\Async\Exceptions\Critical;
 use Appwrite\Tests\Retry;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use Swoole\Coroutine;
 use Tests\E2E\Client;
 use Tests\E2E\Scopes\ProjectCustom;
 use Tests\E2E\Scopes\Scope;
@@ -22,6 +24,7 @@ use Utopia\Database\Document;
 use Utopia\Database\Id;
 use Utopia\Database\Query;
 use Utopia\Database\Role;
+use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Datetime as DatetimeValidator;
 
 final class FunctionsCustomServerTest extends Scope
@@ -1464,6 +1467,54 @@ final class FunctionsCustomServerTest extends Scope
                 'x-appwrite-key' => $this->getNewKey(['users.read']),
             ], ['type' => 'source']);
             $this->assertSame(401, $unscoped['headers']['status-code']);
+        } finally {
+            $this->cleanupFunction($functionId);
+        }
+    }
+
+    /**
+     * Build callbacks that wait longer than the jobs worker's lock timeout are put
+     * back on the queue, so the build still finishes once the lock is free.
+     */
+    public function testCreateDeploymentUnderLockContention(): void
+    {
+        $functionId = $this->setupFunction([
+            'functionId' => Id::unique(),
+            'name' => 'Lock contention',
+            'runtime' => 'node-22',
+            'entrypoint' => 'index.js',
+        ]);
+
+        try {
+            $deployment = $this->createDeployment($functionId, [
+                'code' => $this->packageFunction('basic'),
+                'activate' => true,
+            ]);
+            $this->assertSame(202, $deployment['headers']['status-code']);
+            $deploymentId = $deployment['body']['$id'];
+
+            // Hold the deployment's lock for longer than the worker waits for it,
+            // while the build runs and sends its callbacks.
+            \Swoole\Coroutine\run(function () use ($deploymentId): void {
+                global $register;
+                $authorization = new Authorization();
+                $factory = $register->get('databaseFactory')($register->get('pools'), $register->get('cache'), $authorization);
+                $project = $authorization->skip(fn () => $factory->platform()->getDocument('projects', $this->getProject()['$id']));
+
+                $locks = Locks::using($register->get('pools'));
+                $locks(Deployments::lock($project->getSequence(), $deploymentId), 60, function (): void {
+                    Coroutine::sleep(30);
+                }, 5.0);
+            });
+
+            /**
+             * Test for SUCCESS
+             */
+            $this->assertEventually(function () use ($functionId, $deploymentId) {
+                $deployment = $this->getDeployment($functionId, $deploymentId);
+                $this->assertSame('ready', $deployment['body']['status'], $deployment['body']['buildLogs'] ?? '');
+                $this->assertNotEmpty($deployment['body']['buildLogs']);
+            }, 100000, 500);
         } finally {
             $this->cleanupFunction($functionId);
         }

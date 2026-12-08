@@ -92,6 +92,9 @@ pub struct Databases {
     platform_hooks: Vec<Hook>,
     /// The edition's hooks on every project database ([`Databases::with_project_hooks`]).
     project_hooks: Vec<Hook>,
+    /// The platform database's cache writer timeout, where the edition sets one
+    /// ([`Databases::with_platform_cache_writer_timeout`]).
+    platform_cache_writer_timeout: Option<i64>,
 }
 
 impl Databases {
@@ -121,6 +124,7 @@ impl Databases {
             engines: HashMap::new(),
             platform_hooks: Vec::new(),
             project_hooks: Vec::new(),
+            platform_cache_writer_timeout: None,
         }
     }
 
@@ -148,6 +152,15 @@ impl Databases {
     /// adds to `dbForPlatform` (Cloud's cross-region cache purge, for one).
     pub fn with_platform_hooks(mut self, hooks: Vec<Hook>) -> Self {
         self.platform_hooks = hooks;
+        self
+    }
+
+    /// Databases whose every platform database treats a cache writer that has not finished
+    /// after `seconds` as abandoned (`setCacheWriterTimeout()` in an edition's
+    /// `Factory::platform()`). Without it the platform database keeps the library's default,
+    /// [`utopia_database::cache::Scope::WRITER_TIMEOUT`], as CE's PHP does.
+    pub fn with_platform_cache_writer_timeout(mut self, seconds: Option<i64>) -> Self {
+        self.platform_cache_writer_timeout = seconds;
         self
     }
 
@@ -256,6 +269,9 @@ impl Databases {
     pub fn platform(&self, authorization: Arc<Authorization>) -> Result<Database> {
         let database = self.database("console", authorization, Project::CONSOLE, None)?;
         database.set_namespace(&self.platform_namespace);
+        if let Some(seconds) = self.platform_cache_writer_timeout {
+            database.set_cache_writer_timeout(seconds);
+        }
         let database = self.hooks(database)?;
         for hook in &self.platform_hooks {
             database.add_hook(hook.clone())?;
@@ -599,6 +615,35 @@ mod tests {
                 .unwrap();
 
             assert_eq!(*purges.0.lock().unwrap(), ["projects/p1", "keys/k1", "teams/t1"]);
+        });
+    }
+
+    /// An edition's platform cache writer timeout is the platform database's alone: project
+    /// databases, and the platform database of an edition that sets none, keep the default.
+    #[test]
+    fn the_editions_cache_writer_timeout_is_the_platform_databases_alone() {
+        filters::tests::serial(async {
+            let mut project = Project::empty();
+            project.id = "p1".to_owned();
+            project.sequence = "7".to_owned();
+            project.database = "database_db_main".to_owned();
+
+            let ce = databases().await;
+            assert_eq!(
+                ce.platform(Databases::unchecked()).unwrap().cache_writer_timeout(),
+                utopia_database::cache::Scope::WRITER_TIMEOUT
+            );
+
+            let databases = databases().await.with_platform_cache_writer_timeout(Some(60));
+            assert_eq!(databases.platform(Databases::unchecked()).unwrap().cache_writer_timeout(), 60);
+            assert_eq!(
+                databases.project(&Project::empty(), Databases::unchecked()).unwrap().cache_writer_timeout(),
+                60
+            );
+            assert_eq!(
+                databases.project(&project, Databases::unchecked()).unwrap().cache_writer_timeout(),
+                utopia_database::cache::Scope::WRITER_TIMEOUT
+            );
         });
     }
 

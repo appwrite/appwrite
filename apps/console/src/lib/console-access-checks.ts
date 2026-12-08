@@ -234,6 +234,14 @@ export function canManageDistributionSubmissions(
   return whenOrgRoles(access, features, access.canWriteDistributionSubmissions)
 }
 
+/** Create and delete sandboxes, and run commands, files and terminals in them (`sandboxes.write`). */
+export function canWriteSandboxes(
+  access: ConsoleAccess,
+  features: AccessCheckFeatures,
+): boolean {
+  return whenOrgRoles(access, features, access.canWriteSandboxes)
+}
+
 export function canShowVideoSettings(
   access: ConsoleAccess,
   features: AccessCheckFeatures,
@@ -404,6 +412,8 @@ export function canSeeProjectNavItem(
       return access.canSeeReviews
     case 'distribution':
       return access.canSeeDistribution
+    case 'sandboxes':
+      return access.canSeeSandboxes
     case 'usage':
     case 'monitors':
     case 'playground':

@@ -580,6 +580,12 @@ class Client implements Adapter, ResponseStreamingClientInterface
             $headers[] = 'Host: ' . $this->host($request);
         }
 
+        // cURL sends Expect: 100-continue for bodies over 1 MiB and then waits up to a second
+        // for a 100 response that many servers never send. An empty value drops the header.
+        if (!$request->hasHeader('Expect')) {
+            $headers[] = 'Expect:';
+        }
+
         return $headers;
     }
 
