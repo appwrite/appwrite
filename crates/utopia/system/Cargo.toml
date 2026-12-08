@@ -17,7 +17,7 @@ async = ["dep:utopia-async"]
 
 [dependencies]
 indexmap.workspace = true
-php-std.workspace = true
+php-std = { workspace = true, features = ["filter"] }
 rustix.workspace = true
 thiserror.workspace = true
 utopia-async = { workspace = true, optional = true }

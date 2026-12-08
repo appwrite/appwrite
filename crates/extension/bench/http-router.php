@@ -12,10 +12,9 @@ use Utopia\Http\Router;
 // A run meant for the extension that gets the PHP class would time PHP against PHP.
 $internal = (new ReflectionClass(Router::class))->isInternal();
 $libraries = array_filter(array_map(trim(...), explode(',', (string) ini_get('utopia.libraries'))), fn (string $name): bool => $name !== '');
-$switched = array_map(trim(...), explode(',', (string) getenv('_APP_EXTENSION_LIBRARIES')));
-$requested = $libraries === [] ? in_array('http-router', $switched, true) : in_array('http-router', $libraries, true);
+$requested = $libraries === [] || in_array('http-router', $libraries, true);
 if ($internal !== $requested) {
-    fwrite(STDERR, 'http-router is ' . ($requested ? '' : 'not ') . 'switched on, but the other implementation loaded' . PHP_EOL);
+    fwrite(STDERR, 'utopia.libraries ' . ($requested ? 'is unset or names' : 'does not name') . ' http-router, but the other implementation loaded' . PHP_EOL);
     exit(1);
 }
 

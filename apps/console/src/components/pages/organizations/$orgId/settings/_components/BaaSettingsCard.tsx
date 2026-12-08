@@ -34,6 +34,7 @@ import { useConsoleProfile } from '@/hooks/use-console-profile'
 import { useT } from '@/lib/i18n/translate'
 import { EnableBaaDialog } from './EnableBaaDialog'
 import { DisableBaaDialog } from './DisableBaaDialog'
+import { analyticsAttrs } from '@/lib/analytics-actions'
 
 type BaaSettingsCardProps = {
   organizationId: string
@@ -267,6 +268,7 @@ export function BaaSettingsCard({ organizationId }: BaaSettingsCardProps) {
           size="sm"
           className="h-9 text-[13px]"
           onClick={() => navigateToUpgradeWizard(navigate, organizationId)}
+          {...analyticsAttrs('baa-upgrade')}
         >
           {t('Upgrade plan')}
         </Button>
