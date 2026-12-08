@@ -143,8 +143,9 @@ class Create extends Action
                 }
 
                 // The clash is on the defaulted twoWayKey (this collection's ID), not on the key the caller sent.
+                // One-way relationships reserve it too, so name the relationship, not a reverse attribute.
                 $parentType = $this->isCollectionsAPI() ? 'collection' : 'table';
-                throw new Exception($this->getDuplicateException(), "The related $parentType already has a relationship with the two-way key '$twoWayKey', which twoWayKey defaults to when not provided. Pass a unique twoWayKey and try again.");
+                throw new Exception($this->getDuplicateException(), "Another relationship to the same related $parentType already uses the two-way key '$twoWayKey', which twoWayKey defaults to when not provided. Pass a unique twoWayKey and try again.");
             }
 
             if (
