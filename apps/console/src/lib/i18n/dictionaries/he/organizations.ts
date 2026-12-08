@@ -53,6 +53,15 @@ export const heOrganizationsDictionary: Record<string, string> = {
     'פעולות ברמת החשבון, אימות CLI, סשנים. פרטי גישה אישיים לכל משתמש.',
   Abandoned: 'ננטש',
   'Action required': 'נדרשת פעולה',
+  'About processing payments': 'מידע על תשלומים בעיבוד',
+  Cancelled: 'בוטל',
+  Disputed: 'במחלוקת',
+  Due: 'לתשלום',
+  Overdue: 'באיחור',
+  Paid: 'שולם',
+  Refunded: 'הוחזר',
+  'Your bank is still processing this payment. It usually completes within a day. If it fails, you can retry it here.':
+    'הבנק שלכם עדיין מעבד את התשלום. בדרך כלל זה מסתיים תוך יום. אם התשלום ייכשל, תוכלו לנסות שוב כאן.',
   'Activating plan': 'מפעיל תוכנית',
   Active: 'פעיל',
   Add: 'הוספה',
@@ -1333,6 +1342,12 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'You will lose access to premium features and organization members beyond the free limit will be removed.':
     'תאבדו גישה לתכונות פרימיום, וחברי ארגון מעבר למגבלה החינמית יוסרו.',
   "You'll pay": 'תשלמו',
+  'Start another app or a separate environment.':
+    'התחילו אפליקציה נוספת או סביבה נפרדת.',
+  'Need more projects?':
+    'צריכים עוד פרויקטים?',
+  "You've used all the projects your plan includes.":
+    'ניצלתם את כל הפרויקטים שכלולים בתוכנית שלכם.',
   "You've reached the limit for projects on your plan":
     'הגעתם למגבלת הפרויקטים בתוכנית שלכם',
   "You've reached the limit of": 'הגעתם למגבלה של',
@@ -1926,4 +1941,9 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits only apply to paid plans. Upgrade before {date} to use them.':
     'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
   'View credits': 'צפייה בקרדיטים',
+  'Plan usage': 'שימוש בתוכנית',
+  'Resets {date}': 'מתאפס {date}',
+  'Near limit': 'קרוב למגבלה',
+  'Limit reached': 'הגעת למגבלה',
+  'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
 }

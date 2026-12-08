@@ -38,6 +38,8 @@ export type ApiReferenceModelProperty = {
   typeKind: ApiReferencePropertyTypeKind
   /** Scalar type label, or `array` / `object` for container fields. */
   type: string
+  /** Allowed values of an unnamed, closed enum, shown one per chip. */
+  enumValues?: string[]
   /** When array items resolve to a single model. */
   itemType?: string
   variantCount?: number

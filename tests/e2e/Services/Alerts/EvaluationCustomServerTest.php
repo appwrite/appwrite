@@ -832,6 +832,95 @@ final class EvaluationCustomServerTest extends Scope
         $this->assertSame(401, $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->headers())['headers']['status-code']);
     }
 
+    public function testEscalationIdsAreScopedToTheirOrganization(): void
+    {
+        $teamId = $this->teamId();
+        $other = $this->createTeamFixture($this->consoleHeaders(), [
+            'teamId' => 'unique()',
+            'name' => 'Escalation IDs ' . \uniqid(),
+        ]);
+        $this->assertSame(200, $other['headers']['status-code']);
+        $other = $other['body']['$id'];
+        $escalationId = 'on-call-' . \uniqid();
+
+        $created = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($other), [
+            'escalationId' => $escalationId,
+            'name' => 'Theirs',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $created['headers']['status-code']);
+        $this->assertSame($escalationId, $created['body']['$id']);
+
+        /**
+         * Test for SUCCESS
+         */
+        // Another organization's ID is neither taken nor revealed: the same ID is free here.
+        $ours = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'escalationId' => $escalationId,
+            'name' => 'Ours',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(201, $ours['headers']['status-code']);
+        $this->assertSame($escalationId, $ours['body']['$id']);
+
+        // Each organization reaches only its own escalation under the shared ID.
+        $read = $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
+        $this->assertSame(200, $read['headers']['status-code']);
+        $this->assertSame('Ours', $read['body']['name']);
+        $this->assertSame('Theirs', $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['body']['name']);
+
+        $listed = $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'queries' => [Query::equal('$id', [$escalationId])->toString()],
+        ]);
+        $this->assertSame(200, $listed['headers']['status-code']);
+        $this->assertSame(1, $listed['body']['total']);
+        $this->assertSame('Ours', $listed['body']['escalations'][0]['name']);
+
+        $page = $this->client->call(Client::METHOD_GET, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'queries' => [Query::cursorAfter(new Document(['$id' => $escalationId]))->toString()],
+        ]);
+        $this->assertSame(200, $page['headers']['status-code']);
+
+        // A monitor of a project in this organization uses this organization's escalation.
+        $monitor = $this->client->call(Client::METHOD_POST, '/monitors/usage', $this->headers(), [
+            'monitorId' => 'unique()',
+            'name' => 'Scoped escalation',
+            'rules' => [Query::greaterThan('network.outbound', 0)->toString()],
+            'enabled' => false,
+            'escalationId' => $escalationId,
+        ]);
+        $this->assertSame(201, $monitor['headers']['status-code']);
+        $this->assertSame($escalationId, $monitor['body']['escalationId']);
+
+        $updated = $this->client->call(Client::METHOD_PATCH, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId), ['name' => 'Ours renamed']);
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame($escalationId, $updated['body']['$id']);
+        $this->assertSame('Theirs', $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['body']['name']);
+
+        /**
+         * Test for FAILURE
+         */
+        // Within one organization an ID is still unique.
+        $duplicate = $this->client->call(Client::METHOD_POST, '/organization/escalations', $this->organizationHeaders($teamId), [
+            'escalationId' => $escalationId,
+            'name' => 'Again',
+            'steps' => [['delay' => 0, 'roles' => ['owner']]],
+        ]);
+        $this->assertSame(409, $duplicate['headers']['status-code']);
+        $this->assertSame('escalation_already_exists', $duplicate['body']['type']);
+
+        // This organization's monitor holds its escalation, not the other organization's.
+        $inUse = $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId));
+        $this->assertSame(409, $inUse['headers']['status-code']);
+        $this->assertSame('escalation_in_use', $inUse['body']['type']);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
+        $this->assertSame(404, $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($other))['headers']['status-code']);
+        $this->assertSame(200, $this->client->call(Client::METHOD_GET, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
+
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/monitors/' . $monitor['body']['$id'], $this->headers())['headers']['status-code']);
+        $this->assertSame(204, $this->client->call(Client::METHOD_DELETE, '/organization/escalations/' . $escalationId, $this->organizationHeaders($teamId))['headers']['status-code']);
+    }
+
     public function testMovedProjectMonitorsFollowTheOrganization(): void
     {
         $name = 'Moved ' . \uniqid();

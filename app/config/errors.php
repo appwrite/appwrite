@@ -1311,6 +1311,11 @@ return [
         'description' => 'Domain is already used. Please try again with a different domain.',
         'code' => 409,
     ],
+    Exception::RULE_CLAIM_REQUIRED => [
+        'name' => Exception::RULE_CLAIM_REQUIRED,
+        'description' => 'Domain is already used by another project. Add a TXT record _appwrite.<domain> with your project ID as the value, to claim the domain.',
+        'code' => 409,
+    ],
     Exception::RULE_VERIFICATION_FAILED => [
         'name' => Exception::RULE_VERIFICATION_FAILED,
         'description' => 'Domain verification failed. Please check if your DNS records are correct and try again.',
@@ -1529,6 +1534,11 @@ return [
     Exception::REALTIME_TOO_MANY_MESSAGES => [
         'name' => Exception::REALTIME_TOO_MANY_MESSAGES,
         'description' => 'Too many messages.',
+        'code' => 1013,
+    ],
+    Exception::REALTIME_TOO_MANY_CONNECTIONS => [
+        'name' => Exception::REALTIME_TOO_MANY_CONNECTIONS,
+        'description' => 'Too many open connections. Close an existing connection and try again.',
         'code' => 1013,
     ],
     Exception::MIGRATION_PROVIDER_ERROR => [

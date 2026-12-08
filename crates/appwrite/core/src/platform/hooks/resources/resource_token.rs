@@ -4,11 +4,12 @@
 
 use serde_json::Value;
 use utopia_database::Document;
+use utopia_database::datetime::Timestamp;
 
+use crate::Result;
 use crate::database::documents::Attributes;
 use crate::error::{Error, ErrorType};
 use crate::platform::context::Context;
-use crate::{Result, datetime};
 
 /// `APP_RESOURCE_TOKEN_ACCESS`.
 const RESOURCE_TOKEN_ACCESS: i64 = 24 * 60 * 60;
@@ -27,13 +28,13 @@ pub struct ResourceToken {
 
 /// The `resourceToken` resource: the file a `token` parameter (a resource
 /// token's JWT) grants, refreshing the token's `accessedAt` once a day.
-pub(in crate::platform) async fn resource_token(ctx: &mut Context) -> Result<Option<ResourceToken>> {
-    let Some(Value::String(jwt)) = ctx.request.params().get("token").cloned() else { return Ok(None) };
-    if jwt.is_empty() || !ctx.project_found {
+pub(in crate::platform) async fn resource_token(context: &mut Context) -> Result<Option<ResourceToken>> {
+    let Some(Value::String(jwt)) = context.request.params().get("token").cloned() else { return Ok(None) };
+    if jwt.is_empty() || !context.project_found {
         return Ok(None);
     }
     let Ok(claims) = crate::auth::jwt::decode_accepted(
-        &ctx.state.config.openssl_keys,
+        &context.state.config.openssl_keys,
         &jwt,
         RESOURCE_TOKEN_MAX_AGE,
         RESOURCE_TOKEN_LEEWAY,
@@ -44,13 +45,13 @@ pub(in crate::platform) async fn resource_token(ctx: &mut Context) -> Result<Opt
         Some(Value::String(s)) if !s.is_empty() && s != "0" => s.clone(),
         _ => return Ok(None),
     };
-    let db = ctx.db()?;
+    let db = context.db()?;
     let authorization = db.authorization();
     let token = authorization.skip(db.get_document("resourceTokens", &token_id, Vec::new(), false)).await?;
     if token.is_empty() {
         return Ok(None);
     }
-    let now = datetime::now();
+    let now = Timestamp::now();
     if token.datetime("expire").is_some_and(|expire| expire < now) {
         return Ok(None);
     }
@@ -63,11 +64,11 @@ pub(in crate::platform) async fn resource_token(ctx: &mut Context) -> Result<Opt
     else {
         return Ok(None);
     };
-    if !ctx.state.is_shadow()
-        && token.datetime("accessedAt").is_none_or(|at| at < datetime::add_seconds(now, -RESOURCE_TOKEN_ACCESS))
+    if !context.state.is_shadow()
+        && token.datetime("accessedAt").is_none_or(|at| at < now.add_seconds(-RESOURCE_TOKEN_ACCESS))
     {
         let mut updates = Document::default();
-        updates.put("accessedAt", datetime::value(&now));
+        updates.put("accessedAt", now.into());
         authorization.skip(db.update_document("resourceTokens", token.id(), updates)).await?;
     }
     Ok(Some(ResourceToken {

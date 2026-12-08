@@ -6,7 +6,7 @@ x-logging:
       max-size: 10m
 services:
   traefik:
-    image: traefik:3.6
+    image: traefik:3.8
     logging:
       driver: json-file
       options:
@@ -1345,7 +1345,6 @@ services:
       # oversubscribing cores with concurrent ffmpeg processes.
       - _APP_WORKER_MAX_COROUTINES=1
       - _APP_WORKER_PER_CORE
-      - _APP_POOL_ADAPTER
       - _APP_LOGGING_CONFIG
       - _APP_OPENSSL_KEY_V1
       - _APP_OPENSSL_KEY_V2
@@ -1445,7 +1444,6 @@ services:
       - _APP_DATABASE_SHARED_TABLES
 
   appwrite-worker-executions:
-    entrypoint: worker-executions
     restart: unless-stopped
     logging:
       driver: json-file
@@ -1453,7 +1451,7 @@ services:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-executions
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-executions
     networks:
       - appwrite
     depends_on:
@@ -1471,6 +1469,10 @@ services:
       - _APP_CONNECTIONS_DB_EXECUTIONS
       - _APP_MAINTENANCE_RETENTION_EXECUTION
       - _APP_CONNECTIONS_QUEUE_EXECUTIONS
+      - _APP_REDIS_HOST
+      - _APP_REDIS_PORT
+      - _APP_REDIS_USER
+      - _APP_REDIS_PASS
 
   appwrite-worker-functions:
     profiles:
@@ -1523,57 +1525,51 @@ services:
       - _APP_LOGGING_FORMAT
       - _APP_DATABASE_SHARED_TABLES
   appwrite-worker-mails:
-    profiles:
-      - separate
-    entrypoint: worker-mails
+    restart: unless-stopped
     logging:
       driver: json-file
       options:
         max-file: "5"
         max-size: 10m
     container_name: appwrite-worker-mails
-    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}
+    image: ${_APP_IMAGE:-appwrite/appwrite}:${_APP_VERSION:-latest}-worker-mails
     networks:
       - appwrite
     depends_on:
       - redis
-      - ${_APP_DB_HOST:-postgresql}
     environment:
       - _APP_DNS_EXTERNAL
       - _APP_DNS
       - _APP_ALLOWED_INTERNAL_ADDRESSES
-      - _APP_ENV
       - _APP_MEMORY_LIMIT
-      - _APP_WORKERS_NUM=1
       - _APP_WORKER_MAX_COROUTINES=6
-      - _APP_WORKER_PER_CORE
-      - _APP_OPENSSL_KEY_V1
-      - _APP_OPENSSL_KEY_V2
-      - _APP_OPENSSL_KEY_CURRENT
-      - _APP_OPENSSL_KEY_OLDEST
-      - _APP_NOTIFICATIONS_TRACKING_SECRET
       - _APP_SYSTEM_EMAIL_NAME
       - _APP_SYSTEM_EMAIL_ADDRESS
+      - _APP_CONSOLE_DOMAIN
+      - _APP_OPTIONS_FORCE_HTTPS
       - _APP_REDIS_HOST
       - _APP_REDIS_PORT
       - _APP_REDIS_USER
       - _APP_REDIS_PASS
-      - _APP_DB_HOST
-      - _APP_DB_PORT
-      - _APP_DB_SCHEMA
-      - _APP_DB_USER
-      - _APP_DB_PASS
-      - _APP_DB_ADAPTER
+      - _APP_CONNECTIONS_QUEUE
+      - _APP_CONNECTIONS_QUEUE_MAILS
+      - _APP_CONNECTIONS_CACHE
+      - _APP_MAILS_QUEUE_NAME
       - _APP_SMTP_HOST
       - _APP_SMTP_PORT
       - _APP_SMTP_SECURE
       - _APP_SMTP_USERNAME
       - _APP_SMTP_PASSWORD
+      - _APP_RESEND_API_KEY
+      - _APP_RUST_ASSETS
+      - _APP_MAILS_TEMPLATES_DIR
+      - _APP_EDITION
+      - _APP_REGION
+      - _APP_ENV
+      - _APP_VERSION
+      - _APP_TELEMETRY_ENDPOINT_METRICS
       - _APP_LOGGING_CONFIG
-      - _APP_LOGGING_FORMAT
-      - _APP_DOMAIN
-      - _APP_OPTIONS_FORCE_HTTPS
-      - _APP_DATABASE_SHARED_TABLES
+      - _APP_LOGGING_SERVICE_IDENTIFIER
 
   appwrite-worker-notifications:
     profiles:
@@ -2008,13 +2004,13 @@ services:
       - 1.1.1.1
       - 8.8.8.8
 
-  appwrite-hansi:
-    # Code review for pull requests (appwrite/hansi). Optional: the installer adds it only when
+  appwrite-reviews:
+    # Code review for pull requests (image: appwrite/hansi). Optional: the installer adds it only when
     # _APP_REVIEWS_SECRET is set, and here it runs only with `--profile reviews`.
     profiles:
       - reviews
-    container_name: appwrite-hansi
-    image: ghcr.io/appwrite/hansi:0.4.2
+    container_name: appwrite-reviews
+    image: ghcr.io/appwrite/hansi:0.6.12
     logging:
       driver: json-file
       options:
@@ -2023,6 +2019,9 @@ services:
     restart: unless-stopped
     # A stopped review is not redelivered for about a day, so a running one gets time to finish.
     stop_grace_period: 16m
+    # Reaches a model served on the host, such as Ollama, on Linux too.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     networks:
       - appwrite
     depends_on:
@@ -2037,7 +2036,8 @@ services:
       - HANSI_SHUTDOWN_TIMEOUT=900
       - HANSI_REVIEW_MODEL=${_APP_REVIEWS_MODEL}
       - HANSI_VERIFY_MODEL=${_APP_REVIEWS_VERIFY_MODEL:-${_APP_REVIEWS_MODEL}}
-      - AI_GATEWAY_API_KEY=${_APP_REVIEWS_AI_GATEWAY_KEY}
+      - HANSI_AI_SECRET=${_APP_REVIEWS_AI_KEY}
+      - HANSI_AI_BASE_URL=${_APP_REVIEWS_AI_BASE_URL}
 
   appwrite-autogravity:
     container_name: appwrite-autogravity
@@ -2112,7 +2112,7 @@ services:
         max-file: "5"
         max-size: 10m
     stop_signal: SIGINT
-    image: openruntimes/executor:1.3.7
+    image: openruntimes/executor:1.3.10
     restart: unless-stopped
     networks:
       - appwrite
@@ -2211,7 +2211,7 @@ services:
       retries: 12
       start_period: 10s
   mongodb:
-    image: mongo:8.2.5
+    image: mongo:8.3.17
     container_name: appwrite-mongodb
     logging:
       driver: json-file

@@ -14,20 +14,20 @@ const SKIP_TTL_SECONDS: i64 = 5;
 
 #[derive(Clone)]
 pub struct Locking {
-    conn: ConnectionManager,
+    connection: ConnectionManager,
     enabled: bool,
 }
 
 impl Locking {
-    pub fn new(conn: ConnectionManager) -> Self {
+    pub fn new(connection: ConnectionManager) -> Self {
         let enabled = utopia_system::env_or("_APP_LOCKING_ENABLED", "enabled") != "disabled";
-        Self { conn, enabled }
+        Self { connection, enabled }
     }
 
     /// The `lock` pool's Redis, for what PHP keeps there besides leases
     /// (`Appwrite\Storage\Uploads`).
     pub fn redis(&self) -> &ConnectionManager {
-        &self.conn
+        &self.connection
     }
 
     /// `(new Distributed($redis, $key))->withLock($section, $timeout)`: a
@@ -41,7 +41,7 @@ impl Locking {
     {
         /// `Distributed`'s default TTL.
         const TTL_SECONDS: i64 = 600;
-        let lock = Distributed::new(self.conn.clone(), key, TTL_SECONDS);
+        let lock = Distributed::new(self.connection.clone(), key, TTL_SECONDS);
         if !lock.acquire(Wait::from_secs_f64(timeout)).await.map_err(|e| crate::Error::internal(e.to_string()))? {
             return Ok(None);
         }
@@ -63,7 +63,7 @@ impl Locking {
         if !self.enabled {
             return Some(section.await);
         }
-        let lock = Distributed::new(self.conn.clone(), key, SKIP_TTL_SECONDS);
+        let lock = Distributed::new(self.connection.clone(), key, SKIP_TTL_SECONDS);
         match lock.acquire(Wait::None).await {
             Ok(true) => {
                 let result = section.await;

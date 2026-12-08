@@ -121,11 +121,36 @@ export function ApiReferencePropertyTypeCell({
     )
   }
 
+  const { enumValues } = property
+  if (enumValues?.length) {
+    return (
+      <div
+        className={cn(
+          'flex min-w-0 flex-wrap items-start justify-start gap-1',
+          className,
+        )}
+      >
+        <Badge variant={getOpenApiTypeBadgeVariant('enum')} className={TYPE_BADGE_CLASS}>
+          enum
+        </Badge>
+        {enumValues.map((value) => (
+          <span
+            key={value}
+            className="max-w-full break-all rounded-md bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+          >
+            {value}
+          </span>
+        ))}
+      </div>
+    )
+  }
+
   return (
-    <div className={cn('flex justify-start', className)}>
+    <div className={cn('flex min-w-0 justify-start', className)}>
       <Badge
         variant={getModelPropertyTypeBadgeVariant(property.typeKind, property.type)}
-        className={TYPE_BADGE_CLASS}
+        className={cn(TYPE_BADGE_CLASS, 'max-w-full truncate')}
+        title={typeLabel}
       >
         {typeLabel}
       </Badge>

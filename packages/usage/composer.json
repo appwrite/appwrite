@@ -41,5 +41,8 @@
             "php-http/discovery": false,
             "tbachert/spi": false
         }
+    },
+    "require-dev": {
+        "ext-pdo_mysql": "*"
     }
 }
