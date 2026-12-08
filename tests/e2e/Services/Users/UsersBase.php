@@ -754,6 +754,39 @@ trait UsersBase
         ]);
 
         $this->assertEquals(204, $response['headers']['status-code']);
+
+        /**
+         * Test for FAILURE
+         */
+        $user = $this->client->call(Client::METHOD_POST, '/users', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'userId' => Id::unique(),
+            'email' => \uniqid() . '@appwrite.io',
+            'password' => 'password',
+            'name' => 'Blocked User',
+        ]);
+
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $blockedId = $user['body']['$id'];
+
+        $status = $this->client->call(Client::METHOD_PATCH, '/users/' . $blockedId . '/status', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()), [
+            'status' => false,
+        ]);
+
+        $this->assertEquals(200, $status['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_POST, '/users/' . $blockedId . '/sessions', array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(403, $response['headers']['status-code']);
+        $this->assertEquals('user_blocked', $response['body']['type']);
     }
 
     public function testGetMFAChallenge(): void

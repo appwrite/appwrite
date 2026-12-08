@@ -4,6 +4,8 @@
 //! filters already applied (encrypted attributes decrypted, JSON decoded,
 //! dates in the API format, sub-queries resolved).
 
+use std::sync::OnceLock;
+
 use serde_json::Value as Json;
 use utopia_database::datetime::Timestamp;
 use utopia_database::value::{as_document, to_long, to_text};
@@ -111,8 +113,8 @@ pub struct User {
     pub email_is_canonical: Option<bool>,
     pub password_pwned: Option<bool>,
     pub impersonator: Option<bool>,
-    pub targets: Vec<Target>,
-    pub sessions: Vec<Session>,
+    pub targets: Nested<Target>,
+    pub sessions: Sessions,
     pub memberships: Vec<Membership>,
     pub authenticators: Vec<Authenticator>,
     /// `type`: set on the key actors PHP builds, absent on stored users.
@@ -152,8 +154,8 @@ impl From<&Document> for User {
             email_is_canonical: d.boolean("emailIsCanonical"),
             password_pwned: d.boolean("passwordPwned"),
             impersonator: d.boolean("impersonator"),
-            targets: d.nested("targets").into_iter().map(Target::from).collect(),
-            sessions: d.nested("sessions").into_iter().map(Session::from).collect(),
+            targets: Nested::stored(d.nested("targets").into_iter().cloned().collect()),
+            sessions: Nested::stored(d.nested("sessions").into_iter().cloned().collect()),
             memberships: d.nested("memberships").into_iter().map(Membership::from).collect(),
             authenticators: d.nested("authenticators").into_iter().map(Authenticator::from).collect(),
             kind: d.string("type"),
@@ -220,6 +222,138 @@ impl User {
             roles.push(format!("label:{l}"));
         }
         roles
+    }
+}
+
+/// A user's sub-query documents (`sessions`, `targets`), typed the first
+/// time they are read as `T`s. Authenticating a request reads one session
+/// ([`Sessions::matching`]) and most requests read no target, so typing all of
+/// them would cost every request O(documents) the user holds.
+#[derive(Debug, Clone)]
+pub struct Nested<T> {
+    /// The documents as stored, read while `typed` is unset.
+    stored: Vec<Document>,
+    typed: OnceLock<Vec<T>>,
+}
+
+/// A user's sessions (`subQuerySessions`).
+pub type Sessions = Nested<Session>;
+
+impl<T> Default for Nested<T> {
+    fn default() -> Self {
+        Self { stored: Vec::new(), typed: OnceLock::new() }
+    }
+}
+
+impl<T> Nested<T> {
+    /// How many there are, without typing them.
+    pub fn count(&self) -> usize {
+        self.typed.get().map_or(self.stored.len(), Vec::len)
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> Nested<T> {
+    /// The documents of a sub-query, not typed yet.
+    pub fn stored(documents: Vec<Document>) -> Self {
+        Self { stored: documents, typed: OnceLock::new() }
+    }
+
+    fn typed(&self) -> &Vec<T> {
+        self.typed.get_or_init(|| self.stored.iter().map(T::from).collect())
+    }
+}
+
+impl<T> From<Vec<T>> for Nested<T> {
+    fn from(typed: Vec<T>) -> Self {
+        Self { stored: Vec::new(), typed: OnceLock::from(typed) }
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> std::ops::Deref for Nested<T> {
+    type Target = Vec<T>;
+
+    fn deref(&self) -> &Vec<T> {
+        self.typed()
+    }
+}
+
+impl<T: for<'a> From<&'a Document>> std::ops::DerefMut for Nested<T> {
+    fn deref_mut(&mut self) -> &mut Vec<T> {
+        self.typed();
+        self.typed.get_mut().expect("typed above")
+    }
+}
+
+impl<'n, T: for<'a> From<&'a Document>> IntoIterator for &'n Nested<T> {
+    type Item = &'n T;
+    type IntoIter = std::slice::Iter<'n, T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+/// A session [`Sessions::matching`] looks at: its stored document, or its
+/// typed view once the sessions were typed.
+pub enum StoredSession<'a> {
+    Document(&'a Document),
+    Typed(&'a Session),
+}
+
+impl StoredSession<'_> {
+    /// `$id`.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Document(d) => d.id(),
+            Self::Typed(s) => &s.id,
+        }
+    }
+
+    /// Whether `provider` is set.
+    pub fn has_provider(&self) -> bool {
+        match self {
+            Self::Document(d) => matches!(d.get("provider"), Some(Value::Str(_))),
+            Self::Typed(s) => s.provider.is_some(),
+        }
+    }
+
+    /// The stored `secret` hash.
+    pub fn secret(&self) -> Option<&[u8]> {
+        match self {
+            Self::Document(d) => match d.get("secret") {
+                Some(Value::Str(s)) => Some(s.as_bytes()),
+                _ => None,
+            },
+            Self::Typed(s) => s.secret.as_deref().map(str::as_bytes),
+        }
+    }
+
+    /// The session typed.
+    fn typed(&self) -> Session {
+        match self {
+            Self::Document(d) => Session::from(*d),
+            Self::Typed(s) => (*s).clone(),
+        }
+    }
+}
+
+impl Sessions {
+    /// The sessions `keep` accepts, in order, each typed as it is reached;
+    /// the others stay as stored.
+    pub fn matching<'a>(
+        &'a self,
+        mut keep: impl FnMut(&StoredSession<'_>) -> bool + 'a,
+    ) -> impl Iterator<Item = Session> + 'a {
+        let (typed, stored) = match self.typed.get() {
+            Some(typed) => (typed.as_slice(), &[][..]),
+            None => (&[][..], self.stored.as_slice()),
+        };
+        typed
+            .iter()
+            .map(StoredSession::Typed)
+            .chain(stored.iter().map(StoredSession::Document))
+            .filter(move |s| keep(s))
+            .map(|s| s.typed())
     }
 }
 

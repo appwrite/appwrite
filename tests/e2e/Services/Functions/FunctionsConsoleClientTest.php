@@ -959,6 +959,24 @@ final class FunctionsConsoleClientTest extends Scope
 
         $this->assertEquals(416, $rejected['headers']['status-code']);
 
+        // A plain tar keeps its format on download, whatever the extension's casing.
+        $tarPath = \sys_get_temp_dir() . '/appwrite-function-' . \uniqid('', true) . '.tar';
+        Console::execute((new Command('tar'))
+            ->flag('-cf')
+            ->argument($tarPath)
+            ->option('-C', \realpath(__DIR__ . '/../../../resources/functions/basic'))
+            ->argument('.'), '', $this->stdout, $this->stderr);
+
+        $deploymentId = $this->setupDeployment($functionId, [
+            'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
+        ]);
+        \unlink($tarPath);
+
+        $response = $this->getDeploymentDownload($functionId, $deploymentId, 'source');
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('application/x-tar', $response['headers']['content-type']);
+        $this->assertEquals('attachment; filename="' . $deploymentId . '-source.tar"', $response['headers']['content-disposition']);
+
         $this->cleanupFunction($functionId);
     }
 
