@@ -2308,6 +2308,7 @@
             "total"
         ],
         "functions.listFrameworks": [
+            "queries",
             "total"
         ],
         "functions.listRuntimes": [
@@ -6914,6 +6915,7 @@
             "total"
         ],
         "functions.listFrameworks": [
+            "queries",
             "total"
         ],
         "functions.listRuntimes": [
