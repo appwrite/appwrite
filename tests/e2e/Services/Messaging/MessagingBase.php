@@ -1193,6 +1193,7 @@ trait MessagingBase
         $this->assertEquals(MessageStatus::SENT, $message['body']['status']);
         $this->assertEquals(1, $message['body']['deliveredTotal']);
         $this->assertCount(0, $message['body']['deliveryErrors']);
+        $this->assertSame(['appwrite'], $message['body']['providers']);
     }
 
     public function testSendPushViaAppwriteProviderToNumericUserId(): void
@@ -2582,6 +2583,16 @@ trait MessagingBase
         $this->assertEquals(201, $response['headers']['status-code']);
         $message = $response['body'];
         $this->assertEquals(MessageStatus::DRAFT, $message['status']);
+        $this->assertSame([], $message['providers']);
+
+        $response = $this->client->call(Client::METHOD_GET, '/messaging/messages/' . $message['$id'], [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ]);
+
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertSame([], $response['body']['providers']);
     }
 
     public function testCreateEmailToRawEmails(): void
@@ -3832,6 +3843,7 @@ trait MessagingBase
         $this->assertEquals(200, $message['headers']['status-code']);
         $this->assertEquals(1, $message['body']['deliveredTotal']);
         $this->assertSame(0, \count($message['body']['deliveryErrors']));
+        $this->assertSame(['sendgrid'], $message['body']['providers']);
 
         return [
             'message' => $email['body'],
