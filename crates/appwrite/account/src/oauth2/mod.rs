@@ -406,6 +406,15 @@ pub(crate) fn empty(value: Option<&Json>) -> bool {
     }
 }
 
+/// Whether a provider's boolean claim is true, sent as a boolean or, as some providers do, the string "true".
+pub(crate) fn is_true(claim: Option<&Json>) -> bool {
+    match claim {
+        Some(Json::Bool(value)) => *value,
+        Some(Json::String(value)) => value.eq_ignore_ascii_case("true"),
+        _ => false,
+    }
+}
+
 /// `(string) $value` for a scalar; `Array` for an array, as PHP's notice-and-convert does.
 pub(crate) fn text(value: &Json) -> String {
     php_std::value::to_string(value).unwrap_or_else(|| "Array".to_owned())
@@ -446,6 +455,24 @@ pub(crate) const POST: Method = Method::POST;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_claim_is_true_only_as_true() {
+        for (claim, expected) in [
+            (Some(Json::Bool(true)), true),
+            (Some(Json::String("true".to_owned())), true),
+            (Some(Json::String("TRUE".to_owned())), true),
+            (Some(Json::Bool(false)), false),
+            // Providers that send the claim as a string send "false" too, which PHP's empty() reads as set
+            (Some(Json::String("false".to_owned())), false),
+            (Some(Json::String("yes".to_owned())), false),
+            (Some(Json::from(1)), false),
+            (Some(Json::Null), false),
+            (None, false),
+        ] {
+            assert_eq!(is_true(claim.as_ref()), expected, "{claim:?}");
+        }
+    }
 
     #[test]
     fn an_exception_reads_the_provider_s_error() {
