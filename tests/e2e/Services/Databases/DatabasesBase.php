@@ -8381,6 +8381,88 @@ trait DatabasesBase
         $this->assertSame(1, $listed['body']['total'], 'A refused bulk create adds no records');
     }
 
+    public function testBulkUpdateIsAtomic(): void
+    {
+        if ($this->getSide() !== 'server') {
+            $this->expectNotToPerformAssertions();
+            return;
+        }
+
+        $databaseId = $this->setupDatabase()['databaseId'];
+        $headers = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $container = $this->client->call(Client::METHOD_POST, $this->getContainerUrl($databaseId), $headers, [
+            $this->getContainerIdParam() => Id::unique(),
+            'name' => 'Atomic bulk update',
+        ]);
+
+        $this->assertSame(201, $container['headers']['status-code'], $container['body']['message'] ?? '');
+        $containerId = $container['body']['$id'];
+
+        if ($this->getSupportForAttributes()) {
+            $this->createAttribute($databaseId, $containerId, ColumnType::Integer->value, ['key' => 'grp', 'required' => true]);
+            $this->createAttribute($databaseId, $containerId, ColumnType::String->value, ['key' => 's', 'size' => 8, 'required' => true]);
+            $this->createAttribute($databaseId, $containerId, ColumnType::String->value, ['key' => 'tag', 'size' => 16, 'required' => true]);
+            $this->waitForAllAttributes($databaseId, $containerId);
+        }
+
+        $index = $this->client->call(Client::METHOD_POST, $this->getIndexUrl($databaseId, $containerId), $headers, [
+            'key' => 'uniqueGrpS',
+            'type' => IndexType::Unique->value,
+            $this->getIndexAttributesParam() => ['grp', 's'],
+        ]);
+
+        $this->assertSame(202, $index['headers']['status-code'], $index['body']['message'] ?? '');
+        $this->waitForIndex($databaseId, $containerId, 'uniqueGrpS');
+
+        // 2000 records span two database batches of 1000
+        foreach ([0, 1000] as $offset) {
+            $records = [];
+            for ($grp = $offset; $grp < $offset + 1000; $grp++) {
+                $records[] = ['$id' => Id::unique(), 'grp' => $grp, 's' => 'a', 'tag' => 't1'];
+            }
+
+            $created = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
+                $this->getRecordResource() => $records,
+            ]);
+
+            $this->assertSame(201, $created['headers']['status-code'], $created['body']['message'] ?? '');
+        }
+
+        // Updating the second batch to s = 'b' collides with this record
+        $blocker = $this->client->call(Client::METHOD_POST, $this->getRecordUrl($databaseId, $containerId), $headers, [
+            $this->getRecordIdParam() => Id::unique(),
+            'data' => ['grp' => 1500, 's' => 'b', 'tag' => 'other'],
+        ]);
+
+        $this->assertSame(201, $blocker['headers']['status-code'], $blocker['body']['message'] ?? '');
+
+        /**
+         * Test for FAILURE
+         */
+        $update = $this->client->call(Client::METHOD_PATCH, $this->getRecordUrl($databaseId, $containerId), $headers, [
+            'data' => ['s' => 'b'],
+            'queries' => [Query::equal('tag', ['t1'])->toString()],
+        ]);
+
+        $this->assertSame(409, $update['headers']['status-code'], $update['body']['message'] ?? '');
+
+        $updated = $this->client->call(Client::METHOD_GET, $this->getRecordUrl($databaseId, $containerId), $headers, [
+            'queries' => [
+                Query::equal('tag', ['t1'])->toString(),
+                Query::equal('s', ['b'])->toString(),
+                Query::limit(1)->toString(),
+            ],
+        ]);
+
+        $this->assertSame(200, $updated['headers']['status-code']);
+        $this->assertSame(0, $updated['body']['total'], 'A failed bulk update keeps the batches before the failure unchanged');
+    }
+
     public function testBulkOperators(): void
     {
         if (!$this->getSupportForOperators()) {
