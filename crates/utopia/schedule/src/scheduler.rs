@@ -648,8 +648,9 @@ impl<S: Source, St: Store, C: Clock> Scheduler<S, St, C> {
     /// whole tick is delivered again on the next run. To run the loop on a spawned task, give it
     /// a handler that owns what it captures (`async move |due| …`).
     ///
-    /// `stop` is the shutdown signal (`tokio::signal::ctrl_c()`, a cancellation token, a
-    /// `Notify`; [`std::future::pending`] for none). It is honoured between ticks, never in the
+    /// `stop` is the shutdown signal: any future that completes with `()`, such as a
+    /// cancellation token's, a `Notify`'s, or `async { tokio::signal::ctrl_c().await.ok(); }`
+    /// ([`std::future::pending`] for none). It is honoured between ticks, never in the
     /// middle of one: a tick in flight is delivered and committed first. One that has already
     /// completed returns without ticking. The claim is released however the loop ends, so a
     /// standby takes over at once; dropping the future instead leaves the claim to expire with

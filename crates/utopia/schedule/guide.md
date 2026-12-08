@@ -105,7 +105,7 @@ scheduler
             }
             Ok(())
         },
-        shutdown, // tokio::signal::ctrl_c(), a cancellation token, ...
+        shutdown, // a shutdown signal, a cancellation token, a `Notify`, ...
     )
     .await?;
 # Ok::<(), utopia_schedule::Error>(())
