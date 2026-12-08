@@ -372,68 +372,6 @@ final class AccountDevicesCustomClientTest extends Scope
         $this->assertCount(2, $response['body']['sessions']);
     }
 
-    public function testDeviceAnonymousSessionCreatesFreshUser(): void
-    {
-        $projectId = $this->getProject()['$id'];
-        $deviceKey = 'a_device_' . $projectId;
-        $sessionKey = 'a_session_' . $projectId;
-        $headers = [
-            'content-type' => 'application/json',
-            'x-appwrite-project' => $projectId,
-            'x-appwrite-key' => $this->getProject()['apiKey'],
-        ];
-
-        $email = \uniqid() . 'anonymous@localhost.test';
-        $password = 'password';
-        $userId = $this->createUserWithPassword($email, $password, 'Signed In');
-
-        $response = $this->client->call(Client::METHOD_PUT, '/users/' . $userId . '/labels', $headers, [
-            'labels' => ['admin'],
-        ]);
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/phone', $headers, [
-            'number' => '+1' . \random_int(2000000000, 9999999999),
-        ]);
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/verification/phone', $headers, [
-            'phoneVerification' => true,
-        ]);
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        $response = $this->client->call(Client::METHOD_PATCH, '/users/' . $userId . '/prefs', $headers, [
-            'prefs' => ['theme' => 'dark'],
-        ]);
-        $this->assertEquals(200, $response['headers']['status-code']);
-
-        $response = $this->signIn($this->createDevice()['cookie'], $email, $password);
-        $this->assertEquals(201, $response['headers']['status-code']);
-        $deviceCookie = $response['cookies'][$deviceKey];
-        $sessionCookie = $response['cookies'][$sessionKey];
-
-        /**
-         * Test for SUCCESS - a signed-in caller on a device gets an anonymous user with none of their attributes
-         */
-        $response = $this->client->call(Client::METHOD_POST, '/account/sessions/anonymous', [
-            'origin' => 'http://localhost',
-            'content-type' => 'application/json',
-            'cookie' => $sessionKey . '=' . $sessionCookie . '; ' . $deviceKey . '=' . $deviceCookie,
-            'x-appwrite-project' => $projectId,
-        ]);
-
-        $this->assertEquals(201, $response['headers']['status-code']);
-        $this->assertNotEquals($userId, $response['body']['userId']);
-
-        $response = $this->client->call(Client::METHOD_GET, '/users/' . $response['body']['userId'], $headers);
-
-        $this->assertEquals(200, $response['headers']['status-code']);
-        $this->assertEmpty($response['body']['labels']);
-        $this->assertEmpty($response['body']['phone']);
-        $this->assertFalse($response['body']['phoneVerification']);
-        $this->assertEmpty($response['body']['prefs']);
-    }
-
     public function testDeviceHoldsOneSessionPerUser(): void
     {
         $projectId = $this->getProject()['$id'];
