@@ -34,6 +34,9 @@ pub const SECRET_HASH: &str = "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a
 /// The session cookies of `u1` (Ada), `u2` (Bob, blocked), `u3` (Cy, an
 /// impersonator), `u4` (Dee) and `u5` (Eve) in project `p1`, of the console
 /// user, and `p1`'s device cookie: each `base64({"id": ..., "secret": "secret"})`.
+/// Project `p1`'s OAuth2 providers: the mock provider, and Amazon, which has no port.
+pub const OAUTH_PROVIDERS: &str = r#"{"mockEnabled":true,"mockAppid":"1","mockSecret":"123456","amazonEnabled":true,"amazonAppid":"a","amazonSecret":"b"}"#;
+
 pub const ADA: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUxIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const BOB: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUyIiwic2VjcmV0Ijoic2VjcmV0In0=");
 pub const CY: (&str, &str) = ("cookie", "a_session_p1=eyJpZCI6InUzIiwic2VjcmV0Ijoic2VjcmV0In0=");
@@ -226,7 +229,7 @@ pub async fn rows(platform: &Database, project: &Database) -> String {
         (project, "identities"),
         (project, "memberships"),
         (project, "targets"),
-        (project, "presences"),
+        (project, "presenceLogs"),
     ] {
         let documents =
             db.find(collection, vec![utopia_database::Query::limit(100)], PermissionType::Read).await.unwrap();
@@ -333,8 +336,23 @@ async fn user_collections(db: &Database) {
         Attribute::string("mfaRecoveryCodes", 256).array(true),
         Attribute::string("labels", 64).array(true),
         Attribute::datetime("accessedAt"),
+        Attribute::string("password", 512),
+        Attribute::string("hash", 64),
+        filtered("hashOptions", "json"),
+        Attribute::string("passwordHistory", 512).array(true),
+        Attribute::datetime("passwordUpdate"),
+        Attribute::boolean("passwordPwned"),
+        Attribute::datetime("registration"),
+        Attribute::boolean("reset"),
+        Attribute::string("search", 16384),
+        Attribute::string("emailCanonical", 320),
+        Attribute::boolean("emailIsCanonical"),
+        Attribute::boolean("emailIsCorporate"),
+        Attribute::boolean("emailIsDisposable"),
+        Attribute::boolean("emailIsFree"),
         filtered("prefs", "json"),
         filtered("sessions", "subQuerySessions"),
+        filtered("tokens", "subQueryTokens"),
         filtered("authenticators", "subQueryAuthenticators"),
         filtered("memberships", "subQueryMemberships"),
         filtered("targets", "subQueryTargets"),
@@ -345,12 +363,50 @@ async fn user_collections(db: &Database) {
         Attribute::string("deviceId", 64),
         Attribute::string("deviceInternalId", 64),
         Attribute::string("provider", 64),
+        Attribute::string("providerUid", 2048),
         Attribute::string("providerAccessToken", 256),
+        Attribute::datetime("providerAccessTokenExpiry"),
+        Attribute::string("providerRefreshToken", 256),
         Attribute::string("secret", 512),
+        Attribute::string("userAgent", 16384),
+        Attribute::string("ip", 45),
         Attribute::string("countryCode", 8),
+        Attribute::string("continentCode", 8),
+        Attribute::float("latitude"),
+        Attribute::float("longitude"),
+        Attribute::string("timeZone", 64),
+        Attribute::string("weatherCode", 64),
+        Attribute::string("postalCode", 64),
+        Attribute::string("autonomousSystemNumber", 64),
+        Attribute::string("autonomousSystemOrganization", 256),
+        Attribute::string("connectionType", 64),
+        Attribute::string("connectionUsageType", 64),
+        Attribute::string("connectionOrganization", 256),
+        Attribute::string("isp", 256),
+        Attribute::string("osCode", 256),
+        Attribute::string("osName", 256),
+        Attribute::string("osVersion", 256),
+        Attribute::string("clientType", 256),
+        Attribute::string("clientCode", 256),
+        Attribute::string("clientName", 256),
+        Attribute::string("clientVersion", 256),
+        Attribute::string("clientEngine", 256),
+        Attribute::string("clientEngineVersion", 256),
+        Attribute::string("deviceName", 256),
+        Attribute::string("deviceBrand", 256),
+        Attribute::string("deviceModel", 256),
         Attribute::string("factors", 64).array(true),
         Attribute::datetime("expire"),
         Attribute::datetime("mfaUpdatedAt"),
+    ];
+    let tokens = vec![
+        Attribute::string("userId", 64),
+        Attribute::string("userInternalId", 64),
+        Attribute::integer("type"),
+        Attribute::string("secret", 512),
+        Attribute::datetime("expire"),
+        Attribute::string("userAgent", 16384),
+        Attribute::string("ip", 45),
     ];
     let authenticators = vec![
         Attribute::string("userInternalId", 64),
@@ -358,6 +414,7 @@ async fn user_collections(db: &Database) {
         Attribute::string("name", 128),
         Attribute::boolean("verified"),
         Attribute::datetime("accessedAt"),
+        filtered("data", "json"),
     ];
     let memberships = vec![
         Attribute::string("userId", 64),
@@ -370,8 +427,12 @@ async fn user_collections(db: &Database) {
         Attribute::string("userId", 64),
         Attribute::string("userInternalId", 64),
         Attribute::string("provider", 64),
+        Attribute::string("providerUid", 2048),
         Attribute::string("providerEmail", 320),
         Attribute::string("providerAccessToken", 256),
+        Attribute::datetime("providerAccessTokenExpiry"),
+        Attribute::string("providerRefreshToken", 256),
+        Attribute::string("photo", 2048),
     ];
     let devices = vec![
         Attribute::string("secret", 512),
@@ -413,13 +474,25 @@ async fn user_collections(db: &Database) {
     for (id, attributes) in [
         ("users", users),
         ("sessions", sessions),
+        ("tokens", tokens),
+        (
+            "challenges",
+            vec![
+                Attribute::string("userId", 64),
+                Attribute::string("userInternalId", 64),
+                Attribute::string("type", 32),
+                Attribute::string("token", 512),
+                Attribute::string("code", 64),
+                Attribute::datetime("expire"),
+            ],
+        ),
         ("authenticators", authenticators),
         ("memberships", memberships),
         ("identities", identities),
         ("devices", devices),
         ("providers", providers),
         ("subscribers", subscribers),
-        ("presences", vec![Attribute::string("userInternalId", 64)]),
+        ("presenceLogs", vec![Attribute::string("userInternalId", 64)]),
         ("teams", vec![Attribute::string("name", 128)]),
     ] {
         db.create_collection(collection(id, attributes)).await.unwrap();
@@ -462,6 +535,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         Attribute::string("teamInternalId", 64),
         Attribute::datetime("accessedAt"),
         filtered("auths", "json"),
+        filtered("oAuthProviders", "json"),
         filtered("keys", "subQueryKeys"),
     ];
     platform.create_collection(collection("projects", projects)).await.unwrap();
@@ -478,6 +552,7 @@ pub async fn seed(pools: &HashMap<String, Connections>, auths: &str) -> (Databas
         ("database", Value::from("database_db_main")),
         ("region", Value::from("default")),
         ("auths", Value::from(auths)),
+        ("oAuthProviders", Value::from(OAUTH_PROVIDERS)),
     ];
     let project = platform.create_document("projects", document("p1", &["any"], &fields)).await.unwrap();
 
@@ -651,6 +726,19 @@ pub async fn platform_with(
     edition: &str,
     hooks: Arc<dyn Hooks>,
 ) -> Platform {
+    platform_configured(pools, cache, redis_port, shadow, edition, hooks, |_| {}).await
+}
+
+/// [`platform_with`], its configuration changed by `configure` first.
+pub async fn platform_configured(
+    pools: &HashMap<String, Connections>,
+    cache: Arc<dyn DynAdapter>,
+    redis_port: u16,
+    shadow: Option<Arc<Shadow>>,
+    edition: &str,
+    hooks: Arc<dyn Hooks>,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.edition = edition.to_owned();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -658,6 +746,7 @@ pub async fn platform_with(
     config.statement_timeout = std::time::Duration::ZERO;
     config.openssl_key = OPENSSL_KEY.to_owned();
     config.openssl_keys = vec![OPENSSL_KEY.to_owned()];
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{redis_port}/")).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
@@ -750,16 +839,41 @@ pub struct Stack {
     pub db: Database,
     pub cache: Arc<CountingCache>,
     pub sent: Arguments,
+    /// The databases' connections, for a second platform over them.
+    pub pools: HashMap<String, Connections>,
 }
 
 pub async fn stack(test: &str, auths: &str) -> Stack {
+    stack_configured(test, auths, |_| {}).await
+}
+
+/// [`stack`], its configuration changed by `configure` first.
+pub async fn stack_configured(test: &str, auths: &str, configure: impl FnOnce(&mut Config)) -> Stack {
     let pools = pools(test).await;
     let (console, db) = seed(&pools, auths).await;
     let cache = Arc::new(CountingCache::default());
     let sent = Arguments::default();
     let redis = recording_redis(Commands::default(), sent.clone());
-    let platform = platform_of(&pools, cache.clone(), redis, None, "cloud").await;
-    Stack { platform, console, db, cache, sent }
+    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, configure)
+        .await
+        .module(&appwrite_account::Account);
+    Stack { platform, console, db, cache, sent, pools }
+}
+
+/// [`stack`] with the mock OAuth2 provider's routes too.
+pub async fn stack_with_mock(test: &str, auths: &str) -> Stack {
+    let pools = pools(test).await;
+    let (console, db) = seed(&pools, auths).await;
+    let cache = Arc::new(CountingCache::default());
+    let sent = Arguments::default();
+    let redis = recording_redis(Commands::default(), sent.clone());
+    let hooks: Arc<dyn Hooks> = Arc::new(DefaultHooks);
+    let platform = platform_configured(&pools, cache.clone(), redis, None, "cloud", hooks, |_| {})
+        .await
+        .module(&appwrite_account::Account)
+        .module(&appwrite_account::mock::Mock);
+    Stack { platform, console, db, cache, sent, pools }
 }
 
 impl Stack {
@@ -813,6 +927,16 @@ impl Stack {
         payloads
             .map(|delete| (delete["type"].as_str().unwrap_or_default().to_owned(), delete["document"].clone()))
             .collect()
+    }
+
+    /// The messages queued on `queue` (`v1-mails`, `v1-messaging`) since the last call: each
+    /// one's payload.
+    pub async fn queued(&self, queue: &str) -> Vec<Json> {
+        settle().await;
+        let key = format!("utopia-queue.queue.{queue}");
+        let queued = messages(&self.sent, "LPUSH", &key);
+        self.sent.lock().unwrap().retain(|args| args.get(1).is_none_or(|k| *k != key));
+        queued.iter().map(|message| message["payload"].clone()).collect()
     }
 
     /// Whether the cached document of user `id` was purged since the last call.

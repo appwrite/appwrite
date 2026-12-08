@@ -103,6 +103,15 @@ fn decode_permissions(value: &Value) -> Value {
 pub(crate) fn remap_row(row: &mut Array, labels: &JoinLabels) {
     let keys: Vec<ArrayKey> = row.keys().map(KeyRef::to_owned).collect();
     for mut k in keys {
+        // A plain column (no label, no join order, no alias) stays as it is.
+        if let ArrayKey::Str(s) = &k
+            && let Ok(text) = std::str::from_utf8(s.as_bytes())
+            && !text.contains('.')
+            && !text.starts_with(FOJ_ORDER_ALIAS_PREFIX)
+            && labels.get(text).is_none()
+        {
+            continue;
+        }
         let mut name = match &k {
             ArrayKey::Int(_) => continue,
             ArrayKey::Str(s) => String::from_utf8_lossy(s.as_bytes()).into_owned(),

@@ -1725,13 +1725,13 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(401, $staleMagicUrl['headers']['status-code']);
 
         $staleEmailOtp = $this->client->call(Client::METHOD_POST, '/account/sessions/token', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $emailOtpSecret,
         ]);
         $this->assertEquals(401, $staleEmailOtp['headers']['status-code']);
 
         $staleRecoveryOtp = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $recoveryOtpSecret,
             'password' => 'new-password',
         ]);
@@ -1812,7 +1812,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals('user_invalid_token', $link['body']['type']);
 
         $otp = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code,
             'password' => 'recovered-password',
         ]);
@@ -1937,7 +1937,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $data['id'],
+            'tokenId' => $data['id'],
             'secret' => $used,
             'password' => 'first-recovered-password',
         ]);
@@ -1975,7 +1975,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $token['body']['secret'],
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
@@ -2035,7 +2035,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $token['body']['secret'],
         ]);
         $this->assertEquals(201, $session['headers']['status-code']);
@@ -3063,13 +3063,14 @@ final class AccountCustomClientTest extends Scope
 
         // Verify no alert sent in OTP login
         $userId = Id::unique();
+        $otpEmail = 'otpuser3-' . $userId . '@appwrite.io';
         $response = $this->client->call(Client::METHOD_POST, '/account/tokens/email', array_merge([
             'origin' => 'http://localhost',
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
             'userId' => $userId,
-            'email' => 'otpuser3@appwrite.io'
+            'email' => $otpEmail
         ]);
 
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -3082,9 +3083,9 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['phrase']);
         $this->assertStringContainsStringIgnoringCase('New login detected on '. $this->getProject()['name'], $lastEmail['text']);
 
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
 
-        $this->assertNotEmpty($lastEmail, 'Email not found for address: otpuser3@appwrite.io');
+        $this->assertNotEmpty($lastEmail, 'Email not found for address: ' . $otpEmail);
         $this->assertEquals('OTP for ' . $this->getProject()['name'] . ' Login', $lastEmail['subject']);
 
         // Find 6 concurrent digits in email text - OTP
@@ -3098,7 +3099,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $code
         ]);
 
@@ -3110,7 +3111,7 @@ final class AccountCustomClientTest extends Scope
         $this->assertEmpty($response['body']['secret']);
 
         $lastEmailId = $lastEmail['id'];
-        $lastEmail = $this->getLastEmailByAddress('otpuser3@appwrite.io');
+        $lastEmail = $this->getLastEmailByAddress($otpEmail);
         $this->assertEquals($lastEmailId, $lastEmail['id']);
     }
 
@@ -3240,7 +3241,10 @@ final class AccountCustomClientTest extends Scope
         \parse_str($oauthParamsString, $oauthParams);
 
         $this->assertNotEmpty($oauthParams['secret']);
+        // Apps built before tokenId read userId from this redirect, so it keeps carrying both
         $this->assertNotEmpty($oauthParams['userId']);
+        $this->assertNotEmpty($oauthParams['tokenId']);
+        $this->assertNotSame($oauthParams['userId'], $oauthParams['tokenId']);
 
         $response = $oauthClient->call(Client::METHOD_GET, $response['headers']['location'], followRedirects: false);
 
@@ -3253,7 +3257,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3434,7 +3438,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3510,7 +3514,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
 
@@ -3606,7 +3610,7 @@ final class AccountCustomClientTest extends Scope
                     'content-type' => 'application/json',
                     'x-appwrite-project' => $projectId,
                 ], [
-                    'userId' => $token['userId'],
+                    'tokenId' => $token['userId'],
                     'secret' => $token['secret'],
                 ]);
 
@@ -3800,7 +3804,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $oauthParams['userId'],
+            'tokenId' => $oauthParams['userId'],
             'secret' => $oauthParams['secret'],
         ]);
         $this->assertEquals(201, $response['headers']['status-code']);
@@ -4533,7 +4537,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ], [
-            'userId' => $successParams['userId'],
+            'tokenId' => $successParams['userId'],
             'secret' => $successParams['secret'],
         ]);
 
@@ -7129,7 +7133,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -7160,7 +7164,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-key' => $this->getProject()['apiKey'],
             'x-forwarded-user-agent' => 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -7185,7 +7189,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-forwarded-user-agent' => 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Mobile Safari/537.36'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -7211,7 +7215,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-key' => $this->getProject()['apiKey'],
             'x-forwarded-ip' => '191.0.113.195'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -7235,7 +7239,7 @@ final class AccountCustomClientTest extends Scope
             'x-appwrite-project' => $this->getProject()['$id'],
             'x-forwarded-ip' => '191.0.113.195'
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $secret
         ]);
 
@@ -7251,7 +7255,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => Id::custom('ewewe'),
+            'tokenId' => Id::custom('ewewe'),
             'secret' => $secret,
         ]);
 
@@ -7262,7 +7266,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $this->getProject()['$id'],
         ], [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => '123456',
         ]);
 
@@ -7909,6 +7913,21 @@ final class AccountCustomClientTest extends Scope
         $this->assertEquals(200, $response['headers']['status-code']);
         $identifiers = \array_column(\array_filter($response['body']['targets'], fn ($target) => $target['$id'] === $targetId), 'identifier');
         $this->assertSame(['test-identifier-updated'], $identifiers);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(204, $response['headers']['status-code']);
+
+        $response = $this->client->call(Client::METHOD_DELETE, '/account/targets/' . $targetId . '/push', \array_merge([
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $this->getProject()['$id'],
+        ], $this->getHeaders()));
+
+        $this->assertEquals(404, $response['headers']['status-code']);
+        $this->assertEquals('user_target_not_found', $response['body']['type']);
     }
 
     public function testCreatePushTargetReplacesRotatedToken(): void
@@ -11680,7 +11699,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $otp === '000000' ? '111111' : '000000',
             'password' => 'new-password-otp',
         ]);
@@ -11712,7 +11731,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $tokenResponse['body']['userId'],
+            'tokenId' => $tokenResponse['body']['userId'],
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);
@@ -11738,7 +11757,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => $userId,
+            'tokenId' => $userId,
             'secret' => $otp,
             'password' => 'another-password-otp',
         ]);
@@ -11754,7 +11773,7 @@ final class AccountCustomClientTest extends Scope
             'content-type' => 'application/json',
             'x-appwrite-project' => $projectId,
         ]), [
-            'userId' => Id::custom('doesnotexist'),
+            'tokenId' => Id::custom('doesnotexist'),
             'secret' => $otp,
             'password' => 'new-password-otp',
         ]);
@@ -11799,12 +11818,44 @@ final class AccountCustomClientTest extends Scope
         ]);
         $this->assertEquals(401, $response['headers']['status-code']);
 
-        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', $headers, [
+        // Older SDKs send userId, which the request filter renames to tokenId; an account's ID still redeems
+        $response = $this->client->call(Client::METHOD_PUT, '/account/recovery/otp', \array_merge($headers, ['x-appwrite-response-format' => '2.7.2']), [
             'userId' => $userId,
             'secret' => $codes[0],
             'password' => 'newer-password-otp',
         ]);
         $this->assertEquals(200, $response['headers']['status-code']);
+    }
+
+    public function testCreateTokenSessionWithUserIdAndNoResponseFormat(): void
+    {
+        $projectId = $this->getProject()['$id'];
+        $serverHeaders = [
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+            'x-appwrite-key' => $this->getProject()['apiKey'],
+        ];
+
+        $user = $this->client->call(Client::METHOD_POST, '/users', $serverHeaders, [
+            'userId' => Id::unique(),
+            'email' => uniqid('', true) . bin2hex(random_bytes(4)) . '@localhost.test',
+        ]);
+        $this->assertEquals(201, $user['headers']['status-code']);
+        $userId = $user['body']['$id'];
+
+        $token = $this->client->call(Client::METHOD_POST, '/users/' . $userId . '/tokens', $serverHeaders);
+        $this->assertEquals(201, $token['headers']['status-code']);
+
+        $session = $this->client->call(Client::METHOD_POST, '/account/sessions/token', [
+            'origin' => 'http://localhost',
+            'content-type' => 'application/json',
+            'x-appwrite-project' => $projectId,
+        ], [
+            'userId' => $userId,
+            'secret' => $token['body']['secret'],
+        ]);
+        $this->assertEquals(201, $session['headers']['status-code']);
+        $this->assertEquals($userId, $session['body']['userId']);
     }
 
     public function testCreateIdTokenSessionGoogleShapedClaims(): void

@@ -22,8 +22,10 @@ The allowlist is a JSON list of entries, each `{"route", "field" or "condition",
 * `field`: a difference to ignore, as the report names it (`status`, `body.accessedAt`,
   `body.targets.*.expired`; `*` matches one or more segments);
 * `condition`: `refused` (the shadow answered without a dry run), `error` (the dry run could not be
-  made or read), `never-requested` (no test writes to the route) or `unmatched` (the request matches no
-  route below);
+  made or read), `raced` (a write sent at once with others that lost the race to one of them, see
+  `lost_race`), `console` (a write to the console project, which a dry run does not cover: its
+  effects skip `console-project`), `never-requested` (no test writes to the route) or `unmatched` (the
+  request matches no route below);
 * `reason`: one line saying why it is expected.
 
 `junit` compares two JUnit reports of the suite, one made with the dry runs and one without, and fails
@@ -40,43 +42,12 @@ import re
 import sys
 import xml.etree.ElementTree as ElementTree
 
-# The writes of the Users module (crates/appwrite/users/src/lib.rs).
-ROUTES = [
-    ('POST', '/v1/users'),
-    ('POST', '/v1/users/argon2'),
-    ('POST', '/v1/users/bcrypt'),
-    ('POST', '/v1/users/md5'),
-    ('POST', '/v1/users/sha'),
-    ('POST', '/v1/users/phpass'),
-    ('POST', '/v1/users/scrypt'),
-    ('POST', '/v1/users/scrypt-modified'),
-    ('DELETE', '/v1/users/:userId'),
-    ('PATCH', '/v1/users/:userId/status'),
-    ('PUT', '/v1/users/:userId/labels'),
-    ('PATCH', '/v1/users/:userId/impersonator'),
-    ('PATCH', '/v1/users/:userId/name'),
-    ('PATCH', '/v1/users/:userId/password'),
-    ('PATCH', '/v1/users/:userId/email'),
-    ('PATCH', '/v1/users/:userId/phone'),
-    ('PATCH', '/v1/users/:userId/verification'),
-    ('PATCH', '/v1/users/:userId/verification/phone'),
-    ('PATCH', '/v1/users/:userId/mfa'),
-    ('PATCH', '/v1/users/:userId/prefs'),
-    ('POST', '/v1/users/:userId/targets'),
-    ('PATCH', '/v1/users/:userId/targets/:targetId'),
-    ('DELETE', '/v1/users/:userId/targets/:targetId'),
-    ('POST', '/v1/users/:userId/sessions'),
-    ('DELETE', '/v1/users/:userId/sessions/:sessionId'),
-    ('DELETE', '/v1/users/:userId/sessions'),
-    ('POST', '/v1/users/:userId/tokens'),
-    ('POST', '/v1/users/:userId/jwts'),
-    ('DELETE', '/v1/users/identities/:identityId'),
-    ('PATCH', '/v1/users/:userId/mfa/recovery-codes'),
-    ('PUT', '/v1/users/:userId/mfa/recovery-codes'),
-    ('DELETE', '/v1/users/:userId/mfa/authenticators/:type'),
-    ('PATCH', '/v1/users/:userId/passkeys/:passkeyId'),
-    ('DELETE', '/v1/users/:userId/passkeys/:passkeyId'),
-]
+# The writes of the Users and Account modules that a shadow process dry-runs, and the legacy paths
+# (`aliases`) that reach them: crates/appwrite/server/tests/dry_runs.rs fails when they differ.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'routes.json'), encoding='utf-8') as file:
+    _routes = json.load(file)
+ROUTES = [(route['method'], route['path']) for route in _routes]
+ALIASES = {(route['method'], alias): route['path'] for route in _routes for alias in route['aliases']}
 
 ID = re.compile(r'^[a-f0-9]{20}$')
 EMBEDDED_ID = re.compile(r'(?<![a-f0-9])[a-f0-9]{20}(?![a-f0-9])')
@@ -90,7 +61,7 @@ SECRETS = re.compile(
 )
 # What development mode adds to an error.
 DEVELOPMENT = {'file', 'line', 'trace'}
-CONDITIONS = {'refused', 'error', 'never-requested', 'unmatched'}
+CONDITIONS = {'refused', 'error', 'raced', 'console', 'never-requested', 'unmatched'}
 
 
 def redact(value, secret=False):
@@ -137,7 +108,10 @@ def load(directory):
 
 def route_of(method, path, prefix):
     """The route of ROUTES a request matches: the one with the most literal segments."""
-    parts = (prefix + path.split('?', 1)[0]).strip('/').split('/')
+    full = '/' + (prefix + path.split('?', 1)[0]).strip('/')
+    if (method, full) in ALIASES:
+        return f'{method} {ALIASES[(method, full)]}'
+    parts = full.strip('/').split('/')
     best = None
     for candidate_method, route in ROUTES:
         if candidate_method != method:
@@ -201,6 +175,31 @@ def differences(php, rust, prefix=''):
         yield prefix[:-1], f'write={shown(php)} dry run={shown(rust)}'
 
 
+def compared(write, dry):
+    """The differences between a write's answer and a dry run's, as `(field, what)`."""
+    found = []
+    if write.get('status') != dry.get('status'):
+        found.append(('status', f"write={write.get('status')} dry run={dry.get('status')}"))
+    found.extend(differences(Scrub().value(write.get('body')), Scrub().value(dry.get('body')), 'body.'))
+    return found
+
+
+def lost_race(record, batch, route, prefix):
+    """Whether `record` is a write that lost a race its dry run could not see: writes sent at once (one
+    batch) are all dry-run from the state before any of them, so each dry run answers as the write that
+    won does. It lost when another write of its batch to the same route won with the very answer its
+    own dry run gave (that write's dry run matching it), and it was answered otherwise."""
+    dry = record['dryRun']
+    for other in batch:
+        if other is record or other['method'] != record['method']:
+            continue
+        if route_of(other['method'], other['path'], prefix) != route:
+            continue
+        if not compared(other, dry) and not compared(other, other['dryRun']):
+            return record.get('status') != dry.get('status')
+    return False
+
+
 def shown(value):
     """A value of a difference, for the report: redacted whatever key it was under."""
     text = json.dumps(value, ensure_ascii=False)
@@ -254,6 +253,11 @@ def pairs(arguments):
     def report(route, record, lines):
         reports[route].append((f"{record.get('test') or '(no test)'}: {record['method']} {record['path']}", lines))
 
+    batches = collections.defaultdict(list)
+    for record in records:
+        if record.get('batch'):
+            batches[record['batch']].append(record)
+
     for record in records:
         dry = record['dryRun']
         matched = route_of(record['method'], record['path'], arguments.prefix)
@@ -276,12 +280,16 @@ def pairs(arguments):
         if isinstance(dry.get('effects'), dict):
             for name in dry['effects'].get('skipped') or []:
                 skipped[name] += 1
+            if 'console-project' in (dry['effects'].get('skipped') or []) and allowlist.allows(route, condition='console'):
+                row['allowed'] += 1
+                continue
             for kind in ('database', 'queues', 'pubsub'):
                 effects[kind] += len(dry['effects'].get(kind) or [])
-        found = []
-        if record.get('status') != dry.get('status'):
-            found.append(('status', f"write={record.get('status')} dry run={dry.get('status')}"))
-        found.extend(differences(Scrub().value(record.get('body')), Scrub().value(dry.get('body')), 'body.'))
+        found = compared(record, dry)
+        if found and lost_race(record, batches.get(record.get('batch'), []), matched, arguments.prefix):
+            if allowlist.allows(route, condition='raced'):
+                row['allowed'] += 1
+                continue
         unexplained = [(field, what) for field, what in found if not allowlist.allows(route, field=field)]
         if unexplained:
             row['differ'] += 1

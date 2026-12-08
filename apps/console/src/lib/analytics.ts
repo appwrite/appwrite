@@ -59,6 +59,7 @@ export type AnalyticsEventName =
   | 'Dialog Closed'
   | 'Dialog Opened'
   | 'Error Shown'
+  | 'Experiment Exposed'
   | 'External Link Opened'
   | 'Filter Applied'
   | 'Form Submitted'

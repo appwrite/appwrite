@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { setAnalyticsPageProps } from '@/lib/analytics'
+import { getAbTestReportedId, getAbTestVariant } from '@/lib/ab-tests'
 import {
   UPGRADE_EXPERIMENT,
   getDurationBucket,
   getLoadBucket,
   getUpgradeFailureReason,
   getUpgradePageEntry,
-  getUpgradeVariant,
   trackUpgradePageEvent,
 } from '@/lib/billing/upgrade-analytics'
 
@@ -54,7 +54,10 @@ export function useUpgradePageAnalytics({
   blocker,
 }: UpgradePageAnalyticsOptions) {
   const [entry] = useState(() => getUpgradePageEntry())
-  const variant = useMemo(() => getUpgradeVariant(accountId), [accountId])
+  const variant = useMemo(
+    () => getAbTestVariant(UPGRADE_EXPERIMENT, accountId),
+    [accountId],
+  )
   const visit = useRef({
     viewedAt: 0,
     stage: 'viewed' as UpgradeStage,
@@ -74,7 +77,7 @@ export function useUpgradePageAnalytics({
       source: entry.source,
       mode: opened.current.mode,
       from_plan: opened.current.fromPlan,
-      experiment: UPGRADE_EXPERIMENT.id,
+      experiment: getAbTestReportedId(UPGRADE_EXPERIMENT),
       variant,
     })
   }, [ready, entry.source, mode, fromPlan, variant])

@@ -134,7 +134,7 @@ async function mockAppwriteApi(page: Page) {
   await page.addInitScript(() => {
     localStorage.setItem(
       'debug:consoleProfile',
-      JSON.stringify({ id: 'cloud', features: { reviews: true } }),
+      JSON.stringify({ id: 'cloud', features: {} }),
     )
   })
 

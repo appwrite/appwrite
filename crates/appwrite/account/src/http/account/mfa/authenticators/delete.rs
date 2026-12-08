@@ -17,6 +17,7 @@ pub const ROUTE: Route = route!(
     event: "users.[userId].delete.mfa",
     audit: audit("user.update", "user/{user.$id}"),
     groups: GROUPS_MFA_PROTECTED,
+    dry_run: true,
     action: action
 );
 

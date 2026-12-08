@@ -63,7 +63,6 @@ final class Cases
     ) {
         self::$profileName = $this->profile->name;
         self::$innodb = \in_array($this->profile->engine(), ['mariadb', 'mysql'], true);
-        self::$postgres = $this->profile->engine() === 'postgres';
         self::$mysql = $this->profile->engine() === 'mysql';
         foreach ($this->stream as $step) {
             foreach ($step->defines as $name) {
@@ -603,9 +602,6 @@ final class Cases
     /** Whether the cases run on MySQL. */
     private static bool $mysql = false;
 
-    /** Whether the cases run on PostgreSQL. */
-    private static bool $postgres = false;
-
     /** @var list<string> the stored objects that are random-order queries */
     private static array $random = [];
 
@@ -697,9 +693,6 @@ final class Cases
         }
         if (str_contains($args, '"method":"cursor') && (str_contains($args, '"attribute":"$createdAt"') || str_contains($args, '"attribute":"$updatedAt"'))) {
             return ['paths' => [''], 'reason' => 'documents written within one millisecond tie on $createdAt/$updatedAt, so the page after a cursor depends on timing'];
-        }
-        if (self::$postgres && $step->op === 'database.estimate_count') {
-            return ['paths' => [''], 'reason' => 'PostgreSQL publishes a backend\'s pending table statistics in the background, at most once a second, and adds those still pending on top of what ANALYZE recorded, so an estimate read right after a write depends on timing'];
         }
         if (self::$innodb && \in_array($step->op, ['database.get_size_of_collection', 'database.get_size_of_collection_on_disk'], true)) {
             return ['paths' => [''], 'reason' => 'InnoDB updates the table statistics these sizes come from in the background, so a size read right after a write depends on timing'];

@@ -1,5 +1,6 @@
 //! The session cookies a response writes: the `domainVerification` and
-//! `cookieDomain` resources (`app/init/resources/request.php`) and the
+//! `cookieDomain` resources (`app/init/resources/request.php`), the cookies a
+//! new session and an account switching device are kept in, and the
 //! deletion of the request's session cookies.
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -65,6 +66,55 @@ impl Context {
         }
     }
 
+    /// Sets the cookie pair `key` is kept in (`addCookie($key . '_legacy', ...)`, then
+    /// `addCookie($key, ..., Config::getParam('cookieSamesite'))`): `encoded` until `expire`
+    /// (Unix seconds), on the cookie domain, secure over HTTPS.
+    pub fn set_cookies(&self, response: &mut Response, key: &str, encoded: &str, expire: i64) {
+        let domain = self.cookie_domain();
+        let secure = self.request.protocol() == "https";
+        for (name, same_site) in [(format!("{key}_legacy"), None), (key.to_owned(), Some(same_site::NONE))] {
+            response.add_cookie(Cookie {
+                name,
+                value: Some(encoded.to_owned()),
+                expire: Some(expire),
+                path: Some("/".to_owned()),
+                domain: domain.clone(),
+                secure: Some(secure),
+                http_only: Some(true),
+                same_site: same_site.map(str::to_owned),
+            });
+        }
+    }
+
+    /// The session a sign-in created, for a client whose origin is not verified:
+    /// `X-Fallback-Cookies: {"<key>": "<encoded>"}` (`json_encode`, slashes escaped).
+    pub fn fallback_session(&self, response: &mut Response, encoded: &str) {
+        if self.domain_verification() {
+            return;
+        }
+        let mut fallback = serde_json::Map::new();
+        fallback.insert(self.store.key.clone(), serde_json::Value::String(encoded.to_owned()));
+        response.add("x-fallback-cookies", &json_encode(&serde_json::Value::Object(fallback)));
+    }
+
+    /// `AuthDevice::refreshCookie()`: the device cookie `key` with `encoded` until `expire`.
+    /// A client on fallback cookies replaces its whole set with the header, so it keeps what
+    /// the client sent and what the response already set, with the device's entry on top.
+    pub fn refresh_device_cookie(&self, response: &mut Response, key: &str, encoded: &str, expire: i64) {
+        if !self.domain_verification() {
+            let mut fallback = php_array(self.request.header_line_or("x-fallback-cookies", "").as_bytes());
+            for value in response.header("x-fallback-cookies").to_vec() {
+                for (name, entry) in php_array(value.as_bytes()) {
+                    fallback.insert(name, entry);
+                }
+            }
+            fallback.insert(key.to_owned(), serde_json::Value::String(encoded.to_owned()));
+            response.remove_header("x-fallback-cookies");
+            response.add("x-fallback-cookies", &json_encode(&serde_json::Value::Object(fallback)));
+        }
+        self.set_cookies(response, key, encoded, expire);
+    }
+
     /// `X-Fallback-Cookies: []`, for a client whose origin is not verified:
     /// the session it keeps outside cookies is gone.
     pub fn clear_fallback_cookies(&self, response: &mut Response) {
@@ -72,4 +122,21 @@ impl Context {
             response.add("x-fallback-cookies", "[]");
         }
     }
+}
+
+/// `json_decode($json, true)` when it is an array, as a map: a list's entries under their
+/// indexes. Anything else is no array.
+fn php_array(json: &[u8]) -> serde_json::Map<String, serde_json::Value> {
+    match serde_json::from_slice::<serde_json::Value>(json) {
+        Ok(serde_json::Value::Object(map)) => map,
+        Ok(serde_json::Value::Array(items)) => {
+            items.into_iter().enumerate().map(|(index, item)| (index.to_string(), item)).collect()
+        }
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// `json_encode($value)` with PHP's default flags.
+fn json_encode(value: &serde_json::Value) -> String {
+    php_std::json::to_string(value, php_std::json::Flags::NONE).unwrap_or_else(|_| "[]".to_owned())
 }

@@ -395,6 +395,10 @@ export const DOCS_SECTION_NAVS: DocsSectionNavConfig[] = [
             href: '/docs/advanced/self-hosting/configuration/functions',
           },
           {
+            label: 'Code reviews',
+            href: '/docs/advanced/self-hosting/configuration/reviews',
+          },
+          {
             label: 'Sites',
             href: '/docs/advanced/self-hosting/configuration/sites',
           },

@@ -1,15 +1,17 @@
 //! The cache round trips `GET /v1/account` makes, over a memory cache that
 //! answers each operation after a network round trip: how many, how many
 //! one after another, and the time they leave the request (printed; run with
-//! `--release --nocapture` to compare).
+//! `--release --nocapture` to compare). The first request to name an origin looks its custom
+//! domain rule up while it resolves the project, not after.
 
 mod support;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use appwrite_core::platform::DefaultHooks;
 use php_std::types::Value as CacheValue;
-use support::{ADA, Commands, fake_redis, get, platform, pools, seed};
+use support::{ADA, Commands, fake_redis, get, platform, platform_configured, pools, seed};
 use utopia_cache::{Adapter, Memory};
 
 #[derive(Default)]
@@ -118,4 +120,48 @@ async fn a_session_read_waits_on_two_cache_round_trips() {
     }
     times.sort();
     println!("P50 {:?} P99 {:?}", times[100], times[197]);
+}
+
+/// The cache round trips one after another of a first `GET /v1/account` on a new process and
+/// an empty cache, sent with `headers` after Ada's session.
+async fn first_rounds(
+    pools: &std::collections::HashMap<String, appwrite_core::database::Connections>,
+    headers: &[(&str, &str)],
+) -> (usize, u16) {
+    let cache = Arc::new(Trips::default());
+    let platform = platform_configured(
+        pools,
+        cache.clone(),
+        fake_redis(Commands::default()),
+        None,
+        "self-hosted",
+        Arc::new(DefaultHooks),
+        |config| {
+            config.rules_md5 = true;
+            // The origin the test sends is the console's: allowed, and without a rule.
+            config.console_url = "https://app.example.com".to_owned();
+        },
+    )
+    .await
+    .module(&appwrite_account::Account);
+    let mut sent = vec![ADA];
+    sent.extend_from_slice(headers);
+    let status = get(&platform, "/v1/account", &sent).await.status;
+    (cache.rounds.load(std::sync::atomic::Ordering::SeqCst), status)
+}
+
+#[utopia_async::test]
+async fn a_first_request_from_an_origin_looks_its_rule_up_with_the_project() {
+    let pools = pools("round_trips_rule").await;
+    seed(&pools, "{}").await;
+    // What the process keeps across platforms (definitions, identities) is kept first.
+    first_rounds(&pools, &[("origin", "https://app.example.com")]).await;
+    let (alone, alone_status) = first_rounds(&pools, &[]).await;
+    let (with_rule, rule_status) = first_rounds(&pools, &[("origin", "https://app.example.com")]).await;
+    println!("ROUNDS without an origin {alone} ({alone_status}), with one {with_rule} ({rule_status})");
+    assert_eq!(alone_status, 200);
+    assert_eq!(rule_status, alone_status);
+    // The rule's lookup (its definition and slot, the lease, the fill) runs while the project's
+    // does: none of its round trips comes after the project's.
+    assert!(with_rule <= alone, "{with_rule} rounds with an origin, {alone} without");
 }

@@ -27,8 +27,12 @@ publish = true
 appwrite-account = { path = "crates/appwrite/account" }
 appwrite-core = { path = "crates/appwrite/core" }
 appwrite-databases = { path = "crates/appwrite/databases" }
+appwrite-functions = { path = "crates/appwrite/functions" }
+appwrite-sites = { path = "crates/appwrite/sites" }
 appwrite-health = { path = "crates/appwrite/health" }
 appwrite-logging = { path = "crates/appwrite/logging" }
+appwrite-messaging = { path = "crates/appwrite/messaging" }
+appwrite-storage = { path = "crates/appwrite/storage" }
 appwrite-teams = { path = "crates/appwrite/teams" }
 appwrite-users = { path = "crates/appwrite/users" }
 php-std = { package = "utopia-php-std", path = "crates/utopia/php-std", version = "0.1.0", default-features = false }
@@ -38,8 +42,10 @@ utopia-auth = { path = "crates/utopia/auth", version = "0.1.0" }
 utopia-balancer = { path = "crates/utopia/balancer", version = "0.1.0" }
 utopia-cache = { path = "crates/utopia/cache", version = "0.1.0" }
 utopia-circuit-breaker = { path = "crates/utopia/circuit-breaker", version = "0.1.0", default-features = false }
+utopia-clickhouse = { path = "crates/utopia/clickhouse", version = "0.1.0" }
 utopia-client = { path = "crates/utopia/client", version = "0.1.0" }
 utopia-compression = { path = "crates/utopia/compression", version = "0.1.0" }
+utopia-config = { path = "crates/utopia/config", version = "0.1.0" }
 utopia-config-derive = { path = "crates/utopia/config-derive", version = "0.1.0" }
 utopia-database = { path = "crates/utopia/database", version = "0.1.0" }
 utopia-detector = { path = "crates/utopia/detector", version = "0.1.0" }
@@ -168,7 +174,7 @@ flate2 = "1"
 http = "1"
 # The MariaDB/MySQL client (utopia-database's MariaDB and MySQL adapters:
 # server-side prepared statements, text scripts, server status and errors);
-# pure Rust (no TLS, flate2's Rust backend).
+# pure Rust (flate2's Rust backend; TLS with utopia-database's `mariadb-tls`).
 mysql_async = { version = "0.37", default-features = false, features = ["minimal-rust"] }
 # Compact serde binary format for cache entries only Rust reads (utopia-cache's
 # Native codec); pure Rust, with a stable documented wire format.
@@ -211,6 +217,8 @@ aes-gcm = "0.10"
 # The CPU sampler of appwrite-core's opt-in profiling (`_APP_RUST_PROFILING_URL`): a SIGPROF
 # handler that unwinds through libgcc. Linux only.
 pprof = { version = "0.15", default-features = false }
+# Resolves the addresses of pprof's frames (its own unwinder crate) one at a time.
+backtrace = "0.3"
 # Logging for the appwrite-rust server.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "ansi"] }
 

@@ -12,8 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use utopia_database::adapter::geometry::decode_geometry;
 use utopia_database::adapter::memory::Memory;
-use utopia_database::adapter::{Adapter, Connection, Find, Limits, Relationships, Schemaless, State, Timeouts};
+use utopia_database::adapter::{
+    Adapter, Connection, Find, Geometry, Limits, Relationships, Schemaless, Spatial, State, Timeouts,
+};
 use utopia_database::attribute::Attribute;
 use utopia_database::capability::{Capabilities, Capability};
 use utopia_database::collection::Collection;
@@ -51,6 +54,8 @@ pub struct Probe {
     pub hostname: String,
     pub with_timeouts: bool,
     pub with_schemaless: bool,
+    /// Spatial values, decoded as MariaDB's are, and the form it names (`None`: none).
+    pub with_spatial: Option<Option<Geometry>>,
     schemaless: AtomicBool,
     /// `$timeouts` and `$timeout` of `TimeoutRecordingMemory`.
     timeouts: Mutex<(Vec<(Event, i64)>, i64)>,
@@ -70,6 +75,7 @@ impl Probe {
             hostname: String::new(),
             with_timeouts: false,
             with_schemaless: false,
+            with_spatial: None,
             schemaless: AtomicBool::new(false),
             timeouts: Mutex::new((Vec::new(), 0)),
             snapshots: Mutex::new(Vec::new()),
@@ -87,6 +93,12 @@ impl Probe {
 
     pub fn schemaless(mut self) -> Self {
         self.with_schemaless = true;
+        self
+    }
+
+    /// Spatial values, decoded as MariaDB's are; `geometry` is the form it names.
+    pub fn spatial(mut self, geometry: Option<Geometry>) -> Self {
+        self.with_spatial = Some(geometry);
         self
     }
 
@@ -207,6 +219,10 @@ impl Adapter for Probe {
 
     fn timeouts(&self) -> Option<&dyn Timeouts> {
         self.with_timeouts.then_some(self as &dyn Timeouts)
+    }
+
+    fn spatial(&self) -> Option<&dyn Spatial> {
+        self.with_spatial.is_some().then_some(self as &dyn Spatial)
     }
 
     async fn start_transaction(&self) -> Result<bool> {
@@ -494,6 +510,21 @@ impl Connection for Probe {
     async fn hostname(&self) -> Result<String> {
         self.log("hostname");
         Ok(self.hostname.clone())
+    }
+}
+
+impl Spatial for Probe {
+    fn encode(&self, value: &Value, kind: ColumnType) -> Result<String> {
+        utopia_database::adapter::pool::wkt(value, kind)
+    }
+
+    fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value> {
+        self.log("decode");
+        decode_geometry(Geometry::MariaDb, value, kind)
+    }
+
+    fn geometry(&self) -> Option<Geometry> {
+        self.with_spatial.flatten()
     }
 }
 

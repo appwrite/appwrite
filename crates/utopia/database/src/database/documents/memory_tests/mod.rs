@@ -3,18 +3,21 @@
 //! engine). Tests PHP runs on SQLite only, where the behaviour does not
 //! depend on the engine, run here on Memory too.
 
+mod ahead;
 mod authorize;
 mod bulk;
 mod bulk_more;
 mod counter_range;
 mod delete_race;
 mod engine;
+mod fills;
 mod ids;
 mod independent;
 mod integer_rounding;
 mod numeric;
 mod prefetch;
 mod relationship_queries;
+mod replay;
 mod toggles;
 
 use crate::error::{Kind, Result};

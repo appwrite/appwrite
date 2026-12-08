@@ -6,7 +6,7 @@
 //! `interval` the samples are resolved to function names, encoded as a gzipped pprof profile and
 //! sent to `POST <url>/ingest`, the endpoint Pyroscope and Grafana Alloy's
 //! `pyroscope.receive_http` both serve. A push that fails is dropped and logged (at most one
-//! warning in [`WARN_EVERY`]); it never reaches a request.
+//! warning every ten minutes); it never reaches a request.
 //!
 //! | variable                       | default         |                                              |
 //! |--------------------------------|-----------------|----------------------------------------------|
@@ -27,23 +27,34 @@
 //!
 //! While on, the sampler holds a fixed-size table of stacks, replaced every interval: about
 //! 150 MB of resident memory more than without it, and briefly twice the table when it is
-//! replaced.
+//! replaced. The functions of each address sampled are kept for the next intervals (up to
+//! [`MAX_ADDRESSES`] addresses, a few MB), so an address is resolved once, not once per stack
+//! and interval.
 
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+#[cfg(any(target_os = "linux", test))]
+use std::time::Instant;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use utopia_async::JoinHandle;
 
 /// The least time between two warnings about failed pushes or a sampler that does not start.
+#[cfg(any(target_os = "linux", test))]
 const WARN_EVERY: Duration = Duration::from_secs(600);
 
 /// How long one push may take.
+#[cfg(target_os = "linux")]
 const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Shared objects a sample is dropped in when its innermost frame is theirs.
 #[cfg(target_os = "linux")]
 const BLOCKLIST: [&str; 4] = ["libc", "libgcc", "pthread", "vdso"];
+
+/// The most addresses whose functions are kept between intervals; past it they are all dropped.
+#[cfg(target_os = "linux")]
+const MAX_ADDRESSES: usize = 1 << 16;
 
 /// What `_APP_RUST_PROFILING_*` ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,9 +170,9 @@ fn label_value(value: &str) -> String {
 /// One function of a sampled stack.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Frame {
-    pub name: String,
+    pub name: Arc<str>,
     /// The source file, empty when the binary has no debug information.
-    pub file: String,
+    pub file: Arc<str>,
     /// The line in `file`, 0 when unknown.
     pub line: u32,
 }
@@ -340,12 +351,14 @@ pub fn start(settings: Option<&Settings>) -> Option<Profiler> {
 }
 
 /// Lets one warning through per [`WARN_EVERY`] and counts the ones held back.
+#[cfg(any(target_os = "linux", test))]
 #[derive(Default)]
 struct Throttle {
     last: Option<Instant>,
     suppressed: u64,
 }
 
+#[cfg(any(target_os = "linux", test))]
 impl Throttle {
     /// The number of warnings held back since the last one let through, when this one may be
     /// logged.
@@ -371,6 +384,7 @@ async fn run(settings: Settings) {
     };
     let rate = settings.rate;
     let mut sampler = utopia_async::spawn_blocking(move || Sampler::start(rate)).await.ok();
+    let mut symbols = Symbols::default();
     loop {
         utopia_async::sleep(settings.interval).await;
         // Stopping, restarting and resolving symbols are blocking work (the first resolution
@@ -378,10 +392,12 @@ async fn run(settings: Settings) {
         let turn = utopia_async::spawn_blocking(move || {
             let collected = sampler.map(|sampler| sampler.and_then(Sampler::finish));
             let next = Sampler::start(rate);
-            (collected.map(|collected| collected.map(|unresolved| unresolved.resolve())), next)
+            let samples = collected.map(|collected| collected.map(|unresolved| unresolved.resolve(&mut symbols)));
+            (samples, next, symbols)
         });
-        let Ok((collected, next)) = turn.await else { return };
+        let Ok((collected, next, kept)) = turn.await else { return };
         sampler = Some(next);
+        symbols = kept;
         let samples = match collected {
             Some(Ok(samples)) => samples,
             Some(Err(error)) => {
@@ -442,30 +458,88 @@ impl Sampler {
 #[cfg(target_os = "linux")]
 impl Unresolved {
     /// Resolves each address to its functions (several when debug information lists inlined
-    /// ones) from the symbols of the binary and its shared objects. A frame with no symbol is
-    /// left out.
-    fn resolve(self) -> Samples {
+    /// ones) from the symbols of the binary and its shared objects, through `symbols`. A frame
+    /// with no symbol is left out, and so are pprof's signal handler and the frame after it.
+    fn resolve(self, symbols: &mut Symbols) -> Samples {
         let stacks = self
             .0
             .data
             .into_iter()
             .filter(|(_, count)| *count > 0)
-            .map(|(frames, count)| {
-                let frames = pprof::Frames::from(frames)
-                    .frames
-                    .iter()
-                    .flatten()
-                    .map(|symbol| Frame {
-                        name: symbol.name(),
-                        file: symbol.filename.as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
-                        line: symbol.lineno.unwrap_or(0),
-                    })
-                    .collect::<Vec<_>>();
+            .map(|(unresolved, count)| {
+                let mut frames = Vec::new();
+                let mut addresses = unresolved.frames.iter();
+                while let Some(frame) = addresses.next() {
+                    let functions = symbols.functions(frame);
+                    if functions.handler {
+                        addresses.next();
+                        continue;
+                    }
+                    frames.extend(functions.frames.iter().cloned());
+                }
                 Stack { frames, count: count as u64 }
             })
             .filter(|stack| !stack.frames.is_empty())
             .collect();
         Samples { stacks, from: self.0.timing.start_time, duration: self.0.timing.duration }
+    }
+}
+
+/// The functions at one address.
+#[cfg(target_os = "linux")]
+struct Functions {
+    frames: Box<[Frame]>,
+    /// Whether one of them is pprof's `SIGPROF` handler.
+    handler: bool,
+}
+
+/// The functions of the addresses resolved so far, with their names and files shared.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Symbols {
+    addresses: HashMap<usize, Functions>,
+    strings: std::collections::HashSet<Arc<str>>,
+}
+
+#[cfg(target_os = "linux")]
+impl Symbols {
+    /// The functions at `frame`'s address, named as `pprof::Frames` names them.
+    fn functions(&mut self, frame: &backtrace::Frame) -> &Functions {
+        let address = frame.ip() as usize;
+        if self.addresses.len() >= MAX_ADDRESSES && !self.addresses.contains_key(&address) {
+            self.addresses.clear();
+            self.strings.clear();
+        }
+        let strings = &mut self.strings;
+        self.addresses.entry(address).or_insert_with(|| {
+            let mut intern = |string: String| -> Arc<str> {
+                if let Some(known) = strings.get(string.as_str()) {
+                    return known.clone();
+                }
+                let string: Arc<str> = string.into();
+                strings.insert(string.clone());
+                string
+            };
+            let (mut frames, mut handler) = (Vec::new(), false);
+            backtrace::resolve_frame(frame, |symbol| {
+                let symbol = pprof::Symbol {
+                    name: symbol.name().map(|name| name.as_bytes().to_vec()),
+                    addr: None,
+                    lineno: symbol.lineno(),
+                    filename: symbol.filename().map(|file| file.to_owned()),
+                };
+                let name = symbol.name();
+                handler |= matches!(name.as_str(), "perf_signal_handler" | "_perf_signal_handler");
+                frames.push(Frame {
+                    name: intern(name),
+                    file: intern(
+                        symbol.filename.as_ref().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+                    ),
+                    line: symbol.lineno.unwrap_or(0),
+                });
+            });
+            Functions { frames: frames.into_boxed_slice(), handler }
+        })
     }
 }
 
@@ -644,7 +718,7 @@ mod tests {
 
     #[test]
     fn a_profile_lists_each_function_once_and_merges_equal_stacks() {
-        let frame = |name: &str, line: u32| Frame { name: name.to_owned(), file: "src/lib.rs".to_owned(), line };
+        let frame = |name: &str, line: u32| Frame { name: name.into(), file: "src/lib.rs".into(), line };
         let samples = Samples {
             stacks: vec![
                 Stack { frames: vec![frame("leaf", 7), frame("main", 1)], count: 3 },
@@ -702,6 +776,30 @@ mod tests {
         assert_eq!(throttle.allow(start + Duration::from_secs(599)), None);
         assert_eq!(throttle.allow(start + WARN_EVERY), Some(2));
         assert_eq!(throttle.allow(start + WARN_EVERY + Duration::from_secs(1)), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_address_is_resolved_once_with_demangled_names() {
+        let mut captured = Vec::new();
+        backtrace::trace(|frame| {
+            captured.push(frame.clone());
+            true
+        });
+        let mut symbols = Symbols::default();
+        let here = captured
+            .iter()
+            .find(|frame| {
+                symbols.functions(frame).frames.iter().any(|f| f.name.ends_with("resolved_once_with_demangled_names"))
+            })
+            .expect("this test's frame");
+        let functions = symbols.functions(here);
+        assert!(!functions.handler);
+        assert!(functions.frames.iter().all(|f| !f.name.starts_with("_ZN") && !f.name.starts_with("_R")));
+        let name = functions.frames[0].name.clone();
+        let known = symbols.addresses.len();
+        assert!(Arc::ptr_eq(&name, &symbols.functions(here).frames[0].name));
+        assert_eq!(symbols.addresses.len(), known);
     }
 
     #[test]

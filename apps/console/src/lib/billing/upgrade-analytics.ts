@@ -9,7 +9,8 @@
  *   without an analytics tag.
  * - `mode`: `create` (new organization) or `change` (existing organization).
  * - `from_plan`: the organization's plan when the page opened (`none` to create).
- * - `experiment` / `variant`: the running upgrade-page experiment.
+ * - `experiment` / `variant`: the A/B test in `UPGRADE_EXPERIMENT` (`none`
+ *   and its control outside the test's window).
  *
  * The page sends its own lifecycle events (ids `upgrade-page-*` in
  * `ANALYTICS_ACTIONS`): viewed, plan selected, payment method added or failed,
@@ -20,6 +21,7 @@
  */
 
 import { AppwriteException } from '@appwrite.io/console'
+import { type AbTest, UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
 import {
   type AnalyticsProps,
   getRecentAnalyticsAction,
@@ -136,51 +138,19 @@ export function getUpgradeFailureReason(error: unknown) {
 }
 
 /**
- * The upgrade-page experiment that is running, or `none`.
- *
- * To run one, give it an id and its variants (control first), branch the page
- * on the `variant` the page analytics hook returns, and ship. Accounts are
- * split by a hash of the account id, so a person sees the same variant on
- * every device. Every event on the page carries `experiment` and `variant`, so
- * the daily upgrade page report splits its funnel by them.
- *
- * localStorage `debug:upgradeVariant` forces a variant in this browser.
+ * The A/B test the upgrade page's events report as `experiment` and
+ * `variant` (see `src/lib/ab-tests.ts`), so the daily upgrade page report
+ * splits its funnel by them.
  */
-export const UPGRADE_EXPERIMENT: {
-  id: string
-  variants: readonly [string, ...string[]]
-} = { id: 'none', variants: ['control'] }
+export const UPGRADE_EXPERIMENT: AbTest = UPGRADE_ENTRY_TEST
 
-const VARIANT_OVERRIDE_KEY = 'debug:upgradeVariant'
-
-function readVariantOverride() {
-  if (typeof window === 'undefined') return null
-  try {
-    return window.localStorage.getItem(VARIANT_OVERRIDE_KEY)
-  } catch {
-    return null
+/**
+ * The ways into the upgrade page a Free organization gets in an
+ * `UPGRADE_ENTRY_TEST` variant. Any other value keeps the header button alone.
+ */
+export function getUpgradeEntryPoints(variant: string) {
+  return {
+    header: variant !== 'column',
+    column: variant === 'column' || variant === 'both',
   }
-}
-
-/** FNV-1a: a stable, evenly spread split that needs no server. */
-function hashString(value: string) {
-  let hash = 0x811c9dc5
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return hash >>> 0
-}
-
-export function getUpgradeVariant(
-  accountId: string | null | undefined,
-  experiment = UPGRADE_EXPERIMENT,
-  override = readVariantOverride(),
-) {
-  const [control] = experiment.variants
-  if (override && experiment.variants.includes(override)) return override
-  if (!accountId || experiment.variants.length < 2) return control
-  const index =
-    hashString(`${experiment.id}:${accountId}`) % experiment.variants.length
-  return experiment.variants[index] ?? control
 }

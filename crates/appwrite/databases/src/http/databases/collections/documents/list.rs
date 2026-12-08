@@ -20,6 +20,7 @@ use appwrite_core::{Error, ErrorType, Result};
 
 use super::get::queries;
 use crate::api::{self, METRIC_READS, Parents};
+use crate::list_cache::{self, ListCache};
 use crate::metadata::{Graph, Metadata};
 use crate::model::{self, Kind};
 use crate::unported::Unported;
@@ -31,6 +32,7 @@ pub const ROUTE: Route = route!(
     name: "listDocuments",
     sdk: "listDocuments",
     scopes: DOCUMENTS_READ,
+    usage: "database/{request.databaseId}/collection/{request.collectionId}/documents",
     action: action
 );
 
@@ -59,7 +61,7 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let parents = api::collection(context, api, &db, database, &collection_id).await?;
 
     let mut queries = Query::parse_queries(&queries, false)?;
-    let Some(databases_db) = context.databases_db(&parents.database)? else {
+    let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     if !transaction_id.is_null() {
@@ -67,9 +69,6 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     }
     if queries.iter().any(|q| q.method().is_join()) {
         return Err(refuse(context, Unported::Join));
-    }
-    if ttl > 0 {
-        return Err(refuse(context, Unported::ListCache));
     }
     let selects = queries.iter().any(|q| q.method() == Method::Select);
     let graph = Graph::load(&db, &parents, selects).await?;
@@ -98,21 +97,76 @@ pub(crate) async fn list(context: &mut Context, api: Api) -> Result<Response> {
     let started = Instant::now();
     let parsed = Query::group_by_type(&queries).map_err(|e| failed(api, &collection_id, e))?;
     let kind = if parsed.is_aggregation() || parsed.distinct { Kind::Aggregate } else { Kind::Document };
-    let read = read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
-    let documents = read.await.map_err(|e| failed(api, &collection_id, e))?;
-    let total = if include_total {
-        let count = databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT)).await;
-        count.map_err(|e| failed(api, &collection_id, e))?
+    // `Operations::counts()`: a row of an aggregation or of a `distinct` read is one operation.
+    let counts = |documents: &[Document]| match kind {
+        Kind::Document => metadata.counts(&parents.table, documents),
+        Kind::Aggregate => vec![1; documents.len()],
+    };
+    let read = || read(&databases_db, &parents, &queries, parsed.is_aggregation(), selects);
+    let count = || databases_db.count(&parents.table, queries.clone(), Some(LIMIT_COUNT));
+
+    let (documents, total, reads) = if ttl > 0 {
+        let cache = ListCache::new(db.cache(), list_cache::key(&db, &parents.database, &collection_id).await);
+        let roles = db.authorization().roles();
+        let field = |kind: &str| list_cache::field(&parents.collection, &roles, &queries, kind);
+        // A shadow reads what PHP cached, and never writes to the cache PHP serves from.
+        let saves = !context.state.is_shadow();
+
+        // The version is taken before every query below, so this response is read from and
+        // saved under the version it was queried at (`XList.php`).
+        let version = cache.version().await;
+        let version = version.as_deref();
+        let cached = cache.load(&field(list_cache::DOCUMENTS), ttl, version).await;
+        let cached = cached.and_then(list_cache::cached_documents);
+        let hit = cached.is_some();
+        let (documents, reads) = match cached {
+            Some(documents) => {
+                let operations = cache.load(&field(list_cache::OPERATIONS), ttl, version).await;
+                let reads = match list_cache::cached_operations(operations, documents.len()) {
+                    Some(counts) => counts.iter().sum(),
+                    None => documents.len() as i64,
+                };
+                (documents, reads)
+            }
+            None => {
+                let documents = read().await.map_err(|e| failed(api, &collection_id, e))?;
+                let counts = counts(&documents);
+                if saves && !documents.is_empty() {
+                    let fields = vec![
+                        (field(list_cache::DOCUMENTS), list_cache::documents_value(&documents)),
+                        (field(list_cache::OPERATIONS), list_cache::operations_value(&counts)),
+                    ];
+                    cache.save(fields, version).await;
+                }
+                (documents, counts.iter().sum())
+            }
+        };
+
+        let total = if include_total {
+            let total_field = field(list_cache::TOTAL);
+            match list_cache::cached_total(cache.load(&total_field, ttl, version).await) {
+                Some(total) => total,
+                None => {
+                    let total = count().await.map_err(|e| failed(api, &collection_id, e))?;
+                    if saves {
+                        cache.save(vec![(total_field, list_cache::total_value(total))], version).await;
+                    }
+                    total
+                }
+            }
+        } else {
+            0
+        };
+        context.response_headers.push((list_cache::HEADER, if hit { "hit" } else { "miss" }.to_owned()));
+        (documents, total, reads)
     } else {
-        0
+        let documents = read().await.map_err(|e| failed(api, &collection_id, e))?;
+        let total = if include_total { count().await.map_err(|e| failed(api, &collection_id, e))? } else { 0 };
+        let reads = counts(&documents).iter().sum();
+        (documents, total, reads)
     };
     let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
 
-    // `Operations::reads()`: a row of an aggregation or of a `distinct` read is one operation.
-    let reads = match kind {
-        Kind::Document => metadata.reads(&parents.table, &documents),
-        Kind::Aggregate => documents.len() as i64,
-    };
     let database_sequence = parents.database_sequence();
     context.resource_metric(METRIC_READS, reads.max(1), "database", parents.database.id(), &database_sequence);
 

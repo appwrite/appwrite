@@ -1381,6 +1381,7 @@ Use manual tracking only for outcomes and flows that generic interaction trackin
 - `Resource Creation Failed`
 - `Resource Deleted` (account and organization deletion, with the fixed `reason` from `DELETION_REASONS`)
 - `Error Shown`
+- `Experiment Exposed`: once per session when an account can see a running A/B test. Props: `action` (`experiment-exposed`), `experiment`, `variant`. Tests live in `AB_TESTS` (`src/lib/ab-tests.ts`); Debug → A/B tests lists them and picks a variant for this browser
 - `Wizard Opened`
 - `Wizard Option Selected`
 - `Overview Quick Start Clicked`, `Overview Resource Create Clicked`, `Overview Resource Opened`, `Overview Resource View All Clicked`: project dashboard cards. Props: `resource` (service id), `placement` (`header`, `filler`, `empty-card`), `action`, `option` (quick start id such as `postgres`, `git-import`, `node`)

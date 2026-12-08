@@ -25,6 +25,7 @@ pub const ROUTE: Route = route!(
     name: "getDocument",
     sdk: "getDocument",
     scopes: DOCUMENTS_READ,
+    usage: "database/{request.databaseId}/collection/{request.collectionId}/document/{request.documentId}",
     action: action
 );
 
@@ -68,7 +69,7 @@ pub(crate) async fn read(context: &mut Context, api: Api) -> Result<Response> {
     if !transaction_id.is_null() {
         return Err(refuse(context, Unported::Transaction));
     }
-    let Some(databases_db) = context.databases_db(&parents.database)? else {
+    let Some(databases_db) = context.databases_db(&parents.database).await? else {
         return Err(refuse(context, Unported::DedicatedDatabase));
     };
     let graph = Graph::load(&db, &parents, !selects.is_empty()).await?;

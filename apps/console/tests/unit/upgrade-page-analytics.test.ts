@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 import { AppwriteException } from '@appwrite.io/console'
 import { ANALYTICS_ACTIONS } from '@/lib/analytics-actions'
+import { UPGRADE_ENTRY_TEST } from '@/lib/ab-tests'
 import {
+  UPGRADE_EXPERIMENT,
   getDurationBucket,
   getLoadBucket,
+  getUpgradeEntryPoints,
   getUpgradeFailureReason,
   getUpgradePageEntry,
-  getUpgradeVariant,
 } from '@/lib/billing/upgrade-analytics'
 import { getStripeErrorCode, StripePaymentError } from '@/lib/utils/stripe'
 
@@ -119,30 +121,31 @@ describe('failure reasons', () => {
   })
 })
 
-describe('experiment variants', () => {
-  const experiment = {
-    id: 'annual-default',
-    variants: ['control', 'annual'] as const,
-  } as const
-
-  test('with no experiment running everyone is control', () => {
-    expect(getUpgradeVariant('user-1', undefined, null)).toBe('control')
+describe('upgrade entry points', () => {
+  test('each variant of the upgrade entry test shows its ways in', () => {
+    expect(getUpgradeEntryPoints('header')).toEqual({
+      header: true,
+      column: false,
+    })
+    expect(getUpgradeEntryPoints('column')).toEqual({
+      header: false,
+      column: true,
+    })
+    expect(getUpgradeEntryPoints('both')).toEqual({
+      header: true,
+      column: true,
+    })
   })
 
-  test('an account keeps its variant, and accounts split about evenly', () => {
-    const variants = Array.from({ length: 2_000 }, (_, index) =>
-      getUpgradeVariant(`user-${index}`, experiment, null),
-    )
-    expect(getUpgradeVariant('user-7', experiment, null)).toBe(variants[7])
-    const annual = variants.filter((variant) => variant === 'annual').length
-    expect(annual).toBeGreaterThan(900)
-    expect(annual).toBeLessThan(1_100)
+  test('anything else keeps the header button alone', () => {
+    expect(getUpgradeEntryPoints('control')).toEqual({
+      header: true,
+      column: false,
+    })
   })
 
-  test('a debug override wins only when it names a variant', () => {
-    expect(getUpgradeVariant('user-1', experiment, 'annual')).toBe('annual')
-    expect(getUpgradeVariant(undefined, experiment, 'annual')).toBe('annual')
-    expect(getUpgradeVariant(undefined, experiment, 'bogus')).toBe('control')
+  test('upgrade page events report the upgrade entry test', () => {
+    expect(UPGRADE_EXPERIMENT).toBe(UPGRADE_ENTRY_TEST)
   })
 })
 

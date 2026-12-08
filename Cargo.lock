@@ -132,17 +132,26 @@ version = "0.1.0"
 dependencies = [
  "appwrite-core",
  "appwrite-users",
+ "async-trait",
  "bytes",
+ "hex",
+ "hmac 0.12.1",
  "http-body-util",
+ "p256",
  "serde_json",
+ "sha2 0.10.9",
  "tower",
+ "tracing",
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-client",
  "utopia-database",
+ "utopia-emails",
  "utopia-http",
  "utopia-php-std",
  "utopia-pools",
+ "utopia-system",
  "utopia-validators",
 ]
 
@@ -153,10 +162,12 @@ dependencies = [
  "aes-gcm",
  "appwrite-logging",
  "async-trait",
+ "backtrace",
  "base64 0.22.1",
  "bytes",
  "flate2",
  "futures-util",
+ "getrandom 0.3.4",
  "hex",
  "hmac 0.12.1",
  "http",
@@ -165,7 +176,9 @@ dependencies = [
  "hyper-rustls",
  "hyper-util",
  "libc",
+ "lru 0.19.2",
  "md-5 0.10.6",
+ "mimalloc",
  "pprof",
  "rustls",
  "serde",
@@ -179,6 +192,7 @@ dependencies = [
  "utopia-async",
  "utopia-auth",
  "utopia-cache",
+ "utopia-clickhouse",
  "utopia-client",
  "utopia-database",
  "utopia-domains",
@@ -207,6 +221,7 @@ dependencies = [
  "bytes",
  "http",
  "http-body-util",
+ "indexmap",
  "serde_json",
  "tower",
  "tracing",
@@ -218,6 +233,26 @@ dependencies = [
  "utopia-php-std",
  "utopia-pools",
  "utopia-query",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-functions"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-telemetry",
  "utopia-validators",
 ]
 
@@ -240,20 +275,81 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-messaging"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "futures-util",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-validators",
+]
+
+[[package]]
 name = "appwrite-server"
 version = "0.1.0"
 dependencies = [
  "appwrite-account",
  "appwrite-core",
  "appwrite-databases",
+ "appwrite-functions",
  "appwrite-health",
+ "appwrite-messaging",
+ "appwrite-sites",
+ "appwrite-storage",
  "appwrite-teams",
  "appwrite-users",
  "mimalloc",
+ "serde_json",
  "tracing",
- "tracing-subscriber",
+]
+
+[[package]]
+name = "appwrite-sites"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "appwrite-functions",
+ "bytes",
+ "http-body-util",
+ "serde_json",
+ "tower",
  "utopia-async",
+ "utopia-cache",
+ "utopia-database",
  "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-query",
+ "utopia-telemetry",
+ "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-storage"
+version = "0.1.0"
+dependencies = [
+ "appwrite-core",
+ "bytes",
+ "http",
+ "http-body-util",
+ "serde_json",
+ "tower",
+ "utopia-async",
+ "utopia-cache",
+ "utopia-database",
+ "utopia-http",
+ "utopia-php-std",
+ "utopia-pools",
+ "utopia-validators",
 ]
 
 [[package]]
@@ -261,7 +357,9 @@ name = "appwrite-teams"
 version = "0.1.0"
 dependencies = [
  "appwrite-core",
+ "async-trait",
  "bytes",
+ "futures-util",
  "http-body-util",
  "serde_json",
  "tower",
@@ -300,6 +398,19 @@ dependencies = [
  "utopia-span",
  "utopia-telemetry",
  "utopia-validators",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "serde_json",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
 ]
 
 [[package]]
@@ -2770,13 +2881,16 @@ dependencies = [
  "mysql_common",
  "percent-encoding",
  "rand 0.10.4",
+ "rustls",
  "serde",
  "socket2",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "twox-hash",
  "url",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -5243,17 +5357,22 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "foldhash",
  "futures-util",
  "getrandom 0.3.4",
  "hex",
  "indexmap",
+ "lru 0.19.2",
  "md-5 0.10.6",
  "mysql_async",
  "redis",
  "rusqlite",
+ "rustls",
  "serde_json",
  "time",
+ "tokio",
  "tokio-postgres",
+ "tokio-rustls",
  "tracing",
  "utopia-async",
  "utopia-cache",
@@ -5262,6 +5381,7 @@ dependencies = [
  "utopia-pools",
  "utopia-query",
  "utopia-validators",
+ "webpki-roots",
  "xxhash-rust",
 ]
 
@@ -5532,6 +5652,18 @@ dependencies = [
  "tokio",
  "utopia-dsn",
  "xxhash-rust",
+]
+
+[[package]]
+name = "utopia-schedule"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "redis",
+ "thiserror 2.0.21",
+ "time",
+ "tokio",
+ "utopia-telemetry",
 ]
 
 [[package]]

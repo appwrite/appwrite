@@ -6,13 +6,14 @@ pub mod list;
 
 use std::collections::{HashMap, HashSet};
 
+use futures_util::{StreamExt, TryStreamExt};
+
+use utopia_database::Database;
 use utopia_database::datetime::Timestamp;
-use utopia_database::{Database, PermissionType, Query};
 
 use appwrite_core::Result;
-use appwrite_core::database::documents::{self, Authenticator, Membership, User};
+use appwrite_core::database::documents::{self, Membership, User};
 use appwrite_core::database::memberships::PRIVACY;
-use appwrite_core::database::{QUERY_MAX_VALUES, filters};
 use appwrite_core::platform::Context;
 use appwrite_core::response::{MembershipModel, Render};
 
@@ -135,43 +136,21 @@ fn mfa(user: &User) -> bool {
             || (filled(&user.phone) && user.phone_verification == Some(true)))
 }
 
+/// The most members read at once. All but one take a branch of the database's
+/// [`Database::fan_out`], which each user's cold sub-queries share.
+const READ_AT_ONCE: usize = 4;
+
 /// The users `ids` name that the caller may read, by `$id`: PHP's
-/// `getDocument('users', $userId)` for each membership, read together. Of
-/// the user's sub-queries only the TOTP authenticator matters here, and only
-/// to a user with MFA on: those are found together too.
+/// `getDocument('users', $userId)` for each membership, through the document
+/// cache and with the user's sub-queries, up to [`READ_AT_ONCE`] at a time. A
+/// cached copy is what PHP shows, so it is what this shows too, `accessedAt`
+/// included.
 pub(crate) async fn members(db: &Database, ids: &[&str]) -> Result<HashMap<String, User>> {
     let mut seen = HashSet::new();
     let distinct: Vec<&str> = ids.iter().copied().filter(|id| !id.is_empty() && seen.insert(*id)).collect();
-    let skipped = filters::names(filters::USERS_SUBQUERIES);
-    let mut members: HashMap<String, User> = HashMap::with_capacity(distinct.len());
-    for chunk in distinct.chunks(QUERY_MAX_VALUES as usize) {
-        let queries = vec![Query::equal("$id", chunk.to_vec()), Query::limit(chunk.len() as i64)];
-        let found = db.skip_filters(Some(skipped.as_slice()), db.find("users", queries, PermissionType::Read)).await?;
-        for user in documents::all::<User>(&found) {
-            members.insert(user.id.clone(), user);
-        }
-    }
-
-    let by_sequence: HashMap<String, String> = members
-        .values()
-        .filter(|user| user.mfa == Some(true))
-        .map(|user| (user.sequence.to_string(), user.id.clone()))
-        .collect();
-    let with_mfa: Vec<&str> = by_sequence.keys().map(String::as_str).collect();
-    let authorization = db.authorization();
-    for chunk in with_mfa.chunks(QUERY_MAX_VALUES as usize) {
-        let queries = vec![
-            Query::equal("userInternalId", chunk.to_vec()),
-            Query::equal("type", ["totp"]),
-            Query::order_desc("$createdAt", None),
-            Query::limit(i64::MAX),
-        ];
-        let found = authorization.skip(db.find("authenticators", queries, PermissionType::Read)).await?;
-        for authenticator in documents::all::<Authenticator>(&found) {
-            if let Some(user) = by_sequence.get(&authenticator.user_internal_id).and_then(|id| members.get_mut(id)) {
-                user.authenticators.push(authenticator);
-            }
-        }
-    }
-    Ok(members)
+    let branches = db.fan_out(distinct.len().min(READ_AT_ONCE).saturating_sub(1));
+    let width = 1 + branches.as_ref().map_or(0, |branches| branches.num_permits());
+    let reads = distinct.into_iter().map(str::to_owned).map(|id| async move { documents::load_user(db, &id).await });
+    let read: Vec<Option<User>> = futures_util::stream::iter(reads).buffer_unordered(width).try_collect().await?;
+    Ok(read.into_iter().flatten().map(|user| (user.id.clone(), user)).collect())
 }

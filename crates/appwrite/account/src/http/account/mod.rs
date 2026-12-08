@@ -1,7 +1,9 @@
 //! The account and its preferences.
 
+pub mod create;
 pub mod delete;
 pub mod devices;
+pub mod email;
 pub mod get;
 pub mod identities;
 pub mod jwts;
@@ -9,10 +11,15 @@ pub mod memberships;
 pub mod mfa;
 pub mod name;
 pub mod passkeys;
+pub mod password;
+pub mod phone;
 pub mod prefs;
+pub mod recovery;
 pub mod sessions;
 pub mod status;
 pub mod targets;
+pub mod tokens;
+pub mod verifications;
 
 use utopia_database::Document;
 use utopia_http::Response;
@@ -39,7 +46,8 @@ pub(crate) async fn update(context: &mut Context, updates: Document) -> Result<U
 
 /// The account after a write, with the write's `userId` event param. An
 /// impersonator writes nothing here, so the account names none.
-pub(crate) fn updated(context: &mut Context, user: &User) -> Response {
+pub(crate) async fn updated(context: &mut Context, user: &User) -> Result<Response> {
     context.event_param("userId", user.id.clone());
-    context.ok(&AccountModel { user, render: context.render(), impersonator_user_id: None })
+    let extension = context.state.hooks.account_model(context, user).await?;
+    Ok(context.ok(&AccountModel { user, render: context.render(), impersonator_user_id: None, extension: &extension }))
 }

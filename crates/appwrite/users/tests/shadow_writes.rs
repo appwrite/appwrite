@@ -30,6 +30,7 @@ use utopia_database::adapter::pool::{Pool, Pooled};
 use utopia_database::adapter::sql::{Engine, Sql};
 use utopia_database::{Attribute, Collection, Database, Document, Index, PermissionType, Value};
 use utopia_query::schema::IndexType;
+use utopia_telemetry::{Kind, MemoryTelemetry};
 
 const KEY: &str = "standard_0123456789abcdef";
 
@@ -430,7 +431,7 @@ fn project_collections() -> Vec<(&'static str, Vec<Attribute>, Vec<Index>)> {
         ("memberships", memberships, vec![]),
         ("targets", targets, vec![unique("_key_identifier", "identifier")]),
         ("identities", strings(&["userId", "userInternalId", "provider", "providerUid", "providerEmail"]), vec![]),
-        ("presences", strings(&["userId", "userInternalId", "status"]), vec![]),
+        ("presenceLogs", strings(&["userId", "userInternalId", "status"]), vec![]),
         (
             "subscribers",
             strings(&["targetId", "targetInternalId", "userId", "userInternalId", "topicId", "topicInternalId"]),
@@ -527,7 +528,7 @@ async fn seed_grace(db: &Database) {
     db.create_document("challenges", document("c1", &challenge)).await.unwrap();
     let identity = owned(&[("provider", "github".into()), ("providerEmail", "octo@example.com".into())]);
     db.create_document("identities", document("i1", &identity)).await.unwrap();
-    db.create_document("presences", document("pr1", &owned(&[("status", "online".into())]))).await.unwrap();
+    db.create_document("presenceLogs", document("pr1", &owned(&[("status", "online".into())]))).await.unwrap();
 }
 
 /// The collections [`rows`] reads back.
@@ -539,7 +540,7 @@ const PROJECT_COLLECTIONS: [&str; 11] = [
     "authenticators",
     "challenges",
     "identities",
-    "presences",
+    "presenceLogs",
     "subscribers",
     "topics",
     "memberships",
@@ -576,9 +577,15 @@ fn replay_body(body: &str, state: &Json, ids: &[&str]) -> String {
 /// The build both platforms run as (`_APP_VERSION`), unlike the server version they share.
 const BUILD: &str = "1.53.250";
 
-/// The headers of a replay.
-const REPLAY: [(&str, &str); 2] =
-    [("x-appwrite-shadow", "1"), ("content-type", "application/vnd.appwrite.shadow+json")];
+/// The shadow process's key ([`appwrite_core::shadow::key`] of `_APP_OPENSSL_KEY_V1`).
+const SHADOW_KEY: &str = "shadow-key";
+
+/// The headers of a replay: the mark, the content type and the key.
+const REPLAY: [(&str, &str); 3] = [
+    ("x-appwrite-shadow", "1"),
+    ("content-type", "application/vnd.appwrite.shadow+json"),
+    ("x-appwrite-shadow-key", SHADOW_KEY),
+];
 
 /// Jobs a broker was given, by queue.
 #[derive(Default)]
@@ -620,6 +627,8 @@ struct Rig {
     shadow: Arc<Shadow>,
     shadow_jobs: Arc<Recording>,
     shadow_redis: Commands,
+    /// What both platforms exported.
+    metrics: Arc<MemoryTelemetry>,
 }
 
 impl Rig {
@@ -629,12 +638,15 @@ impl Rig {
         let cache = Arc::new(CountingCache::default());
         let live_jobs = Arc::new(Recording::default());
         let live_redis = Commands::default();
-        let live = platform(&pools, cache.clone(), fake_redis(live_redis.clone()), None, live_jobs.clone()).await;
-        let shadow = Arc::new(Shadow::default());
+        let metrics = Arc::new(MemoryTelemetry::new());
+        let live_port = fake_redis(live_redis.clone());
+        let live = platform(&pools, cache.clone(), live_port, None, live_jobs.clone(), metrics.clone()).await;
+        let shadow = Arc::new(Shadow::new(SHADOW_KEY));
         let shadow_jobs = Arc::new(Recording::default());
         let shadow_redis = Commands::default();
         let port = fake_redis(shadow_redis.clone());
-        let shadowed = platform(&pools, cache.clone(), port, Some(shadow.clone()), shadow_jobs.clone()).await;
+        let shadowed =
+            platform(&pools, cache.clone(), port, Some(shadow.clone()), shadow_jobs.clone(), metrics.clone()).await;
         Rig {
             test,
             platform_db,
@@ -647,7 +659,17 @@ impl Rig {
             shadow,
             shadow_jobs,
             shadow_redis,
+            metrics,
         }
+    }
+
+    /// The dry runs counted (`shadow.dry_runs`) under `outcome`.
+    fn dry_runs(&self, outcome: &str) -> f64 {
+        let points = self.metrics.points(Kind::Counter, "shadow.dry_runs").unwrap_or_default();
+        let counted = |point: &&utopia_telemetry::Point| {
+            point.attributes.iter().any(|(name, value)| name == "outcome" && *value == outcome.into())
+        };
+        points.iter().filter(counted).map(|point| point.value.as_f64()).sum()
     }
 
     async fn rows(&self) -> String {
@@ -674,7 +696,7 @@ impl Rig {
     /// The replay of a write PHP made from `state`, asking for the effects: the envelope.
     async fn replay(&self, method: &str, target: &str, body: &str, state: &Json, ids: &[&str]) -> Json {
         let wrapped = replay_body(body, state, ids);
-        let headers = [REPLAY[0], REPLAY[1], ("x-appwrite-shadow-effects", "1")];
+        let headers = [REPLAY[0], REPLAY[1], REPLAY[2], ("x-appwrite-shadow-effects", "1")];
         let (status, answer) = send(&self.shadowed, method, target, &wrapped, &headers).await;
         settle().await;
         assert_eq!(status, 200, "{method} {target}: {answer}");
@@ -685,7 +707,7 @@ impl Rig {
 
     /// The dry run of a write from the current state, asking for the effects: the envelope.
     async fn dry_run(&self, method: &str, target: &str, body: &str) -> Json {
-        let headers = [("x-appwrite-shadow", "1"), ("x-appwrite-shadow-effects", "1")];
+        let headers = [REPLAY[0], REPLAY[2], ("x-appwrite-shadow-effects", "1")];
         let (status, answer) = send(&self.shadowed, method, target, body, &headers).await;
         settle().await;
         assert_eq!(status, 200, "{method} {target}: {answer}");
@@ -715,6 +737,7 @@ async fn platform(
     redis_port: u16,
     shadow: Option<Arc<Shadow>>,
     jobs: Arc<Recording>,
+    metrics: Arc<MemoryTelemetry>,
 ) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
@@ -734,6 +757,7 @@ async fn platform(
         pools: pools.clone(),
     };
     let state = State::with_backends(config, Arc::new(Supplying(jobs)), shadow, backends).await.unwrap();
+    let state = state.with_telemetry(metrics);
     Platform::new(Arc::new(state)).module(&appwrite_users::Users)
 }
 
@@ -987,9 +1011,21 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         assert!(body.contains("general_not_implemented"), "{body}");
     }
     // A route that did not opt in (here one that does not exist): a 405 in either mode.
-    for (body, headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+    for (body, headers) in [(name, vec![REPLAY[0], REPLAY[2]]), (wrapped.as_str(), REPLAY.to_vec())] {
         let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/nothing", body, &headers).await;
         assert_eq!(status, 405, "{headers:?}: {body}");
+    }
+    // A dry run without the shadow key, or with another: a 401, and nothing runs.
+    let other = ("x-appwrite-shadow-key", "other");
+    for (body, headers) in [
+        (name, vec![REPLAY[0]]),
+        (name, vec![REPLAY[0], other]),
+        (wrapped.as_str(), vec![REPLAY[0], REPLAY[1]]),
+        (wrapped.as_str(), vec![REPLAY[0], REPLAY[1], other]),
+    ] {
+        let (status, body) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
+        assert_eq!(status, 401, "{headers:?}: {body}");
+        assert!(body.contains("general_access_forbidden"), "{body}");
     }
     // A replay that does not parse: a 400, and nothing runs.
     for bad in ["not json", "[]", r#"{"body":"{}"}"#, r#"{"state":{"users":{"u1":1}}}"#] {
@@ -1000,7 +1036,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     let ours = ("x-appwrite-shadow-version", BUILD);
     let theirs = ("x-appwrite-shadow-version", "1.53.249");
     assert_ne!(BUILD, appwrite_core::VERSION);
-    for (body, mut headers) in [(name, vec![REPLAY[0]]), (wrapped.as_str(), REPLAY.to_vec())] {
+    for (body, mut headers) in [(name, vec![REPLAY[0], REPLAY[2]]), (wrapped.as_str(), REPLAY.to_vec())] {
         headers.push(theirs);
         let (status, answer) = send(&rig.shadowed, "PATCH", "/v1/users/u1/name", body, &headers).await;
         assert_eq!(status, 409, "{headers:?}: {answer}");
@@ -1011,13 +1047,15 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
         assert_eq!(status, 200, "{headers:?}: {answer}");
     }
     rig.assert_untouched(&untouched).await;
+    let outcomes = ["ran", "forbidden", "refused", "skewed", "invalid", "live"];
+    assert_eq!(outcomes.map(|outcome| rig.dry_runs(outcome)), [2.0, 4.0, 2.0, 2.0, 4.0, 0.0]);
     // A replay that reaches a live process: a 405 before anything looks at it, whatever marks
     // it carries, and nothing is written, cached, queued or counted against a rate limit.
     settle().await;
     let live_state =
         async || (rig.rows().await, rig.cache.writes(), rig.live_jobs.jobs().len(), effects(&rig.live_redis));
     let live_before = live_state().await;
-    for headers in [REPLAY.to_vec(), vec![REPLAY[1]], vec![REPLAY[0], REPLAY[1], ours]] {
+    for headers in [REPLAY.to_vec(), vec![REPLAY[1]], vec![REPLAY[0], REPLAY[1], REPLAY[2], ours]] {
         for target in ["/v1/users/u1/name", "/v1/users/u1"] {
             for method in ["PATCH", "DELETE"] {
                 let (status, answer) = send(&rig.live, method, target, &wrapped, &headers).await;
@@ -1036,6 +1074,7 @@ async fn a_write_that_is_not_a_dry_run_is_still_refused() {
     }
     settle().await;
     assert_eq!(live_state().await, live_before);
+    assert_eq!(rig.dry_runs("live"), 14.0);
     // A marked read is served as any read, and a write that is not marked is made.
     let (status, body) = send(&rig.live, "GET", "/v1/users/u1", "", &[REPLAY[0]]).await;
     assert_eq!(status, 200, "{body}");
@@ -1101,7 +1140,7 @@ async fn a_dry_run_from_the_current_state_answers_as_the_write_that_follows_it()
     // Without the effects header the answer is the response alone.
     let untouched = rig.stores().await;
     let (status, plain) =
-        send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Cy"}"#, &[("x-appwrite-shadow", "1")]).await;
+        send(&rig.shadowed, "PATCH", "/v1/users/u1/name", r#"{"name":"Cy"}"#, &[REPLAY[0], REPLAY[2]]).await;
     assert_eq!(status, 200, "{plain}");
     assert_eq!(parsed(&plain)["name"], "Cy");
 
@@ -1231,6 +1270,21 @@ async fn an_mfa_change_revokes_the_users_mqtt_connections_and_a_dry_run_records_
     let (status, body, _, _) = rig.live("PATCH", "/v1/users/u2/mfa", r#"{"mfa":false}"#).await;
     assert_eq!(status, 200, "{body}");
     assert!(effects(&rig.live_redis).contains(&"PUBLISH mqtt".to_owned()), "{:?}", effects(&rig.live_redis));
+    rig.done();
+}
+
+#[utopia_async::test]
+async fn a_key_s_audit_names_the_user_agent_it_forwards() {
+    let rig = Rig::new("audit-user-agent").await;
+    let agents = [("user-agent", "server-sdk"), ("x-forwarded-user-agent", "Mozilla/5.0")];
+
+    let before = rig.live_jobs.jobs().len();
+    let (status, body) = send(&rig.live, "PUT", "/v1/users/u1/labels", r#"{"labels":["vip"]}"#, &agents).await;
+    settle().await;
+    assert_eq!(status, 200, "{body}");
+    let jobs = rig.live_jobs.jobs().split_off(before);
+    let audit = &jobs.iter().find(|(queue, _)| queue == "v1-audits").unwrap().1;
+    assert_eq!(audit["userAgent"], "Mozilla/5.0");
     rig.done();
 }
 

@@ -1964,4 +1964,9 @@ export const jaOrganizationsDictionary: Record<string, string> = {
   'Credits only apply to paid plans. Upgrade before {date} to use them.':
     'クレジットは有料プランにのみ適用されます。{date} までにアップグレードしてご利用ください。',
   'View credits': 'クレジットを表示',
+  'Plan usage': 'プランの使用量',
+  'Resets {date}': '{date}にリセット',
+  'Near limit': '上限間近',
+  'Limit reached': '上限に到達',
+  'Usage could not be loaded.': '使用量を読み込めませんでした。',
 }

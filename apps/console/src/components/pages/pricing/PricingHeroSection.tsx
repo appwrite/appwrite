@@ -22,11 +22,12 @@ export function PricingHeroSection() {
       <div className="relative z-[1] mx-auto w-full max-w-7xl px-4 sm:px-6">
         <PricingSectionHeading
           as="h1"
+          className="lg:max-w-5xl"
           title={
             <>
               {t('Everything your app needs,')}
-              <br />
-              {t('one subscription')}
+              {/* One line where it fits, split after the comma below that. */}
+              <br className="lg:hidden" /> {t('one subscription')}
             </>
           }
           description={t(

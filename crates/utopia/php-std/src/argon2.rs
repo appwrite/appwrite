@@ -109,8 +109,16 @@ pub(crate) fn hash(params: &Params, password: &[u8], salt: &[u8], out: &mut [u8]
         }
     }
 
-    let fill =
-        Fill { memory: Memory(memory.as_mut_ptr().cast()), params, lanes, segment, lane_length, total, avx2: avx2() };
+    let fill = Fill {
+        memory: Memory(memory.as_mut_ptr().cast()),
+        params,
+        lanes,
+        segment,
+        lane_length,
+        total,
+        #[cfg(target_arch = "x86_64")]
+        avx2: std::arch::is_x86_feature_detected!("avx2"),
+    };
     let threads = lanes.min(MAX_THREADS);
     for pass in 0..params.passes as usize {
         for slice in 0..SYNC_POINTS {
@@ -185,6 +193,7 @@ struct Fill<'a> {
     segment: usize,
     lane_length: usize,
     total: usize,
+    #[cfg(target_arch = "x86_64")]
     avx2: bool,
 }
 
@@ -281,18 +290,11 @@ impl Fill<'_> {
     fn compress(&self, x: &Block, y: &Block) -> Block {
         #[cfg(target_arch = "x86_64")]
         if self.avx2 {
-            // SAFETY: the CPU has AVX2 (`avx2()`).
+            // SAFETY: the CPU has AVX2 (checked when `Fill` was built).
             return unsafe { compress_avx2(x, y) };
         }
         compress(x, y)
     }
-}
-
-fn avx2() -> bool {
-    #[cfg(target_arch = "x86_64")]
-    return std::arch::is_x86_feature_detected!("avx2");
-    #[cfg(not(target_arch = "x86_64"))]
-    false
 }
 
 /// `compress` compiled for AVX2, which vectorises its rounds.

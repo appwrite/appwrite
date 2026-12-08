@@ -35,5 +35,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     let filters = Query::group_by_type(&queries)?.filters;
     let teams: Vec<Team> = documents::all(&db.find("teams", queries, PermissionType::Read).await?);
     let total = if include_total { db.count("teams", filters, Some(LIMIT_COUNT)).await? } else { 0 };
-    Ok(context.ok(&TeamListModel { total, teams: &teams }))
+    let attributes = context.state.hooks.team_attributes(context);
+    let extensions: Vec<_> = teams.iter().map(|team| context.state.hooks.team_model(context, team)).collect();
+    Ok(context.ok(&TeamListModel { total, teams: &teams, attributes, extensions: &extensions }))
 }

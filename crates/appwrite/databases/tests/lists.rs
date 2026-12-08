@@ -6,7 +6,7 @@ mod support;
 
 use appwrite_databases::unported::Unported;
 use serde_json::{Value as Json, json};
-use support::{ADA, BOB, Stack, key, remove_databases, stack};
+use support::{ADA, BOB, Hashes, Stack, key, remove_databases, stack, stack_with_cache};
 use utopia_database::Query;
 
 const BOOKS: &str = "/v1/databases/legacy/collections/books/documents";
@@ -175,6 +175,74 @@ async fn parents_are_found_as_php_finds_them() {
     remove_databases("parents");
 }
 
+/// `XList.php`'s list cache: a `ttl` read is cached under the collection's key, by the caller's
+/// roles and the queries, and the same read is then served from it until the version changes.
+#[utopia_async::test]
+async fn a_ttl_serves_the_list_from_the_cache() {
+    let cache = std::sync::Arc::new(Hashes::default());
+    let stack = stack_with_cache("cached", cache.clone()).await;
+    let cached = |answer: &support::Answer| answer.headers.get("x-appwrite-cache").cloned();
+    let target = format!("{BOOKS}?ttl=60");
+
+    let miss = keyed(&stack, &target).await;
+    assert_eq!(miss.status, 200, "{}", miss.raw);
+    assert_eq!(cached(&miss).as_deref(), Some("miss"));
+    let key = cache.keys().into_iter().find(|k| k.contains(":collection:books") && !k.ends_with(":version")).unwrap();
+    assert!(key.starts_with("default-cache:") && key.contains(":database:"), "{key}");
+    // `documents`, `operations`, then `total`, each under the version (none was taken yet).
+    let fields = cache.fields(&key);
+    assert_eq!(fields.len(), 3, "{fields:?}");
+    assert!(fields[0].starts_with(':') && fields[0].ends_with(":documents"), "{fields:?}");
+    assert!(fields[1].ends_with(":operations") && fields[2].ends_with(":total"), "{fields:?}");
+    assert_eq!(cache.value(&key, &fields[2]), Some(php_std::Value::from("2")));
+    assert_eq!(
+        cache.value(&key, &fields[1]),
+        Some(php_std::Value::Array([php_std::Value::Int(1), php_std::Value::Int(1)].into_iter().collect()))
+    );
+
+    let hit = keyed(&stack, &target).await;
+    assert_eq!(cached(&hit).as_deref(), Some("hit"));
+    assert_eq!(hit.raw, miss.raw);
+    assert_eq!(cache.fields(&key), fields);
+
+    // Another caller's roles, other queries: each their own fields.
+    let other = stack.get(&target, &[ADA]).await;
+    assert_eq!(cached(&other).as_deref(), Some("miss"), "{}", other.raw);
+    let filtered = format!("{}&ttl=60", with(BOOKS, &[Query::equal("title", ["Emma"])]));
+    assert_eq!(cached(&keyed(&stack, &filtered).await).as_deref(), Some("miss"));
+    assert_eq!(cached(&keyed(&stack, &filtered).await).as_deref(), Some("hit"));
+
+    // No total: the cached documents, nothing counted.
+    let untotalled = keyed(&stack, &format!("{target}&total=false")).await;
+    assert_eq!((cached(&untotalled).as_deref(), untotalled.body["total"].as_i64()), (Some("hit"), Some(0)));
+
+    // An empty list is not cached: its total is.
+    let none = format!("{}&ttl=60", with(BOOKS, &[Query::equal("title", ["nothing"])]));
+    let fields = cache.fields(&key).len();
+    assert_eq!(cached(&keyed(&stack, &none).await).as_deref(), Some("miss"));
+    assert_eq!(cached(&keyed(&stack, &none).await).as_deref(), Some("miss"));
+    assert_eq!(cache.fields(&key).len(), fields + 1);
+
+    // A purge changes the version: nothing cached before it is read again.
+    let list_cache = appwrite_databases::list_cache::ListCache::new(
+        std::sync::Arc::new(utopia_cache::Cache::from_dyn(cache.clone())),
+        key.clone(),
+    );
+    list_cache.purge().await.unwrap();
+    assert!(cache.fields(&key).is_empty());
+    let version = list_cache.version().await.unwrap();
+    assert_eq!(version.len(), 32);
+    let again = keyed(&stack, &target).await;
+    assert_eq!(cached(&again).as_deref(), Some("miss"));
+    assert_eq!(again.raw, miss.raw);
+    assert!(cache.fields(&key).iter().all(|f| f.starts_with(&format!("{version}:"))));
+    assert_eq!(cached(&keyed(&stack, &target).await).as_deref(), Some("hit"));
+
+    // Without a ttl, nothing is cached and nothing said.
+    assert_eq!(cached(&keyed(&stack, BOOKS).await), None);
+    remove_databases("cached");
+}
+
 /// What this port does not serve yet is refused with its reason.
 #[utopia_async::test]
 async fn unported_lists_are_refused_with_their_reason() {
@@ -182,7 +250,6 @@ async fn unported_lists_are_refused_with_their_reason() {
     let join = Query::join("people", "p", vec![Query::equal("title", ["x"])]).unwrap();
     for (target, reason) in [
         (format!("{BOOKS}?transactionId=t1"), "transaction"),
-        (format!("{BOOKS}?ttl=60"), "listCache"),
         (with(BOOKS, &[join]), "join"),
         ("/v1/databases/remote/collections/books/documents".to_owned(), "dedicatedDatabase"),
     ] {
@@ -253,15 +320,17 @@ async fn an_edition_sees_each_list_after_it_is_read() {
 struct Elsewhere;
 
 impl appwrite_core::platform::Hooks for Elsewhere {
-    fn databases_db(
-        &self,
-        context: &mut appwrite_core::platform::Context,
-        database: &utopia_database::Document,
-    ) -> appwrite_core::Result<()> {
-        if database.id() != "legacy" {
-            return Ok(());
-        }
-        Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            if database.id() != "legacy" {
+                return Ok(None);
+            }
+            Err(appwrite_core::unported::refuse(context, Unported::DedicatedDatabase))
+        })
     }
 }
 
@@ -290,4 +359,279 @@ async fn an_edition_may_refuse_a_database_before_it_is_opened() {
     let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
     assert_eq!(rows.status, 200, "{}", rows.raw);
     remove_databases("elsewhere");
+}
+
+/// A PHP API that answers every request with a `200` of its own and keeps what it was sent.
+/// Returns its endpoint.
+fn fake_php(sent: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            sent.lock().unwrap().push(format!("{head}\r\n{}", String::from_utf8_lossy(&body)));
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\nx-debug-speed: 9\r\n\
+                set-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 12\r\nconnection: close\r\n\r\n{\"php\":true}";
+            let _ = (&stream).write_all(answer.as_bytes());
+        }
+    });
+    endpoint
+}
+
+/// `_APP_RUST_FALLBACK_ENDPOINT`: what Rust declines, refused by its action or switched off with
+/// `_APP_RUST_ROUTES_DISABLED`, PHP answers, sent the request as it arrived.
+#[utopia_async::test]
+async fn php_serves_what_rust_declines() {
+    let pools = support::pools("fallback").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let php = fake_php(sent.clone());
+    let platform = |fallback: Option<String>, disabled: &[&str]| {
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let disabled: Vec<String> = disabled.iter().map(|entry| (*entry).to_owned()).collect();
+        let pools = pools.clone();
+        async move {
+            let configure = |config: &mut appwrite_core::config::Config| {
+                config.fallback = fallback;
+                config.routes_disabled = disabled;
+            };
+            let hooks = std::sync::Arc::new(Elsewhere);
+            support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases)
+        }
+    };
+    let key = key(&["documents.read", "rows.read"]);
+    let headers = [
+        ("x-appwrite-key", key.as_str()),
+        ("cookie", "a_session_p1=one"),
+        ("x-forwarded-for", "203.0.113.9"),
+        ("connection", "keep-alive, x-hop"),
+        ("x-hop", "this connection's"),
+    ];
+    let target = format!("{BOOKS}?total=false");
+    let body = json!({"sent": "as is"});
+
+    // Test for SUCCESS
+    let live = platform(Some(php.clone()), &[]).await;
+    let answer = support::send_json(&live, "GET", &target, &headers, Some(&body)).await;
+    assert_eq!((answer.status, answer.raw.as_str()), (200, r#"{"php":true}"#));
+    assert_eq!(answer.headers.get("set-cookie").map(String::as_str), Some("a=1, b=2"));
+    assert!(!answer.headers.contains_key("x-appwrite-unported-reason"));
+    assert!(!answer.headers["x-debug-speed"].contains(','), "one X-Debug-Speed, this process's");
+    let request = sent.lock().unwrap().pop().unwrap();
+    assert!(request.starts_with(&format!("GET {target} HTTP/1.1\r\n")), "{request}");
+    for line in [
+        "host: localhost",
+        "x-appwrite-project: p1",
+        &format!("x-appwrite-key: {key}"),
+        "cookie: a_session_p1=one",
+        "x-forwarded-for: 203.0.113.9",
+    ] {
+        assert!(request.contains(&format!("{line}\r\n")), "{line} not in {request}");
+    }
+    assert!(request.ends_with(r#"{"sent":"as is"}"#), "{request}");
+    assert!(!request.contains("keep-alive"), "{request}");
+    assert!(!request.contains("x-hop"), "{request}");
+
+    let served = support::get(&live, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!(served.status, 200, "{}", served.raw);
+    assert_eq!(served.body["$id"], "r1", "a read Rust serves stays on Rust");
+
+    let route = "GET /v1/tablesdb/:databaseId/tables/:tableId/rows/:rowId";
+    let switched = platform(Some(php.clone()), &[route]).await;
+    let answer = support::get(&switched, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+    assert_eq!(answer.raw, r#"{"php":true}"#);
+    assert!(sent.lock().unwrap().pop().unwrap().starts_with("GET /v1/tablesdb/tables/tables/people/rows/r1 "));
+
+    // Test for FAILURE
+    for (fallback, disabled) in [(None, "databases"), (None, route), (Some("http://127.0.0.1:1".to_owned()), route)] {
+        let declining = platform(fallback, &[disabled]).await;
+        let answer = support::get(&declining, "/v1/tablesdb/tables/tables/people/rows/r1", &headers[..1]).await;
+        assert_eq!((answer.status, answer.kind()), (405, "general_not_implemented"), "{disabled}: {}", answer.raw);
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("disabled"));
+    }
+    let refused = platform(None, &[]).await;
+    let answer = support::get(&refused, BOOKS, &headers[..1]).await;
+    assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
+    assert!(sent.lock().unwrap().is_empty(), "PHP got a request it was not sent");
+    remove_databases("fallback");
+}
+
+/// A path PHP serves that Rust has no route for, under a prefix Rust serves: with a fallback,
+/// PHP answers a `GET` or `HEAD` of it; a write, and any request without a fallback, gets the
+/// 404 it always did.
+#[utopia_async::test]
+async fn php_serves_a_read_rust_has_no_route_for() {
+    let pools = support::pools("unrouted").await;
+    support::seed(&pools).await;
+    let redis = support::fake_redis(support::Commands::default());
+    let sent = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let php = fake_php(sent.clone());
+    let platform = |fallback: Option<String>| {
+        let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+        let pools = pools.clone();
+        async move {
+            let configure = |config: &mut appwrite_core::config::Config| config.fallback = fallback;
+            let hooks = std::sync::Arc::new(Elsewhere);
+            support::platform_configured(&pools, cache, redis, None, "self-hosted", hooks, configure)
+                .await
+                .module(&appwrite_databases::Databases)
+        }
+    };
+    let key = key(&["documents.read", "rows.read"]);
+    let headers = [("x-appwrite-key", key.as_str())];
+    let unrouted = "/v1/tablesdb/tables/tables/people/rows/r1/logs";
+
+    // Test for SUCCESS
+    let live = platform(Some(php.clone())).await;
+    for method in ["GET", "HEAD"] {
+        let answer = support::send(&live, method, unrouted, &headers).await;
+        assert_eq!(answer.status, 200, "{method}: {}", answer.raw);
+        assert!(!answer.headers.contains_key("x-appwrite-unported-reason"), "{method}");
+        let request = sent.lock().unwrap().pop().unwrap();
+        assert!(request.starts_with(&format!("{method} {unrouted} HTTP/1.1\r\n")), "{request}");
+    }
+    assert_eq!(support::get(&live, unrouted, &headers).await.raw, r#"{"php":true}"#);
+    sent.lock().unwrap().clear();
+
+    // Test for FAILURE
+    let before = platform(None).await;
+    let unchanged = support::get(&before, unrouted, &headers).await;
+    assert_eq!((unchanged.status, unchanged.kind()), (404, "general_route_not_found"), "{}", unchanged.raw);
+    assert!(!unchanged.headers.contains_key("x-appwrite-unported-reason"), "{:?}", unchanged.headers);
+
+    for method in ["POST", "PUT", "PATCH", "DELETE"] {
+        let answer = support::send_json(&live, method, unrouted, &headers, Some(&json!({}))).await;
+        assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()), "{method}");
+        assert_eq!(answer.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
+    }
+    let unreachable = platform(Some("http://127.0.0.1:1".to_owned())).await;
+    let answer = support::get(&unreachable, unrouted, &headers).await;
+    assert_eq!((answer.status, answer.raw.as_str()), (404, unchanged.raw.as_str()));
+    assert!(sent.lock().unwrap().is_empty(), "PHP was sent a write or a request without a fallback");
+    remove_databases("unrouted");
+}
+
+/// An edition that keeps database `legacy` on a server of its own, which `adapter` reaches, and
+/// opens it there, as Cloud opens a dedicated database.
+struct Supplied {
+    adapter: std::sync::Arc<dyn utopia_database::Adapter>,
+}
+
+impl Supplied {
+    fn open(&self, context: &appwrite_core::platform::Context) -> appwrite_core::Result<utopia_database::Database> {
+        context.state.databases.dedicated(
+            self.adapter.clone(),
+            utopia_database::adapter::sql::Engine::Sqlite,
+            "appwrite",
+            "edition",
+            &context.project,
+            context.authorization.clone(),
+        )
+    }
+}
+
+impl appwrite_core::platform::Hooks for Supplied {
+    fn databases_db<'a>(
+        &'a self,
+        context: &'a mut appwrite_core::platform::Context,
+        database: &'a utopia_database::Document,
+    ) -> appwrite_core::platform::BoxFuture<'a, appwrite_core::Result<Option<utopia_database::Database>>> {
+        Box::pin(async move {
+            if database.id() != "legacy" {
+                return Ok(None);
+            }
+            self.open(context).map(Some)
+        })
+    }
+}
+
+/// `getDatabasesDB` on the database the edition opened: a document get and list of `legacy`
+/// read the edition's server, which holds a `b1` of its own, and not the project's; another
+/// database is still opened as server-ce opens it.
+#[utopia_async::test]
+async fn an_edition_may_open_a_database_on_a_server_of_its_own() {
+    use utopia_database::adapter::sql::{Engine, Sql, driver::Config};
+    let pools = support::pools("supplied").await;
+    let seeded = support::seed(&pools).await;
+    let adapter: std::sync::Arc<dyn utopia_database::Adapter> =
+        std::sync::Arc::new(Sql::connect(Engine::Sqlite, Config::memory()).await.unwrap());
+    let hooks = std::sync::Arc::new(Supplied { adapter: adapter.clone() });
+    let redis = support::fake_redis(support::Commands::default());
+    let cache = std::sync::Arc::new(utopia_cache::Memory::new());
+    let platform = support::platform_with(&pools, cache, redis, None, "self-hosted", hooks)
+        .await
+        .module(&appwrite_databases::Databases);
+
+    let mut project = appwrite_core::database::Project::empty();
+    project.id = "p1".to_owned();
+    project.sequence = seeded.project.clone();
+    project.database = "database_db_main".to_owned();
+    let cache = std::sync::Arc::new(utopia_cache::Cache::from_dyn(std::sync::Arc::new(utopia_cache::Memory::new())));
+    let databases = appwrite_core::database::Databases::new(
+        Default::default(),
+        cache,
+        "_console",
+        appwrite_core::database::filters::FILTERS_PHP,
+        Vec::new(),
+        std::time::Duration::ZERO,
+    );
+    let own = databases
+        .dedicated(
+            adapter,
+            Engine::Sqlite,
+            "appwrite",
+            "edition",
+            &project,
+            appwrite_core::database::Databases::unchecked(),
+        )
+        .unwrap();
+    own.create(None).await.unwrap();
+    let table = utopia_database::Collection::create(
+        &seeded.books,
+        &seeded.books,
+        vec![utopia_database::Attribute::string("title", 128)],
+        Vec::new(),
+        Some(vec!["read(\"any\")".to_owned()]),
+        false,
+        Default::default(),
+    )
+    .unwrap();
+    own.create_collection(table).await.unwrap();
+    let mut b1 = utopia_database::Document::default();
+    b1.put("$id", utopia_database::Value::from("b1"));
+    b1.put("title", utopia_database::Value::from("On the edition's server"));
+    own.create_document(&seeded.books, b1).await.unwrap();
+
+    let key = key(&["documents.read", "rows.read"]);
+    let keyed = [("x-appwrite-key", key.as_str())];
+    let list = support::get(&platform, BOOKS, &keyed).await;
+    assert_eq!(list.status, 200, "{}", list.raw);
+    assert_eq!(ids(&list, "documents"), ["b1"]);
+    assert_eq!(list.body["documents"][0]["title"], "On the edition's server");
+    let one = support::get(&platform, &format!("{BOOKS}/b1"), &keyed).await;
+    assert_eq!(one.status, 200, "{}", one.raw);
+    assert_eq!(one.body["title"], "On the edition's server");
+    assert_eq!(support::get(&platform, &format!("{BOOKS}/b2"), &keyed).await.status, 404);
+
+    let rows = support::get(&platform, "/v1/tablesdb/tables/tables/people/rows/r1", &keyed).await;
+    assert_eq!(rows.status, 200, "{}", rows.raw);
+    remove_databases("supplied");
 }

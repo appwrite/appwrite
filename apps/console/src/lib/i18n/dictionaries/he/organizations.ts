@@ -1941,4 +1941,9 @@ export const heOrganizationsDictionary: Record<string, string> = {
   'Credits only apply to paid plans. Upgrade before {date} to use them.':
     'קרדיטים חלים רק על תוכניות בתשלום. שדרגו לפני {date} כדי לנצל אותם.',
   'View credits': 'צפייה בקרדיטים',
+  'Plan usage': 'שימוש בתוכנית',
+  'Resets {date}': 'מתאפס {date}',
+  'Near limit': 'קרוב למגבלה',
+  'Limit reached': 'הגעת למגבלה',
+  'Usage could not be loaded.': 'לא ניתן לטעון את נתוני השימוש.',
 }

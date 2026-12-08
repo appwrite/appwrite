@@ -10,7 +10,8 @@ use std::sync::Arc;
 use appwrite_core::platform::Hooks;
 use serde_json::{Value as Json, json};
 use support::{
-    ADA, BOB, Commands, DEE, EVE, fake_redis, get, key, platform_with, pools, query, remove_databases, seed, serving,
+    ADA, BOB, Commands, DEE, EVE, fake_redis, get, key, platform, platform_with, pools, query, remove_databases, seed,
+    serving,
 };
 use utopia_cache::Memory;
 
@@ -205,6 +206,32 @@ async fn a_key_sees_every_field() {
     let one = get(&platform, "/v1/teams/team1/memberships/m3", &[("x-appwrite-key", &read)]).await;
     assert_eq!(member(&one.body), ("m3", "u3", "Cy", "cy@example.com", "", true, ""));
     remove_databases("memberships-key");
+}
+
+/// `XList.php:152-154`, `Get.php:99-101`: each member is `getDocument('users', ...)`, so a
+/// copy of the user the document cache still holds is what the membership shows, as PHP
+/// shows it, though the row has moved on (here, written through another cache).
+#[utopia_async::test]
+async fn a_member_is_read_through_the_document_cache() {
+    let pools = pools("memberships-cached").await;
+    let (_, db) = seed(&pools, "{}").await;
+    let platform = platform(&pools, Arc::new(Memory::new()), fake_redis(Commands::default()), None).await;
+    let read = key(&["teams.read"]);
+    let header = [("x-appwrite-key", read.as_str())];
+
+    let first = get(&platform, "/v1/teams/team1/memberships", &header).await;
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(listed(&first.body)[0].6, ACCESSED);
+
+    let mut later = utopia_database::Document::default();
+    later.put("accessedAt", utopia_database::Value::from("2026-07-01T00:00:00.000+00:00"));
+    db.update_document("users", "u1", later).await.unwrap();
+
+    let list = get(&platform, "/v1/teams/team1/memberships", &header).await;
+    assert_eq!(listed(&list.body)[0], ("m1", "u1", "Ada", "ada@example.com", "+15550001", false, ACCESSED));
+    let one = get(&platform, "/v1/teams/team1/memberships/m1", &header).await;
+    assert_eq!(member(&one.body).6, ACCESSED);
+    remove_databases("memberships-cached");
 }
 
 /// An edition's privileged role (Cloud's `User::isPrivileged()`), here Bob's.

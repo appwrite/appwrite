@@ -26,6 +26,10 @@
 //! [`Connection::configure`]d session) and runs again; inside one it
 //! reconnects and refuses every statement until the caller rolls back.
 //!
+//! A MariaDB/MySQL connection that read a large row is renewed: a new
+//! connection opens in the background, replaying the session, and the next
+//! statement outside a transaction runs on it while the old one closes.
+//!
 //! # Examples
 //!
 //! ```no_run
@@ -49,7 +53,9 @@ mod postgres;
 mod sqlite;
 mod sqlstate;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use futures_util::FutureExt;
 
 use crate::error::{Error, Kind, Result};
 use crate::value::Value;
@@ -114,6 +120,10 @@ pub struct Config {
     /// connection (PHP's `createFunction()`, which `Pdo\Sqlite` and Utopia's
     /// `PDO` have and a plain `PDO` does not). `true` by default.
     pub functions: bool,
+    /// MariaDB/MySQL and PostgreSQL: whether the connection is encrypted with TLS, the server's
+    /// certificate verified against the WebPKI roots for `host` (features `mariadb-tls` and
+    /// `postgres-tls`; without them such a connection is refused). `false` by default.
+    pub tls: bool,
 }
 
 impl std::fmt::Debug for Config {
@@ -128,6 +138,7 @@ impl std::fmt::Debug for Config {
             .field("hostname", &self.hostname)
             .field("stringify", &self.stringify)
             .field("functions", &self.functions)
+            .field("tls", &self.tls)
             .finish_non_exhaustive()
     }
 }
@@ -145,6 +156,7 @@ impl Config {
             hostname: None,
             stringify: true,
             functions: true,
+            tls: false,
         }
     }
 
@@ -200,6 +212,13 @@ impl Config {
     /// else the host (`''` for SQLite).
     pub fn reported_host(&self) -> &str {
         self.hostname.as_deref().unwrap_or(&self.host)
+    }
+
+    /// Whether a MariaDB/MySQL or PostgreSQL connection uses TLS (see [`Config::tls`](Config#structfield.tls)).
+    #[must_use]
+    pub fn tls(mut self, tls: bool) -> Self {
+        self.tls = tls;
+        self
     }
 
     /// The connect (and SQLite busy) timeout.
@@ -405,6 +424,16 @@ impl Link {
         }
     }
 
+    /// Whether the connection read a row large enough to renew it
+    /// (MariaDB/MySQL).
+    fn read_large_row(&self) -> bool {
+        match self {
+            #[cfg(feature = "mariadb")]
+            Link::Mysql(c) => c.read_large_row(),
+            _ => false,
+        }
+    }
+
     /// Whether a backslash is plain text in a quoted literal
     /// (`standard_conforming_strings` on PostgreSQL, `NO_BACKSLASH_ESCAPES`
     /// on MariaDB/MySQL; always on SQLite).
@@ -497,6 +526,20 @@ pub struct Connection {
     /// SQLite: whether `REGEXP` is registered (and is again on reconnect).
     #[cfg_attr(not(feature = "sqlite"), allow(dead_code))]
     regexp: bool,
+    /// A connection opening to take over from this one after it read a
+    /// large row ([`Connection::renew`]).
+    renewal: Option<Renewal>,
+    /// The earliest the connection is renewed again.
+    renewable_at: Instant,
+}
+
+/// How often a connection is renewed at most.
+const RENEWAL_INTERVAL: Duration = Duration::from_secs(60);
+
+/// A connection opening in the background, with the session it replays.
+struct Renewal {
+    session: Vec<(String, String)>,
+    link: utopia_async::JoinHandle<Result<Link>>,
 }
 
 impl std::fmt::Debug for Connection {
@@ -515,7 +558,15 @@ impl Connection {
     /// cannot open the file.
     pub async fn connect(config: Config) -> Result<Connection> {
         let link = Link::open(&config).await?;
-        Ok(Connection { config, link, session: Vec::new(), lost: None, regexp: false })
+        Ok(Connection {
+            config,
+            link,
+            session: Vec::new(),
+            lost: None,
+            regexp: false,
+            renewal: None,
+            renewable_at: Instant::now(),
+        })
     }
 
     /// The driver.
@@ -544,6 +595,13 @@ impl Connection {
     /// several queries: the first one's rows are returned and a later one's
     /// failure fails the call.
     pub async fn query(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
+        self.renew();
+        let rows = self.run(sql, params).await;
+        self.plan_renewal();
+        rows
+    }
+
+    async fn run(&mut self, sql: &str, params: &[(Param, Value)]) -> Result<Rows> {
         self.guard(sql)?;
         let driver = self.config.driver;
         let bound = placeholders::bind(sql, driver.dialect(), params, self.link.standard_strings())?;
@@ -575,6 +633,13 @@ impl Connection {
     /// Runs statements without parameters (several separated by `;`) and
     /// returns the rows the last one changed.
     pub async fn batch(&mut self, sql: &str) -> Result<u64> {
+        self.renew();
+        let changed = self.run_batch(sql).await;
+        self.plan_renewal();
+        changed
+    }
+
+    async fn run_batch(&mut self, sql: &str) -> Result<u64> {
         self.guard(sql)?;
         let driver = self.config.driver;
         match self.link.batch(driver, sql).await {
@@ -613,6 +678,7 @@ impl Connection {
         if op == Control::Rollback && self.lost.take().is_some() {
             return Ok(());
         }
+        self.renew();
         let (sql, active) = match op {
             Control::Begin => ("BEGIN", true),
             Control::Commit => ("COMMIT", false),
@@ -697,6 +763,45 @@ impl Connection {
         old.close().await;
         self.lost = None;
         Ok(())
+    }
+
+    /// After a statement, once the connection read a large row: opens a
+    /// connection in the background, which replays the session, for
+    /// [`Connection::renew`] to switch to. At most once per
+    /// [`RENEWAL_INTERVAL`].
+    fn plan_renewal(&mut self) {
+        if self.renewal.is_some() || !self.link.read_large_row() || Instant::now() < self.renewable_at {
+            return;
+        }
+        let (config, session) = (self.config.clone(), self.session.clone());
+        let replayed = session.clone();
+        let link = utopia_async::spawn(async move {
+            let mut link = Link::open(&config).await?;
+            for (_, statement) in &replayed {
+                if let Err(e) = link.batch(config.driver, statement).await {
+                    link.close().await;
+                    return Err(e);
+                }
+            }
+            Ok(link)
+        });
+        self.renewal = Some(Renewal { session, link });
+        self.renewable_at = Instant::now() + RENEWAL_INTERVAL;
+    }
+
+    /// Before a statement: switches to the connection
+    /// [`Connection::plan_renewal`] opened once it is open, outside a
+    /// transaction and with the session unchanged, and closes the old one
+    /// in the background. A renewal that failed is dropped.
+    fn renew(&mut self) {
+        let ready = self.renewal.as_ref().is_some_and(|renewal| renewal.link.is_finished());
+        if !ready || self.in_transaction() {
+            return;
+        }
+        let Some(renewal) = self.renewal.take() else { return };
+        let Some(Ok(Ok(link))) = renewal.link.now_or_never() else { return };
+        let old = if renewal.session == self.session { std::mem::replace(&mut self.link, link) } else { link };
+        utopia_async::spawn(old.close());
     }
 
     /// Reconnects after `e` lost the connection, logging it.

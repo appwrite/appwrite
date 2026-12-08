@@ -145,12 +145,18 @@ async fn pools(test: &str, telemetry: &dyn Telemetry) -> HashMap<String, Connect
 }
 
 /// The Users service over `pools`, recording into `telemetry`, logging every request slower
-/// than `slow`.
-async fn platform(pools: &HashMap<String, Connections>, telemetry: Arc<dyn Telemetry>, slow: Duration) -> Platform {
+/// than `slow`, its configuration changed by `configure`.
+async fn platform(
+    pools: &HashMap<String, Connections>,
+    telemetry: Arc<dyn Telemetry>,
+    slow: Duration,
+    configure: impl FnOnce(&mut Config),
+) -> Platform {
     let mut config = Config::from_env();
     config.assets = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.."));
     config.statement_timeout = Duration::ZERO;
     config.slow_request = slow;
+    configure(&mut config);
     let client = utopia_cache::redis::Client::open(format!("redis://127.0.0.1:{}/", fake_redis())).unwrap();
     let redis = utopia_cache::redis::aio::ConnectionManager::new(client).await.unwrap();
     let backends = Backends {
@@ -225,7 +231,7 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("slow", &*telemetry).await;
     // Every request is slow past a nanosecond.
-    let platform = platform(&pools, telemetry.clone(), Duration::from_nanos(1)).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_nanos(1), |_| {}).await;
 
     let status = get(&platform, "/v1/users").await;
 
@@ -252,6 +258,14 @@ async fn a_read_is_recorded_under_its_route_and_logged_when_slow() {
     assert!(by_pool.starts_with("console{connections:"), "{line}");
     let taken = by_pool.split("{connections:").skip(1).map(|rest| rest.split(',').next().unwrap());
     assert_eq!(taken.map(|n| n.parse::<u64>().unwrap()).sum::<u64>().to_string(), connections, "{line}");
+    // Each kind of call by pool, named and timed: nothing they were given.
+    let calls = line.split("calls=").nth(1).and_then(|rest| rest.split(' ').next()).unwrap();
+    let events: Vec<&str> = calls.split("},").map(|call| call.split('@').next().unwrap()).collect();
+    assert!(events.contains(&"getDocument") && events.contains(&"find"), "{line}");
+    assert!(
+        calls.split("},").all(|call| call.contains("{calls:") && call.contains(",ms:") && call.contains(",max_ms:")),
+        "{line}"
+    );
     assert!(!line.contains(KEY), "{line}");
 
     remove_databases("slow");
@@ -266,7 +280,7 @@ async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() 
 
     let telemetry = Arc::new(MemoryTelemetry::new());
     let pools = pools("unmatched", &*telemetry).await;
-    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600)).await;
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |_| {}).await;
 
     let status = get(&platform, "/v1/nothing-here").await;
 
@@ -278,4 +292,61 @@ async fn a_request_no_route_matches_has_no_route_and_a_fast_one_is_not_logged() 
     assert!(captured.lines().iter().all(|l| !l.contains("slow request")), "{:?}", captured.lines());
 
     remove_databases("unmatched");
+}
+
+/// A PHP API answering every request with a `200` of 12 bytes. Returns its endpoint.
+fn fake_php() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
+                line.clear();
+            }
+            let answer = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 12\r\n\
+                connection: close\r\n\r\n{\"php\":true}";
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    endpoint
+}
+
+/// A request PHP serves in Rust's place (`_APP_RUST_FALLBACK_ENDPOINT`) is recorded with PHP's
+/// status and size, under the route Rust matched.
+#[utopia_async::test]
+async fn a_fallback_is_recorded_as_php_answered_it() {
+    let telemetry = Arc::new(MemoryTelemetry::new());
+    let pools = pools("fallback", &*telemetry).await;
+    let php = fake_php();
+    let platform = platform(&pools, telemetry.clone(), Duration::from_secs(3600), |config| {
+        config.fallback = Some(php);
+        config.routes_disabled = vec!["users".to_owned()];
+    })
+    .await;
+
+    let status = get(&platform, "/v1/users").await;
+
+    assert_eq!(status, 200);
+    let recorded = durations(&telemetry);
+    assert_eq!(recorded.len(), 1, "{recorded:?}");
+    let attribute = |name: &str| recorded[0].iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+    assert!(attribute("http.route").unwrap().contains("\"/v1/users\""), "{recorded:?}");
+    assert_eq!(attribute("http.response.status_code").unwrap(), "Int(200)");
+    let sizes = telemetry.values(Kind::Histogram, "http.server.response.body.size").unwrap();
+    assert!(sizes.iter().all(|n| n.as_f64() >= 12.0), "{sizes:?}");
+    assert_eq!(active(&telemetry), 0.0);
+    let counted = |name: &str, attribute: &str| -> Vec<String> {
+        let points = telemetry.points(Kind::Counter, name).unwrap_or_default();
+        let value = |point: &utopia_telemetry::Point| {
+            point.attributes.iter().find(|(k, _)| k == attribute).and_then(|(_, v)| v.as_str().map(str::to_owned))
+        };
+        points.iter().filter_map(value).collect()
+    };
+    assert_eq!(counted("unported.requests", "reason"), ["disabled"]);
+    assert_eq!(counted("fallback.requests", "outcome"), ["forwarded"]);
+    assert_eq!(counted("fallback.requests", "http.route"), ["/v1/users"]);
+
+    remove_databases("fallback");
 }

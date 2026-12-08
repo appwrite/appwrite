@@ -12,8 +12,10 @@ use support::{
     ADA, Commands, CountingCache, effects, fake_redis, get, key, platform, pools, remove_databases, rows, seed, settle,
 };
 
-const READS: [&str; 8] = [
+const READS: [&str; 9] = [
     "/v1/databases/legacy/collections/books/documents",
+    // A cached list: a shadow reads the list cache and never fills it.
+    "/v1/databases/legacy/collections/books/documents?ttl=60",
     "/v1/databases/legacy/collections/notes/documents",
     "/v1/databases/legacy/collections/books/documents?queries[]=%7B%22method%22%3A%22cursorAfter%22%2C%22values%22%3A%5B%22b1%22%5D%7D",
     "/v1/tablesdb/tables/tables/people/rows",
@@ -53,6 +55,10 @@ async fn shadow_database_reads_write_nothing() {
     assert_eq!(missing.status, 404);
     let remote = get(&shadowed, "/v1/databases/remote/collections/books/documents/b1", &[ADA]).await;
     assert_eq!(remote.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("dedicatedDatabase"));
+    // A path with no route keeps its 404, named as one Rust has no port of.
+    let unrouted = get(&shadowed, "/v1/databases/legacy/collections/books/documents/b1/logs", &[ADA]).await;
+    assert_eq!((unrouted.status, unrouted.kind()), (404, "general_route_not_found"), "{}", unrouted.raw);
+    assert_eq!(unrouted.headers.get("x-appwrite-unported-reason").map(String::as_str), Some("notFound"));
     settle().await;
     assert_eq!(rows(&seeded).await, before, "a shadow read changed the databases");
     assert_eq!(cache.writes(), 0, "a shadow read wrote to the cache");

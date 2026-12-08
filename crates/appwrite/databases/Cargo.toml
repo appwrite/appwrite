@@ -16,6 +16,7 @@ http.workspace = true
 php-std.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
+utopia-cache.workspace = true
 utopia-database = { workspace = true, default-features = false, features = ["engine"] }
 utopia-http.workspace = true
 utopia-query.workspace = true
@@ -24,8 +25,8 @@ utopia-validators = { workspace = true, features = ["object"] }
 [dev-dependencies]
 utopia-auth = { workspace = true, features = ["service"] }
 http-body-util.workspace = true
+indexmap.workspace = true
 tower.workspace = true
 utopia-async.workspace = true
-utopia-cache.workspace = true
 utopia-database = { workspace = true, features = ["memory", "pool", "sqlite"] }
 utopia-pools.workspace = true

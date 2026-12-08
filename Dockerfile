@@ -80,37 +80,6 @@ FROM scratch AS extension
 
 COPY --from=extension-build /usr/local/src/libutopia.so /utopia.so
 
-# The executions queue's worker (apps/worker-executions), a static binary.
-FROM extension-toolchain AS worker-executions
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY apps/worker-executions ./apps/worker-executions
-
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-
-RUN --mount=type=cache,target=/usr/local/src/apps/worker-executions/target \
-    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-executions/Cargo.toml \
-    && cp apps/worker-executions/target/release/worker-executions /usr/local/bin/worker-executions
-
-# The mails queue's worker (apps/worker-mails), a static binary.
-FROM extension-toolchain AS worker-mails
-
-COPY Cargo.toml Cargo.lock ./
-COPY crates ./crates
-COPY app/config/locale/templates ./app/config/locale/templates
-COPY apps/worker-mails ./apps/worker-mails
-
-ARG CARGO_PROFILE_RELEASE_LTO
-ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-
-RUN --mount=type=cache,target=/usr/local/src/apps/worker-mails/target \
-    --mount=type=cache,target=/root/.cargo/registry,sharing=private \
-    . "$HOME/.cargo/env" && cargo build --release --locked --manifest-path apps/worker-mails/Cargo.toml \
-    && cp apps/worker-mails/target/release/worker-mails /usr/local/bin/worker-mails
-
 FROM appwrite/base:2.6.2@sha256:541abe0f7b66a08962250bbbf7a67e1780da3a35e4a347d891161a399dc56530 AS base
 
 LABEL maintainer="team@appwrite.io"
@@ -152,8 +121,6 @@ COPY --from=composer /usr/local/src/vendor /usr/src/code/vendor
 COPY ./app /usr/src/code/app
 COPY ./public /usr/src/code/public
 COPY ./bin /usr/local/bin
-COPY --from=worker-executions /usr/local/bin/worker-executions /usr/local/bin/worker-executions
-COPY --from=worker-mails /usr/local/bin/worker-mails /usr/local/bin/worker-mails
 COPY ./src /usr/src/code/src
 COPY ./packages /usr/src/code/packages
 COPY ./dev /usr/src/code/dev

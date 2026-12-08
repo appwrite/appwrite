@@ -12,6 +12,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "appwrite-logging"
+version = "0.1.0"
+dependencies = [
+ "utopia-dsn",
+ "utopia-span",
+]
+
+[[package]]
+name = "appwrite-worker"
+version = "0.1.0"
+dependencies = [
+ "appwrite-logging",
+ "opentelemetry",
+ "opentelemetry_sdk",
+ "utopia-config",
+ "utopia-span",
+ "utopia-telemetry",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -824,6 +844,12 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lru"
+version = "0.19.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4e2a1b977b42ee8b53a2a4adbd1183431c493f1d1960b7ccd893e2f0b9407ba"
 
 [[package]]
 name = "md-5"
@@ -1835,8 +1861,10 @@ dependencies = [
 name = "utopia-database"
 version = "0.1.0"
 dependencies = [
+ "foldhash",
  "getrandom 0.3.4",
  "hex",
+ "lru",
  "utopia-php-std",
 ]
 
@@ -2129,9 +2157,8 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker-executions"
 version = "0.1.0"
 dependencies = [
+ "appwrite-worker",
  "async-nats",
- "opentelemetry",
- "opentelemetry_sdk",
  "serde_json",
  "tokio",
  "utopia-clickhouse",
@@ -2142,7 +2169,6 @@ dependencies = [
  "utopia-query",
  "utopia-queue",
  "utopia-span",
- "utopia-telemetry",
  "utopia-validators",
 ]
 

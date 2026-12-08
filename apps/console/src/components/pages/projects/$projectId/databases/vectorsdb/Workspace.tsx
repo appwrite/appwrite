@@ -77,7 +77,6 @@ import {
   DatabaseMonitorHeaderActions,
 } from '../_components/DatabaseMonitorHeaderActions'
 import { DatabaseMonitorMobileNav } from '../_components/DatabaseMonitorMobileNav'
-import type { DateRange } from 'react-day-picker'
 import { useDatabaseMonitorChartFilters } from '@/hooks/use-database-monitor-chart-filters'
 import { ImportCsv } from '../_components/ImportCsv'
 import { ExportCsv } from '../_components/ExportCsv'
@@ -116,7 +115,6 @@ import { CopyableId } from '@/components/global/shared/CopyableId'
 import { Button } from '@/components/ui/button'
 
 import {
-  DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
@@ -151,7 +149,6 @@ import { FiltersPopover } from '@/components/global/shared/FiltersPopover'
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 

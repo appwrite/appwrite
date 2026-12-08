@@ -89,6 +89,7 @@ use crate::state::Scoped;
 use crate::validator::authorization::Authorization;
 use crate::value::{Array, Value};
 
+pub mod geometry;
 #[cfg(feature = "memory")]
 pub mod memory;
 #[cfg(feature = "overlay")]
@@ -572,7 +573,9 @@ impl State {
 /// assert_eq!(utopia_database::adapter::filter("my db!"), "mydb");
 /// ```
 pub fn filter(value: &str) -> String {
-    value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect()
+    let mut out = String::with_capacity(value.len());
+    out.extend(value.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-'));
+    out
 }
 
 /// `Adapter::escapeWildcards()`: `%`, `_`, `[`, `]`, `^`, `-`, `.`, `*`,
@@ -1543,6 +1546,22 @@ pub trait Spatial: Send + Sync {
 
     /// A stored geometry decoded into coordinates (`decode()`).
     fn decode(&self, value: &[u8], kind: ColumnType) -> Result<Value>;
+
+    /// The form the engine returns stored geometries in, when [`Spatial::decode`] needs nothing
+    /// else: a pool then decodes them with [`geometry::decode_geometry`] and checks no connection out
+    /// for each value.
+    fn geometry(&self) -> Option<Geometry> {
+        None
+    }
+}
+
+/// The form an engine returns a stored geometry in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Geometry {
+    /// Postgres: hex EWKB or WKT.
+    Postgres,
+    /// MariaDB, MySQL and SQLite: SRID-prefixed WKB or WKT.
+    MariaDb,
 }
 
 /// An adapter that bounds how long its statements may run.

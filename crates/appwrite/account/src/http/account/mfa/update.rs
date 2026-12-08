@@ -20,6 +20,7 @@ pub const ROUTE: Route = route!(
     scopes: ACCOUNT,
     event: "users.[userId].update.mfa",
     audit: audit("user.update", "user/{response.$id}"),
+    dry_run: true,
     action: action
 );
 
@@ -64,7 +65,7 @@ pub async fn action(context: &mut Context) -> Result<Response> {
     }
 
     context.mqtt_revoke(&user.id).await;
-    Ok(account::updated(context, &user))
+    account::updated(context, &user).await
 }
 
 /// PHP's truth of a stored address: set, and neither empty nor `"0"`.

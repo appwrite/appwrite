@@ -40,10 +40,13 @@ impl Serialize for UserModel<'_> {
         m.serialize_entry("$createdAt", &dt(&u.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&u.updated_at))?;
         m.serialize_entry("name", s(&u.name))?;
+        // `Response::output()` gives a rule that is not required and not set (`isset()`, so
+        // null too) null before it would blank a credential: a user without a password keeps
+        // its nulls either way.
         if r.hide_credentials {
-            m.serialize_entry("password", "")?;
-            m.serialize_entry("hash", "")?;
-            m.serialize_entry("hashOptions", &Value::Array(Vec::new()))?;
+            m.serialize_entry("password", &u.password.as_ref().map(|_| ""))?;
+            m.serialize_entry("hash", &u.hash.as_ref().map(|_| ""))?;
+            m.serialize_entry("hashOptions", &u.hash_options.as_ref().map(|_| Value::Array(Vec::new())))?;
         } else {
             m.serialize_entry("password", &u.password)?;
             m.serialize_entry("hash", &u.hash)?;
@@ -87,6 +90,9 @@ pub struct AccountModel<'a> {
     /// `impersonatorUserId`: the impersonator, when the response is the
     /// impersonated user (`Response::dynamic`); `null` otherwise.
     pub impersonator_user_id: Option<&'a str>,
+    /// The attributes the edition's model renders after CE's
+    /// ([`crate::platform::Hooks::account_model`]).
+    pub extension: &'a [(&'static str, Value)],
 }
 
 impl Serialize for AccountModel<'_> {
@@ -121,6 +127,9 @@ impl Serialize for AccountModel<'_> {
         if !r.before(1, 9, 0) {
             m.serialize_entry("impersonator", &u.impersonator)?;
             m.serialize_entry("impersonatorUserId", &self.impersonator_user_id)?;
+        }
+        for (key, value) in self.extension {
+            m.serialize_entry(key, value)?;
         }
         m.end()
     }
@@ -471,21 +480,50 @@ impl Serialize for MembershipModel<'_> {
     }
 }
 
+/// The attributes an edition's model renders after CE's for one document, in order, each with
+/// its rendered value ([`crate::platform::Hooks::team_model`],
+/// [`crate::platform::Hooks::account_model`]).
+pub type Extension = Vec<(&'static str, Value)>;
+
+/// An attribute an edition's model adds after CE's, rendered as the document holds it or as
+/// `default` when it holds none or `null`: PHP's `output()` for a required rule with a default.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelAttribute {
+    pub key: &'static str,
+    pub default: Value,
+}
+
 /// `team` model.
 pub struct TeamModel<'a> {
     pub team: &'a Team,
+    /// The attributes the edition's model adds after CE's
+    /// ([`crate::platform::Hooks::team_attributes`]).
+    pub attributes: &'a [ModelAttribute],
+    /// What the edition's model renders after CE's for this team, in place of `attributes`
+    /// ([`crate::platform::Hooks::team_model`]).
+    pub extension: Option<&'a [(&'static str, Value)]>,
 }
 
 impl Serialize for TeamModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let t = self.team;
-        let mut m = serializer.serialize_map(Some(6))?;
+        let mut m = serializer.serialize_map(None)?;
         m.serialize_entry("$id", &t.id)?;
         m.serialize_entry("$createdAt", &dt(&t.created_at))?;
         m.serialize_entry("$updatedAt", &dt(&t.updated_at))?;
         m.serialize_entry("name", s(&t.name))?;
         m.serialize_entry("total", &t.total)?;
         m.serialize_entry("prefs", &prefs_value(&t.prefs))?;
+        if let Some(extension) = self.extension {
+            for (key, value) in extension {
+                m.serialize_entry(key, value)?;
+            }
+            return m.end();
+        }
+        for attribute in self.attributes {
+            let value = t.document.json(attribute.key).unwrap_or_else(|| attribute.default.clone());
+            m.serialize_entry(attribute.key, &value)?;
+        }
         m.end()
     }
 }
@@ -494,13 +532,25 @@ impl Serialize for TeamModel<'_> {
 pub struct TeamListModel<'a> {
     pub total: i64,
     pub teams: &'a [Team],
+    pub attributes: &'a [ModelAttribute],
+    /// Each team's [`TeamModel::extension`], in the teams' order; none when empty.
+    pub extensions: &'a [Option<Extension>],
 }
 
 impl Serialize for TeamListModel<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut m = serializer.serialize_map(Some(2))?;
         m.serialize_entry("total", &self.total)?;
-        let items: Vec<TeamModel<'_>> = self.teams.iter().map(|t| TeamModel { team: t }).collect();
+        let items: Vec<TeamModel<'_>> = self
+            .teams
+            .iter()
+            .enumerate()
+            .map(|(i, t)| TeamModel {
+                team: t,
+                attributes: self.attributes,
+                extension: self.extensions.get(i).and_then(Option::as_deref),
+            })
+            .collect();
         m.serialize_entry("teams", &items)?;
         m.end()
     }
@@ -684,5 +734,41 @@ mod tests {
         assert_eq!(edition["timeZone"], Value::Null);
         assert_eq!(edition["latitude"], serde_json::json!(27.7172));
         assert_eq!(edition["isp"], serde_json::json!("Example ISP"));
+    }
+
+    fn user_rendered(user: &User, hide_credentials: bool) -> Map<String, Value> {
+        let render = Render { hide_credentials, ..Render::default() };
+        match serde_json::to_value(UserModel { user, render }).unwrap() {
+            Value::Object(map) => map,
+            other => panic!("not an object: {other}"),
+        }
+    }
+
+    /// `Response::output()` gives an unset (`isset()`: null too) optional rule null before it
+    /// would blank a credential, so hiding blanks only the credentials a user holds.
+    #[test]
+    fn hidden_credentials_blank_only_what_the_user_holds() {
+        let credentials =
+            |map: &Map<String, Value>| (map["password"].clone(), map["hash"].clone(), map["hashOptions"].clone());
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("oauth"));
+        document.put("password", DbValue::Null);
+        let without = User::from(&document);
+        assert_eq!(credentials(&user_rendered(&without, true)), (Value::Null, Value::Null, Value::Null));
+        assert_eq!(credentials(&user_rendered(&without, false)), (Value::Null, Value::Null, Value::Null));
+
+        let mut document = Document::default();
+        document.put("$id", DbValue::from("hashed"));
+        document.put("password", DbValue::from("$argon2id$synthetic"));
+        document.put("hash", DbValue::from("argon2"));
+        let mut options = Document::default();
+        options.put("type", DbValue::from("argon2"));
+        document.put("hashOptions", DbValue::from(options));
+        let with = User::from(&document);
+        assert_eq!(
+            credentials(&user_rendered(&with, true)),
+            (serde_json::json!(""), serde_json::json!(""), serde_json::json!([]))
+        );
+        assert_eq!(user_rendered(&with, false)["password"], serde_json::json!("$argon2id$synthetic"));
     }
 }

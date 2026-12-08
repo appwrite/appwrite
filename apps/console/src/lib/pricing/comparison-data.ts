@@ -59,6 +59,12 @@ export const comparisonTables: ComparisonTable[] = [
                     enterprise: 'Custom'
                 },
                 {
+                    title: 'Environments',
+                    free: '-',
+                    pro: '3 per project',
+                    enterprise: 'Custom'
+                },
+                {
                     title: 'Organization members',
                     free: '1',
                     pro: 'Unlimited',
@@ -138,8 +144,8 @@ export const comparisonTables: ComparisonTable[] = [
                 {
                     title: 'SSO',
                     free: '-',
-                    pro: '-',
-                    enterprise: 'Coming soon'
+                    pro: 'Add-on, $150 / month per project',
+                    enterprise: true
                 }
             ]
         },
@@ -324,6 +330,12 @@ export const comparisonTables: ComparisonTable[] = [
                     free: 'Unlimited',
                     pro: 'Unlimited',
                     enterprise: 'Unlimited'
+                },
+                {
+                    title: 'Function schedules',
+                    free: 'Every 60 minutes or more',
+                    pro: 'Any cron schedule',
+                    enterprise: 'Any cron schedule'
                 },
                 {
                     title: 'Executions',
