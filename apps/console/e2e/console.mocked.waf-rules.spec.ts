@@ -218,6 +218,10 @@ test.describe('console WAF rules (mocked API)', () => {
 
     const rows = page.locator('tbody tr')
     await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    // The page renders in the console shell, not under the marketing site header.
+    await expect(
+      page.getByRole('link', { name: 'Pricing', exact: true }),
+    ).toHaveCount(0)
     await expect(rows.nth(0)).toContainText(ISP_RULE.name)
     await expect(rows.nth(0)).toContainText(ISP_RULE.$id)
     await expect(rows.nth(1)).toContainText(PROXY_ASN_RULE.name)
