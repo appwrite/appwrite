@@ -13,6 +13,7 @@ use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Documents\User;
 use Appwrite\Utopia\Response;
+use Appwrite\Video\Provider;
 use Utopia\Abuse\Adapter\TimeLimit;
 use Utopia\Database\Database;
 use Utopia\Database\Document;
@@ -26,6 +27,7 @@ use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\System\System;
 use Utopia\Validator\WhiteList;
+use Utopia\Video\Protection;
 
 class Create extends Base
 {
@@ -107,6 +109,20 @@ class Create extends Base
         $this->assertCodecEnabled($codec);
         $this->assertCodecSupportsOutput($codec, $output);
 
+        // A protected video is packaged encrypted, in the scheme its output plays
+        // with, and only when a provider can license it: otherwise the encode
+        // would make media no viewer could ever open.
+        $encryption = '';
+        if ($video->getAttribute('protection', self::PROTECTION_NONE) === self::PROTECTION_DRM) {
+            $encryption = self::encryption($output);
+
+            if ($encryption === '') {
+                throw new Exception(Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED);
+            }
+
+            $this->assertLicensable($dbForProject, $authorization, $encryption);
+        }
+
         $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
             fn () => $dbForProject->findOne('videosRenditions', [
                 Query::equal('videoInternalId', [$video->getSequence()]),
@@ -166,6 +182,10 @@ class Create extends Base
                 'codec' => $codec,
                 'status' => self::STATUS_PENDING,
                 'progress' => '0',
+                // The worker encrypts what this says, whatever the video says by then.
+                // Written only when set, so a project whose migration has not added
+                // the attribute yet keeps creating clear renditions.
+                ...($encryption !== '' ? ['encryption' => $encryption] : []),
             ])));
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
@@ -190,5 +210,26 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_ACCEPTED)
             ->dynamic($rendition, Response::MODEL_VIDEO_RENDITION);
+    }
+
+    /**
+     * Refuses a scheme no enabled provider can license.
+     */
+    private function assertLicensable(Database $dbForProject, Authorization $authorization, string $scheme): void
+    {
+        $enabled = $authorization->skip(fn () => $dbForProject->find('videosProviders', [
+            Query::equal('enabled', [true]),
+            Query::limit(APP_LIMIT_SUBQUERY),
+        ]));
+
+        foreach ($enabled as $document) {
+            $provider = new Provider($document);
+
+            if (Provider::allowed($provider->type()) && \array_intersect($provider->systems(), Protection::PLAYS[$scheme]) !== []) {
+                return;
+            }
+        }
+
+        throw new Exception(Exception::VIDEO_PROTECTION_UNAVAILABLE);
     }
 }

@@ -15,14 +15,17 @@ use Utopia\Database\Database;
 use Utopia\Database\Document;
 use Utopia\Database\Permission;
 use Utopia\Database\PermissionType;
+use Utopia\Database\Query;
 use Utopia\Database\Role;
 use Utopia\Database\Validator\Authorization;
 use Utopia\Database\Validator\Permissions;
 use Utopia\Database\Validator\UID;
 use Utopia\Platform\Action;
+use Utopia\Platform\Enum;
 use Utopia\Platform\Scope\HTTP;
 use Utopia\Validator\Nullable;
 use Utopia\Validator\Text;
+use Utopia\Validator\WhiteList;
 
 class Update extends Base
 {
@@ -62,6 +65,7 @@ class Update extends Base
             ->param('videoId', '', new UID(), 'Video unique ID.')
             ->param('name', null, new Nullable(new Text(2048)), 'Video name. Max length: 2048 chars.', true)
             ->param('permissions', null, new Nullable(new Permissions(APP_LIMIT_ARRAY_PARAMS_SIZE, [PermissionType::Read, PermissionType::Update, PermissionType::Delete, PermissionType::Write])), 'An array of permission strings. By default, the current permissions are inherited. [Learn more about permissions](https://appwrite.io/docs/permissions).', true)
+            ->param('protection', null, new Nullable(new WhiteList(self::PROTECTIONS, true)), 'How the video is protected: `none`, or `drm` to encrypt its renditions. It can only change while the video has no renditions. Only API keys and console users can change it.', true, enum: new Enum(name: 'VideoProtection'))
             ->inject('response')
             ->inject('dbForProject')
             ->inject('user')
@@ -76,6 +80,7 @@ class Update extends Base
         string $videoId,
         ?string $name,
         ?array $permissions,
+        ?string $protection,
         Response $response,
         Database $dbForProject,
         User $user,
@@ -122,6 +127,33 @@ class Update extends Base
         }
         if ($permissions !== null) {
             $updates['$permissions'] = $permissions;
+        }
+
+        $previous = $current->getAttribute('protection', self::PROTECTION_NONE);
+
+        if ($protection !== null && $protection !== $previous) {
+            if (!$isAPIKey && !$isPrivilegedUser) {
+                throw new Exception(Exception::USER_UNAUTHORIZED, 'Only API keys and console users can change the protection of a video.');
+            }
+
+            // Media already packaged would be served under the other protection:
+            // in the clear for a protected video, or locked for a clear one.
+            $renditions = $authorization->skip(fn () => $dbForProject->count('videosRenditions', [
+                Query::equal('videoInternalId', [$current->getSequence()]),
+            ], 1));
+
+            if ($renditions > 0) {
+                throw new Exception(Exception::VIDEO_PROTECTION_IN_USE);
+            }
+
+            // Back in the clear, the keys protect nothing and are destroyed.
+            if ($previous === self::PROTECTION_DRM) {
+                $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosKeys', [
+                    Query::equal('videoInternalId', [$current->getSequence()]),
+                ]));
+            }
+
+            $updates['protection'] = $protection;
         }
 
         $data = new Document($updates);
