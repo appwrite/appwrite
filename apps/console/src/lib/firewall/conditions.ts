@@ -306,6 +306,35 @@ export function isTextMatchOperator(
   return TEXT_MATCH_OPERATORS.has(operator)
 }
 
+/**
+ * Operators the firewall checks against every value of a condition: equal and
+ * contains match any of them, notEqual and notContains match none of them.
+ * Prefix, suffix and numeric operators read only the first value.
+ */
+const MULTI_VALUE_OPERATORS = new Set<FirewallConditionOperator>([
+  'equal',
+  'notEqual',
+  'contains',
+  'notContains',
+])
+
+export function acceptsMultipleValues(
+  operator: FirewallConditionOperator,
+): boolean {
+  return MULTI_VALUE_OPERATORS.has(operator)
+}
+
+/**
+ * The values a draft holds. A draft keeps several values one per line in
+ * `value`; newlines never occur inside an IP, path, ASN or user agent.
+ */
+export function conditionDraftValues(value: string): string[] {
+  return value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+}
+
 /** HTTP methods selectable for the method condition attribute. */
 export const FIREWALL_HTTP_METHODS = [
   'GET',
@@ -501,7 +530,7 @@ export function isConditionDraftComplete(
   if (isSecondsAttribute(draft.attribute)) {
     return parseSeconds(draft.value) != null
   }
-  return draft.value.trim().length > 0
+  return conditionDraftValues(draft.value).length > 0
 }
 
 /**
@@ -551,21 +580,22 @@ function buildQueryString(draft: FirewallConditionDraft): string | null {
     }
   }
 
-  const raw = draft.value.trim()
-  if (!raw) return null
-  const value = UPPERCASE_VALUE_ATTRIBUTES.has(draft.attribute)
-    ? raw.toUpperCase()
-    : raw
+  const values = conditionDraftValues(draft.value).map((line) =>
+    UPPERCASE_VALUE_ATTRIBUTES.has(draft.attribute) ? line.toUpperCase() : line,
+  )
+  if (values.length === 0) return null
+  // Operators that read one value keep only the first line.
+  const value = values[0]
 
   switch (draft.operator) {
     case 'equal':
-      return Query.equal(attribute, value)
+      return Query.equal(attribute, values.length > 1 ? values : value)
     case 'notEqual':
-      return Query.notEqual(attribute, value)
+      return Query.notEqual(attribute, values.length > 1 ? values : value)
     case 'contains':
-      return Query.contains(attribute, value)
+      return Query.contains(attribute, values.length > 1 ? values : value)
     case 'notContains':
-      return Query.notContains(attribute, value)
+      return Query.notContains(attribute, values.length > 1 ? values : value)
     case 'startsWith':
       return Query.startsWith(attribute, value)
     case 'endsWith':
@@ -740,10 +770,15 @@ export function draftsFromParsedConditions(
         : defaultOperatorForAttribute(attribute)
     ) as FirewallConditionOperator
 
-    const rawValue = item.values[0] ?? ''
-    const value = UPPERCASE_VALUE_ATTRIBUTES.has(attribute)
-      ? rawValue.toUpperCase()
-      : rawValue
+    // Several values load one per line when the operator reads them all.
+    const kept = acceptsMultipleValues(operator)
+      ? item.values
+      : item.values.slice(0, 1)
+    const value = kept
+      .map((v) =>
+        UPPERCASE_VALUE_ATTRIBUTES.has(attribute) ? v.toUpperCase() : v,
+      )
+      .join('\n')
 
     return {
       id: `cond_${Math.random().toString(36).slice(2, 10)}`,
@@ -826,8 +861,9 @@ function flattenAndGroups(item: unknown): ComparableCondition[] {
 /**
  * True when the conditions builder can show these stored conditions and save
  * them back unchanged. Top-level conditions and `and` groups must all match, so
- * they flatten safely; an `or` group, a condition with several values, or an
- * attribute or operator the builder lacks would be rewritten by a save.
+ * they flatten safely. An `or` group, several values on an operator that reads
+ * only the first, or an attribute or operator the builder lacks would be
+ * rewritten by a save.
  */
 export function fitsConditionsBuilder(conditions: unknown): boolean {
   if (!Array.isArray(conditions)) return false

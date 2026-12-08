@@ -291,7 +291,15 @@ test.describe('console WAF rules (mocked API)', () => {
     await page.getByRole('menuitem', { name: 'Update' }).click()
 
     const drawer = page.getByRole('dialog')
-    await expect(drawer.getByText('Saving keeps them unchanged.')).toBeVisible()
+    // Every ASN shows in the builder, one input per value.
+    const asnInputs = drawer.getByPlaceholder('e.g. 15169')
+    await expect(asnInputs).toHaveCount(3)
+    for (const [index, asn] of ['20598', '48955', '30900'].entries()) {
+      await expect(asnInputs.nth(index)).toHaveValue(asn)
+    }
+    await expect(drawer.getByText('Saving keeps them unchanged.')).toHaveCount(
+      0,
+    )
     await drawer.getByLabel('Rule name').fill('Block proxy ASNs')
     await drawer.getByRole('button', { name: 'Update', exact: true }).click()
 
@@ -306,6 +314,41 @@ test.describe('console WAF rules (mocked API)', () => {
         body: { name: 'Block proxy ASNs' },
       },
     ])
+  })
+
+  test('operator adds a value to a condition with several values', async ({
+    page,
+  }) => {
+    const sent = await mockAppwriteApi(page, {
+      impersonator: true,
+      rules: [PROXY_ASN_RULE],
+    })
+
+    await page.goto('/waf-rules', { waitUntil: 'domcontentloaded' })
+    await page
+      .getByRole('button', { name: `Actions for ${PROXY_ASN_RULE.name}` })
+      .click()
+    await page.getByRole('menuitem', { name: 'Update' }).click()
+
+    const drawer = page.getByRole('dialog')
+    await expect(drawer.getByPlaceholder('e.g. 15169')).toHaveCount(3)
+    // The ASN condition is the last one; its Add value adds an empty ASN input.
+    await drawer.getByRole('button', { name: 'Add value' }).last().click()
+    await drawer.getByPlaceholder('e.g. 15169').last().fill('12345')
+    await drawer.getByRole('button', { name: 'Update', exact: true }).click()
+
+    await expect
+      .poll(() => sent.filter((r) => r.method === 'PATCH').length)
+      .toBe(1)
+    const patch = sent.find((r) => r.method === 'PATCH')
+    const conditions = (
+      (patch?.body as { conditions?: string[] }).conditions ?? []
+    ).map((condition) => JSON.parse(condition))
+    expect(conditions).toContainEqual({
+      method: 'equal',
+      attribute: 'autonomousSystemNumber',
+      values: ['20598', '48955', '30900', '12345'],
+    })
   })
 
   test('operator deletes a rule after confirming in the dialog', async ({

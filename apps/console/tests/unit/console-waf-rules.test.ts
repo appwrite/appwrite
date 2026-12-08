@@ -20,7 +20,12 @@ import {
   type ConsoleWafRuleList,
   type UpdateConsoleWafRuleParams,
 } from '@/lib/react-query/hooks/manager'
-import { fitsConditionsBuilder } from '@/lib/firewall/conditions'
+import {
+  draftsFromParsedConditions,
+  fitsConditionsBuilder,
+  parseFirewallConditions,
+  serializeFirewallConditions,
+} from '@/lib/firewall/conditions'
 import { ruleChanges } from '@/components/pages/waf-rules/RuleForm'
 import type { FirewallRule } from '@/lib/firewall/types'
 
@@ -148,8 +153,47 @@ describe('console WAF rule requests', () => {
 })
 
 describe('console WAF rule edits', () => {
-  test('a rule with several values per condition does not fit the builder', () => {
-    expect(fitsConditionsBuilder(storedRule().conditions)).toBe(false)
+  test('a rule with several values per condition fits the builder and saves them all', () => {
+    const { conditions } = storedRule()
+
+    expect(fitsConditionsBuilder(conditions)).toBe(true)
+    const saved = serializeFirewallConditions(
+      draftsFromParsedConditions(parseFirewallConditions(conditions)),
+    ).map((condition) => JSON.parse(condition))
+    expect(saved).toEqual([
+      { method: 'equal', attribute: 'method', values: ['POST'] },
+      { method: 'equal', attribute: 'path', values: ['/v1/account'] },
+      {
+        method: 'equal',
+        attribute: 'autonomousSystemNumber',
+        values: ['20598', '48955', '30900'],
+      },
+    ])
+  })
+
+  test('several values on an operator that reads only the first do not fit', () => {
+    expect(
+      fitsConditionsBuilder([
+        { method: 'startsWith', attribute: 'path', values: ['/v1/a', '/v1/b'] },
+      ]),
+    ).toBe(false)
+  })
+
+  test('an untouched rule with several values per condition changes nothing', () => {
+    const rule = storedRule()
+
+    const changes = ruleChanges(rule, {
+      name: rule.name,
+      description: rule.description,
+      priority: rule.priority,
+      enabled: rule.enabled,
+      conditions: draftsFromParsedConditions(
+        parseFirewallConditions(rule.conditions),
+      ),
+      config: undefined,
+    })
+
+    expect(changes).toEqual({})
   })
 
   test('an or group does not fit the builder', () => {
@@ -165,7 +209,9 @@ describe('console WAF rule edits', () => {
   })
 
   test('renaming a rule the builder cannot hold leaves its conditions out', () => {
-    const rule = storedRule()
+    const rule = storedRule({
+      conditions: [{ method: 'or', values: SINGLE_VALUE_CONDITIONS[0].values }],
+    })
 
     const changes = ruleChanges(rule, {
       name: 'Block proxy ASNs',
