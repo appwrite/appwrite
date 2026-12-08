@@ -3930,6 +3930,27 @@ final class SitesCustomServerTest extends Scope
 
         $this->assertEquals(416, $rejected['headers']['status-code']);
 
+        // A plain tar keeps its format on download, whatever the extension's casing.
+        $tarPath = \sys_get_temp_dir() . '/appwrite-site-' . \uniqid('', true) . '.tar';
+        Console::execute((new Command('tar'))
+            ->flag('-cf')
+            ->argument($tarPath)
+            ->option('-C', \realpath(__DIR__ . '/../../../resources/sites/static-single-file'))
+            ->argument('.'), '', $this->stdout, $this->stderr);
+
+        $deployment = $this->createDeployment($siteId, [
+            'code' => new \CURLFile($tarPath, 'application/x-tar', 'code.TAR'),
+            'activate' => 'false',
+        ]);
+        \unlink($tarPath);
+
+        $this->assertEquals(202, $deployment['headers']['status-code']);
+
+        $response = $this->getDeploymentDownload($siteId, $deployment['body']['$id'], 'source');
+        $this->assertEquals(200, $response['headers']['status-code']);
+        $this->assertEquals('application/x-tar', $response['headers']['content-type']);
+        $this->assertEquals('attachment; filename="' . $deployment['body']['$id'] . '-source.tar"', $response['headers']['content-disposition']);
+
         $this->cleanupSite($siteId);
     }
 
