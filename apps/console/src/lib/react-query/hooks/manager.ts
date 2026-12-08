@@ -12,6 +12,8 @@
  * - deleteCache                        - flush internal caches by region/target
  * - updateUserStatus                  - block/unblock a console user
  * - updateOrganizationStatus          - block/unblock an organization
+ * - console WAF rules                 - list/create/update/delete the
+ *                                       firewall rules for the console itself
  *
  * Resource blocks are region-scoped on the server. Because the console SDK
  * points at the base endpoint, we pass through `sdk.forConsole.manager` and
@@ -21,6 +23,7 @@
 import {
   queryOptions,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type UseMutationOptions,
@@ -35,6 +38,7 @@ import type {
   Manager,
 } from '@appwrite.io/console'
 import { sdk } from '@/lib/appwrite/sdk'
+import type { FirewallRule } from '@/lib/firewall/types'
 
 export type BlocksListResponse = Models.ManagerBlockList
 export type ManagerBlock = Models.ManagerBlock
@@ -372,5 +376,177 @@ export function useUpdateOrganizationStatus(
       })
     },
     ...options,
+  })
+}
+
+// Console WAF rules: firewall rules that apply to the console itself.
+//
+// TODO: the Console SDK does not have these Manager methods yet. Each function
+// below is named after the SDK method it will become; swap its body for
+// `sdk.forConsole.manager.<name>(params)` once the SDK ships them.
+
+export type ConsoleWafRuleList = Models.WafRuleList
+
+export type CreateConsoleWafRuleParams = {
+  ruleId: string
+  name: string
+  description?: string
+  action: FirewallRule['action']
+  priority?: number
+  enabled?: boolean
+  /** Condition query strings, as built by `serializeFirewallConditions`. */
+  conditions: string[]
+  config?: object
+}
+
+export type UpdateConsoleWafRuleParams = {
+  ruleId: string
+  name?: string
+  description?: string
+  priority?: number
+  enabled?: boolean
+  conditions?: string[]
+  config?: object
+}
+
+function callConsoleWafRules(
+  method: 'get' | 'post' | 'patch' | 'delete',
+  ruleId: string | null,
+  payload: Record<string, unknown> = {},
+) {
+  const client = sdk.forConsole.manager.client
+  const path = ruleId
+    ? `/manager/console-waf-rules/${encodeURIComponent(ruleId)}`
+    : '/manager/console-waf-rules'
+  return client.call(
+    method,
+    new URL(client.config.endpoint + path),
+    { 'content-type': 'application/json', accept: 'application/json' },
+    payload,
+  )
+}
+
+export async function listConsoleWafRules(): Promise<ConsoleWafRuleList> {
+  const response = (await callConsoleWafRules(
+    'get',
+    null,
+  )) as ConsoleWafRuleList
+  return { total: response.total ?? 0, rules: response.rules ?? [] }
+}
+
+export async function createConsoleWafRule(
+  params: CreateConsoleWafRuleParams,
+): Promise<FirewallRule> {
+  return (await callConsoleWafRules('post', null, params)) as FirewallRule
+}
+
+export async function updateConsoleWafRule(
+  params: UpdateConsoleWafRuleParams,
+): Promise<FirewallRule> {
+  const { ruleId, ...body } = params
+  return (await callConsoleWafRules('patch', ruleId, body)) as FirewallRule
+}
+
+export async function deleteConsoleWafRule(params: {
+  ruleId: string
+}): Promise<void> {
+  await callConsoleWafRules('delete', params.ruleId)
+}
+
+const CONSOLE_WAF_RULES_KEY = ['manager-console-waf-rules'] as const
+const UPDATE_CONSOLE_WAF_RULE_KEY = [
+  ...CONSOLE_WAF_RULES_KEY,
+  'update',
+] as const
+
+export function consoleWafRulesQueryOptions() {
+  return queryOptions({
+    queryKey: CONSOLE_WAF_RULES_KEY,
+    queryFn: listConsoleWafRules,
+    staleTime: 15 * 1000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+}
+
+export function useConsoleWafRules(options?: { enabled?: boolean }) {
+  return useQuery({
+    ...consoleWafRulesQueryOptions(),
+    enabled: options?.enabled ?? true,
+  })
+}
+
+export function useCreateConsoleWafRule() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: createConsoleWafRule,
+    retry: false,
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: CONSOLE_WAF_RULES_KEY })
+    },
+  })
+}
+
+/**
+ * Updates a console WAF rule. A change to `enabled` shows in the list at once
+ * and rolls back if the request fails.
+ */
+export function useUpdateConsoleWafRule() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationKey: UPDATE_CONSOLE_WAF_RULE_KEY,
+    mutationFn: updateConsoleWafRule,
+    retry: false,
+    onMutate: async (params) => {
+      if (params.enabled === undefined) return { previous: undefined }
+      await qc.cancelQueries({ queryKey: CONSOLE_WAF_RULES_KEY })
+      const previous =
+        qc.getQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY)
+      if (previous) {
+        qc.setQueryData<ConsoleWafRuleList>(CONSOLE_WAF_RULES_KEY, {
+          ...previous,
+          rules: previous.rules.map((rule) =>
+            rule.$id === params.ruleId
+              ? { ...rule, enabled: params.enabled as boolean }
+              : rule,
+          ),
+        })
+      }
+      return { previous }
+    },
+    onError: (_error, _params, context) => {
+      if (context?.previous) {
+        qc.setQueryData(CONSOLE_WAF_RULES_KEY, context.previous)
+      }
+    },
+    onSettled: async () => {
+      // Refetch once the last overlapping update settles, so an earlier
+      // response does not overwrite a toggle that is still in flight.
+      if (qc.isMutating({ mutationKey: UPDATE_CONSOLE_WAF_RULE_KEY }) === 1) {
+        await qc.invalidateQueries({ queryKey: CONSOLE_WAF_RULES_KEY })
+      }
+    },
+  })
+}
+
+/** IDs of console WAF rules with an update in flight. */
+export function usePendingConsoleWafRuleIds(): Set<string> {
+  const ruleIds = useMutationState({
+    filters: { mutationKey: UPDATE_CONSOLE_WAF_RULE_KEY, status: 'pending' },
+    select: (mutation) =>
+      (mutation.state.variables as UpdateConsoleWafRuleParams | undefined)
+        ?.ruleId,
+  })
+  return new Set(ruleIds.filter((id): id is string => !!id))
+}
+
+export function useDeleteConsoleWafRule() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: deleteConsoleWafRule,
+    retry: false,
+    onSuccess: async () => {
+      await qc.refetchQueries({ queryKey: CONSOLE_WAF_RULES_KEY })
+    },
   })
 }
