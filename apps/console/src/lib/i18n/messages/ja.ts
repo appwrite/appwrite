@@ -252,6 +252,7 @@ export const jaCatalog: EnCatalog = {
         functions: 'Functions',
         messaging: 'メッセージング',
         videos: '動画',
+        sandboxes: 'サンドボックス',
         reviews: 'コードレビュー',
         sites: 'サイト',
         distribution: 'Distribution',

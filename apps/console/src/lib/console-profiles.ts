@@ -70,6 +70,12 @@ export type ConsoleProfileFeatures = {
   /** Internal only, switched on from the debug menu. Link buttons on notification rows that open the Console page an alert acts on. */
   alertCtas: boolean
   /**
+   * Internal only, switched on from the debug menu. Sandboxes product (live
+   * workspaces you run commands, files, processes and terminals in) via the
+   * Cloud-only `sandboxes` service.
+   */
+  sandboxes: boolean
+  /**
    * Organization settings → Single sign-on (Cloud only, owners). Owners verify
    * domains with a DNS record and connect identity providers, so people on
    * those domains sign in with single sign-on. Also single sign-on for the
@@ -162,6 +168,7 @@ export const CONSOLE_PROFILE_FEATURE_LABELS: Record<
   videos: 'Videos',
   gitInstallationReuse: 'Git installation reuse',
   alertCtas: 'Alert CTAs',
+  sandboxes: 'Sandboxes',
   sso: 'Single sign-on',
   alerts: 'Alerts',
   multiRegion: 'Multi-region',
@@ -220,6 +227,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
+      sandboxes: false,
       sso: true,
       alerts: true,
       multiRegion: true,
@@ -267,6 +275,7 @@ export const CONSOLE_PROFILES: Record<ConsoleProfileId, ConsoleProfile> = {
       videos: true,
       gitInstallationReuse: false,
       alertCtas: false,
+      sandboxes: false,
       sso: false,
       alerts: true,
       multiRegion: false,
