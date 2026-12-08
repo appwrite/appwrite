@@ -661,20 +661,25 @@ abstract class Base extends Action
      *
      * The video comes back without its renditions and captions lists unless
      * `$nested` is set. Only the master manifests read them.
+     *
+     * With `$lock`, the row stays locked until the caller's transaction ends,
+     * so what the caller reads on the video and then writes under it cannot
+     * change in between.
      */
     public static function getAuthorizedVideo(
         Database $dbForProject,
         Authorization $authorization,
         User $user,
         string $videoId,
-        bool $nested = false
+        bool $nested = false,
+        bool $lock = false
     ): Document {
         $isAPIKey = $user->isKey($authorization->getRoles());
         $isPrivilegedUser = $user->isPrivileged($authorization->getRoles());
 
         $read = fn () => ($isAPIKey || $isPrivilegedUser)
-            ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId))
-            : $dbForProject->getDocument('videos', $videoId);
+            ? $authorization->skip(fn () => $dbForProject->getDocument('videos', $videoId, forUpdate: $lock))
+            : $dbForProject->getDocument('videos', $videoId, forUpdate: $lock);
 
         // Every other read skips the list filters, so it neither loads the child
         // rows nor fills the cache slot the manifests read.

@@ -129,28 +129,11 @@ class Update extends Base
             $updates['$permissions'] = $permissions;
         }
 
-        $previous = $current->getAttribute('protection', self::PROTECTION_NONE);
+        $protecting = $protection !== null && $protection !== $current->getAttribute('protection', self::PROTECTION_NONE);
 
-        if ($protection !== null && $protection !== $previous) {
+        if ($protecting) {
             if (!$isAPIKey && !$isPrivilegedUser) {
                 throw new Exception(Exception::USER_UNAUTHORIZED, 'Only API keys and console users can change the protection of a video.');
-            }
-
-            // Media already packaged would be served under the other protection:
-            // in the clear for a protected video, or locked for a clear one.
-            $renditions = $authorization->skip(fn () => $dbForProject->count('videosRenditions', [
-                Query::equal('videoInternalId', [$current->getSequence()]),
-            ], 1));
-
-            if ($renditions > 0) {
-                throw new Exception(Exception::VIDEO_PROTECTION_IN_USE);
-            }
-
-            // Back in the clear, the keys protect nothing and are destroyed.
-            if ($previous === self::PROTECTION_DRM) {
-                $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
-                    Query::equal('videoInternalId', [$current->getSequence()]),
-                ]));
             }
 
             $updates['protection'] = $protection;
@@ -158,7 +141,9 @@ class Update extends Base
 
         $data = new Document($updates);
 
-        if ($isAPIKey || $isPrivilegedUser) {
+        if ($protecting) {
+            $video = $this->protect($dbForProject, $authorization, $user, $current, $data);
+        } elseif ($isAPIKey || $isPrivilegedUser) {
             $video = $authorization->skip(fn () => $dbForProject->updateDocument('videos', $current->getId(), $data));
         } else {
             $video = $dbForProject->updateDocument('videos', $current->getId(), $data);
@@ -174,5 +159,45 @@ class Update extends Base
         $video->setAttribute('renditions', $current->getAttribute('renditions', []));
 
         $response->dynamic($video, Response::MODEL_VIDEO);
+    }
+
+    /**
+     * Writes an update that changes the video's protection, which only a
+     * video without renditions can.
+     *
+     * The video row is the lock, and creating a rendition takes it too, so
+     * the two never overlap: a rendition created first is counted here, and
+     * one created after is packaged under the new protection. Otherwise a
+     * rendition could keep the protection the video just left, and no
+     * manifest would ever list it.
+     */
+    private function protect(Database $dbForProject, Authorization $authorization, User $user, Document $video, Document $data): Document
+    {
+        return $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $video, $data): Document {
+            $locked = self::getAuthorizedVideo($dbForProject, $authorization, $user, $video->getId(), lock: true);
+            $previous = $locked->getAttribute('protection', self::PROTECTION_NONE);
+
+            // Another request may have made the same change before the lock was granted.
+            if ($previous !== $data->getAttribute('protection')) {
+                // Media already packaged would be served under the other protection:
+                // in the clear for a protected video, or locked for a clear one.
+                $renditions = $authorization->skip(fn () => $dbForProject->count('videosRenditions', [
+                    Query::equal('videoInternalId', [$locked->getSequence()]),
+                ], 1));
+
+                if ($renditions > 0) {
+                    throw new Exception(Exception::VIDEO_PROTECTION_IN_USE);
+                }
+
+                // Back in the clear, the keys protect nothing and are destroyed.
+                if ($previous === self::PROTECTION_DRM) {
+                    $authorization->skip(fn () => self::deleteMatchingDocuments($dbForProject, 'videosDrmKeys', [
+                        Query::equal('videoInternalId', [$locked->getSequence()]),
+                    ]));
+                }
+            }
+
+            return $authorization->skip(fn () => $dbForProject->updateDocument('videos', $locked->getId(), $data));
+        });
     }
 }

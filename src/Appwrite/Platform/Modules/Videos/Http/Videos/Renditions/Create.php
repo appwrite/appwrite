@@ -109,19 +109,10 @@ class Create extends Base
         $this->assertCodecEnabled($codec);
         $this->assertCodecSupportsOutput($codec, $output);
 
-        // A protected video is packaged encrypted, in the scheme its output plays
-        // with, and only when a provider can license it: otherwise the encode
-        // would make media no viewer could ever open.
-        $encryption = '';
-        if ($video->getAttribute('protection', self::PROTECTION_NONE) === self::PROTECTION_DRM) {
-            $encryption = self::encryption($output);
-
-            if ($encryption === '') {
-                throw new Exception(Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED);
-            }
-
-            $this->assertLicensable($dbForProject, $authorization, $encryption);
-        }
+        // What a protected video refuses is refused here, before the rate limit
+        // below counts the request. The scheme itself is read again, under a
+        // lock, when the rendition is written.
+        $this->scheme($video, $output, $dbForProject, $authorization);
 
         $existing = $authorization->skip(fn () => $dbForProject->skipFilters(
             fn () => $dbForProject->findOne('videosRenditions', [
@@ -167,26 +158,35 @@ class Create extends Base
         $audioBitRate = (int) $profile->getAttribute('audioBitRate', 0);
 
         try {
-            $rendition = $authorization->skip(fn () => $dbForProject->createDocument('videosRenditions', new Document([
-                '$id' => Id::unique(),
-                'videoId' => $video->getId(),
-                'videoInternalId' => $video->getSequence(),
-                'profileId' => $profile->getId(),
-                'profileInternalId' => $profile->getSequence(),
-                'name' => $width . 'X' . $height . '@' . ($videoBitRate + $audioBitRate),
-                'width' => $width,
-                'height' => $height,
-                'videoBitRate' => $videoBitRate,
-                'audioBitRate' => $audioBitRate,
-                'output' => $output,
-                'codec' => $codec,
-                'status' => self::STATUS_PENDING,
-                'progress' => '0',
-                // The worker encrypts what this says, whatever the video says by then.
-                // Written only when set, so a project whose migration has not added
-                // the attribute yet keeps creating clear renditions.
-                ...($encryption !== '' ? ['encryption' => $encryption] : []),
-            ])));
+            // The video row is the lock, and a change of protection takes it
+            // too, so the two never overlap: the rendition is packaged under
+            // the protection the video has when the rendition is written,
+            // never under the one it is about to leave.
+            $rendition = $dbForProject->withTransaction(function () use ($dbForProject, $authorization, $user, $video, $profile, $output, $codec, $width, $height, $videoBitRate, $audioBitRate): Document {
+                $locked = self::getAuthorizedVideo($dbForProject, $authorization, $user, $video->getId(), lock: true);
+                $encryption = $this->scheme($locked, $output, $dbForProject, $authorization);
+
+                return $authorization->skip(fn () => $dbForProject->createDocument('videosRenditions', new Document([
+                    '$id' => Id::unique(),
+                    'videoId' => $video->getId(),
+                    'videoInternalId' => $video->getSequence(),
+                    'profileId' => $profile->getId(),
+                    'profileInternalId' => $profile->getSequence(),
+                    'name' => $width . 'X' . $height . '@' . ($videoBitRate + $audioBitRate),
+                    'width' => $width,
+                    'height' => $height,
+                    'videoBitRate' => $videoBitRate,
+                    'audioBitRate' => $audioBitRate,
+                    'output' => $output,
+                    'codec' => $codec,
+                    'status' => self::STATUS_PENDING,
+                    'progress' => '0',
+                    // The worker encrypts what this says, whatever the video says by then.
+                    // Written only when set, so a project whose migration has not added
+                    // the attribute yet keeps creating clear renditions.
+                    ...($encryption !== '' ? ['encryption' => $encryption] : []),
+                ])));
+            });
         } catch (DuplicateException) {
             throw new Exception(Exception::VIDEO_RENDITION_ALREADY_EXISTS);
         }
@@ -210,6 +210,31 @@ class Create extends Base
         $response
             ->setStatusCode(Response::STATUS_CODE_ACCEPTED)
             ->dynamic($rendition, Response::MODEL_VIDEO_RENDITION);
+    }
+
+    /**
+     * The scheme a rendition of $video is encrypted with for $output, empty
+     * for a video that is not protected.
+     *
+     * A protected video is packaged encrypted, in the scheme its output plays
+     * with, and only when a provider can license it: otherwise the encode
+     * would make media no viewer could ever open.
+     */
+    private function scheme(Document $video, string $output, Database $dbForProject, Authorization $authorization): string
+    {
+        if ($video->getAttribute('protection', self::PROTECTION_NONE) !== self::PROTECTION_DRM) {
+            return '';
+        }
+
+        $scheme = self::encryption($output);
+
+        if ($scheme === '') {
+            throw new Exception(Exception::VIDEO_PROTECTION_OUTPUT_UNSUPPORTED);
+        }
+
+        $this->assertLicensable($dbForProject, $authorization, $scheme);
+
+        return $scheme;
     }
 
     /**
