@@ -102,6 +102,8 @@ final class ComposeTest extends TestCase
     {
         yield 'distribution switch' => ['appwrite', '_APP_DISTRIBUTION'];
         yield 'distribution build timeout' => ['appwrite', '_APP_DISTRIBUTION_BUILD_TIMEOUT'];
+        yield 'deletes worker android image' => ['appwrite-worker-deletes', '_APP_DISTRIBUTION_IMAGE_ANDROID'];
+        yield 'deletes worker builds queue' => ['appwrite-worker-deletes', '_APP_DISTRIBUTION_BUILDS_QUEUE_NAME'];
     }
 
     /**

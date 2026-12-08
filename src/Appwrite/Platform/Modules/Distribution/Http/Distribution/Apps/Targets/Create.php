@@ -2,6 +2,8 @@
 
 namespace Appwrite\Platform\Modules\Distribution\Http\Distribution\Apps\Targets;
 
+use Appwrite\Distribution\Approval;
+use Appwrite\Distribution\Builds;
 use Appwrite\Distribution\Checks;
 use Appwrite\Distribution\Platform;
 use Appwrite\Distribution\Provider;
@@ -14,6 +16,7 @@ use Appwrite\SDK\AuthType;
 use Appwrite\SDK\Method;
 use Appwrite\SDK\Response as SDKResponse;
 use Appwrite\Utopia\Database\Validator\CustomId;
+use Appwrite\Utopia\Request;
 use Appwrite\Utopia\Response;
 use Utopia\Config\Config;
 use Utopia\Database\Database;
@@ -89,7 +92,7 @@ class Create extends Action
             ->param('identifier', '', new Text(256, 1), 'Bundle ID on iOS or package name on Android. Max length: 256 chars.')
             ->param('connectionId', '', new Text(Database::LENGTH_KEY, 0), 'ID of the store connection used for submissions. Its provider must match the platform: Apple for iOS, Google for Android.', true)
             ->param('signingIdentityId', '', new Text(Database::LENGTH_KEY, 0), 'ID of the signing identity used to sign builds. Its platform must match the target platform.', true)
-            ->param('track', '', new Text(64, 0), 'Default store track for automatic submissions. iOS accepts testflight, testflight-external and production; Android accepts any track of the app.', true)
+            ->param('track', '', new Text(64, 0), 'Default store track for automatic submissions. Leave empty to submit to the testing track: testflight on iOS, internal on Android. Automatic submissions reach production only when this is set to production, which needs the `distribution.submissions.write` scope. iOS accepts testflight, testflight-external and production; Android accepts any track of the app.', true)
             ->param('automatic', false, new Boolean(), 'Whether successful Git builds are submitted to the default track automatically.', true)
             ->param('versionStrategy', VersionStrategy::Automatic->value, new WhiteList(VersionStrategy::values(), true), 'How build numbers are allocated.', true, enum: new Enum(name: 'DistributionVersionStrategy'))
             ->param('installCommand', '', new Text(16384, 0), 'Command that installs dependencies. Leave empty to use the framework default.', true)
@@ -97,10 +100,12 @@ class Create extends Action
             ->param('outputPath', '', new Text(16384, 0), 'Path of the built binary. Leave empty to use the framework default.', true)
             ->param('configuration', [], new JSON(), 'Platform build settings as an object of strings. Allowed keys: ' . \implode(', ', self::CONFIGURATION_KEYS) . '.', true)
             ->param('specification', '', new WhiteList(['', ...\array_keys(Config::getParam('distribution')['specifications'])], true), 'Build specification key. Leave empty to use the instance default.', true)
-            ->param('timeout', 0, new Range(0, (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', '3600')), 'Build timeout in seconds. Use 0 for the instance default.', true)
+            ->param('timeout', 0, new Range(0, (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', '3600')), 'Build timeout in seconds. Use 0 for the instance default. Cannot exceed the instance limit.', true)
+            ->inject('request')
             ->inject('response')
             ->inject('dbForProject')
             ->inject('queueForEvents')
+            ->inject('distributionBuilds')
             ->callback($this->action(...));
     }
 
@@ -123,9 +128,11 @@ class Create extends Action
         array|string $configuration,
         string $specification,
         int $timeout,
+        Request $request,
         Response $response,
         Database $dbForProject,
-        Event $queueForEvents
+        Event $queueForEvents,
+        Builds $distributionBuilds
     ): void {
         $app = $dbForProject->getDocument('distributionApps', $appId);
 
@@ -143,6 +150,10 @@ class Create extends Action
         $signingIdentity = $this->getSigningIdentity($dbForProject, $signingIdentityId, $platform);
         $configuration = $this->parseConfiguration($configuration, $platform);
         $this->assertTrack($track, $platform, $configuration);
+        $this->assertTimeout($timeout, $distributionBuilds);
+        if (Approval::isApproved($automatic, $track)) {
+            Approval::assert($request->getScopes(), 'Automatic submissions to the production track');
+        }
 
         $targetId = $targetId === 'unique()' ? Id::unique() : $targetId;
 
@@ -222,6 +233,15 @@ class Create extends Action
         }
 
         return $signingIdentity;
+    }
+
+    private function assertTimeout(int $timeout, Builds $distributionBuilds): void
+    {
+        $limit = $distributionBuilds->limit();
+
+        if ($timeout > $limit) {
+            throw new Exception(Exception::GENERAL_ARGUMENT_INVALID, "Timeout cannot exceed {$limit} seconds.");
+        }
     }
 
     /**

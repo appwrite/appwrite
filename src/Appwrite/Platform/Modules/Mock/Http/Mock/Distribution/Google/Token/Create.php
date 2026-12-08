@@ -108,7 +108,10 @@ class Create extends Base
 
         $token = \bin2hex(\random_bytes(32));
 
-        $cache->save($this->key(self::RESOURCE_TOKEN, $token), $claims['iss'], '', self::TOKEN_LIFETIME);
+        $cache->save($this->key(self::RESOURCE_TOKEN, $token), [
+            'email' => $claims['iss'],
+            'fingerprint' => $this->fingerprint((string) $account['publicKey']),
+        ], '', self::TOKEN_LIFETIME);
 
         $response->json([
             'access_token' => $token,

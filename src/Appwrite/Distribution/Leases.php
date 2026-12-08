@@ -200,6 +200,10 @@ readonly class Leases
         }
 
         $data = $event['data'] ?? [];
+        if ($data instanceof \stdClass) {
+            $data = (array) $data;
+        }
+
         if (!\is_array($data)) {
             throw new \InvalidArgumentException('The event data must be an object.');
         }
@@ -272,8 +276,10 @@ readonly class Leases
     /**
      * Leases the oldest queued lease the runner has the labels for, unless the
      * runner is at capacity. A lease another runner claimed first is passed over,
-     * for at most $tries compare-and-sets. A lease whose slot cannot be reserved,
-     * because a concurrent claim or renewal took it, goes back to the queue.
+     * for at most $tries compare-and-sets. A lease claimed while its runner was revoked
+     * is released again, so no lease outlives the runner's delete. A lease whose slot
+     * cannot be reserved, because a concurrent claim or renewal took it, goes back to
+     * the queue.
      *
      * @param list<string> $labels
      * @return array{lease: Document, token: string, tries: int}|null
@@ -318,6 +324,12 @@ readonly class Leases
                 continue;
             }
 
+            if ($this->isRevoked($lease)) {
+                $this->release($lease);
+
+                return null;
+            }
+
             if (!$this->reserve($lease)) {
                 $this->compareAndSet('distributionLeases', $lease, new Document([
                     'status' => Status::Queued->value,
@@ -334,6 +346,20 @@ readonly class Leases
         }
 
         return null;
+    }
+
+    /**
+     * What the runner needs to build the lease it claimed, or null when the lease is no
+     * longer the build's current attempt and should be released. Only this step reads the
+     * project's database, so an override can read that database where it lives.
+     *
+     * @param callable(Document): Database $getProjectDB
+     * @param callable(Database, Document): Builds $distributionBuildsFactory
+     * @return array<string, mixed>|null
+     */
+    public function assign(Document $lease, Document $project, #[\SensitiveParameter] string $token, callable $getProjectDB, callable $distributionBuildsFactory): ?array
+    {
+        return $distributionBuildsFactory($getProjectDB($project), $project)->claim($lease, $token);
     }
 
     /**
@@ -358,18 +384,40 @@ readonly class Leases
     }
 
     /**
+     * The leases the runner holds, live or expired, up to SCAN of them.
+     *
+     * @return list<Document>
+     */
+    public function leased(Document $runner): array
+    {
+        return $this->dbForPlatform->find('distributionLeases', [
+            Query::equal('runnerInternalId', [(string) $runner->getSequence()]),
+            Query::equal('status', [Status::Leased->value]),
+            Query::limit(self::SCAN),
+        ]);
+    }
+
+    /**
      * Extends the lease of the build's current active attempt to TTL from now. A lease that
      * changed since it was read is read again, so a concurrent extension of the same lease
      * answers with its expiry instead of stopping the runner. An extension whose slot a
      * claim took after the lease expired is undone, so the runner reports the lease lost.
+     * The lease of a revoked runner is released instead.
      *
      * @return Document|null The extended lease, or null when the runner should stop because
-     *                       the lease was released or is no longer the build's current attempt
+     *                       the lease was released, its runner was revoked or it is no longer
+     *                       the build's current attempt
      * @throws Exception When the lease expired, so the runner reports it lost and the build is queued again
      */
     public function renew(Document $lease, Document $build): ?Document
     {
         if (self::isCurrent($lease, $build) && !self::isExpired($lease, \time())) {
+            if ($this->isRevoked($lease)) {
+                $this->release($lease);
+
+                return null;
+            }
+
             $lease = $this->extend($lease);
         }
 
@@ -409,6 +457,11 @@ readonly class Leases
         } finally {
             $this->dbForPlatform->purgeCachedDocument('distributionLeases', $lease->getId());
         }
+    }
+
+    private function isRevoked(Document $lease): bool
+    {
+        return $this->dbForPlatform->getDocument('distributionRunners', (string) $lease->getAttribute('runnerId', ''))->isEmpty();
     }
 
     private function extend(Document $lease): Document

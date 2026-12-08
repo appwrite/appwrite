@@ -229,6 +229,34 @@ AI code review for pull requests, run by the optional `appwrite-reviews` service
 | `_APP_REVIEWS_AI_KEY` | **version >= 3.0.0** API key of the models' provider. Required when reviews are on, except with `openai-compatible`. Replaces `_APP_REVIEWS_AI_GATEWAY_KEY`, which the review service never read. **Keep it a secret**. |
 | `_APP_REVIEWS_AI_BASE_URL` | **version >= 3.0.0** URL of the models' provider API, such as `http://host.docker.internal:11434/v1` for Ollama. Required with `openai-compatible`; optional otherwise, for a proxy or gateway. |
 
+# Distribution {% #distribution %}
+
+Distribution builds, signs and submits iOS and Android apps. It is off until `_APP_DISTRIBUTION` is `enabled`. [Learn more about configuring Distribution](/docs/advanced/self-hosting/configuration/distribution).
+
+| **Name** | **Description** |
+|----------|-----------------|
+| `_APP_DISTRIBUTION` | **version >= 2.8.0** Enables Distribution. Set it to `enabled` to turn it on. While it is `disabled`, every Distribution API route answers that the service is disabled and the internal Distribution routes reject every request. The default value is `disabled`. |
+| `_APP_DISTRIBUTION_JOBS_HOST` | **version >= 2.8.0** The host of the orchestrator that runs untrusted Android build jobs. Empty uses `_APP_JOBS_HOST`. |
+| `_APP_DISTRIBUTION_JOBS_SECRET` | **version >= 2.8.0** The secret used to authenticate with the orchestrator at `_APP_DISTRIBUTION_JOBS_HOST`. Empty uses `_APP_JOBS_SECRET`. Keep it a secret. |
+| `_APP_DISTRIBUTION_SIGNING_JOBS_HOST` | **version >= 2.8.0** The host of the orchestrator that runs trusted inspection and signing jobs, which handle signing keys. Set it to keep signing on a separate plane from untrusted builds. Empty uses `_APP_DISTRIBUTION_JOBS_HOST`, and then `_APP_JOBS_HOST`. |
+| `_APP_DISTRIBUTION_SIGNING_JOBS_SECRET` | **version >= 2.8.0** The secret used to authenticate with the orchestrator at `_APP_DISTRIBUTION_SIGNING_JOBS_HOST`. Empty uses `_APP_DISTRIBUTION_JOBS_SECRET`, and then `_APP_JOBS_SECRET`. Keep it a secret. |
+| `_APP_DISTRIBUTION_CALLBACK_SECRET` | **version >= 2.8.0** The secret that signs and verifies the callbacks build jobs send to Appwrite. Empty derives a key for the jobs plane from `_APP_JOBS_SECRET`. Keep it a secret. |
+| `_APP_DISTRIBUTION_SIGNING_CALLBACK_SECRET` | **version >= 2.8.0** The secret that signs and verifies the callbacks inspection and signing jobs send to Appwrite. Empty derives a key for the signing plane from `_APP_JOBS_SECRET`. Use a different value from `_APP_DISTRIBUTION_CALLBACK_SECRET`. Keep it a secret. |
+| `_APP_DISTRIBUTION_IMAGE_ANDROID` | **version >= 2.8.0** The Docker image that builds Android apps. The default value is `appwrite/distribution-android:1.0.0`. |
+| `_APP_DISTRIBUTION_IMAGE_TOOLS` | **version >= 2.8.0** The Docker image that inspects app binaries and signs Android app bundles. The default value is `appwrite/distribution-tools:1.0.0`. |
+| `_APP_DISTRIBUTION_BUILD_TIMEOUT` | **version >= 2.8.0** The maximum number of seconds one build may take. A target's own timeout cannot exceed it. The default value is 3600 seconds (1 hour). |
+| `_APP_DISTRIBUTION_BUILD_SPECIFICATION` | **version >= 2.8.0** The CPU and memory of Android build jobs when a target sets none, `d-4vcpu-8gb` or `d-8vcpu-16gb`. The default value is `d-4vcpu-8gb`. |
+| `_APP_DISTRIBUTION_SIZE_LIMIT` | **version >= 2.8.0** The maximum size, in bytes, of an app binary uploaded or built. The default value is 4000000000 bytes (4 GB). |
+| `_APP_DISTRIBUTION_LOGS_LIMIT` | **version >= 2.8.0** The maximum size, in bytes, of the logs kept for one build. Past it, one truncation marker is written and the rest of the output is dropped. The default value is 50000000 bytes (50 MB). |
+| `_APP_DISTRIBUTION_ARTIFACT_RETENTION` | **version >= 2.8.0** How long, in seconds, an app binary is kept after it is created. Maintenance deletes expired binaries, except one a submission in progress still uses. The default value is 7776000 seconds (90 days). |
+| `_APP_DISTRIBUTION_VOLUME` | **version >= 2.8.0** The Docker volume holding Distribution storage. Jobs attach it by name, so it must match the volume mounted at `/storage/distribution` and be listed in the orchestrator's `ALLOWED_VOLUMES`. The default value is `appwrite-distribution`. |
+| `_APP_DISTRIBUTION_RUNNER_SECRET` | **version >= 2.8.0** The secret macOS runners present to enrol, and that revokes a runner. Leave it empty to keep runner enrolment closed. Keep it a secret. The default value is empty. |
+| `_APP_DISTRIBUTION_IOS_SIGNING` | **version >= 2.8.0** Reserved, and not read yet. iOS builds are always signed inside the build virtual machine on the macOS runner (`inject`), whatever its value. The default value is `inject`. |
+| `_APP_DISTRIBUTION_APPLE_ENDPOINT` | **version >= 2.8.0** Overrides the App Store Connect API endpoint, for tests against a fake store. Refused while `_APP_ENV` is `production`. Empty uses the real endpoint. |
+| `_APP_DISTRIBUTION_GOOGLE_ENDPOINT` | **version >= 2.8.0** Overrides the Google Play Developer API endpoint, for tests against a fake store. Refused while `_APP_ENV` is `production`. Empty uses the real endpoint. |
+| `_APP_DISTRIBUTION_BUILDS_QUEUE_NAME` | **version >= 2.8.0** The name of the queue the Distribution builds worker reads. The default value is `v1-distribution-builds`. |
+| `_APP_DISTRIBUTION_SUBMISSIONS_QUEUE_NAME` | **version >= 2.8.0** The name of the queue the Distribution submissions worker reads. The default value is `v1-distribution-submissions`. |
+
 # Maintenance {% #maintenance %}
 | **Name**                                        | **Description**                                                                                                                                                                    |
 |-------------------------------------------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|

@@ -29,6 +29,7 @@
         "DELETE /v1/distribution/apps/:appId/targets/:targetId",
         "DELETE /v1/distribution/apps/:appId/variables/:variableId",
         "DELETE /v1/distribution/connections/:connectionId",
+        "DELETE /v1/distribution/runners/:runnerId",
         "DELETE /v1/distribution/signing-identities/:signingIdentityId",
         "DELETE /v1/documentsdb/:databaseId",
         "DELETE /v1/documentsdb/:databaseId/collections/:collectionId",

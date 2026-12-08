@@ -21,6 +21,14 @@ enum Code: string
     case StoreAgreementRequired = 'store_agreement_required';
     case ConnectionRoleInsufficient = 'connection_role_insufficient';
     case StoreReviewInProgress = 'store_review_in_progress';
+    case TrackInvalid = 'track_invalid';
+    case ArtifactNotReady = 'artifact_not_ready';
+    case ArtifactIdentifierMismatch = 'artifact_identifier_mismatch';
+    case ListingFieldInvalid = 'listing_field_invalid';
+    case ScreenshotSetInvalid = 'screenshot_set_invalid';
+    case ScreenshotDimensionsInvalid = 'screenshot_dimensions_invalid';
+    case DataSafetyMissing = 'data_safety_missing';
+    case ExportComplianceMissing = 'export_compliance_missing';
     case StoreBusy = 'store_busy';
 
     /**

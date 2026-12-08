@@ -20,6 +20,8 @@ final class RunnersCustomServerTest extends Scope
     use ProjectCustom;
     use SideServer;
 
+    private const int QUIET_WINDOW = 20_000;
+
     public function testCreateRunner(): void
     {
         $labels = ['xcode-' . \bin2hex(\random_bytes(8))];
@@ -167,24 +169,35 @@ final class RunnersCustomServerTest extends Scope
         $queued = $this->getBuild($appId, $queuedId);
         $this->assertSame('waiting', $queued['body']['status'], 'The unclaimed build stays queued.');
 
+        /**
+         * Test for SUCCESS
+         */
         $versionless = $this->prepareIosBuild();
-        $guarded = $this->enrol($versionless['labels']);
-        $created = $this->createBuild($versionless['appId'], ['targetId' => $versionless['targetId']]);
-        $this->assertSame(202, $created['headers']['status-code'], \json_encode($created['body']));
-        $this->assertSame('', $created['body']['versionName']);
+        $keeper = $this->enrol($versionless['labels']);
+        $unnamed = $this->createIosBuild($versionless, ['versionName' => '']);
+        $this->assertSame('', $unnamed['versionName']);
 
-        $failed = $this->awaitBuild($versionless['appId'], $created['body']['$id'], ['failed']);
-        $this->assertSame('build_invalid', $failed['errorCode']);
-        $this->assertStringContainsString('version name', (string) $failed['errorMessage']);
-        $this->assertSame('', $failed['artifactId']);
+        $kept = $this->awaitLease($keeper);
+        $this->assertSame($unnamed['$id'], $kept['buildId']);
+        $this->assertSame([
+            'name' => '',
+            'code' => (int) $unnamed['buildNumber'],
+        ], $kept['version'], "A build without a version name keeps the project's.");
 
-        $nothing = $this->claim($guarded);
-        $this->assertSame(204, $nothing['headers']['status-code'], 'A build failed at dispatch queues no lease.');
+        $ipa = \random_bytes(4096);
+        $artifactId = $this->upload($keeper, $kept, $ipa);
+        $closed = $this->postEvents($keeper, $kept, [...$this->opening($kept), ...$this->closing($kept, $this->outcome($versionless, $unnamed, $ipa))]);
+        $this->assertSame(204, $closed['headers']['status-code'], \json_encode($closed['body']));
+
+        $ready = $this->awaitBuild($versionless['appId'], $unnamed['$id'], ['ready']);
+        $this->assertSame($artifactId, $ready['artifactId']);
+        $this->assertSame(self::PROJECT_VERSION, $ready['versionName'], "The build reports the IPA's version.");
+        $this->assertSame(self::PROJECT_VERSION, $this->getArtifact($versionless['appId'], $artifactId)['body']['versionName']);
 
         $this->cancelBuild($appId, $first['$id']);
         $this->cancelBuild($appId, $second['$id']);
         $this->retire($runner);
-        $this->retire($guarded);
+        $this->retire($keeper);
     }
 
     public function testRunnerLeaseBuild(): void
@@ -303,6 +316,47 @@ final class RunnersCustomServerTest extends Scope
         $this->assertSame('storage_invalid_appwrite_id', $guessed['body']['type']);
 
         $this->cancelBuild($appId, $next['$id']);
+        $this->retire($runner);
+    }
+
+    public function testRunnerLeaseBuildRecordsOccupancy(): void
+    {
+        $prepared = $this->prepareIosBuild();
+        $appId = $prepared['appId'];
+        $runner = $this->enrol($prepared['labels']);
+
+        /**
+         * Test for SUCCESS
+         */
+        $build = $this->createIosBuild($prepared);
+        $lease = $this->awaitLease($runner);
+        $this->assertSame($build['$id'], $lease['buildId']);
+
+        $ipa = \random_bytes(4096);
+        $this->upload($runner, $lease, $ipa);
+        $closed = $this->postEvents($runner, $lease, [...$this->opening($lease), ...$this->closing($lease, $this->outcome($prepared, $build, $ipa), 57.4)]);
+        $this->assertSame(204, $closed['headers']['status-code'], \json_encode($closed['body']));
+
+        $ready = $this->awaitBuild($appId, $build['$id'], ['ready']);
+        $this->assertSame(57, $ready['duration'], 'An iOS build lasts as long as the runner held its VM, not its 42 second script.');
+
+        /**
+         * Test for FAILURE
+         */
+        $failing = $this->createIosBuild($prepared);
+        $failed = $this->awaitLease($runner);
+        $this->assertSame($failing['$id'], $failed['buildId']);
+
+        $exited = $this->postEvents($runner, $failed, [
+            ...$this->opening($failed),
+            $this->leaseEvent($failed, 'exit', $this->exitData(1, 'build', 'job_exit_nonzero', 12.6)),
+        ]);
+        $this->assertSame(204, $exited['headers']['status-code'], \json_encode($exited['body']));
+
+        $ended = $this->awaitBuild($appId, $failing['$id'], ['failed']);
+        $this->assertSame('build_failed', $ended['errorCode']);
+        $this->assertSame(13, $ended['duration'], 'A failed iOS build also lasts as long as the runner held its VM.');
+
         $this->retire($runner);
     }
 
@@ -458,6 +512,100 @@ final class RunnersCustomServerTest extends Scope
         $this->assertSame(3, $settled['body']['attempt']);
 
         $this->retire($runner);
+    }
+
+    public function testDeleteRunner(): void
+    {
+        $prepared = $this->prepareIosBuild();
+        $appId = $prepared['appId'];
+        $runner = $this->enrol($prepared['labels']);
+        $build = $this->createIosBuild($prepared);
+        $buildId = $build['$id'];
+        $replacement = null;
+
+        try {
+            $first = $this->awaitLease($runner);
+            $this->assertSame(1, $first['attempt']);
+
+            /**
+             * Test for FAILURE
+             */
+            $missing = $this->revoke($runner, '');
+            $this->assertSame(401, $missing['headers']['status-code']);
+            $this->assertSame('user_unauthorized', $missing['body']['type']);
+
+            $guessed = $this->revoke($runner, 'Bearer ' . \bin2hex(\random_bytes(32)));
+            $this->assertSame(401, $guessed['headers']['status-code']);
+            $this->assertSame('user_unauthorized', $guessed['body']['type']);
+
+            $self = $this->revoke($runner, 'Bearer ' . $runner['token']);
+            $this->assertSame(401, $self['headers']['status-code'], 'Only the enrolment secret revokes a runner, not its own token.');
+
+            $basic = $this->revoke($runner, 'Basic ' . \base64_encode('runner:' . $this->runnerSecret()));
+            $this->assertSame(401, $basic['headers']['status-code'], 'Only a Bearer credential revokes.');
+
+            $held = $this->extend($runner, $first);
+            $this->assertSame(200, $held['headers']['status-code'], \json_encode($held['body']));
+            $this->assertFalse($held['body']['canceled'], 'A refused revoke leaves the lease held.');
+
+            /**
+             * Test for SUCCESS
+             */
+            $replacement = $this->enrol($prepared['labels']);
+
+            $revoked = $this->revoke($runner);
+            $this->assertSame(204, $revoked['headers']['status-code'], \json_encode($revoked['body']));
+            $this->assertEmpty($revoked['body']);
+
+            $stopped = $this->extend($runner, $first);
+            $this->assertSame(200, $stopped['headers']['status-code'], \json_encode($stopped['body']));
+            $this->assertTrue($stopped['body']['canceled'], 'The lease of a revoked runner tells it to stop.');
+            $this->timestamp($stopped['body']['expiresAt']);
+
+            $beat = $this->beat($runner, 'online');
+            $this->assertSame(401, $beat['headers']['status-code'], 'A revoked runner is refused with the status that stops its agent.');
+            $this->assertSame('user_unauthorized', $beat['body']['type']);
+
+            $claimed = $this->claim($runner);
+            $this->assertSame(401, $claimed['headers']['status-code']);
+            $this->assertSame('user_unauthorized', $claimed['body']['type']);
+
+            $source = $this->source($runner, $first);
+            $this->assertSame(404, $source['headers']['status-code']);
+            $this->assertSame('distribution_lease_not_found', $source['body']['type']);
+
+            $events = $this->postEvents($runner, $first, [
+                ...$this->opening($first),
+                $this->leaseEvent($first, 'exit', $this->exitData(1, 'build')),
+            ]);
+            $this->assertSame(204, $events['headers']['status-code'], 'Events of a revoked runner are acknowledged and dropped.');
+
+            $chunk = $this->uploadChunk($runner, $first, \random_bytes(1024), 0, 1024);
+            $this->assertSame(404, $chunk['headers']['status-code'], 'A revoked runner cannot upload an artifact.');
+            $this->assertSame('distribution_lease_not_found', $chunk['body']['type']);
+
+            $second = $this->awaitLease($replacement);
+            $this->assertSame($buildId, $second['buildId'], 'The build of a revoked runner is queued again for another runner.');
+            $this->assertNotSame($first['leaseId'], $second['leaseId']);
+            $this->assertSame(2, $second['attempt']);
+
+            $current = $this->getBuild($appId, $buildId);
+            $this->assertSame(200, $current['headers']['status-code']);
+            $this->assertSame('processing', $current['body']['status']);
+            $this->assertSame(2, $current['body']['attempt']);
+
+            /**
+             * Test for FAILURE
+             */
+            $again = $this->revoke($runner);
+            $this->assertSame(404, $again['headers']['status-code']);
+            $this->assertSame('distribution_runner_not_found', $again['body']['type']);
+        } finally {
+            $this->cancelBuild($appId, $buildId);
+            if ($replacement !== null) {
+                $this->retire($replacement);
+            }
+        }
     }
 
     public function testRunnerLeaseRetriesUpload(): void

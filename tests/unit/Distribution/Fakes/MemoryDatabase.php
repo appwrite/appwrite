@@ -170,6 +170,7 @@ final class MemoryDatabase extends Database
                 Method::Equal => \in_array($document->getAttribute($query->getAttribute()), $query->getValues(), true),
                 Method::NotEqual => !\in_array($document->getAttribute($query->getAttribute()), $query->getValues(), true),
                 Method::IsNull => $document->getAttribute($query->getAttribute()) === null,
+                Method::GreaterThanEqual => $document->getAttribute($query->getAttribute()) >= $query->getValue(),
                 default => true,
             }),
         ));

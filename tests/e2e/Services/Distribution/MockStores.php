@@ -64,6 +64,24 @@ trait MockStores
     }
 
     /**
+     * Seeds the service account with a new key, which revokes the old key and every access token it minted.
+     */
+    protected function rotateGoogleServiceAccount(string $email): void
+    {
+        $key = \openssl_pkey_new([
+            'private_key_type' => OPENSSL_KEYTYPE_RSA,
+            'private_key_bits' => 2048,
+        ]);
+        $this->assertNotFalse($key);
+
+        $rotated = $this->client->call(Client::METHOD_POST, '/mock/distribution/google/seeds/service-accounts', $this->mockHeaders(), [
+            'email' => $email,
+            'publicKey' => \openssl_pkey_get_details($key)['key'],
+        ]);
+        $this->assertSame(201, $rotated['headers']['status-code'], 'Rotating a Google service account key requires _APP_ENV=development.');
+    }
+
+    /**
      * @return array{keyId: string, issuerId: string, privateKey: string}
      */
     protected function seedAppleKey(bool $agreements = true): array
@@ -138,13 +156,14 @@ trait MockStores
         $this->assertSame(201, $seeded['headers']['status-code'], 'Seeding a Google Play application requires _APP_ENV=development.');
     }
 
-    protected function seedGoogleReview(string $packageName, string $track, string $state): void
+    protected function seedGoogleReview(string $packageName, string $track = '', ?string $state = null, ?bool $inReview = null): void
     {
-        $seeded = $this->client->call(Client::METHOD_POST, '/mock/distribution/google/seeds/reviews', $this->mockHeaders(), [
+        $seeded = $this->client->call(Client::METHOD_POST, '/mock/distribution/google/seeds/reviews', $this->mockHeaders(), \array_filter([
             'packageName' => $packageName,
             'track' => $track,
             'state' => $state,
-        ]);
+            'inReview' => $inReview,
+        ], fn (mixed $value): bool => $value !== null));
         $this->assertSame(201, $seeded['headers']['status-code'], 'Seeding a Google Play review state requires _APP_ENV=development.');
     }
 
@@ -286,7 +305,7 @@ trait MockStores
     }
 
     /**
-     * @return array{appId: string, targetId: string, artifactId: string, releaseId: string, identifier: string, email: string, size: int, signedSize: int}
+     * @return array{appId: string, targetId: string, artifactId: string, releaseId: string, identifier: string, email: string, connectionId: string, size: int, signedSize: int}
      */
     protected function prepareGoogleRelease(int $variant): array
     {
@@ -341,6 +360,7 @@ trait MockStores
             'releaseId' => $release['body']['$id'],
             'identifier' => $identifier,
             'email' => $serviceAccount['client_email'],
+            'connectionId' => $connection['body']['$id'],
             'size' => (int) \filesize($path),
             'signedSize' => (int) $ready['size'],
         ];
@@ -350,10 +370,10 @@ trait MockStores
      * @param array<string, mixed> $target
      * @return array{appId: string, targetId: string, artifactId: string, releaseId: string, identifier: string, storeAppId: string, connectionId: string, key: array{keyId: string, issuerId: string, privateKey: string}}
      */
-    protected function prepareAppleRelease(array $target = []): array
+    protected function prepareAppleRelease(array $target = [], string $fixture = 'io.appwrite.distribution.ios.ipa'): array
     {
         $identifier = 'io.appwrite.distribution.ios';
-        $path = __DIR__ . '/../../../resources/distribution/' . $identifier . '.ipa';
+        $path = __DIR__ . '/../../../resources/distribution/' . $fixture;
         $this->assertFileExists($path);
 
         $key = $this->seedAppleKey();

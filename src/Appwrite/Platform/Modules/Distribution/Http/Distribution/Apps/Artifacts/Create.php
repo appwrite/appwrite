@@ -210,6 +210,7 @@ class Create extends Action
                     '$id' => $artifactId,
                     'appId' => $app->getId(),
                     'appInternalId' => $app->getSequence(),
+                    'platform' => $type->platform()->value,
                     'type' => $type->value,
                     'source' => Source::Upload->value,
                     'status' => Status::Uploading->value,

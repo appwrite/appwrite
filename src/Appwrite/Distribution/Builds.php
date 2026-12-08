@@ -189,6 +189,19 @@ readonly class Builds
         self::ERROR_RUNNER_UNAVAILABLE => 'No macOS runner is available to build for iOS. Register a runner, then start a new build.',
         self::ERROR_VARIABLE_INVALID => 'A variable key is not a valid environment variable name. Update or delete the variable, then start a new build.',
         self::ERROR_RUNNER_LOST => 'A macOS runner failed every attempt to build. Check that your macOS runners are online and healthy, then start a new build.',
+        self::ERROR_ARTIFACT_MALFORMED => 'The file is not a readable bundle, or exceeds an inspection limit.',
+        self::ERROR_ARTIFACT_INVALID => 'The signature, provisioning profile or team of the file is invalid.',
+        self::ERROR_ARTIFACT_SIZE_MISMATCH => 'The stored file does not match the uploaded size. Upload it again.',
+        self::ERROR_ARTIFACT_IDENTIFIER_UNKNOWN => 'No target of this app matches the identifier of the file. Create a target for it, then upload the file again.',
+        self::ERROR_ARTIFACT_UNSIGNED => 'The IPA is not signed. Sign it with a distribution certificate and provisioning profile, then upload it again.',
+        self::ERROR_SIGNING_INPUT_INVALID => 'The bundle could not be read, or its package name or version code does not match the target.',
+        self::ERROR_ARTIFACT_ALREADY_SIGNED => 'The bundle is already signed.',
+        self::ERROR_SIGNING_FAILED => 'Signing failed. Check the passwords and key alias of the signing identity.',
+        self::ERROR_SIGNING_VERIFICATION_FAILED => 'The signed bundle did not verify.',
+        self::ERROR_SIGNING_BUNDLE_INVALID => 'The signing job could not load the signing identity.',
+        self::ERROR_JOB_TIMEOUT => 'The job ran longer than its time limit.',
+        self::ERROR_JOB_FAILED => 'The job failed. Upload the file again.',
+        self::ERROR_JOB_LOST => 'The job stopped reporting progress. Upload the file again.',
     ];
 
     public function __construct(
@@ -232,29 +245,45 @@ readonly class Builds
             throw new Exception(Exception::DISTRIBUTION_VERSION_INVALID, 'The target uses the manual version strategy, so every build needs a version code.');
         }
 
-        $this->admit($app, $build);
-
-        $code = $manual ? (int) $build->getAttribute('versionCode') : $this->allocate($target, $latest);
         $platform = (string) $target->getAttribute('platform', '');
-
-        $build = $this->dbForProject->createDocument('distributionBuilds', new Document([
+        $build = new Document([
             ...$build->getArrayCopy(),
             'appId' => $app->getId(),
             'appInternalId' => (string) $app->getSequence(),
             'targetId' => $target->getId(),
             'targetInternalId' => (string) $target->getSequence(),
             'platform' => $platform,
+            'providerRepositoryOwner' => $owner,
+            'providerRepositoryName' => $repository,
+            'specification' => $specification,
+        ]);
+
+        try {
+            $this->admit($app, $build);
+        } catch (Exception $error) {
+            if ($error->getCode() < 500) {
+                $this->check($app, new Document([
+                    ...$build->getArrayCopy(),
+                    'status' => BuildStatus::Failed->value,
+                    'errorCode' => $error->getType(),
+                ]), $vcs, $this->page($app));
+            }
+
+            throw $error;
+        }
+
+        $code = $manual ? (int) $build->getAttribute('versionCode') : $this->allocate($target, $latest);
+
+        $build = $this->dbForProject->createDocument('distributionBuilds', new Document([
+            ...$build->getArrayCopy(),
             'status' => BuildStatus::Waiting->value,
             'stage' => '',
             'attempt' => 1,
             'runner' => ($platform === Platform::Ios->value ? Runner::Pool : Runner::Orchestrator)->value,
             'jobId' => '',
-            'providerRepositoryOwner' => $owner,
-            'providerRepositoryName' => $repository,
             'providerRepositoryUrl' => (string) $build->getAttribute('providerRepositoryUrl', '') ?: $vcs->getRepositoryUrl($owner, $repository),
             'providerRootDirectory' => (string) $app->getAttribute('providerRootDirectory', ''),
             ...($platform === Platform::Ios->value ? ['versionCode' => null, 'buildNumber' => (string) $code] : ['versionCode' => $code]),
-            'specification' => $specification,
             'cpus' => (int) $resources['cpus'],
             'memory' => (int) $resources['memory'],
             'timeout' => $this->timeout($target),
@@ -482,33 +511,7 @@ readonly class Builds
      */
     public function report(Document $app, Document $build, Git $vcs): bool
     {
-        $commit = (string) $build->getAttribute('providerCommitHash', '');
-        if ($commit === '' || $app->getAttribute('providerSilentMode', false) === true || $app->getAttribute('providerStatuses', true) === false) {
-            return true;
-        }
-
-        $projectId = $this->project->getId();
-        $status = (string) $build->getAttribute('status', '');
-
-        try {
-            $vcs->updateCheck(
-                (string) $build->getAttribute('providerRepositoryOwner', ''),
-                (string) $build->getAttribute('providerRepositoryName', ''),
-                $commit,
-                self::state($status),
-                (string) $app->getAttribute('name', ''),
-                self::title($status),
-                self::summary($build),
-                ($this->platform['consoleUrl'] ?? '') . "/projects/{$projectId}/distribution/{$app->getId()}/builds/{$build->getId()}",
-                suite: (string) $this->project->getAttribute('name', ''),
-                key: "{$projectId}/distributionApps/{$app->getId()}/{$build->getAttribute('platform', '')}",
-                suiteKey: $projectId,
-            );
-        } catch (\Throwable) {
-            return false;
-        }
-
-        return true;
+        return $this->check($app, $build, $vcs, $this->page($app) . "/{$build->getId()}");
     }
 
     /**
@@ -595,6 +598,8 @@ readonly class Builds
         [$stage, $jobId, $attempt] = $this->current($subject);
 
         try {
+            $signer = $subject->getCollection() === 'distributionBuilds' && $stage === self::STAGE_SIGN ? $this->signer($subject) : new Document();
+
             if ($subject->getCollection() === 'distributionBuilds' && $subject->getAttribute('runner') === Runner::Pool->value) {
                 $this->dbForPlatform->getAuthorization()->skip(fn () => $this->dbForPlatform->updateDocuments('distributionLeases', new Document([
                     'status' => LeaseStatus::Released->value,
@@ -611,11 +616,8 @@ readonly class Builds
                     Query::equal('$id', [Leases::artifact($jobId)]),
                     Query::equal('status', [ArtifactStatus::Uploading->value, ArtifactStatus::Processing->value]),
                 ]);
-            } elseif ($subject->getCollection() === 'distributionBuilds' && $stage === self::STAGE_SIGN) {
-                $artifact = $this->signer($subject);
-                if (!$artifact->isEmpty()) {
-                    $this->cancel($artifact);
-                }
+            } elseif (!$signer->isEmpty()) {
+                $this->cancel($signer);
             } elseif ($stage !== '') {
                 try {
                     ($stage === self::STAGE_BUILD ? $this->jobs : $this->signingJobs)->delete($jobId);
@@ -796,6 +798,10 @@ readonly class Builds
         return \abs($now - $time) > self::TOLERANCE;
     }
 
+    /**
+     * Runs before the version code is spent, on a build that already names its app, target,
+     * platform, repository and specification. A refusal below 500 fails the commit check.
+     */
     protected function admit(Document $app, Document $build): void
     {
     }
@@ -805,6 +811,9 @@ readonly class Builds
      * build stays `waiting` until a runner claims the lease. The build names the lease
      * before the lease row exists, so a runner can never claim a lease its build does not
      * name yet; a row lost between the two writes is queued again when the build reconciles.
+     * Only a first attempt fails when no runner was seen within `Runners::SEEN`. A later one is
+     * a redispatch after an expired lease, a revoked runner or an agent requeue, so it waits
+     * queued until reconcile fails a lease no runner claims within `SEEN`.
      */
     protected function lease(Document $build): Document
     {
@@ -815,7 +824,8 @@ readonly class Builds
         }
 
         $labels = Leases::labels($target);
-        if (!(new Runners($this->dbForPlatform))->isAvailable(RunnerPlatform::Macos, $labels, \time())) {
+        $first = (int) $build->getAttribute('attempt', 1) === 1;
+        if ($first && !(new Runners($this->dbForPlatform))->isAvailable(RunnerPlatform::Macos, $labels, \time())) {
             return $this->fail($build, self::ERROR_RUNNER_UNAVAILABLE);
         }
 
@@ -836,10 +846,6 @@ readonly class Builds
             return $this->fail($build, self::ERROR_BUILD_INVALID, $signingIdentityId === ''
                 ? "The target has no signing identity. Set an iOS signing identity with an App Store profile for {$identifier} on the target, then start a new build."
                 : "Signing identity '{$signingIdentityId}' is not an iOS signing identity with an App Store profile for {$identifier}. Add the profile or choose another signing identity, then start a new build.");
-        }
-
-        if ((string) $build->getAttribute('versionName', '') === '') {
-            return $this->fail($build, self::ERROR_BUILD_INVALID, "iOS builds need a version name until the runner agent supports keeping the project's version; set versionName on the build.");
         }
 
         $jobId = Leases::id($this->project, $build, (int) $build->getAttribute('attempt', 1));
@@ -923,9 +929,19 @@ readonly class Builds
         ];
     }
 
+    /**
+     * The longest build timeout in seconds; overriding it lowers the cap for every target.
+     */
+    public function limit(): int
+    {
+        return (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', (string) self::BUILD_TIMEOUT);
+    }
+
     protected function timeout(Document $target): int
     {
-        return (int) $target->getAttribute('timeout', 0) ?: (int) System::getEnv('_APP_DISTRIBUTION_BUILD_TIMEOUT', (string) self::BUILD_TIMEOUT);
+        $limit = $this->limit();
+
+        return \min((int) $target->getAttribute('timeout', 0) ?: $limit, $limit);
     }
 
     /**
@@ -1433,6 +1449,42 @@ readonly class Builds
         }
     }
 
+    private function check(Document $app, Document $build, Git $vcs, string $url): bool
+    {
+        $commit = (string) $build->getAttribute('providerCommitHash', '');
+        if ($commit === '' || $app->getAttribute('providerSilentMode', false) === true || $app->getAttribute('providerStatuses', true) === false) {
+            return true;
+        }
+
+        $projectId = $this->project->getId();
+        $status = (string) $build->getAttribute('status', '');
+
+        try {
+            $vcs->updateCheck(
+                (string) $build->getAttribute('providerRepositoryOwner', ''),
+                (string) $build->getAttribute('providerRepositoryName', ''),
+                $commit,
+                self::state($status),
+                (string) $app->getAttribute('name', ''),
+                self::title($status),
+                self::summary($build),
+                $url,
+                suite: (string) $this->project->getAttribute('name', ''),
+                key: "{$projectId}/distributionApps/{$app->getId()}/{$build->getAttribute('platform', '')}",
+                suiteKey: $projectId,
+            );
+        } catch (\Throwable) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private function page(Document $app): string
+    {
+        return ($this->platform['consoleUrl'] ?? '') . "/projects/{$this->project->getId()}/distribution/{$app->getId()}/builds";
+    }
+
     /**
      * @return array<string, string>
      */
@@ -1580,6 +1632,26 @@ readonly class Builds
             };
         }
 
+        $error = self::description((string) $build->getAttribute('errorCode', ''));
+        if ($build->getAttribute('status') === BuildStatus::Failed->value && $error !== '') {
+            $lines[] = $error;
+        }
+
         return '- ' . \implode("\n- ", $lines);
+    }
+
+    /**
+     * A commit check is public on a public repository, so it carries the registered
+     * description of the error code, never the stored message of the build.
+     */
+    private static function description(string $code): string
+    {
+        if ($code === '') {
+            return '';
+        }
+
+        $description = self::message($code) ?: (string) (Config::getParam('errors')[$code]['description'] ?? '');
+
+        return \str_contains($description, '%') ? '' : $description;
     }
 }
