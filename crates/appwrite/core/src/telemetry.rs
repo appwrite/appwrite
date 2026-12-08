@@ -7,6 +7,7 @@ use std::time::Duration;
 use utopia_telemetry::{Histogram, NoTelemetry, Telemetry, UpDownCounter, Value};
 
 use crate::config::Config;
+use crate::database::documents::User;
 
 /// utopia-php/http's `http.server.request.duration` buckets, in seconds.
 const DURATION_BUCKETS: [f64; 14] = [0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0];
@@ -61,6 +62,18 @@ pub struct UserSize {
     pub sessions: usize,
     pub targets: usize,
     pub memberships: usize,
+}
+
+impl From<&User> for UserSize {
+    /// Counted without typing the user's sessions or targets.
+    fn from(user: &User) -> Self {
+        Self {
+            id: user.id.clone(),
+            sessions: user.sessions.count(),
+            targets: user.targets.count(),
+            memberships: user.memberships.len(),
+        }
+    }
 }
 
 pub struct Served<'a> {
@@ -261,6 +274,29 @@ mod tests {
     use utopia_telemetry::{Kind, MemoryTelemetry};
 
     use super::*;
+
+    #[test]
+    fn the_slow_log_counts_a_loaded_users_documents_without_typing_them() {
+        use utopia_database::{Document, Value as Stored};
+
+        let nested = |id: &str| {
+            let mut d = Document::default();
+            d.put("$id", Stored::from(id));
+            Stored::from(d)
+        };
+        let mut document = Document::default();
+        document.put("$id", Stored::from("u1"));
+        document.put("sessions", utopia_database::value::list(["s1", "s2", "s3"].map(nested)));
+        document.put("targets", utopia_database::value::list(["t1", "t2"].map(nested)));
+        document.put("memberships", utopia_database::value::list(["m1"].map(nested)));
+        let user = User::from(&document);
+
+        let size = UserSize::from(&user);
+        assert_eq!((size.id.as_str(), size.sessions, size.targets, size.memberships), ("u1", 3, 2, 1));
+        // Typing the sessions changes no count.
+        assert_eq!(user.sessions.len(), 3);
+        assert_eq!(UserSize::from(&user).sessions, 3);
+    }
 
     fn served(route: Option<&'static str>) -> Served<'static> {
         Served {

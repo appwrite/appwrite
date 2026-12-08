@@ -215,16 +215,7 @@ async fn serve(platform: &Platform, request: Request, route: Arc<Route>, params:
         route: (!std::ptr::eq(Arc::as_ptr(&context.route), Arc::as_ptr(&platform.routes.wildcard)))
             .then_some(context.route.path),
         project: context.project.id.clone(),
-        user: context
-            .user
-            .as_ref()
-            .map(|user| UserSize {
-                id: user.id.clone(),
-                sessions: user.sessions.count(),
-                targets: user.targets.count(),
-                memberships: user.memberships.len(),
-            })
-            .unwrap_or_default(),
+        user: context.user.as_ref().map(UserSize::from).unwrap_or_default(),
     };
     let mut response = finalize(context, result);
     response.extensions_mut().insert(matched);
