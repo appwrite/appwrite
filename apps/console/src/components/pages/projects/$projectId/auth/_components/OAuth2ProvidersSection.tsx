@@ -995,9 +995,7 @@ export function OAuth2ProvidersSection({
     if (!selectedProviderId || !projectId) return ''
     const uri = `${projectEndpoint}/account/sessions/oauth2/callback/${selectedProviderId}/${projectId}`
     // An environment's provider sends the person back to its project, naming the environment
-    return environmentId
-      ? `${uri}?environment=${encodeURIComponent(environmentId)}`
-      : uri
+    return environmentId ? `${uri}/environments/${environmentId}` : uri
   }, [selectedProviderId, projectId, projectEndpoint, environmentId])
 
   const filteredEntries = useMemo(() => {
